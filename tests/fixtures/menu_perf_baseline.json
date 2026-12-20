@@ -1,0 +1,8 @@
+{
+  "search_p95_ms": 0.2435,
+  "search_calibration_ms": 11.257,
+  "search_budget_ms": 4,
+  "open_p50_ms_software": 40,
+  "open_p95_ms_software": 45,
+  "open_source": "CI, Build and test on Arch Linux, run 50555942953 job 155995325973 (headless sway, pixman, 1920x1080), 2026-12-20"
+}

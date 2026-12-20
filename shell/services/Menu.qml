@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "MenuText.js" as MenuText
 
 // The Simurvan menu's mind (ADR 0188): everything it can reach, one list,
 // and a search over it. Apps come from Quickshell's own reading of the
@@ -26,6 +27,17 @@ Singleton {
     // opened with Enter or Right; typing searches everything at once.
     // [id, title, icon, words]
     readonly property var groups: Actions.groups.map(g => [g.id, g.title, g.icon, g.words])
+    // The menu's tabs (ADR 0245), each holding some of the groups above:
+    // [{ id, title, icon, groups }]. The tab a group lives in.
+    readonly property var tabs: MenuText.tabs
+    function tabOf(group) { return MenuText.tabOf(group); }
+    function groupTitle(group) {
+        const g = root.groups.find(x => x[0] === group);
+        return g ? g[1] : "";
+    }
+    // A tab's rows: its groups' items, each group a section when it has
+    // more than one.
+    function tabRows(tab) { return MenuText.tabRows(tab, g => root.inGroup(g), g => root.groupTitle(g)); }
     // The group an item lives in.
     function groupOf(it) {
         if (it.id.startsWith("app:")) return "apps";
@@ -64,57 +76,16 @@ Singleton {
     // { id: [count, last-used seconds] }
     property var used: ({})
 
-    // How well `q` matches `s`: 0 for no match. Whole-word starts and a
-    // match at the very start count most; letters in order with gaps still
-    // match (ff finds Firefox).
-    function score(q, s) {
-        if (q === "") return 1;
-        s = s.toLowerCase();
-        const at = s.indexOf(q);
-        if (at === 0) return 100 - Math.min(s.length, 40) * 0.1;
-        if (at > 0) return (/[\s\-_.]/.test(s[at - 1]) ? 80 : 55) - at * 0.2;
-        let si = 0, run = 0, best = 0, gaps = 0;
-        for (let qi = 0; qi < q.length; qi++) {
-            const found = s.indexOf(q[qi], si);
-            if (found < 0) return 0;
-            if (found === si) { run++; best = Math.max(best, run); } else { run = 1; gaps += found - si; }
-            si = found + 1;
-        }
-        return Math.max(1, 30 + best * 3 - gaps * 0.5);
-    }
-    function frecency(id) {
-        const u = root.used[id];
-        if (!u) return 0;
-        const ageDays = Math.max(0, (Date.now() / 1000 - u[1]) / 86400);
-        return u[0] * (ageDays < 1 ? 4 : ageDays < 7 ? 2 : ageDays < 30 ? 1 : 0.5);
-    }
+    // The search index (ADR 0245): every item's title and words folded
+    // once, when the list changes (a desktop entry added or removed, an
+    // action), so a key only walks this list and never re-reads anything.
+    readonly property var index: MenuText.indexed(root.items)
+
+    // The search, on every key: the best 40 for `query` (MenuText.rank,
+    // tested and timed in tests/menu_perf_test.sh).
     function search(query) {
-        const q = query.trim().toLowerCase();
-        const scored = [];
-        for (const it of root.items) {
-            const t = score(q, it.title);
-            const w = q === "" ? 0 : score(q, it.words) * 0.6;
-            const s = Math.max(t, w);
-            if (s <= 0) continue;
-            scored.push([s + Math.min(20, frecency(it.id) * 2), it, s]);
-        }
-        // Letters scattered far apart do not crowd out real matches (ADR
-        // 0217): once something matches well, a hit scoring under 45% of
-        // the best is left out.
-        if (q !== "") {
-            const best = scored.reduce((m, x) => Math.max(m, x[2]), 0);
-            for (let k = scored.length - 1; k >= 0; k--)
-                if (scored[k][2] < best * 0.45) scored.splice(k, 1);
-        }
-        scored.sort((a, b) => b[0] - a[0] || a[1].title.localeCompare(b[1].title));
-        if (q === "") {
-            // Nothing typed: what you use, then the panels; apps A to Z.
-            const recent = scored.filter(x => root.used[x[1].id]).slice(0, 6).map(x => x[1]);
-            const rest = root.items.filter(it => recent.indexOf(it) < 0 && it.kind !== "Session")
-                .sort((a, b) => (a.kind === "App") - (b.kind === "App") || a.title.localeCompare(b.title));
-            return recent.concat(rest).slice(0, 60);
-        }
-        return scored.slice(0, 40).map(x => x[1]);
+        if (query.trim() === "") return [];
+        return MenuText.rank(root.index, query, root.used, Math.floor(Date.now() / 1000), 40);
     }
 
     function remember(id) {

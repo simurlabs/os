@@ -98,36 +98,40 @@ function calcCopy(v) {
 // them: [[text, lit], ...] in order. A run at a word start or anywhere
 // first; else the query's letters in order (ff in Firefox).
 function marks(query, title) {
-    const q = (query || "").trim().toLowerCase();
+    // Compared as the search compares (ADR 0245): both folded, and each
+    // folded letter kept with the place of the title's letter it came
+    // from, so a title found by folding (the Arabic yeh and kaf, a letter
+    // whose lower case is longer) is lit on its own letters.
+    const q = fold(query || "").trim();
     const t = title || "";
     if (q === "") return [[t, false]];
-    const low = t.toLowerCase();
+    const m = foldMap(t);
+    const low = m.s;
+    const lit = {};
     let at = -1;
     const re = new RegExp("(^|[\\s\\-_.])" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
     const w = re.exec(low);
     if (w) at = w.index + w[1].length;
     else at = low.indexOf(q);
     if (at >= 0) {
-        const out = [];
-        if (at > 0) out.push([t.slice(0, at), false]);
-        out.push([t.slice(at, at + q.length), true]);
-        if (at + q.length < t.length) out.push([t.slice(at + q.length), false]);
-        return out;
-    }
-    const lit = [];
-    let si = 0;
-    for (const ch of q) {
-        if (ch === " ") continue;
-        const f = low.indexOf(ch, si);
-        if (f < 0) return [[t, false]];
-        lit.push(f);
-        si = f + 1;
+        for (let k = at; k < at + q.length; k++) lit[m.at[k]] = true;
+    } else {
+        let si = 0;
+        for (const ch of q) {
+            if (ch === " ") continue;
+            const f = low.indexOf(ch, si);
+            if (f < 0) return [[t, false]];
+            lit[m.at[f]] = true;
+            si = f + 1;
+        }
     }
     const out = [];
-    for (let k = 0; k < t.length; k++) {
-        const on = lit.indexOf(k) >= 0;
-        if (out.length && out[out.length - 1][1] === on) out[out.length - 1][0] += t[k];
-        else out.push([t[k], on]);
+    for (let i = 0; i < t.length;) {
+        const ch = String.fromCodePoint(t.codePointAt(i));
+        const on = lit[i] === true;
+        if (out.length && out[out.length - 1][1] === on) out[out.length - 1][0] += ch;
+        else out.push([ch, on]);
+        i += ch.length;
     }
     return out;
 }
@@ -220,4 +224,163 @@ function gridMove(index, n, cols, key) {
     case "down": return index + cols < n ? index + cols : (Math.floor(index / cols) < Math.floor((n - 1) / cols) ? n - 1 : index);
     default: return index;
     }
+}
+
+// ---- The search index (ADR 0245): every entry's words folded once, when
+// the list changes, never on a key. Folding: lower case, the Arabic yeh and
+// kaf read as the Persian ones, Persian and Arabic digits as digits, the
+// zero-width non-joiner as a space, marks over letters dropped.
+function fold(s) {
+    if (s === null || s === undefined) return "";
+    return String(s).toLowerCase()
+        .replace(/[\u064A\u0649]/g, "\u06CC")
+        .replace(/\u0643/g, "\u06A9")
+        .replace(/[\u06F0-\u06F9]/g, c => String(c.charCodeAt(0) - 0x06F0))
+        .replace(/[\u0660-\u0669]/g, c => String(c.charCodeAt(0) - 0x0660))
+        .replace(/\u200C/g, " ")
+        .replace(/[\u064B-\u065F\u0670]/g, "");
+}
+// The same folding with a map back: `s` is the folded title and `at[k]`
+// the place in the title of the letter that folded letter k came from.
+function foldMap(t) {
+    let out = "";
+    const at = [];
+    const src = String(t === null || t === undefined ? "" : t);
+    for (let i = 0; i < src.length;) {
+        const ch = String.fromCodePoint(src.codePointAt(i));
+        const f = fold(ch);
+        for (let k = 0; k < f.length; k++) {
+            out += f[k];
+            at.push(i);
+        }
+        i += ch.length;
+    }
+    return { s: out, at: at };
+}
+// How large a row of `n` items can be in `room`: each `base` wide with
+// `gap` between, scaled down (never under `least` of base) when the row
+// would not fit; 1 when it fits.
+function fit(room, base, n, gap, least) {
+    if (n <= 0 || room <= 0) return 1;
+    return Math.max(least, Math.min(1, (room - gap * (n - 1)) / (base * n)));
+}
+// One entry of the index: the item and its folded title and words.
+function indexed(items) {
+    const out = new Array(items ? items.length : 0);
+    for (let k = 0; k < out.length; k++)
+        out[k] = { it: items[k], t: fold(items[k].title), w: fold(items[k].words) };
+    return out;
+}
+// How well `q` (folded) matches `s` (folded): 0 for no match. Whole-word
+// starts and a match at the very start count most; letters in order with
+// gaps still match (ff finds Firefox).
+function score(q, s) {
+    if (q === "") return 1;
+    if (!s) return 0;
+    const at = s.indexOf(q);
+    if (at === 0) return 100 - Math.min(s.length, 40) * 0.1;
+    if (at > 0) return (/[\s\-_.]/.test(s[at - 1]) ? 80 : 55) - at * 0.2;
+    let si = 0, run = 0, best = 0, gaps = 0;
+    for (let qi = 0; qi < q.length; qi++) {
+        const found = s.indexOf(q[qi], si);
+        if (found < 0) return 0;
+        if (found === si) { run++; best = Math.max(best, run); } else { run = 1; gaps += found - si; }
+        si = found + 1;
+    }
+    return Math.max(1, 30 + best * 3 - gaps * 0.5);
+}
+// How much use lifts an entry: how often, weighted by how lately.
+function frecency(u, nowSeconds) {
+    if (!u) return 0;
+    const ageDays = Math.max(0, (nowSeconds - u[1]) / 86400);
+    return u[0] * (ageDays < 1 ? 4 : ageDays < 7 ? 2 : ageDays < 30 ? 1 : 0.5);
+}
+// The search itself over an index: the best `limit` items for `query`.
+// Letters scattered far apart do not crowd out real matches (ADR 0217):
+// once something matches well, a hit scoring under 45% of the best is
+// left out.
+function rank(index, query, used, nowSeconds, limit) {
+    const q = fold(query).trim();
+    if (q === "" || !index) return [];
+    const scored = [];
+    let best = 0;
+    for (let k = 0; k < index.length; k++) {
+        const e = index[k];
+        const t = score(q, e.t);
+        const w = score(q, e.w) * 0.6;
+        const s = t > w ? t : w;
+        if (s <= 0) continue;
+        if (s > best) best = s;
+        scored.push([s + Math.min(20, frecency(used ? used[e.it.id] : null, nowSeconds) * 2), e.it, s]);
+    }
+    const kept = scored.filter(x => !(x[2] < best * 0.45));
+    kept.sort((a, b) => b[0] - a[0] || a[1].title.localeCompare(b[1].title));
+    return kept.slice(0, limit).map(x => x[1]);
+}
+
+// ---- The menu's greeting (ADR 0245), by the hour of the day.
+function greeting(hour) {
+    if (hour >= 5 && hour < 12) return "Good morning";
+    if (hour >= 12 && hour < 17) return "Good afternoon";
+    if (hour >= 17 && hour < 22) return "Good evening";
+    return "Good night";
+}
+
+// ---- The menu's tabs (ADR 0245): each of actions.json's groups lives in
+// exactly one tab. The tab a group opens in, "" when none holds it.
+const tabs = [
+    { id: "apps", title: "Apps", icon: "layout-grid", groups: ["apps"] },
+    { id: "settings", title: "Settings", icon: "settings", groups: ["setup", "style", "projects", "update"] },
+    { id: "switches", title: "Switches", icon: "toggle", groups: ["switches", "tools"] },
+    { id: "install", title: "Install", icon: "download", groups: ["install"] },
+    { id: "power", title: "Power", icon: "power", groups: ["system"] }
+];
+function tabOf(group) {
+    for (const t of tabs) if (t.groups.indexOf(group) >= 0) return t.id;
+    return "";
+}
+// The rows a tab lists: each of its groups as a section (a header, then
+// its items), in the tab's order. `inGroup(group)` gives a group's items,
+// `titleOf(group)` its name.
+function tabRows(tab, inGroup, titleOf) {
+    const t = tabs.find(x => x.id === tab);
+    if (!t) return [];
+    const out = [];
+    for (const g of t.groups) {
+        const items = inGroup(g);
+        if (!items.length) continue;
+        if (t.groups.length > 1) out.push({ id: "header:" + g, kind: "Header", title: titleOf(g), count: items.length });
+        for (const it of items) out.push(it);
+    }
+    return out;
+}
+// Moving through the home view's two rows (the apps used most, then the
+// live tiles): flat indexes, `a` items in the first row, `b` in the
+// second. Up and Down go to the nearest item of the other row.
+function homeMove(index, a, b, key) {
+    const n = a + b;
+    if (n <= 0) return 0;
+    const inA = index < a;
+    switch (key) {
+    case "left": return Math.max(inA ? 0 : a, index - 1);
+    case "right": return Math.min(inA ? a - 1 : n - 1, index + 1);
+    case "up":
+        if (inA || a === 0) return index;
+        return Math.min(a - 1, Math.round((index - a + 0.5) * a / b - 0.5));
+    case "down":
+        if (!inA || b === 0) return index;
+        return a + Math.min(b - 1, Math.round((index + 0.5) * b / a - 0.5));
+    default: return index;
+    }
+}
+// How many rows of a result list are entries: not section names, not a sum.
+function found(rows) {
+    let n = 0;
+    if (rows) for (const r of rows) if (r.kind !== "Header" && r.kind !== "Calc") n++;
+    return n;
+}
+// A theme's name as the menu writes it: sunset → Sunset.
+function themeName(name) {
+    if (!name) return "";
+    return String(name).charAt(0).toUpperCase() + String(name).slice(1);
 }

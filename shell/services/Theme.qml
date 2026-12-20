@@ -52,6 +52,13 @@ Singleton {
     // (ADR 0202); Appearance's Border knob sets it for both.
     readonly property int windowBorder: (data.shape && data.shape.window_border) ?? 2
 
+    // The shell's own shape (ADR 0245): a window, a panel or the menu is
+    // square on every theme (its outer corners are 0); what sits inside
+    // it, a tile, a field, a tab, is softly rounded, one size for all.
+    readonly property int radiusOuter: 0
+    readonly property int radiusInner: 12
+    readonly property int radiusSmall: 8
+
     // Type
     readonly property string font: "Inter"
     readonly property string fontFa: "Vazirmatn"
@@ -60,6 +67,12 @@ Singleton {
     // Motion: 160 ms, none when the user asks for reduced motion.
     readonly property bool reducedMotion: Quickshell.env("SIMURVAN_REDUCED_MOTION") === "1"
     readonly property int motion: reducedMotion ? 0 : 160
+    // ADR 0245: one set of durations for the shell's own look: a press or
+    // a hover answers in motionFast, a view arrives in motionSlow, and
+    // leaving is quicker than arriving. One curve for all of them.
+    readonly property int motionFast: reducedMotion ? 0 : 110
+    readonly property int motionSlow: reducedMotion ? 0 : 200
+    readonly property int curve: Easing.OutQuint
 
     function load(text) {
         try {

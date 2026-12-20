@@ -11,8 +11,13 @@ menu, every control; application windows square under a 2 px border.
 - **The bar** (ADR 0187): one square strip along the bottom edge. Every
   part opens its own panel right above it, lit by a 2 px saffron line on
   the side the panel opens; every panel has a key, shown in its header.
-- **The Simurvan menu** (ADR 0188): SUPER+Space, or the bar's saffron
-  square. Every app, every panel and the session in one list.
+- **The Simurvan menu** (ADR 0188, its own look since ADR 0245):
+  SUPER+Space, or the bar's Simurgh. One square card in the middle of the
+  screen, no line around it and one soft shadow, the desktop only lightly
+  dimmed: a strip of tabs (Apps, Settings, Switches, Install, Power), a
+  greeting, the search, your most used apps and live tiles. Inside the
+  shell, only the outer corners are square: tiles, fields and tabs are
+  softly rounded, numbers in tabular figures, no monospace, no capitals.
 - **Nothing sends you to a file.** Every setting the bar or the menu
   reaches is a panel; Monitors tries a change for 15 s before it is kept
   (ADR 0189).

@@ -1,0 +1,254 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016  # literal $ in the bash -c checks, node and python
+# The Simurvan menu's speed budget (ADR 0245), in three parts.
+#
+#  1. The code (always): what makes a frame cost script or layout is not
+#     in the menu or the shell's kit of parts: animations are render-thread
+#     animators (opacity, scale, x, y) or colour fades only, no animated
+#     width, height or custom property, no fast timer, no clock read in a
+#     binding, no blur, no monospace and no capitals; the card is square;
+#     a key walks the search index and never rebuilds it.
+#  2. The search (always, needs node): MenuText.rank over a 500-entry
+#     index, 30 rounds of 20 queries typed letter by letter; the 95th
+#     percentile of one key's search must be within the budget (4 ms) and
+#     within 15% of the stored baseline scaled by this machine's own speed
+#     (a fixed loop timed first, so a slower runner is not a regression).
+#  3. The menu itself (MENU_PERF_LIVE=1, needs sway, grim and quickshell;
+#     CI's headless-compositor job): the real shell in headless sway with
+#     software rendering, the menu opened and closed 20 times through IPC:
+#     the time from the call to the menu's first drawn frame (the shell
+#     logs it with SIMURVAN_PERF=1), median and 95th percentile against
+#     the stored baseline (+15%), and the shell's memory growth over the 20
+#     cycles (at most 12 MiB). Software rendering is not a GPU: these are
+#     gates against regressions, not the design targets of ADR 0245.
+#
+#   tests/menu_perf_test.sh [SIMURVAN_BINARY]
+#
+# MENU_PERF_RECORD=1 writes the measured numbers as the new baseline.
+set -uo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+BASE=$ROOT/tests/fixtures/menu_perf_baseline.json
+PASS=0 FAIL=0
+ok() { # ok NAME CONDITION-EXIT-STATUS
+    if [[ $2 == 0 ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL %s\n' "$1"; fi
+}
+check() { # check NAME CMD...
+    local name=$1
+    shift
+    "$@" >/dev/null 2>&1
+    ok "$name" $?
+}
+
+LA=$ROOT/shell/launcher/Launcher.qml
+KIT=("$ROOT/shell/components/Surface.qml" "$ROOT/shell/components/MenuTab.qml" "$ROOT/shell/components/AppTile.qml" "$ROOT/shell/components/LiveTile.qml" "$ROOT/shell/components/LineSlider.qml")
+MENU=("$LA" "${KIT[@]}")
+
+# ---- 1. The code
+check "the menu and its parts exist" test -s "$LA" -a -s "${KIT[0]}" -a -s "${KIT[1]}" -a -s "${KIT[2]}" -a -s "${KIT[3]}" -a -s "${KIT[4]}"
+check "no animation runs script per frame (NumberAnimation, PropertyAnimation, Smoothed, Spring)" \
+    bash -c '! grep -nE "\b(NumberAnimation|PropertyAnimation|SmoothedAnimation|SpringAnimation|AnchorAnimation|ParentAnimation)\b" "$@"' _ "${MENU[@]}"
+check "nothing animates a size or a place by layout (Behavior on width, height, x, y, implicit*)" \
+    bash -c '! grep -nE "Behavior on (width|height|x|y|implicitWidth|implicitHeight|contentY|anchors)" "$@"' _ "${MENU[@]}"
+check "every Behavior is a render-thread animator or a colour fade" \
+    python3 - "${MENU[@]}" <<'PY'
+import re, sys
+bad = []
+for f in sys.argv[1:]:
+    s = open(f).read()
+    for m in re.finditer(r"Behavior on (\w+)\s*\{\s*(\w+)", s):
+        prop, anim = m.group(1), m.group(2)
+        if anim not in ("OpacityAnimator", "ScaleAnimator", "XAnimator", "YAnimator", "RotationAnimator", "ColorAnimation"):
+            bad.append(f"{f}: Behavior on {prop} uses {anim}")
+        if anim == "ColorAnimation" and prop not in ("color",):
+            bad.append(f"{f}: ColorAnimation on {prop}")
+sys.exit(1 if bad else print("\n".join(bad)) or 0)
+PY
+check "the reveal is animators only (opacity and scale of the card, the dim)" \
+    bash -c 'grep -qF "OpacityAnimator {" "$1" && grep -qF "ScaleAnimator {" "$1" && grep -qF "reveal.restart()" "$1"' _ "$LA"
+check "no timer faster than 100 ms in the menu" \
+    python3 - "${MENU[@]}" <<'PY'
+import re, sys
+for f in sys.argv[1:]:
+    for m in re.finditer(r"Timer\s*\{[^}]*interval:\s*(\d+)", open(f).read(), re.S):
+        if int(m.group(1)) < 100:
+            sys.exit(1)
+PY
+check "no clock read in a binding (Date.now only in handlers)" \
+    bash -c '! grep -nE "^\s*(readonly )?(required )?property [^:]+:.*Date\.now" "$@"' _ "${MENU[@]}"
+check "no blur anywhere in the menu" bash -c '! grep -nE "MultiEffect|FastBlur|GaussianBlur|blurEnabled|ShaderEffect" "$@"' _ "${MENU[@]}"
+check "no monospace and no capitals in the menu" \
+    bash -c '! grep -nE "fontMono|JetBrains|toUpperCase\(|Font\.AllUppercase|SmallCaps" "$@"' _ "${MENU[@]}"
+check "numbers in tabular figures" bash -c 'grep -qF "\"tnum\": 1" "$1"' _ "$LA"
+check "the card is the shell's square surface: radius 0 on every theme, no line around it" \
+    bash -c 'grep -qF "Surface {" "$1" && ! grep -qF "Card {" "$1" && grep -qF "radius: Theme.radiusOuter" "$2" && ! grep -qF "border." "$2" && grep -qE "readonly property int radiusOuter: 0$" "$3"' _ "$LA" "${KIT[0]}" "$ROOT/shell/services/Theme.qml"
+check "the shadow is one pre-blurred picture in nine pieces" \
+    bash -c 'grep -qF "BorderImage {" "$1" && grep -qF "art/shadow.png" "$1" && test -s "$2"' _ "${KIT[0]}" "$ROOT/shell/components/art/shadow.png"
+check "the desktop only lightly dimmed (at most 25%)" \
+    bash -c 'grep -qE "Theme\.dark \? 0\.(1|2)[0-9]? : 0\.[01][0-9]?\)" "$1"' _ "$LA"
+check "a key searches the index, built when the list changes" \
+    bash -c 'grep -qF "readonly property var index: MenuText.indexed(root.items)" "$1" && grep -qF "MenuText.rank(root.index, query" "$1" && ! grep -qE "function search[^}]*root\.items" "$1"' _ "$ROOT/shell/services/Menu.qml"
+check "the window is made once per screen and never unmapped: closed, clear, under every window, with no input and no keys" \
+    bash -c 'grep -qF "visible: true" "$1" && ! grep -qF "visible: open" "$1" && grep -qF "layer: open ? WlrLayer.Overlay : WlrLayer.Background" "$1" && grep -qF "visible: win.open" "$1" && grep -qF "mask: open ? null : closedMask" "$1" && grep -qF "keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None" "$1" && grep -qE "Variants \{\s*$" "$2" && grep -qF "Launcher {}" "$2"' _ "$LA" "$ROOT/shell/shell.qml"
+check "views built only while open (Appearance, Keyboard, Install)" \
+    bash -c '[[ $(grep -c "active: Ui.menuPage" "$1") -ge 3 ]]' _ "$LA"
+check "the lists reuse their rows" bash -c '[[ $(grep -c "reuseItems: true" "$1") -ge 2 ]]' _ "$LA"
+
+check "CI's live run has node for the timed search" bash -c 'grep -qF "pacman -S --noconfirm --needed nodejs && MENU_PERF_LIVE=1 bash tests/menu_perf_test.sh" "$1"' _ "$ROOT/.github/workflows/ci.yml"
+
+# ---- 2. The search, timed
+if command -v node >/dev/null; then
+    out=$(node - "$ROOT/shell/services/MenuText.js" "$BASE" "${MENU_PERF_RECORD:-0}" <<'JS'
+const fs = require("fs");
+const [file, basePath, record] = process.argv.slice(2);
+const src = fs.readFileSync(file, "utf8").replace(/^\.pragma library\s*$/m, "");
+const M = new Function(src + "; return { indexed, rank, fold };")();
+// A machine's own speed: a fixed loop, timed, so the budget scales with it.
+function calib() {
+    const t0 = process.hrtime.bigint();
+    let x = 0;
+    for (let i = 0; i < 3e6; i++) x = (x + i * 7) % 1000003;
+    return [Number(process.hrtime.bigint() - t0) / 1e6, x];
+}
+const words = ["files", "terminal", "browser", "editor", "music", "photos", "settings", "wifi", "bluetooth", "sound", "display", "keyboard", "update", "power", "lock", "theme", "night light", "screenshot", "record", "calculator", "persian", "فارسی", "کیبورد", "تنظیمات"];
+const items = [];
+for (let i = 0; i < 500; i++)
+    items.push({ id: "app:" + i, title: words[i % words.length] + " " + (i % 37 ? "tool " + i : "suite"), words: words[(i * 7) % words.length] + " " + words[(i * 11) % words.length] + " app program " + i, kind: "App" });
+const index = M.indexed(items);
+const used = {};
+for (let i = 0; i < 40; i++) used["app:" + (i * 13)] = [i + 1, 1e9 - i * 3600];
+const typed = ["t", "te", "ter", "term", "f", "fi", "fil", "file", "w", "wi", "wif", "wifi", "ک", "کی", "کیب", "sc", "scr", "zz", "night l", "ph"];
+const times = [];
+for (let round = 0; round < 30; round++)
+    for (const q of typed) {
+        const t0 = process.hrtime.bigint();
+        M.rank(index, q, used, 1e9, 40);
+        times.push(Number(process.hrtime.bigint() - t0) / 1e6);
+    }
+times.sort((a, b) => a - b);
+const p50 = times[Math.floor(times.length * 0.5)], p95 = times[Math.floor(times.length * 0.95)];
+const cal = Math.min(calib()[0], calib()[0], calib()[0]);
+let base = {};
+try { base = JSON.parse(fs.readFileSync(basePath, "utf8")); } catch (e) {}
+const right = M.rank(index, "term", used, 1e9, 1)[0];
+const fa = M.rank(M.indexed([{ id: "a", title: "كيبورد", words: "" }]), "کیب", {}, 1e9, 5).length;
+if (record === "1") {
+    base.search_p95_ms = +p95.toFixed(4);
+    base.search_calibration_ms = +cal.toFixed(3);
+    base.search_budget_ms = 4;
+    fs.writeFileSync(basePath, JSON.stringify(base, null, 2) + "\n");
+}
+const scaled = base.search_p95_ms && base.search_calibration_ms ? base.search_p95_ms * (cal / base.search_calibration_ms) : null;
+console.log(JSON.stringify({ p50, p95, cal, scaled, budget: base.search_budget_ms || 4, right: right ? right.title : "", fa }));
+JS
+)
+    echo "search: $out"
+    if ! parsed=$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["p95"], d["budget"], d["scaled"] if d["scaled"] is not None else "none", d["right"].split()[0] if d["right"] else "-", d["fa"])' "$out" 2>/dev/null); then
+        ok "the search ran (MenuText.indexed, MenuText.rank)" 1
+    else
+        read -r p95 budget scaled right fa <<<"$parsed"
+        check "one key's search on 500 entries: p95 ${p95} ms within the ${budget} ms budget" python3 -c "import sys; sys.exit(0 if $p95 <= $budget else 1)"
+        if [[ $scaled == none ]]; then
+            ok "a stored search baseline (tests/fixtures/menu_perf_baseline.json)" 1
+        else
+            # Within 15% of the baseline, at this machine's speed; under 0.5 ms
+            # the timer's own noise is larger than that, so it always passes.
+            check "search p95 ${p95} ms within 15% of the baseline (${scaled} ms here)" python3 -c "import sys; sys.exit(0 if $p95 <= max($scaled * 1.15, 0.5) else 1)"
+        fi
+        check "the top hit for a common word is right (term: terminal)" test "$right" = terminal
+        check "Arabic and Persian letters find each other (كيبورد by کیب)" test "$fa" = 1
+    fi
+else
+    ok "node to time the search" 1
+fi
+
+# ---- 3. The menu itself, in a headless compositor
+if [[ ${MENU_PERF_LIVE:-0} == 1 ]]; then
+    BIN=${1:?MENU_PERF_LIVE needs the simurvan binary}
+    for t in sway grim qs; do command -v "$t" >/dev/null || { echo "missing: $t"; exit 1; }; done
+    work=$(mktemp -d)
+    export XDG_RUNTIME_DIR=$work/run HOME=$work/home XDG_STATE_HOME=$work/state
+    install -d -m700 "$XDG_RUNTIME_DIR"
+    mkdir -p "$HOME/.config/simurvan" "$XDG_STATE_HOME"
+    "$BIN" theme render quickshell --theme sunset --output "$HOME/.config/simurvan/theme.json" || { echo "theme render failed"; exit 1; }
+    printf 'output HEADLESS-1 resolution 1920x1080\n' >"$work/sway.conf"
+    install -m755 "$(command -v sway)" "$work/sway"
+    WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
+        "$work/sway" --unsupported-gpu -c "$work/sway.conf" >"$work/sway.log" 2>&1 &
+    sway=$!
+    qs=
+    trap 'kill "$qs" "$sway" 2>/dev/null; rm -rf -- "$work"' EXIT
+    for _ in $(seq 1 50); do
+        sock=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -name 'wayland-*' ! -name '*.lock' -print -quit)
+        [[ -n $sock ]] && break
+        sleep 0.2
+    done
+    [[ -n ${sock:-} ]] || { cat "$work/sway.log"; echo "sway did not start"; exit 1; }
+    export WAYLAND_DISPLAY=${sock##*/}
+    SIMURVAN_PERF=1 QT_QPA_PLATFORM=wayland qs -p "${MENU_PERF_SHELL:-$ROOT/shell}" --no-duplicate >"$work/qs.log" 2>&1 &
+    qs=$!
+    sleep "${MENU_PERF_SETTLE:-8}"
+    kill -0 "$qs" 2>/dev/null || { cat "$work/qs.log"; echo "the shell exited"; exit 1; }
+    pid=$qs
+    rss() { awk '/^VmRSS:/ { print $2 }' "/proc/$1/status"; }
+    ipc() { qs -p "${MENU_PERF_SHELL:-$ROOT/shell}" ipc call shell "$@" >/dev/null 2>&1; }
+    # One open and close to warm the caches; then 20 measured.
+    ipc launcher; sleep 0.6; ipc launcher; sleep 0.4
+    before=$(rss "$pid")
+    # Each call's own time, then, once all 20 are done, the frame times the
+    # shell logged (its log is written in blocks, so it is read at the end;
+    # each line carries the time the frame was on the screen).
+    : >"$work/calls"
+    for _ in $(seq 1 20); do
+        date +%s%3N >>"$work/calls"
+        ipc launcher
+        sleep 0.5
+        ipc launcher
+        sleep 0.3
+    done
+    sleep 1
+    grep -o "simurvan-menu: drawn [0-9]*" "$work/qs.log" | awk '{ print $3 }' | tail -n 20 >"$work/drawn"
+    paste -d' ' "$work/calls" "$work/drawn" | awk 'NF == 2 { print $2 - $1 }' >"$work/opens"
+    after=$(rss "$pid")
+    grim -o HEADLESS-1 "$work/last.png" 2>/dev/null || true
+    live=$(python3 - "$work/opens" "$before" "$after" "$BASE" "${MENU_PERF_RECORD:-0}" <<'PY'
+import json, sys
+opens = sorted(int(x) for x in open(sys.argv[1]).read().split() if x.lstrip("-").isdigit())
+before, after = int(sys.argv[2]), int(sys.argv[3])
+base_path, record = sys.argv[4], sys.argv[5]
+try:
+    base = json.load(open(base_path))
+except Exception:
+    base = {}
+p50 = opens[len(opens) // 2] if opens else -1
+p95 = opens[min(len(opens) - 1, int(len(opens) * 0.95))] if opens else -1
+grow = (after - before) / 1024
+if record == "1" and opens:
+    base["open_p50_ms_software"] = p50
+    base["open_p95_ms_software"] = p95
+    json.dump(base, open(base_path, "w"), indent=2)
+    open(base_path, "a").write("\n")
+print(json.dumps({"n": len(opens), "p50": p50, "p95": p95, "grow_mib": round(grow, 2), "base50": base.get("open_p50_ms_software"), "base95": base.get("open_p95_ms_software")}))
+PY
+)
+    echo "menu: $live"
+    read -r n p50 p95 grow b50 b95 < <(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["n"], d["p50"], d["p95"], d["grow_mib"], d["base50"], d["base95"])' "$live")
+    check "the menu drew on all 20 opens ($n)" test "$n" = 20
+    check "memory growth over 20 opens ${grow} MiB, at most 12" python3 -c "import sys; sys.exit(0 if $grow <= 12 else 1)"
+    if [[ $b50 == None ]]; then
+        ok "a stored open baseline for software rendering" 1
+    else
+        # 15% over the baseline, with 8 ms of slack: one frame of the
+        # headless compositor's own clock is noise, not a regression.
+        check "open to first frame p50 ${p50} ms within the baseline ${b50} ms (+15%)" python3 -c "import sys; sys.exit(0 if $p50 <= $b50 * 1.15 + 8 else 1)"
+        check "open to first frame p95 ${p95} ms within the baseline ${b95} ms (+15%)" python3 -c "import sys; sys.exit(0 if $p95 <= $b95 * 1.15 + 8 else 1)"
+    fi
+    if grep -Ei 'is not a type|not installed|ReferenceError|TypeError|SyntaxError|Cannot assign|Unable to assign' "$work/qs.log" | grep -F launcher/; then
+        ok "the menu runs without QML errors" 1
+    else
+        ok "the menu runs without QML errors" 0
+    fi
+fi
+
+echo "menu perf: $PASS passed, $FAIL failed"
+((FAIL == 0))

@@ -5,6 +5,13 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The Simurvan shell's own look, starting with the menu; ADR 0245)
+
+- The Simurvan menu is one square card in the middle of the screen: no line around it, one soft wide shadow, the desktop only lightly dimmed. A strip of tabs on its starting edge (Apps, Settings, Switches, Install, Power; Ctrl+Tab moves between them) replaces the list of groups. Apps greets you by the hour, then the search field, your most used apps as large tiles (Alt+1 to Alt+6) and live tiles: Wi-Fi, Sound with a slider, the theme and the battery. The arrows move over them and Enter opens one. All apps opens the grid of every app. The card keeps one size, and Appearance, Keyboard and Install open inside it.
+- One kit of parts and one set of shapes, type and motion for the shell. Outer corners are square on every theme and inner parts are softly rounded. Numbers use tabular figures, with no monospace and no capitals. Animations run on the render thread only, and every one stops with reduced motion.
+- Search runs over an index built when the list of apps and actions changes, not on every key. Arabic and Persian letters find each other.
+- Tests: `tests/menu_perf_test.sh` (new): the code rules, one key's search timed over 500 entries, and in CI the real menu opened 20 times in a headless compositor (time to the first frame, memory). Also `tests/shell_logic_test.sh` (the index, ranking, tabs, greeting and home moves), `tests/shell_appearance_test.sh` and `tests/shell_hci_test.sh`.
+
 ### Fixed (The machine layer runs sandboxed)
 
 - `simurvan-machine.service` ran `simurvan machine detect` as unrestricted root, though it only reads `/sys` and `/etc/localtime` and writes its generated files in `/etc/simurvan`. It now runs with a read-only system where `/etc/simurvan` is the one writable path (made when missing), no homes, no network, no new privileges, and the kernel's tunables, modules, logs and cgroups out of reach. These are set up as the unit starts and add no work to the boot.

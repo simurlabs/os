@@ -120,6 +120,11 @@ Singleton {
         root.page = "";
         root.parentPage = "";
     }
+    // The shell's reading direction (ADR 0245): the menu's tab strip sits
+    // on the starting edge, the right one when this is on. The interface
+    // is English today (ADR 0138); SIMURVAN_RTL=1 lays it out right to
+    // left, which the previews use to check it.
+    readonly property bool rightToLeft: Quickshell.env("SIMURVAN_RTL") === "1"
     // The launcher (ADR 0188). Panels close first: one surface at a time.
     property bool launcherOpen: false
     // A page inside the menu ("" is the search; "appearance").
