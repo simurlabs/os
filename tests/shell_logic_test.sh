@@ -663,7 +663,9 @@ ok("0245: Up and Down go to the nearest tile of the other row", homeMove(0, 6, 3
 ok("0245: no apps used yet, the tiles alone", homeMove(0, 0, 3, "up") === 0 && homeMove(1, 0, 3, "right") === 2 && homeMove(0, 0, 0, "down") === 0);
 ok("0245: the count leaves out sections and the sum", found([{ kind: "Calc" }, { kind: "Header" }, { kind: "App" }, { kind: "Panel" }]) === 2 && found(null) === 0);
 ok("0245: a theme name as written", themeName("sunset") === "Sunset" && themeName("") === "" && themeName(undefined) === "");
-ok("0245: a match found by folding is lit in the title itself", JSON.stringify(marks("کیب", "كيبورد")) === JSON.stringify([["كيب", true], ["ورد", false]]) && marks("FI", "Files")[0][0] === "Fi" && foldKeep("كي۱‌").length === 4);
+ok("0245: a match found by folding is lit in the title itself", JSON.stringify(marks("کیب", "كيبورد")) === JSON.stringify([["كيب", true], ["ورد", false]]) && marks("FI", "Files")[0][0] === "Fi" && JSON.stringify(marks("İst", "İstanbul")) === JSON.stringify([["İst", true], ["anbul", false]]));
+const fm = foldMap("Aİك");
+ok("0245: the folded title maps back to the title", fm.s === fold("Aİك") && fm.at.length === fm.s.length && fm.at[0] === 0 && fm.at[fm.at.length - 1] === 2 && foldMap("").s === "");
 ok("0245: a row shrinks to fit a narrow screen, never under its least", fit(2000, 92, 7, 10, 0.6) === 1 && Math.abs(fit(560, 92, 7, 10, 0.6) - (560 - 60) / 644) < 1e-9 && fit(200, 92, 7, 10, 0.6) === 0.6 && fit(500, 92, 0, 10, 0.6) === 1);
 ')
 check "ADR 0245: the menu searches Menu.qml's index, with MenuText.rank" bash -c 'grep -qF "MenuText.rank(root.index, query" "$1" && grep -qF "MenuText.indexed(root.items)" "$1"' _ "$ROOT/shell/services/Menu.qml"

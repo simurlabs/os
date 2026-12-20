@@ -98,39 +98,40 @@ function calcCopy(v) {
 // them: [[text, lit], ...] in order. A run at a word start or anywhere
 // first; else the query's letters in order (ff in Firefox).
 function marks(query, title) {
-    // Folded as the search folds (ADR 0245), letter for letter, so a title
-    // written with the Arabic yeh or kaf is lit when the Persian letters
-    // found it, and every place stays the title's own.
+    // Compared as the search compares (ADR 0245): both folded, and each
+    // folded letter kept with the place of the title's letter it came
+    // from, so a title found by folding (the Arabic yeh and kaf, a letter
+    // whose lower case is longer) is lit on its own letters.
     const q = fold(query || "").trim();
     const t = title || "";
     if (q === "") return [[t, false]];
-    const low = foldKeep(t);
+    const m = foldMap(t);
+    const low = m.s;
+    const lit = {};
     let at = -1;
     const re = new RegExp("(^|[\\s\\-_.])" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
     const w = re.exec(low);
     if (w) at = w.index + w[1].length;
     else at = low.indexOf(q);
     if (at >= 0) {
-        const out = [];
-        if (at > 0) out.push([t.slice(0, at), false]);
-        out.push([t.slice(at, at + q.length), true]);
-        if (at + q.length < t.length) out.push([t.slice(at + q.length), false]);
-        return out;
-    }
-    const lit = [];
-    let si = 0;
-    for (const ch of q) {
-        if (ch === " ") continue;
-        const f = low.indexOf(ch, si);
-        if (f < 0) return [[t, false]];
-        lit.push(f);
-        si = f + 1;
+        for (let k = at; k < at + q.length; k++) lit[m.at[k]] = true;
+    } else {
+        let si = 0;
+        for (const ch of q) {
+            if (ch === " ") continue;
+            const f = low.indexOf(ch, si);
+            if (f < 0) return [[t, false]];
+            lit[m.at[f]] = true;
+            si = f + 1;
+        }
     }
     const out = [];
-    for (let k = 0; k < t.length; k++) {
-        const on = lit.indexOf(k) >= 0;
-        if (out.length && out[out.length - 1][1] === on) out[out.length - 1][0] += t[k];
-        else out.push([t[k], on]);
+    for (let i = 0; i < t.length;) {
+        const ch = String.fromCodePoint(t.codePointAt(i));
+        const on = lit[i] === true;
+        if (out.length && out[out.length - 1][1] === on) out[out.length - 1][0] += ch;
+        else out.push([ch, on]);
+        i += ch.length;
     }
     return out;
 }
@@ -239,17 +240,22 @@ function fold(s) {
         .replace(/\u200C/g, " ")
         .replace(/[\u064B-\u065F\u0670]/g, "");
 }
-// The same folding, one letter for one letter, for lighting a match in
-// the title itself: a letter whose lower case is longer, and a mark over a
-// letter, stay as they are.
-function foldKeep(s) {
+// The same folding with a map back: `s` is the folded title and `at[k]`
+// the place in the title of the letter that folded letter k came from.
+function foldMap(t) {
     let out = "";
-    for (const c of String(s === null || s === undefined ? "" : s)) {
-        const low = c.toLowerCase();
-        const f = low.length === c.length ? fold(low) : c;
-        out += f.length === c.length ? f : c;
+    const at = [];
+    const src = String(t === null || t === undefined ? "" : t);
+    for (let i = 0; i < src.length;) {
+        const ch = String.fromCodePoint(src.codePointAt(i));
+        const f = fold(ch);
+        for (let k = 0; k < f.length; k++) {
+            out += f[k];
+            at.push(i);
+        }
+        i += ch.length;
     }
-    return out;
+    return { s: out, at: at };
 }
 // How large a row of `n` items can be in `room`: each `base` wide with
 // `gap` between, scaled down (never under `least` of base) when the row
