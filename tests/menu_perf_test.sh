@@ -80,8 +80,8 @@ check "no blur anywhere in the menu" bash -c '! grep -nE "MultiEffect|FastBlur|G
 check "no monospace and no capitals in the menu" \
     bash -c '! grep -nE "fontMono|JetBrains|toUpperCase\(|Font\.AllUppercase|SmallCaps" "$@"' _ "${MENU[@]}"
 check "numbers in tabular figures" bash -c 'grep -qF "\"tnum\": 1" "$1"' _ "$LA"
-check "the card is the shell's square surface: radius 0 on every theme, edged by the theme's hairline (ADR 0248)" \
-    bash -c 'grep -qF "Surface {" "$1" && ! grep -qF "Card {" "$1" && grep -qF "radius: Theme.radiusOuter" "$2" && grep -qF "border.color: Theme.border" "$2" && grep -qF "border.width: Theme.borderWidth" "$2" && grep -qE "readonly property int radiusOuter: 0$" "$3"' _ "$LA" "${KIT[0]}" "$ROOT/shell/services/Theme.qml"
+check "the card is the shell's square surface: radius 0 on every theme, edged by the theme's hairline (ADR 0248) or, when chosen, like the windows (ADR 0249)" \
+    bash -c 'grep -qF "Surface {" "$1" && ! grep -qF "Card {" "$1" && grep -qF "radius: Theme.radiusOuter" "$2" && grep -qF "border.color: Appearance.edgeLikeWindows ? Theme.accent : Theme.border" "$2" && grep -qF "border.width: Appearance.edgeLikeWindows ? Theme.windowBorder : Theme.borderWidth" "$2" && grep -qE "readonly property int radiusOuter: 0$" "$3"' _ "$LA" "${KIT[0]}" "$ROOT/shell/services/Theme.qml"
 check "the shadow is one pre-blurred picture in nine pieces" \
     bash -c 'grep -qF "BorderImage {" "$1" && grep -qF "art/shadow.png" "$1" && test -s "$2"' _ "${KIT[0]}" "$ROOT/shell/components/art/shadow.png"
 check "the desktop only lightly dimmed (at most 25%)" \

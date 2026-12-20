@@ -68,6 +68,9 @@ pub fn accent_name(id: &str) -> &str {
 }
 pub const GAPS: [u8; 4] = [0, 4, 6, 12];
 pub const TEXT: [&str; 3] = ["small", "normal", "large"];
+/// The menu's and panels' edge (ADR 0249): the theme's hairline, or the
+/// windows' own border (the accent at the window border's width).
+pub const EDGES: [&str; 2] = ["hairline", "window"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -85,6 +88,8 @@ pub struct Choice {
     /// Between windows; the screen's edge gets twice and two more.
     pub gaps: u8,
     pub text: String,
+    /// The menu's and panels' edge: one of [`EDGES`].
+    pub edge: String,
     /// Empty: the theme's colour. Else a picture's full path.
     pub wallpaper: String,
 }
@@ -100,6 +105,7 @@ impl Default for Choice {
             border: simurvan_theme::DEFAULT_WINDOW_BORDER,
             gaps: 6,
             text: "normal".into(),
+            edge: "hairline".into(),
             wallpaper: String::new(),
         }
     }
@@ -130,6 +136,9 @@ pub fn check(c: &Choice) -> Result<(), String> {
     }
     if !TEXT.contains(&c.text.as_str()) {
         return Err("text is small, normal or large".into());
+    }
+    if !EDGES.contains(&c.edge.as_str()) {
+        return Err("edge is hairline or window".into());
     }
     match (minutes(&c.day_from), minutes(&c.night_from)) {
         (Some(d), Some(n)) if d != n => {}
@@ -337,6 +346,7 @@ pub struct Change {
     pub border: Option<u8>,
     pub gaps: Option<u8>,
     pub text: Option<String>,
+    pub edge: Option<String>,
     pub wallpaper: Option<String>,
 }
 
@@ -367,6 +377,9 @@ pub fn changed(mut c: Choice, ch: Change) -> Choice {
     }
     if let Some(v) = ch.text {
         c.text = v;
+    }
+    if let Some(v) = ch.edge {
+        c.edge = v;
     }
     if let Some(v) = ch.wallpaper {
         c.wallpaper = if v == "colour" { String::new() } else { v };
@@ -558,6 +571,10 @@ mod tests {
                 ..ok.clone()
             },
             Choice {
+                edge: "glow".into(),
+                ..ok.clone()
+            },
+            Choice {
                 day_from: "7:00".into(),
                 ..ok.clone()
             },
@@ -622,5 +639,24 @@ mod tests {
             assert_eq!(n.accent, new);
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_edge_is_a_hairline_until_chosen_and_an_old_file_still_reads() {
+        assert_eq!(Choice::default().edge, "hairline");
+        // A file written before the edge knob (ADR 0249) reads as a hairline.
+        let old: Choice = serde_json::from_str(r#"{"theme":"night","border":3}"#).unwrap();
+        assert_eq!(old.edge, "hairline");
+        assert!(check(&old).is_ok());
+        let n = changed(
+            old,
+            Change {
+                edge: Some("window".into()),
+                ..Change::default()
+            },
+        );
+        assert_eq!(n.edge, "window");
+        assert_eq!(n.border, 3, "the edge leaves the windows' border alone");
+        assert!(check(&n).is_ok());
     }
 }

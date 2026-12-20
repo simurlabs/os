@@ -406,6 +406,10 @@ enum AppearanceCmd {
         /// small, normal or large.
         #[arg(long)]
         text: Option<String>,
+        /// The menu's and panels' edge: hairline (the theme's own) or
+        /// window (like the windows' border).
+        #[arg(long, value_parser = ["hairline", "window"])]
+        edge: Option<String>,
         /// A picture's full path, or `colour` for the theme's colour.
         #[arg(long)]
         wallpaper: Option<String>,
@@ -1260,6 +1264,7 @@ fn appearance(c: AppearanceCmd) -> ExitCode {
             border,
             gaps,
             text,
+            edge,
             wallpaper,
         } => appearance_panel::set(
             appearance_panel::Change {
@@ -1271,6 +1276,7 @@ fn appearance(c: AppearanceCmd) -> ExitCode {
                 border,
                 gaps,
                 text,
+                edge,
                 wallpaper,
             },
             &|name, c| theme_apply_named(name, Some(c), false),

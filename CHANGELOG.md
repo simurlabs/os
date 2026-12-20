@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (The menu's and panels' edge can be drawn like the windows'; ADR 0249)
+
+- Appearance has a new choice, "Menu and panel edge": Hairline (the theme's own 1 px line, as before) or Like windows (the accent at the window border's width, 1 to 3 px, the same as the windows' border). The menu, every panel and the tray's menu follow it at once, and the page's live picture shows a panel edged as chosen.
+- Appearance's live picture now stays pinned at the top of the card while the page scrolls, and a row reached with Tab is revealed below it; before, the picture scrolled out of view as soon as the page opened. `simurvan appearance set --edge hairline|window`; a file written before reads as Hairline.
+- Tests: `appearance_panel` unit tests (`the_edge_is_a_hairline_until_chosen_and_an_old_file_still_reads`, `check_refuses_what_the_page_never_offers`), `tests/shell_hci_test.sh`, `tests/menu_perf_test.sh`.
+
 ### Changed (The shell's surface wears a hairline; ADR 0248)
 
 - The menu, every panel and the tray's menu now have a 1 px edge in the theme's border colour. Corners stay square and the shadow is unchanged.
