@@ -131,6 +131,10 @@ ok("docs/THEMES.md shows how to make, check and send a theme",
    and "themes/<name>.toml" in guide and "BUILTIN" in guide and "THEMES" in guide)
 ok("the CLI starts, finds and checks your own themes", "fn theme_new(" in main and "simurvan_theme::find(name)" in main and "fn theme_check(only: Option<&str>)" in main)
 
+# Greptile on #301: an own theme edited since it was tried is rendered
+# again, never shown in its old colours.
+ok("an own theme's cached colours are dropped when the list is read again", re.search(r'for \(const t of l\) \{ if \(t\.own && w\[t\.name\] !== undefined\) \{ delete w\[t\.name\];', svc) is not None)
+
 # Appearance.
 ok("Appearance no longer chooses the theme, the accent or By hour", "component Swatch" not in apv and "Appearance.set({ by_hour" not in apv and "Appearance.set({ accent" not in apv)
 ok("Appearance opens the Themes room", "onClicked: Ui.themes()" in apv)

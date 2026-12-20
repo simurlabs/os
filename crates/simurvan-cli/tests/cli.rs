@@ -1352,3 +1352,33 @@ fn theme_new_refuses_a_taken_name_and_the_room_leaves_out_a_failing_theme() {
     assert!(v.as_array().unwrap().iter().all(|t| t["name"] != "mine"));
     assert!(String::from_utf8_lossy(&o.stderr).contains("warning: mine"));
 }
+
+/// Greptile on #301: a theme whose words run over several lines is still
+/// copied, written from its table.
+#[test]
+fn theme_new_copies_a_theme_with_words_over_several_lines() {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path();
+    assert_eq!(code(&simurvan_in(config, &["theme", "new", "first"])), 0);
+    let file = config.join("simurvan/themes/first.toml");
+    let text = std::fs::read_to_string(&file).unwrap().replace(
+        "description = \"My own, from Sunset\"",
+        "description = \"\"\"\nWarm,\nand low\"\"\"",
+    );
+    std::fs::write(&file, text).unwrap();
+    assert_eq!(code(&simurvan_in(config, &["theme", "check", "first"])), 0);
+    let o = simurvan_in(config, &["theme", "new", "second", "--from", "first"]);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let o = simurvan_in(config, &["theme", "check", "second"]);
+    assert_eq!(String::from_utf8_lossy(&o.stdout), "second: ok\n");
+    let o = simurvan_in(config, &["theme", "list", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let second = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "second")
+        .unwrap()
+        .clone();
+    assert_eq!(second["description"], "My own, from First");
+}

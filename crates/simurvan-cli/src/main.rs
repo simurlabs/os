@@ -1479,11 +1479,25 @@ fn own_theme_text(
             }
         }
     }
-    let t = simurvan_theme::Theme::from_toml_str(&out).map_err(|e| e.to_string())?;
-    if t.name != name {
-        return Err("the new theme's file does not name it".into());
+    // Edited line by line the base keeps its comments; a value over
+    // several lines cannot be, so then the file is written from its table.
+    let names_it =
+        |text: &str| simurvan_theme::Theme::from_toml_str(text).is_ok_and(|t| t.name == name);
+    if names_it(&out) {
+        return Ok(out);
     }
-    Ok(out)
+    let plain = simurvan_theme::retitled(
+        &src,
+        name,
+        &shown,
+        &format!("My own, from {}", base.display_name),
+    )
+    .map_err(|e| e.to_string())?;
+    if names_it(&plain) {
+        Ok(plain)
+    } else {
+        Err(format!("cannot copy theme {}'s file", base.name))
+    }
 }
 
 /// The theme system.toml asks for (`appearance.theme`, ADR 0064), or the

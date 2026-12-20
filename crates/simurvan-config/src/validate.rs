@@ -47,9 +47,55 @@ impl fmt::Display for Diagnostic {
 
 const MAX_KEEP_SNAPSHOTS: u32 = 100;
 
+/// Where a system.toml's own themes are looked for (ADR 0252): the account
+/// the file belongs to, never the reader's when they differ (root under
+/// `sudo`).
+#[derive(Debug, Clone, Copy)]
+pub enum OwnThemes<'a> {
+    /// The reader's own folder (`$XDG_CONFIG_HOME/simurvan/themes`).
+    Reader,
+    /// The `themes` folder beside the system.toml read: read and checked.
+    Beside(&'a Path),
+    /// Beside a system.toml a more privileged reader reads for `uid`: a
+    /// theme counts when its file is a regular file `uid` owns. Nothing is
+    /// followed or read, as for the file itself.
+    OwnedBy(&'a Path, u32),
+}
+
+impl OwnThemes<'_> {
+    fn has(self, name: &str) -> bool {
+        match self {
+            Self::Reader => matches!(simurvan_theme::find(name), Some(Ok(_))),
+            Self::Beside(config) => config.parent().is_some_and(|d| {
+                matches!(simurvan_theme::own_in(&d.join("themes"), name), Some(Ok(_)))
+            }),
+            Self::OwnedBy(config, uid) => {
+                use std::os::unix::fs::MetadataExt as _;
+                simurvan_theme::own_name_ok(name)
+                    && config.parent().is_some_and(|d| {
+                        let dir = d.join("themes");
+                        let own =
+                            |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.uid() == uid);
+                        let file = dir.join(format!("{name}.toml"));
+                        own(&dir)
+                            && std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir())
+                            && std::fs::symlink_metadata(&file)
+                                .is_ok_and(|m| m.is_file() && m.uid() == uid)
+                    })
+            }
+        }
+    }
+}
+
 impl SystemConfig {
     /// Run every semantic rule and return all findings, errors first.
     pub fn validate(&self) -> Vec<Diagnostic> {
+        self.validate_with(OwnThemes::Reader)
+    }
+
+    /// [`SystemConfig::validate`], with the person's own themes looked for
+    /// where `own` says (ADR 0252).
+    pub fn validate_with(&self, own: OwnThemes<'_>) -> Vec<Diagnostic> {
         let mut out = Vec::new();
 
         if self.schema_version != crate::SCHEMA_VERSION {
@@ -64,7 +110,7 @@ impl SystemConfig {
         }
 
         self.validate_system(&mut out);
-        self.validate_appearance(&mut out);
+        self.validate_appearance(&mut out, own);
         self.validate_keybindings(&mut out);
         self.validate_apps(&mut out);
         validate_update(&self.update, &mut out);
@@ -112,7 +158,7 @@ impl SystemConfig {
         }
     }
 
-    fn validate_appearance(&self, out: &mut Vec<Diagnostic>) {
+    fn validate_appearance(&self, out: &mut Vec<Diagnostic>, own: OwnThemes<'_>) {
         let a = &self.appearance;
         if !(6..=32).contains(&a.font_size) {
             out.push(Diagnostic::error(
@@ -133,7 +179,7 @@ impl SystemConfig {
         if !simurvan_theme::BUILTIN
             .iter()
             .any(|(name, _)| *name == theme)
-            && !matches!(simurvan_theme::find(theme), Some(Ok(_)))
+            && !own.has(theme)
         {
             let names: Vec<&str> = simurvan_theme::BUILTIN.iter().map(|(n, _)| *n).collect();
             out.push(Diagnostic::error(

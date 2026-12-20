@@ -352,15 +352,40 @@ pub fn builtin(name: &str) -> Option<Result<Theme, ThemeError>> {
 /// The folder of a person's own themes (ADR 0252):
 /// `$XDG_CONFIG_HOME/simurvan/themes`, else `~/.config/simurvan/themes`.
 pub fn own_dir() -> Option<PathBuf> {
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME")
-                .filter(|v| !v.is_empty())
-                .map(|h| PathBuf::from(h).join(".config"))
-        })?;
+    own_dir_from(
+        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from),
+        std::env::var_os("HOME").map(PathBuf::from),
+    )
+}
+
+/// [`own_dir`] from the two variables; a relative value is ignored, as the
+/// XDG spec says and as system.toml's own lookup does.
+pub fn own_dir_from(xdg: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+    let config = xdg
+        .filter(|p| p.is_absolute())
+        .or_else(|| home.filter(|p| p.is_absolute()).map(|h| h.join(".config")))?;
     Some(config.join("simurvan").join("themes"))
+}
+
+/// A theme's text with a new name, name as shown and words (ADR 0252),
+/// written from its parsed table: for a file whose lines cannot be edited
+/// one by one (a value over several lines). Its comments are not kept.
+///
+/// # Errors
+/// The text is not TOML, or the result cannot be written.
+pub fn retitled(src: &str, name: &str, shown: &str, words: &str) -> Result<String, ThemeError> {
+    let mut t: toml::Table = toml::from_str(src).map_err(|e| ThemeError::Parse(Box::new(e)))?;
+    for (k, v) in [
+        ("name", name),
+        ("display_name", shown),
+        ("description", words),
+    ] {
+        t.insert(k.to_owned(), toml::Value::String(v.to_owned()));
+    }
+    toml::to_string(&t).map_err(|e| ThemeError::Read {
+        path: format!("{name}.toml"),
+        why: e.to_string(),
+    })
 }
 
 /// A name a person's own theme may have (ADR 0252): a lowercase letter,
@@ -525,6 +550,24 @@ mod tests {
         for good in ["forest", "forest-night", "f2", &"a".repeat(32)] {
             assert!(own_name_ok(good), "{good:?}");
         }
+    }
+
+    // Greptile on #301: a relative XDG_CONFIG_HOME is ignored, as the XDG
+    // spec says, so a theme never depends on the working folder.
+    #[test]
+    fn own_themes_never_live_under_a_relative_folder() {
+        let p = |s: &str| Some(PathBuf::from(s));
+        assert_eq!(own_dir_from(p("/c"), p("/h")), p("/c/simurvan/themes"));
+        assert_eq!(
+            own_dir_from(p("rel"), p("/h")),
+            p("/h/.config/simurvan/themes")
+        );
+        assert_eq!(
+            own_dir_from(p(""), p("/h")),
+            p("/h/.config/simurvan/themes")
+        );
+        assert_eq!(own_dir_from(p("rel"), p("also-rel")), None);
+        assert_eq!(own_dir_from(None, None), None);
     }
 
     // ADR 0252: its picture beside its file, else one Simurvan installs.
