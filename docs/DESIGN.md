@@ -13,7 +13,7 @@ menu, every control; application windows square under a 2 px border.
   menu (ADR 0246); every panel has a key.
 - **The Simurvan menu** (ADR 0188, its own look since ADR 0245):
   SUPER+Space, or the bar's Simurgh. One square card in the middle of the
-  screen, no line around it and one soft shadow, the desktop only lightly
+  screen, edged by the theme's 1 px hairline (ADR 0248) and one soft shadow, the desktop only lightly
   dimmed: a strip of tabs (Apps, Settings, Switches, Install, Power), a
   greeting, the search, your most used apps and live tiles. Inside the
   shell, only the outer corners are square: tiles, fields and tabs are

@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The shell's surface wears a hairline; ADR 0248)
+
+- The menu, every panel and the tray's menu now have a 1 px edge in the theme's border colour. Corners stay square and the shadow is unchanged.
+- Tests: `tests/menu_perf_test.sh`.
+
 ### Changed (The bar's type and its popups; ADR 0247)
 
 - The bar's clock, date, workspaces, branch and timer, the on-screen levels and the notifications use Inter with tabular figures. There is no monospace left in the shell.

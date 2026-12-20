@@ -2,8 +2,10 @@ import QtQuick
 import qs.services
 
 // The shell's own surface (ADR 0245): the menu's card, and in time every
-// panel's. Opaque, square at its outer corners on every theme, no line
-// around it; it stands off the desktop by one soft, wide shadow, a single
+// panel's. Opaque, square at its outer corners on every theme, edged by
+// the theme's own hairline (ADR 0248, Saman's choice on 2026-12-20) drawn
+// over its content so a filled strip at its edge never hides it; it
+// stands off the desktop by one soft, wide shadow, a single
 // pre-blurred picture drawn as nine pieces (art/shadow.png), so it costs
 // the same as a rectangle on every renderer and never blurs anything live.
 Item {
@@ -38,5 +40,13 @@ Item {
     Item {
         id: inner
         anchors.fill: parent
+    }
+    // The hairline: the theme's border colour and width, over everything.
+    Rectangle {
+        anchors.fill: parent
+        radius: Theme.radiusOuter
+        color: "transparent"
+        border.color: Theme.border
+        border.width: Theme.borderWidth
     }
 }
