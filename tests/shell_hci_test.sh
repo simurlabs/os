@@ -111,7 +111,8 @@ ok("Headers carry only the back arrow, the title and an optional control", "KeyC
 ok("The keys at the foot show only once the keyboard is in use", "visible: Ui.keysShown" in kh and "property bool keysShown: false" in ui)
 ok("The keys at the foot are quiet words: no boxes, no line above", "Rectangle" not in kh and "border" not in kh)
 ok("A click opens a panel without the keys; bar mode with them", "root.keysShown = root.barMode;" in ui)
-ok("A panel's key or any key pressed in it shows the keys", "Ui.toggle(page); Ui.keysShown = true;" in sh and "Ui.keysShown = true;\n                if (k === Qt.Key_Escape)" in pn)
+# (ADR 0246: the page sits one level deeper, so the indentation is not part of the check)
+ok("A panel's key or any key pressed in it shows the keys", "Ui.toggle(page); Ui.keysShown = true;" in sh and re.search(r"Ui\.keysShown = true;\n\s*if \(k === Qt\.Key_Escape\)", pn) is not None)
 ok("Wi-Fi numbers show only once the keyboard is in use", "visible: Ui.keysShown" in wr)
 np = rd("shell/panels/pages/NotificationsPage.qml")
 # ADR 0225 gives each app's header its icon (22 px) and count, as Saman chose.
