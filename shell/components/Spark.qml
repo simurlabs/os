@@ -20,16 +20,17 @@ Item {
         anchors.left: parent.left
         anchors.top: parent.top
         text: root.label
-        font.family: Theme.fontMono
-        font.pixelSize: 10
-        font.letterSpacing: 1
+        font.family: Theme.font
+        font.features: { "tnum": 1 }
+        font.pixelSize: 11
         color: Theme.muted
     }
     Text {
         anchors.right: parent.right
         anchors.baseline: lab.baseline
         text: root.value
-        font.family: Theme.fontMono
+        font.family: Theme.font
+        font.features: { "tnum": 1 }
         font.pixelSize: 12
         font.weight: Font.Medium
         color: Theme.text

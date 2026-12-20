@@ -21,7 +21,7 @@ Item {
             visible: root.showBack
             width: 28
             height: 28
-            radius: Theme.radiusControl
+            radius: Theme.radiusSmall
             color: backMouse.containsMouse ? Theme.raised : "transparent"
             // For a screen reader (audit UI-6).
             Accessible.role: Accessible.Button

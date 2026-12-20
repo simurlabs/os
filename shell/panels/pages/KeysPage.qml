@@ -159,7 +159,7 @@ FocusScope {
                     Layout.fillWidth: true
                     Layout.preferredWidth: 1
                     implicitHeight: root.tileHeight
-                    radius: Theme.radiusControl
+                    radius: Theme.radiusSmall
                     color: tileMouse.containsMouse ? Theme.raised : Theme.surface
                     border.color: Theme.border
                     border.width: Theme.borderWidth
@@ -197,7 +197,7 @@ FocusScope {
             visible: root.mode !== "top"
             Layout.fillWidth: true
             implicitHeight: root.bandHeight
-            radius: Theme.radiusControl
+            radius: Theme.radiusSmall
             color: Theme.surface
             border.color: root.mode === "answer" ? Theme.accent : Theme.border
             border.width: root.mode === "answer" ? 2 : Theme.borderWidth
@@ -267,7 +267,7 @@ FocusScope {
                         readonly property bool on: root.q === "" ? root.group === modelData.id : modelData.id === ""
                         width: chipContent.implicitWidth + 24
                         height: 38
-                        radius: Theme.radiusControl
+                        radius: Theme.radiusSmall
                         color: on ? Theme.accent : chipMouse.containsMouse ? Theme.surface : Theme.raised
                         Accessible.role: Accessible.Button
                         Accessible.name: chip.modelData.title + ", key " + chip.modelData.digit + (chip.on ? ", shown" : "")
@@ -278,7 +278,8 @@ FocusScope {
                             Label {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: chip.modelData.digit
-                                font.family: Theme.fontMono
+                                font.family: Theme.font
+                                font.features: { "tnum": 1 }
                                 small: true
                                 color: chip.on ? Theme.accentInk : Theme.muted
                             }
@@ -306,7 +307,7 @@ FocusScope {
                 anchors.verticalCenter: parent.verticalCenter
                 width: pressContent.implicitWidth + 24
                 height: 38
-                radius: Theme.radiusControl
+                radius: Theme.radiusSmall
                 color: root.waiting ? Theme.accent : pressMouse.containsMouse ? Theme.surface : Theme.raised
                 Accessible.role: Accessible.Button
                 Accessible.name: "Press a key, Tab"
@@ -332,7 +333,8 @@ FocusScope {
                         anchors.verticalCenter: parent.verticalCenter
                         visible: !root.waiting
                         text: "Tab"
-                        font.family: Theme.fontMono
+                        font.family: Theme.font
+                        font.features: { "tnum": 1 }
                         small: true
                         color: Theme.muted
                     }
@@ -405,7 +407,7 @@ FocusScope {
                                         readonly property bool on: root.selAction !== null && root.selAction.id === a.id && (root.answered || root.q !== "")
                                         width: entry.width
                                         height: 34
-                                        radius: Theme.radiusControl
+                                        radius: Theme.radiusSmall
                                         color: on ? Theme.accentSoft : rowMouse.containsMouse ? Theme.raised : "transparent"
                                         border.color: on ? Theme.accent : "transparent"
                                         border.width: on ? 2 : 0

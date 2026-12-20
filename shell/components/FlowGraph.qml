@@ -88,7 +88,8 @@ Item {
                 }
                 Text {
                     text: parent.modelData[0] + " " + parent.modelData[1]
-                    font.family: Theme.fontMono
+                    font.family: Theme.font
+                    font.features: { "tnum": 1 }
                     font.pixelSize: 12
                     font.weight: Font.Medium
                     color: Theme.text

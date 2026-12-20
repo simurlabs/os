@@ -90,7 +90,7 @@ FocusScope {
                         readonly property bool on: modelData.id === root.current
                         width: 176
                         height: 42
-                        radius: Theme.radiusControl
+                        radius: Theme.radiusSmall
                         color: on ? Theme.raised : tabMouse.containsMouse ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.5) : "transparent"
                         Behavior on color { ColorAnimation { duration: Theme.motion / 2 } }
                         Accessible.role: Accessible.PageTab
@@ -148,7 +148,7 @@ FocusScope {
                     readonly property bool busy: Installs.job !== null && Installs.job.id === modelData.id
                     width: ListView.view.width
                     height: 60
-                    radius: Theme.radiusControl
+                    radius: Theme.radiusSmall
                     color: chosen ? Theme.raised : rowMouse.containsMouse ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.5) : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.motion / 2 } }
                     Accessible.role: Accessible.ListItem
@@ -168,7 +168,7 @@ FocusScope {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 38
                         height: 38
-                        radius: Theme.radiusControl
+                        radius: Theme.radiusSmall
                         color: row.modelData.installed ? Theme.accentSoft : Theme.raised
                         border.color: row.chosen ? Theme.border : "transparent"
                         border.width: Theme.borderWidth

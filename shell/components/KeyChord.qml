@@ -28,7 +28,7 @@ Row {
             required property var modelData
             width: Math.round(Math.max(root.capHeight, (modelData.super ? sym.width : word.implicitWidth) + (root.large ? 22 : 14)))
             height: root.capHeight
-            radius: Theme.radiusControl
+            radius: Theme.radiusSmall
             color: root.quiet ? "transparent" : Theme.raised
             border.color: Theme.border
             border.width: Theme.borderWidth

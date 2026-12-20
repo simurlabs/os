@@ -29,12 +29,16 @@ FocusScope {
         }
     }
 
+    // ADR 0246: a soft raised tile, as the menu's live tiles; the chosen
+    // one and the one whose view is open wear a thin accent ring.
     Rectangle {
         anchors.fill: parent
-        radius: Theme.radiusControl
-        color: root.selected ? Theme.raised : hover.hovered ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.5) : "transparent"
-        border.color: root.open ? Theme.accent : Theme.border
-        border.width: Theme.borderWidth
+        radius: Theme.radiusInner
+        color: hover.hovered && !root.selected ? Qt.lighter(Theme.raised, Theme.dark ? 1.12 : 0.97) : Theme.raised
+        border.color: Theme.accent
+        border.width: root.selected || root.open ? 2 : 0
+        scale: tap.pressed ? 0.97 : 1
+        transformOrigin: Item.Center
         Behavior on color {
             ColorAnimation {
                 duration: Theme.motion
@@ -59,7 +63,8 @@ FocusScope {
         anchors.margins: 9
         visible: Ui.keysShown && root.key !== ""
         text: root.key
-        font.family: Theme.fontMono
+        font.family: Theme.font
+        font.features: { "tnum": 1 }
         font.pixelSize: 10
         color: root.selected ? Theme.accent : Theme.muted
     }
@@ -107,6 +112,7 @@ FocusScope {
         }
     }
     MouseArea {
+        id: tap
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
         onClicked: {

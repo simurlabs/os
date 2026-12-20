@@ -181,7 +181,7 @@ FocusScope {
                         readonly property bool on: chip.modelData === root.p
                         width: chipRow.implicitWidth + 20
                         height: 28
-                        radius: Theme.radiusControl
+                        radius: Theme.radiusSmall
                         // Fills only, as the do not disturb chips (ADR 0225).
                         color: on ? Theme.accent : chipHover.hovered ? Theme.surface : Theme.raised
                         Accessible.role: Accessible.RadioButton
@@ -218,7 +218,7 @@ FocusScope {
                                 visible: chip.modelData.isPlaying
                                 width: 6
                                 height: 6
-                                radius: Theme.radiusControl
+                                radius: Theme.radiusSmall
                                 color: chip.on ? Theme.accentInk : Theme.accent
                             }
                         }
@@ -274,7 +274,7 @@ FocusScope {
                     anchors.margins: 6
                     width: 30
                     height: 30
-                    radius: Theme.radiusControl
+                    radius: Theme.radiusSmall
                     color: Theme.raised
                     border.color: Theme.border
                     border.width: Theme.borderWidth
@@ -420,14 +420,14 @@ FocusScope {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width
                     height: 4
-                    radius: Theme.radiusControl
+                    radius: Theme.radiusSmall
                     color: Theme.raised
                 }
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width * line.shown
                     height: 4
-                    radius: Theme.radiusControl
+                    radius: Theme.radiusSmall
                     color: Theme.accent
                     Behavior on width {
                         enabled: !Theme.reducedMotion && !line.dragging
@@ -442,7 +442,7 @@ FocusScope {
                     x: parent.width * line.shown - width / 2
                     width: 12
                     height: 12
-                    radius: Theme.radiusControl
+                    radius: Theme.radiusSmall
                     color: Theme.surface
                     border.color: Theme.accent
                     border.width: 2
@@ -521,14 +521,14 @@ FocusScope {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width
                     height: 4
-                    radius: Theme.radiusControl
+                    radius: Theme.radiusSmall
                     color: Theme.raised
                 }
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: parent.width * Math.max(0, Math.min(1, Media.volume))
                     height: 4
-                    radius: Theme.radiusControl
+                    radius: Theme.radiusSmall
                     color: Theme.accent
                 }
                 Rectangle {
@@ -536,7 +536,7 @@ FocusScope {
                     x: parent.width * Math.max(0, Math.min(1, Media.volume)) - width / 2
                     width: 12
                     height: 12
-                    radius: Theme.radiusControl
+                    radius: Theme.radiusSmall
                     color: Theme.surface
                     border.color: Theme.accent
                     border.width: 2
@@ -598,7 +598,7 @@ FocusScope {
         signal clicked
         implicitWidth: 36
         implicitHeight: 28
-        radius: Theme.radiusControl
+        radius: Theme.radiusSmall
         color: on ? Theme.accent : ocHover.hovered ? Theme.surface : Theme.raised
         Accessible.role: Accessible.CheckBox
         Accessible.name: label

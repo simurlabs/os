@@ -9,8 +9,8 @@ be undone. **Every corner is square** (ADR 0185): the bar, the panels, the
 menu, every control; application windows square under a 2 px border.
 
 - **The bar** (ADR 0187): one square strip along the bottom edge. Every
-  part opens its own panel right above it, lit by a 2 px saffron line on
-  the side the panel opens; every panel has a key, shown in its header.
+  part opens its own panel right above it, on the shell's surface like the
+  menu (ADR 0246); every panel has a key.
 - **The Simurvan menu** (ADR 0188, its own look since ADR 0245):
   SUPER+Space, or the bar's Simurgh. One square card in the middle of the
   screen, no line around it and one soft shadow, the desktop only lightly

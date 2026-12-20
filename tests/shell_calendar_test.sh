@@ -34,7 +34,8 @@ ok("the chosen day's number comes first, large", "text: root.chosen.getDate()" i
 ok("the days have no borders", "border.color" not in page and "border.width" not in page)
 ok("other months' days stay, faint", "!day.inMonth ? Theme.border" in page)
 ok("today is a square of accent, the chosen day a quiet fill", "day.isToday ? Theme.accent" in page and "day.isChosen ? Theme.raised" in page)
-ok("no rounded corners", "radius" not in page)
+# changed (ADR 0246): the day tiles are softly rounded inside the square panel, one size for all
+ok("the day tiles share the shell's one inner corner", page.count("radius:") == 1 and "radius: Theme.radiusSmall" in page)
 ok("arrows move the chosen day by a day and a week", "byDays(-1)" in page and "byDays(7)" in page)
 ok("crossing a month's edge turns the month", "function choose(d)" in page and "slide.restart()" in page)
 ok("Page Up and Page Down turn a month", "Qt.Key_PageUp" in page and "byMonths(1)" in page)
@@ -47,7 +48,8 @@ ok("the slide is still with reduced motion", "Theme.reducedMotion ? 1 : 0.2" in 
 ok("always six weeks, so the month is the same square", "const weeks = 6;" in page)
 ok("each day is a square tile", "width: grid.tile" in page and "height: grid.tile" in page and "Math.min(cellW, cellH)" in page)
 panel = rd("shell/panels/Panel.qml")
-ok("the panel is a square: as tall as it is wide", "implicitHeight: preferredWidth - 32" in page and "page.item.implicitHeight + 32" in panel)
+# changed (ADR 0246): the panel's margins are 18, so 36 between them
+ok("the panel is a square: as tall as it is wide", "implicitHeight: preferredWidth - 36" in page and "page.item.implicitHeight + 36" in panel and "anchors.margins: 18" in panel)
 ok("the panel is large: up to 820 px, never under 560", "readonly property int largest: 820" in page and "Math.max(560, Math.min(largest," in page)
 ok("ADR 0216: it fits the screen's height above the bar", "Screen.height - 120" in page)
 ok("ADR 0216: every day of the month is a visible square tile", "Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.32)" in page)

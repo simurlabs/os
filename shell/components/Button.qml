@@ -12,10 +12,11 @@ Rectangle {
 
     implicitHeight: 36
     implicitWidth: row.implicitWidth + 28
-    radius: Theme.radiusControl
-    color: primary ? Theme.accent : (danger ? Theme.dangerSoft : (mouse.containsMouse ? Theme.raised : Theme.surface))
-    border.color: primary ? Theme.accent : (danger ? Theme.dangerSoft : Theme.border)
-    border.width: 1
+    // ADR 0246: a filled, softly rounded button with no line around it,
+    // a tone lighter under the pointer, dipping the moment it is pressed.
+    radius: Theme.radiusSmall
+    color: primary ? Theme.accent : (danger ? Theme.dangerSoft : (mouse.containsMouse ? Qt.lighter(Theme.raised, Theme.dark ? 1.18 : 0.96) : Theme.raised))
+    scale: mouse.pressed ? 0.97 : 1
     activeFocusOnTab: true
     // For a screen reader (audit UI-6): its words, or `label` when the
     // words alone do not say what it does.

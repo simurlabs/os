@@ -16,7 +16,7 @@ Rectangle {
     Accessible.focusable: true
 
     implicitHeight: 38
-    radius: Theme.radiusControl
+    radius: Theme.radiusSmall
     // Chosen by the keyboard: a quiet warm fill, no ring (ADR 0200 rule 3;
     // a ring inside the panel's frame read as a second frame, ADR 0202).
     color: activeFocus ? Theme.accentSoft : Theme.raised
@@ -43,7 +43,7 @@ Rectangle {
                 required property var modelData
                 width: (root.width - 6) / root.options.length
                 height: parent.height
-                radius: Math.max(0, Theme.radiusControl - 2)
+                radius: Math.max(0, Theme.radiusSmall - 2)
                 color: modelData.id === root.current ? Theme.surface : "transparent"
                 Accessible.role: Accessible.RadioButton
                 Accessible.name: modelData.label

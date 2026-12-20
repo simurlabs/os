@@ -18,6 +18,7 @@ designed around one rule: *it never breaks.*
 
 The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands in alpha 2.
 
+- Every panel in the same new look as the Simurvan menu: one surface, soft inner corners, a pill switch, and sliders that follow your hand, opening without a wait, by [@itscallssh](https://github.com/itscallssh)
 - A new look for the Simurvan menu, our own: one square card with tabs, a greeting, your most used apps and live Wi-Fi, Sound and theme tiles, with search that answers as you type, by [@itscallssh](https://github.com/itscallssh)
 ### Headline features
 

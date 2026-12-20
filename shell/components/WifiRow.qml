@@ -97,7 +97,8 @@ FocusScope {
             width: visible ? 14 : 0
             text: row.number > 0 && row.number < 10 ? String(row.number) : ""
             small: true
-            font.family: Theme.fontMono
+            font.family: Theme.font
+            font.features: { "tnum": 1 }
             color: row.selected ? Theme.accent : Theme.muted
         }
         SignalBars {

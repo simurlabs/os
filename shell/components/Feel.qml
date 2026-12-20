@@ -24,6 +24,8 @@ Item {
 
     Rectangle {
         anchors.fill: parent
+        // Softly rounded inside the square panel (ADR 0246).
+        radius: Theme.radiusSmall
         color: root.armed ? Theme.dangerSoft
              : root.selected ? Theme.raised
              : root.hovered ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.5)

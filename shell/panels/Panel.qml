@@ -19,33 +19,63 @@ PanelWindow {
     }
     readonly property bool open: Ui.page !== "" && onThisScreen
 
-    visible: open
+    // Made once per screen and never taken off it, as the menu's (ADR
+    // 0245, 0246): closed, the window is clear, sits under every window,
+    // takes no pointer and no keys; opening lifts it over everything. The
+    // keyboard mode changes on a surface that stays mapped, which
+    // compositors honour (it was constant only while the window was
+    // unmapped on every close). The page itself is still built only while
+    // open.
+    visible: true
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     anchors { top: true; bottom: true; left: true; right: true }
+    mask: open ? null : closedMask
+    Region { id: closedMask }
     WlrLayershell.namespace: "simurvan-panel"
-    WlrLayershell.layer: WlrLayer.Overlay
-    // Constant on purpose: the window is unmapped while closed, so it only
-    // holds the keyboard while open. Switching the mode on a surface that
-    // is being mapped is not reliably honored by compositors.
-    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+    WlrLayershell.layer: open ? WlrLayer.Overlay : WlrLayer.Background
+    WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+
+    // tests/menu_perf_test.sh: the first frame after opening.
+    PerfProbe { name: "panel"; armed: win.open }
 
     // Click outside the card closes.
     MouseArea {
         anchors.fill: parent
+        enabled: win.open
         onClicked: Ui.close()
     }
 
-    Card {
+    // The reveal (ADR 0246): the card grows from 98% toward the bar and
+    // fades in, on the render thread; nothing with reduced motion.
+    ParallelAnimation {
+        id: reveal
+        OpacityAnimator { target: card; from: 0.4; to: 1; duration: Theme.motionSlow; easing.type: Theme.curve }
+        ScaleAnimator { target: card; from: 0.98; to: 1; duration: Theme.motionSlow; easing.type: Theme.curve }
+    }
+    onOpenChanged: {
+        if (!open) {
+            reveal.stop();
+        } else if (Theme.reducedMotion) {
+            card.opacity = 1;
+            card.scale = 1;
+        } else {
+            reveal.restart();
+        }
+    }
+
+    // The shell's own surface (ADR 0245): square, no line, one soft shadow.
+    Surface {
         id: card
-        frame: true
+        visible: win.open
+        transformOrigin: Ui.barOnTop ? Item.Top : Item.Bottom
         // The panels section (ADR 0028 layers).
         // ADR 0187: over the bar's cell that opens it, square to the bar,
         // never off the screen; the keys panel (no cell) in the middle.
         readonly property int barHeight: Layers.bar.height || 34
         readonly property real anchorX: Ui.anchorFor(Ui.page, win.modelData ? win.modelData.name : "")
         width: page.item && page.item.preferredWidth ? page.item.preferredWidth : (Layers.panels.width || 400)
-        height: Math.min(page.item ? page.item.implicitHeight + 32 : 200, win.height - barHeight - 48)
+        height: Math.min(page.item ? page.item.implicitHeight + 36 : 200, win.height - barHeight - 48)
         x: {
             const w = win.width;
             const want = anchorX < 0 ? (w - width) / 2 : anchorX - width / 2;
@@ -53,7 +83,6 @@ PanelWindow {
         }
         // Square to the bar, on whichever edge it sits (ADR 0191).
         y: Ui.barOnTop ? barHeight + 8 : parent.height - height - barHeight - 8
-        clip: true
 
         // Swallow clicks so they do not close the panel.
         MouseArea { anchors.fill: parent }
@@ -61,7 +90,8 @@ PanelWindow {
         FocusScope {
             id: scope
             anchors.fill: parent
-            anchors.margins: 16
+            anchors.margins: 18
+            clip: true
             focus: true
 
             function move(forward) {
@@ -95,8 +125,5 @@ PanelWindow {
                 })
             }
         }
-
-        opacity: win.open ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: Theme.motion } }
     }
 }

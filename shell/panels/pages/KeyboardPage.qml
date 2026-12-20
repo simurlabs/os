@@ -131,7 +131,7 @@ FocusScope {
                         readonly property bool cursor: chips.activeFocus && index === chips.at
                         width: Math.min(flow.width, chipRow.implicitWidth + 28)
                         height: 44
-                        radius: Theme.radiusControl
+                        radius: Theme.radiusSmall
                         // Fills only (ADR 0200): the one typing takes the
                         // accent, the keyboard's a soft accent, the rest a
                         // quiet fill.
@@ -154,7 +154,8 @@ FocusScope {
                             Text {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: Keyboard.shortOf(chip.modelData.layout)
-                                font.family: Theme.fontMono
+                                font.family: Theme.font
+                                font.features: { "tnum": 1 }
                                 font.pixelSize: 12
                                 font.weight: Font.Bold
                                 color: chip.on ? Theme.accentInk : chip.cursor ? Theme.accent : Theme.subtext
@@ -186,7 +187,7 @@ FocusScope {
                     readonly property bool cursor: chips.activeFocus && chips.at === root.count
                     width: addRow.implicitWidth + 28
                     height: 44
-                    radius: Theme.radiusControl
+                    radius: Theme.radiusSmall
                     color: cursor ? Theme.accentSoft : addHover.hovered ? Theme.surface : "transparent"
                     border.color: cursor ? "transparent" : Theme.border
                     border.width: Theme.borderWidth

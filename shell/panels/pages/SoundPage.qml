@@ -257,7 +257,7 @@ FocusScope {
                     }
                     Rectangle {
                         anchors.fill: parent
-                        radius: Theme.radiusControl
+                        radius: Theme.radiusSmall
                         color: chip.selected ? Theme.raised : hov.hovered ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.5) : "transparent"
                         border.color: chip.inUse ? Theme.accent : Theme.border
                         border.width: Theme.borderWidth

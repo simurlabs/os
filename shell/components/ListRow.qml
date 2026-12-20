@@ -24,7 +24,7 @@ Rectangle {
     Accessible.onPressAction: root.activated()
 
     implicitHeight: 44
-    radius: Theme.radiusControl
+    radius: Theme.radiusSmall
     color: current ? Theme.accentSoft : (mouse.containsMouse ? Theme.raised : "transparent")
     activeFocusOnTab: true
 
@@ -44,7 +44,8 @@ Rectangle {
         width: root.mark !== "" ? 14 : 0
         visible: root.mark !== ""
         text: root.mark
-        font.family: Theme.fontMono
+        font.family: Theme.font
+        font.features: { "tnum": 1 }
         font.pixelSize: 11
         color: root.activeFocus ? Theme.accent : Theme.muted
     }

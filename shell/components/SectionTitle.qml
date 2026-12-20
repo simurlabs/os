@@ -1,7 +1,8 @@
 import QtQuick
 import qs.services
 
-// A small all-caps heading with an optional note on the right.
+// A small heading in sentence case, with an optional note on the right
+// (ADR 0246: no capitals and no letter spacing, as the menu's sections).
 Item {
     property string text: ""
     property string note: ""
@@ -11,11 +12,10 @@ Item {
         anchors.leftMargin: 2
         anchors.bottom: parent.bottom
         anchors.bottomMargin: 4
-        text: parent.text.toUpperCase()
-        font.pixelSize: 12
-        font.letterSpacing: 0.7
+        text: parent.text
+        font.pixelSize: Math.round(13 * Appearance.textScale)
         strong: true
-        color: Theme.muted
+        color: Theme.subtext
     }
     Label {
         anchors.right: parent.right
@@ -24,6 +24,9 @@ Item {
         anchors.bottomMargin: 4
         text: parent.note
         small: true
+        font.features: {
+            "tnum": 1
+        }
         color: Theme.muted
     }
 }
