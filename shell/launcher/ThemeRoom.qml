@@ -333,7 +333,7 @@ PanelWindow {
                 Label {
                     Layout.alignment: Qt.AlignHCenter
                     Layout.topMargin: 4
-                    text: (win.current.description || "") + (win.current.variant ? "  ·  " + (win.current.variant === "light" ? "Light" : "Dark") : "") + (win.kept ? "  ·  In use" : "")
+                    text: (win.current.description || "") + (win.current.variant ? "  ·  " + (win.current.variant === "light" ? "Light" : "Dark") : "") + (win.current.own ? "  ·  Yours" : "") + (win.kept ? "  ·  In use" : "")
                     color: Theme.subtext
                 }
 
@@ -438,6 +438,16 @@ PanelWindow {
                             }
                         }
                     }
+                }
+
+                // Your own (ADR 0252): one command starts one, and it
+                // shows here at once.
+                Label {
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.topMargin: 10
+                    text: "Make your own: simurvan theme new <name>"
+                    small: true
+                    color: Theme.muted
                 }
             }
         }

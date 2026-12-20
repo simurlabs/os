@@ -123,6 +123,14 @@ ok("no blur and no script on a timer", re.search(r'MultiEffect|FastBlur|Gaussian
 ok("square outer corners", re.search(r'\bradius:', room + card) is None)
 ok("the room's words name no other system", "Themes" in room)
 
+# ADR 0252: your own themes.
+ok("the room marks your own themes and says how to start one", "win.current.own ? \" · Yours\"" in room and "simurvan theme new <name>" in room)
+guide = rd("docs/THEMES.md")
+ok("docs/THEMES.md shows how to make, check and send a theme",
+   "simurvan theme new" in guide and "simurvan theme check" in guide and "~/.config/simurvan/themes" in guide
+   and "themes/<name>.toml" in guide and "BUILTIN" in guide and "THEMES" in guide)
+ok("the CLI starts, finds and checks your own themes", "fn theme_new(" in main and "simurvan_theme::find(name)" in main and "fn theme_check(only: Option<&str>)" in main)
+
 # Appearance.
 ok("Appearance no longer chooses the theme, the accent or By hour", "component Swatch" not in apv and "Appearance.set({ by_hour" not in apv and "Appearance.set({ accent" not in apv)
 ok("Appearance opens the Themes room", "onClicked: Ui.themes()" in apv)

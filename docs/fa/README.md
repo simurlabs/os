@@ -16,6 +16,7 @@
 
 پوسته‌ی تازه‌ی دسکتاپ سیمروان، ساخته‌شده با Quickshell. با alpha 2 می‌آد.
 
+- تم خودت: `simurvan theme new` یکی توی `~/.config/simurvan/themes` می‌سازه و [راهنمای تم‌ها](../THEMES.md) می‌گه چطور با یه PR بفرستیش، توسط [@itscallssh](https://github.com/itscallssh)
 - اتاق تم‌ها با SUPER+SHIFT+T: هر تم رو قبل از نگه‌داشتن روی کل دسکتاپ امتحان کن، توسط [@itscallssh](https://github.com/itscallssh)
 - صفحهٔ قفلی که فقط فیلد رمزه: والپیپر خودت مات‌شده، یه کارت مربعی، خطی که با تایپ رمز بلند می‌شه و زبان کیبورد پایین همون کارت، توسط [@itscallssh](https://github.com/itscallssh)
 - یه گزینه توی ظاهر (Appearance) که لبهٔ منو و پنل‌ها رو مثل حاشیهٔ پنجره‌ها نشون می‌ده (رنگ اکسنت با همون ضخامت)، توسط [@itscallssh](https://github.com/itscallssh)

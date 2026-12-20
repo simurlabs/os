@@ -1252,3 +1252,103 @@ fn theme_list_json_gives_the_themes_room_every_theme_in_its_order() {
     );
     assert_eq!(sunset["description"], "Ember dusk, coral");
 }
+
+fn simurvan_in(config: &std::path::Path, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_simurvan"))
+        .args(args)
+        .env("XDG_CONFIG_HOME", config)
+        .output()
+        .expect("run simurvan")
+}
+
+/// ADR 0252: `theme new` starts a theme of one's own from another; it is
+/// in the list the Themes room reads, after the built-in ones, marked as
+/// theirs, and it checks, by name or by its file.
+#[test]
+fn theme_new_starts_an_own_theme_the_room_lists() {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path();
+    let o = simurvan_in(config, &["theme", "new", "forest-night", "--from", "night"]);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let file = config.join("simurvan/themes/forest-night.toml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("name = \"forest-night\"\n"), "{text}");
+    assert!(text.contains("display_name = \"Forest Night\"\n"), "{text}");
+    assert!(
+        text.contains("description = \"My own, from Night\"\n"),
+        "{text}"
+    );
+    assert!(String::from_utf8_lossy(&o.stdout).contains("forest-night.toml"));
+
+    let o = simurvan_in(config, &["theme", "list", "--json"]);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let list = v.as_array().unwrap();
+    assert_eq!(list.len(), 11);
+    assert_eq!(list[10]["name"], "forest-night");
+    assert_eq!(list[10]["own"], true);
+    assert_eq!(list[0]["own"], false);
+
+    let o = simurvan_in(config, &["theme", "check", "forest-night"]);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stdout));
+    assert_eq!(String::from_utf8_lossy(&o.stdout), "forest-night: ok\n");
+    let o = simurvan_in(config, &["theme", "check", file.to_str().unwrap()]);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let o = simurvan_in(
+        config,
+        &["theme", "render", "quickshell", "--theme", "forest-night"],
+    );
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("\"name\": \"forest-night\""));
+}
+
+/// ADR 0252: never over a file that is there, never a built-in name, and
+/// a theme that fails its checks is left out of the room's list.
+#[test]
+fn theme_new_refuses_a_taken_name_and_the_room_leaves_out_a_failing_theme() {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path();
+    assert_eq!(code(&simurvan_in(config, &["theme", "new", "night"])), 2);
+    assert_eq!(code(&simurvan_in(config, &["theme", "new", "Bad Name"])), 2);
+    assert_eq!(code(&simurvan_in(config, &["theme", "new", "mine"])), 0);
+    let file = config.join("simurvan/themes/mine.toml");
+    std::fs::write(
+        &file,
+        std::fs::read_to_string(&file).unwrap() + "\n# kept\n",
+    )
+    .unwrap();
+    assert_eq!(code(&simurvan_in(config, &["theme", "new", "mine"])), 2);
+    assert!(
+        std::fs::read_to_string(&file)
+            .unwrap()
+            .ends_with("# kept\n")
+    );
+
+    // Unreadable text: muted the same as the base.
+    let text = std::fs::read_to_string(&file).unwrap();
+    let base = text
+        .lines()
+        .find(|l| l.trim_start().starts_with("base "))
+        .and_then(|l| l.split('"').nth(1))
+        .unwrap()
+        .to_owned();
+    let broken: String = text
+        .lines()
+        .map(|l| {
+            if l.trim_start().starts_with("muted ") {
+                format!("muted       = \"{base}\"")
+            } else {
+                l.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(&file, broken).unwrap();
+    let o = simurvan_in(config, &["theme", "check", "mine"]);
+    assert_eq!(code(&o), 1);
+    let o = simurvan_in(config, &["theme", "list", "--json"]);
+    assert_eq!(code(&o), 0);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert!(v.as_array().unwrap().iter().all(|t| t["name"] != "mine"));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("warning: mine"));
+}
