@@ -63,6 +63,9 @@ ok("a framed card wears the accent at the windows' width", "root.frame ? Theme.a
 ok("the tray's menu wears no frame: the shell's surface", "Surface {" in rd("shell/bar/TrayMenu.qml") and "frame: true" not in rd("shell/bar/TrayMenu.qml"))
 ok("the panels wear no frame: the shell's surface", "Surface {" in rd("shell/panels/Panel.qml") and "frame: true" not in rd("shell/panels/Panel.qml"))
 ok("the menu wears no frame: the shell's surface", "Surface {" in rd("shell/launcher/Launcher.qml") and "frame: true" not in rd("shell/launcher/Launcher.qml"))
+# changed (ADR 0248): the shell's surface is edged by the theme's hairline, not the windows' accent frame
+surf = rd("shell/components/Surface.qml")
+ok("the shell's surface wears the theme's hairline, not the accent frame", "border.color: Theme.border" in surf and "border.width: Theme.borderWidth" in surf and "Theme.accent" not in surf)
 ok("a choice is chosen by a fill, not a ring in the frame", "FocusRing" not in seg and "Theme.accentSoft" in seg)
 
 # ADR 0203: Display follows ADR 0200.
