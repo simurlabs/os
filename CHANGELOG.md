@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The lock screen is one field; ADR 0250)
+
+- The lock screen is now the desktop's wallpaper under a quiet veil and one square card: the password field. What you type draws one line in the accent, growing from the middle; the card's foot names the keyboard layout you are typing in, and Caps Lock is said under it when on. No clock, date, name or picture.
+- A lock screen config you never changed is replaced by the new one once, at the next theme apply; one you changed is kept as it is.
+- Tests: `simurvan-theme` and `simurvan-cli` unit tests, `tests/lock_test.sh`.
+
 ### Added (The menu's and panels' edge can be drawn like the windows'; ADR 0249)
 
 - Appearance has a new choice, "Menu and panel edge": Hairline (the theme's own 1 px line, as before) or Like windows (the accent at the window border's width, 1 to 3 px, the same as the windows' border). The menu, every panel and the tray's menu follow it at once, and the page's live picture shows a panel edged as chosen.

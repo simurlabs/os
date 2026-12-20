@@ -456,5 +456,17 @@ printf '#!/bin/sh\nexit 1\n' >"$bin/notify-send"
 run_stopped signal
 check "no notification daemon: still exits 0" test "$rc" -eq 0
 
+# ADR 0250: the lock screen is one field. The skel hyprlock.conf has no
+# clock, date, name or picture; one card that is the field, the wallpaper
+# under the theme's veil, the typed letters as one growing line, and the
+# keyboard layout and Caps Lock under it.
+SKEL=$ROOT/system/usr/share/simurvan/skel/hypr/hyprlock.conf
+check "lock look: no clock, date, name or picture" bash -c '! grep -qE "\\\$TIME|date |%A|lock-person|\\\$USER|\\\$DESC|^image|\\.face" "$1"' _ "$SKEL"
+check "lock look: one field, square, edged by the theme's hairline" bash -c '[[ $(grep -c "^input-field" "$1") == 1 ]] && grep -qx "    rounding = \\\$simurvan_radius" "$1" && grep -qx "    outline_thickness = \\\$simurvan_border_width" "$1" && grep -qx "    outer_color = \\\$simurvan_border" "$1"' _ "$SKEL"
+check "lock look: the wallpaper under the veil" bash -c 'grep -qx "    path = \\\$simurvan_wallpaper" "$1" && grep -qx "    color = \\\$simurvan_scrim" "$1"' _ "$SKEL"
+check "lock look: what is typed is one joined line in the accent" bash -c 'grep -qx "    dots_text_format = —" "$1" && grep -qx "    dots_spacing = 0" "$1" && grep -qx "    font_color = \\\$simurvan_accent" "$1"' _ "$SKEL"
+check "lock look: the keyboard layout is the card's foot" grep -qx '    text = \$LAYOUT' "$SKEL"
+check "lock look: no blur, so the software path draws the same" bash -c '! grep -qE "^[[:space:]]*blur_passes[[:space:]]*=[[:space:]]*0*[1-9]" "$1"' _ "$SKEL"
+
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

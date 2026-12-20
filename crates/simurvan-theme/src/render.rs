@@ -221,6 +221,16 @@ $simurvan_accent = rgb({accent})
 $simurvan_danger = rgb({danger})
 $simurvan_warning = rgb({warning})
 $simurvan_radius = {radius}
+# The lock screen's look (ADR 0250): the words under the card, the
+# placeholder's and the failure's colour in markup (`##` is one `#`), the
+# card's hairline, the
+# theme's wallpaper (none: the base colour) and the veil that dims it.
+$simurvan_subtext = rgb({subtext})
+$simurvan_muted_hex = ##{muted}
+$simurvan_danger_hex = ##{danger}
+$simurvan_border_width = {border_width}
+$simurvan_wallpaper = {wallpaper}
+$simurvan_scrim = rgba({base}{scrim:02X})
 ",
         base = c.base.hex(),
         surface = c.surface.hex(),
@@ -231,8 +241,25 @@ $simurvan_radius = {radius}
         danger = c.danger.hex(),
         warning = c.warning.hex(),
         radius = t.shape.radius_control,
+        subtext = c.subtext.hex(),
+        border_width = t.shape.border_width.max(1),
+        wallpaper = t
+            .wallpaper
+            .as_deref()
+            .map(|w| format!("{}/{w}", crate::WALLPAPER_DIR))
+            .unwrap_or_default(),
+        scrim = lock_scrim(t),
     );
     s
+}
+
+/// How much the lock screen's veil dims the wallpaper (ADR 0250), as a
+/// byte of opacity: more on a dark theme, whose card is dark too.
+fn lock_scrim(t: &Theme) -> u8 {
+    match t.variant {
+        Variant::Dark => 0x73,
+        Variant::Light => 0x52,
+    }
 }
 
 /// `theme` for `target` as one person's file: [`render`], and for
@@ -568,12 +595,31 @@ mod tests {
                 .lines()
                 .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
                 .map(|l| {
-                    let (name, value) = l.split_once(" = ").expect("a variable");
-                    assert!(!value.is_empty(), "{l}");
+                    let (name, value) = l
+                        .split_once(" = ")
+                        .or_else(|| l.strip_suffix(" =").map(|n| (n, "")))
+                        .expect("a variable");
+                    // Only the wallpaper is ever empty: a theme without one
+                    // (ADR 0250), and hyprlock then draws the base colour.
+                    assert!(!value.is_empty() || name == "$simurvan_wallpaper", "{l}");
                     name
                 })
                 .collect();
-            assert_eq!(defined, used, "{}", th.name);
+            assert!(
+                used.is_subset(&defined),
+                "{}: {used:?} {defined:?}",
+                th.name
+            );
+            // Every name an earlier skel file used stays defined, so a lock
+            // screen the person changed keeps following the theme (ADR 0137).
+            for earlier in [
+                "$simurvan_text",
+                "$simurvan_muted",
+                "$simurvan_surface",
+                "$simurvan_border",
+            ] {
+                assert!(defined.contains(earlier), "{}: {earlier}", th.name);
+            }
             assert!(!r.contains('{'), "no section of its own: {r}");
             assert!(r.contains(&format!("$simurvan_base = rgb({})", th.colors.base.hex())));
             assert!(r.contains(&format!("$simurvan_radius = {}", th.shape.radius_control)));
@@ -752,6 +798,43 @@ mod tests {
                     t.name()
                 );
             }
+        }
+    }
+
+    #[test]
+    fn the_lock_screen_gets_its_card_wallpaper_and_veil_from_the_theme() {
+        for th in all() {
+            let r = render(&th, Target::Hyprlock);
+            let c = &th.colors;
+            assert!(
+                r.contains(&format!("$simurvan_subtext = rgb({})", c.subtext.hex())),
+                "{}: subtext\n{r}",
+                th.name
+            );
+            assert!(r.contains(&format!(
+                "$simurvan_border_width = {}",
+                th.shape.border_width.max(1)
+            )));
+            let want = th
+                .wallpaper
+                .as_deref()
+                .map(|w| format!("{}/{w}", crate::WALLPAPER_DIR))
+                .unwrap_or_default();
+            assert!(
+                r.contains(&format!("$simurvan_wallpaper = {want}\n")),
+                "{}: {r}",
+                th.name
+            );
+            let alpha = if th.variant == Variant::Dark {
+                "73"
+            } else {
+                "52"
+            };
+            assert!(
+                r.contains(&format!("$simurvan_scrim = rgba({}{alpha})", c.base.hex())),
+                "{}: {r}",
+                th.name
+            );
         }
     }
 }

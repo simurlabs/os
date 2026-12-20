@@ -52,6 +52,15 @@ pub(crate) const HYPRLOCK_CONF: &str = "hypr/hyprlock.conf";
 pub(crate) const HYPRLOCK_SKEL: &str =
     include_str!("../../../system/usr/share/simurvan/skel/hypr/hyprlock.conf");
 
+/// The SHA-256 of each skel `hyprlock.conf` an earlier simurvan placed
+/// (ADR 0250): one of these, untouched, is replaced by the skel file now,
+/// so the new lock screen reaches everyone who never changed theirs; any
+/// other text is the person's and stays.
+const HYPRLOCK_EARLIER_SKELS: [&str; 2] = [
+    "a2224a625e6c4a422a2c809a289c941a71665fe7808c68fb26577865a0b4d15d",
+    "9947057e162dc67cc6f7507bedc71947cb97a0e9eec960a119b44b1f00521837",
+];
+
 /// The line by which a `hyprlock.conf` follows the theme.
 const HYPRLOCK_SOURCE: &str = "source = simurvan-hyprlock-theme.conf";
 
@@ -311,6 +320,9 @@ pub(crate) enum LockConf {
     /// It was the whole file an earlier simurvan wrote, unchanged: the
     /// skel file took its place.
     Replaced,
+    /// It was an earlier skel file, untouched: the new one took its place
+    /// (ADR 0250).
+    Renewed,
     /// It was the whole file an earlier simurvan wrote, and someone changed
     /// it: left as it is, so it no longer follows the theme. Said once.
     LeftChanged,
@@ -523,6 +535,13 @@ fn lock_conf(
     let bytes = std::fs::read(&path)?;
     let text = String::from_utf8_lossy(&bytes);
     let follows = text.lines().any(|l| l.trim() == HYPRLOCK_SOURCE);
+    if follows
+        && bytes != HYPRLOCK_SKEL.as_bytes()
+        && HYPRLOCK_EARLIER_SKELS.contains(&sha256(&bytes).as_str())
+    {
+        write(&path, HYPRLOCK_SKEL.as_bytes(), false)?;
+        return Ok(Some(LockConf::Renewed));
+    }
     if follows || !text.starts_with(HYPRLOCK_GENERATED) {
         return Ok(None);
     }
@@ -830,6 +849,27 @@ mod tests {
             assert_eq!(std::fs::read_to_string(lock(&fs)).unwrap(), mine);
         }
         assert!(!fs.config().join("hypr/hyprlock.conf.bak").exists());
+    }
+
+    /// ADR 0250: an earlier skel `hyprlock.conf` nobody changed takes the
+    /// new look once; a changed one, and the new one, are never written.
+    #[test]
+    fn an_untouched_earlier_lock_screen_takes_the_new_look_once() {
+        let fs = Fs::new();
+        fs.run("porcelain", false);
+        let earlier = include_str!("../tests/fixtures/hyprlock-0137.conf");
+        assert!(HYPRLOCK_EARLIER_SKELS.contains(&sha256(earlier.as_bytes()).as_str()));
+        std::fs::write(lock(&fs), earlier).unwrap();
+        let r = fs.run("lapis", false);
+        assert_eq!(r.lock, Some((lock(&fs), LockConf::Renewed)));
+        assert_eq!(std::fs::read_to_string(lock(&fs)).unwrap(), HYPRLOCK_SKEL);
+        let r = fs.run("porcelain", true);
+        assert_eq!(r.lock, None, "the new one is never written again");
+        let changed = format!("{earlier}\n# mine\n");
+        std::fs::write(lock(&fs), &changed).unwrap();
+        let r = fs.run("lapis", true);
+        assert_eq!(r.lock, None);
+        assert_eq!(std::fs::read_to_string(lock(&fs)).unwrap(), changed);
     }
 
     /// Audit RC-20, ADR 0137: a whole `hyprlock.conf` an earlier simurvan
