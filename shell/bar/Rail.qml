@@ -55,13 +55,13 @@ Scope {
             anchors.verticalCenter: parent.verticalCenter
             width: 6
             height: Math.max(48, Projects.list.length * 14 + 20)
-            radius: Theme.radiusControl
+            radius: Theme.radiusSmall
             color: Theme.border
             Rectangle {
                 readonly property int i: Projects.list.findIndex(p => p.name === Projects.currentName)
                 width: 6
                 height: 18
-                radius: Theme.radiusControl
+                radius: Theme.radiusSmall
                 color: Theme.accent
                 visible: i >= 0
                 y: 10 + i * 14 - 4

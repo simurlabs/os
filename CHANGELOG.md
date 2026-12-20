@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The bar's type and its popups; ADR 0247)
+
+- The bar's clock, date, workspaces, branch and timer, the on-screen levels and the notifications use Inter with tabular figures. There is no monospace left in the shell.
+- The on-screen levels and the notifications have no line around them, except a line of danger when they warn. The tray's menu sits on the shell's surface.
+- Tests: `tests/menu_perf_test.sh`, `tests/shell_hci_test.sh`.
+
 ### Changed (Every panel one family with the menu; ADR 0246)
 
 - Every panel opens on the shell's own surface: square, with no line around it and one soft shadow. It rises toward the bar and fades in on the render thread. Its window stays made, so a panel opens without rebuilding its graphics and no longer leaves memory behind each time.

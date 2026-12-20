@@ -107,7 +107,8 @@ Item {
         Text {
             anchors.centerIn: parent
             text: root.letter
-            font.family: Theme.fontMono
+            font.family: Theme.font
+            font.features: { "tnum": 1 }
             font.pixelSize: 10
             font.weight: Font.Bold
             color: root.selected ? Theme.accentInk : Theme.accent

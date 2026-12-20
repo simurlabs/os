@@ -25,7 +25,8 @@ BarCell {
         anchors.verticalCenter: parent.verticalCenter
         visible: root.connected > 0
         text: root.connected
-        font.family: Theme.fontMono
+        font.family: Theme.font
+        font.features: { "tnum": 1 }
         font.pixelSize: 12
         color: root.ink
     }

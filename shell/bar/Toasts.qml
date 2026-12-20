@@ -56,8 +56,6 @@ PanelWindow {
             width: parent.width
             height: 28
             color: Theme.surface
-            border.color: Theme.border
-            border.width: Theme.borderWidth
             Label {
                 anchors.centerIn: parent
                 text: win.waiting + " more in Notifications · SUPER+CTRL+I"
@@ -81,8 +79,6 @@ PanelWindow {
             width: parent.width
             height: 28
             color: Theme.surface
-            border.color: Theme.border
-            border.width: Theme.borderWidth
             Label {
                 anchors.centerIn: parent
                 text: win.waiting + " more in Notifications · SUPER+CTRL+I"
@@ -105,8 +101,9 @@ PanelWindow {
         visible: row !== null
         implicitHeight: body.implicitHeight + 28
         color: Theme.surface
-        border.color: critical ? Theme.danger : Theme.border
-        border.width: Theme.borderWidth
+        // No line around it (ADR 0247); a line of danger only when critical.
+        border.color: Theme.danger
+        border.width: critical ? 2 : 0
         Accessible.role: Accessible.AlertMessage
         Accessible.name: row ? row.app + ": " + row.summary + ". " + row.text : ""
 
@@ -179,7 +176,8 @@ PanelWindow {
                         id: when
                         text: card.row ? Notify.ago(card.row.time, Date.now()) : ""
                         small: true
-                        font.family: Theme.fontMono
+                        font.family: Theme.font
+                        font.features: { "tnum": 1 }
                         color: Theme.muted
                     }
                     Item { width: parent.width - appName.width - when.width - close.width - 18; height: 1 }
