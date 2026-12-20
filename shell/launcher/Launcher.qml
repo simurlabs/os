@@ -169,6 +169,11 @@ PanelWindow {
     }
     // The home's first row: the apps used most, then All apps.
     readonly property int rowA: frequent.length + 1
+    // On a narrow screen the home's rows shrink to fit, never clipped:
+    // the app tiles are 92 wide with 10 between, the live tiles 172 (Sound
+    // 260) with 12 between; never under 60% of that.
+    readonly property real fitA: MenuText.fit(content.width, 92, rowA, 10, 0.6)
+    readonly property real fitB: MenuText.fit(content.width, (172 * (tiles.length - 1) + 260) / tiles.length, tiles.length, 12, 0.6)
     function enterHome() {
         const f = win.frequent.length;
         // The tiles can change while the menu is open (a battery comes or
@@ -385,60 +390,57 @@ PanelWindow {
 
             // Appearance, Keyboard and Install, inside the card (ADR 0195,
             // 0227, 0234). Each built only while it is open.
-            Flickable {
+            // The shell's scrolling column: it follows the keyboard's focus,
+            // so a control chosen below the card's edge scrolls into view.
+            ScrollList {
                 id: pageScroll
                 anchors.fill: parent
                 anchors.topMargin: 24
                 anchors.bottomMargin: 20
                 visible: Ui.menuPage !== ""
-                contentHeight: pages.implicitHeight
-                boundsBehavior: Flickable.StopAtBounds
-                clip: true
-                Column {
-                    id: pages
-                    width: pageScroll.width
-                    Loader {
-                        id: appearance
-                        width: parent.width
-                        active: Ui.menuPage === "appearance"
-                        visible: active
-                        sourceComponent: AppearanceView {
-                            focus: true
-                            onBack: {
-                                Ui.menuPage = "";
-                                field.input.forceActiveFocus();
-                            }
-                            Keys.onEscapePressed: back()
-                            Component.onCompleted: forceActiveFocus()
+                maxHeight: height
+                spacing: 0
+                Loader {
+                    id: appearance
+                    width: parent.width
+                    active: Ui.menuPage === "appearance"
+                    visible: active
+                    sourceComponent: AppearanceView {
+                        focus: true
+                        onBack: {
+                            Ui.menuPage = "";
+                            field.input.forceActiveFocus();
+                        }
+                        Keys.onEscapePressed: back()
+                        Component.onCompleted: forceActiveFocus()
+                    }
+                }
+                Loader {
+                    id: keyboardView
+                    width: parent.width
+                    active: Ui.menuPage === "keyboard" && win.onThisScreen
+                    visible: active
+                    sourceComponent: KeyboardView {
+                        focus: true
+                        onBack: {
+                            Ui.menuPage = "";
+                            field.input.forceActiveFocus();
                         }
                     }
-                    Loader {
-                        id: keyboardView
-                        width: parent.width
-                        active: Ui.menuPage === "keyboard" && win.onThisScreen
-                        visible: active
-                        sourceComponent: KeyboardView {
-                            focus: true
-                            onBack: {
-                                Ui.menuPage = "";
-                                field.input.forceActiveFocus();
-                            }
+                }
+                Loader {
+                    id: installView
+                    width: parent.width
+                    active: Ui.menuPage.startsWith("install") && win.onThisScreen
+                    visible: active
+                    sourceComponent: InstallView {
+                        focus: true
+                        section: Ui.menuPage.indexOf(":") > 0 ? Ui.menuPage.slice(Ui.menuPage.indexOf(":") + 1) : ""
+                        onBack: {
+                            Ui.menuPage = "";
+                            field.input.forceActiveFocus();
                         }
-                    }
-                    Loader {
-                        id: installView
-                        width: parent.width
-                        active: Ui.menuPage.startsWith("install") && win.onThisScreen
-                        visible: active
-                        sourceComponent: InstallView {
-                            focus: true
-                            section: Ui.menuPage.indexOf(":") > 0 ? Ui.menuPage.slice(Ui.menuPage.indexOf(":") + 1) : ""
-                            onBack: {
-                                Ui.menuPage = "";
-                                field.input.forceActiveFocus();
-                            }
-                            Component.onCompleted: forceActiveFocus()
-                        }
+                        Component.onCompleted: forceActiveFocus()
                     }
                 }
             }
@@ -668,6 +670,7 @@ PanelWindow {
                                 AppTile {
                                     required property var modelData
                                     required property int index
+                                    well: Math.round(92 * win.fitA) - 24
                                     icon: modelData.icon || ""
                                     title: modelData.title
                                     selected: win.homeAt === index
@@ -678,6 +681,7 @@ PanelWindow {
                             // Every app, A to Z; also where a first start,
                             // with no apps used yet, begins.
                             AppTile {
+                                well: Math.round(92 * win.fitA) - 24
                                 glyph: "layout-grid"
                                 title: "All apps"
                                 selected: win.homeAt === win.frequent.length
@@ -934,6 +938,7 @@ PanelWindow {
         id: wifiTile
         LiveTile {
             readonly property var w: Status.wifi
+            implicitWidth: Math.round(172 * win.fitB)
             icon: w && w.enabled ? "wifi" : "wifi-off"
             title: "Wi-Fi"
             on: !!(w && w.enabled && w.ssid)
@@ -947,7 +952,7 @@ PanelWindow {
         LiveTile {
             id: st
             readonly property var audio: win.sink ? win.sink.audio : null
-            implicitWidth: 260
+            implicitWidth: Math.round(260 * win.fitB)
             icon: audio && audio.muted ? "volume-x" : "volume"
             title: audio ? "Sound · " + Math.round(audio.volume * 100) + "%" : "Sound"
             on: !!(audio && !audio.muted)
@@ -966,6 +971,7 @@ PanelWindow {
     Component {
         id: themeTile
         LiveTile {
+            implicitWidth: Math.round(172 * win.fitB)
             icon: "brush"
             title: "Theme"
             value: MenuText.themeName(Theme.data.name)
@@ -977,6 +983,7 @@ PanelWindow {
         id: batteryTile
         LiveTile {
             readonly property var b: Status.battery
+            implicitWidth: Math.round(172 * win.fitB)
             icon: b && b.state === "charging" ? "battery-charging" : "zap"
             title: "Battery"
             on: !!(b && !b.low)

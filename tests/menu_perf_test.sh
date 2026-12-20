@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016  # literal $ in the bash -c checks, node and python
 # The Simurvan menu's speed budget (ADR 0245), in three parts.
 #
 #  1. The code (always): what makes a frame cost script or layout is not
@@ -25,7 +26,6 @@
 #
 # MENU_PERF_RECORD=1 writes the measured numbers as the new baseline.
 set -uo pipefail
-# shellcheck disable=SC2016  # literal $ inside the node and python programs
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 BASE=$ROOT/tests/fixtures/menu_perf_baseline.json
@@ -93,6 +93,8 @@ check "the window is made once per screen and never unmapped: closed, clear, und
 check "views built only while open (Appearance, Keyboard, Install)" \
     bash -c '[[ $(grep -c "active: Ui.menuPage" "$1") -ge 3 ]]' _ "$LA"
 check "the lists reuse their rows" bash -c '[[ $(grep -c "reuseItems: true" "$1") -ge 2 ]]' _ "$LA"
+
+check "CI's live run has node for the timed search" bash -c 'grep -qF "pacman -S --noconfirm --needed nodejs && MENU_PERF_LIVE=1 bash tests/menu_perf_test.sh" "$1"' _ "$ROOT/.github/workflows/ci.yml"
 
 # ---- 2. The search, timed
 if command -v node >/dev/null; then

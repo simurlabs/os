@@ -663,8 +663,12 @@ ok("0245: Up and Down go to the nearest tile of the other row", homeMove(0, 6, 3
 ok("0245: no apps used yet, the tiles alone", homeMove(0, 0, 3, "up") === 0 && homeMove(1, 0, 3, "right") === 2 && homeMove(0, 0, 0, "down") === 0);
 ok("0245: the count leaves out sections and the sum", found([{ kind: "Calc" }, { kind: "Header" }, { kind: "App" }, { kind: "Panel" }]) === 2 && found(null) === 0);
 ok("0245: a theme name as written", themeName("sunset") === "Sunset" && themeName("") === "" && themeName(undefined) === "");
+ok("0245: a match found by folding is lit in the title itself", JSON.stringify(marks("کیب", "كيبورد")) === JSON.stringify([["كيب", true], ["ورد", false]]) && marks("FI", "Files")[0][0] === "Fi" && foldKeep("كي۱‌").length === 4);
+ok("0245: a row shrinks to fit a narrow screen, never under its least", fit(2000, 92, 7, 10, 0.6) === 1 && Math.abs(fit(560, 92, 7, 10, 0.6) - (560 - 60) / 644) < 1e-9 && fit(200, 92, 7, 10, 0.6) === 0.6 && fit(500, 92, 0, 10, 0.6) === 1);
 ')
 check "ADR 0245: the menu searches Menu.qml's index, with MenuText.rank" bash -c 'grep -qF "MenuText.rank(root.index, query" "$1" && grep -qF "MenuText.indexed(root.items)" "$1"' _ "$ROOT/shell/services/Menu.qml"
+check "ADR 0245: the home's rows shrink to fit the card, never clipped" bash -c 'grep -qF "MenuText.fit(content.width, 92, rowA, 10, 0.6)" "$1" && [[ $(grep -c "well: Math.round(92 \* win.fitA) - 24" "$1") -ge 2 ]] && [[ $(grep -c "Math.round(172 \* win.fitB)" "$1") -ge 3 ]] && grep -qF "Math.round(260 * win.fitB)" "$1"' _ "$LA"
+check "ADR 0245: a page inside the card follows the keyboard's focus (ScrollList)" bash -c 'grep -qF "ScrollList {" "$1" && grep -qF "id: pageScroll" "$1" && ! grep -qE "^\s*Flickable \{" "$1" && grep -qF "onActiveFocusItemChanged" "$2" && grep -qF "root.reveal(f)" "$2"' _ "$LA" "$ROOT/shell/components/ScrollList.qml"
 check "ADR 0245: the tabs come from MenuText.tabs, the strip from them" bash -c 'grep -qF "readonly property var tabs: MenuText.tabs" "$1" && grep -qF "model: Menu.tabs" "$2" && grep -qF "MenuTab {" "$2"' _ "$ROOT/shell/services/Menu.qml" "$LA"
 
 # ---- ADR 0218: what the About and Time zone panels say

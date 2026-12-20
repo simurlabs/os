@@ -98,10 +98,13 @@ function calcCopy(v) {
 // them: [[text, lit], ...] in order. A run at a word start or anywhere
 // first; else the query's letters in order (ff in Firefox).
 function marks(query, title) {
-    const q = (query || "").trim().toLowerCase();
+    // Folded as the search folds (ADR 0245), letter for letter, so a title
+    // written with the Arabic yeh or kaf is lit when the Persian letters
+    // found it, and every place stays the title's own.
+    const q = fold(query || "").trim();
     const t = title || "";
     if (q === "") return [[t, false]];
-    const low = t.toLowerCase();
+    const low = foldKeep(t);
     let at = -1;
     const re = new RegExp("(^|[\\s\\-_.])" + q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
     const w = re.exec(low);
@@ -235,6 +238,25 @@ function fold(s) {
         .replace(/[\u0660-\u0669]/g, c => String(c.charCodeAt(0) - 0x0660))
         .replace(/\u200C/g, " ")
         .replace(/[\u064B-\u065F\u0670]/g, "");
+}
+// The same folding, one letter for one letter, for lighting a match in
+// the title itself: a letter whose lower case is longer, and a mark over a
+// letter, stay as they are.
+function foldKeep(s) {
+    let out = "";
+    for (const c of String(s === null || s === undefined ? "" : s)) {
+        const low = c.toLowerCase();
+        const f = low.length === c.length ? fold(low) : c;
+        out += f.length === c.length ? f : c;
+    }
+    return out;
+}
+// How large a row of `n` items can be in `room`: each `base` wide with
+// `gap` between, scaled down (never under `least` of base) when the row
+// would not fit; 1 when it fits.
+function fit(room, base, n, gap, least) {
+    if (n <= 0 || room <= 0) return 1;
+    return Math.max(least, Math.min(1, (room - gap * (n - 1)) / (base * n)));
 }
 // One entry of the index: the item and its folded title and words.
 function indexed(items) {
