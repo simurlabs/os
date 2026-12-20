@@ -1362,6 +1362,10 @@ fn theme_apply_named(
             "wrote {}: the lock screen is yours to change from now on (it was simurvan's whole file); the theme reaches it through simurvan-hyprlock-theme.conf",
             path.display()
         ),
+        Some((path, theme_apply::LockConf::Renewed)) => say!(
+            "wrote {}: the new lock screen, in place of the earlier one you had not changed",
+            path.display()
+        ),
         Some((path, theme_apply::LockConf::LeftChanged)) => say!(
             "kept {} as you changed it; it no longer follows the theme. To follow it, make `source = simurvan-hyprlock-theme.conf` its first line and use the $simurvan_* colours, as {} does",
             path.display(),

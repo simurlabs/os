@@ -18,6 +18,7 @@ designed around one rule: *it never breaks.*
 
 The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands in alpha 2.
 
+- A lock screen that is only the password field: your wallpaper blurred, one square card, a line that grows as you type, and the keyboard layout at its foot, by [@itscallssh](https://github.com/itscallssh)
 - A choice in Appearance to draw the menu's and panels' edge like the windows' border (the accent at its width), by [@itscallssh](https://github.com/itscallssh)
 - The menu and every panel edged by the theme's own 1 px hairline, by [@itscallssh](https://github.com/itscallssh)
 - The bar, the on-screen levels and the notifications in the shell's own type, with no monospace and no lines around them, by [@itscallssh](https://github.com/itscallssh)
