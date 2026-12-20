@@ -82,8 +82,9 @@ PanelWindow {
         id: card
         anchors.fill: parent
         color: Theme.surface
-        border.color: win.alert ? Theme.danger : Theme.border
-        border.width: Theme.borderWidth
+        // No line around it (ADR 0247); a line of danger only to warn.
+        border.color: Theme.danger
+        border.width: win.alert ? 2 : 0
         opacity: win.shown ? 1 : 0
         // It rises a few pixels from the bar's side as it appears.
         transform: Translate { y: win.shown ? 0 : (Ui.barOnTop ? -6 : 6); Behavior on y { NumberAnimation { duration: Theme.motion } } }
@@ -113,7 +114,8 @@ PanelWindow {
             anchors.rightMargin: 16
             anchors.verticalCenter: ic.verticalCenter
             text: win.value
-            font.family: Theme.fontMono
+            font.family: Theme.font
+            font.features: { "tnum": 1 }
             color: win.alert ? Theme.danger : Theme.text
         }
         // The level: a hairline track and a saffron line on it.

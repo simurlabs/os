@@ -268,7 +268,7 @@ PanelWindow {
                             }
                             width: apps.length > 0 ? wsRow.implicitWidth + 12 : 22
                             height: 22
-                            radius: Theme.radiusControl
+                            radius: Theme.radiusSmall
                             color: active ? Theme.accent : (wsMouse.containsMouse ? Theme.raised : "transparent")
                             border.color: active ? Theme.accent : (used ? Theme.border : "transparent")
                             border.width: Theme.borderWidth
@@ -284,7 +284,8 @@ PanelWindow {
                                 Text {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: parent.parent.modelData
-                                    font.family: Theme.fontMono
+                                    font.family: Theme.font
+                                    font.features: { "tnum": 1 }
                                     font.pixelSize: 11
                                     font.weight: parent.parent.active ? Font.Bold : Font.Medium
                                     color: parent.parent.active ? Theme.accentInk : (parent.parent.used ? Theme.text : Theme.muted)
@@ -321,7 +322,7 @@ PanelWindow {
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: 8; height: 8
-                    radius: Theme.radiusControl
+                    radius: Theme.radiusSmall
                     color: Theme.accent
                 }
                 Label {
@@ -340,7 +341,8 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: Projects.branch !== ""
                     text: Projects.branch
-                    font.family: Theme.fontMono
+                    font.family: Theme.font
+                    font.features: { "tnum": 1 }
                     font.pixelSize: 12
                     color: Theme.subtext
                     width: Math.min(implicitWidth, 160)
@@ -349,7 +351,8 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: Projects.changes > 0
                     text: "+" + Projects.changes
-                    font.family: Theme.fontMono
+                    font.family: Theme.font
+                    font.features: { "tnum": 1 }
                     font.pixelSize: 12
                     strong: true
                     color: Theme.turquoise
@@ -396,7 +399,7 @@ PanelWindow {
                     Rectangle { anchors.fill: parent; color: Theme.border }
                     Rectangle { width: parent.width * Focus.progress; height: parent.height; color: Theme.accent }
                 }
-                Label { anchors.verticalCenter: parent.verticalCenter; text: Focus.label; font.family: Theme.fontMono; font.pixelSize: 12; color: Theme.text }
+                Label { anchors.verticalCenter: parent.verticalCenter; text: Focus.label; font.family: Theme.font; font.features: { "tnum": 1 }; font.pixelSize: 12; color: Theme.text }
             }
         }
 
@@ -416,7 +419,8 @@ PanelWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 text: Clock.time
                 strong: true
-                font.family: Theme.fontMono
+                font.family: Theme.font
+                font.features: { "tnum": 1 }
                 font.pixelSize: 13
                 color: clock.lit ? Theme.accent : Theme.text
             }
@@ -478,7 +482,8 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: Notifications.unread > 0
                     text: Notify.countLabel(Notifications.unread)
-                    font.family: Theme.fontMono
+                    font.family: Theme.font
+                    font.features: { "tnum": 1 }
                     font.pixelSize: 12
                     color: notifCell.lit ? notifCell.ink : Theme.accent
                 }
@@ -568,7 +573,8 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: Toggles.recording
                     text: Toggles.recordTime
-                    font.family: Theme.fontMono
+                    font.family: Theme.font
+                    font.features: { "tnum": 1 }
                     font.pixelSize: 12
                     color: Theme.danger
                 }
@@ -602,7 +608,8 @@ PanelWindow {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: Keyboard.currentShort
-                    font.family: Theme.fontMono
+                    font.family: Theme.font
+                    font.features: { "tnum": 1 }
                     font.pixelSize: 12
                     font.weight: Font.Bold
                     color: kb.ink
@@ -639,7 +646,8 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: win.full && !cell5.muted
                     text: Math.round((win.sink && win.sink.audio ? win.sink.audio.volume : 0) * 100)
-                    font.family: Theme.fontMono
+                    font.family: Theme.font
+                    font.features: { "tnum": 1 }
                     font.pixelSize: 12
                     color: cell5.ink
                 }
@@ -706,7 +714,8 @@ PanelWindow {
                     // At rest only when low or charging; always when unfolded.
                     visible: win.full || cell7.alert || cell7.charging
                     text: Status.battery ? Status.battery.percent : ""
-                    font.family: Theme.fontMono
+                    font.family: Theme.font
+                    font.features: { "tnum": 1 }
                     font.pixelSize: 12
                     color: cell7.ink
                 }

@@ -112,6 +112,8 @@ PY
 check "the panels open with render-thread animators" bash -c 'grep -qF "OpacityAnimator {" "$1" && grep -qF "ScaleAnimator {" "$1" && ! grep -qE "NumberAnimation" "$1"' _ "$PANEL"
 check "no monospace and no capitals in the menu, the panels or their parts" \
     bash -c '! grep -nE "fontMono|JetBrains|text\.toUpperCase\(\)|Font\.AllUppercase|letterSpacing: [0-9]" "$@"' _ "${FAMILY_FILES[@]}"
+check "no monospace in the bar, its popups and the notifications either (ADR 0247)" bash -c '! grep -rnF "Theme.fontMono" "$1"' _ "$ROOT/shell/bar"
+check "the bar's popups wear no line around them, only danger's when it warns" bash -c 'grep -qF "border.width: win.alert ? 2 : 0" "$1" && grep -qF "border.width: critical ? 2 : 0" "$2" && ! grep -qF "border.color: Theme.border" "$2" && grep -qF "Surface {" "$3"' _ "$ROOT/shell/bar/Osd.qml" "$ROOT/shell/bar/Toasts.qml" "$ROOT/shell/bar/TrayMenu.qml"
 check "inner parts share the shell's corners, never the theme's control radius" bash -c '! grep -nF "Theme.radiusControl" "$@"' _ "${FAMILY_FILES[@]}"
 check "one switch: a pill with a round knob that slides on the render thread" \
     bash -c 'grep -qF "radius: height / 2" "$1" && grep -qF "XAnimator {" "$1" && ! grep -qF "NumberAnimation" "$1"' _ "$ROOT/shell/components/Toggle.qml"

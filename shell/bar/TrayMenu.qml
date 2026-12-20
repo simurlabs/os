@@ -25,9 +25,9 @@ PopupWindow {
 
     QsMenuOpener { id: opener; menu: root.sub !== null ? root.sub : root.handle }
 
-    Card {
+    // The shell's surface (ADR 0245, 0247): square, no line around it.
+    Surface {
         anchors.fill: parent
-        frame: true
         Column {
             id: list
             x: 6; y: 6
