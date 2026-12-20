@@ -65,9 +65,19 @@ ok("the panels wear no frame: the shell's surface", "Surface {" in rd("shell/pan
 ok("the menu wears no frame: the shell's surface", "Surface {" in rd("shell/launcher/Launcher.qml") and "frame: true" not in rd("shell/launcher/Launcher.qml"))
 # changed (ADR 0248): the shell's surface is edged by the theme's hairline, not the windows' accent frame
 surf = rd("shell/components/Surface.qml")
-ok("the shell's surface wears the theme's hairline, not the accent frame", "border.color: Theme.border" in surf and "border.width: Theme.borderWidth" in surf and "Theme.accent" not in surf)
+ok("the shell's surface wears the theme's hairline by default", "Appearance.edgeLikeWindows ? Theme.accent : Theme.border" in surf and "Appearance.edgeLikeWindows ? Theme.windowBorder : Theme.borderWidth" in surf)
+# ADR 0249: Appearance's edge knob draws it like the windows' border.
+apq = rd("shell/services/Appearance.qml")
+apv = rd("shell/launcher/AppearanceView.qml")
+ok("the edge is like the windows' only when chosen, a hairline otherwise", 'readonly property bool edgeLikeWindows: choice.edge === "window"' in apq and 'edge: "hairline"' in apq and 'edge: "--edge"' in apq)
+ok("Appearance offers the menu and panel edge: hairline or like windows", '"Menu and panel edge"' in apv and '{ id: "hairline", label: "Hairline" }' in apv and '{ id: "window", label: "Like windows" }' in apv and "Appearance.set({ edge: id })" in apv)
+sl = rd("shell/components/ScrollList.qml")
+la = rd("shell/launcher/Launcher.qml")
+ok("the page's live picture stays in view while the page scrolls", "y: Math.max(shotSlot.y, root.viewTop)" in apv and "viewTop: pageScroll.contentY" in la)
+ok("a focused row is revealed below the pinned picture, never behind it", "property real topInset: 0" in sl and "p.y < root.contentY + root.topInset" in sl and "appearance.item.pinnedHeight" in la)
+ok("the page's live picture shows a panel edged as chosen, at the window border's width when like windows", "id: panelShot" in apv and 'readonly property bool likeWindows: root.edge === "window"' in apv and "border.color: likeWindows ? root.ink : root.t.border" in apv and "border.width: likeWindows ? root.border : 1" in apv)
 # Later siblings draw on top in QML: the hairline must come after the content.
-ok("the hairline draws over the surface's content, so a strip at its edge never hides it", "id: inner" in surf and "border.color: Theme.border" in surf and surf.index("id: inner") < surf.index("border.color: Theme.border") and surf.rstrip().endswith("}") and "z:" not in surf)
+ok("the hairline draws over the surface's content, so a strip at its edge never hides it", "id: inner" in surf and "border.color: Appearance" in surf and surf.index("id: inner") < surf.index("border.color: Appearance") and surf.rstrip().endswith("}") and "z:" not in surf)
 ok("a choice is chosen by a fill, not a ring in the frame", "FocusRing" not in seg and "Theme.accentSoft" in seg)
 
 # ADR 0203: Display follows ADR 0200.

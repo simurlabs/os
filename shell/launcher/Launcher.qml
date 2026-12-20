@@ -384,6 +384,7 @@ PanelWindow {
                 visible: Ui.menuPage !== ""
                 maxHeight: height
                 spacing: 0
+                topInset: Ui.menuPage === "appearance" && appearance.item ? appearance.item.pinnedHeight : 0
                 Loader {
                     id: appearance
                     width: parent.width
@@ -391,6 +392,7 @@ PanelWindow {
                     visible: active
                     sourceComponent: AppearanceView {
                         focus: true
+                        viewTop: pageScroll.contentY
                         onBack: {
                             Ui.menuPage = "";
                             field.input.forceActiveFocus();

@@ -13,7 +13,7 @@ Singleton {
     id: root
 
     property var choice: ({ theme: "sunset", by_hour: false, day_from: "07:00", night_from: "19:00",
-        accent: "theme", border: 2, gaps: 6, text: "normal", wallpaper: "" })
+        accent: "theme", border: 2, gaps: 6, text: "normal", edge: "hairline", wallpaper: "" })
     property string showing: "sunset"
     property var pictures: []
     property string error: ""
@@ -21,6 +21,9 @@ Singleton {
 
     readonly property real textScale: choice.text === "small" ? 0.9 : choice.text === "large" ? 1.15 : 1
     readonly property string wallpaper: choice.wallpaper || ""
+    // The menu's and panels' edge (ADR 0249): the windows' own border
+    // (the accent at its width) when chosen, else the theme's hairline.
+    readonly property bool edgeLikeWindows: choice.edge === "window"
 
     // A change shows at once (the page draws from `choice`) and is then kept;
     // changes made while one is being kept go out together after it.
@@ -38,7 +41,7 @@ Singleton {
         if (keys.length === 0) return;
         root.pending = {};
         const flag = { theme: "--theme", by_hour: "--by-hour", day_from: "--day-from", night_from: "--night-from",
-            accent: "--accent", border: "--border", gaps: "--gaps", text: "--text", wallpaper: "--wallpaper" };
+            accent: "--accent", border: "--border", gaps: "--gaps", text: "--text", edge: "--edge", wallpaper: "--wallpaper" };
         const args = [];
         for (const k of keys) {
             let v = p[k];

@@ -41,12 +41,14 @@ Item {
         id: inner
         anchors.fill: parent
     }
-    // The hairline: the theme's border colour and width, over everything.
+    // The hairline: the theme's border colour and width, over everything;
+    // or, with Appearance's edge set like the windows (ADR 0249), the
+    // windows' own border: the accent at the window border's width.
     Rectangle {
         anchors.fill: parent
         radius: Theme.radiusOuter
         color: "transparent"
-        border.color: Theme.border
-        border.width: Theme.borderWidth
+        border.color: Appearance.edgeLikeWindows ? Theme.accent : Theme.border
+        border.width: Appearance.edgeLikeWindows ? Theme.windowBorder : Theme.borderWidth
     }
 }

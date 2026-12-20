@@ -7,6 +7,9 @@ Flickable {
     default property alias content: col.data
     property real maxHeight: 300
     property alias spacing: col.spacing
+    // Rows the page pins over the column's top (Appearance's live picture);
+    // a focused row is revealed below them, never behind them.
+    property real topInset: 0
     implicitHeight: Math.min(col.implicitHeight, maxHeight)
     contentHeight: col.implicitHeight
     clip: true
@@ -21,7 +24,7 @@ Flickable {
     function reveal(item) {
         if (!item) return;
         const p = item.mapToItem(col, 0, 0);
-        if (p.y < root.contentY) root.contentY = p.y;
+        if (p.y < root.contentY + root.topInset) root.contentY = Math.max(0, p.y - root.topInset);
         else if (p.y + item.height > root.contentY + root.height) root.contentY = p.y + item.height - root.height;
     }
     Connections {
