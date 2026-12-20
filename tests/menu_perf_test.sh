@@ -277,10 +277,14 @@ PY
         if [[ $b50 == None ]]; then
             ok "a stored $name open baseline for software rendering" 1
         else
-            # 15% over the baseline, with 8 ms of slack: one frame of the
-            # headless compositor's own clock is noise, not a regression.
+            # The median: 15% over the baseline, with 8 ms of slack (one
+            # frame of the headless compositor's own clock is noise). The
+            # tail: 15% with two frames of slack (33 ms), since on a shared
+            # runner one open in twenty can wait on the runner itself; a
+            # regression of the kind this guards (hiding the window) cost
+            # some 200 ms on every open.
             check "$name: open to first frame p50 ${p50} ms within the baseline ${b50} ms (+15%)" python3 -c "import sys; sys.exit(0 if $p50 <= $b50 * 1.15 + 8 else 1)"
-            check "$name: open to first frame p95 ${p95} ms within the baseline ${b95} ms (+15%)" python3 -c "import sys; sys.exit(0 if $p95 <= $b95 * 1.15 + 8 else 1)"
+            check "$name: open to first frame p95 ${p95} ms within the baseline ${b95} ms (+15%, two frames)" python3 -c "import sys; sys.exit(0 if $p95 <= $b95 * 1.15 + 33 else 1)"
         fi
     done
     # The menu is built once: 20 opens add next to nothing. A panel builds
