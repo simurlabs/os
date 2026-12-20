@@ -1382,3 +1382,45 @@ fn theme_new_copies_a_theme_with_words_over_several_lines() {
         .clone();
     assert_eq!(second["description"], "My own, from First");
 }
+
+/// Greptile on #301: a copy of system.toml anywhere, read with the
+/// person's own rights, may name their own theme.
+#[test]
+fn a_copied_system_toml_may_name_the_readers_own_theme() {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path();
+    assert_eq!(
+        code(&simurvan_in(config, &["theme", "new", "forest-night"])),
+        0
+    );
+    let elsewhere = tempfile::tempdir().unwrap();
+    let copy = elsewhere.path().join("copy.toml");
+    std::fs::write(
+        &copy,
+        "schema_version = 1\n[appearance]\ntheme = \"forest-night\"\n",
+    )
+    .unwrap();
+    let o = simurvan_in(
+        config,
+        &["config", "check", "--file", copy.to_str().unwrap()],
+    );
+    assert_eq!(
+        code(&o),
+        0,
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    );
+    let o = simurvan_in(
+        config,
+        &[
+            "config",
+            "get",
+            "appearance.theme",
+            "--file",
+            copy.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("forest-night"));
+}

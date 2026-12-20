@@ -54,7 +54,9 @@ const MAX_KEEP_SNAPSHOTS: u32 = 100;
 pub enum OwnThemes<'a> {
     /// The reader's own folder (`$XDG_CONFIG_HOME/simurvan/themes`).
     Reader,
-    /// The `themes` folder beside the system.toml read: read and checked.
+    /// A read with the reader's own rights: the reader's folder, and the
+    /// `themes` folder beside the system.toml read (a copy elsewhere still
+    /// names the reader's themes).
     Beside(&'a Path),
     /// Beside a system.toml a more privileged reader reads for `uid`: a
     /// theme counts when its file is a regular file `uid` owns. Nothing is
@@ -66,9 +68,12 @@ impl OwnThemes<'_> {
     fn has(self, name: &str) -> bool {
         match self {
             Self::Reader => matches!(simurvan_theme::find(name), Some(Ok(_))),
-            Self::Beside(config) => config.parent().is_some_and(|d| {
-                matches!(simurvan_theme::own_in(&d.join("themes"), name), Some(Ok(_)))
-            }),
+            Self::Beside(config) => {
+                Self::Reader.has(name)
+                    || config.parent().is_some_and(|d| {
+                        matches!(simurvan_theme::own_in(&d.join("themes"), name), Some(Ok(_)))
+                    })
+            }
             Self::OwnedBy(config, uid) => {
                 use std::os::unix::fs::MetadataExt as _;
                 simurvan_theme::own_name_ok(name)
