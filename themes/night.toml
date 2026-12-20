@@ -5,6 +5,7 @@
 
 name = "night"
 display_name = "Night"
+description = "Night, saffron"
 variant = "dark"
 
 [colors]

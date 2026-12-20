@@ -3,6 +3,7 @@
 
 name = "lapis"
 display_name = "Lapis"
+description = "Dark, lapis"
 variant = "dark"
 
 [colors]

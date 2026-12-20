@@ -74,11 +74,30 @@ Singleton {
     readonly property int motionSlow: reducedMotion ? 0 : 200
     readonly property int curve: Easing.OutQuint
 
+    // The Themes room (ADR 0251) tries a theme on: the whole shell wears
+    // it until it is kept or put back. The theme in use waits in `worn`;
+    // a change to the theme file meanwhile updates what is put back.
+    property var worn: null
+    readonly property bool trying: worn !== null
+    function tryOn(d) {
+        if (!d || !d.colors || !d.colors.accent) return;
+        if (root.worn === null) root.worn = root.data;
+        root.data = d;
+    }
+    function putBack() {
+        if (root.worn === null) return;
+        root.data = root.worn;
+        root.worn = null;
+    }
+    // Kept: what is worn now stays until the theme file says otherwise.
+    function keepWearing() { root.worn = null; }
+
     function load(text) {
         try {
             const d = JSON.parse(text);
             if (d && d.colors && d.colors.accent) {
-                root.data = d;
+                if (root.worn !== null) root.worn = d;
+                else root.data = d;
                 return true;
             }
         } catch (e) {

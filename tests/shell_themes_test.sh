@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# The Themes room (ADR 0251), read from the files themselves:
+#  - SUPER+SHIFT+T, the menu's Themes and the menu's theme tile open it;
+#    the shell answers `themes` over IPC;
+#  - it is made once per screen and only shown, like the menu;
+#  - moving along the row tries a theme on the whole shell (Theme wears
+#    it), Enter keeps it through `simurvan appearance`, Esc and closing put
+#    the theme in use back;
+#  - the themes come from `simurvan theme list --json`, never a list of
+#    its own; a theme's shell colours are rendered once and kept;
+#  - its motion is render-thread animators only, no blur, no script on a
+#    timer; its outer corners are square;
+#  - Appearance no longer chooses the theme, the accent or By hour; it
+#    opens the room.
+set -uo pipefail
+ROOT=${THEMES_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
+
+python3 - "$ROOT" <<'PY'
+import json, os, re, sys
+root = sys.argv[1]
+def rd(p):
+    try:
+        return open(os.path.join(root, p), encoding="utf-8").read()
+    except OSError:
+        return ""
+def n(t):
+    return re.sub(r"\s+", " ", t)
+passed, fails = [0], []
+def ok(name, cond):
+    print(("ok   " if cond else "FAIL ") + name)
+    if cond:
+        passed[0] += 1
+    else:
+        fails.append(name)
+
+shell = n(rd("shell/shell.qml"))
+ui = n(rd("shell/services/Ui.qml"))
+menu = n(rd("shell/services/Menu.qml"))
+la = n(rd("shell/launcher/Launcher.qml"))
+room = n(rd("shell/launcher/ThemeRoom.qml"))
+svc = n(rd("shell/services/Themes.qml"))
+theme = n(rd("shell/services/Theme.qml"))
+card = n(rd("shell/components/ThemeCard.qml"))
+apv = n(rd("shell/launcher/AppearanceView.qml"))
+main = rd("crates/simurvan-cli/src/main.rs")
+try:
+    acts = json.loads(rd("system/usr/share/simurvan/actions.json")).get("actions", [])
+except ValueError:
+    acts = []
+a = next((x for x in acts if x.get("id") == "shell:themes"), {})
+
+# Reaching it.
+ok("SUPER+SHIFT+T opens the Themes room", a.get("key") == ["SUPER", "SHIFT", "T"] and a.get("bind") == "SHIFT + T" and a.get("do") == "shell:themes")
+ok("the menu lists Themes under Style", a.get("group") == "style" and a.get("title") == "Themes")
+ok("the shell answers `themes` over IPC", "function themes(): void { Ui.themes(); }" in shell)
+ok("the menu's Themes opens the room", 'name === "themes") Ui.themes();' in menu)
+ok("the menu's theme tile opens the room", re.search(r'if \(id === "theme"\) \{\s*Ui\.themes\(\);', la) is not None)
+ok("KEYBINDINGS.md names the key", "`SUPER+SHIFT+T`" in rd("docs/KEYBINDINGS.md"))
+ok("one surface at a time: the room closes the menu and a panel, and they close it",
+   "root.launcherOpen = false; root.themesOpen = !root.themesOpen;" in ui
+   and 'root.themesOpen = false; root.page = "";' in ui and "root.themesOpen = false; root.page = name;" in ui)
+
+# Made once, shown.
+ok("the room is made once on every screen", re.search(r'Variants \{\s*model: Quickshell\.screens\s*ThemeRoom \{\}', shell) is not None)
+ok("closed, it is clear, under every window and takes no keys",
+   "visible: true" in room and "mask: open ? null : closedMask" in room
+   and "layer: open ? WlrLayer.Overlay : WlrLayer.Background" in room
+   and "keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None" in room)
+
+# Trying on, keeping, putting back.
+ok("Theme wears a theme tried on and keeps the one in use to put back",
+   "property var worn: null" in theme and "function tryOn(d)" in theme and "function putBack()" in theme
+   and "if (root.worn !== null) root.worn = d;" in theme)
+ok("moving along the row tries the theme on", "Themes.tryOn(Themes.list[row.currentIndex].name);" in room)
+ok("Enter keeps it, through simurvan appearance", "else win.keep();" in room and "Appearance.set({ theme: name, by_hour: false })" in svc and "Theme.keepWearing();" in svc)
+ok("Esc puts the theme in use back", re.search(r'Key_Escape\) \{\s*win\.leave\(\);', room) is not None and "Themes.putBack(); Ui.themesOpen = false;" in room)
+ok("closed any other way, the theme in use comes back", re.search(r'\} else \{ // Closed any way but Enter.{0,80}?Themes\.putBack\(\);', room) is not None)
+ok("a theme is rendered for the shell once and kept", '["simurvan", "theme", "render", "quickshell", "--theme", name]' in svc and "w[renderer.name] = d;" in svc and "const d = root.worn[name];" in svc)
+ok("a key held down skips the themes between", "renderer.name === root.wanted" in svc and "root.render(root.wanted)" in svc)
+ok("the window border chosen rides along while trying", "shape.window_border = now.shape.window_border" in svc)
+
+# Where the themes come from.
+ok("the themes come from `simurvan theme list --json`", '["simurvan", "theme", "list", "--json"]' in svc and "fn theme_list_json()" in main)
+ok("no list of themes is written in QML", not re.search(r'id: "(night|porcelain|sunset)"', room + apv + svc))
+ok("every built-in theme has a few words for the room",
+   all(re.search(r'^description = "[^"]+"$', rd("themes/" + f), re.M) for f in os.listdir(os.path.join(root, "themes")) if f.endswith(".toml")))
+ok("a card is drawn in its theme's colours, never the shell's", "root.c.base" in card and "root.c.accent" in card and "Theme.base" not in card)
+
+# The look and the motion.
+ok("the row turns under the theme tried, which stays in the middle", "PathView {" in room and "preferredHighlightBegin: 0.5" in room and "highlightMoveDuration: 0" in room)
+ok("motion is render-thread animators only",
+   re.search(r'\b(NumberAnimation|PropertyAnimation|SmoothedAnimation|SpringAnimation)\b', room + card) is None
+   and "ScaleAnimator" in room and "OpacityAnimator" in room)
+ok("no blur and no script on a timer", re.search(r'MultiEffect|FastBlur|GaussianBlur|blurEnabled|Timer \{', room + card) is None)
+ok("square outer corners", re.search(r'\bradius:', room + card) is None)
+ok("the room's words name no other system", "Themes" in room)
+
+# Appearance.
+ok("Appearance no longer chooses the theme, the accent or By hour", "component Swatch" not in apv and "Appearance.set({ by_hour" not in apv and "Appearance.set({ accent" not in apv)
+ok("Appearance opens the Themes room", "onClicked: Ui.themes()" in apv)
+
+print(f"shell themes: {passed[0]} passed, {len(fails)} failed")
+sys.exit(1 if fails else 0)
+PY

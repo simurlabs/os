@@ -100,6 +100,7 @@ jobs:
       # ADR 0185-0188: the bar, its panels, their keys and the menu agree.
       - run: bash tests/shell_bar_test.sh
       - run: bash tests/shell_appearance_test.sh
+      - run: bash tests/shell_themes_test.sh
       # ADR 0245: the menu's speed budget (the code rules, the timed search).
       - run: bash tests/menu_perf_test.sh
       # ADR 0234: the Install section, its list and the packages on the snapshot.

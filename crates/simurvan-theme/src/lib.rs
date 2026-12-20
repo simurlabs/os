@@ -175,6 +175,10 @@ pub struct Theme {
     pub name: String,
     pub display_name: String,
     pub variant: Variant,
+    /// A few words on the theme's look (ADR 0251), shown under its name
+    /// in the Themes room: "Ember dusk, coral".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
     /// The theme's own picture (ADR 0231): a file name in
     /// `/usr/share/simurvan/wallpapers`, shown on the desktop when the
     /// person chose none. A theme without one shows its base colour.

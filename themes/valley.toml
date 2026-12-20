@@ -2,6 +2,7 @@
 
 name = "valley"
 display_name = "Valley"
+description = "Night-blue, meadow"
 variant = "dark"
 wallpaper = "valley.jpg"
 
