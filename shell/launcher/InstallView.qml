@@ -681,8 +681,30 @@ FocusScope {
                     readonly property var i: Installs.info
                     readonly property bool adding: Installs.askVerb === "add"
                     // Why the change cannot go ahead now, "" when it can.
-                    readonly property string stop: !i ? "" : i.failed ? "What it brings could not be read; try again in a moment" : i.busy ? i.busy : adding && !i.online ? "You are offline: installing needs the internet" : !adding && !i.removable ? i.why : ""
+                    readonly property string stop: !i ? "" : i.failed ? (i.why ? i.why : "What it brings could not be read; try again in a moment") : i.busy ? i.busy : adding && !i.online ? "You are offline: installing needs the internet" : !adding && !i.removable ? i.why : ""
                     readonly property bool can: i !== null && stop === ""
+                    // The facts as [name, value] and the packages that come
+                    // or leave with it; `split`: the facts above the names.
+                    readonly property var facts: {
+                        if (!i)
+                            return [["", "Reading what it brings"]];
+                        if (i.failed)
+                            return [];
+                        const out = [["From", (i.repo || "installed") + " \u00b7 " + i.version]];
+                        if (adding) {
+                            const n = i.brings.length;
+                            out.push(["Comes with", n === 0 ? "nothing else" : n === 1 ? "1 more package" : n + " more packages"]);
+                            out.push(["Download", i.download || "\u2014"]);
+                            out.push(["On disk", i.disk || "\u2014"]);
+                        } else if (i.removable) {
+                            const n = i.takes.length;
+                            out.push(["Leaves with it", n === 0 ? "nothing else" : n === 1 ? "1 package only it used" : n + " packages only it used"]);
+                            out.push(["Frees", i.frees || "\u2014"]);
+                        }
+                        return out;
+                    }
+                    readonly property int split: Math.min(2, facts.length)
+                    readonly property string names: !i || i.failed ? "" : adding ? (i.brings || []).join(", ") : i.removable ? (i.takes || []).join(", ") : ""
                     // Shown: the keys on Cancel until it can go ahead, then
                     // on Install or Remove; gone: back to the row.
                     property bool wasShown: false
@@ -747,31 +769,42 @@ FocusScope {
                             height: 6
                         }
                         // The facts, a name and a value a line, figures
-                        // in columns.
+                        // in columns; the packages that come or leave, by
+                        // name, wrapped in a part of their own that
+                        // scrolls when they are many.
                         Repeater {
-                            model: {
-                                const i = sheet.i;
-                                if (!i)
-                                    return [["", "Reading what it brings"]];
-                                if (i.failed)
-                                    return [];
-                                const out = [["From", (i.repo || "installed") + " \u00b7 " + i.version]];
-                                if (sheet.adding) {
-                                    const n = i.brings.length;
-                                    out.push(["Comes with", n === 0 ? "nothing else" : n === 1 ? "1 more package" : n + " more packages"]);
-                                    if (n > 0)
-                                        out.push(["", i.brings.join(", ")]);
-                                    out.push(["Download", i.download || "\u2014"]);
-                                    out.push(["On disk", i.disk || "\u2014"]);
-                                } else if (i.removable) {
-                                    const n = i.takes.length;
-                                    out.push(["Leaves with it", n === 0 ? "nothing else" : n === 1 ? "1 package only it used" : n + " packages only it used"]);
-                                    if (n > 0)
-                                        out.push(["", i.takes.join(", ")]);
-                                    out.push(["Frees", i.frees || "\u2014"]);
-                                }
-                                return out;
+                            model: sheet.facts.slice(0, sheet.split)
+                            delegate: fact
+                        }
+                        Flickable {
+                            id: namesPart
+                            objectName: "sheetNames"
+                            x: 132
+                            width: sheet.width - 48 - 132
+                            height: Math.min(contentHeight, 100)
+                            visible: sheet.names !== ""
+                            contentHeight: namesText.implicitHeight
+                            interactive: contentHeight > height
+                            boundsBehavior: Flickable.StopAtBounds
+                            clip: true
+                            Label {
+                                id: namesText
+                                objectName: "sheetNamesText"
+                                horizontalAlignment: Text.AlignLeft
+                                width: namesPart.width
+                                text: sheet.names
+                                color: Theme.muted
+                                small: true
+                                wrapMode: Text.WordWrap
+                                elide: Text.ElideNone
                             }
+                        }
+                        Repeater {
+                            model: sheet.facts.slice(sheet.split)
+                            delegate: fact
+                        }
+                        Component {
+                            id: fact
                             Row {
                                 required property var modelData
                                 spacing: 12
@@ -785,7 +818,6 @@ FocusScope {
                                     width: sheet.width - 48 - 132
                                     text: modelData[1]
                                     color: modelData[0] === "" ? Theme.muted : Theme.text
-                                    small: modelData[0] === ""
                                     font.features: {
                                         "tnum": 1
                                     }
@@ -809,6 +841,7 @@ FocusScope {
                             Label {
                                 horizontalAlignment: Text.AlignLeft
                                 width: parent.width - 24
+                                objectName: "sheetStop"
                                 text: sheet.stop
                                 color: Theme.text
                                 wrapMode: Text.WordWrap

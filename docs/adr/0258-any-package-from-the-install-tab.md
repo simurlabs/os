@@ -23,8 +23,10 @@ fast on every machine, and every part complete.
    reads an index of the synced databases, never pacman, on a key. The
    index is `pacman -Si` read once into `~/.cache/simurvan/packages.tsv`
    with the synced databases' signature (each `.db` file's name, size and
-   time of change) on its first line; any sync (`pacman -Sy`, an update)
-   changes the signature and the next search makes the index again. The
+   time of change) and a print of `/etc/pacman.conf` with the files it
+   includes on its first line; any sync (`pacman -Sy`, an update), or a
+   repository turned on, off or moved, changes the signature and the next
+   search makes the index again. The
    shell warms it with `simurvan apps index` when the page opens.
    Installed packages are read from the local database's folder names, no
    file opened. A search is a few tens of milliseconds on a full
@@ -36,8 +38,9 @@ fast on every machine, and every part complete.
    `firefox-i18n-*`), names that start with the words, names that have
    them for graphical apps, other names, graphical apps whose
    description has them, the rest. Among equals a shorter name first,
-   then pacman.conf's order of repositories; a package in two
-   repositories shows once, as pacman would take it. A package is a
+   then pacman.conf's order of repositories. A package in two
+   repositories is matched and shown only as the copy pacman takes (the
+   first repository's), never by another copy's description. A package is a
    graphical app when it depends on a toolkit only graphical programs
    link (GTK, Qt, libadwaita, SDL, Electron, the menu entry helpers), not
    when it is a library, a language's module or documentation: inferred,
@@ -56,7 +59,10 @@ fast on every machine, and every part complete.
    shows a sheet: where it comes from and its version; for an install,
    the packages that come with it (`pacman -Sp`), the download and the
    room on disk; for a removal, the packages only it used (`pacman -Rsp`)
-   and what it frees. Enter goes ahead, Esc calls it off. The sheet says
+   and what it frees; the names wrap in a part of the sheet that scrolls
+   when they are many. When pacman cannot plan an install (a dependency
+   in no repository, a damaged database), the sheet says pacman's own
+   words and cannot go ahead. Enter goes ahead, Esc calls it off. The sheet says
    why it cannot go ahead when it cannot: offline, a pacman holding its
    lock ("another install or update is running"), or a refusal (below).
 6. **Installing** is `pkexec simurvan apps add --package NAME`, through
@@ -70,9 +76,11 @@ fast on every machine, and every part complete.
    Only what the person installed: never one of Simurvan's own (the base
    set, what Simurvan placed or has had of it, the machine's hardware
    packages from the hardware plan, `simurvan*`), never one that came
-   with another package, never one another installed package needs; each
-   says why. When what would leave with it holds one of Simurvan's own,
-   only the package leaves (`-Rn`).
+   with another package, never one another installed package needs and
+   no other installed package that stays provides; each says why. Several
+   packages are planned together (one `pacman -Rsp` for all), and when
+   what would leave with them holds one of Simurvan's own, only the
+   packages leave (`-Rn`).
 8. **Installed by you** (`simurvan apps mine`): each installed app of the
    list once, by its name, then every package installed on purpose that
    is not Simurvan's own, graphical apps first.

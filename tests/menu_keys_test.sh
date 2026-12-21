@@ -570,6 +570,36 @@ Item {
             compare(host.installBacks, backs + 1, "then Esc goes back");
             installLoader.active = false;
         }
+        function test_9_the_sheet_shows_every_name_and_why_it_cannot() {
+            installLoader.active = true;
+            tryVerify(() => installLoader.item !== null);
+            const v = installLoader.item;
+            Installs.online = true;
+            Installs.ask("big", "add");
+            const many = [];
+            for (let k = 0; k < 60; k++)
+                many.push("package-number-" + k);
+            Installs.info = { name: "big", repo: "extra", version: "1", about: "x", installed: false, app: false, online: true, busy: "", brings: many, download: "1 MB", disk: "2 MB", removable: false, why: "", takes: [], frees: "" };
+            tryVerify(() => v.sheetShown);
+            wait(0);
+            // A long plan: every name readable, wrapped, in a part that
+            // scrolls inside the sheet.
+            const list = findChild(v, "sheetNames");
+            verify(list !== null && list.visible, "the names have their own part");
+            const names = findChild(v, "sheetNamesText");
+            verify(!names.truncated, "no name is cut off");
+            verify(names.lineCount > 3, "they wrap");
+            verify(names.text.indexOf("package-number-59") >= 0, "the last one is there");
+            verify(list.contentHeight > list.height && list.interactive, "longer than the room: it scrolls");
+            verify(list.height <= 120, "and leaves the buttons their room");
+            // pacman could not plan it: its own words say why.
+            Installs.info = { name: "big", failed: true, why: "pacman failed (exit 1): error: target not found: libfoo" };
+            wait(0);
+            const stop = findChild(v, "sheetStop");
+            verify(stop.text.indexOf("target not found: libfoo") >= 0, stop.text);
+            Installs.dismiss();
+            installLoader.active = false;
+        }
     }
 }
 EOF
