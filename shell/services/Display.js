@@ -66,3 +66,321 @@ function changeLine(fromHz, toHz, fromSize, toSize, fromStep, toStep, fromTurn, 
         out.push(turnShort(fromTurn) + " to " + turnShort(toTurn));
     return out.join(", ");
 }
+
+// ---- ADR 0254: the layout, as plain functions over drafts.
+// A draft is one screen as the panel would have it: { name, enabled,
+// mirror, w, h, refresh, step, turn, x, y, vrr }. Places and sizes are in
+// logical pixels (the mode over the scale, turned), as Hyprland lays
+// screens out.
+
+// A screen from `simurvan monitors list` as a draft.
+function draftOf(s) {
+    return {
+        name: s.name,
+        enabled: !s.disabled,
+        mirror: s.mirror || "",
+        w: s.width,
+        h: s.height,
+        refresh: s.refresh,
+        step: s.scale,
+        turn: s.transform || 0,
+        x: s.x,
+        y: s.y,
+        vrr: s.vrr || 0
+    };
+}
+
+// On, with a picture of its own (not a copy): placed in the layout.
+function shows(d) {
+    return !!d && d.enabled && !d.mirror;
+}
+
+// Its logical size, turned.
+function logical(d) {
+    const w = Math.round(d.w * 120 / d.step), h = Math.round(d.h * 120 / d.step);
+    return (d.turn % 2 === 1) ? { w: h, h: w } : { w: w, h: h };
+}
+
+function rectOf(d, x, y) {
+    const s = logical(d);
+    const px = x === undefined ? d.x : x, py = y === undefined ? d.y : y;
+    return { x0: px, y0: py, x1: px + s.w, y1: py + s.h };
+}
+
+function spans(a0, a1, b0, b1) {
+    return Math.max(a0, b0) < Math.min(a1, b1);
+}
+
+function overlaps(a, b) {
+    return spans(a.x0, a.x1, b.x0, b.x1) && spans(a.y0, a.y1, b.y0, b.y1);
+}
+
+// Two pictures share an edge (a corner alone is not enough: the pointer
+// could not cross it).
+function touches(a, b) {
+    return ((a.x1 === b.x0 || b.x1 === a.x0) && spans(a.y0, a.y1, b.y0, b.y1))
+        || ((a.y1 === b.y0 || b.y1 === a.y0) && spans(a.x0, a.x1, b.x0, b.x1));
+}
+
+// The places screen i can take beside the screens in `others` (indexes):
+// on each side of each, at its start, centre or end, never overlapping any.
+function candidates(drafts, i, others) {
+    const me = logical(drafts[i]);
+    const out = [];
+    for (const j of others) {
+        const o = rectOf(drafts[j]);
+        const xs = [o.x0, Math.round((o.x0 + o.x1 - me.w) / 2), o.x1 - me.w];
+        const ys = [o.y0, Math.round((o.y0 + o.y1 - me.h) / 2), o.y1 - me.h];
+        for (const y of ys) {
+            out.push({ x: o.x1, y: y });
+            out.push({ x: o.x0 - me.w, y: y });
+        }
+        for (const x of xs) {
+            out.push({ x: x, y: o.y1 });
+            out.push({ x: x, y: o.y0 - me.h });
+        }
+    }
+    return out.filter(c => others.every(j => !overlaps(rectOf(drafts[i], c.x, c.y), rectOf(drafts[j]))));
+}
+
+function othersShown(drafts, i) {
+    const out = [];
+    for (let j = 0; j < drafts.length; j++)
+        if (j !== i && shows(drafts[j]))
+            out.push(j);
+    return out;
+}
+
+// Where screen i lands when dropped at (x, y): the nearest place beside
+// another screen; its own place when it is the only screen.
+function snap(drafts, i, x, y) {
+    const others = othersShown(drafts, i);
+    if (others.length === 0)
+        return { x: 0, y: 0 };
+    let best = null, bd = Infinity;
+    for (const c of candidates(drafts, i, others)) {
+        const d = Math.hypot(c.x - x, c.y - y);
+        if (d < bd) {
+            bd = d;
+            best = c;
+        }
+    }
+    return best || { x: x, y: y };
+}
+
+// Screen i moved one place toward `dir` ("left", "right", "up", "down")
+// with the keyboard: the nearest place that way, or null at the end.
+function nudge(drafts, i, dir) {
+    const others = othersShown(drafts, i);
+    const d = drafts[i];
+    const ax = dir === "left" ? -1 : dir === "right" ? 1 : 0;
+    const ay = dir === "up" ? -1 : dir === "down" ? 1 : 0;
+    let best = null, bd = Infinity;
+    for (const c of candidates(drafts, i, others)) {
+        const dx = c.x - d.x, dy = c.y - d.y;
+        const along = dx * ax + dy * ay;
+        if (along < 1)
+            continue;
+        const across = Math.abs(ax !== 0 ? dy : dx);
+        const score = along + 2 * across;
+        if (score < bd) {
+            bd = score;
+            best = c;
+        }
+    }
+    return best;
+}
+
+// The drafts made whole again after a change: every screen with a picture
+// of its own touching the ones placed before it, none overlapping. A
+// screen that already fits keeps its place; one that was beside another
+// before the change (`prev`, the drafts before it) stays beside it, moved
+// along as that one grew or shrank (as ADR 0150 does for a rescaled
+// screen); else it goes to the nearest place that fits. Then the whole
+// layout is moved so it starts at 0,0. `first`, when given, is placed
+// first and keeps its place (the screen just moved or changed).
+function settle(drafts, first, prev) {
+    const out = drafts.map(d => Object.assign({}, d));
+    const order = [];
+    for (let i = 0; i < out.length; i++)
+        if (shows(out[i]))
+            order.push(i);
+    order.sort((a, b) => (a === first ? -1 : b === first ? 1 : (out[a].x - out[b].x) || (out[a].y - out[b].y)));
+    const placed = [];
+    const fitsAt = (i, x, y) => {
+        const r = rectOf(out[i], x, y);
+        return placed.every(j => !overlaps(r, rectOf(out[j]))) && placed.some(j => touches(r, rectOf(out[j])));
+    };
+    // Where i stays beside a screen it was beside before the change.
+    const besides = i => {
+        const res = [];
+        if (!prev || !prev[i] || !shows(prev[i]))
+            return res;
+        const pi = rectOf(prev[i]), me = logical(out[i]);
+        for (const j of placed) {
+            if (!prev[j] || !shows(prev[j]))
+                continue;
+            const pj = rectOf(prev[j]), nj = rectOf(out[j]);
+            const dx = nj.x0 - pj.x0, dy = nj.y0 - pj.y0;
+            if (spans(pi.y0, pi.y1, pj.y0, pj.y1)) {
+                if (pi.x0 === pj.x1)
+                    res.push({ x: nj.x1, y: out[i].y + dy });
+                if (pi.x1 === pj.x0)
+                    res.push({ x: nj.x0 - me.w, y: out[i].y + dy });
+            }
+            if (spans(pi.x0, pi.x1, pj.x0, pj.x1)) {
+                if (pi.y0 === pj.y1)
+                    res.push({ x: out[i].x + dx, y: nj.y1 });
+                if (pi.y1 === pj.y0)
+                    res.push({ x: out[i].x + dx, y: nj.y0 - me.h });
+            }
+        }
+        return res;
+    };
+    for (const i of order) {
+        if (placed.length > 0 && !fitsAt(i, out[i].x, out[i].y)) {
+            let best = besides(i).find(c => fitsAt(i, c.x, c.y)) || null;
+            if (!best) {
+                let bd = Infinity;
+                for (const c of candidates(out, i, placed)) {
+                    const dd = Math.hypot(c.x - out[i].x, c.y - out[i].y);
+                    if (dd < bd) {
+                        bd = dd;
+                        best = c;
+                    }
+                }
+            }
+            if (best) {
+                out[i].x = best.x;
+                out[i].y = best.y;
+            }
+        }
+        placed.push(i);
+    }
+    if (placed.length > 0) {
+        const mx = Math.min.apply(null, placed.map(i => out[i].x));
+        const my = Math.min.apply(null, placed.map(i => out[i].y));
+        for (const i of placed) {
+            out[i].x -= mx;
+            out[i].y -= my;
+        }
+    }
+    return out;
+}
+
+// The box around every picture, for drawing the layout to scale.
+function box(drafts) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const d of drafts) {
+        if (!shows(d))
+            continue;
+        const r = rectOf(d);
+        x0 = Math.min(x0, r.x0);
+        y0 = Math.min(y0, r.y0);
+        x1 = Math.max(x1, r.x1);
+        y1 = Math.max(y1, r.y1);
+    }
+    if (x0 === Infinity)
+        return { x: 0, y: 0, w: 1, h: 1 };
+    return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
+}
+
+// The number each screen wears on the map and when identified: the
+// pictures from left to right (then top to bottom), then the rest.
+function numbers(drafts) {
+    const idx = drafts.map((d, i) => i);
+    idx.sort((a, b) => {
+        const sa = shows(drafts[a]) ? 0 : 1, sb = shows(drafts[b]) ? 0 : 1;
+        return (sa - sb) || (drafts[a].x - drafts[b].x) || (drafts[a].y - drafts[b].y) || (drafts[a].name < drafts[b].name ? -1 : 1);
+    });
+    const out = {};
+    idx.forEach((i, n) => out[drafts[i].name] = n + 1);
+    return out;
+}
+
+// Whether a draft differs from the screen as it is.
+function differs(s, d) {
+    const now = draftOf(s);
+    return now.enabled !== d.enabled || now.mirror !== d.mirror || now.w !== d.w || now.h !== d.h
+        || Math.abs(now.refresh - d.refresh) >= 0.01 || now.step !== d.step || now.turn !== d.turn
+        || (d.enabled && !d.mirror && (now.x !== d.x || now.y !== d.y)) || now.vrr !== d.vrr;
+}
+
+// The layout `simurvan monitors try --layout` takes: the screens that
+// change, and the main screen when it changes.
+function layoutJson(screens, drafts, main) {
+    const out = [];
+    for (let i = 0; i < screens.length; i++) {
+        const s = screens[i], d = drafts[i];
+        if (!differs(s, d))
+            continue;
+        const c = { output: d.name, mode: d.w + "x" + d.h + "@" + d.refresh, scale: d.step / 120, transform: d.turn, x: d.x, y: d.y, enabled: d.enabled, mirror: d.mirror };
+        if (s.vrr_capable)
+            c.vrr = d.vrr;
+        out.push(c);
+    }
+    const j = { screens: out };
+    const nowMain = (screens.find(s => s.main) || {}).name || "";
+    if (main && main !== nowMain)
+        j.main = main;
+    return JSON.stringify(j);
+}
+
+// Variable refresh, as the chips name it.
+function vrrWord(v) {
+    return ["Off", "On", "Full screen only"][v] || "Off";
+}
+
+// A screen's state in a few words, for the map and the rows: off, off
+// under the closed lid (a built-in screen off that the panel did not turn
+// off while another screen shows), a copy, or its size.
+function stateLine(s, d, all, drafts) {
+    if (!d)
+        return "";
+    if (!d.enabled) {
+        if (s && s.internal && s.disabled && !s.turned_off && d.enabled === !s.disabled)
+            return "Off while the lid is closed";
+        return "Off";
+    }
+    if (d.mirror) {
+        const i = drafts.findIndex(x => x.name === d.mirror);
+        return "Copy of " + (i >= 0 ? screenWord(all[i]) : d.mirror);
+    }
+    return sizeText(d.w, d.h) + " · " + Math.round(d.refresh) + " Hz";
+}
+
+// What a change waiting will do, across every screen: the chosen screen's
+// own change (changeLine), else how many screens change.
+function pendingLine(screens, drafts, main, at) {
+    const n = screens.filter((s, i) => differs(s, drafts[i])).length;
+    const nowMain = (screens.find(s => s.main) || {}).name || "";
+    const mainMoves = main && main !== nowMain;
+    if (n === 0 && !mainMoves)
+        return "";
+    const parts = [];
+    if (at >= 0 && differs(screens[at], drafts[at])) {
+        const s = screens[at], d = drafts[at];
+        if (!d.enabled && !s.disabled)
+            parts.push("turned off");
+        else if (d.enabled && s.disabled)
+            parts.push("turned on");
+        else if (d.mirror !== (s.mirror || ""))
+            parts.push(d.mirror ? "shows a copy" : "shows its own picture");
+        const c = changeLine(s.refresh, d.refresh, s.width + "x" + s.height, d.w + "x" + d.h, s.scale, d.step, s.transform || 0, d.turn);
+        if (c)
+            parts.push(c);
+        if ((s.vrr || 0) !== d.vrr)
+            parts.push("variable refresh " + vrrWord(d.vrr).toLowerCase());
+        if (parts.length === 0)
+            parts.push("moved");
+    }
+    const others = n - (at >= 0 && differs(screens[at], drafts[at]) ? 1 : 0);
+    if (others > 0)
+        parts.push(others === 1 ? "1 other screen changes" : others + " other screens change");
+    if (mainMoves) {
+        const i = screens.findIndex(s => s.name === main);
+        parts.push(screenWord(screens[i]) + " becomes the main screen");
+    }
+    const line = parts.join(", ");
+    return line.charAt(0).toUpperCase() + line.slice(1);
+}

@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# The Display panel (ADR 0203), read from the files:
-#  - the answer first: the chosen screen's size, large, and its screen,
-#    rate, scale and rotation under it;
-#  - the screens side by side only when there are two or more;
-#  - brightness, night light, then resolution, refresh rate, scale and
-#    rotation, each stepping with Left and Right, a change in the accent;
-#  - a change is tried for 15 s: Enter keeps, Esc puts back, Backspace
-#    undoes the choice before it is tried;
-#  - rotation reaches `simurvan monitors try --transform`, and a rule
-#    keeps a turned screen turned.
+# The Display panel (ADR 0203, 0214, 0254), read from the files:
+#  - the answer first: the chosen screen's name, large, and its size, rate,
+#    scale and rotation under it, or what a change waiting will do;
+#  - the screens drawn as they are laid out, to their true proportion, with
+#    the wallpaper, their numbers and names, even with one screen; dragged
+#    or moved with Shift and an arrow, a screen snaps beside another and
+#    glides there on the render thread;
+#  - brightness, night light, then the chosen screen's own settings: on or
+#    off (never the last), main screen, a copy of another, resolution,
+#    refresh rate, text size, rotation, variable refresh where it is taken;
+#  - every change gathers into one layout tried for 15 s (`simurvan
+#    monitors try --layout`): Enter keeps, Esc puts back, Backspace undoes
+#    before it is tried; the time left empties on the render thread.
 set -uo pipefail
 ROOT=${SHELL_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 python3 - "$ROOT" <<'PY'
@@ -37,8 +40,7 @@ ok("the old embedded page is gone", not os.path.exists(os.path.join(root, "shell
 # text size and space under it, or what a change waiting will change
 ok("the screen's name is the large line", "text: Display.screenTitle(root.cur)" in page and "22 * Appearance.textScale" in page)
 ok("size, rate, text size and space under it", "Display.summary(root.cur.width, root.cur.height, root.cur.refresh, root.cur.scale" in page)
-ok("ADR 0214: a change waiting says what will change", "Display.changeLine(" in page and '". Enter tries it."' in page)
-ok("the map shows only for two screens or more", "visible: root.screens.length > 1" in page)
+ok("ADR 0214, 0254: a change waiting says what will change", "Display.pendingLine(" in page and '". Enter tries it."' in page)
 ok("brightness keeps a floor", "Math.max(5, v)" in page)
 ok("night light is a row that says what it did", 'title: "Night light"' in page and 'say(on ? "On" : "Off")' in page)
 for row in ["sizeRow", "rateRow", "scaleRow", "turnRow"]:
@@ -46,19 +48,40 @@ for row in ["sizeRow", "rateRow", "scaleRow", "turnRow"]:
 # changed (ADR 0214): rotation names are short chips, scale is Text size
 disp = rd("shell/services/Display.js")
 ok("rotation has four plain names", '"Normal", "Right", "Upside down", "Left"' in disp and "Display.turnShort(t)" in page)
-ok("text size says the space it leaves", 'title: "Text size"' in page and '"space of " + root.workspace(root.mode, root.step)' in page)
-ok("ADR 0214: every choice shows as a chip", "component ChoiceRow" in page and page.count("ChoiceRow {") == 4 and "options: root.sizes.map" in page and "options: root.rates.map" in page and "options: root.scales.map" in page)
+ok("text size says the space it leaves", 'title: "Text size"' in page and '"space of " + root.workspace(root.mode, root.d.step)' in page)
+ok("ADR 0214: every choice shows as a chip", "component ChoiceRow" in page and page.count("ChoiceRow {") == 6 and "options: root.sizes.map" in page and "options: root.rates.map" in page and "options: root.scales.map" in page)
 ok("ADR 0214: the chip in use has the accent edge, the chosen one is filled", "border.color: isInUse ? Theme.accent" in page and "Theme.accentSoft" in page)
-ok("ADR 0214: Left and Right move the choice, Enter tries it", "cr.picked(cr.options[i][0])" in page and "root.apply(); event.accepted = true;" in page)
+ok("ADR 0214: Left and Right move the choice, Enter tries it", "cr.picked(cr.options[i][0])" in page and "root.apply();" in page)
 ok("ADR 0214: the refresh rate says how it feels", "Display.rateWord(root.mode.refresh)" in page and '"smooth"' in disp)
 ok("ADR 0214: night light is a switch", 'label: "Night light"' in page and "on: Status.nightLight" in page)
-ok("ADR 0214: the map shows each screen's size and rate", "parent.parent.modelData.width + \" × \"" in page)
+ok("ADR 0214: the map shows each screen's size and rate", "Display.sizeText(tile.dd.w, tile.dd.h)" in page)
 ok("a change shows in the accent", page.count("? Theme.accent :") >= 5)
 ok("A tries, Enter keeps, Esc puts back, Backspace undoes", "Qt.Key_A" in page and "keep()" in page and "revert()" in page and "Qt.Key_Backspace" in page)
-ok("the try carries the rotation", '"--transform", String(root.turn)' in page)
+ok("the try carries the rotation", "transform: d.turn" in disp)
 ok("the CLI takes --transform", "transform: Option<u8>" in cli and "transform," in cli)
 ok("a rule keeps a turned screen turned", "pub fn turned(" in mp and "screen.transform" in mp and "pub transform: u8" in mp)
 ok("no screens is said plainly", "No screen answered." in page)
+
+# ADR 0254: the layout is the panel's picture.
+ok("0254: the drawing shows even one screen", "visible: root.screens.length > 0" in page and "id: map" in page)
+ok("0254: a tile per screen, kept while the drafts change", "model: root.screens.length" in page and "component ScreenTile" in page)
+ok("0254: true proportion: logical size times one factor", "sz.w * map.k" in page and "sz.h * map.k" in page and "Display.logical(dd)" in page)
+ok("0254: the desktop's wallpaper, decoded small, else the theme's face", "Appearance.wallpaper !== \"\" ? Appearance.wallpaper : Theme.wallpaper" in page and "sourceSize.width: 320" in page and "asynchronous: true" in page and "GradientStop" in page)
+ok("0254: number, name and Main on each screen", "root.numbers[tile.dd ? tile.dd.name" in page and 'text: "Main"' in page)
+ok("0254: a screen glides to its place on the render thread, never by layout", "XAnimator {" in page and "YAnimator {" in page and "Behavior on x" not in page and "Behavior on y" not in page and "NumberAnimation" not in page)
+ok("0254: a drop snaps beside another screen, shown while dragging", "Display.snap(root.drafts, tile.index" in page and "map.ghost" in page and "root.drop(tile.index, lx, ly)" in page)
+ok("0254: Shift and an arrow move the chosen screen", "event.modifiers & Qt.ShiftModifier" in page and "root.move(dir)" in page and "Display.nudge(root.drafts" in page)
+ok("0254: the drawing is never mirrored", "LayoutMirroring.enabled: false" in page)
+ok("0254: off and copies in a tray under the drawing", "id: tray" in page and "Display.stateLine(" in page)
+ok("0254: never the last screen off", '"One screen always stays on"' in page and "root.shownCount <= 1" in page)
+ok("0254: the lid owns a built-in screen it turned off", "function lidOff(" in page and '"Off while the lid is closed"' in disp)
+ok("0254: main screen, copy and variable refresh rows", "id: mainRow" in page and "id: mirrorRow" in page and "id: vrrRow" in page and "root.cur.vrr_capable" in page)
+ok("0254: identify shows each screen's number on it, only while asked", "model: root.identifying ? Quickshell.screens : []" in page and '"simurvan-identify"' in page and "mask: Region {}" in page)
+ok("0254: one try for the whole layout", '"monitors", "try", "--layout", Display.layoutJson(root.screens, root.drafts, root.main)' in page)
+ok("0254: the time left empties on the render thread", "id: drain" in page and "duration: 15000" in page)
+ok("0254: room for try and keep is always there", "id: strip" in page and "implicitHeight: 40" in page)
+ok("0254: a screen plugged in while open is read again", "onRawEvent" in page and '"monitoradded"' in page)
+ok("0254: the CLI takes a whole layout and checks it", "pub fn plan_layout(" in mp and '"at least one screen stays on"' in mp and "touches no other screen" in mp and "layout: Option<String>" in cli)
 
 print(f"shell display: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)

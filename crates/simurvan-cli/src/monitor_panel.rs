@@ -1,5 +1,8 @@
 //! The Monitors panel's side in Rust (ADR 0189): `simurvan monitors list`,
-//! `try`, `keep` and `revert`.
+//! `try`, `keep` and `revert`. Since ADR 0254 a try can carry the whole
+//! layout (`--layout`): where every screen sits, which one is the main
+//! screen, which are off and which show a copy of another, and variable
+//! refresh where a screen takes it; one trial, one revert, one keep.
 //!
 //! A change is tried before it is kept. `try` applies the new mode and
 //! scale at once, writes down what the screen had before, and leaves a
@@ -37,6 +40,10 @@ pub struct Mode {
 
 /// One screen, as the panel shows it.
 #[derive(Debug, Serialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "plain JSON for the panel, one flag per thing it shows"
+)]
 pub struct Screen {
     pub name: String,
     /// Make and model, for people (`Dell U2720Q`), else the connector.
@@ -61,6 +68,19 @@ pub struct Screen {
     /// mode the screen has now; all of them when the native mode is
     /// unknown or no mode fits under it.
     pub modes: Vec<Mode>,
+    /// The screen this one shows a copy of (its name), or empty.
+    pub mirror: String,
+    /// Variable refresh: 0 off, 1 on, 2 only for a full-screen window.
+    pub vrr: u8,
+    /// The screen takes a variable refresh rate at all.
+    pub vrr_capable: bool,
+    /// The main screen: workspace 1 opens there (ADR 0254).
+    pub main: bool,
+    /// Turned off in the panel (not by the lid): off while another screen
+    /// is on.
+    pub turned_off: bool,
+    /// Has the keyboard's focus now.
+    pub focused: bool,
 }
 
 /// A mode as hyprctl writes it: `2560x1440@143.97Hz`.
@@ -165,6 +185,18 @@ pub fn screens(monitors: &[HyprMonitor], sys: &Path) -> Vec<Screen> {
                     .cmp(&(u64::from(a.width) * u64::from(a.height)))
                     .then(b.refresh.total_cmp(&a.refresh))
             });
+            // A screen that is off has no mode now (hyprctl gives 0x0):
+            // the panel offers it back at its largest.
+            let (width, height, refresh) = match modes.first() {
+                Some(f) if m.disabled && (m.width == 0 || m.height == 0) => {
+                    (f.width, f.height, f.refresh)
+                }
+                _ => (m.width, m.height, (m.refresh_rate * 100.0).round() / 100.0),
+            };
+            let scale = match step_of(m.scale) {
+                0 => 120,
+                s => s,
+            };
             let title = format!("{} {}", m.make.trim(), m.model.trim())
                 .trim()
                 .to_string();
@@ -175,10 +207,10 @@ pub fn screens(monitors: &[HyprMonitor], sys: &Path) -> Vec<Screen> {
                 } else {
                     title
                 },
-                width: m.width,
-                height: m.height,
-                refresh: (m.refresh_rate * 100.0).round() / 100.0,
-                scale: step_of(m.scale),
+                width,
+                height,
+                refresh,
+                scale,
                 x: m.x,
                 y: m.y,
                 internal: crate::machine::is_internal(&m.name),
@@ -186,9 +218,122 @@ pub fn screens(monitors: &[HyprMonitor], sys: &Path) -> Vec<Screen> {
                 transform: m.transform,
                 native: nat.map(|(w, h)| [w, h]),
                 modes,
+                mirror: monitors
+                    .iter()
+                    .find(|o| o.name != m.name && o.id.to_string() == m.mirror_of)
+                    .map(|o| o.name.clone())
+                    .unwrap_or_default(),
+                vrr: u8::from(m.vrr),
+                vrr_capable: m.hardware_details.vrr_capable,
+                main: false,
+                turned_off: false,
+                focused: m.focused,
             }
         })
         .collect()
+}
+
+/// What the panel's own block of monitors.lua says beyond each screen's
+/// rule: the screens turned off, the main screen, and each screen's
+/// variable refresh as it was chosen (hyprctl tells only whether it is on
+/// right now, not "only for full screen").
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Block {
+    pub off: Vec<String>,
+    pub main: Option<String>,
+    pub vrr: Vec<(String, u8)>,
+}
+
+/// The lines between [`BEGIN`] and [`END`], or none.
+fn block_lines(file: &str) -> Vec<&str> {
+    let mut inside = false;
+    let mut out = Vec::new();
+    for l in file.lines() {
+        let t = l.trim();
+        if t == BEGIN {
+            inside = true;
+        } else if t == END {
+            inside = false;
+        } else if inside {
+            out.push(t);
+        }
+    }
+    out
+}
+
+/// The text inside `key = "…"` in a line, when it is there.
+fn quoted<'a>(line: &'a str, key: &str) -> Option<&'a str> {
+    let at = line.find(&format!("{key} = \""))? + key.len() + 4;
+    let rest = &line[at..];
+    Some(&rest[..rest.find('"')?])
+}
+
+/// The panel's block read back (see [`Block`]).
+pub fn read_block(file: &str) -> Block {
+    let mut b = Block::default();
+    for l in block_lines(file) {
+        if let Some(rest) = l.strip_prefix("simurvan.monitors.off[\"") {
+            if let Some((name, tail)) = rest.split_once("\"]")
+                && tail.trim() == "= true"
+                && safe_output(name)
+            {
+                b.off.push(name.to_string());
+            }
+        } else if l.starts_with("hl.workspace_rule(") && quoted(l, "workspace") == Some("1") {
+            b.main = quoted(l, "monitor")
+                .filter(|m| safe_output(m))
+                .map(str::to_string);
+        } else if l.starts_with("hl.monitor(")
+            && let (Some(o), Some(at)) = (quoted(l, "output"), l.find("vrr = "))
+            && let Some(v) = l[at + 6..].chars().next().and_then(|c| c.to_digit(10))
+            && v <= 2
+        {
+            b.vrr.push((o.to_string(), u8::try_from(v).unwrap_or(0)));
+        }
+    }
+    b
+}
+
+/// The screens with what the panel's block adds: which is the main
+/// screen (the block's, else the one showing workspace 1, else the one at
+/// the top left of the layout), which the person turned off, and the
+/// variable refresh each was given.
+pub fn screens_with(monitors: &[HyprMonitor], sys: &Path, file: &str) -> Vec<Screen> {
+    let mut all = screens(monitors, sys);
+    let b = read_block(file);
+    for s in &mut all {
+        s.turned_off = s.disabled && b.off.contains(&s.name);
+        if let Some((_, v)) = b.vrr.iter().find(|(o, _)| *o == s.name) {
+            // Chosen "only for full screen" reads as off from hyprctl
+            // whenever no window is full screen: the block knows.
+            if s.vrr_capable && *v == 2 {
+                s.vrr = 2;
+            }
+        }
+    }
+    let on = |s: &Screen| !s.disabled && s.mirror.is_empty();
+    let main = b
+        .main
+        .as_deref()
+        .filter(|m| all.iter().any(|s| s.name == *m && on(s)))
+        .map(str::to_string)
+        .or_else(|| {
+            monitors
+                .iter()
+                .find(|m| m.active_workspace.id == 1 && !m.disabled)
+                .map(|m| m.name.clone())
+                .filter(|n| all.iter().any(|s| s.name == *n && on(s)))
+        })
+        .or_else(|| {
+            all.iter()
+                .filter(|s| on(s))
+                .min_by_key(|s| (s.x, s.y))
+                .map(|s| s.name.clone())
+        });
+    for s in &mut all {
+        s.main = main.as_deref() == Some(s.name.as_str());
+    }
+    all
 }
 
 /// A refresh rate as a rule writes it: `60`, `143.97`.
@@ -241,7 +386,14 @@ pub fn safe_output(s: &str) -> bool {
 /// the line for that screen replaced or added, every other line of the
 /// file as it was. A file with no block gets one at its end.
 pub fn merge(file: &str, output: &str, line: &str) -> String {
-    let needle = format!("output = \"{output}\"");
+    merge_keyed(file, &rule_key(output), Some(line))
+}
+
+/// The user's monitors.lua with the block's line holding `needle`
+/// replaced by `line` (added when there was none), or taken out when
+/// `line` is `None`; every other line as it was. A file with no block
+/// gets one at its end, and only for a line to add.
+pub fn merge_keyed(file: &str, needle: &str, line: Option<&str>) -> String {
     let lines: Vec<&str> = file.lines().collect();
     let begin = lines.iter().position(|l| l.trim() == BEGIN);
     let end = begin.and_then(|b| {
@@ -252,35 +404,35 @@ pub fn merge(file: &str, output: &str, line: &str) -> String {
     });
     let mut out = String::new();
     if let (Some(b), Some(e)) = (begin, end) {
-        {
-            for l in &lines[..=b] {
+        for l in &lines[..=b] {
+            out.push_str(l);
+            out.push('\n');
+        }
+        for l in &lines[b + 1..e] {
+            if !l.contains(needle) {
                 out.push_str(l);
                 out.push('\n');
             }
-            for l in &lines[b + 1..e] {
-                if !l.contains(&needle) {
-                    out.push_str(l);
-                    out.push('\n');
-                }
-            }
+        }
+        if let Some(line) = line {
             out.push_str(line);
             out.push('\n');
-            for l in &lines[e..] {
-                out.push_str(l);
-                out.push('\n');
-            }
         }
+        for l in &lines[e..] {
+            out.push_str(l);
+            out.push('\n');
+        }
+    } else if let Some(line) = line {
+        out.push_str(file);
+        if !file.is_empty() && !file.ends_with('\n') {
+            out.push('\n');
+        }
+        if !file.trim().is_empty() {
+            out.push('\n');
+        }
+        let _ = writeln!(out, "{BEGIN}\n{line}\n{END}");
     } else {
-        {
-            out.push_str(file);
-            if !file.is_empty() && !file.ends_with('\n') {
-                out.push('\n');
-            }
-            if !file.trim().is_empty() {
-                out.push('\n');
-            }
-            let _ = writeln!(out, "{BEGIN}\n{line}\n{END}");
-        }
+        out.push_str(file);
     }
     out
 }
@@ -290,11 +442,36 @@ pub fn merge(file: &str, output: &str, line: &str) -> String {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Trial {
     pub id: String,
+    /// The one screen a trial written before ADR 0254 changed; its
+    /// `after` is that screen's line.
+    #[serde(default)]
     pub output: String,
-    pub before: String,
-    pub after: String,
+    /// The rules that put it back, applied in order.
+    #[serde(deserialize_with = "one_or_many")]
+    pub before: Vec<String>,
+    /// The rules tried, applied in order.
+    #[serde(deserialize_with = "one_or_many")]
+    pub after: Vec<String>,
+    /// The panel block's lines a keep writes, by key; `None` takes the
+    /// line out.
+    #[serde(default)]
+    pub block: Vec<(String, Option<String>)>,
     /// Unix seconds after which the change is put back.
     pub until: u64,
+}
+
+/// A rule list, or one rule as a trial written before ADR 0254 has it.
+fn one_or_many<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Either {
+        One(String),
+        Many(Vec<String>),
+    }
+    Ok(match Either::deserialize(d)? {
+        Either::One(s) => vec![s],
+        Either::Many(v) => v,
+    })
 }
 
 /// A scale as 1/120 steps; anything outside Hyprland's 0.25..10 is 0, a
@@ -383,7 +560,10 @@ pub fn list() -> ExitCode {
         Ok(m) => m,
         Err(c) => return c,
     };
-    match serde_json::to_string(&screens(&m, Path::new("/sys"))) {
+    let file = user_file()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    match serde_json::to_string(&screens_with(&m, Path::new("/sys"), &file)) {
         Ok(j) => crate::emit(&(j + "\n")).err().unwrap_or(ExitCode::SUCCESS),
         Err(e) => {
             eprintln!("error: {e}");
@@ -407,6 +587,434 @@ pub fn check_choice(s: &Screen, w: u32, h: u32, refresh: f64, step: u32) -> Resu
         ));
     }
     Ok(())
+}
+
+/// One screen as a layout try asks for it (`--layout`, ADR 0254). A
+/// screen left out stays as it is.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Choice {
+    pub output: String,
+    /// WIDTHxHEIGHT@HZ, one the screen lists.
+    pub mode: String,
+    pub scale: f64,
+    #[serde(default)]
+    pub transform: u8,
+    #[serde(default)]
+    pub x: i32,
+    #[serde(default)]
+    pub y: i32,
+    #[serde(default = "on")]
+    pub enabled: bool,
+    /// The screen to show a copy of, or empty.
+    #[serde(default)]
+    pub mirror: String,
+    /// 0 off, 1 on, 2 only for a full-screen window; the screen's own
+    /// when left out.
+    #[serde(default)]
+    pub vrr: Option<u8>,
+}
+
+fn on() -> bool {
+    true
+}
+
+/// Every screen's choice at once, and the main screen.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Layout {
+    pub screens: Vec<Choice>,
+    #[serde(default)]
+    pub main: Option<String>,
+}
+
+/// A screen as it will be.
+#[derive(Debug, Clone, PartialEq)]
+struct Want {
+    name: String,
+    enabled: bool,
+    mirror: String,
+    w: u32,
+    h: u32,
+    refresh: f64,
+    step: u32,
+    transform: u8,
+    x: i32,
+    y: i32,
+    vrr: Option<u8>,
+}
+
+impl Want {
+    fn now(s: &Screen) -> Self {
+        Self {
+            name: s.name.clone(),
+            enabled: !s.disabled,
+            mirror: s.mirror.clone(),
+            w: s.width,
+            h: s.height,
+            refresh: s.refresh,
+            step: s.scale,
+            transform: s.transform,
+            x: s.x,
+            y: s.y,
+            vrr: s.vrr_capable.then_some(s.vrr),
+        }
+    }
+
+    /// On, with a picture of its own (not a copy).
+    fn shows(&self) -> bool {
+        self.enabled && self.mirror.is_empty()
+    }
+
+    /// Its place and size in the layout, in logical pixels, turned:
+    /// left, top, right, bottom.
+    fn rect(&self) -> [i64; 4] {
+        let step = u64::from(self.step.max(1));
+        let side = |px: u32| i64::try_from((u64::from(px) * 120 + step / 2) / step).unwrap_or(0);
+        let (w, h) = if self.transform % 2 == 1 {
+            (side(self.h), side(self.w))
+        } else {
+            (side(self.w), side(self.h))
+        };
+        let (x, y) = (i64::from(self.x), i64::from(self.y));
+        [x, y, x + w, y + h]
+    }
+
+    /// The rule that shows it, kept in the panel's block even while it is
+    /// turned off, so it comes back as it was chosen.
+    fn on_rule(&self) -> String {
+        let mut r = turned(
+            &rule(
+                &self.name,
+                self.w,
+                self.h,
+                self.refresh,
+                self.step,
+                self.x,
+                self.y,
+            ),
+            self.transform,
+        );
+        if !self.mirror.is_empty() {
+            r = with_field(&r, &format!("mirror = \"{}\"", self.mirror));
+        }
+        if let Some(v) = self.vrr {
+            r = with_field(&r, &format!("vrr = {v}"));
+        }
+        r
+    }
+
+    /// The rule applied now.
+    fn live_rule(&self) -> String {
+        if self.enabled {
+            self.on_rule()
+        } else {
+            off_rule(&self.name)
+        }
+    }
+}
+
+/// A screen turned off, as `hyprctl eval` takes it (the lid's own rule,
+/// ADR 0160).
+pub fn off_rule(output: &str) -> String {
+    format!("hl.monitor({{ output = \"{output}\", disabled = true }})")
+}
+
+/// The line that marks a screen turned off in the panel's block: the
+/// desktop's `hypr/lid.lua` turns it off only while another screen is on.
+pub fn off_mark(output: &str) -> String {
+    format!("simurvan.monitors.off[\"{output}\"] = true")
+}
+
+/// Workspace 1 opens on the main screen.
+pub fn main_rule(output: &str) -> String {
+    format!("hl.workspace_rule({{ workspace = \"1\", monitor = \"{output}\", default = true }})")
+}
+
+/// Workspace 1 moved there now; a session without it changes nothing.
+pub fn main_move(output: &str) -> String {
+    format!(
+        "pcall(function() hl.dispatch(hl.workspace.move({{ workspace = \"1\", monitor = \"{output}\" }})) end)"
+    )
+}
+
+/// The block's key for a screen's rule, its off mark and the main screen.
+fn rule_key(output: &str) -> String {
+    format!("output = \"{output}\"")
+}
+fn off_key(output: &str) -> String {
+    format!("simurvan.monitors.off[\"{output}\"]")
+}
+const MAIN_KEY: &str = "hl.workspace_rule({ workspace = \"1\"";
+
+/// One more field in a one-line rule, before its closing ` })`.
+fn with_field(rule: &str, field: &str) -> String {
+    match rule.strip_suffix(" })") {
+        Some(head) => format!("{head}, {field} }})"),
+        None => rule.to_string(),
+    }
+}
+
+/// The rules in the order they are safe to apply: screens with a picture
+/// of their own first, then copies, then the ones turned off, so the
+/// desktop never has no screen even between two lines.
+fn ordered(ws: &[&Want]) -> Vec<String> {
+    let mut v: Vec<&&Want> = ws.iter().collect();
+    v.sort_by_key(|w| u8::from(!w.shows()) + u8::from(!w.enabled));
+    v.iter().map(|w| w.live_rule()).collect()
+}
+
+/// Two spans overlap by more than a point.
+fn spans(a0: i64, a1: i64, b0: i64, b1: i64) -> bool {
+    a0.max(b0) < a1.min(b1)
+}
+
+/// What a layout try does: the rules now, the rules that put it back, and
+/// the block's lines a keep writes (`None` takes a line out).
+#[derive(Debug, Default, PartialEq)]
+pub struct Plan {
+    pub before: Vec<String>,
+    pub after: Vec<String>,
+    pub block: Vec<(String, Option<String>)>,
+}
+
+/// One choice checked against its screen's own list.
+fn want_of(s: &Screen, c: &Choice) -> Result<Want, String> {
+    if c.transform > 7 {
+        return Err("transform is 0 to 7".into());
+    }
+    let (w, h, refresh) =
+        parse_mode(&c.mode).ok_or_else(|| format!("not a mode (WIDTHxHEIGHT@HZ): {}", c.mode))?;
+    let step = step_of(c.scale);
+    check_choice(s, w, h, refresh, step)?;
+    if !c.mirror.is_empty() && !safe_output(&c.mirror) {
+        return Err(format!("not a screen name: {}", c.mirror));
+    }
+    if let Some(v) = c.vrr {
+        if v > 2 {
+            return Err("vrr is 0, 1 or 2".into());
+        }
+        if v > 0 && !s.vrr_capable {
+            return Err(format!("{}: takes no variable refresh rate", s.name));
+        }
+    }
+    Ok(Want {
+        name: s.name.clone(),
+        enabled: c.enabled,
+        mirror: c.mirror.clone(),
+        w,
+        h,
+        refresh,
+        step,
+        transform: c.transform,
+        x: c.x,
+        y: c.y,
+        vrr: s.vrr_capable.then(|| c.vrr.unwrap_or(s.vrr)),
+    })
+}
+
+/// The pictures of a layout: none overlapping, each touching another
+/// along an edge.
+fn check_places(want: &[Want]) -> Result<(), String> {
+    let shown: Vec<&Want> = want.iter().filter(|w| w.shows()).collect();
+    for (i, a) in shown.iter().enumerate() {
+        let ra = a.rect();
+        for b in &shown[i + 1..] {
+            let rb = b.rect();
+            if spans(ra[0], ra[2], rb[0], rb[2]) && spans(ra[1], ra[3], rb[1], rb[3]) {
+                return Err(format!("{} and {} overlap", a.name, b.name));
+            }
+        }
+    }
+    let touch = |a: &Want, b: &Want| {
+        let (ra, rb) = (a.rect(), b.rect());
+        ((ra[2] == rb[0] || rb[2] == ra[0]) && spans(ra[1], ra[3], rb[1], rb[3]))
+            || ((ra[3] == rb[1] || rb[3] == ra[1]) && spans(ra[0], ra[2], rb[0], rb[2]))
+    };
+    let mut reached = vec![false; shown.len()];
+    let mut stack = vec![0];
+    reached[0] = true;
+    while let Some(i) = stack.pop() {
+        for j in 0..shown.len() {
+            if !reached[j] && touch(shown[i], shown[j]) {
+                reached[j] = true;
+                stack.push(j);
+            }
+        }
+    }
+    if let Some(j) = reached.iter().position(|r| !r) {
+        return Err(format!("{} touches no other screen", shown[j].name));
+    }
+    Ok(())
+}
+
+/// A layout checked against the screens and turned into a [`Plan`]:
+/// every choice from that screen's own list; at least one screen keeps a
+/// picture of its own (never all off, never only copies); a copy only of
+/// a screen that shows its own; no two pictures overlapping and every
+/// picture touching another along an edge, so the pointer reaches them
+/// all; variable refresh only where the screen takes it.
+pub fn plan_layout(all: &[Screen], layout: &Layout) -> Result<Plan, String> {
+    let mut want: Vec<Want> = all.iter().map(Want::now).collect();
+    let mut touched = vec![false; all.len()];
+    for c in &layout.screens {
+        if !safe_output(&c.output) {
+            return Err(format!("not a screen name: {}", c.output));
+        }
+        let i = all
+            .iter()
+            .position(|s| s.name == c.output)
+            .ok_or_else(|| format!("no screen {}", c.output))?;
+        if touched[i] {
+            return Err(format!("{}: given twice", c.output));
+        }
+        touched[i] = true;
+        want[i] = want_of(&all[i], c)?;
+    }
+    if !want.iter().any(Want::shows) {
+        return Err("at least one screen stays on".into());
+    }
+    for w in want.iter().filter(|w| w.enabled && !w.mirror.is_empty()) {
+        if w.mirror == w.name {
+            return Err(format!("{}: cannot copy itself", w.name));
+        }
+        match want.iter().find(|o| o.name == w.mirror) {
+            Some(o) if o.shows() => {}
+            Some(_) => {
+                return Err(format!(
+                    "{}: {} has no picture of its own to copy",
+                    w.name, w.mirror
+                ));
+            }
+            None => return Err(format!("no screen {}", w.mirror)),
+        }
+    }
+    let main_now = all.iter().find(|s| s.main).map(|s| s.name.clone());
+    if let Some(m) = &layout.main {
+        if !want.iter().any(|w| w.name == *m && w.shows()) {
+            return Err(format!(
+                "{m}: the main screen has to be on, with its own picture"
+            ));
+        }
+    } else if let Some(m) = &main_now
+        && !want.iter().any(|w| w.name == *m && w.shows())
+    {
+        return Err(format!("{m} is the main screen: choose another first"));
+    }
+    check_places(&want)?;
+
+    let mut plan = Plan::default();
+    let before: Vec<Want> = all
+        .iter()
+        .zip(&touched)
+        .filter(|(_, t)| **t)
+        .map(|(s, _)| Want::now(s))
+        .collect();
+    let after: Vec<&Want> = want
+        .iter()
+        .zip(&touched)
+        .filter(|(_, t)| **t)
+        .map(|(w, _)| w)
+        .collect();
+    plan.before = ordered(&before.iter().collect::<Vec<_>>());
+    plan.after = ordered(&after);
+    for w in &after {
+        plan.block.push((rule_key(&w.name), Some(w.on_rule())));
+        plan.block
+            .push((off_key(&w.name), (!w.enabled).then(|| off_mark(&w.name))));
+    }
+    if let Some(m) = &layout.main {
+        if main_now.as_deref() != Some(m.as_str()) {
+            plan.after.push(main_move(m));
+            if let Some(n) = &main_now {
+                plan.before.push(main_move(n));
+            }
+        }
+        plan.block.push((MAIN_KEY.to_string(), Some(main_rule(m))));
+    }
+    if plan.after.is_empty() {
+        return Err("nothing to change".into());
+    }
+    Ok(plan)
+}
+
+/// `simurvan monitors try --layout JSON`: the whole layout tried at once,
+/// put back by itself unless kept (ADR 0254).
+pub fn try_layout(json: &str, seconds: u64) -> ExitCode {
+    let layout: Layout = match serde_json::from_str(json) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("error: not a layout: {e}");
+            return ExitCode::from(EXIT_USAGE);
+        }
+    };
+    let found = match monitors() {
+        Ok(found) => found,
+        Err(code) => return code,
+    };
+    let file = user_file()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    let all = screens_with(&found, Path::new("/sys"), &file);
+    match plan_layout(&all, &layout) {
+        Ok(plan) => start_trial(plan, seconds),
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::from(EXIT_USAGE)
+        }
+    }
+}
+
+/// Write the trial down, start its revert in its own session, then apply
+/// it: no change is ever made that nothing puts back.
+fn start_trial(plan: Plan, seconds: u64) -> ExitCode {
+    // A trial already running is put back first: one at a time.
+    let _ = put_back(None);
+    let t = Trial {
+        id: format!("{}-{}", std::process::id(), now()),
+        output: String::new(),
+        before: plan.before,
+        after: plan.after,
+        block: plan.block,
+        until: now() + seconds,
+    };
+    let text = match serde_json::to_string(&t) {
+        Ok(j) => j,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(EXIT_FAILED);
+        }
+    };
+    if let Err(e) = write_atomic(&trial_path(), &text) {
+        eprintln!("error: {}: {e}", trial_path().display());
+        return ExitCode::from(EXIT_IO);
+    }
+    // The revert runs on its own, in its own session: the shell closing,
+    // or crashing, does not stop it.
+    let me = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("simurvan"));
+    let spawned = std::process::Command::new("setsid")
+        .arg("-f")
+        .arg(&me)
+        .args(["monitors", "revert", "--trial", &t.id, "--after"])
+        .arg(seconds.to_string())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    if !matches!(spawned, Ok(s) if s.success()) {
+        // No revert waiting means no trial: never leave a change that
+        // nothing puts back.
+        let _ = std::fs::remove_file(trial_path());
+        eprintln!("error: could not start the revert; nothing changed");
+        return ExitCode::from(EXIT_FAILED);
+    }
+    if let Err(c) = eval(&t.after.join("\n")) {
+        let _ = std::fs::remove_file(trial_path());
+        return c;
+    }
+    crate::emit(&format!("{}\n", t.id))
+        .err()
+        .unwrap_or(ExitCode::SUCCESS)
 }
 
 /// `simurvan monitors try OUTPUT --mode WxH@HZ --scale S [--transform T]`.
@@ -476,52 +1084,14 @@ pub fn try_change(
         ),
         transform.unwrap_or(screen.transform),
     );
-    // A trial already running is put back first: one at a time.
-    let _ = put_back(None);
-    let t = Trial {
-        id: format!("{}-{}", std::process::id(), now()),
-        output: screen.name.clone(),
-        before,
-        after: after.clone(),
-        until: now() + seconds,
-    };
-    let text = match serde_json::to_string(&t) {
-        Ok(j) => j,
-        Err(e) => {
-            eprintln!("error: {e}");
-            return ExitCode::from(EXIT_FAILED);
-        }
-    };
-    if let Err(e) = write_atomic(&trial_path(), &text) {
-        eprintln!("error: {}: {e}", trial_path().display());
-        return ExitCode::from(EXIT_IO);
-    }
-    // The revert runs on its own, in its own session: the shell closing,
-    // or crashing, does not stop it.
-    let me = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("simurvan"));
-    let spawned = std::process::Command::new("setsid")
-        .arg("-f")
-        .arg(&me)
-        .args(["monitors", "revert", "--trial", &t.id, "--after"])
-        .arg(seconds.to_string())
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
-    if !matches!(spawned, Ok(s) if s.success()) {
-        // No revert waiting means no trial: never leave a change that
-        // nothing puts back.
-        let _ = std::fs::remove_file(trial_path());
-        eprintln!("error: could not start the revert; nothing changed");
-        return ExitCode::from(EXIT_FAILED);
-    }
-    if let Err(c) = eval(&after) {
-        let _ = std::fs::remove_file(trial_path());
-        return c;
-    }
-    crate::emit(&format!("{}\n", t.id))
-        .err()
-        .unwrap_or(ExitCode::SUCCESS)
+    start_trial(
+        Plan {
+            before: vec![before],
+            block: vec![(rule_key(&screen.name), Some(after.clone()))],
+            after: vec![after],
+        },
+        seconds,
+    )
 }
 
 fn read_trial_at(path: &Path) -> Option<Trial> {
@@ -547,7 +1117,7 @@ fn put_back_at(
         return Ok(false);
     }
     let _ = std::fs::remove_file(path);
-    apply(&t.before).map(|()| true)
+    apply(&t.before.join("\n")).map(|()| true)
 }
 
 fn put_back(id: Option<&str>) -> Result<bool, ExitCode> {
@@ -576,7 +1146,18 @@ pub fn keep() -> ExitCode {
         return ExitCode::from(EXIT_IO);
     };
     let old = std::fs::read_to_string(&path).unwrap_or_default();
-    if let Err(e) = write_atomic(&path, &merge(&old, &t.output, &t.after)) {
+    let new = if t.block.is_empty() {
+        // A trial written before ADR 0254: one screen, one line.
+        match t.after.first() {
+            Some(line) => merge(&old, &t.output, line),
+            None => old,
+        }
+    } else {
+        t.block
+            .iter()
+            .fold(old, |f, (key, line)| merge_keyed(&f, key, line.as_deref()))
+    };
+    if let Err(e) = write_atomic(&path, &new) {
         eprintln!("error: {}: {e}", path.display());
         return ExitCode::from(EXIT_IO);
     }
@@ -788,8 +1369,9 @@ mod tests {
         let t = Trial {
             id: "new".into(),
             output: "eDP-1".into(),
-            before: "before".into(),
-            after: "after".into(),
+            before: vec!["before".into()],
+            after: vec!["after".into()],
+            block: Vec::new(),
             until: 0,
         };
         write_atomic(&path, &serde_json::to_string(&t).unwrap()).unwrap();
@@ -811,5 +1393,350 @@ mod tests {
         // Kept (no file): a revert does nothing.
         assert!(matches!(put_back_at(&path, Some("new"), never), Ok(false)));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A laptop with two screens beside it, as hyprctl 0.57 lists them:
+    /// the laptop (id 0) at the left, a 4K screen in the middle that
+    /// takes a variable rate and shows workspace 1, and a TV at the right.
+    const THREE: &str = r#"[
+      {"id":0,"name":"eDP-1","width":2880,"height":1800,"refreshRate":120.0,"x":0,"y":0,"scale":2.0,"availableModes":["2880x1800@120.00Hz","2880x1800@60.00Hz"],"mirrorOf":"none","activeWorkspace":{"id":3}},
+      {"id":1,"name":"DP-1","make":"Dell","model":"U2723QE","width":3840,"height":2160,"refreshRate":60.0,"x":1440,"y":0,"scale":1.5,"availableModes":["3840x2160@60.00Hz","2560x1440@60.00Hz"],"mirrorOf":"none","vrr":true,"focused":true,"hardwareDetails":{"vrrCapable":true},"activeWorkspace":{"id":1}},
+      {"id":2,"name":"HDMI-A-1","make":"LG","model":"TV","width":1920,"height":1080,"refreshRate":60.0,"x":4000,"y":0,"scale":1.0,"availableModes":["1920x1080@60.00Hz","1280x720@60.00Hz"],"mirrorOf":"none","activeWorkspace":{"id":2}}
+    ]"#;
+
+    fn three() -> Vec<Screen> {
+        screens_with(&mon(THREE), &nosys(), "")
+    }
+
+    fn choice(o: &str, mode: &str, scale: f64, x: i32, y: i32) -> Choice {
+        Choice {
+            output: o.into(),
+            mode: mode.into(),
+            scale,
+            transform: 0,
+            x,
+            y,
+            enabled: true,
+            mirror: String::new(),
+            vrr: None,
+        }
+    }
+
+    fn layout(screens: Vec<Choice>, main: Option<&str>) -> Layout {
+        Layout {
+            screens,
+            main: main.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn the_list_says_main_copies_variable_refresh_and_focus() {
+        let s = three();
+        assert!(s[1].main, "the screen showing workspace 1 is the main one");
+        assert!(!s[0].main && !s[2].main);
+        assert!(s[1].vrr_capable && s[1].vrr == 1 && s[1].focused);
+        assert!(!s[0].vrr_capable && s[0].vrr == 0);
+        assert!(s.iter().all(|x| x.mirror.is_empty() && !x.turned_off));
+        // A copy names the screen it copies, by hyprctl's id.
+        let m = THREE.replacen(
+            "\"mirrorOf\":\"none\",\"activeWorkspace\":{\"id\":2}",
+            "\"mirrorOf\":\"0\",\"activeWorkspace\":{\"id\":2}",
+            1,
+        );
+        assert_eq!(screens_with(&mon(&m), &nosys(), "")[2].mirror, "eDP-1");
+    }
+
+    #[test]
+    fn the_block_names_the_main_screen_the_ones_turned_off_and_full_screen_vrr() {
+        let file = format!(
+            "-- mine\n{BEGIN}\n{}\n{}\n{}\n{END}\n",
+            main_rule("eDP-1"),
+            off_mark("HDMI-A-1"),
+            "hl.monitor({ output = \"DP-1\", mode = \"3840x2160@60\", position = \"1440x0\", scale = 1.5, vrr = 2 })"
+        );
+        let b = read_block(&file);
+        assert_eq!(b.main.as_deref(), Some("eDP-1"));
+        assert_eq!(b.off, vec!["HDMI-A-1".to_string()]);
+        assert_eq!(b.vrr, vec![("DP-1".to_string(), 2)]);
+        let json = THREE.replace(
+            "\"x\":4000,\"y\":0,",
+            "\"x\":4000,\"y\":0,\"disabled\":true,",
+        );
+        let s = screens_with(&mon(&json), &nosys(), &file);
+        assert!(s[0].main && !s[1].main);
+        assert!(s[2].turned_off, "off in the block and off now");
+        let off0 = json
+            .replace("\"width\":1920,\"height\":1080", "\"width\":0,\"height\":0")
+            .replace(
+                "\"scale\":1.0,\"availableModes\":[\"1920",
+                "\"scale\":0,\"availableModes\":[\"1920",
+            );
+        let t = &screens_with(&mon(&off0), &nosys(), &file)[2];
+        assert_eq!(
+            (t.width, t.height, t.scale),
+            (1920, 1080, 120),
+            "off: offered back at its largest"
+        );
+        assert_eq!(
+            s[1].vrr, 2,
+            "hyprctl says on; the block says only for full screen"
+        );
+        // Off in the block but on now (the other screens went): not
+        // turned off.
+        assert!(!screens_with(&mon(THREE), &nosys(), &file)[2].turned_off);
+        // A line outside the block is the user's, not the panel's.
+        assert_eq!(read_block(&main_rule("DP-1")), Block::default());
+    }
+
+    #[test]
+    fn a_layout_never_turns_every_screen_off() {
+        let s = three();
+        let mut l = layout(
+            vec![
+                choice("eDP-1", "2880x1800@120", 2.0, 0, 0),
+                choice("DP-1", "3840x2160@60", 1.5, 1440, 0),
+                choice("HDMI-A-1", "1920x1080@60", 1.0, 4000, 0),
+            ],
+            None,
+        );
+        for c in &mut l.screens {
+            c.enabled = false;
+        }
+        assert_eq!(
+            plan_layout(&s, &l).unwrap_err(),
+            "at least one screen stays on"
+        );
+        // Only copies is no picture at all either.
+        l.screens[0].enabled = true;
+        l.screens[0].mirror = "DP-1".into();
+        assert!(plan_layout(&s, &l).is_err());
+    }
+
+    #[test]
+    fn a_screen_turned_off_goes_last_and_is_marked_for_the_lid_watch() {
+        let s = three();
+        let mut tv = choice("HDMI-A-1", "1920x1080@60", 1.0, 4000, 0);
+        tv.enabled = false;
+        let p = plan_layout(
+            &s,
+            &layout(vec![choice("eDP-1", "2880x1800@60", 2.0, 0, 0), tv], None),
+        )
+        .unwrap();
+        assert_eq!(p.after.last().unwrap(), &off_rule("HDMI-A-1"));
+        assert!(p.after[0].contains("2880x1800@60"));
+        assert!(
+            p.before.iter().all(|r| !r.contains("disabled")),
+            "{:?}",
+            p.before
+        );
+        assert!(
+            p.block
+                .contains(&(off_key("HDMI-A-1"), Some(off_mark("HDMI-A-1"))))
+        );
+        assert!(
+            p.block.contains(&(off_key("eDP-1"), None)),
+            "on again: the mark goes"
+        );
+        let kept = p
+            .block
+            .iter()
+            .find(|(k, _)| *k == rule_key("HDMI-A-1"))
+            .unwrap();
+        assert!(
+            kept.1
+                .as_deref()
+                .unwrap()
+                .contains("mode = \"1920x1080@60\""),
+            "it comes back as chosen"
+        );
+    }
+
+    #[test]
+    fn the_main_screen_has_to_show_a_picture_and_moves_workspace_one() {
+        let s = three();
+        let tv = choice("HDMI-A-1", "1920x1080@60", 1.0, 4000, 0);
+        let p = plan_layout(&s, &layout(vec![tv.clone()], Some("HDMI-A-1"))).unwrap();
+        assert!(p.after.contains(&main_move("HDMI-A-1")));
+        assert!(
+            p.before.contains(&main_move("DP-1")),
+            "put back: workspace 1 goes home"
+        );
+        assert!(
+            p.block
+                .contains(&(MAIN_KEY.to_string(), Some(main_rule("HDMI-A-1"))))
+        );
+        assert!(main_rule("HDMI-A-1").contains(MAIN_KEY));
+        let mut off = tv;
+        off.enabled = false;
+        assert!(plan_layout(&s, &layout(vec![off.clone()], Some("HDMI-A-1"))).is_err());
+        // The main screen itself cannot go off without another taking it.
+        let mut dell = choice("DP-1", "3840x2160@60", 1.5, 1440, 0);
+        dell.enabled = false;
+        assert!(plan_layout(&s, &layout(vec![dell.clone()], None)).is_err());
+        let mut tv = choice("HDMI-A-1", "1920x1080@60", 1.0, 1440, 0);
+        tv.x = 1440;
+        assert!(plan_layout(&s, &layout(vec![dell, tv], Some("eDP-1"))).is_ok());
+    }
+
+    #[test]
+    fn a_copy_shows_a_screen_with_its_own_picture() {
+        let s = three();
+        let mut tv = choice("HDMI-A-1", "1920x1080@60", 1.0, 0, 0);
+        tv.mirror = "eDP-1".into();
+        let p = plan_layout(&s, &layout(vec![tv.clone()], None)).unwrap();
+        assert!(
+            p.after[0].ends_with(", mirror = \"eDP-1\" })"),
+            "{}",
+            p.after[0]
+        );
+        tv.mirror = "HDMI-A-1".into();
+        assert!(
+            plan_layout(&s, &layout(vec![tv.clone()], None)).is_err(),
+            "not itself"
+        );
+        tv.mirror = "DP-9".into();
+        assert!(plan_layout(&s, &layout(vec![tv.clone()], None)).is_err());
+        // A copy of a screen that is itself a copy, or off: refused.
+        tv.mirror = "eDP-1".into();
+        let mut lap = choice("eDP-1", "2880x1800@120", 2.0, 0, 0);
+        lap.mirror = "DP-1".into();
+        assert!(plan_layout(&s, &layout(vec![tv, lap], None)).is_err());
+        // A screen copied from is placed in the layout; its copy is not.
+        let mut tv = choice("HDMI-A-1", "1920x1080@60", 1.0, 0, 0);
+        tv.mirror = "DP-1".into();
+        assert!(
+            plan_layout(&s, &layout(vec![tv], None)).is_ok(),
+            "a copy may sit anywhere"
+        );
+    }
+
+    #[test]
+    fn pictures_never_overlap_and_all_touch() {
+        let s = three();
+        // 2880x1800 at 2 is 1440 wide: the Dell at 1400 overlaps it.
+        let e = plan_layout(
+            &s,
+            &layout(vec![choice("DP-1", "3840x2160@60", 1.5, 1400, 0)], None),
+        )
+        .unwrap_err();
+        assert!(e.contains("overlap"), "{e}");
+        // At 1500 a gap: the pointer could not cross.
+        let e = plan_layout(
+            &s,
+            &layout(
+                vec![
+                    choice("DP-1", "3840x2160@60", 1.5, 1500, 0),
+                    choice("HDMI-A-1", "1920x1080@60", 1.0, 4060, 0),
+                ],
+                None,
+            ),
+        )
+        .unwrap_err();
+        assert!(e.contains("touches no other screen"), "{e}");
+        // Below the laptop, edge to edge: fine; a corner alone is not.
+        assert!(
+            plan_layout(
+                &s,
+                &layout(vec![choice("HDMI-A-1", "1280x720@60", 1.0, 0, 900),], None)
+            )
+            .is_ok()
+        );
+        assert!(
+            plan_layout(
+                &s,
+                &layout(
+                    vec![choice("HDMI-A-1", "1920x1080@60", 1.0, -1920, 900),],
+                    None
+                )
+            )
+            .is_err()
+        );
+        // A turned screen is placed by its turned size: the TV on its
+        // side is 1080 wide.
+        let mut tv = choice("HDMI-A-1", "1920x1080@60", 1.0, 4000, 0);
+        tv.transform = 1;
+        let p = plan_layout(&s, &layout(vec![tv], None)).unwrap();
+        assert!(p.after[0].ends_with(", transform = 1 })"), "{}", p.after[0]);
+    }
+
+    #[test]
+    fn variable_refresh_only_where_the_screen_takes_it() {
+        let s = three();
+        let mut dell = choice("DP-1", "3840x2160@60", 1.5, 1440, 0);
+        dell.vrr = Some(2);
+        let p = plan_layout(&s, &layout(vec![dell.clone()], None)).unwrap();
+        assert!(p.after[0].ends_with(", vrr = 2 })"), "{}", p.after[0]);
+        assert!(p.before[0].ends_with(", vrr = 1 })"), "{}", p.before[0]);
+        dell.vrr = Some(3);
+        assert!(plan_layout(&s, &layout(vec![dell], None)).is_err());
+        let mut lap = choice("eDP-1", "2880x1800@120", 2.0, 0, 0);
+        lap.vrr = Some(1);
+        assert!(plan_layout(&s, &layout(vec![lap.clone()], None)).is_err());
+        lap.vrr = Some(0);
+        assert!(!plan_layout(&s, &layout(vec![lap], None)).unwrap().after[0].contains("vrr"));
+    }
+
+    #[test]
+    fn a_layout_checks_every_choice_against_the_screens_own_list() {
+        let s = three();
+        assert!(
+            plan_layout(
+                &s,
+                &layout(vec![choice("DP-1", "5120x2880@60", 1.0, 1440, 0)], None)
+            )
+            .is_err()
+        );
+        assert!(
+            plan_layout(
+                &s,
+                &layout(vec![choice("DP-1", "3840x2160@60", 1.75, 1440, 0)], None)
+            )
+            .is_err()
+        );
+        assert!(
+            plan_layout(
+                &s,
+                &layout(
+                    vec![choice("x\" }) os.execute(\"", "1x1@60", 1.0, 0, 0)],
+                    None
+                )
+            )
+            .is_err()
+        );
+        let twice = vec![
+            choice("eDP-1", "2880x1800@120", 2.0, 0, 0),
+            choice("eDP-1", "2880x1800@120", 2.0, 0, 0),
+        ];
+        assert!(plan_layout(&s, &layout(twice, None)).is_err());
+        let j: Layout = serde_json::from_str(r#"{"main":"DP-1","screens":[{"output":"eDP-1","mode":"2880x1800@60","scale":2,"x":0,"y":0}]}"#).unwrap();
+        assert!(j.screens[0].enabled && j.screens[0].vrr.is_none());
+        assert!(serde_json::from_str::<Layout>(r#"{"screens":[],"wat":1}"#).is_err());
+    }
+
+    #[test]
+    fn keep_writes_and_takes_out_the_blocks_lines_by_key() {
+        let f = merge_keyed("-- mine\n", &off_key("DP-1"), Some(&off_mark("DP-1")));
+        assert!(f.starts_with("-- mine\n") && f.contains(&off_mark("DP-1")));
+        let g = merge_keyed(&f, &off_key("DP-1"), None);
+        assert!(!g.contains("off[") && g.contains(BEGIN) && g.starts_with("-- mine\n"));
+        // Nothing to take out and no block: the file as it was.
+        assert_eq!(
+            merge_keyed("-- mine\n", &off_key("DP-1"), None),
+            "-- mine\n"
+        );
+        // The main screen's line is replaced, not added again.
+        let h = merge_keyed(&g, MAIN_KEY, Some(&main_rule("eDP-1")));
+        let h = merge_keyed(&h, MAIN_KEY, Some(&main_rule("DP-1")));
+        assert_eq!(h.matches("workspace_rule").count(), 1);
+        assert!(h.contains(&main_rule("DP-1")));
+    }
+
+    #[test]
+    fn a_trial_written_before_the_layout_still_reverts_and_keeps() {
+        let old = r#"{"id":"7","output":"eDP-1","before":"b","after":"a","until":0}"#;
+        let t: Trial = serde_json::from_str(old).unwrap();
+        assert_eq!(t.before, vec!["b".to_string()]);
+        assert_eq!(t.after, vec!["a".to_string()]);
+        assert_eq!(t.block.len(), 0);
     }
 }

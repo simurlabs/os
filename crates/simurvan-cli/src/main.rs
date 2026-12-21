@@ -498,17 +498,24 @@ enum MonitorsCmd {
     /// The screens, their modes and the scales each mode takes, as JSON
     /// (the Monitors panel, ADR 0189).
     List,
-    /// Try a mode and scale on one screen: applied at once and put back by
-    /// itself after --seconds unless `keep` comes first.
+    /// Try a mode and scale on one screen, or a whole layout (--layout):
+    /// applied at once and put back by itself after --seconds unless
+    /// `keep` comes first.
     Try {
         /// The screen's connector (eDP-1, DP-2).
-        output: String,
+        #[arg(required_unless_present = "layout")]
+        output: Option<String>,
         /// WIDTHxHEIGHT@HZ, one the screen lists.
-        #[arg(long)]
-        mode: String,
+        #[arg(long, required_unless_present = "layout")]
+        mode: Option<String>,
         /// One of the scales `list` gives for that mode (1, 1.25, 1.5, 2).
-        #[arg(long)]
-        scale: f64,
+        #[arg(long, required_unless_present = "layout")]
+        scale: Option<f64>,
+        /// Every screen at once, as JSON (ADR 0254): {"main": "DP-1",
+        /// "screens": [{"output", "mode", "scale", "transform", "x", "y",
+        /// "enabled", "mirror", "vrr"}]}.
+        #[arg(long, conflicts_with_all = ["output", "mode", "scale", "transform"])]
+        layout: Option<String>,
         /// The rotation (0 normal, 1 90°, 2 180°, 3 270°); the screen's own
         /// when left out.
         #[arg(long)]
@@ -746,6 +753,31 @@ fn theme(t: ThemeCmd) -> ExitCode {
     }
 }
 
+/// `simurvan monitors …`: the screens (ADR 0189, ADR 0254).
+fn monitors(c: MonitorsCmd) -> ExitCode {
+    match c {
+        MonitorsCmd::Apply { dry_run, skip } => machine::apply(dry_run, &skip),
+        MonitorsCmd::List => monitor_panel::list(),
+        MonitorsCmd::Try {
+            output,
+            mode,
+            scale,
+            transform,
+            layout,
+            seconds,
+        } => match (layout, output, mode, scale) {
+            // A whole layout, or one screen.
+            (Some(l), ..) => monitor_panel::try_layout(&l, seconds),
+            (None, Some(o), Some(m), Some(s)) => {
+                monitor_panel::try_change(&o, &m, s, transform, seconds)
+            }
+            _ => ExitCode::from(EXIT_USAGE),
+        },
+        MonitorsCmd::Keep => monitor_panel::keep(),
+        MonitorsCmd::Revert { trial, after } => monitor_panel::revert(trial.as_deref(), after),
+    }
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
@@ -830,25 +862,13 @@ fn main() -> ExitCode {
         }
         Command::Machine(MachineCmd::DisplayRetry) => machine::display_retry(),
         Command::State { check } => sys_cmds::state(check),
-        Command::Monitors(MonitorsCmd::Apply { dry_run, skip }) => machine::apply(dry_run, &skip),
-        Command::Monitors(MonitorsCmd::List) => monitor_panel::list(),
+        Command::Monitors(c) => monitors(c),
         Command::Keyboard(c) => keyboard(c),
         Command::System(c) => system(c),
         Command::Firmware(c) => firmware(c),
         Command::Here { show, program } => here::run(show, &program),
         Command::Pointer(c) => pointer(c),
         Command::Appearance(c) => appearance(c),
-        Command::Monitors(MonitorsCmd::Try {
-            output,
-            mode,
-            scale,
-            transform,
-            seconds,
-        }) => monitor_panel::try_change(&output, &mode, scale, transform, seconds),
-        Command::Monitors(MonitorsCmd::Keep) => monitor_panel::keep(),
-        Command::Monitors(MonitorsCmd::Revert { trial, after }) => {
-            monitor_panel::revert(trial.as_deref(), after)
-        }
         Command::Hardware(c) => hardware(c),
     }
 }

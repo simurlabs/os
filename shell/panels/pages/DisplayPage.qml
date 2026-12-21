@@ -3,107 +3,246 @@ import QtQuick.Layouts
 import QtQuick.Window
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
+import Quickshell.Wayland
 import qs.services
 import qs.components
 import "../../services/Display.js" as Display
 
-// Display (ADR 0203, ADR 0214), plain and calm (ADR 0200). The answer
-// first: the screen's name, and under it its size, rate, text size and the
-// space it leaves; a change waiting says what will change. Then the
-// screens to scale when there is more than one, each with its size and
-// rate, brightness, night light as a switch, and four rows whose choices
-// all show as chips: resolution, refresh rate, text size, rotation. Left
-// and Right move the choice; Enter (or A) tries it.
-// A change is tried for 15 seconds (`simurvan monitors try`, ADR 0189)
-// and goes back by itself unless kept with Enter.
+// Display (ADR 0254, after 0203, 0214): the screens as they are laid out
+// are the panel's picture. Every screen is drawn to its true proportion,
+// with the desktop's own wallpaper (or the theme's face) and its number,
+// name and size; the main screen wears "Main", a screen showing a copy of
+// another and a screen that is off sit in a tray under the drawing. Drag
+// a screen, or Shift with an arrow key, and it snaps edge to edge beside
+// another, gliding to its place on the render thread.
+// Under the drawing: brightness and night light, then the chosen screen's
+// own settings: on or off (never the last one), main screen, a copy of
+// another, resolution, refresh rate, text size, rotation and variable
+// refresh where the screen takes it. Changes on every screen gather into
+// one layout, tried together for 15 seconds (`simurvan monitors try
+// --layout`, ADR 0189): Enter keeps it, Esc puts it back, and it goes back
+// by itself otherwise.
 FocusScope {
     id: root
-    readonly property int preferredWidth: 460
-    property Item first: Status.brightness !== null ? bright : nightRow
-    implicitHeight: col.implicitHeight
+    readonly property int preferredWidth: 560
+    property Item first: map
+    // As tall as its rows, up to the room the screen leaves above or under
+    // the bar; past that the rows scroll, and the chosen one is kept in
+    // view.
+    readonly property real room: root.Window.window ? root.Window.window.height - (Layers.bar.height || 34) - 48 - 36 : col.implicitHeight
+    implicitHeight: Math.min(col.implicitHeight, root.room)
 
-    // The screens, as `simurvan monitors list` gives them.
+    // The screens, as `simurvan monitors list` gives them, and the panel's
+    // drafts of them (Display.draftOf), in the same order.
     property var screens: []
+    property var drafts: []
+    property string main: ""
     property bool loading: true
     property string error: ""
     property string chosenScreen: ""
-    readonly property var cur: screens.find(s => s.name === chosenScreen) || screens[0] || null
+    readonly property int at: {
+        const i = screens.findIndex(s => s.name === chosenScreen);
+        return i >= 0 ? i : (screens.length > 0 ? 0 : -1);
+    }
+    readonly property var cur: at >= 0 ? screens[at] : null
+    readonly property var d: at >= 0 && at < drafts.length ? drafts[at] : null
+    readonly property string nowMain: (screens.find(s => s.main) || {}).name || ""
+    readonly property var numbers: Display.numbers(drafts)
+    readonly property int shownCount: drafts.filter(x => Display.shows(x)).length
+    readonly property bool many: screens.length > 1
 
-    // The choice, before it is tried.
-    property string size: ""
-    property real refresh: 0
-    property int step: 120
-    property int turn: 0
     property bool trying: false
     property int secondsLeft: 0
     property bool applying: false
+    property bool identifying: false
 
+    // The chosen screen's choices.
     readonly property var sizes: {
-        if (!cur) return [];
+        if (!cur)
+            return [];
         const out = [];
         for (const m of cur.modes) {
             const k = m.width + "x" + m.height;
-            if (out.indexOf(k) < 0) out.push(k);
+            if (out.indexOf(k) < 0)
+                out.push(k);
         }
         return out;
     }
+    readonly property string size: d ? d.w + "x" + d.h : ""
     readonly property var rates: cur ? cur.modes.filter(m => m.width + "x" + m.height === size) : []
-    readonly property var mode: rates.find(m => Math.abs(m.refresh - refresh) < 0.01) || rates[0] || null
+    readonly property var mode: d ? (rates.find(m => Math.abs(m.refresh - d.refresh) < 0.01) || rates[0] || null) : null
     readonly property var scales: mode ? mode.scales : []
-    readonly property bool changed: cur !== null && mode !== null
-        && (mode.width !== cur.width || mode.height !== cur.height
-            || Math.abs(mode.refresh - cur.refresh) >= 0.01 || step !== cur.scale || turn !== (cur.transform || 0))
+    readonly property bool changed: drafts.length === screens.length && screens.length > 0 && (screens.some((s, i) => Display.differs(s, drafts[i])) || (main !== "" && main !== nowMain))
+    readonly property string pending: changed ? Display.pendingLine(screens, drafts, main, at) : ""
 
-    function scaleText(s) { return String(Math.round(s / 120 * 100) / 100) + "×"; }
-    function sizeText(k) { return k.replace("x", " × "); }
+    function scaleText(s) {
+        return Display.scaleText(s);
+    }
+    function sizeText(k) {
+        return k.replace("x", " × ");
+    }
     function workspace(m, s) {
-        const w = Math.round(m.width * 120 / s), h = Math.round(m.height * 120 / s);
-        return root.turn % 2 === 1 ? h + " × " + w : w + " × " + h;
+        return Display.space(m.width, m.height, s, root.d ? root.d.turn : 0);
+    }
+    function wordOf(i) {
+        return i >= 0 && i < screens.length ? Display.screenWord(screens[i]) : "";
+    }
+    // A built-in screen off by the closed lid (ADR 0160): the lid owns it.
+    function lidOff(i) {
+        const s = screens[i];
+        return !!s && s.internal && s.disabled && !s.turned_off && shownCount > 0 && drafts[i] && !drafts[i].enabled;
     }
 
-    function pick(s) {
-        root.chosenScreen = s.name;
-        root.size = s.width + "x" + s.height;
-        root.refresh = s.refresh;
-        root.step = s.scale;
-        root.turn = s.transform || 0;
+    function pick(i) {
+        if (i >= 0 && i < screens.length)
+            root.chosenScreen = screens[i].name;
     }
     function reload() {
         root.loading = true;
         lister.running = true;
     }
+    // Every change goes through here: the drafts copied, changed, and made
+    // whole again (Display.settle), so the drawing is always a layout that
+    // can be tried. `keep` names the screen that keeps its place.
+    function edit(fn, keep) {
+        if (root.trying || root.at < 0)
+            return;
+        const copy = root.drafts.map(x => Object.assign({}, x));
+        fn(copy[root.at], copy);
+        root.drafts = Display.settle(copy, keep, root.drafts);
+        if (root.main !== "" && !Display.shows(root.drafts.find(x => x.name === root.main))) {
+            const n = root.drafts.find(x => Display.shows(x));
+            root.main = n ? n.name : "";
+        }
+    }
+    function undo() {
+        root.drafts = root.screens.map(s => Display.draftOf(s));
+        root.main = root.nowMain;
+    }
+
     // Stepping keeps the other choices whole: a new size takes its fastest
     // rate and a scale it shows sharp.
     function stepSize(by) {
         const i = root.sizes.indexOf(root.size) + by;
-        if (i < 0 || i >= root.sizes.length) return;
-        root.size = root.sizes[i];
-        const r = root.rates;
-        root.refresh = r.length ? r[0].refresh : 0;
-        if (r.length && r[0].scales.indexOf(root.step) < 0) root.step = r[0].scales.indexOf(120) >= 0 ? 120 : r[0].scales[0];
+        if (i < 0 || i >= root.sizes.length)
+            return;
+        const k = root.sizes[i].split("x");
+        const r = root.cur.modes.filter(m => m.width + "x" + m.height === root.sizes[i]);
+        edit(x => {
+            x.w = Number(k[0]);
+            x.h = Number(k[1]);
+            if (r.length) {
+                x.refresh = r[0].refresh;
+                if (r[0].scales.indexOf(x.step) < 0)
+                    x.step = r[0].scales.indexOf(120) >= 0 ? 120 : r[0].scales[0];
+            }
+        }, root.at);
     }
     function stepRate(by) {
         const i = root.rates.indexOf(root.mode) + by;
-        if (i >= 0 && i < root.rates.length) root.refresh = root.rates[i].refresh;
+        if (i >= 0 && i < root.rates.length)
+            setRate(root.rates[i].refresh);
+    }
+    function setRate(v) {
+        edit(x => x.refresh = v, root.at);
     }
     function stepScale(by) {
-        const i = root.scales.indexOf(root.step) + by;
-        if (i >= 0 && i < root.scales.length) root.step = root.scales[i];
+        const i = root.scales.indexOf(root.d.step) + by;
+        if (i >= 0 && i < root.scales.length)
+            setScale(root.scales[i]);
     }
-    function stepTurn(by) { root.turn = (root.turn + by + 4) % 4; }
+    function setScale(v) {
+        edit(x => x.step = v, root.at);
+    }
+    function setTurn(v) {
+        edit(x => x.turn = ((v % 4) + 4) % 4, root.at);
+    }
+    function setVrr(v) {
+        edit(x => x.vrr = v, root.at);
+    }
+
+    // On and off: never the last screen with a picture of its own, and
+    // never a built-in screen under a closed lid.
+    function setOn(on) {
+        if (!root.d || root.lidOff(root.at))
+            return;
+        if (!on && Display.shows(root.d) && root.shownCount <= 1) {
+            summary.say("One screen always stays on");
+            return;
+        }
+        const name = root.d.name;
+        edit((x, all) => {
+            x.enabled = on;
+            if (on) {
+                // In at the end of the row: settle finds it a place.
+                const b = Display.box(all);
+                x.mirror = "";
+                x.x = b.x + b.w;
+                x.y = b.y;
+            } else {
+                for (const o of all)
+                    if (o.mirror === name)
+                        o.mirror = "";
+            }
+        }, on ? undefined : undefined);
+    }
+    function setMirror(name) {
+        if (!root.d)
+            return;
+        const me = root.d.name;
+        if (name !== "" && root.shownCount <= 1 && Display.shows(root.d)) {
+            summary.say("One screen always shows its own picture");
+            return;
+        }
+        edit((x, all) => {
+            x.mirror = name;
+            if (name === "")
+                return;
+            for (const o of all)
+                if (o.mirror === me)
+                    o.mirror = "";
+        });
+    }
+    function makeMain() {
+        if (root.trying || !root.d || !Display.shows(root.d))
+            return;
+        root.main = root.d.name;
+    }
+    function move(dir) {
+        if (root.trying || !root.d || !Display.shows(root.d))
+            return;
+        const p = Display.nudge(root.drafts, root.at, dir);
+        if (p)
+            edit(x => {
+                x.x = p.x;
+                x.y = p.y;
+            }, root.at);
+    }
+    function drop(i, lx, ly) {
+        root.pick(i);
+        const p = Display.snap(root.drafts, i, lx, ly);
+        edit(x => {
+            x.x = p.x;
+            x.y = p.y;
+        }, i);
+    }
 
     function apply() {
-        // While a change is tried, Enter on any row keeps it.
-        if (root.trying) { keep(); return; }
-        if (!root.changed || root.trying || root.applying) return;
+        // While a change is tried, Enter keeps it.
+        if (root.trying) {
+            keep();
+            return;
+        }
+        if (!root.changed || root.applying)
+            return;
         root.applying = true;
-        tryer.command = ["simurvan", "monitors", "try", root.cur.name,
-            "--mode", root.mode.width + "x" + root.mode.height + "@" + root.mode.refresh,
-            "--scale", String(root.step / 120), "--transform", String(root.turn)];
+        tryer.command = ["simurvan", "monitors", "try", "--layout", Display.layoutJson(root.screens, root.drafts, root.main)];
         tryer.running = true;
     }
     function keep() {
-        if (!root.trying) return;
+        if (!root.trying)
+            return;
         countdown.stop();
         root.trying = false;
         Quickshell.execDetached(["simurvan", "monitors", "keep"]);
@@ -111,12 +250,17 @@ FocusScope {
         Qt.callLater(reload);
     }
     function revert() {
-        if (!root.trying) return;
+        if (!root.trying)
+            return;
         countdown.stop();
         root.trying = false;
         Quickshell.execDetached(["simurvan", "monitors", "revert"]);
         summary.say("Put back");
         revertDone.restart();
+    }
+    function identify() {
+        root.identifying = true;
+        identifyEnd.restart();
     }
 
     Component.onCompleted: reload()
@@ -126,23 +270,35 @@ FocusScope {
         command: ["simurvan", "monitors", "list"]
         stdout: StdioCollector {
             onStreamFinished: {
+                let got = [];
                 try {
-                    root.screens = JSON.parse(text);
+                    got = JSON.parse(text);
                     root.error = "";
                 } catch (e) {
-                    root.screens = [];
                     root.error = "The screens could not be read.";
                 }
                 root.loading = false;
-                const s = root.screens.find(x => x.name === root.chosenScreen) || root.screens[0];
-                if (s) root.pick(s);
+                root.screens = got;
+                root.drafts = got.map(s => Display.draftOf(s));
+                root.main = root.nowMain;
+                if (!got.find(x => x.name === root.chosenScreen)) {
+                    const f = got.find(x => x.focused && !x.disabled) || got.find(x => !x.disabled) || got[0];
+                    root.chosenScreen = f ? f.name : "";
+                }
             }
         }
-        onExited: code => { if (code !== 0) { root.loading = false; root.error = "The screens could not be read."; } }
+        onExited: code => {
+            if (code !== 0) {
+                root.loading = false;
+                root.error = "The screens could not be read.";
+            }
+        }
     }
     Process {
         id: tryer
-        stderr: StdioCollector { id: tryErr }
+        stderr: StdioCollector {
+            id: tryErr
+        }
         onExited: code => {
             root.applying = false;
             if (code === 0) {
@@ -169,13 +325,51 @@ FocusScope {
             }
         }
     }
-    Timer { id: revertDone; interval: 800; onTriggered: root.reload() }
+    Timer {
+        id: revertDone
+        interval: 800
+        onTriggered: root.reload()
+    }
+    Timer {
+        id: identifyEnd
+        interval: 2600
+        onTriggered: root.identifying = false
+    }
+    // A screen plugged in or out while the panel is open: read again
+    // (not while a change is being tried: the revert owns the screens).
+    Timer {
+        id: relist
+        interval: 400
+        onTriggered: if (!root.trying && !root.applying)
+            root.reload()
+    }
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            const n = event.name;
+            if (n === "monitoradded" || n === "monitorremoved" || n === "monitoraddedv2" || n === "monitorremovedv2" || n === "configreloaded")
+                relist.restart();
+        }
+    }
 
     Keys.onPressed: event => {
-        if (root.trying && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) { keep(); event.accepted = true; }
-        else if (root.trying && event.key === Qt.Key_Escape) { revert(); event.accepted = true; }
-        else if (!root.trying && event.key === Qt.Key_A && root.changed) { apply(); event.accepted = true; }
-        else if (!root.trying && event.key === Qt.Key_Backspace && root.changed && root.cur) { root.pick(root.cur); event.accepted = true; }
+        const k = event.key;
+        if (root.trying && (k === Qt.Key_Return || k === Qt.Key_Enter)) {
+            keep();
+            event.accepted = true;
+        } else if (root.trying && k === Qt.Key_Escape) {
+            revert();
+            event.accepted = true;
+        } else if (!root.trying && k === Qt.Key_A && root.changed) {
+            apply();
+            event.accepted = true;
+        } else if (!root.trying && k === Qt.Key_Backspace && root.changed) {
+            undo();
+            event.accepted = true;
+        } else if (k === Qt.Key_I && root.many) {
+            identify();
+            event.accepted = true;
+        }
     }
 
     // ADR 0200: the keyboard never falls off the panel.
@@ -184,286 +378,888 @@ FocusScope {
         target: root.Window
         function onActiveFocusItemChanged() {
             const f = root.Window.activeFocusItem;
-            if (f === null || f === root) Qt.callLater(() => {
-                const t = root.last && root.last.visible ? root.last : root.first;
-                if (t && (root.Window.activeFocusItem === null || root.Window.activeFocusItem === root)) t.forceActiveFocus();
-            });
-            else if (f !== null && root.isMine(f)) root.last = f;
+            if (f === null || f === root)
+                Qt.callLater(() => {
+                    const t = root.last && root.last.visible ? root.last : root.first;
+                    if (t && (root.Window.activeFocusItem === null || root.Window.activeFocusItem === root))
+                        t.forceActiveFocus();
+                });
+            else if (f !== null && root.isMine(f)) {
+                root.last = f;
+                root.reveal(f);
+            }
         }
     }
+    function reveal(item) {
+        const p = item.mapToItem(col, 0, 0);
+        if (p.y < flick.contentY)
+            flick.contentY = Math.max(0, p.y - 8);
+        else if (p.y + item.height > flick.contentY + flick.height)
+            flick.contentY = Math.min(col.implicitHeight - flick.height, p.y + item.height - flick.height + 8);
+    }
     function isMine(item) {
-        for (let p = item; p; p = p.parent) if (p === col) return true;
+        for (let p = item; p; p = p.parent)
+            if (p === col)
+                return true;
         return false;
     }
 
     // The keys the chosen row takes.
     readonly property var hints: {
-        if (root.trying) return [["Enter", "Keep"], ["Esc", "Put back"]];
+        if (root.trying)
+            return [["Enter", "Keep"], ["Esc", "Put back"]];
         const h = [];
-        if (map.activeFocus) h.push(["←→", "Screen"]);
-        else if (bright.activeFocus) h.push(["←→", "Brightness"]);
-        else if (nightRow.activeFocus) h.push(["Enter", Status.nightLight ? "Turn off" : "Turn on"]);
-        else if (sizeRow.activeFocus) h.push(["←→", "Resolution"]);
-        else if (rateRow.activeFocus) h.push(["←→", "Rate"]);
-        else if (scaleRow.activeFocus) h.push(["←→", "Text size"]);
-        else if (turnRow.activeFocus) h.push(["←→", "Rotation"]);
-        if (root.changed) h.push(["Enter", "Try it"], ["⌫", "Undo"]);
-        else h.push(["↑↓", "Choose"]);
+        if (map.activeFocus) {
+            if (root.many)
+                h.push(["←→", "Screen"], ["⇧ arrows", "Move"], ["M", "Main"], ["I", "Identify"]);
+        } else if (bright.activeFocus)
+            h.push(["←→", "Brightness"]);
+        else if (nightRow.activeFocus)
+            h.push(["Enter", Status.nightLight ? "Turn off" : "Turn on"]);
+        else if (sizeRow.activeFocus)
+            h.push(["←→", "Resolution"]);
+        else if (rateRow.activeFocus)
+            h.push(["←→", "Rate"]);
+        else if (scaleRow.activeFocus)
+            h.push(["←→", "Text size"]);
+        else if (turnRow.activeFocus)
+            h.push(["←→", "Rotation"]);
+        if (root.changed)
+            h.push(["Enter", "Try it"], ["⌫", "Undo"]);
+        else
+            h.push(["↑↓", "Choose"]);
         h.push(["Esc", Ui.parentPage !== "" ? "Back" : "Close"]);
         return h;
     }
 
-    ColumnLayout {
-        id: col
-        width: parent.width
-        spacing: 4
+    Flickable {
+        id: flick
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: col.implicitHeight
+        interactive: contentHeight > height + 1
+        boundsBehavior: Flickable.StopAtBounds
+        flickableDirection: Flickable.VerticalFlick
 
-        PageHeader { Layout.fillWidth: true; Layout.bottomMargin: 6; title: "Display"; onBack: Ui.back() }
+        ColumnLayout {
+            id: col
+            width: flick.width
+            spacing: 4
 
-        // The answer first: this screen, as it is now (or as it is tried).
-        Item {
-            id: summary
-            Layout.fillWidth: true
-            implicitHeight: sumCol.implicitHeight
-            visible: root.cur !== null
-            property string said: ""
-            function say(t) { said = t; sayTimer.restart(); }
-            Timer { id: sayTimer; interval: 1800; onTriggered: summary.said = "" }
-            Column {
-                id: sumCol
-                width: parent.width
-                spacing: 2
-                Label {
+            PageHeader {
+                Layout.fillWidth: true
+                Layout.bottomMargin: 2
+                title: "Display"
+                onBack: Ui.back()
+                // Each screen shows its number for a moment (I).
+                Button {
+                    visible: root.many
+                    text: "Identify"
+                    icon: "eye"
+                    label: "Show each screen's number on it"
+                    implicitHeight: 30
+                    activeFocusOnTab: false
+                    onClicked: root.identify()
+                }
+            }
+
+            // The answer first: this screen, as it is now, or what a change
+            // waiting will do.
+            Item {
+                id: summary
+                Layout.fillWidth: true
+                implicitHeight: sumCol.implicitHeight
+                visible: root.cur !== null
+                property string said: ""
+                function say(t) {
+                    said = t;
+                    sayTimer.restart();
+                }
+                Timer {
+                    id: sayTimer
+                    interval: 1800
+                    onTriggered: summary.said = ""
+                }
+                Column {
+                    id: sumCol
                     width: parent.width
-                    text: Display.screenTitle(root.cur)
-                    elide: Text.ElideRight
-                    font.pixelSize: Math.round(22 * Appearance.textScale)
-                    font.weight: Font.DemiBold
-                    color: Theme.text
-                }
-                Label {
-                    width: parent.width
-                    text: summary.said !== "" ? "✓ " + summary.said
-                        : !root.cur ? ""
-                        : root.changed && root.mode ? Display.changeLine(root.cur.refresh, root.mode.refresh, root.cur.width + "x" + root.cur.height, root.size, root.cur.scale, root.step, root.cur.transform || 0, root.turn) + ". Enter tries it."
-                        : Display.summary(root.cur.width, root.cur.height, root.cur.refresh, root.cur.scale, root.cur.transform || 0)
-                    small: true
-                    wrapMode: Text.WordWrap
-                    elide: Text.ElideNone
-                    font.features: { "tnum": 1 }
-                    color: summary.said !== "" ? Theme.success : root.changed ? Theme.accent : Theme.muted
-                }
-            }
-        }
-
-        // Errors are said plainly, where the eye already is.
-        Label {
-            Layout.fillWidth: true
-            visible: root.error !== ""
-            text: root.error
-            small: true
-            color: Theme.danger
-            wrapMode: Text.WordWrap
-            elide: Text.ElideNone
-        }
-
-        // Trying: the time left, Enter keeps, Esc puts it back.
-        Item {
-            Layout.fillWidth: true
-            Layout.topMargin: 6
-            visible: root.trying
-            implicitHeight: 34
-            Label { text: "Keep this? It goes back in " + root.secondsLeft + " s"; color: Theme.text }
-            Rectangle {
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 6
-                width: parent.width
-                height: 4
-                color: Theme.border
-                Rectangle {
-                    width: parent.width * root.secondsLeft / 15
-                    height: parent.height
-                    color: Theme.accent
-                    Behavior on width { NumberAnimation { duration: Theme.reducedMotion ? 0 : 1000 } }
-                }
-            }
-        }
-
-        // The screens as they are laid out, to scale, only when there are
-        // two or more. Left and Right choose.
-        Item {
-            id: map
-            Layout.fillWidth: true
-            Layout.topMargin: 8
-            implicitHeight: 96
-            visible: root.screens.length > 1
-            activeFocusOnTab: visible
-            Accessible.role: Accessible.List
-            Accessible.name: "Screens"
-            Accessible.description: root.cur ? root.cur.title : ""
-            Keys.onPressed: event => {
-                const i = root.screens.indexOf(root.cur);
-                if ((event.key === Qt.Key_Left || event.key === Qt.Key_H) && i > 0) root.pick(root.screens[i - 1]);
-                else if ((event.key === Qt.Key_Right || event.key === Qt.Key_L) && i < root.screens.length - 1) root.pick(root.screens[i + 1]);
-                else if (event.key !== Qt.Key_Left && event.key !== Qt.Key_Right) return;
-                event.accepted = true;
-            }
-            Feel { selected: map.activeFocus }
-            readonly property var box: {
-                let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
-                for (const s of root.screens) {
-                    const w = s.width * 120 / s.scale, h = s.height * 120 / s.scale;
-                    x0 = Math.min(x0, s.x); y0 = Math.min(y0, s.y);
-                    x1 = Math.max(x1, s.x + w); y1 = Math.max(y1, s.y + h);
-                }
-                return { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
-            }
-            readonly property real k: Math.min((width - 24) / box.w, (height - 16) / box.h)
-            Repeater {
-                model: root.screens
-                Rectangle {
-                    required property var modelData
-                    readonly property bool chosen: root.cur && root.cur.name === modelData.name
-                    x: (map.width - map.box.w * map.k) / 2 + (modelData.x - map.box.x) * map.k
-                    y: (map.height - map.box.h * map.k) / 2 + (modelData.y - map.box.y) * map.k
-                    width: modelData.width * 120 / modelData.scale * map.k - 4
-                    height: modelData.height * 120 / modelData.scale * map.k - 4
-                    color: chosen ? Theme.accentSoft : Theme.surface
-                    border.color: chosen ? Theme.accent : Theme.border
-                    border.width: chosen ? Theme.windowBorder : Theme.borderWidth
-                    Column {
-                        anchors.centerIn: parent
-                        width: parent.width - 10
-                        spacing: 1
-                        Label {
-                            width: parent.width
-                            horizontalAlignment: Text.AlignHCenter
-                            text: Display.screenWord(parent.parent.modelData)
-                            small: true
-                            color: parent.parent.chosen ? Theme.accent : Theme.subtext
+                    spacing: 2
+                    Label {
+                        width: parent.width
+                        text: Display.screenTitle(root.cur)
+                        elide: Text.ElideRight
+                        font.pixelSize: Math.round(22 * Appearance.textScale)
+                        font.weight: Font.DemiBold
+                        color: Theme.text
+                    }
+                    Label {
+                        width: parent.width
+                        text: summary.said !== "" ? "✓ " + summary.said : !root.cur ? "" : root.pending !== "" ? root.pending + (root.trying ? ". Enter keeps it, Esc puts it back." : ". Enter tries it.") : root.d && !Display.shows(root.d) ? Display.stateLine(root.cur, root.d, root.screens, root.drafts) : Display.summary(root.cur.width, root.cur.height, root.cur.refresh, root.cur.scale, root.cur.transform || 0)
+                        small: true
+                        wrapMode: Text.WordWrap
+                        elide: Text.ElideNone
+                        maximumLineCount: 2
+                        font.features: {
+                            "tnum": 1
                         }
-                        Label {
-                            width: parent.width
-                            horizontalAlignment: Text.AlignHCenter
-                            visible: parent.parent.height > 44
-                            text: parent.parent.modelData.width + " × " + parent.parent.modelData.height + " · " + Math.round(parent.parent.modelData.refresh) + " Hz"
-                            small: true
-                            font.pixelSize: Math.round(10 * Appearance.textScale)
-                            font.features: { "tnum": 1 }
-                            color: Theme.muted
+                        color: summary.said !== "" ? Theme.success : root.changed ? Theme.accent : Theme.muted
+                    }
+                }
+            }
+
+            // Errors are said plainly, where the eye already is.
+            Label {
+                Layout.fillWidth: true
+                visible: root.error !== ""
+                text: root.error
+                small: true
+                color: Theme.danger
+                wrapMode: Text.WordWrap
+                elide: Text.ElideNone
+            }
+
+            // The drawing: the layout to scale, the panel's picture.
+            Item {
+                id: map
+                Layout.fillWidth: true
+                Layout.topMargin: 8
+                // Always there, so it takes the keyboard when the panel
+                // opens, before the screens are read; empty until then.
+                implicitHeight: root.screens.length > 0 ? stage.height + (tray.visible ? tray.implicitHeight + 10 : 0) : 0
+                activeFocusOnTab: true
+                // Left is left on every desk: the drawing is never mirrored.
+                LayoutMirroring.enabled: false
+                LayoutMirroring.childrenInherit: true
+                Accessible.role: Accessible.List
+                Accessible.name: "Screens"
+                Accessible.description: root.cur ? Display.screenTitle(root.cur) + ", " + Display.stateLine(root.cur, root.d, root.screens, root.drafts) : ""
+
+                // Screens left to right, as numbered.
+                readonly property var order: root.drafts.map((x, i) => i).sort((a, b) => (root.numbers[root.drafts[a].name] || 0) - (root.numbers[root.drafts[b].name] || 0))
+                Keys.onPressed: event => {
+                    const k = event.key, shift = event.modifiers & Qt.ShiftModifier;
+                    const dir = (k === Qt.Key_Left || k === Qt.Key_H) ? "left" : (k === Qt.Key_Right || k === Qt.Key_L) ? "right" : (k === Qt.Key_Up || k === Qt.Key_K) ? "up" : (k === Qt.Key_Down || k === Qt.Key_J) ? "down" : "";
+                    if (shift && dir !== "") {
+                        root.move(dir);
+                    } else if (dir === "left" || dir === "right") {
+                        const o = map.order, p = o.indexOf(root.at) + (dir === "left" ? -1 : 1);
+                        if (p >= 0 && p < o.length)
+                            root.pick(o[p]);
+                    } else if (k === Qt.Key_M) {
+                        root.makeMain();
+                    } else if ((k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) && !root.trying) {
+                        root.apply();
+                    } else {
+                        return;
+                    }
+                    event.accepted = true;
+                }
+
+                // The box the drawing is scaled to; held still while a screen
+                // is dragged, so the others stay put under the pointer.
+                readonly property var live: Display.box(root.drafts)
+                property var held: null
+                readonly property var b: held || live
+                readonly property real k: Math.min((stage.width - 56) / b.w, (stage.height - 64) / b.h)
+                readonly property real ox: (stage.width - b.w * k) / 2 - b.x * k
+                readonly property real oy: (stage.height - 22 - b.h * k) / 2 - b.y * k
+                // Where a dragged screen will land, drawn as an outline.
+                property var ghost: null
+                property int ghostOf: -1
+
+                // The desk the screens stand on: a quiet field, softly
+                // rounded inside the square card.
+                Rectangle {
+                    id: stage
+                    width: parent.width
+                    height: root.many ? 232 : 184
+                    radius: Theme.radiusInner
+                    color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, Theme.dark ? 0.045 : 0.04)
+                    border.width: map.activeFocus ? Theme.borderWidth : 0
+                    border.color: Theme.border
+                    clip: true
+
+                    // The landing place while dragging.
+                    Rectangle {
+                        visible: map.ghost !== null && map.ghostOf >= 0
+                        readonly property var sz: map.ghostOf >= 0 && root.drafts[map.ghostOf] ? Display.logical(root.drafts[map.ghostOf]) : ({
+                                w: 0,
+                                h: 0
+                            })
+                        x: map.ghost ? map.ox + map.ghost.x * map.k : 0
+                        y: map.ghost ? map.oy + map.ghost.y * map.k : 0
+                        width: sz.w * map.k
+                        height: sz.h * map.k
+                        radius: Theme.radiusSmall
+                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.10)
+                        border.color: Theme.accent
+                        border.width: 1
+                    }
+
+                    Repeater {
+                        // By count, so each screen keeps its tile (and its
+                        // motion) while the drafts change under it.
+                        model: root.screens.length
+                        ScreenTile {}
+                    }
+
+                    Label {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 8
+                        visible: root.many && !root.trying && !root.changed
+                        text: "Drag a screen to move it"
+                        small: true
+                        color: Theme.muted
+                    }
+                }
+
+                // Screens with no place of their own: off, or showing a copy.
+                Flow {
+                    id: tray
+                    anchors.top: stage.bottom
+                    anchors.topMargin: 10
+                    width: parent.width
+                    spacing: 8
+                    visible: root.drafts.some(x => !Display.shows(x))
+                    Repeater {
+                        model: root.screens.length
+                        Rectangle {
+                            id: chip
+                            required property int index
+                            readonly property var dd: root.drafts[index] || null
+                            readonly property bool chosen: root.at === index
+                            visible: dd !== null && !Display.shows(dd)
+                            width: chipRow.implicitWidth + 20
+                            height: 30
+                            radius: Theme.radiusSmall
+                            color: chosen ? Theme.accentSoft : chipMouse.containsMouse ? Theme.raised : "transparent"
+                            border.width: Theme.borderWidth
+                            border.color: chosen ? Theme.accent : Theme.border
+                            Row {
+                                id: chipRow
+                                anchors.centerIn: parent
+                                spacing: 8
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: String(root.numbers[chip.dd ? chip.dd.name : ""] || "")
+                                    small: true
+                                    strong: true
+                                    font.features: {
+                                        "tnum": 1
+                                    }
+                                    color: chip.chosen ? Theme.accent : Theme.subtext
+                                }
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: chip.dd ? root.wordOf(chip.index) + " · " + Display.stateLine(root.screens[chip.index], chip.dd, root.screens, root.drafts) : ""
+                                    small: true
+                                    color: chip.chosen ? Theme.text : Theme.subtext
+                                }
+                            }
+                            MouseArea {
+                                id: chipMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    root.pick(chip.index);
+                                    map.forceActiveFocus();
+                                }
+                            }
                         }
                     }
-                    MouseArea { anchors.fill: parent; onClicked: { root.pick(parent.modelData); map.forceActiveFocus(); } }
                 }
             }
-        }
 
-        Item { Layout.fillWidth: true; implicitHeight: 6 }
-
-        // Brightness, where the screen lets the computer set it.
-        VolumeRow {
-            id: bright
-            Layout.fillWidth: true
-            visible: Status.brightness !== null
-            icon: "sun"
-            title: "Brightness"
-            value: Status.brightness || 0
-            onMoved: v => Status.setBrightness(Math.max(5, v))
-        }
-
-        PanelRow {
-            id: nightRow
-            Layout.fillWidth: true
-            icon: "moon"
-            title: "Night light"
-            detail: "Warm colours"
-            value: ""
-            // A switch, like every on and off in the panels.
-            Toggle {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                label: "Night light"
-                activeFocusOnTab: false
-                on: Status.nightLight
-                onToggled: nightRow.activated()
+            // Try, keep, put back: always this tall, so nothing under it moves
+            // when a change starts or ends.
+            Item {
+                id: strip
+                Layout.fillWidth: true
+                Layout.topMargin: 8
+                implicitHeight: 40
+                visible: root.screens.length > 0
+                // The time left, as a line that empties on the render thread.
+                Item {
+                    id: track
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: 3
+                    visible: root.trying
+                    clip: true
+                    Rectangle {
+                        anchors.fill: parent
+                        color: Theme.border
+                    }
+                    Rectangle {
+                        id: fill
+                        width: track.width
+                        height: parent.height
+                        color: Theme.accent
+                    }
+                    XAnimator {
+                        id: drain
+                        target: fill
+                        from: 0
+                        to: (track.LayoutMirroring.enabled ? 1 : -1) * track.width
+                        duration: 15000
+                    }
+                    Connections {
+                        target: root
+                        function onTryingChanged() {
+                            if (root.trying)
+                                drain.restart();
+                            else {
+                                drain.stop();
+                                fill.x = 0;
+                            }
+                        }
+                    }
+                }
+                Label {
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenterOffset: -2
+                    width: parent.width - buttons.width - 12
+                    text: root.trying ? "Keep this? It goes back in " + root.secondsLeft + " s" : root.applying ? "Trying…" : root.changed ? "Nothing changes until you try it" : root.many ? root.shownCount + " of " + root.screens.length + " screens on · main: " + root.wordOf(root.screens.findIndex(s => s.name === root.nowMain)) : "One screen"
+                    font.features: {
+                        "tnum": 1
+                    }
+                    color: root.trying ? Theme.text : Theme.muted
+                    small: !root.trying
+                }
+                Row {
+                    id: buttons
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.verticalCenterOffset: -2
+                    spacing: 8
+                    Button {
+                        visible: root.trying || root.changed
+                        text: root.trying ? "Put back" : "Undo"
+                        implicitHeight: 30
+                        activeFocusOnTab: false
+                        onClicked: root.trying ? root.revert() : root.undo()
+                    }
+                    Button {
+                        visible: root.trying || root.changed
+                        primary: true
+                        text: root.trying ? "Keep" : "Try"
+                        implicitHeight: 30
+                        activeFocusOnTab: false
+                        onClicked: root.apply()
+                    }
+                }
             }
-            onActivated: {
-                if (root.trying) { root.keep(); return; }
-                const on = !Status.nightLight;
-                Status.setNightLight(on);
-                say(on ? "On" : "Off");
+
+            Item {
+                Layout.fillWidth: true
+                implicitHeight: 6
             }
-        }
 
-        // The screen's own settings: every choice shows as a chip; the one
-        // in use has the accent edge, the one chosen to try is filled.
-        // Left and Right move it, Enter tries it.
-        ChoiceRow {
-            id: sizeRow
-            Layout.fillWidth: true
-            Layout.topMargin: 6
-            visible: root.cur !== null
-            title: "Resolution"
-            note: root.sizes.indexOf(root.size) === 0 ? "Native" : ""
-            options: root.sizes.map(k => [k, root.sizeText(k)])
-            chosen: root.size
-            inUse: root.cur ? root.cur.width + "x" + root.cur.height : ""
-            onPicked: v => { root.stepSize(root.sizes.indexOf(v) - root.sizes.indexOf(root.size)); }
-        }
-        ChoiceRow {
-            id: rateRow
-            Layout.fillWidth: true
-            visible: root.cur !== null
-            title: "Refresh rate"
-            note: root.mode ? Display.rateWord(root.mode.refresh) : ""
-            options: root.rates.map(m => [String(m.refresh), Math.round(m.refresh) + " Hz"])
-            chosen: root.mode ? String(root.mode.refresh) : ""
-            inUse: root.cur && root.size === root.cur.width + "x" + root.cur.height ? String(root.cur.refresh) : ""
-            onPicked: v => { root.refresh = Number(v); }
-        }
-        ChoiceRow {
-            id: scaleRow
-            Layout.fillWidth: true
-            visible: root.cur !== null
-            title: "Text size"
-            note: root.mode ? "space of " + root.workspace(root.mode, root.step) : ""
-            options: root.scales.map(x => [String(x), root.scaleText(x)])
-            chosen: String(root.step)
-            inUse: root.cur ? String(root.cur.scale) : ""
-            onPicked: v => { root.step = Number(v); }
-        }
-        ChoiceRow {
-            id: turnRow
-            Layout.fillWidth: true
-            visible: root.cur !== null
-            title: "Rotation"
-            options: [0, 1, 2, 3].map(t => [String(t), Display.turnShort(t)])
-            chosen: String(root.turn)
-            inUse: root.cur ? String(root.cur.transform || 0) : ""
-            onPicked: v => { root.turn = Number(v); }
-        }
+            // Brightness, where the screen lets the computer set it.
+            VolumeRow {
+                id: bright
+                Layout.fillWidth: true
+                visible: Status.brightness !== null
+                icon: "sun"
+                title: "Brightness"
+                value: Status.brightness || 0
+                onMoved: v => Status.setBrightness(Math.max(5, v))
+            }
 
-        // No screens read: say what is wrong, not an empty panel.
-        Label {
-            Layout.fillWidth: true
-            visible: !root.loading && root.screens.length === 0 && root.error === ""
-            text: "No screen answered. Plug it in again, then open this panel."
-            color: Theme.subtext
-            wrapMode: Text.WordWrap
-            elide: Text.ElideNone
-        }
+            PanelRow {
+                id: nightRow
+                Layout.fillWidth: true
+                icon: "moon"
+                title: "Night light"
+                detail: "Warm colours"
+                value: ""
+                // A switch, like every on and off in the panels.
+                Toggle {
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    label: "Night light"
+                    activeFocusOnTab: false
+                    on: Status.nightLight
+                    onToggled: nightRow.activated()
+                }
+                onActivated: {
+                    if (root.trying) {
+                        root.keep();
+                        return;
+                    }
+                    const on = !Status.nightLight;
+                    Status.setNightLight(on);
+                    say(on ? "On" : "Off");
+                }
+            }
 
-        KeyHints {
-            Layout.fillWidth: true
-            Layout.topMargin: 10
-            hints: root.hints
+            // The chosen screen's own settings.
+            SectionTitle {
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+                visible: root.many && root.cur !== null
+                text: root.cur ? (root.numbers[root.cur.name] || "") + "  " + Display.screenTitle(root.cur) : ""
+                note: root.cur ? root.cur.name : ""
+            }
+
+            PanelRow {
+                id: onRow
+                Layout.fillWidth: true
+                visible: root.many && root.d !== null
+                icon: "monitor"
+                title: "Use this screen"
+                detail: root.lidOff(root.at) ? "Off while the lid is closed" : root.d && Display.shows(root.d) && root.shownCount <= 1 ? "The only screen on" : ""
+                Toggle {
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    label: "Use this screen"
+                    activeFocusOnTab: false
+                    opacity: root.lidOff(root.at) ? 0.4 : 1
+                    on: root.d ? root.d.enabled : false
+                    onToggled: onRow.activated()
+                }
+                onActivated: root.setOn(!(root.d && root.d.enabled))
+            }
+            PanelRow {
+                id: mainRow
+                Layout.fillWidth: true
+                visible: root.many && root.d !== null && Display.shows(root.d)
+                icon: "home"
+                title: "Main screen"
+                detail: root.d && root.main === root.d.name ? "Workspace 1 opens here" : "M makes it main"
+                Toggle {
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    label: "Main screen"
+                    activeFocusOnTab: false
+                    on: root.d ? root.main === root.d.name : false
+                    onToggled: mainRow.activated()
+                }
+                onActivated: root.makeMain()
+            }
+            ChoiceRow {
+                id: mirrorRow
+                Layout.fillWidth: true
+                visible: root.many && root.d !== null && root.d.enabled
+                title: "Shows"
+                options: [["", "Its own picture"]].concat(root.drafts.map((x, i) => [x, i]).filter(p => p[1] !== root.at && Display.shows(p[0])).map(p => [p[0].name, "Copy of " + root.wordOf(p[1])]))
+                chosen: root.d ? root.d.mirror : ""
+                inUse: root.cur ? (root.cur.mirror || "") : ""
+                onPicked: v => root.setMirror(v)
+            }
+
+            ChoiceRow {
+                id: sizeRow
+                Layout.fillWidth: true
+                visible: root.d !== null && root.d.enabled
+                title: "Resolution"
+                note: root.sizes.indexOf(root.size) === 0 ? "Native" : ""
+                options: root.sizes.map(k => [k, root.sizeText(k)])
+                chosen: root.size
+                inUse: root.cur ? root.cur.width + "x" + root.cur.height : ""
+                onPicked: v => {
+                    root.stepSize(root.sizes.indexOf(v) - root.sizes.indexOf(root.size));
+                }
+            }
+            ChoiceRow {
+                id: rateRow
+                Layout.fillWidth: true
+                visible: root.d !== null && root.d.enabled
+                title: "Refresh rate"
+                note: root.mode ? Display.rateWord(root.mode.refresh) : ""
+                options: root.rates.map(m => [String(m.refresh), Math.round(m.refresh) + " Hz"])
+                chosen: root.mode ? String(root.mode.refresh) : ""
+                inUse: root.cur && root.size === root.cur.width + "x" + root.cur.height ? String(root.cur.refresh) : ""
+                onPicked: v => root.setRate(Number(v))
+            }
+            ChoiceRow {
+                id: scaleRow
+                Layout.fillWidth: true
+                visible: root.d !== null && Display.shows(root.d)
+                title: "Text size"
+                note: root.mode && root.d ? "space of " + root.workspace(root.mode, root.d.step) : ""
+                options: root.scales.map(x => [String(x), root.scaleText(x)])
+                chosen: root.d ? String(root.d.step) : ""
+                inUse: root.cur ? String(root.cur.scale) : ""
+                onPicked: v => root.setScale(Number(v))
+            }
+            ChoiceRow {
+                id: turnRow
+                Layout.fillWidth: true
+                visible: root.d !== null && Display.shows(root.d)
+                title: "Rotation"
+                options: [0, 1, 2, 3].map(t => [String(t), Display.turnShort(t)])
+                chosen: root.d ? String(root.d.turn) : ""
+                inUse: root.cur ? String(root.cur.transform || 0) : ""
+                onPicked: v => root.setTurn(Number(v))
+            }
+            // Variable refresh, only where the screen and its cable take it.
+            ChoiceRow {
+                id: vrrRow
+                Layout.fillWidth: true
+                visible: root.cur !== null && root.cur.vrr_capable && root.d !== null && root.d.enabled
+                title: "Variable refresh"
+                note: "games and video"
+                options: [0, 1, 2].map(v => [String(v), Display.vrrWord(v)])
+                chosen: root.d ? String(root.d.vrr) : ""
+                inUse: root.cur ? String(root.cur.vrr || 0) : ""
+                onPicked: v => root.setVrr(Number(v))
+            }
+
+            // No screens read: say what is wrong, not an empty panel.
+            Label {
+                Layout.fillWidth: true
+                visible: !root.loading && root.screens.length === 0 && root.error === ""
+                text: "No screen answered. Plug it in again, then open this panel."
+                color: Theme.subtext
+                wrapMode: Text.WordWrap
+                elide: Text.ElideNone
+            }
+
+            KeyHints {
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+                hints: root.hints
+            }
         }
     }
 
-    // One setting with all its choices as chips (ADR 0214). The chip in
-    // use has the accent edge; the one chosen to try is filled. Left and
-    // Right move the choice (the panel's own stepping rules apply), Enter
-    // or a click on the chosen chip tries it.
+    // Each screen's number, large, on the screen itself for a moment.
+    // Made only while identifying.
+    Variants {
+        model: root.identifying ? Quickshell.screens : []
+        PanelWindow {
+            id: badge
+            required property var modelData
+            screen: modelData
+            readonly property int i: root.screens.findIndex(s => s.name === modelData.name)
+            anchors {
+                top: true
+                left: true
+            }
+            margins {
+                top: 24
+                left: 24
+            }
+            implicitWidth: 360
+            implicitHeight: 250
+            color: "transparent"
+            exclusionMode: ExclusionMode.Ignore
+            mask: Region {}
+            WlrLayershell.namespace: "simurvan-identify"
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+            Surface {
+                id: badgeCard
+                x: 48
+                y: 40
+                width: 264
+                height: 152
+                opacity: 0
+                Column {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 22
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 2
+                    Label {
+                        text: String(root.numbers[badge.modelData.name] || "")
+                        font.pixelSize: 64
+                        font.weight: Font.DemiBold
+                        font.features: {
+                            "tnum": 1
+                        }
+                        color: Theme.accent
+                    }
+                    Label {
+                        text: badge.i >= 0 ? Display.screenTitle(root.screens[badge.i]) : badge.modelData.name
+                        strong: true
+                    }
+                    Label {
+                        visible: badge.i >= 0
+                        text: badge.modelData.name
+                        small: true
+                        color: Theme.muted
+                    }
+                }
+                OpacityAnimator on opacity {
+                    from: 0
+                    to: 1
+                    duration: Theme.motionSlow
+                    easing.type: Theme.curve
+                }
+            }
+        }
+    }
+
+    // One screen on the drawing: its wallpaper (or the theme's face) to
+    // its true proportion, its number, name and size, Main on the main
+    // screen. A click chooses it; a drag moves it and it snaps into place.
+    component ScreenTile: Item {
+        id: tile
+        required property int index
+        readonly property var dd: root.drafts[index] || null
+        readonly property var ss: root.screens[index] || null
+        readonly property bool placed: Display.shows(dd)
+        readonly property bool chosen: root.at === index
+        readonly property var sz: dd ? Display.logical(dd) : ({
+                w: 1,
+                h: 1
+            })
+        readonly property var copies: dd ? root.drafts.filter(x => x.enabled && x.mirror === dd.name).map(x => root.wordOf(root.drafts.indexOf(x))) : []
+        readonly property real tx: map.ox + (dd ? dd.x : 0) * map.k
+        readonly property real ty: map.oy + (dd ? dd.y : 0) * map.k
+        readonly property bool big: height > 70
+        // On the wallpaper the words are white over a veil; on the
+        // theme's face, in the theme's own ink.
+        readonly property bool pictured: pic.status === Image.Ready
+        readonly property color ink: pictured ? "white" : Theme.text
+        readonly property color inkSoft: pictured ? Qt.rgba(1, 1, 1, 0.78) : Theme.subtext
+        visible: placed
+        width: Math.max(8, sz.w * map.k - 4)
+        height: Math.max(8, sz.h * map.k - 4)
+        z: mouse.drag.active ? 10 : chosen ? 2 : 1
+        property bool ready: false
+        Accessible.role: Accessible.ListItem
+        Accessible.name: ss ? Display.screenTitle(ss) : ""
+
+        // To its place on the render thread; at once the first time and
+        // with reduced motion.
+        function go() {
+            if (mouse.drag.active)
+                return;
+            if (!ready || Theme.reducedMotion) {
+                ax.stop();
+                ay.stop();
+                x = tx + 2;
+                y = ty + 2;
+                return;
+            }
+            ax.from = x;
+            ax.to = tx + 2;
+            ay.from = y;
+            ay.to = ty + 2;
+            ax.restart();
+            ay.restart();
+        }
+        onTxChanged: go()
+        onTyChanged: go()
+        onPlacedChanged: {
+            ready = false;
+            go();
+            ready = placed;
+        }
+        Component.onCompleted: {
+            go();
+            ready = true;
+        }
+        XAnimator {
+            id: ax
+            target: tile
+            duration: Theme.motionSlow + 60
+            easing.type: Theme.curve
+        }
+        YAnimator {
+            id: ay
+            target: tile
+            duration: Theme.motionSlow + 60
+            easing.type: Theme.curve
+        }
+
+        // Pressed, it gives a little; on the render thread.
+        scale: mouse.pressed ? 0.97 : 1
+        Behavior on scale {
+            ScaleAnimator {
+                duration: Theme.motionFast
+                easing.type: Theme.curve
+            }
+        }
+
+        Rectangle {
+            id: face
+            anchors.fill: parent
+            radius: Theme.radiusSmall
+            color: Theme.base
+            clip: true
+            // The desktop's own picture, decoded once, small.
+            Image {
+                id: pic
+                anchors.fill: parent
+                readonly property string picture: Appearance.wallpaper !== "" ? Appearance.wallpaper : Theme.wallpaper
+                source: picture !== "" ? "file://" + picture : ""
+                fillMode: Image.PreserveAspectCrop
+                asynchronous: true
+                sourceSize.width: 320
+                visible: status === Image.Ready
+            }
+            // The theme's face under no picture: its accent, low and calm.
+            Rectangle {
+                anchors.fill: parent
+                visible: pic.status !== Image.Ready
+                gradient: Gradient {
+                    GradientStop {
+                        position: 0
+                        color: Theme.base
+                    }
+                    GradientStop {
+                        position: 1
+                        color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.35)
+                    }
+                }
+            }
+            // The bar, as a thin strip on its edge.
+            Rectangle {
+                width: parent.width
+                height: Math.max(3, parent.height * 0.06)
+                y: Ui.barOnTop ? 0 : parent.height - height
+                color: Theme.surface
+                opacity: 0.92
+            }
+            // Words stay readable on any picture.
+            Rectangle {
+                anchors.fill: parent
+                visible: tile.pictured
+                color: Qt.rgba(0, 0, 0, tile.chosen ? 0.28 : 0.42)
+            }
+        }
+        // The edge: the accent on the chosen screen.
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.radiusSmall
+            color: "transparent"
+            border.width: tile.chosen ? 2 : 1
+            border.color: tile.chosen ? Theme.accent : (tile.pictured ? Qt.rgba(1, 1, 1, 0.18) : Theme.border)
+        }
+
+        // The number, in the corner; large in the middle on a small tile.
+        Rectangle {
+            id: num
+            x: 8
+            y: Ui.barOnTop ? Math.max(6, tile.height * 0.06 + 4) : 6
+            width: 22
+            height: 22
+            radius: height / 2
+            visible: tile.big
+            color: tile.chosen ? Theme.accent : (tile.pictured ? Qt.rgba(1, 1, 1, 0.16) : Theme.raised)
+            Label {
+                anchors.centerIn: parent
+                text: String(root.numbers[tile.dd ? tile.dd.name : ""] || "")
+                small: true
+                strong: true
+                font.features: {
+                    "tnum": 1
+                }
+                color: tile.chosen ? Theme.accentInk : tile.ink
+            }
+        }
+        Label {
+            anchors.centerIn: parent
+            visible: !tile.big
+            text: String(root.numbers[tile.dd ? tile.dd.name : ""] || "")
+            strong: true
+            color: tile.ink
+        }
+        // Main.
+        Rectangle {
+            visible: tile.dd !== null && root.main === tile.dd.name && root.many && tile.big
+            anchors.right: parent.right
+            anchors.rightMargin: 8
+            y: num.y
+            height: 22
+            width: mainRow2.implicitWidth + 14
+            radius: height / 2
+            color: (tile.pictured ? Qt.rgba(1, 1, 1, 0.16) : Theme.raised)
+            Row {
+                id: mainRow2
+                anchors.centerIn: parent
+                spacing: 4
+                Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "home"
+                    size: 12
+                    color: tile.ink
+                }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Main"
+                    small: true
+                    color: tile.ink
+                }
+            }
+        }
+        // Name, size and rate; what changes waits in the accent.
+        Column {
+            visible: tile.big
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.margins: 9
+            anchors.bottomMargin: Ui.barOnTop ? 8 : Math.max(8, tile.height * 0.06 + 6)
+            spacing: 0
+            Label {
+                width: parent.width
+                text: tile.ss ? Display.screenWord(tile.ss) : ""
+                strong: true
+                color: tile.ink
+            }
+            Label {
+                width: parent.width
+                visible: tile.height > 78 && (tile.width > 150 || tile.copies.length > 0)
+                text: tile.copies.length > 0 ? "Also on " + tile.copies.join(", ") : tile.dd ? Display.sizeText(tile.dd.w, tile.dd.h) + " · " + Math.round(tile.dd.refresh) + " Hz · " + Display.scaleText(tile.dd.step) : ""
+                small: true
+                font.features: {
+                    "tnum": 1
+                }
+                color: tile.ss && tile.dd && Display.differs(tile.ss, tile.dd) ? (tile.pictured ? (Theme.dark ? Qt.lighter(Theme.accent, 1.25) : "white") : Theme.accent) : tile.inkSoft
+            }
+        }
+
+        MouseArea {
+            id: mouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: root.many && !root.trying ? (drag.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.PointingHandCursor
+            drag.target: root.many && !root.trying ? tile : null
+            drag.threshold: 4
+            // The rows' scrolling never takes a drag from a screen.
+            preventStealing: true
+            onPressed: {
+                root.pick(tile.index);
+                map.forceActiveFocus();
+                map.held = map.live;
+            }
+            onPositionChanged: {
+                if (!drag.active)
+                    return;
+                map.ghostOf = tile.index;
+                map.ghost = Display.snap(root.drafts, tile.index, Math.round((tile.x - 2 - map.ox) / map.k), Math.round((tile.y - 2 - map.oy) / map.k));
+            }
+            onReleased: {
+                const moved = map.ghost !== null && map.ghostOf === tile.index;
+                const lx = Math.round((tile.x - 2 - map.ox) / map.k), ly = Math.round((tile.y - 2 - map.oy) / map.k);
+                map.ghost = null;
+                map.ghostOf = -1;
+                map.held = null;
+                if (moved)
+                    root.drop(tile.index, lx, ly);
+                tile.go();
+            }
+            onCanceled: {
+                map.ghost = null;
+                map.ghostOf = -1;
+                map.held = null;
+                tile.go();
+            }
+        }
+    }
+
+    // One setting with all its choices as chips (ADR 0214), its name at
+    // the start and the chips beside it. The chip in use has the accent
+    // edge; the one chosen to try is filled. Left and Right move the
+    // choice, Enter or a click on the chosen chip tries it.
     component ChoiceRow: FocusScope {
         id: cr
         property string title: ""
@@ -475,7 +1271,7 @@ FocusScope {
         readonly property int at: options.findIndex(o => o[0] === chosen)
         signal picked(string value)
         activeFocusOnTab: true
-        implicitHeight: head.implicitHeight + 6 + chips.implicitHeight + 12
+        implicitHeight: Math.max(head.implicitHeight + (cr.note !== "" ? noteLabel.implicitHeight : 0), chips.implicitHeight) + 14
         Accessible.role: Accessible.ComboBox
         Accessible.name: title
         Accessible.description: cr.at >= 0 ? cr.options[cr.at][1] : ""
@@ -484,36 +1280,51 @@ FocusScope {
             const k = event.key;
             if (k === Qt.Key_Left || k === Qt.Key_H || k === Qt.Key_Right || k === Qt.Key_L) {
                 const i = cr.at + ((k === Qt.Key_Left || k === Qt.Key_H) ? -1 : 1);
-                if (i >= 0 && i < cr.options.length) cr.picked(cr.options[i][0]);
+                if (i >= 0 && i < cr.options.length)
+                    cr.picked(cr.options[i][0]);
                 event.accepted = true;
             } else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
-                root.apply(); event.accepted = true;
+                root.apply();
+                event.accepted = true;
             }
         }
-        Feel { selected: cr.selected; anchors.topMargin: -2; anchors.bottomMargin: 2 }
-        Label {
-            id: head
+        Feel {
+            selected: cr.selected
+            anchors.topMargin: -1
+            anchors.bottomMargin: 1
+        }
+        Column {
+            id: headCol
             anchors.left: parent.left
             anchors.top: parent.top
-            anchors.topMargin: 4
-            text: cr.title
-            color: cr.selected ? Theme.text : Theme.subtext
-        }
-        Label {
-            anchors.left: head.right
-            anchors.leftMargin: 8
-            anchors.right: parent.right
-            anchors.baseline: head.baseline
-            text: cr.note
-            small: true
-            font.features: { "tnum": 1 }
-            color: Theme.muted
+            anchors.topMargin: 10
+            width: 142
+            spacing: 1
+            Label {
+                id: head
+                width: parent.width
+                text: cr.title
+                color: cr.selected ? Theme.text : Theme.subtext
+            }
+            Label {
+                id: noteLabel
+                width: parent.width
+                visible: cr.note !== ""
+                text: cr.note
+                small: true
+                font.features: {
+                    "tnum": 1
+                }
+                color: Theme.muted
+            }
         }
         Flow {
             id: chips
-            anchors.top: head.bottom
-            anchors.topMargin: 6
-            width: parent.width
+            anchors.left: headCol.right
+            anchors.leftMargin: 8
+            anchors.right: parent.right
+            anchors.top: parent.top
+            anchors.topMargin: 7
             spacing: 6
             Repeater {
                 model: cr.options
@@ -522,26 +1333,46 @@ FocusScope {
                     readonly property bool isChosen: modelData[0] === cr.chosen
                     readonly property bool isInUse: modelData[0] === cr.inUse
                     width: cl.implicitWidth + 20
-                    height: 26
+                    height: 28
                     radius: Theme.radiusSmall
-                    color: isChosen && cr.chosen !== cr.inUse ? Theme.accentSoft : isChosen && cr.selected ? Theme.raised : "transparent"
+                    color: isChosen && cr.chosen !== cr.inUse ? Theme.accentSoft : isChosen && cr.selected ? Theme.raised : chipHover.hovered ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.6) : "transparent"
                     border.color: isInUse ? Theme.accent : isChosen ? Theme.subtext : Theme.border
                     border.width: Theme.borderWidth
-                    Behavior on color { ColorAnimation { duration: Theme.motion } }
+                    scale: chipMouse.pressed ? 0.96 : 1
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: Theme.motionFast
+                        }
+                    }
+                    Behavior on scale {
+                        ScaleAnimator {
+                            duration: Theme.motionFast
+                            easing.type: Theme.curve
+                        }
+                    }
+                    HoverHandler {
+                        id: chipHover
+                    }
                     Label {
                         id: cl
                         anchors.centerIn: parent
                         text: parent.modelData[1]
                         small: true
-                        font.features: { "tnum": 1 }
+                        font.features: {
+                            "tnum": 1
+                        }
                         color: parent.isChosen ? (cr.chosen !== cr.inUse ? Theme.accent : Theme.text) : Theme.subtext
                     }
                     MouseArea {
+                        id: chipMouse
                         anchors.fill: parent
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             cr.forceActiveFocus();
-                            if (parent.isChosen) root.apply(); else cr.picked(parent.modelData[0]);
+                            if (parent.isChosen)
+                                root.apply();
+                            else
+                                cr.picked(parent.modelData[0]);
                         }
                     }
                 }

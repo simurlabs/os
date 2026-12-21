@@ -35,5 +35,6 @@ require("/usr/share/simurvan/hypr/layers").load_all()
 
 -- The lid (ADR 0160): closed with another screen on, the laptop's own
 -- panel is off; simurvan.monitors.lid = false (monitors section) keeps it
--- on. Not in a section: a section's require finds only its own file.
-require("/usr/share/simurvan/hypr/lid").watch(function() return simurvan.monitors.lid end)
+-- on. A screen turned off in the Display panel (simurvan.monitors.off,
+-- ADR 0254) is off on the same rule. Not in a section: a section's require finds only its own file.
+require("/usr/share/simurvan/hypr/lid").watch(function() return simurvan.monitors.lid end, function() return simurvan.monitors.off end)

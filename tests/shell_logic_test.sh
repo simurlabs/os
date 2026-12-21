@@ -565,6 +565,34 @@ ok("0214: summary", summary(2880, 1920, 120, 240, 0) === "2880 × 1920 at 120 Hz
 ok("0214: rotation names", turnShort(0) === "Normal" && turnShort(1) === "Right" && turnShort(2) === "Upside down" && turnShort(3) === "Left" && turnShort(5) === "Right");
 ok("0214: a change said as from and to", changeLine(120, 60, "2880x1920", "2880x1920", 240, 240, 0, 0) === "120 Hz to 60 Hz" && changeLine(60, 60, "2880x1920", "1920x1280", 240, 160, 0, 1) === "2880 × 1920 to 1920 × 1280, text 2× to 1.33×, Normal to Right" && changeLine(60, 60, "a", "a", 120, 120, 0, 0) === "");
 ')
+tally < <(js "$D" '
+const lap = { name: "eDP-1", enabled: true, mirror: "", w: 2880, h: 1800, refresh: 120, step: 240, turn: 0, x: 0, y: 0, vrr: 0 };
+const dell = { name: "DP-1", enabled: true, mirror: "", w: 3840, h: 2160, refresh: 60, step: 180, turn: 0, x: 1440, y: 0, vrr: 1 };
+const tv = { name: "HDMI-A-1", enabled: true, mirror: "", w: 1920, h: 1080, refresh: 60, step: 120, turn: 0, x: 4000, y: 0, vrr: 0 };
+const ok3 = (ds) => { const s = ds.filter(shows); return s.every((a, i) => s.every((b, j) => i === j || !overlaps(rectOf(a), rectOf(b)))) && s.every(a => s.length === 1 || s.some(b => b !== a && touches(rectOf(a), rectOf(b)))); };
+ok("0254: logical size is the mode over the scale, turned", logical(lap).w === 1440 && logical(lap).h === 900 && logical(Object.assign({}, tv, { turn: 1 })).w === 1080);
+ok("0254: a drop lands beside another screen, edge to edge", JSON.stringify(snap([lap, dell], 1, -2600, 10)) === JSON.stringify({ x: -2560, y: 0 }));
+ok("0254: alone, a screen sits at the start", JSON.stringify(snap([lap], 0, 500, 500)) === JSON.stringify({ x: 0, y: 0 }));
+ok("0254: Shift+Down puts a screen under its neighbour", JSON.stringify(nudge([lap, dell], 1, "down")) === JSON.stringify({ x: 0, y: 900 }));
+ok("0254: nothing further that way: null", nudge([lap, dell], 1, "right") === null);
+const grown = settle([Object.assign({}, lap, { step: 120 }), dell, tv], 0, [lap, dell, tv]);
+ok("0254: a larger screen pushes its neighbours along and nothing overlaps", ok3(grown) && grown[1].x === 2880 && grown[2].x === 5440 && grown[1].y === 0 && grown[2].y === 0);
+const moved = settle([Object.assign({}, lap, { x: -5000 }), dell, tv], 0);
+ok("0254: settle starts the layout at 0,0", Math.min.apply(null, moved.map(d => d.x)) === 0 && ok3(moved));
+const off = settle([lap, Object.assign({}, dell, { enabled: false }), tv]);
+ok("0254: a screen turned off leaves no gap", ok3(off) && off[2].x === 1440);
+ok("0254: a copy takes no place", box([lap, Object.assign({}, dell, { mirror: "eDP-1" })]).w === 1440);
+ok("0254: numbers left to right, then the rest", JSON.stringify(numbers([tv, lap, Object.assign({}, dell, { enabled: false })])) === JSON.stringify({ "eDP-1": 1, "HDMI-A-1": 2, "DP-1": 3 }));
+const s1 = { name: "DP-1", disabled: false, mirror: "", width: 3840, height: 2160, refresh: 60, scale: 180, transform: 0, x: 1440, y: 0, vrr: 1, vrr_capable: true, main: true };
+const s0 = { name: "eDP-1", internal: true, disabled: false, mirror: "", width: 2880, height: 1800, refresh: 120, scale: 240, transform: 0, x: 0, y: 0, vrr: 0, vrr_capable: false, main: false };
+ok("0254: an unchanged layout is no change", !differs(s1, draftOf(s1)) && layoutJson([s0, s1], [draftOf(s0), draftOf(s1)], "DP-1") === "{\"screens\":[]}");
+const j = JSON.parse(layoutJson([s0, s1], [draftOf(s0), Object.assign(draftOf(s1), { vrr: 2, turn: 1 })], "eDP-1"));
+ok("0254: the try names only what changes, with the main screen", j.screens.length === 1 && j.screens[0].output === "DP-1" && j.screens[0].mode === "3840x2160@60" && j.screens[0].scale === 1.5 && j.screens[0].vrr === 2 && j.screens[0].transform === 1 && j.main === "eDP-1");
+ok("0254: no vrr sent for a screen that takes none", !("vrr" in JSON.parse(layoutJson([s0], [Object.assign(draftOf(s0), { step: 120 })], "")).screens[0]));
+ok("0254: states in a few words", stateLine(s0, Object.assign(draftOf(s0), { enabled: false }), [s0, s1], [draftOf(s0), draftOf(s1)]) === "Off" && stateLine(Object.assign({}, s0, { disabled: true }), Object.assign(draftOf(s0), { enabled: false }), [s0, s1], [draftOf(s0), draftOf(s1)]) === "Off while the lid is closed" && stateLine(s0, Object.assign(draftOf(s0), { mirror: "DP-1" }), [s0, Object.assign({}, s1, { title: "Dell" })], [draftOf(s0), draftOf(s1)]) === "Copy of Dell");
+ok("0254: a change across screens said once", pendingLine([s0, s1], [Object.assign(draftOf(s0), { refresh: 60 }), Object.assign(draftOf(s1), { step: 120 })], "DP-1", 0) === "120 Hz to 60 Hz, 1 other screen changes" && pendingLine([s0, s1], [draftOf(s0), draftOf(s1)], "eDP-1", 1) === "Built-in becomes the main screen");
+ok("0254: variable refresh in words", vrrWord(0) === "Off" && vrrWord(1) === "On" && vrrWord(2) === "Full screen only");
+')
 check "ADR 0214: the Display page reads its words from Display.js" grep -qF 'import "../../services/Display.js" as Display' "$ROOT/shell/panels/pages/DisplayPage.qml"
 
 # ---- ADR 0215: what the Battery panel says

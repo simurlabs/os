@@ -24,6 +24,10 @@ simurvan.monitors.auto = true
 -- off (hypr/lid.lua, ADR 0160). Set it to false in your monitors.lua to
 -- keep the panel on.
 simurvan.monitors.lid = true
+-- The screens turned off in the Display panel (its block in your
+-- monitors.lua: simurvan.monitors.off["HDMI-A-1"] = true). Like the lid,
+-- off only while another screen is on (hypr/lid.lua, ADR 0254).
+simurvan.monitors.off = {}
 
 -- The outputs of the user's own rules, as `--skip` gives them to
 -- `monitors apply`. Every hl.monitor is seen here, and the loader says

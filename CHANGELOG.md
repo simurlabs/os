@@ -5,6 +5,13 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The Display panel draws the layout; ADR 0254)
+
+- The Display panel now draws your screens as they are laid out, each to its true proportion with your wallpaper, its number, name and size, and "Main" on the main screen. Drag a screen, or press Shift and an arrow, and it snaps beside another. Choose a screen to turn it on or off (never the last one), make it the main screen (workspace 1 opens there), show a copy of another screen, or set its resolution, refresh rate, text size, rotation and, where the screen takes it, variable refresh. Identify shows each screen's number on it.
+- Every change, on every screen, is tried together for 15 seconds and put back by itself unless you keep it. `simurvan monitors try --layout` tries a whole layout and refuses one that leaves no screen on, overlaps two screens or leaves one touching no other. `simurvan monitors list` also gives each screen's copy, variable refresh, main screen and whether you turned it off.
+- A screen you turn off stays off only while another screen is on: unplug the others and it comes back.
+- Tests: `simurvan-cli` unit tests, `tests/shell_logic_test.sh`, `tests/lid_test.sh`, `tests/shell_display_test.sh`, the VM's panels test.
+
 ### Fixed (A VMware guest comes up at the host's screen size; ADR 0253)
 
 - In a VMware virtual machine the screen came up at 1280x800, stretched by the host, and the Display page offered nothing larger. Simurvan now installs VMware's guest tools (`open-vm-tools`, `vmtoolsd.service`) on a VMware machine, so the screen comes up at the size of the host's window or screen and the Display page offers up to it. A machine installed before gets them at its next boot with a network after the update.
