@@ -30,8 +30,23 @@ PanelWindow {
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     anchors { top: true; bottom: true; left: true; right: true }
-    mask: open ? null : closedMask
+    mask: open ? openMask : closedMask
     Region { id: closedMask }
+    // Open, it takes every click but the bar's (ADR 0256): a click on
+    // another cell hands the panel over to it in one click, a click on any
+    // other part of the bar closes it there.
+    readonly property int barHeight: Layers.bar.height || 34
+    Region {
+        id: openMask
+        width: win.width
+        height: win.height
+        Region {
+            intersection: Intersection.Subtract
+            y: Ui.barOnTop ? 0 : win.height - win.barHeight
+            width: win.width
+            height: win.barHeight
+        }
+    }
     WlrLayershell.namespace: "simurvan-panel"
     WlrLayershell.layer: open ? WlrLayer.Overlay : WlrLayer.Background
     WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
@@ -54,13 +69,23 @@ PanelWindow {
         ScaleAnimator { target: card; from: 0.98; to: 1; duration: Theme.motionSlow; easing.type: Theme.curve }
     }
     onOpenChanged: {
-        if (!open) {
-            reveal.stop();
-        } else if (Theme.reducedMotion) {
+        if (!open) reveal.stop();
+        else arrive();
+    }
+    function arrive() {
+        if (Theme.reducedMotion) {
             card.opacity = 1;
             card.scale = 1;
         } else {
             reveal.restart();
+        }
+    }
+    // Handed over from one cell to another (ADR 0256): the card arrives
+    // over its new cell as a fresh one does.
+    Connections {
+        target: Ui
+        function onPageChanged() {
+            if (win.open) win.arrive();
         }
     }
 
@@ -72,7 +97,7 @@ PanelWindow {
         // The panels section (ADR 0028 layers).
         // ADR 0187: over the bar's cell that opens it, square to the bar,
         // never off the screen; the keys panel (no cell) in the middle.
-        readonly property int barHeight: Layers.bar.height || 34
+        readonly property int barHeight: win.barHeight
         readonly property real anchorX: Ui.anchorFor(Ui.page, win.modelData ? win.modelData.name : "")
         width: page.item && page.item.preferredWidth ? page.item.preferredWidth : (Layers.panels.width || 400)
         height: Math.min(page.item ? page.item.implicitHeight + 36 : 200, win.height - barHeight - 48)
@@ -86,6 +111,23 @@ PanelWindow {
 
         // Swallow clicks so they do not close the panel.
         MouseArea { anchors.fill: parent }
+
+        // The cell's thread (ADR 0256): the open cell's accent line carried
+        // onto the card's edge on the bar's side, as wide as the cell and
+        // right above it, over the hairline, so cell and card read as one
+        // piece. A panel with no cell (keys) has none.
+        Rectangle {
+            id: thread
+            readonly property real span: Ui.spanFor(Ui.page, win.modelData ? win.modelData.name : "")
+            parent: card
+            z: 1
+            visible: span > 0 && card.anchorX >= 0
+            width: Math.min(span, card.width)
+            height: 2
+            x: Math.max(0, Math.min(card.anchorX - span / 2 - card.x, card.width - width))
+            y: Ui.barOnTop ? 0 : card.height - height
+            color: Theme.accent
+        }
 
         // The page is clipped at the card's own edge, not at its padding,
         // so a focus ring drawn just outside a control stays whole; the

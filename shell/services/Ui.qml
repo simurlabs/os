@@ -47,11 +47,26 @@ Singleton {
     // above it, so a panel always sits over what opened it, by click or by
     // key. A page with no cell (keys) opens in the middle.
     property var anchors: ({})
-    function setAnchor(page, screenName, x) {
+    // ...and how wide it is: the open panel's card carries the cell's
+    // thread on its edge, as wide as the cell, right above it (ADR 0256).
+    property var spans: ({})
+    function setAnchor(page, screenName, x, width) {
+        const known = root.anchors[page] && root.anchors[page][screenName] === x;
+        const sameSpan = width === undefined || (root.spans[page] && root.spans[page][screenName] === width);
+        if (known && sameSpan) return;
         const a = Object.assign({}, root.anchors);
         a[page] = Object.assign({}, a[page] || {});
         a[page][screenName] = x;
         root.anchors = a;
+        if (width === undefined) return;
+        const s = Object.assign({}, root.spans);
+        s[page] = Object.assign({}, s[page] || {});
+        s[page][screenName] = width;
+        root.spans = s;
+    }
+    function spanFor(page, screenName) {
+        const s = root.spans[page];
+        return s && s[screenName] !== undefined ? s[screenName] : 0;
     }
     // A panel with no cell of its own opens over its kin's: Monitors over
     // the display cell (brightness). The rest centre on the screen.
@@ -60,6 +75,18 @@ Singleton {
         const a = root.anchors[page] || root.anchors[root.anchorKin[page] || ""];
         return a && a[screenName] !== undefined ? a[screenName] : -1;
     }
+
+    // A bar cell's tip (ADR 0190) waits a moment the first time; once one
+    // has shown, the next cell's shows at once while the pointer moves
+    // along the bar, and the wait comes back a moment after the last tip
+    // went away (ADR 0256).
+    property bool tipWarm: false
+    function tipShown() { tipCool.stop(); root.tipWarm = true; }
+    function tipHidden() { tipCool.restart(); }
+    Timer { id: tipCool; interval: 600; onTriggered: root.tipWarm = false }
+    // A preview's stand-in for the pointer: the letter of the bar cell to
+    // draw as hovered (SIMURVAN_DEBUG_HOVER=W); read once, empty in use.
+    readonly property string debugHover: Quickshell.env("SIMURVAN_DEBUG_HOVER") || ""
 
     // Bar mode (ADR 0190): the bar holds the keyboard and every cell shows
     // its letter. SUPER+X; Esc, SUPER+X again or a click elsewhere ends it.

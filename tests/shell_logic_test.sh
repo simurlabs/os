@@ -751,6 +751,7 @@ check "ADR 0255: the search pill, the rows and the tiles show where the keys are
 check "ADR 0255: Ctrl+Tab moves between the tabs from a page inside the card too" bash -c 'grep -qF "if (Ui.menuPage === \"\" || !(event.modifiers & Qt.ControlModifier)" "$1"' _ "$LA"
 check "ADR 0255: the pages Back is a Tab stop, Enter or Space presses it" bash -c 'grep -qF "activeFocusOnTab: root.tabStop" "$1" && grep -qF "FocusRing {}" "$1" && grep -qF "event.key === Qt.Key_Space" "$1" && [[ $(grep -c "label: \"Back to the menu\"; tabStop: true" "$2" "$3" | grep -c ":1") -eq 2 ]]' _ "$ROOT/shell/components/IconButton.qml" "$ROOT/shell/launcher/AppearanceView.qml" "$ROOT/shell/launcher/InstallView.qml"
 check "ADR 0255: the menu's keys are pressed in CI (menu_keys_test.sh)" grep -qF 'bash tests/menu_keys_test.sh' "$ROOT/.github/workflows/ci.yml"
+check "ADR 0256: the bar's cells are pointed at in CI (bar_cell_test.sh)" grep -qF 'bash tests/bar_cell_test.sh' "$ROOT/.github/workflows/ci.yml"
 check "ADR 0255: Segmented and the keyboard chips move the way they are drawn right to left" bash -c 'grep -qF "root.LayoutMirroring.enabled ? Qt.Key_Right : Qt.Key_Left" "$1" && grep -qF "(k === Qt.Key_Right) !== root.LayoutMirroring.enabled" "$2"' _ "$ROOT/shell/components/Segmented.qml" "$ROOT/shell/launcher/KeyboardView.qml"
 
 # ---- ADR 0218: what the About and Time zone panels say

@@ -4,6 +4,8 @@ import qs.services
 
 // The name of a bar cell and its key, said above it after a moment's hover
 // (ADR 0190): what a cell does is never a guess. Square, like the rest.
+// Once one tip has shown, the next cell's shows at once (Ui.tipWarm, ADR
+// 0256), so running the pointer along the bar reads it without waiting.
 PopupWindow {
     id: root
     property Item target: null
@@ -24,7 +26,16 @@ PopupWindow {
     property bool shown: false
 
     Timer { id: wait; interval: 550; onTriggered: root.shown = true }
-    onHoveredChanged: { if (hovered) wait.restart(); else { wait.stop(); shown = false; } }
+    onHoveredChanged: {
+        wait.stop();
+        if (hovered && Ui.tipWarm) shown = true;
+        else if (hovered) wait.restart();
+        else shown = false;
+    }
+    onShownChanged: {
+        if (!shown) Ui.tipHidden();
+        else if (text !== "") Ui.tipShown();
+    }
 
     Rectangle {
         anchors.fill: parent

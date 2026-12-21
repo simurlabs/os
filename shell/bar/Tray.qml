@@ -24,15 +24,16 @@ Row {
             height: root.height
             Accessible.role: Accessible.Button
             Accessible.name: modelData.tooltipTitle || modelData.title || modelData.id
-            Rectangle {
-                anchors.fill: parent
-                color: trayMouse.containsMouse || menu.visible ? Theme.raised : "transparent"
-            }
-            Rectangle {
-                anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                height: 2; color: Theme.accent; visible: menu.visible
+            // Answers like every bar cell (ADR 0256); open while its menu is.
+            CellFace {
+                hovered: trayMouse.containsMouse
+                pressed: trayMouse.pressed
+                open: menu.visible
+                points: cell.modelData.onlyMenu === true
+                press: trayIcon
             }
             IconImage {
+                id: trayIcon
                 anchors.centerIn: parent
                 implicitSize: 16
                 source: cell.modelData.icon
@@ -47,6 +48,7 @@ Row {
                 cursorShape: Qt.PointingHandCursor
                 onClicked: event => {
                     const m = cell.modelData;
+                    Ui.close();
                     if (event.button === Qt.MiddleButton) m.secondaryActivate();
                     else if (event.button === Qt.RightButton || m.onlyMenu) { if (m.hasMenu) menu.visible = !menu.visible; }
                     else m.activate();

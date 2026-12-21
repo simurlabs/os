@@ -3,9 +3,10 @@ import qs.services
 
 // One cell of the bar (ADR 0187): square, the bar's full height, a row of
 // icons and text. `page` is the panel it opens; while that panel is open
-// the cell is lit (the accent line on its top edge) and the panel stands
-// over it, because the cell tells Ui where its middle is. `label` names it
-// for a screen reader (audit UI-6).
+// the cell is lit and the panel stands over it, because the cell tells Ui
+// where its middle is and how wide it is. How it answers the pointer, a
+// press, the keys and its open panel is CellFace (ADR 0256). `label`
+// names it for a screen reader (audit UI-6).
 Item {
     id: root
     property string page: ""
@@ -14,7 +15,10 @@ Item {
     property bool alert: false
     property real horizontalPadding: 12
     property real spacing: 8
-    readonly property color ink: alert ? Theme.danger : (lit ? Theme.accent : (mouse.containsMouse ? Theme.text : Theme.subtext))
+    // Under the pointer, or forced for a preview (SIMURVAN_DEBUG_HOVER=<the
+    // cell's letter>; Ui reads it once).
+    readonly property bool hovered: mouse.containsMouse || (Ui.debugHover !== "" && Ui.debugHover === letter)
+    readonly property color ink: alert ? Theme.danger : (lit ? Theme.accent : (hovered || (Ui.barMode && selected) ? Theme.text : Theme.subtext))
     property string screenName: ""
     // false: a left click only runs `clicked` (the layout cell switches
     // layout) and a right click opens the panel.
@@ -32,8 +36,9 @@ Item {
     signal middleClicked
 
     readonly property bool badged: Ui.barMode && letter !== ""
+    // Never animated (ADR 0256): bar mode unfolds in one frame, and nothing
+    // a hover, a press or an open panel does changes a cell's size.
     implicitWidth: row.implicitWidth + horizontalPadding * 2 + (badged ? 20 : 0)
-    Behavior on implicitWidth { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
     implicitHeight: parent ? parent.height : 34
     width: implicitWidth
     height: implicitHeight
@@ -42,8 +47,12 @@ Item {
     Accessible.name: label
     Accessible.onPressAction: root.activate()
 
+    // A click on a cell with a panel opens it, or hands the open panel
+    // over to it in one click (ADR 0256); a click on any other cell closes
+    // the panel that is open.
     function activate() {
         if (root.page !== "" && root.clickOpens) Ui.toggle(root.page);
+        else if (Ui.page !== "" && Ui.page !== root.page) Ui.close();
         root.clicked();
     }
     function secondary() {
@@ -52,42 +61,22 @@ Item {
     function report() {
         if (root.page === "" || root.screenName === "" || !root.visible) return;
         const p = root.mapToItem(null, root.width / 2, 0);
-        Ui.setAnchor(root.page, root.screenName, Math.round(p.x));
+        Ui.setAnchor(root.page, root.screenName, Math.round(p.x), Math.round(root.width));
     }
     onXChanged: Qt.callLater(report)
     onWidthChanged: Qt.callLater(report)
     onVisibleChanged: Qt.callLater(report)
     Component.onCompleted: Qt.callLater(report)
 
-    Rectangle {
-        anchors.fill: parent
-        color: root.alert ? Theme.dangerSoft : (root.lit ? Theme.raised : (mouse.containsMouse ? Theme.raised : "transparent"))
-        Behavior on color { ColorAnimation { duration: Theme.motion } }
-    }
-    // Lit (ADR 0192): a saffron thread on the side the panel opens. It
-    // grows from the middle of the cell outwards, a soft glow under it
-    // fading into the cell, as if pulled out of the panel.
-    Rectangle {
-        id: glow
-        anchors.left: parent.left
-        anchors.right: parent.right
-        y: Ui.barOnTop ? parent.height - height : 0
-        height: parent.height * 0.6
-        opacity: root.lit ? 0.22 : 0
-        Behavior on opacity { NumberAnimation { duration: Theme.motion * 2 } }
-        gradient: Gradient {
-            GradientStop { position: 0; color: Ui.barOnTop ? "transparent" : Theme.accent }
-            GradientStop { position: 1; color: Ui.barOnTop ? Theme.accent : "transparent" }
-        }
-    }
-    Rectangle {
-        id: thread
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: Ui.barOnTop ? parent.height - height : 0
-        height: 2
-        width: root.lit ? parent.width - 8 : 0
-        color: Theme.accent
-        Behavior on width { NumberAnimation { duration: Theme.reducedMotion ? 0 : Theme.motion * 2; easing.type: Easing.OutBack; easing.overshoot: 1.6 } }
+    CellFace {
+        id: face
+        hovered: root.hovered
+        pressed: mouse.pressed
+        open: root.lit
+        focused: Ui.barMode && root.selected
+        alert: root.alert
+        points: root.page !== "" && root.clickOpens
+        press: row
     }
     Row {
         id: row
@@ -114,21 +103,17 @@ Item {
             color: root.selected ? Theme.accentInk : Theme.accent
         }
     }
-    // The cell the arrows are on.
-    Rectangle {
-        anchors.fill: parent
-        visible: Ui.barMode && root.selected
-        color: "transparent"
-        border.color: Theme.accent
-        border.width: Theme.borderWidth
-    }
     MouseArea {
         id: mouse
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+        onPressed: root.tipHeld = true
+        onExited: root.tipHeld = false
         onClicked: m => m.button === Qt.RightButton ? root.secondary() : (m.button === Qt.MiddleButton ? root.middleClicked() : root.activate())
     }
-    BarTip { target: root; hovered: mouse.containsMouse && Ui.page === ""; text: root.tip; keys: root.page !== "" ? Shortcuts.of(root.page) : [] }
+    // A press puts the tip away until the pointer leaves and comes back.
+    property bool tipHeld: false
+    BarTip { objectName: "barTip"; target: root; hovered: mouse.containsMouse && Ui.page === "" && !root.tipHeld; text: root.tip; keys: root.page !== "" ? Shortcuts.of(root.page) : [] }
 }

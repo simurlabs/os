@@ -151,7 +151,8 @@ ok("0192: the Display panel holds the screens' resolution, rate and scale", '"mo
 ok("0192: no separate Monitors panel or key",
    '"monitor"' not in ui.split("pages:")[1].split("\n")[0] and "toggle monitor" not in open(keys_lua).read() and "panel:monitor" not in open(os.path.join(shell, "services/Menu.qml")).read())
 cell = open(os.path.join(shell, "components/BarCell.qml")).read()
-ok("0192: the lit cell's thread grows from its middle", "width: root.lit ? parent.width - 8 : 0" in cell and "Easing.OutBack" in cell)
+face = open(os.path.join(shell, "components/CellFace.qml")).read()
+ok("0192, 0256: the lit cell's thread grows from its middle, on the render thread", "CellFace {" in cell and "open: root.lit" in cell and "ScaleAnimator { id: threadIn; target: threadLine" in face and "width: root.width" in face)
 
 # The Simurgh launcher and a 34 px bar (ADR 0239).
 ok("0239: the launcher is the Simurgh in the theme's accent, still named Launcher for a screen reader",
