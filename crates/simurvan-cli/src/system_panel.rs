@@ -33,7 +33,7 @@ const CLIENT_ENV: &str = "/usr/share/simurvan/bin/client-env";
 const TERMINAL: &str = "foot";
 
 /// What the About panel shows.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct About {
     /// "Simurvan 0.1.0-alpha.2", from os-release.
     pub system: String,
@@ -58,6 +58,28 @@ pub struct About {
     pub can_hibernate: bool,
     /// logind can restart into the firmware's setup screen.
     pub can_firmware_setup: bool,
+    // ADR 0257, the About room.
+    /// The channel updates come from: `stable`, `testing` or `nightly`.
+    pub channel: String,
+    /// The build of the simurvan package (`r1234.gabcdef12`).
+    pub revision: String,
+    /// When that package was built (unix time).
+    pub built_at: u64,
+    /// The desktop shell's runtime and the compositor, as pacman has them.
+    pub quickshell_version: String,
+    pub hyprland_version: String,
+    /// Memory free to use now (`MemAvailable`).
+    pub memory_available_bytes: u64,
+    /// How many packages are installed.
+    pub packages: u32,
+    /// When the installer finished this system (unix time).
+    pub installed_at: u64,
+    /// When the last update that changed the system started (unix time).
+    pub updated_at: u64,
+    /// The screens that are on (only inside the desktop session).
+    pub displays: Vec<crate::about_panel::AboutScreen>,
+    /// The project's page, as os-release names it (`HOME_URL`).
+    pub home_url: String,
 }
 
 /// What the Date and time panel shows.
@@ -372,8 +394,10 @@ fn logind(exec: &dyn Exec, method: &str) -> bool {
     .is_ok_and(|a| logind_yes(&a))
 }
 
-/// Everything the About panel shows, read now.
-pub fn read_about(root: &Root, exec: &dyn Exec) -> About {
+/// Everything the About panel shows, read now. `session`: inside the
+/// desktop session, where the compositor can be asked about the screens.
+pub fn read_about(root: &Root, exec: &dyn Exec, session: bool) -> About {
+    use crate::about_panel as more;
     let os = root.read("/etc/os-release");
     let name = os_release_value(&os, "NAME");
     let version = os_release_value(&os, "VERSION");
@@ -382,6 +406,20 @@ pub fn read_about(root: &Root, exec: &dyn Exec) -> About {
     } else {
         version
     };
+    let (packages, found) = more::packages(
+        &root.0.join(more::LOCAL_DB.trim_start_matches('/')),
+        &["simurvan", "quickshell", "hyprland"],
+    );
+    let (release, revision) = more::simurvan_version(&found[0]);
+    // os-release names no version (system/usr/share/simurvan/bin/identity):
+    // the simurvan package's is the system's.
+    let version = if version.is_empty() { release } else { version };
+    let built_at = if found[0].is_empty() {
+        0
+    } else {
+        more::build_date(&root.read(&format!("{}/simurvan-{}/desc", more::LOCAL_DB, found[0])))
+    };
+    let meminfo = root.read("/proc/meminfo");
     let (cpu, cores) = cpu(
         &root.read("/proc/cpuinfo"),
         &root.read("/proc/device-tree/model"),
@@ -407,7 +445,7 @@ pub fn read_about(root: &Root, exec: &dyn Exec) -> About {
         ),
         cpu,
         cores,
-        memory_bytes: memory(&root.read("/proc/meminfo")),
+        memory_bytes: memory(&meminfo),
         gpus: exec
             .output("lspci", &["-mm"])
             .map(|o| gpus(&o))
@@ -421,6 +459,23 @@ pub fn read_about(root: &Root, exec: &dyn Exec) -> About {
         architecture: std::env::consts::ARCH.into(),
         can_hibernate: logind(exec, "CanHibernate"),
         can_firmware_setup: uefi && logind(exec, "CanRebootToFirmwareSetup"),
+        home_url: os_release_value(&os, "HOME_URL"),
+        channel: more::channel(&root.read("/etc/pacman.conf")),
+        revision,
+        built_at,
+        quickshell_version: more::plain_version(&found[1]),
+        hyprland_version: more::plain_version(&found[2]),
+        memory_available_bytes: more::memory_available(&meminfo),
+        packages,
+        installed_at: more::written_at(&root.0.join(more::INSTALLED_MARK.trim_start_matches('/'))),
+        updated_at: more::last_update(&root.read(simurvan_system::journal::PATH)),
+        displays: if session {
+            exec.output("hyprctl", &["-j", "monitors"])
+                .map(|o| more::screens(&o))
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        },
     }
 }
 
@@ -717,7 +772,9 @@ fn print_json<T: Serialize>(v: &T) -> ExitCode {
 
 /// `simurvan system about`.
 pub fn about() -> ExitCode {
-    print_json(&read_about(&Root("/".into()), &bounded()))
+    // Inside the desktop session the compositor names its screens.
+    let session = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_some_and(|v| !v.is_empty());
+    print_json(&read_about(&Root("/".into()), &bounded(), session))
 }
 
 /// `simurvan system online`: exit 0 when the internet is reached, 1 when
@@ -964,7 +1021,7 @@ mod tests {
         };
         w(
             "etc/os-release",
-            "NAME=\"Simurvan\"\nVERSION=\"0.1.0-alpha.2\"\n",
+            "NAME=\"Simurvan\"\nVERSION=\"0.1.0-alpha.2\"\nHOME_URL=\"https://github.com/simurlabs/os\"\n",
         );
         w("proc/sys/kernel/osrelease", "6.12.4-arch1-1\n");
         w("proc/sys/kernel/hostname", "simurgh\n");
@@ -978,6 +1035,30 @@ mod tests {
         w("sys/class/dmi/id/product_name", "Latitude 5420\n");
         w("sys/class/dmi/id/bios_version", "1.23.0\n");
         w("sys/firmware/efi/.keep", "");
+        // ADR 0257: the rest of what the About room shows.
+        w(
+            "etc/pacman.conf",
+            "[simurvan]\nServer = https://github.com/simurlabs/pkgs/releases/download/testing\n",
+        );
+        w(
+            "var/lib/pacman/local/simurvan-0.1.0alpha2.r1500.g0123abcd-1/desc",
+            "%NAME%\nsimurvan\n\n%BUILDDATE%\n1766000000\n",
+        );
+        w("var/lib/pacman/local/quickshell-0.3.2-1/desc", "");
+        w("var/lib/pacman/local/hyprland-0.52.1-2/desc", "");
+        w("var/lib/pacman/local/ALPM_DB_VERSION", "9\n");
+        w(
+            "var/lib/simurvan/installed",
+            "verified by simurvan-installer\n",
+        );
+        w(
+            "var/lib/simurvan/update/journal",
+            "version=1\nstarted=1766100000\nphase=finished\nresult=updated, snapshots 4..5\n",
+        );
+        w(
+            "proc/meminfo",
+            "MemTotal: 8000000 kB\nMemAvailable: 6000000 kB\n",
+        );
         let calls = Calls::new(&[
             ("df -B1 --output=size,avail /", Ok("x y\n100 40\n")),
             ("lspci -mm", Err(())),
@@ -986,8 +1067,14 @@ mod tests {
                 &format!("{LOGIND} CanRebootToFirmwareSetup"),
                 Ok("s \"yes\"\n"),
             ),
+            (
+                "hyprctl -j monitors",
+                Ok(
+                    r#"[{"name":"eDP-1","make":"BOE","model":"NE135","width":2880,"height":1920,"refreshRate":120.0,"scale":2.0}]"#,
+                ),
+            ),
         ]);
-        let a = read_about(&Root(dir.path().into()), &calls);
+        let a = read_about(&Root(dir.path().into()), &calls, true);
         assert!(calls.all_made(), "{:?}", calls.seen.borrow());
         assert_eq!(a.system, "Simurvan");
         assert_eq!(a.version, "0.1.0-alpha.2");
@@ -1004,6 +1091,54 @@ mod tests {
         assert_eq!(a.firmware_version, "1.23.0");
         assert!(!a.can_hibernate);
         assert!(a.can_firmware_setup);
+        assert_eq!(a.version, "0.1.0-alpha.2", "os-release names it here");
+        assert_eq!(a.channel, "testing");
+        assert_eq!(a.home_url, "https://github.com/simurlabs/os");
+        assert_eq!(a.revision, "r1500.g0123abcd");
+        assert_eq!(a.built_at, 1_766_000_000);
+        assert_eq!(a.quickshell_version, "0.3.2");
+        assert_eq!(a.hyprland_version, "0.52.1");
+        assert_eq!(a.packages, 3);
+        assert_eq!(a.memory_available_bytes, 6_000_000 * 1024);
+        assert!(a.installed_at > 0, "the installer's mark is there");
+        assert_eq!(a.updated_at, 1_766_100_000);
+        assert_eq!(a.displays.len(), 1);
+        assert_eq!(a.displays[0].title, "BOE NE135");
+        assert!((a.displays[0].scale - 2.0).abs() < f64::EPSILON);
+    }
+
+    #[test]
+    fn without_a_version_in_os_release_the_packages_is_the_systems() {
+        let dir = tempfile::tempdir().unwrap_or_else(|e| unreachable!("{e}"));
+        let w = |p: &str, t: &str| {
+            let f = dir.path().join(p);
+            std::fs::create_dir_all(f.parent().unwrap_or(dir.path()))
+                .unwrap_or_else(|e| unreachable!("{e}"));
+            std::fs::write(f, t).unwrap_or_else(|e| unreachable!("{e}"));
+        };
+        // As system/usr/share/simurvan/bin/identity writes it.
+        w("etc/os-release", "NAME=\"Simurvan\"\nBUILD_ID=rolling\n");
+        w(
+            "var/lib/pacman/local/simurvan-0.1.0alpha1.r1400.gfedcba98-1/desc",
+            "",
+        );
+        let calls = Calls::new(&[
+            ("df -B1 --output=size,avail /", Err(())),
+            ("lspci -mm", Err(())),
+            (&format!("{LOGIND} CanHibernate"), Err(())),
+        ]);
+        let a = read_about(&Root(dir.path().into()), &calls, false);
+        assert!(
+            calls.all_made(),
+            "outside the session the compositor is not asked: {:?}",
+            calls.seen.borrow()
+        );
+        assert_eq!(a.version, "0.1.0-alpha.1");
+        assert_eq!(a.revision, "r1400.gfedcba98");
+        assert_eq!(a.built_at, 0, "no build date in its desc: none shown");
+        assert_eq!((a.installed_at, a.updated_at), (0, 0));
+        assert!(a.channel.is_empty() && a.displays.is_empty());
+        assert_eq!(a.packages, 1);
     }
 
     #[test]
@@ -1013,7 +1148,7 @@ mod tests {
             ("lspci -mm", Ok("")),
             (&format!("{LOGIND} CanHibernate"), Ok("s \"yes\"\n")),
         ]);
-        let a = read_about(&no_root(), &calls);
+        let a = read_about(&no_root(), &calls, false);
         assert!(
             calls.all_made(),
             "logind is not even asked about firmware setup without UEFI"

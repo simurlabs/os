@@ -15,6 +15,8 @@ Covered: the Simurgh logo and every art derived from it, including
   crates/simurvan-installer/src/tui/simurgh-*.txt (the logo as a 1-bit
     mask the installer draws in console cells, made by
     packaging/simurgh/cells.py)
+  shell/components/art/simurgh.svg (an unmodified copy of the SVG, the
+    About room's logo)
   shell/components/SimurghMark.js (the bird's outline the bar's launcher
     fills in the theme's colour, made by packaging/simurgh/mark.py)
 and any other half-block cells, PNG or splash image made from it.

@@ -447,6 +447,12 @@ jobs:
       # panel over, warm tips (qmltestrunner, offscreen, software renderer).
       - name: The bar's cells (qmltestrunner)
         run: pacman -S --noconfirm --needed qt6-declarative && bash tests/bar_cell_test.sh
+      # ADR 0257: the About room: the logo drawn at the screen's pixels and
+      # as sharp as the vector allows at 1x, 1.5x and 2x, every row from
+      # the machine, missing rows hidden, copy, keys, right to left
+      # (qmltestrunner, offscreen, software renderer).
+      - name: The About room (qmltestrunner, three scales)
+        run: pacman -S --noconfirm --needed qt6-declarative qt6-svg && bash tests/shell_about_test.sh
       # ADR 0179: the field's row of dots as Qt draws it (qmltestrunner,
       # offscreen, software renderer) at 1024x768, 1920x1080 and 2560x1600:
       # a dot a character, centred, well clear of the bird, a key makes
