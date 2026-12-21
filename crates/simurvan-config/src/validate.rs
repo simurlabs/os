@@ -338,15 +338,15 @@ const NOT_APPLIED: [(&str, &str); 11] = [
     ),
     (
         "apps.terminal",
-        "the desktop's apps are set as `simurvan.apps.terminal` in `~/.config/simurvan/apps.lua`",
+        "the desktop's terminal is chosen in Default apps (the menu's Settings, or `simurvan defaults set terminal APP`, ADR 0259)",
     ),
     (
         "apps.editor",
-        "the desktop's apps are set as `simurvan.apps.editor` in `~/.config/simurvan/apps.lua`",
+        "the desktop's editor is chosen in Default apps (the menu's Settings, or `simurvan defaults set editor APP`, ADR 0259)",
     ),
     (
         "apps.browser",
-        "the desktop's apps are set as `simurvan.apps.browser` in `~/.config/simurvan/apps.lua`",
+        "the desktop's browser is chosen in Default apps (the menu's Settings, or `simurvan defaults set browser APP`, ADR 0259)",
     ),
 ];
 
@@ -626,7 +626,7 @@ path = "~/os"
                 .unwrap_or_default()
         };
         assert!(said("system.timezone").contains("timedatectl set-timezone"));
-        assert!(said("apps.browser").contains("simurvan.apps.browser"));
+        assert!(said("apps.browser").contains("simurvan defaults set browser"));
         assert!(said("update.channel").contains("/etc/pacman.conf"));
         let defaults = SystemConfig::from_toml_str("schema_version = 1\n").expect("parse");
         assert_eq!(not_applied_fields(&defaults), Vec::<String>::new());

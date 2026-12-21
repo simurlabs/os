@@ -804,6 +804,22 @@ ok("0218: spaces find underscores", search(zs, "new york", 8).join() === "Americ
 ok("0218: nothing typed, the zone in use and its region", search(zs, "", 3, "Europe/Bern").join() === "Europe/Bern,Europe/Berlin" && search(zs, "", 3, "UTC").join() === "UTC" && search(zs, "", 3, "").length === 0);
 ok("0218: never more than asked", search(zs, "e", 2).length === 2 && search(zs, "zzz", 8).length === 0 && search(null, "x", 8).length === 0);
 ')
+# Default apps (ADR 0259): what one `simurvan defaults list --json` or
+# `set` call ended with, read in one place for both.
+tally < <(js "$ROOT/shell/services/DefaultsList.js" '
+const good = readList(0, "[{\"kind\":\"browser\"}]", "");
+ok("defaults: a list read is its rows, nothing failed", Array.isArray(good.rows) && good.rows.length === 1 && good.failed === "");
+const bad = readList(0, "not json", "");
+ok("defaults: an answer that is not a list is a failure, never rows", bad.rows === null && bad.failed !== "");
+ok("defaults: a list that is not an array is a failure", readList(0, "{}", "").failed !== "");
+const err = readList(1, "", "error: cannot read /usr/share/applications\n");
+ok("defaults: a call that failed says its own words", err.rows === null && err.failed === "cannot read /usr/share/applications");
+const stopped = readList(15, "[]", "");
+ok("defaults: a call stopped or failed without words is a failure, its output ignored", stopped.rows === null && stopped.failed !== "");
+ok("defaults: a choice that failed says its words", errorWords("error: x is not installed\n", "fallback") === "x is not installed");
+ok("defaults: and without words, the fallback", errorWords("  ", "The choice could not be kept") === "The choice could not be kept");
+')
+check "ADR 0259: Default apps reads its calls through DefaultsList.js" grep -qF 'import "DefaultsList.js" as DefaultsList' "$ROOT/shell/services/Defaults.qml"
 check "ADR 0218: the Time zone page reads its search from TimeZones.js" grep -qF 'import "../../services/TimeZones.js" as Zones' "$ROOT/shell/panels/pages/TimePage.qml"
 
 echo "shell logic: $PASS passed, $FAIL failed"

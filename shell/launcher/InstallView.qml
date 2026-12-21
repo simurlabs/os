@@ -154,6 +154,14 @@ FocusScope {
         if (id === "mine")
             Installs.loadMine();
     }
+    // Opened from Default apps (ADR 0259): the words it was given are
+    // searched as the page opens, once.
+    function takeWords() {
+        if (!Ui.installWords)
+            return;
+        field.text = Ui.installWords;
+        Ui.installWords = "";
+    }
     // What a row's button does.
     function act(r) {
         if (!r || Installs.job !== null)
@@ -289,6 +297,7 @@ FocusScope {
         Installs.dismiss();
         Installs.refresh();
         Installs.loadMine();
+        root.takeWords();
     }
 
     ColumnLayout {

@@ -506,8 +506,9 @@ var keys = [
     { key: ["←→"], title: "Install: section before, after" },
     { key: ["Space"], title: "Install: add or remove the one chosen" },
     { key: ["Enter"], title: "Install: in its sheet, go ahead" },
-    { key: ["J"], title: "Keyboard: the next row, as ↓" },
-    { key: ["K"], title: "Keyboard: the row before, as ↑" },
+    { key: ["Enter"], title: "Default apps: a kind's apps, then use one" },
+    { key: ["J"], title: "Keyboard, Default apps: the next row, as ↓" },
+    { key: ["K"], title: "Keyboard, Default apps: the row before, as ↑" },
     { key: ["Delete"], title: "Keyboard: remove, press twice" },
     { key: ["ALT", "↑↓"], title: "Keyboard: move a layout" }
 ];

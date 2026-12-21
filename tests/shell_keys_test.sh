@@ -214,7 +214,7 @@ def modifiers(text):
     if re.search(r"\balt\b|AltModifier", text):
         mods.add("ALT")
     return mods
-menu_files = ["shell/launcher/Launcher.qml", "shell/launcher/InstallView.qml", "shell/launcher/AppearanceView.qml", "shell/launcher/KeyboardView.qml"]
+menu_files = ["shell/launcher/Launcher.qml", "shell/launcher/InstallView.qml", "shell/launcher/AppearanceView.qml", "shell/launcher/KeyboardView.qml", "shell/launcher/DefaultsView.qml"]
 missing = set()
 for f in menu_files:
     for line in rd(f).splitlines():

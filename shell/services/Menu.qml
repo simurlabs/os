@@ -104,7 +104,10 @@ Singleton {
         Ui.launcherOpen = false;
         const [kind, name] = [it.id.slice(0, it.id.indexOf(":")), it.id.slice(it.id.indexOf(":") + 1)];
         if (kind === "menu") { Ui.launcherOpen = true; Ui.menuPage = name; return; }
-        if (kind === "app") it.entry.execute();
+        // An app that runs in a terminal opens in the terminal chosen in
+        // Default apps (ADR 0259); the shell's own start ignores Terminal=.
+        if (kind === "app" && it.entry.runInTerminal) Quickshell.execDetached(["simurvan", "defaults", "launch", it.entry.id]);
+        else if (kind === "app") it.entry.execute();
         else if (kind === "panel") Ui.open(name);
         else if (kind === "shell" && name === "projects") Ui.toggleSwitcher();
         else if (kind === "shell" && name === "focus") Focus.toggle();

@@ -117,6 +117,20 @@ check "a key never waits on the repositories' search (searched once typing rests
 check "no blur, monospace or blur effect on the Install page; figures tabular" \
     bash -c '! grep -nE "MultiEffect|FastBlur|GaussianBlur|ShaderEffect|fontMono|JetBrains|Font\.AllUppercase" "$1" && grep -qF "\"tnum\": 1" "$1"' _ "$IV"
 
+# ADR 0259: Default apps costs the menu nothing while closed and no frame
+# while open: built only while open, no animation of its own (its rows
+# answer as the kit's), the list read once when it opens by `simurvan
+# defaults list --json` (no poll, no file read by the page), each call
+# stopped after a few seconds.
+DV=$ROOT/shell/launcher/DefaultsView.qml
+DS=$ROOT/shell/services/Defaults.qml
+check "Default apps is built only while open" \
+    bash -c 'grep -qF "active: Ui.menuPage === \"defaults\" && win.onThisScreen" "$1"' _ "$LA"
+check "Default apps has no animation of its own, and no timer on the page" \
+    bash -c 'test -s "$1" && test -s "$2" && ! grep -nE "\b(NumberAnimation|PropertyAnimation|SmoothedAnimation|SpringAnimation|ColorAnimation|Behavior)\b" "$1" "$2" && ! grep -qF "Timer" "$1"' _ "$DV" "$ROOT/shell/components/AppRow.qml"
+check "Default apps reads its list once when it opens, and never waits on it" \
+    bash -c 'grep -qF "Defaults.load();" "$1" && ! grep -qE "Process|FileView|execDetached" "$1" && grep -qF "interval: 5000" "$2" && ! grep -qE "repeat: true|running: true" "$2"' _ "$DV" "$DS"
+
 # ADR 0246: every panel is one family with the menu: the same surface, the
 # same corners, the same type (the bar keeps its own until its turn).
 PANEL=$ROOT/shell/panels/Panel.qml

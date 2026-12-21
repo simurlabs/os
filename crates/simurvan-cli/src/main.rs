@@ -38,6 +38,7 @@ mod about_panel;
 mod appearance_panel;
 mod apps;
 mod apps_live;
+mod defaults;
 mod firmware_panel;
 mod here;
 mod keyboard_panel;
@@ -230,6 +231,11 @@ enum Command {
     /// fwupd: nothing is asked of the LVFS until you say yes (ADR 0221).
     #[command(subcommand)]
     Firmware(FirmwareCmd),
+    /// The app that opens each kind of thing: web browser, terminal, text
+    /// editor, files, mail, documents, images, video, music, archives
+    /// (ADR 0259). The keys and "open in terminal" follow it.
+    #[command(subcommand)]
+    Defaults(DefaultsCmd),
     /// Start a program in the folder of the window in front: the folder
     /// Files shows, or the one the terminal's shell is in; else home
     /// (ADR 0219). `--show` also gives the folder as the last argument.
@@ -578,6 +584,47 @@ enum BootCmd {
 }
 
 #[derive(Debug, Subcommand)]
+enum DefaultsCmd {
+    /// Each kind, the app that opens it now and the installed apps that
+    /// can.
+    List {
+        /// As JSON, for the menu's Default apps.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Choose the app for a kind: every MIME type of the kind in
+    /// ~/.config/mimeapps.list, the terminal in ~/.config/xdg-terminals.list.
+    Set {
+        /// browser, terminal, editor, files, mail, documents, images,
+        /// video, music or archives.
+        kind: String,
+        /// The app's desktop file ID, as `list` names it.
+        app: String,
+    },
+    /// Open the app chosen for a kind, with files or links; the terminal
+    /// with --dir, --title and a command after `--`.
+    Open {
+        kind: String,
+        /// The folder to start in (the terminal).
+        #[arg(long)]
+        dir: Option<PathBuf>,
+        /// The window's title (the terminal).
+        #[arg(long)]
+        title: Option<String>,
+        /// Files or links; for the terminal, the command to run.
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Start an app by its desktop file ID; one that runs in a terminal
+    /// opens in the terminal chosen.
+    Launch {
+        app: String,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
 enum AppsCmd {
     /// Every app by section, with what is installed and the size of the
     /// rest.
@@ -919,6 +966,17 @@ fn main() -> ExitCode {
         Command::System(c) => system(c),
         Command::Firmware(c) => firmware(c),
         Command::Here { show, program } => here::run(show, &program),
+        Command::Defaults(c) => match c {
+            DefaultsCmd::List { json } => defaults::list_cmd(json),
+            DefaultsCmd::Set { kind, app } => defaults::set_cmd(&kind, &app),
+            DefaultsCmd::Open {
+                kind,
+                dir,
+                title,
+                args,
+            } => defaults::open_cmd(&kind, dir.as_deref(), title.as_deref(), &args),
+            DefaultsCmd::Launch { app, args } => defaults::launch_cmd(&app, &args),
+        },
         Command::Pointer(c) => pointer(c),
         Command::Appearance(c) => appearance(c),
         Command::Hardware(c) => hardware(c),
@@ -2003,7 +2061,12 @@ fn with_path(
 
 fn doctor() -> ExitCode {
     use std::fmt::Write as _;
-    let results = simurvan_doctor::run_all(&Host::system());
+    let mut results = simurvan_doctor::run_all(&Host::system());
+    // The person's own defaults (ADR 0259), read from their XDG files: not
+    // as root, whose home is not theirs.
+    if effective_uid().is_some_and(|u| u != 0) {
+        results.push(defaults_check(&defaults::Env::from_process()));
+    }
     let (summary, code) = match simurvan_doctor::overall(&results) {
         Status::Fail => ("Some checks failed.", ExitCode::from(EXIT_FAILED)),
         Status::Warn => ("Usable, with warnings.", ExitCode::SUCCESS),
@@ -2019,6 +2082,45 @@ fn doctor() -> ExitCode {
     }
     let _ = writeln!(text, "\n{summary}");
     emit(&text).map_or_else(|c| c, |()| code)
+}
+
+/// The health check's line on the default apps (ADR 0259): a kind a key
+/// opens with no app installed for it warns (its key would only say so);
+/// the web browser only notes it, since Chromium comes with the first
+/// boot online; the other kinds are a note.
+fn defaults_check(env: &defaults::Env) -> simurvan_doctor::CheckResult {
+    let (keyed, rest) = defaults::unopened(env);
+    let (later, now): (Vec<&str>, Vec<&str>) = keyed.iter().partition(|k| **k == "Web browser");
+    let mut notes = Vec::new();
+    if !later.is_empty() {
+        notes.push("no web browser yet (Chromium comes with the first boot online)".to_owned());
+    }
+    if !rest.is_empty() {
+        notes.push(format!(
+            "nothing opens yet: {}",
+            rest.join(", ").to_lowercase()
+        ));
+    }
+    let hint = "Choose or install one in the menu: Settings, Default apps";
+    simurvan_doctor::CheckResult {
+        id: "defaults",
+        status: if now.is_empty() {
+            Status::Pass
+        } else {
+            Status::Warn
+        },
+        summary: if now.is_empty() {
+            "every key's app is installed".to_owned()
+        } else {
+            format!("no app for: {}", now.join(", ").to_lowercase())
+        },
+        details: notes,
+        hint: if now.is_empty() {
+            String::new()
+        } else {
+            hint.to_owned()
+        },
+    }
 }
 
 /// Under `sudo` (`owner`, [`simurvan_config::caller_owner`]) root reads

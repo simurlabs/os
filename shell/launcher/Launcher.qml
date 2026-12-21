@@ -205,7 +205,7 @@ PanelWindow {
     }
     // The page open inside the card, if any.
     function pageItem() {
-        return Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
+        return Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
     }
     // The keys go to a place of the menu (ADR 0255).
     function goZone(z) {
@@ -550,8 +550,8 @@ PanelWindow {
                 event.accepted = true;
             }
 
-            // Appearance, Keyboard and Install, inside the card (ADR 0195,
-            // 0227, 0234). Each built only while it is open.
+            // Appearance, Keyboard, Default apps and Install, inside the
+            // card (ADR 0195, 0227, 0259, 0234). Each built only while it is open.
             // The shell's scrolling column: it follows the keyboard's focus,
             // so a control chosen below the card's edge scrolls into view.
             ScrollList {
@@ -587,6 +587,23 @@ PanelWindow {
                     }
                 }
                 Loader {
+                    id: defaultsView
+                    width: parent.width
+                    active: Ui.menuPage === "defaults" && win.onThisScreen
+                    visible: active
+                    sourceComponent: DefaultsView {
+                        focus: true
+                        onBack: win.closePage()
+                        // Install, searched for the kind (ADR 0258); its
+                        // Back comes here again.
+                        onInstall: words => {
+                            Ui.installWords = words;
+                            Ui.installBack = "defaults";
+                            Ui.menuPage = "install";
+                        }
+                    }
+                }
+                Loader {
                     id: installView
                     width: parent.width
                     active: Ui.menuPage.startsWith("install") && win.onThisScreen
@@ -594,7 +611,14 @@ PanelWindow {
                     sourceComponent: InstallView {
                         focus: true
                         section: Ui.menuPage.indexOf(":") > 0 ? Ui.menuPage.slice(Ui.menuPage.indexOf(":") + 1) : ""
-                        onBack: win.closePage()
+                        // Opened from another page (Default apps): back there.
+                        onBack: {
+                            if (Ui.installBack !== "") {
+                                Ui.menuPage = Ui.installBack;
+                                Ui.installBack = "";
+                            } else
+                                win.closePage();
+                        }
                         // Opened: the keys in its search field.
                         Component.onCompleted: focusField()
                     }

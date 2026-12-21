@@ -29,8 +29,10 @@ const BT_CLASS: &str = "/sys/class/bluetooth";
 /// The shell, as the session starts it (`/usr/share/simurvan/bin/session`).
 pub const SHELL_DIR: &str = "/usr/share/simurvan/shell";
 const CLIENT_ENV: &str = "/usr/share/simurvan/bin/client-env";
-/// The terminal Simurvan ships in its base set (hypr/apps.lua).
-const TERMINAL: &str = "foot";
+/// The terminal chosen in Default apps (ADR 0259), with a title and a
+/// command: `simurvan defaults open terminal --title T -- COMMAND`.
+const TERMINAL: &str = "simurvan";
+const IN_TERMINAL: [&str; 3] = ["defaults", "open", "terminal"];
 
 /// What the About panel shows.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -727,7 +729,18 @@ pub fn run(
         }
         Action::Password => {
             detach
-                .detach(TERMINAL, &["--title", "Change password", "--", "passwd"])
+                .detach(
+                    TERMINAL,
+                    &[
+                        IN_TERMINAL[0],
+                        IN_TERMINAL[1],
+                        IN_TERMINAL[2],
+                        "--title",
+                        "Change password",
+                        "--",
+                        "passwd",
+                    ],
+                )
                 .map_err(|_| {
                     failed(
                         "Cannot change the password here",
@@ -745,6 +758,9 @@ pub fn run(
                 .detach(
                     TERMINAL,
                     &[
+                        IN_TERMINAL[0],
+                        IN_TERMINAL[1],
+                        IN_TERMINAL[2],
                         "--title",
                         "Health check",
                         "--",
@@ -1451,9 +1467,14 @@ mod tests {
             .is_ok()
         );
         let seen = s.0.borrow();
-        assert_eq!(seen[0], "foot --title Change password -- passwd");
+        assert_eq!(
+            seen[0],
+            "simurvan defaults open terminal --title Change password -- passwd"
+        );
         assert!(
-            seen[1].starts_with("foot --title Health check -- sh -c simurvan doctor;"),
+            seen[1].starts_with(
+                "simurvan defaults open terminal --title Health check -- sh -c simurvan doctor;"
+            ),
             "{}",
             seen[1]
         );
