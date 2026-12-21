@@ -286,6 +286,8 @@ Item {
     readonly property var little: ({ system: "Simurvan", kernel: "6.12.4-arch1-1", architecture: "x86_64", boot: "BIOS", memory_bytes: 4294967296 })
 
     Component { id: room; AboutPage { width: 564 } }
+    // As the panel holds it: the page fills the card less its 18 px padding.
+    Component { id: sized; AboutPage { width: preferredWidth - 36 } }
 
     function texts(item, out) {
         if (!item || !item.visible)
@@ -370,6 +372,28 @@ Item {
             const before = System.ran.length;
             keyClick(Qt.Key_D);
             compare(System.ran[before], "doctor", "D runs the health check");
+        }
+
+        // Saman (2026-12-21): the card is a square, not a tall or a wide
+        // card. Its width over its height (the panel caps the height at
+        // the screen less the bar and 48 px) is within 0.9 and 1.1 on
+        // common screens, and from 1366x768 up everything fits in it with
+        // no scrolling, two screens included.
+        function test_the_card_is_a_square() {
+            System.about = Object.assign({}, host.full, { displays: host.full.displays.concat([{ name: "DP-1", title: "Dell U2723QE", width: 3840, height: 2160, refresh: 60, scale: 1.5 }]) });
+            Ui.rightToLeft = false;
+            for (const h of [768, 800, 900, 1080, 1200, 1440, 1600, 2160]) {
+                const p = createTemporaryObject(sized, host, { screenHeight: h });
+                verify(p, "the room is made at " + h);
+                waitForRendering(host);
+                const w = p.preferredWidth;
+                const ch = Math.min(p.implicitHeight + 36, h - 34 - 48);
+                const ratio = w / ch;
+                verify(ratio >= 0.9 && ratio <= 1.1, "square at a screen " + h + " tall: " + w + "x" + ch + " (" + ratio.toFixed(3) + ")");
+                const flick = find(p, i => i.objectName === "aboutScroll");
+                verify(flick, "the scrolling part");
+                verify(flick.contentHeight <= flick.height + 0.5, "everything fits at " + h + ": " + flick.contentHeight + " in " + flick.height);
+            }
         }
 
         function test_right_to_left() {

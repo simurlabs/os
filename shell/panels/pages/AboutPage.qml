@@ -15,18 +15,26 @@ import "../../services/About.js" as AboutText
 // polling); a value it did not give has no row. "Copy system info" (C)
 // puts it all on the clipboard as plain text for a bug report; D runs the
 // health check.
+//
+// The card is a square (Saman, 2026-12-21): as wide as it is tall, 720 px
+// or as much as the screen leaves above the bar (the card's 48 px of air
+// and its 18 px padding on each side), never under 560. The groups stand
+// side by side so everything fits in the square from 1366x768 up; on a
+// shorter screen the groups scroll under the headline.
 FocusScope {
     id: root
     property Item first: copyButton
-    readonly property int preferredWidth: 600
+    // The height of the screen the card is on (its panel window's).
+    property real screenHeight: root.Window.window ? root.Window.window.height : (Screen.height > 0 ? Screen.height : 1080)
+    readonly property int side: Math.round(Math.max(560, Math.min(720, root.screenHeight - (Layers.bar.height || 34) - 48)))
+    readonly property int preferredWidth: root.side
     readonly property var a: System.about
     readonly property var glance: AboutText.glance(root.a)
     readonly property var groups: AboutText.groups(root.a)
     readonly property string channel: AboutText.channel(root.a.channel)
-    // As tall as it is, up to the room the screen leaves; past that the
-    // groups scroll under the headline.
-    readonly property real room: root.Window.window ? root.Window.window.height - (Layers.bar.height || 34) - 48 - 36 : body.implicitHeight
-    implicitHeight: Math.min(head.height + body.implicitHeight, root.room)
+    // The card adds 18 px of padding on each side: the page is as tall as
+    // the card is wide, less that, so the card is square.
+    implicitHeight: root.side - 36
 
     LayoutMirroring.enabled: Ui.rightToLeft
     LayoutMirroring.childrenInherit: true
@@ -59,7 +67,7 @@ FocusScope {
     Item {
         id: head
         width: parent.width
-        height: 40 + 128
+        height: 40 + 116
 
         PageHeader {
             id: header
@@ -72,7 +80,7 @@ FocusScope {
             id: logo
             anchors.left: parent.left
             anchors.top: header.bottom
-            anchors.topMargin: 12
+            anchors.topMargin: 6
             size: 104
         }
 
@@ -148,6 +156,7 @@ FocusScope {
     // ---- The rest, scrolling under the headline when the screen is short.
     Flickable {
         id: flick
+        objectName: "aboutScroll"
         anchors.top: head.bottom
         anchors.left: parent.left
         anchors.right: parent.right
@@ -175,7 +184,7 @@ FocusScope {
             // At a glance: memory, disk, running for.
             RowLayout {
                 Layout.fillWidth: true
-                Layout.topMargin: 14
+                Layout.topMargin: 8
                 visible: root.glance.length > 0
                 spacing: 10
                 Repeater {
@@ -185,14 +194,14 @@ FocusScope {
                         required property var modelData
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
-                        implicitHeight: 94
+                        implicitHeight: 86
                         radius: Theme.radiusSmall
                         color: Theme.raised
 
                         Column {
                             anchors.fill: parent
-                            anchors.margins: 14
-                            spacing: 3
+                            anchors.margins: 12
+                            spacing: 2
                             Label {
                                 width: parent.width
                                 text: tile.modelData[0]
@@ -223,7 +232,7 @@ FocusScope {
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.bottom: parent.bottom
-                            anchors.margins: 14
+                            anchors.margins: 12
                             height: 3
                             radius: height / 2
                             color: Theme.border
@@ -240,53 +249,63 @@ FocusScope {
                 }
             }
 
-            // This computer, then its software.
-            Repeater {
-                model: root.groups
-                delegate: ColumnLayout {
-                    id: group
-                    required property var modelData
-                    Layout.fillWidth: true
-                    Layout.topMargin: 14
-                    spacing: 0
-                    SectionTitle {
+            // This computer, then its software, side by side.
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 12
+                spacing: 24
+                visible: root.groups.length > 0
+                Repeater {
+                    model: root.groups
+                    delegate: ColumnLayout {
+                        id: group
+                        required property var modelData
                         Layout.fillWidth: true
-                        text: group.modelData.title
-                    }
-                    Repeater {
-                        model: group.modelData.rows
-                        delegate: Item {
-                            id: row
-                            required property var modelData
-                            required property int index
+                        Layout.preferredWidth: 1
+                        Layout.alignment: Qt.AlignTop
+                        spacing: 0
+                        SectionTitle {
                             Layout.fillWidth: true
-                            implicitHeight: 32
-                            Rectangle {
-                                visible: row.index > 0
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.top: parent.top
-                                height: 1
-                                color: Theme.border
-                                opacity: 0.6
-                            }
-                            Label {
-                                id: key
-                                anchors.left: parent.left
-                                anchors.leftMargin: 2
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 128
-                                text: row.modelData[0]
-                                color: Theme.muted
-                                horizontalAlignment: Text.AlignLeft
-                            }
-                            Label {
-                                anchors.left: key.right
-                                anchors.right: parent.right
-                                anchors.rightMargin: 2
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: row.modelData[1]
-                                horizontalAlignment: Text.AlignLeft
+                            text: group.modelData.title
+                        }
+                        Repeater {
+                            model: group.modelData.rows
+                            delegate: Item {
+                                id: row
+                                required property var modelData
+                                required property int index
+                                Layout.fillWidth: true
+                                implicitHeight: Math.max(30, value.implicitHeight + 12)
+                                Rectangle {
+                                    visible: row.index > 0
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    height: 1
+                                    color: Theme.border
+                                    opacity: 0.6
+                                }
+                                Label {
+                                    id: key
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 2
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 100
+                                    text: row.modelData[0]
+                                    color: Theme.muted
+                                    horizontalAlignment: Text.AlignLeft
+                                }
+                                Label {
+                                    id: value
+                                    anchors.left: key.right
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 2
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: row.modelData[1]
+                                    wrapMode: Text.WordWrap
+                                    elide: Text.ElideNone
+                                    horizontalAlignment: Text.AlignLeft
+                                }
                             }
                         }
                     }
@@ -296,7 +315,7 @@ FocusScope {
             // The health check, the project's page, and whose it is.
             RowLayout {
                 Layout.fillWidth: true
-                Layout.topMargin: 18
+                Layout.topMargin: 14
                 spacing: 10
                 Button {
                     id: healthButton
@@ -317,18 +336,16 @@ FocusScope {
                     }
                     onActiveFocusChanged: if (activeFocus) flick.show(this)
                 }
-                Item { Layout.fillWidth: true }
-            }
-            Label {
-                Layout.fillWidth: true
-                Layout.topMargin: 12
-                Layout.bottomMargin: 2
-                text: "Free software under the GPL-3.0. The Simurgh logo is Saman Shirdel's trademark."
-                small: true
-                color: Theme.muted
-                wrapMode: Text.WordWrap
-                elide: Text.ElideNone
-                horizontalAlignment: Text.AlignLeft
+                Label {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 6
+                    text: "Free software under the GPL-3.0. The Simurgh logo is Saman Shirdel's trademark."
+                    small: true
+                    color: Theme.muted
+                    wrapMode: Text.WordWrap
+                    elide: Text.ElideNone
+                    horizontalAlignment: Text.AlignRight
+                }
             }
         }
     }

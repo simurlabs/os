@@ -76,23 +76,33 @@ filled in the theme's colour.
    packages and the versions of quickshell and hyprland from the folder
    names, with no program run; `MemAvailable`; when it was installed from
    the installer's mark `/var/lib/simurvan/installed`; the last update
-   from the update journal, only an update that finished as "updated";
+   from `/var/lib/simurvan/update/last-updated`, which an update that
+   finished as "updated" writes beside the journal (the journal alone is
+   replaced by the next update, one that changed nothing too), else from
+   the journal of a system updated before that mark;
    the screens from `hyprctl -j monitors`, only inside the desktop session
    and within the read limit; the project's page from os-release. The
    shell reads it as before (`System.loadAbout`: at session start and when
    the room opens, never on a timer) and `About.js` turns it into words.
 7. **Copy system info.** Plain text, one `Name: value` line each, dates as
-   `YYYY-MM-DD`, screens as `eDP-1 2880x1920 @ 120 Hz, scale 2`, without
+   `YYYY-MM-DD`, screens as `eDP-1 2880x1920 @ 120 Hz, scale 2, BOE NE135` (make and model last), without
    the computer's name; through `wl-copy` as before. C copies, D runs the
    health check, Tab walks Copy, Health check, Source code.
 8. **The Wing look.** Square card (the panel's), the theme's hairline,
    no blur, Inter, no monospace, no capitals, sentence-case group titles;
    right to left with the shell (`Ui.rightToLeft`), the logo on the right;
-   600 px wide; when the screen is short the groups scroll under the
+   square corners.
+9. **A square room** (Saman, 2026-12-21 19:25: square-ish, not a long or
+   wide card). The card is as wide as it is tall: 720 px, or as much as
+   the screen leaves above the bar (less the panel's 48 px of air), never
+   under 560; the page is that less the card's 18 px padding on each side.
+   Inside it: the logo and headline on top, the three tiles in a row, then
+   the two groups side by side (a long value wraps onto a second line),
+   then Health check, Source code (only when os-release names an https
+   page) and, beside them, one quiet line: free software under the
+   GPL-3.0, the Simurgh a trademark of Saman Shirdel. From 1366x768 up it
+   all fits in the square; on a shorter screen the groups scroll under the
    headline and a control that takes the keys is brought into view.
-   Under the groups: Health check, Source code (only when os-release names
-   an https page) and one quiet line: free software under the GPL-3.0, the
-   Simurgh a trademark of Saman Shirdel.
 
 ## Consequences
 
@@ -106,8 +116,11 @@ filled in the theme's colour.
   measured on Qt's own pictures against the vector drawn four times larger,
   with half the pixels as the control; every row from the stand-in
   machine, missing rows hidden, C and Enter copy the text, Tab order, D,
-  right to left), `tests/shell_logic_test.sh` (About.js),
-  `about_panel` and `system_panel` unit tests.
+  right to left, the card's width over its height within 0.9 and 1.1 on
+  screens 768 to 2160 tall with everything fitting, two screens included),
+  `tests/shell_logic_test.sh` (About.js),
+  `about_panel` and `system_panel` unit tests, and an update test (the
+  last kept update's mark outlives one that changed nothing).
 - Not checked: a real session on real hardware (the values were read on
   stand-in folders and a stand-in machine in the previews), a real
   fractional-scale monitor, `hyprctl` and pacman's database on an
