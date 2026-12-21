@@ -20,7 +20,10 @@
 #     - C, and Enter on "Copy system info", put AboutText.text on the
 #       clipboard through wl-copy; Tab walks Copy, Health check, Source
 #       code; D runs the health check;
-#     - right to left, the logo sits on the right.
+#     - right to left, the logo sits on the right;
+#     - the card is a square that its content fills evenly (the foot on
+#       its bottom edge, no empty band), each group's names only as wide
+#       as the longest; a machine with everything scrolls inside it.
 #
 #   tests/shell_about_test.sh
 set -uo pipefail
@@ -281,7 +284,31 @@ Item {
         boot: "UEFI", firmware_version: "1.23.0", architecture: "x86_64", channel: "testing", revision: "r1500.g0123abcd",
         built_at: 1797800000, quickshell_version: "0.3.2", hyprland_version: "0.52.1", packages: 1043,
         installed_at: 1796700000, updated_at: 1797830000, home_url: "https://github.com/simurlabs/os",
-        displays: [{ name: "eDP-1", title: "BOE NE135", width: 2880, height: 1920, refresh: 120, scale: 2 }]
+        displays: [{ name: "eDP-1", title: "BOE NE135", width: 2880, height: 1920, refresh: 120, scale: 2, builtin: true, inches: 13.5 }],
+        graphics: [{ name: "Intel Iris Xe Graphics", driver: "i915", vram_bytes: 0, boot: true, screens: ["eDP-1"], software: false }],
+        cpu_sockets: 1, cpu_cores: 4, chassis: "laptop", virtualization: "",
+        batteries: [{ name: "BAT0", maker: "SMP", model: "5B10W13975", technology: "Li-poly", health_percent: 86, charge_percent: 76, cycles: 212, status: "Discharging" }],
+        drives: []
+    })
+    // Everything a big machine can have at once: three screens, three
+    // graphics cards, two batteries, two more drives, two sockets.
+    readonly property var many: Object.assign({}, host.full, {
+        model: "Lenovo ThinkPad X1 Carbon Gen 10", cpu: "12th Gen Intel Core i7-1260P", cores: 32, cpu_cores: 16, cpu_sockets: 2,
+        displays: [
+            { name: "eDP-1", title: "BOE NE135", width: 2880, height: 1920, refresh: 120, scale: 2, builtin: true, inches: 13.5 },
+            { name: "DP-1", title: "Dell U2723QE", width: 3840, height: 2160, refresh: 60, scale: 1.5, builtin: false, inches: 27 },
+            { name: "HDMI-A-1", title: "", width: 1920, height: 1080, refresh: 60, scale: 1, builtin: false, inches: 0 }
+        ],
+        graphics: [
+            { name: "Intel Iris Xe Graphics", driver: "i915", vram_bytes: 0, boot: true, screens: ["eDP-1"], software: false },
+            { name: "NVIDIA GeForce RTX 3050 Mobile", driver: "nvidia", vram_bytes: 0, boot: false, screens: ["DP-1", "HDMI-A-1"], software: false },
+            { name: "AMD Radeon RX 6800", driver: "amdgpu", vram_bytes: 17163091968, boot: false, screens: [], software: false }
+        ],
+        batteries: [
+            { name: "BAT0", maker: "SMP", model: "5B10W13975", technology: "Li-poly", health_percent: 86, charge_percent: 76, cycles: 212, status: "Discharging" },
+            { name: "BAT1", maker: "", model: "", technology: "", health_percent: 75, charge_percent: null, cycles: null, status: "" }
+        ],
+        drives: [{ mount: "/mnt/Big Data", total_bytes: 1000204886016, free_bytes: 225485783040 }, { mount: "/srv", total_bytes: 500107862016, free_bytes: 400000000000 }]
     })
     readonly property var little: ({ system: "Simurvan", kernel: "6.12.4-arch1-1", architecture: "x86_64", boot: "BIOS", memory_bytes: 4294967296 })
 
@@ -336,12 +363,14 @@ Item {
             for (const g of AboutText.groups(host.full)) {
                 verify(shown.indexOf(g.title) >= 0, "group " + g.title);
                 for (const r of g.rows) {
-                    verify(shown.indexOf(r[0]) >= 0, "row name " + r[0]);
-                    verify(shown.indexOf(r[1]) >= 0, "row value " + r[1]);
+                    verify(r[0] === "" || shown.indexOf(r[0]) >= 0, "row name " + r[0]);
+                    verify(shown.indexOf(AboutText.keep(r[1])) >= 0, "row value " + r[1]);
+                    verify(r[2] === "" || shown.indexOf(AboutText.keep(r[2])) >= 0, "row detail " + r[2]);
                 }
             }
             verify(shown.indexOf("Simurvan") >= 0 && shown.indexOf("0.1.0-alpha.2") >= 0 && shown.indexOf("Testing") >= 0, "the headline");
-            verify(shown.indexOf("2880 × 1920 · 120 Hz · 2× · BOE NE135") >= 0, "the screen");
+            verify(shown.indexOf(AboutText.keep("2880 × 1920 · 120 Hz · 2×")) >= 0 && shown.indexOf("BOE NE135 · built-in · 13.5″") >= 0, "the screen");
+            verify(shown.indexOf("Health 86% · 212 cycles") >= 0 && shown.indexOf("Laptop") >= 0 && shown.indexOf("4 cores · 8 threads") >= 0, "battery, kind, cores");
             verify(shown.indexOf("Hyprland 0.52.1") >= 0 && shown.indexOf("1043") >= 0, "compositor and packages");
             verify(shown.filter(t => /unknown/i.test(t)).length === 0, "never unknown");
         }
@@ -349,7 +378,7 @@ Item {
         function test_what_the_machine_did_not_say_has_no_row() {
             const p = open(host.little);
             const shown = texts(p, []);
-            for (const gone of ["Computer", "Processor", "Graphics", "Display", "Compositor", "Packages", "Installed", "Last update", "Desktop shell", "Disk", "Source code"])
+            for (const gone of ["Computer", "Processor", "Graphics", "Display", "Displays", "Battery", "Batteries", "Drive", "Drives", "Compositor", "Packages", "Installed", "Last update", "Desktop shell", "Disk", "Source code"])
                 verify(shown.indexOf(gone) < 0, "no " + gone + " row");
             verify(shown.indexOf("Kernel") >= 0 && shown.indexOf("6.12.4-arch1-1") >= 0, "what it said is there");
             verify(shown.indexOf("Testing") < 0 && shown.filter(t => /unknown/i.test(t)).length === 0, "no channel, no unknown");
@@ -410,6 +439,106 @@ Item {
                 verify(p.implicitHeight + 36 <= room, "the page fits the card at " + h + ": " + (p.implicitHeight + 36) + " in " + room);
                 const flick = find(p, i => i.objectName === "aboutScroll");
                 verify(flick.y + flick.height <= p.implicitHeight + 0.5, "the scrolling part ends inside the page at " + h);
+            }
+        }
+
+
+        function rowsOf(p) {
+            const out = [];
+            const walk = i => {
+                if (!i)
+                    return;
+                if (i.objectName === "aboutRow" && i.visible)
+                    out.push(i);
+                for (let k = 0; k < i.children.length; k++)
+                    walk(i.children[k]);
+                if (i.contentItem && i.contentItem !== i)
+                    walk(i.contentItem);
+            };
+            walk(p);
+            return out;
+        }
+
+        // Saman (2026-12-21 20:28): the square is filled evenly. Where it
+        // all fits, the foot sits on the card's bottom edge and the room
+        // left over goes to the rows and the gaps between the parts, none
+        // of them an empty band; each group's names take only the width
+        // of its longest name.
+        function test_the_square_is_filled_evenly() {
+            System.about = host.full;
+            Ui.rightToLeft = false;
+            for (const h of [768, 1000, 1080, 1440, 2160]) {
+                const p = createTemporaryObject(sized, host, { screenHeight: h });
+                waitForRendering(host);
+                const flick = find(p, i => i.objectName === "aboutScroll");
+                const foot = find(p, i => i.objectName === "aboutFoot");
+                const groups = find(p, i => i.objectName === "aboutGroups");
+                verify(flick.contentHeight <= flick.height + 0.5, "it fits at " + h);
+                const footEnd = foot.mapToItem(flick, 0, foot.height).y;
+                verify(Math.abs(flick.height - footEnd) <= 2, "the foot on the card's bottom edge at " + h + ": " + footEnd + " of " + flick.height);
+                const rows = rowsOf(p);
+                verify(rows.length > 8, "rows found");
+                let last = 0;
+                for (const r of rows)
+                    last = Math.max(last, r.mapToItem(flick, 0, r.height).y);
+                const gap = foot.mapToItem(flick, 0, 0).y - last;
+                verify(gap >= 12 && gap <= 40, "no empty band above the foot at " + h + ": " + gap);
+                const gTop = groups.mapToItem(flick, 0, 0).y;
+                const tilesEnd = 8 + 94;
+                verify(gTop - tilesEnd >= 12 && gTop - tilesEnd <= 32, "the gap under the tiles at " + h + ": " + (gTop - tilesEnd));
+            }
+        }
+
+        function test_the_names_take_only_the_width_they_need() {
+            System.about = host.full;
+            const p = createTemporaryObject(sized, host, { screenHeight: 1000 });
+            waitForRendering(host);
+            const byGroup = {};
+            for (const r of rowsOf(p)) {
+                const key = find(r, i => i.objectName === "aboutKey");
+                const value = find(r, i => i.objectName === "aboutValue");
+                const gx = r.parent;
+                byGroup[gx] = byGroup[gx] || { w: [], need: 0 };
+                byGroup[gx].w.push(key.width);
+                byGroup[gx].need = Math.max(byGroup[gx].need, key.implicitWidth);
+                const vx = value.mapToItem(r, 0, 0).x;
+                verify(Math.abs(vx - (2 + key.width + 16)) <= 1, "the value starts 16 px after the names: " + vx);
+            }
+            const gs = Object.keys(byGroup);
+            compare(gs.length, 2, "two groups");
+            for (const g of gs) {
+                const b = byGroup[g];
+                verify(b.w.every(w => w === b.w[0]), "one name column per group: " + b.w);
+                verify(b.w[0] >= Math.floor(b.need) && b.w[0] <= Math.ceil(b.need) + 1, "as wide as its longest name: " + b.w[0] + " for " + b.need);
+                verify(b.w[0] < 100, "narrower than the old fixed 100 px: " + b.w[0]);
+            }
+            // The computer's name no longer leaves "10" alone on a line.
+            const v = find(p, i => i.objectName === "aboutValue" && i.text.indexOf("Dell") === 0);
+            verify(v && v.lineCount === 1, "a short model stays on one line");
+        }
+
+        // Every item a big machine has is listed; the card stays the
+        // square it is, never stretched: the groups scroll under the
+        // headline, and the foot can be scrolled to.
+        function test_a_machine_with_everything_scrolls_inside_the_square() {
+            System.about = host.many;
+            Ui.rightToLeft = false;
+            const shown = texts(createTemporaryObject(room, host), []);
+            for (const want of ["Displays", "Batteries", "Drives", "NVIDIA GeForce RTX 3050 Mobile", "AMD Radeon RX 6800", "/mnt/Big Data", "/srv", "2 sockets · 16 cores · 32 threads", "shows DP-1, HDMI-A-1", "16 GB own memory", "Health 75%"])
+                verify(shown.indexOf(AboutText.keep(want)) >= 0 || shown.indexOf(want) >= 0, "listed: " + want);
+            for (const h of [768, 1000, 2160]) {
+                const p = createTemporaryObject(sized, host, { screenHeight: h });
+                waitForRendering(host);
+                const ch = Math.min(p.implicitHeight + 36, h - 34 - 48);
+                const ratio = p.preferredWidth / ch;
+                verify(ratio >= 0.9 && ratio <= 1.1, "still square at " + h + ": " + ratio.toFixed(3));
+                const flick = find(p, i => i.objectName === "aboutScroll");
+                verify(flick.interactive && flick.contentHeight > flick.height, "the groups scroll at " + h);
+                flick.contentY = flick.contentHeight - flick.height;
+                const foot = find(p, i => i.objectName === "aboutFoot");
+                const end = foot.mapToItem(flick, 0, foot.height).y;
+                verify(end <= flick.height + 0.5 && end > 0, "the foot scrolled into view at " + h);
+                verify(flick.y > 100, "the headline stays above");
             }
         }
 

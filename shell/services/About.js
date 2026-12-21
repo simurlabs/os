@@ -144,41 +144,129 @@ function threads(a) {
     return a.cpu ? a.cpu + (a.cores > 0 ? " · " + a.cores + (a.cores === 1 ? " thread" : " threads") : "") : "";
 }
 
-function screens(a) {
-    return (a.displays || []).map(d => screen(d) + (d.title ? " · " + d.title : "")).filter(s => s !== "");
+const n = (v, w) => v + " " + w + (v === 1 ? "" : "s");
+
+// The processor's sockets, cores and threads: "2 sockets · 16 cores · 32
+// threads"; each only when /proc/cpuinfo said it.
+function cpuDetail(a) {
+    const parts = [];
+    if (a.cpu_sockets > 1)
+        parts.push(n(a.cpu_sockets, "socket"));
+    if (a.cpu_cores > 0)
+        parts.push(n(a.cpu_cores, "core"));
+    if (a.cores > 0)
+        parts.push(n(a.cores, "thread"));
+    return parts.join(" · ");
 }
 
-// The rooms' groups: [{title, rows: [[name, value], ...]}], each row only
-// when the machine said it, each group only when it has a row.
+// The hypervisor as `systemd-detect-virt` names it, as people know it.
+function hypervisor(id) {
+    if (!id)
+        return "";
+    return ({ kvm: "KVM", qemu: "QEMU", xen: "Xen", vmware: "VMware", oracle: "VirtualBox", microsoft: "Hyper-V", parallels: "Parallels", bochs: "Bochs", bhyve: "bhyve", amazon: "Amazon EC2", google: "Google Compute Engine" })[id] || id;
+}
+
+const KINDS = { laptop: "Laptop", desktop: "Desktop", tablet: "Tablet", "all-in-one": "All-in-one", server: "Server" };
+
+// Under the computer's name: what kind it is, or the virtual machine it is.
+function computerDetail(a) {
+    if (a.virtualization)
+        return "Virtual machine · " + hypervisor(a.virtualization);
+    return KINDS[a.chassis] || "";
+}
+
+// The graphics cards: [value, detail] each. With more than one, the cards
+// that show the screens say so; a card drawn on the processor says that.
+function graphics(a) {
+    const gs = a.graphics || [];
+    if (gs.length === 0)
+        return (a.gpus || []).map(g => [g, ""]);
+    return gs.filter(g => g.name).map(g => {
+        const parts = [];
+        if (g.vram_bytes > 0)
+            parts.push(bytes(g.vram_bytes) + " own memory");
+        if (gs.length > 1 && (g.screens || []).length > 0)
+            parts.push(g.screens.length === 1 ? "shows " + g.screens[0] : "shows " + g.screens.join(", "));
+        if (g.software)
+            parts.push("drawn on the processor");
+        return [g.name, parts.join(" · ")];
+    });
+}
+
+function inches(v) {
+    return v > 0 ? Math.round(v * 10) / 10 + "″" : "";
+}
+
+// The screens: [value, detail] each, the make and model, built-in and size
+// under the mode.
+function displays(a) {
+    return (a.displays || []).filter(d => screen(d) !== "").map(d => [screen(d), [d.title || "", a.displays.length > 1 && (a.graphics || []).length > 1 ? d.name : "", d.builtin ? "built-in" : "", inches(d.inches)].filter(x => x !== "").join(" · ")]);
+}
+
+// The batteries: [value, detail] each: how much of its new capacity it
+// still holds and its cycles; its maker, model and kind under it.
+function batteries(a) {
+    return (a.batteries || []).map(b => {
+        const v = [b.health_percent !== null && b.health_percent !== undefined ? "Health " + b.health_percent + "%" : "", b.cycles > 0 ? n(b.cycles, "cycle") : ""].filter(x => x !== "").join(" · ");
+        const d = [((b.maker || "") + " " + (b.model || "")).trim(), b.technology || ""].filter(x => x !== "").join(" · ");
+        return v !== "" ? [v, d] : [d, ""];
+    }).filter(r => r[0] !== "");
+}
+
+function drives(a) {
+    return (a.drives || []).filter(d => d.mount && d.total_bytes > 0).map(d => [d.mount, disk(d.free_bytes, d.total_bytes)]);
+}
+
+// Rows of one kind under one name: the name on the first (plural when
+// there are several), the rest continue it. [name, value, detail, more].
+function kind(one, many, items) {
+    return items.map((it, i) => [i === 0 ? (items.length > 1 ? many : one) : "", it[0], it[1] || "", i > 0]);
+}
+
+// The rooms' groups: [{title, rows: [[name, value, detail, more], ...]}],
+// each row only when the machine said it, each group only when it has a
+// row. `more` rows continue the row above (a second screen, card or
+// battery) and show no name of their own.
 function groups(a) {
     if (!a)
         return [];
     const shell = a.version ? a.version + (a.quickshell_version ? " · Quickshell " + a.quickshell_version : "") : (a.quickshell_version ? "Quickshell " + a.quickshell_version : "");
+    const one = (name, value, detail) => [[name, value || "", detail || "", false]];
     const gs = [
         {
             title: "This computer",
             rows: [
-                ["Computer", a.model || ""],
-                ["Processor", threads(a)],
-                ["Graphics", (a.gpus || []).join(", ")],
-                ...screens(a).map((v, i, all) => [all.length > 1 ? "Display " + (i + 1) : "Display", v]),
-                ["Firmware", a.boot ? a.boot + (a.firmware_version ? " " + a.firmware_version : "") : ""],
-                ["Architecture", a.architecture || ""]
+                ...one("Computer", a.model || (a.virtualization ? "Virtual machine" : ""), a.model ? computerDetail(a) : hypervisor(a.virtualization)),
+                ...one("Processor", a.cpu || "", cpuDetail(a)),
+                ...kind("Graphics", "Graphics", graphics(a)),
+                ...kind("Display", "Displays", displays(a)),
+                ...kind("Battery", "Batteries", batteries(a)),
+                ...kind("Drive", "Drives", drives(a)),
+                ...one("Firmware", a.boot ? a.boot + (a.firmware_version ? " " + a.firmware_version : "") : ""),
+                ...one("Architecture", a.architecture || "")
             ]
         },
         {
             title: "Software",
             rows: [
-                ["Kernel", a.kernel || ""],
-                ["Desktop shell", shell],
-                ["Compositor", a.hyprland_version ? "Hyprland " + a.hyprland_version : ""],
-                ["Packages", a.packages > 0 ? String(a.packages) : ""],
-                ["Installed", date(a.installed_at)],
-                ["Last update", date(a.updated_at)]
+                ...one("Kernel", a.kernel || ""),
+                ...one("Desktop shell", shell),
+                ...one("Compositor", a.hyprland_version ? "Hyprland " + a.hyprland_version : ""),
+                ...one("Packages", a.packages > 0 ? String(a.packages) : ""),
+                ...one("Installed", date(a.installed_at)),
+                ...one("Last update", date(a.updated_at))
             ]
         }
     ];
     return gs.map(g => ({ title: g.title, rows: g.rows.filter(r => r[1] !== "") })).filter(g => g.rows.length > 0);
+}
+
+// A short last word kept on the line before it ("Gen 10", "· 2×"), so a
+// value that wraps never leaves it alone on a line.
+function keep(v) {
+    const s = String(v || "");
+    const i = s.lastIndexOf(" ");
+    return i > 0 && s.length - i - 1 <= 5 ? s.slice(0, i) + "\u00a0" + s.slice(i + 1) : s;
 }
 
 // Kept for ADR 0218's callers: every row in one list.
@@ -203,12 +291,19 @@ function text(a) {
             out.push(k + ": " + v);
     };
     add("Computer", a.model || "");
-    add("Processor", threads(a));
-    add("Graphics", (a.gpus || []).join(", "));
-    (a.displays || []).forEach(d => add("Display", (d.name ? d.name + " " : "") + d.width + "x" + d.height + (d.refresh > 0 ? " @ " + hz(d.refresh) : "") + (d.scale > 0 ? ", scale " + Math.round(d.scale * 100) / 100 : "") + (d.title ? ", " + d.title : "")));
+    add("Kind", a.virtualization ? "" : (KINDS[a.chassis] || ""));
+    add("Virtual machine", hypervisor(a.virtualization));
+    add("Processor", a.cpu ? a.cpu + (cpuDetail(a) !== "" ? ", " + cpuDetail(a).split(" · ").join(", ") : "") : "");
+    if ((a.graphics || []).length > 0)
+        a.graphics.forEach(g => add("Graphics", g.name ? g.name + [g.driver ? "driver " + g.driver : "", g.vram_bytes > 0 ? bytes(g.vram_bytes) + " own memory" : "", (g.screens || []).length > 0 ? "shows " + g.screens.join(" ") : "", g.boot ? "boot display" : "", g.software ? "drawn on the processor" : ""].filter(x => x !== "").map(x => ", " + x).join("") : ""));
+    else
+        add("Graphics", (a.gpus || []).join(", "));
+    (a.displays || []).forEach(d => add("Display", (d.name ? d.name + " " : "") + d.width + "x" + d.height + (d.refresh > 0 ? " @ " + hz(d.refresh) : "") + (d.scale > 0 ? ", scale " + Math.round(d.scale * 100) / 100 : "") + (d.title ? ", " + d.title : "") + (d.builtin ? ", built-in" : "") + (d.inches > 0 ? ", " + Math.round(d.inches * 10) / 10 + " in" : "")));
     const mem = a.memory_available_bytes > 0 ? usage(a.memory_bytes - a.memory_available_bytes, a.memory_bytes) : null;
     add("Memory", mem ? mem.used + " used of " + mem.total : bytes(a.memory_bytes));
     add("Disk", disk(a.disk_free_bytes, a.disk_bytes));
+    (a.drives || []).forEach(d => add("Drive", d.total_bytes > 0 ? d.mount + " " + disk(d.free_bytes, d.total_bytes) : ""));
+    (a.batteries || []).forEach(b => add("Battery", [b.name || "", b.health_percent !== null && b.health_percent !== undefined ? "health " + b.health_percent + "%" : "", b.cycles > 0 ? n(b.cycles, "cycle") : "", b.charge_percent !== null && b.charge_percent !== undefined ? b.charge_percent + "% charged" : "", (b.status || "").toLowerCase(), ((b.maker || "") + " " + (b.model || "")).trim(), b.technology || ""].filter(x => x !== "").join(", ")));
     add("Firmware", a.boot ? a.boot + (a.firmware_version ? " " + a.firmware_version : "") : "");
     add("Architecture", a.architecture || "");
     add("Kernel", a.kernel || "");
