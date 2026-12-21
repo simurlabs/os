@@ -46,6 +46,7 @@ mod monitor_panel;
 mod nvim_live;
 mod pointer_panel;
 mod project_panel;
+mod repo;
 mod shell_cmds;
 mod sys_cmds;
 mod system_panel;
@@ -585,25 +586,75 @@ enum AppsCmd {
         #[arg(long)]
         json: bool,
     },
-    /// Install apps with the update's snapshots, health check and undo.
-    /// Needs root.
+    /// Install apps with the update's snapshots, health check and undo;
+    /// with --package, any packages of the enabled repositories (ADR
+    /// 0258). Needs root.
     Add {
+        /// The names are packages, not apps of the list.
+        #[arg(long)]
+        package: bool,
         #[arg(required = true, value_name = "APP")]
         ids: Vec<String>,
     },
     /// Take apps out again; a package another installed app or every
-    /// machine has stays. Needs root.
+    /// machine has stays. With --package, packages the person installed;
+    /// Simurvan's own and one another package needs are refused. Needs
+    /// root.
     Remove {
+        /// The names are packages, not apps of the list.
+        #[arg(long)]
+        package: bool,
         #[arg(required = true, value_name = "APP")]
         ids: Vec<String>,
     },
+    /// Find packages in the enabled repositories, best first (ADR 0258).
+    Search {
+        #[arg(required = true, value_name = "WORD")]
+        words: Vec<String>,
+        /// As JSON, for the menu.
+        #[arg(long)]
+        json: bool,
+        /// At most this many results.
+        #[arg(long, default_value_t = repo::LIMIT)]
+        limit: usize,
+    },
+    /// What installing a package brings, or what removing it frees.
+    Info {
+        #[arg(value_name = "PACKAGE")]
+        name: String,
+        /// As JSON, for the menu.
+        #[arg(long)]
+        json: bool,
+    },
+    /// What you installed: packages installed on purpose that are not
+    /// Simurvan's own.
+    Mine {
+        /// As JSON, for the menu.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Read the synced databases into the search's index now, when they
+    /// changed since.
+    Index,
 }
 
 fn apps_cmd(c: AppsCmd) -> ExitCode {
     match c {
         AppsCmd::List { json } => apps::list(json),
-        AppsCmd::Add { ids } => apps::add(&ids),
-        AppsCmd::Remove { ids } => apps::remove(&ids),
+        AppsCmd::Add { package: true, ids } => repo::add_packages(&ids),
+        AppsCmd::Add {
+            package: false,
+            ids,
+        } => apps::add(&ids),
+        AppsCmd::Remove { package: true, ids } => repo::remove_packages(&ids),
+        AppsCmd::Remove {
+            package: false,
+            ids,
+        } => apps::remove(&ids),
+        AppsCmd::Search { words, json, limit } => repo::search_cmd(&words, json, limit),
+        AppsCmd::Info { name, json } => repo::info_cmd(&name, json),
+        AppsCmd::Mine { json } => repo::mine_cmd(json),
+        AppsCmd::Index => repo::index_cmd(),
     }
 }
 

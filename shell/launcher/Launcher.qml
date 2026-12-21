@@ -155,6 +155,10 @@ PanelWindow {
         win.homeAt = 0;
         field.text = "";
         win.refresh();
+        // The Install tab is its page (ADR 0258): its own search finds the
+        // list's apps and any package of the repositories.
+        if (id === "install" && !Ui.menuPage.startsWith("install"))
+            Ui.menuPage = "install";
     }
     function stepTab(step) {
         const n = Menu.tabs.length;
@@ -246,6 +250,9 @@ PanelWindow {
     // Back from a page inside the card to the menu's search.
     function closePage() {
         Ui.menuPage = "";
+        // Back from the Install tab's page: home, not an empty tab.
+        if (win.tab === "install")
+            win.showTab("apps");
         win.zone = "search";
         field.input.forceActiveFocus();
     }
@@ -389,6 +396,8 @@ PanelWindow {
         const g = Ui.menuGroup;
         win.tab = g !== "" && Menu.tabOf(g) !== "" ? Menu.tabOf(g) : "apps";
         win.allApps = g === "apps";
+        if (win.tab === "install" && Ui.menuPage === "")
+            Ui.menuPage = "install";
         win.homeAt = 0;
         win.zone = "search";
         // The keys' ring and hints show once a key moves (ADR 0208).
@@ -498,8 +507,9 @@ PanelWindow {
                         onPicked: {
                             Ui.menuPage = "";
                             win.showTab(modelData.id);
-                            win.zone = "search";
-                            field.input.forceActiveFocus();
+                            win.zone = Ui.menuPage !== "" ? "body" : "search";
+                            if (Ui.menuPage === "")
+                                field.input.forceActiveFocus();
                         }
                         // Reached by Tab from a page, too (ADR 0255).
                         onActiveFocusChanged: if (activeFocus) {
@@ -585,7 +595,8 @@ PanelWindow {
                         focus: true
                         section: Ui.menuPage.indexOf(":") > 0 ? Ui.menuPage.slice(Ui.menuPage.indexOf(":") + 1) : ""
                         onBack: win.closePage()
-                        Component.onCompleted: forceActiveFocus()
+                        // Opened: the keys in its search field.
+                        Component.onCompleted: focusField()
                     }
                 }
             }

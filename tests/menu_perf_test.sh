@@ -93,6 +93,29 @@ check "the window is made once per screen and never unmapped: closed, clear, und
 check "views built only while open (Appearance, Keyboard, Install)" \
     bash -c '[[ $(grep -c "active: Ui.menuPage" "$1") -ge 3 ]]' _ "$LA"
 check "the lists reuse their rows" bash -c '[[ $(grep -c "reuseItems: true" "$1") -ge 2 ]]' _ "$LA"
+# ADR 0258: the Install tab's page finds any package without costing the
+# menu a frame: its motion is render-thread animators (the job's moving
+# line too), its rows are built as they come into view and reused, a key
+# never waits on a search (the words are searched once the typing rests,
+# the newest only, by `simurvan apps search` from its own index), and
+# nothing on the page runs a command.
+IV=$ROOT/shell/launcher/InstallView.qml
+INS=$ROOT/shell/services/Installs.qml
+check "the Install page animates by animators only" \
+    bash -c 'test -s "$1" && ! grep -nE "\b(NumberAnimation|PropertyAnimation|SmoothedAnimation|SpringAnimation)\b|Behavior on (width|height|x|y|implicitWidth|implicitHeight)" "$1" && grep -qF "XAnimator on x" "$1"' _ "$IV"
+check "every Behavior on the Install page is an animator or a colour fade" \
+    python3 - "$IV" <<'PY'
+import re, sys
+for m in re.finditer(r"Behavior on (\w+)\s*\{\s*(\w+)", open(sys.argv[1]).read()):
+    if not (m.group(2).endswith("Animator") or (m.group(2) == "ColorAnimation" and m.group(1) == "color")):
+        sys.exit(1)
+PY
+check "the Install page's rows are built as they come into view and reused" \
+    bash -c 'grep -qF "reuseItems: true" "$1" && grep -qF "sourceComponent: row.modelData.kind" "$1" && ! grep -qE "Repeater \{\s*$" <(grep -A1 "id: list" "$1")' _ "$IV"
+check "a key never waits on the repositories' search (searched once typing rests, newest words only)" \
+    bash -c 'grep -qE "interval: 1[0-9]{2}" "$1" && grep -qF "finder.again = true" "$1" && grep -qF "\"simurvan\", \"apps\", \"search\", \"--json\"" "$1" && ! grep -qE "Process\s*\{|FileView|pacman" "$2"' _ "$INS" "$IV"
+check "no blur, monospace or blur effect on the Install page; figures tabular" \
+    bash -c '! grep -nE "MultiEffect|FastBlur|GaussianBlur|ShaderEffect|fontMono|JetBrains|Font\.AllUppercase" "$1" && grep -qF "\"tnum\": 1" "$1"' _ "$IV"
 
 # ADR 0246: every panel is one family with the menu: the same surface, the
 # same corners, the same type (the bar keeps its own until its turn).

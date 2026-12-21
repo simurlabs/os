@@ -120,7 +120,8 @@ when the menu answers a key that is not here.
 | `Backspace` | Erase; with no words, back |
 | `Esc` | Clear, back, then close |
 | `←→` | Install: section before, after |
-| `Space` | Install: add or remove the app |
+| `Space` | Install: add or remove the one chosen |
+| `Enter` | Install: in its sheet, go ahead |
 | `J` | Keyboard: the next row, as ↓ |
 | `K` | Keyboard: the row before, as ↑ |
 | `Delete` | Keyboard: remove, press twice |

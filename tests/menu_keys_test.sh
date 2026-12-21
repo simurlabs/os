@@ -13,10 +13,17 @@
 #     by Enter and by Space; one without tabStop is skipped as before;
 #   - a choice of a few (Segmented) moves the way it is drawn: in a
 #     right-to-left page Left goes to the next option;
-#   - the Install page: Space installs the app chosen, Tab walks Back and
-#     each app's button, Up and Down carry the keys to the next app's
-#     button in the same press, as soon as the page opens, Enter there
-#     installs it, Esc goes back;
+#   - the Install page: Space installs the app chosen, Tab walks Back, the
+#     search field and each app's button, Up and Down carry the keys to the
+#     next app's button in the same press, as soon as the page opens, Enter
+#     there installs it, Esc goes back;
+#   - the Install page's search (ADR 0258): typing anywhere on it lands in
+#     its field; the list's apps first, then From the repositories without
+#     the list's own again; Down from the field reaches the first row's
+#     button, Down again a package's; Enter asks about it in the sheet,
+#     Enter there confirms, Esc calls it off, offline Enter changes
+#     nothing; Esc clears the words, then goes back; Left and Right walk
+#     the sections to Installed by you;
 #   - a small menu of the menu's own parts (AppTile, the Sound LiveTile,
 #     MenuTab) driven by its own key decision (MenuText.keyOwner): Tab
 #     carries one ring from the rows to the strip, a tile chosen while the
@@ -118,11 +125,47 @@ QtObject {
     property bool loaded: true
     property var added: []
     property var removed: []
+    property bool cancellable: false
+    // The repositories, as `simurvan apps search` answers.
+    property var pool: [
+        { name: "go", repo: "extra", version: "2:1.23-1", about: "the Go language", size: "200 MB", installed: false, app: false, curated: "go" },
+        { name: "gogs", repo: "extra", version: "0.13-1", about: "a Git service", size: "40 MB", installed: false, app: false },
+        { name: "gopass", repo: "extra", version: "1.15-1", about: "a password store", size: "20 MB", installed: true, app: false }
+    ]
+    property string query: ""
+    property var found: []
+    property int total: 0
+    property string findState: ""
+    property bool online: true
+    property var mine: [{ name: "gopass", title: "gopass", version: "1.15-1", about: "a password store", size: "20 MB", app: false }]
+    property bool mineLoaded: true
+    property var info: null
+    property string asking: ""
+    property string askVerb: ""
+    property var asked: []
+    property var confirmed: []
     function inSection(id) { return apps.filter(a => a.section === id); }
     function count(id) { return apps.filter(a => a.section === id && a.installed).length; }
+    function match(q) { return apps.filter(a => a.title.toLowerCase().indexOf(q.toLowerCase()) >= 0); }
+    function search(q) {
+        query = q;
+        found = q.trim() === "" ? [] : pool.filter(p => p.name.indexOf(q.trim()) >= 0);
+        total = found.length;
+        findState = q.trim() === "" ? "" : "ok";
+    }
     function refresh() {}
+    function loadMine() {}
     function add(id) { added = added.concat([id]); }
     function remove(id) { removed = removed.concat([id]); }
+    function ask(name, verb) {
+        asked = asked.concat([verb + " " + name]);
+        asking = name;
+        askVerb = verb;
+        info = { name: name, repo: "extra", version: "1", about: "x", installed: verb === "remove", app: false, online: online, busy: "", brings: ["a"], download: "1 MB", disk: "2 MB", removable: verb === "remove", why: "", takes: [], frees: "1 MB" };
+    }
+    function dismiss() { asking = ""; askVerb = ""; info = null; }
+    function confirm() { confirmed = confirmed.concat([askVerb + " " + asking]); dismiss(); }
+    function cancel() {}
 }
 EOF
 
@@ -423,19 +466,21 @@ Item {
             // layout): Down from the first app's button carries the keys
             // to the next app's button at once, and Enter installs that app.
             keyClick(Qt.Key_Tab);
-            compare(v.Window.activeFocusItem.Accessible.name, "Back to the menu", "Tab reaches Back");
+            compare(v.Window.activeFocusItem.Accessible.name, "Back to the menu", "Tab reaches Back " + v.Window.activeFocusItem);
+            keyClick(Qt.Key_Tab);
+            compare(v.Window.activeFocusItem.Accessible.name, "Find any app or package", "then the search field");
             keyClick(Qt.Key_Tab);
             compare(v.Window.activeFocusItem.Accessible.name, "Install", "then the first app's button");
-            compare(v.Window.activeFocusItem.parent.index, 0, "the first app's own button");
+            compare(v.Window.activeFocusItem.index, 0, "the first app's own button");
             compare(v.sel, 0, "and the app chosen follows it");
             keyClick(Qt.Key_Down);
             compare(v.sel, 1);
             compare(v.Window.activeFocusItem.isRowAction, true, "Down carries the keys to an app's button");
-            compare(v.Window.activeFocusItem.parent.index, 1, "the next app's own button");
+            compare(v.Window.activeFocusItem.index, 1, "the next app's own button");
             keyClick(Qt.Key_Return);
             compare(Installs.added.join(), "go", "Enter on it installs that app");
             keyClick(Qt.Key_Up);
-            compare(v.Window.activeFocusItem.parent.index, 0, "Up carries them back");
+            compare(v.Window.activeFocusItem.index, 0, "Up carries them back");
             keyClick(Qt.Key_Escape);
             compare(host.installBacks, 1, "Esc from a button goes back");
             // From the page itself, opened again: Space and Enter install
@@ -454,6 +499,75 @@ Item {
             compare(p.Window.activeFocusItem.Accessible.name, "Back to the menu", "Tab from the page reaches Back");
             keyClick(Qt.Key_Space);
             compare(host.installBacks, 2, "Space on Back goes back");
+            installLoader.active = false;
+        }
+        function test_6_install_search_by_keyboard() {
+            installLoader.active = true;
+            tryVerify(() => installLoader.item !== null);
+            const v = installLoader.item;
+            v.forceActiveFocus();
+            Installs.asked = [];
+            Installs.confirmed = [];
+            Installs.online = true;
+            const backs = host.installBacks;
+            // Typing on the page lands in its field.
+            keyClick(Qt.Key_G);
+            keyClick(Qt.Key_O);
+            compare(v.words, "go", "typed into the field");
+            verify(v.Window.activeFocusItem.Accessible.name === "Find any app or package", "the field has the keys");
+            // The list's Go first, then the repositories, without Go again.
+            compare(v.rows.map(r => r.kind).join(), "app,head,pkg,pkg");
+            compare(v.rows[2].pkg.name, "gogs");
+            compare(v.rows[3].pkg.name, "gopass");
+            // Down from the field: the first row's button; Down: a package's.
+            keyClick(Qt.Key_Down);
+            compare(v.Window.activeFocusItem.isRowAction, true, "Down reaches the first row's button");
+            compare(v.Window.activeFocusItem.index, 0);
+            keyClick(Qt.Key_Down);
+            compare(v.Window.activeFocusItem.index, 2, "the header is passed over");
+            compare(v.Window.activeFocusItem.Accessible.name, "Install");
+            // Enter asks first; Enter in the sheet confirms.
+            keyClick(Qt.Key_Return);
+            compare(Installs.asked.join(), "add gogs");
+            verify(v.sheetShown, "the sheet says what comes with it");
+            keyClick(Qt.Key_Return);
+            compare(Installs.confirmed.join(), "add gogs", "Enter in the sheet installs it");
+            verify(!v.sheetShown);
+            // The keys back on the package's button; Down: an installed
+            // one's Remove, asked first; Esc calls it off.
+            wait(0);
+            compare(v.Window.activeFocusItem.index, 2, "the keys are back on the row");
+            keyClick(Qt.Key_Down);
+            compare(v.Window.activeFocusItem.Accessible.name, "Remove");
+            keyClick(Qt.Key_Space);
+            compare(Installs.asked.join(), "add gogs,remove gopass");
+            keyClick(Qt.Key_Escape);
+            verify(!v.sheetShown, "Esc calls it off");
+            compare(Installs.confirmed.join(), "add gogs", "and nothing was changed");
+            compare(host.installBacks, backs, "Esc in the sheet does not leave the page");
+            // Offline: the sheet says so and Enter changes nothing.
+            Installs.online = false;
+            wait(0);
+            keyClick(Qt.Key_Up);
+            keyClick(Qt.Key_Return);
+            verify(v.sheetShown);
+            keyClick(Qt.Key_Return);
+            compare(Installs.confirmed.join(), "add gogs", "offline, nothing is installed");
+            keyClick(Qt.Key_Escape);
+            Installs.online = true;
+            wait(0);
+            // Esc clears the words, the next goes back.
+            keyClick(Qt.Key_Escape);
+            compare(v.words, "", "Esc clears the words");
+            compare(host.installBacks, backs, "and stays");
+            // With no words, Right walks the sections to Installed by you.
+            keyClick(Qt.Key_Right);
+            compare(v.current, "browsers");
+            keyClick(Qt.Key_Right);
+            compare(v.current, "mine", "then Installed by you");
+            compare(v.rows.map(r => r.kind).join(), "mine");
+            keyClick(Qt.Key_Escape);
+            compare(host.installBacks, backs + 1, "then Esc goes back");
             installLoader.active = false;
         }
     }

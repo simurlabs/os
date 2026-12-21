@@ -265,7 +265,7 @@ fn every_visible_command_has_a_row_in_cli_md() {
         );
     }
     for group in [
-        "config", "theme", "project", "hardware", "machine", "monitors",
+        "config", "theme", "project", "hardware", "machine", "monitors", "apps",
     ] {
         for sub in listed_commands(&[group]) {
             assert!(
