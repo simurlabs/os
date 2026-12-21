@@ -1,0 +1,1840 @@
+//! Any package of the enabled repositories, from the menu's Install tab
+//! (ADR 0258): Arch's official repositories and Simurvan's own, as
+//! pacman.conf enables them; never the AUR.
+//!
+//! - `simurvan apps search WORDS... [--json]` ranks the synced databases'
+//!   packages: the name itself, then names that start with the words,
+//!   then graphical apps whose name has them, other names, and last the
+//!   descriptions. The databases are read once with `pacman -Si` into an
+//!   index kept in the account's cache, made again when a database
+//!   changes (`pacman -Sy`, an update); a search reads only that index and
+//!   the names of the installed packages, never pacman.
+//! - `simurvan apps info NAME [--json]` says what an install brings (the
+//!   packages with it, the download and the room it takes) or what a
+//!   removal frees, and why a removal is refused.
+//! - `simurvan apps mine [--json]` lists what the person installed:
+//!   packages installed on purpose that are not Simurvan's own.
+//! - `simurvan apps add --package NAME...` installs through
+//!   `simurvan update --add`, as an app of the list does; `simurvan apps
+//!   remove --package NAME...` takes packages out under the update lock.
+//!   Simurvan's own packages (the base set, what it placed, the machine's
+//!   hardware packages) and a package another one needs are refused with
+//!   the reason.
+use crate::apps::{Catalog, size_words};
+use serde::Serialize;
+use simurvan_system::baseline;
+use simurvan_system::{Arch, Exec, Machine, update};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+/// pacman's lock: there while a pacman changes anything.
+const PACMAN_LOCK: &str = "/var/lib/pacman/db.lck";
+/// The synced databases.
+const SYNC_DIR: &str = "/var/lib/pacman/sync";
+/// The installed packages.
+const LOCAL_DIR: &str = "/var/lib/pacman/local";
+/// pacman's configuration: which repositories are on, in what order.
+const PACMAN_CONF: &str = "/etc/pacman.conf";
+/// The hardware packages the installer and hardware-later chose.
+const HARDWARE_PLAN: &str = "/var/lib/simurvan/hardware-plan.json";
+/// The index's first line, before the databases' signature.
+const INDEX_HEAD: &str = "# simurvan package index 1 ";
+/// Results a search gives by default.
+pub const LIMIT: usize = 40;
+
+/// A package of a synced database.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Pkg {
+    pub repo: String,
+    pub name: String,
+    pub version: String,
+    pub about: String,
+    /// Bytes to download.
+    pub download: u64,
+    /// Bytes once installed.
+    pub size: u64,
+    /// A graphical app, inferred from what it depends on.
+    pub app: bool,
+}
+
+/// `pacman -Si`'s size (`123.45 MiB`, C locale) in bytes.
+pub fn bytes(v: &str) -> u64 {
+    let mut it = v.split_whitespace();
+    let n: f64 = it.next().and_then(|n| n.parse().ok()).unwrap_or(0.0);
+    let unit = match it.next() {
+        Some("KiB") => 1024.0,
+        Some("MiB") => 1_048_576.0,
+        Some("GiB") => 1_073_741_824.0,
+        _ => 1.0,
+    };
+    let b = (n * unit).round();
+    if b.is_finite() && b > 0.0 {
+        // A size in a database is never near u64's end.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let b = b as u64;
+        b
+    } else {
+        0
+    }
+}
+
+/// Bytes the way the menu says a size.
+pub fn said(b: u64) -> String {
+    // Megabytes, for a sentence; exact to a tenth of a gigabyte.
+    #[allow(clippy::cast_precision_loss)]
+    let mib = b as f64 / 1_048_576.0;
+    size_words(mib)
+}
+
+/// The toolkits only a graphical program links: a package that depends on
+/// one of them, or ships a menu entry's helpers, is shown as an app.
+const GRAPHICAL: [&str; 9] = [
+    "gtk3",
+    "gtk4",
+    "gtk2",
+    "qt5-base",
+    "qt6-base",
+    "libadwaita",
+    "desktop-file-utils",
+    "hicolor-icon-theme",
+    "sdl2",
+];
+
+/// Whether `name`, depending on `depends`, is a graphical app: a library,
+/// a language's module or a documentation package is not, whatever it
+/// links.
+pub fn graphical(name: &str, depends: &[&str]) -> bool {
+    let library = name.starts_with("lib")
+        || [
+            "python-", "perl-", "ruby-", "haskell-", "lua-", "r-", "rust-", "go-", "nodejs-",
+        ]
+        .iter()
+        .any(|p| name.starts_with(p))
+        || ["-docs", "-doc", "-devel", "-headers", "-bindings"]
+            .iter()
+            .any(|s| name.ends_with(s));
+    !library
+        && depends.iter().any(|d| {
+            let d = d.split(['=', '<', '>', ':']).next().unwrap_or(d).trim();
+            GRAPHICAL.contains(&d) || d.starts_with("electron")
+        })
+}
+
+/// Every package `pacman -Si` (no names, C locale) gives, in its order.
+pub fn parse_si(text: &str) -> Vec<Pkg> {
+    let mut out = Vec::new();
+    let mut p = Pkg::default();
+    let mut depends: Vec<String> = Vec::new();
+    let mut key = String::new();
+    let mut finish = |p: &mut Pkg, depends: &mut Vec<String>| {
+        if !p.name.is_empty() {
+            let d: Vec<&str> = depends.iter().map(String::as_str).collect();
+            p.app = graphical(&p.name, &d);
+            out.push(std::mem::take(p));
+        }
+        depends.clear();
+    };
+    for l in text.lines() {
+        if l.trim().is_empty() {
+            finish(&mut p, &mut depends);
+            key.clear();
+            continue;
+        }
+        // A field's next line, where a long one is wrapped.
+        let (k, v) = match l.split_once(" : ") {
+            Some((k, v)) if !l.starts_with(' ') => (k.trim().to_owned(), v.trim()),
+            _ => (key.clone(), l.trim()),
+        };
+        match k.as_str() {
+            "Repository" => v.clone_into(&mut p.repo),
+            "Name" => v.clone_into(&mut p.name),
+            "Version" => v.clone_into(&mut p.version),
+            "Description" if key == "Description" => {
+                p.about.push(' ');
+                p.about.push_str(v);
+            }
+            "Description" => v.clone_into(&mut p.about),
+            "Depends On" if v != "None" => {
+                depends.extend(v.split_whitespace().map(str::to_owned));
+            }
+            "Download Size" => p.download = bytes(v),
+            "Installed Size" => p.size = bytes(v),
+            _ => {}
+        }
+        key = k;
+    }
+    finish(&mut p, &mut depends);
+    out
+}
+
+/// The synced databases' signature (name, size, time of change) and
+/// what pacman.conf says with the files it includes (which repositories
+/// are on, in what order), or `None` when none was ever synced.
+pub fn signature(root: &Path) -> Option<String> {
+    let rd = std::fs::read_dir(root.join(SYNC_DIR.trim_start_matches('/'))).ok()?;
+    let mut parts: Vec<String> = rd
+        .filter_map(Result::ok)
+        .filter(|e| e.path().extension().is_some_and(|x| x == "db"))
+        .filter_map(|e| {
+            let md = e.metadata().ok()?;
+            let t = md
+                .modified()
+                .ok()?
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?;
+            Some(format!(
+                "{}:{}:{}.{:09}",
+                e.file_name().to_string_lossy(),
+                md.len(),
+                t.as_secs(),
+                t.subsec_nanos()
+            ))
+        })
+        .collect();
+    if parts.is_empty() {
+        return None;
+    }
+    parts.sort();
+    Some(format!("{};conf={}", parts.join(","), conf_print(root)))
+}
+
+/// The files an `Include =` of pacman.conf names: one path, or the files
+/// of its folder that a single `*` matches, A to Z.
+fn included(root: &Path, path: &str) -> Vec<PathBuf> {
+    let at = root.join(path.trim_start_matches('/'));
+    let Some((head, tail)) = path.rsplit_once('/') else {
+        return vec![at];
+    };
+    let Some((pre, post)) = tail.split_once('*') else {
+        return vec![at];
+    };
+    let dir = root.join(head.trim_start_matches('/'));
+    let mut out: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .map(|rd| {
+            rd.filter_map(Result::ok)
+                .filter(|e| {
+                    let n = e.file_name().to_string_lossy().into_owned();
+                    n.len() >= pre.len() + post.len() && n.starts_with(pre) && n.ends_with(post)
+                })
+                .map(|e| e.path())
+                .collect()
+        })
+        .unwrap_or_default();
+    out.sort();
+    out
+}
+
+/// A print of pacman.conf and every file it includes, as read now.
+fn conf_print(root: &Path) -> String {
+    use std::hash::{Hash as _, Hasher as _};
+    let conf =
+        std::fs::read_to_string(root.join(PACMAN_CONF.trim_start_matches('/'))).unwrap_or_default();
+    let mut h = std::hash::DefaultHasher::new();
+    conf.hash(&mut h);
+    for l in conf.lines() {
+        let l = l.trim();
+        if let Some(v) = l.strip_prefix("Include")
+            && let Some(path) = v.trim_start().strip_prefix('=')
+        {
+            for f in included(root, path.trim()) {
+                f.to_string_lossy().hash(&mut h);
+                std::fs::read_to_string(&f).unwrap_or_default().hash(&mut h);
+            }
+        }
+    }
+    // The repositories it turns on, in its order, said outright.
+    let repos: Vec<&str> = conf
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix('[')?.strip_suffix(']'))
+        .filter(|r| *r != "options")
+        .collect();
+    format!("{}:{:016x}", repos.join("+"), h.finish())
+}
+
+fn clean(s: &str) -> String {
+    s.replace(['\t', '\n', '\r'], " ")
+}
+
+/// The index file's text for `pkgs` from databases of signature `sig`.
+pub fn index_text(sig: &str, pkgs: &[Pkg]) -> String {
+    let mut t = format!("{INDEX_HEAD}{sig}\n");
+    for p in pkgs {
+        let _ = writeln!(
+            t,
+            "{}\t{}\t{}\t{}\t{}\t{}\t{}",
+            clean(&p.repo),
+            clean(&p.name),
+            clean(&p.version),
+            p.download,
+            p.size,
+            u8::from(p.app),
+            clean(&p.about)
+        );
+    }
+    t
+}
+
+/// The packages of an index file written for `sig`; `None` when it was
+/// written for other databases or does not read.
+pub fn read_index(text: &str, sig: &str) -> Option<Vec<Pkg>> {
+    let mut lines = text.lines();
+    if lines.next()?.strip_prefix(INDEX_HEAD)? != sig {
+        return None;
+    }
+    lines
+        .map(|l| {
+            let f: Vec<&str> = l.splitn(7, '\t').collect();
+            (f.len() == 7).then(|| Pkg {
+                repo: f[0].to_owned(),
+                name: f[1].to_owned(),
+                version: f[2].to_owned(),
+                download: f[3].parse().unwrap_or(0),
+                size: f[4].parse().unwrap_or(0),
+                app: f[5] == "1",
+                about: f[6].to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// Where the index is kept: the account's cache.
+pub fn cache_path() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .filter(|v| Path::new(v).is_absolute())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|v| Path::new(v).is_absolute())
+                .map(|h| PathBuf::from(h).join(".cache"))
+        })?;
+    Some(base.join("simurvan/packages.tsv"))
+}
+
+/// What a search can read.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Index {
+    /// No database was ever synced: nothing to search yet.
+    NoDb,
+    Ready(Vec<Pkg>),
+}
+
+/// The index of `m`'s synced databases: the one in `cache` when it was
+/// made from these databases, else made again with `pacman -Si` and kept
+/// there (a cache that cannot be written is only slower).
+///
+/// # Errors
+///
+/// When pacman cannot be asked.
+pub fn index<E: Exec>(m: &Machine<E>, cache: Option<&Path>) -> Result<Index, String> {
+    let Some(sig) = signature(&m.root) else {
+        return Ok(Index::NoDb);
+    };
+    if let Some(c) = cache
+        && let Ok(text) = std::fs::read_to_string(c)
+        && let Some(pkgs) = read_index(&text, &sig)
+    {
+        return Ok(Index::Ready(pkgs));
+    }
+    let si = m
+        .exec
+        .output("pacman", &["-Si"])
+        .map_err(|e| format!("pacman could not list the repositories' packages: {e}"))?;
+    let pkgs = parse_si(&si);
+    if let Some(c) = cache
+        && let Some(dir) = c.parent()
+        && std::fs::create_dir_all(dir).is_ok()
+    {
+        let tmp = c.with_extension(format!("tsv.{}", std::process::id()));
+        if std::fs::write(&tmp, index_text(&sig, &pkgs)).is_ok()
+            && std::fs::rename(&tmp, c).is_err()
+        {
+            let _ = std::fs::remove_file(&tmp);
+        }
+    }
+    Ok(Index::Ready(pkgs))
+}
+
+/// The names of the installed packages, from the local database's
+/// folders (`NAME-VERSION-RELEASE`): no file is opened.
+pub fn installed_names(root: &Path) -> BTreeSet<String> {
+    let Ok(rd) = std::fs::read_dir(root.join(LOCAL_DIR.trim_start_matches('/'))) else {
+        return BTreeSet::new();
+    };
+    rd.filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|e| {
+            let f = e.file_name().to_string_lossy().into_owned();
+            let (rest, _rel) = f.rsplit_once('-')?;
+            let (name, _ver) = rest.rsplit_once('-')?;
+            (!name.is_empty()).then(|| name.to_owned())
+        })
+        .collect()
+}
+
+/// A search result.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Hit {
+    pub name: String,
+    pub repo: String,
+    pub version: String,
+    pub about: String,
+    /// Its installed size, said.
+    pub size: String,
+    pub installed: bool,
+    pub app: bool,
+    /// The Install list's app it belongs to, when it does.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub curated: String,
+}
+
+/// How well `p` answers `words` (lowercase, at least one): lower is
+/// better; `None` when a word is neither in its name nor its description.
+fn tier(p: &Pkg, words: &[String], joined: &str, about: &str) -> Option<u8> {
+    let in_name = words.iter().all(|w| p.name.contains(w.as_str()));
+    if !in_name
+        && !words
+            .iter()
+            .all(|w| p.name.contains(w.as_str()) || about.contains(w.as_str()))
+    {
+        return None;
+    }
+    Some(if p.name == joined {
+        0
+    } else if p.name.starts_with(joined) {
+        1
+    } else if in_name && p.app {
+        2
+    } else if in_name {
+        3
+    } else if p.app {
+        4
+    } else {
+        5
+    })
+}
+
+/// The packages of `pkgs` that answer `query`, best first, at most
+/// `limit`, and how many answered in all. `repos` is pacman.conf's order
+/// (the index's): among equals the first repository's comes first, as
+/// pacman takes it.
+pub fn search(
+    pkgs: &[Pkg],
+    query: &str,
+    installed: &BTreeSet<String>,
+    curated: &BTreeMap<String, String>,
+    limit: usize,
+) -> (Vec<Hit>, usize) {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return (Vec::new(), 0);
+    }
+    let joined = words.join("-");
+    let mut repos: Vec<&str> = Vec::new();
+    for p in pkgs {
+        if !repos.contains(&p.repo.as_str()) {
+            repos.push(&p.repo);
+        }
+    }
+    // A package in two repositories once, before it is matched: the copy
+    // pacman takes, the first repository's.
+    let mut seen = BTreeSet::new();
+    let mut found: Vec<(u8, usize, usize, &Pkg)> = pkgs
+        .iter()
+        .filter(|p| seen.insert(p.name.as_str()))
+        .filter_map(|p| {
+            let t = tier(p, &words, &joined, &p.about.to_lowercase())?;
+            let r = repos
+                .iter()
+                .position(|x| *x == p.repo)
+                .unwrap_or(usize::MAX);
+            // A shorter name is closer to the words; the descriptions'
+            // matches keep the repositories' order.
+            let len = if t <= 3 { p.name.len() } else { 0 };
+            Some((t, len, r, p))
+        })
+        .collect();
+    found.sort_by(|a, b| (a.0, a.1, a.2, &a.3.name).cmp(&(b.0, b.1, b.2, &b.3.name)));
+    let total = found.len();
+    let hits = found
+        .into_iter()
+        .take(limit)
+        .map(|(_, _, _, p)| Hit {
+            name: p.name.clone(),
+            repo: p.repo.clone(),
+            version: p.version.clone(),
+            about: p.about.clone(),
+            size: said(p.size),
+            installed: installed.contains(&p.name),
+            app: p.app,
+            curated: curated.get(&p.name).cloned().unwrap_or_default(),
+        })
+        .collect();
+    (hits, total)
+}
+
+/// Each package of the Install list, with its app's id.
+pub fn curated_map(c: &Catalog) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for a in &c.apps {
+        for p in &a.packages {
+            out.entry(p.clone()).or_insert_with(|| a.id.clone());
+        }
+    }
+    out
+}
+
+/// Whether `root` has a way out: a default route, IPv4 or IPv6, on an
+/// interface other than loopback.
+pub fn online(root: &Path) -> bool {
+    let read = |p: &str| std::fs::read_to_string(root.join(p)).unwrap_or_default();
+    let v4 = read("proc/net/route").lines().skip(1).any(|l| {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        f.len() > 2 && f[0] != "lo" && f[1] == "00000000"
+    });
+    let v6 = read("proc/net/ipv6_route").lines().any(|l| {
+        let f: Vec<&str> = l.split_whitespace().collect();
+        f.len() == 10 && f[0] == "00000000000000000000000000000000" && f[1] == "00" && f[9] != "lo"
+    });
+    v4 || v6
+}
+
+/// What a pacman holding its lock means, said; `None` when none does.
+pub fn busy(root: &Path) -> Option<String> {
+    root.join(PACMAN_LOCK.trim_start_matches('/'))
+        .exists()
+        .then(|| {
+            "another install or update is running (pacman holds its lock); try again when it is done"
+                .to_owned()
+        })
+}
+
+/// Simurvan's own packages on `root` of `arch`: the base set, what
+/// Simurvan placed or has had of it, the machine's hardware packages, and
+/// Simurvan's own. Never offered for removal.
+pub fn essentials(root: &Path, arch: Arch) -> BTreeSet<String> {
+    let mut out: BTreeSet<String> = baseline::package_list(arch, baseline::BASE_TXT)
+        .into_iter()
+        .collect();
+    let rec = baseline::read_record(root);
+    out.extend(rec.packages);
+    out.extend(rec.placed);
+    out.extend(rec.placing);
+    if let Ok(text) = std::fs::read_to_string(root.join(HARDWARE_PLAN.trim_start_matches('/')))
+        && let Ok(v) = serde_json::from_str::<serde_json::Value>(&text)
+    {
+        for key in ["packages", "simurvan", "nonfree"] {
+            if let Some(a) = v.get(key).and_then(serde_json::Value::as_array) {
+                out.extend(a.iter().filter_map(|x| x.as_str().map(str::to_owned)));
+            }
+        }
+    }
+    out
+}
+
+/// An installed package, from its `desc`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Local {
+    pub name: String,
+    pub version: String,
+    pub about: String,
+    pub size: u64,
+    pub explicit: bool,
+    pub depends: Vec<String>,
+    pub provides: Vec<String>,
+    /// It has a menu entry (`usr/share/applications/*.desktop`).
+    pub app: bool,
+}
+
+fn bare(dep: &str) -> &str {
+    dep.split(['=', '<', '>', ':']).next().unwrap_or(dep).trim()
+}
+
+/// Every installed package under `root`, by name, from the local
+/// database's files.
+pub fn local(root: &Path) -> BTreeMap<String, Local> {
+    let Ok(rd) = std::fs::read_dir(root.join(LOCAL_DIR.trim_start_matches('/'))) else {
+        return BTreeMap::new();
+    };
+    let mut out = BTreeMap::new();
+    for d in rd.filter_map(Result::ok) {
+        let Ok(desc) = std::fs::read_to_string(d.path().join("desc")) else {
+            continue;
+        };
+        let mut p = Local {
+            explicit: true,
+            ..Local::default()
+        };
+        let mut section = "";
+        for l in desc.lines().map(str::trim) {
+            if l.starts_with('%') && l.ends_with('%') {
+                section = l;
+                continue;
+            }
+            if l.is_empty() {
+                continue;
+            }
+            match section {
+                "%NAME%" => l.clone_into(&mut p.name),
+                "%VERSION%" => l.clone_into(&mut p.version),
+                "%DESC%" => l.clone_into(&mut p.about),
+                "%SIZE%" => p.size = l.parse().unwrap_or(0),
+                "%REASON%" => p.explicit = l != "1",
+                "%DEPENDS%" => p.depends.push(bare(l).to_owned()),
+                "%PROVIDES%" => p.provides.push(bare(l).to_owned()),
+                _ => {}
+            }
+        }
+        p.app = std::fs::read_to_string(d.path().join("files")).is_ok_and(|f| {
+            f.lines().any(|l| {
+                l.strip_prefix("usr/share/applications/")
+                    .is_some_and(|n| n.ends_with(".desktop") && !n.contains('/'))
+            })
+        });
+        if !p.name.is_empty() {
+            out.insert(p.name.clone(), p);
+        }
+    }
+    out
+}
+
+/// Why `name` may not be removed by the person, or `None` when it may:
+/// not installed, Simurvan's own, brought by another package, or needed
+/// by an installed one that no other installed package serves.
+pub fn refusal(
+    name: &str,
+    local: &BTreeMap<String, Local>,
+    essentials: &BTreeSet<String>,
+) -> Option<String> {
+    refusal_among(name, &[name.to_owned()], local, essentials)
+}
+
+/// [`refusal`] for `name` when all of `leaving` go together: a package
+/// that leaves too serves no requirement.
+pub fn refusal_among(
+    name: &str,
+    leaving: &[String],
+    local: &BTreeMap<String, Local>,
+    essentials: &BTreeSet<String>,
+) -> Option<String> {
+    let Some(p) = local.get(name) else {
+        return Some(format!("{name} is not installed"));
+    };
+    if essentials.contains(name) || name == "simurvan" || name.starts_with("simurvan-") {
+        return Some(format!(
+            "{name} is part of Simurvan: every machine keeps it"
+        ));
+    }
+    if !p.explicit {
+        return Some(format!(
+            "{name} came with another package; it leaves with that one"
+        ));
+    }
+    let mut gives: Vec<&str> = vec![name];
+    gives.extend(p.provides.iter().map(String::as_str));
+    // Another installed package that stays and gives `d`.
+    let served = |d: &str| {
+        local.values().any(|q| {
+            q.name != name
+                && !leaving.contains(&q.name)
+                && (q.name == d || q.provides.iter().any(|x| x == d))
+        })
+    };
+    let needs: Vec<&str> = local
+        .values()
+        .filter(|o| {
+            o.name != name
+                && o.depends
+                    .iter()
+                    .any(|d| gives.contains(&d.as_str()) && !served(d))
+        })
+        .map(|o| o.name.as_str())
+        .collect();
+    match needs.as_slice() {
+        [] => None,
+        [one] => Some(format!("{one} needs {name}; remove {one} first")),
+        [one, rest @ ..] => Some(format!(
+            "{one} and {} more need {name}; remove them first",
+            rest.len()
+        )),
+    }
+}
+
+/// A row of "Installed by you".
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Mine {
+    pub name: String,
+    pub title: String,
+    pub version: String,
+    pub about: String,
+    pub size: String,
+    pub app: bool,
+    /// The Install list's app: removed as that app, its packages together.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub curated: String,
+}
+
+/// What the person installed: each installed app of the Install list once,
+/// then every other package installed on purpose that is not Simurvan's
+/// own, apps first, each A to Z.
+pub fn mine(
+    local: &BTreeMap<String, Local>,
+    essentials: &BTreeSet<String>,
+    c: &Catalog,
+) -> Vec<Mine> {
+    let mut out = Vec::new();
+    let mut taken: BTreeSet<&str> = BTreeSet::new();
+    for a in &c.apps {
+        if a.packages.iter().all(|p| local.contains_key(p))
+            && a.packages.iter().any(|p| !essentials.contains(p))
+        {
+            let first = &local[&a.packages[0]];
+            out.push(Mine {
+                name: first.name.clone(),
+                title: a.title.clone(),
+                version: first.version.clone(),
+                about: a.about.clone(),
+                size: said(a.packages.iter().map(|p| local[p].size).sum()),
+                app: true,
+                curated: a.id.clone(),
+            });
+            taken.extend(a.packages.iter().map(String::as_str));
+        }
+    }
+    let mut rest: Vec<&Local> = local
+        .values()
+        .filter(|p| p.explicit && !taken.contains(p.name.as_str()))
+        .filter(|p| {
+            !essentials.contains(&p.name)
+                && p.name != "simurvan"
+                && !p.name.starts_with("simurvan-")
+        })
+        .collect();
+    rest.sort_by(|a, b| (!a.app, &a.name).cmp(&(!b.app, &b.name)));
+    out.extend(rest.into_iter().map(|p| Mine {
+        name: p.name.clone(),
+        title: p.name.clone(),
+        version: p.version.clone(),
+        about: p.about.clone(),
+        size: said(p.size),
+        app: p.app,
+        curated: String::new(),
+    }));
+    out
+}
+
+/// `pacman -Sp`/`-Rp --print-format "%n"` lines: one name each.
+fn names(out: &str) -> Vec<String> {
+    out.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with(':') && !l.contains(' '))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// What `info` says: the menu's JSON, a flag a fact.
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct Info {
+    pub name: String,
+    pub repo: String,
+    pub version: String,
+    pub about: String,
+    pub app: bool,
+    pub installed: bool,
+    pub online: bool,
+    /// A pacman holds its lock: said, else empty.
+    pub busy: String,
+    /// Installing: the other packages that come with it.
+    pub brings: Vec<String>,
+    pub download: String,
+    pub disk: String,
+    /// Removing: may the person, and why not.
+    pub removable: bool,
+    pub why: String,
+    /// The packages that leave with it (installed only for it).
+    pub takes: Vec<String>,
+    pub frees: String,
+}
+
+/// `info` for `name` on `m`.
+///
+/// # Errors
+///
+/// When it is in no enabled repository and not installed
+/// ([`crate::EXIT_USAGE`]), or pacman cannot plan its install, with
+/// pacman's words ([`crate::EXIT_FAILED`]).
+pub fn info<E: Exec>(
+    m: &Machine<E>,
+    pkgs: &[Pkg],
+    name: &str,
+    essentials: &BTreeSet<String>,
+) -> Result<Info, (u8, String)> {
+    let local = local(&m.root);
+    let sync = pkgs.iter().find(|p| p.name == name);
+    let here = local.get(name);
+    if sync.is_none() && here.is_none() {
+        return Err((
+            crate::EXIT_USAGE,
+            format!(
+                "no package \"{name}\" in the enabled repositories (simurvan apps search finds them)"
+            ),
+        ));
+    }
+    let mut i = Info {
+        name: name.to_owned(),
+        repo: sync.map(|p| p.repo.clone()).unwrap_or_default(),
+        version: here
+            .map(|p| p.version.clone())
+            .or_else(|| sync.map(|p| p.version.clone()))
+            .unwrap_or_default(),
+        about: sync
+            .map(|p| p.about.clone())
+            .or_else(|| here.map(|p| p.about.clone()))
+            .unwrap_or_default(),
+        app: here.map_or_else(|| sync.is_some_and(|p| p.app), |p| p.app),
+        installed: here.is_some(),
+        online: online(&m.root),
+        busy: busy(&m.root).unwrap_or_default(),
+        brings: Vec::new(),
+        download: String::new(),
+        disk: String::new(),
+        removable: false,
+        why: String::new(),
+        takes: Vec::new(),
+        frees: String::new(),
+    };
+    let size_of = |n: &str| pkgs.iter().find(|p| p.name == n);
+    if here.is_none() {
+        // What pacman would install for it, read from the synced
+        // databases (no root, no lock). pacman unable to plan it (a
+        // dependency nowhere, a damaged database) is said, never taken
+        // for "nothing else".
+        let all = m
+            .exec
+            .output("pacman", &["-Sp", "--print-format", "%n", name])
+            .map(|o| names(&o))
+            .map_err(|e| {
+                (
+                    crate::EXIT_FAILED,
+                    format!("pacman cannot install {name}: {e}"),
+                )
+            })?;
+        if all.is_empty() {
+            return Err((
+                crate::EXIT_FAILED,
+                format!("pacman cannot install {name}: it named nothing to install"),
+            ));
+        }
+        let (mut down, mut disk) = (0, 0);
+        for n in &all {
+            if let Some(p) = size_of(n) {
+                down += p.download;
+                disk += p.size;
+            }
+        }
+        i.brings = all.into_iter().filter(|n| n != name).collect();
+        i.download = said(down);
+        i.disk = said(disk);
+    } else if let Some(why) = refusal(name, &local, essentials) {
+        i.why = why;
+    } else {
+        match removal(m, &[name.to_owned()], essentials) {
+            Err(why) => i.why = why,
+            Ok(plan) => {
+                i.removable = true;
+                let gone = plan.unwrap_or_else(|| vec![name.to_owned()]);
+                i.frees = said(
+                    gone.iter()
+                        .filter_map(|n| local.get(n))
+                        .map(|p| p.size)
+                        .sum(),
+                );
+                i.takes = gone.into_iter().filter(|n| n != name).collect();
+            }
+        }
+    }
+    Ok(i)
+}
+
+/// What removing all of `targets` together takes (`pacman -Rs` planned
+/// for them at once): them and the packages installed only for them;
+/// `Ok(None)` when that holds one of Simurvan's own, so only they may
+/// leave.
+///
+/// # Errors
+///
+/// pacman cannot plan it (it checks every need, versions too, that the
+/// names alone do not show): its words, and nothing may leave.
+fn removal<E: Exec>(
+    m: &Machine<E>,
+    targets: &[String],
+    essentials: &BTreeSet<String>,
+) -> Result<Option<Vec<String>>, String> {
+    let mut args = vec!["-Rsp", "--print-format", "%n"];
+    args.extend(targets.iter().map(String::as_str));
+    let all = m
+        .exec
+        .output("pacman", &args)
+        .map(|o| names(&o))
+        .map_err(|e| format!("pacman cannot remove {}: {e}", targets.join(" ")))?;
+    if all.is_empty() {
+        return Err(format!(
+            "pacman cannot remove {}: it named nothing to remove",
+            targets.join(" ")
+        ));
+    }
+    Ok((!all.iter().any(|n| essentials.contains(n))).then_some(all))
+}
+
+#[derive(Serialize)]
+struct Found<'a> {
+    /// "ok", or "nodb" when no database was ever synced.
+    state: &'a str,
+    online: bool,
+    busy: String,
+    total: usize,
+    results: Vec<Hit>,
+}
+
+fn catalog() -> Catalog {
+    Catalog::load().unwrap_or_else(|_| Catalog {
+        sections: Vec::new(),
+        apps: Vec::new(),
+    })
+}
+
+fn print_json<T: Serialize>(v: &T) -> ExitCode {
+    match serde_json::to_string(v) {
+        Ok(t) => crate::emit(&(t + "\n")).map_or_else(|c| c, |()| ExitCode::SUCCESS),
+        Err(e) => {
+            tell!("{e}");
+            ExitCode::from(crate::EXIT_FAILED)
+        }
+    }
+}
+
+/// `simurvan apps search WORDS... [--json] [--limit N]`.
+pub fn search_cmd(words: &[String], json: bool, limit: usize) -> ExitCode {
+    let m = Machine::system();
+    let query = words.join(" ");
+    let (state, hits, total) = match index(&m, cache_path().as_deref()) {
+        Ok(Index::NoDb) => ("nodb", Vec::new(), 0),
+        Ok(Index::Ready(pkgs)) => {
+            let (h, t) = search(
+                &pkgs,
+                &query,
+                &installed_names(&m.root),
+                &curated_map(&catalog()),
+                limit,
+            );
+            ("ok", h, t)
+        }
+        Err(e) => {
+            tell!("{e}");
+            return ExitCode::from(crate::EXIT_FAILED);
+        }
+    };
+    if json {
+        return print_json(&Found {
+            state,
+            online: online(&m.root),
+            busy: busy(&m.root).unwrap_or_default(),
+            total,
+            results: hits,
+        });
+    }
+    if state == "nodb" {
+        tell!("The package list is not downloaded yet: run `sudo simurvan update` once online.");
+        return ExitCode::from(crate::EXIT_FAILED);
+    }
+    let mut t = String::new();
+    for h in &hits {
+        let _ = writeln!(
+            t,
+            "{}/{} {}{}\n    {}",
+            h.repo,
+            h.name,
+            h.version,
+            if h.installed { " [installed]" } else { "" },
+            h.about
+        );
+    }
+    if total > hits.len() {
+        let _ = writeln!(
+            t,
+            "{} more; say more words to narrow it",
+            total - hits.len()
+        );
+    }
+    crate::emit(&t).map_or_else(|c| c, |()| ExitCode::SUCCESS)
+}
+
+/// `simurvan apps index`: the index made now if the databases changed,
+/// so the first search is quick.
+pub fn index_cmd() -> ExitCode {
+    match index(&Machine::system(), cache_path().as_deref()) {
+        Ok(_) => ExitCode::SUCCESS,
+        Err(e) => {
+            tell!("{e}");
+            ExitCode::from(crate::EXIT_FAILED)
+        }
+    }
+}
+
+fn ready<E: Exec>(m: &Machine<E>) -> Result<Vec<Pkg>, ExitCode> {
+    match index(m, cache_path().as_deref()) {
+        Ok(Index::Ready(p)) => Ok(p),
+        Ok(Index::NoDb) => Ok(Vec::new()),
+        Err(e) => {
+            tell!("{e}");
+            Err(ExitCode::from(crate::EXIT_FAILED))
+        }
+    }
+}
+
+/// `simurvan apps info NAME [--json]`.
+pub fn info_cmd(name: &str, json: bool) -> ExitCode {
+    let m = Machine::system();
+    let pkgs = match ready(&m) {
+        Ok(p) => p,
+        Err(c) => return c,
+    };
+    let i = match info(&m, &pkgs, name, &essentials(&m.root, m.arch)) {
+        Ok(i) => i,
+        Err((code, e)) => {
+            if json {
+                // The menu's sheet says why it cannot go ahead.
+                let _ = print_json(&serde_json::json!({"name": name, "failed": true, "why": e}));
+            }
+            tell!("{e}");
+            return ExitCode::from(code);
+        }
+    };
+    if json {
+        return print_json(&i);
+    }
+    let mut t = format!("{} {} ({})\n  {}\n", i.name, i.version, i.repo, i.about);
+    if i.installed {
+        if i.removable {
+            let _ = writeln!(
+                t,
+                "  removing frees {}; with it: {}",
+                i.frees,
+                i.takes.join(" ")
+            );
+        } else {
+            let _ = writeln!(t, "  not removable: {}", i.why);
+        }
+    } else {
+        let _ = writeln!(
+            t,
+            "  installing downloads {} and takes {}; {} more package(s) come with it",
+            i.download,
+            i.disk,
+            i.brings.len()
+        );
+    }
+    crate::emit(&t).map_or_else(|c| c, |()| ExitCode::SUCCESS)
+}
+
+/// `simurvan apps mine [--json]`.
+pub fn mine_cmd(json: bool) -> ExitCode {
+    let m = Machine::system();
+    let rows = mine(&local(&m.root), &essentials(&m.root, m.arch), &catalog());
+    if json {
+        return print_json(&rows);
+    }
+    let mut t = String::new();
+    for r in &rows {
+        let _ = writeln!(t, "{:<28} {:<20} {}", r.title, r.version, r.size);
+    }
+    crate::emit(&t).map_or_else(|c| c, |()| ExitCode::SUCCESS)
+}
+
+/// Why installing `names` on `m` cannot start, or `None`: each must be a
+/// package of the enabled repositories not installed yet, the machine
+/// online, and no pacman running.
+pub fn install_refusal<E: Exec>(
+    m: &Machine<E>,
+    pkgs: &[Pkg],
+    names: &[String],
+) -> Option<(u8, String)> {
+    let have = installed_names(&m.root);
+    for n in names {
+        if !pkgs.iter().any(|p| &p.name == n) {
+            return Some((
+                crate::EXIT_USAGE,
+                format!(
+                    "no package \"{n}\" in the enabled repositories (simurvan apps search finds them)"
+                ),
+            ));
+        }
+        if have.contains(n) {
+            return Some((crate::EXIT_FAILED, format!("{n} is installed already")));
+        }
+    }
+    if !online(&m.root) {
+        return Some((
+            crate::EXIT_FAILED,
+            "you are offline: installing needs the internet; nothing was changed".into(),
+        ));
+    }
+    busy(&m.root).map(|b| (crate::EXIT_FAILED, b))
+}
+
+/// `simurvan apps add --package NAME...`. Needs root.
+pub fn add_packages(names: &[String]) -> ExitCode {
+    let m = Machine::system();
+    if !m.is_root() {
+        tell!("error: installing needs root: run it with sudo");
+        return ExitCode::from(crate::EXIT_USAGE);
+    }
+    let pkgs = match index(&m, cache_path().as_deref()) {
+        Ok(Index::Ready(p)) => p,
+        Ok(Index::NoDb) => {
+            tell!(
+                "The package list is not downloaded yet: run `sudo simurvan update` once online."
+            );
+            return ExitCode::from(crate::EXIT_FAILED);
+        }
+        Err(e) => {
+            tell!("{e}");
+            return ExitCode::from(crate::EXIT_FAILED);
+        }
+    };
+    if let Some((code, why)) = install_refusal(&m, &pkgs, names) {
+        tell!("{why}");
+        return ExitCode::from(code);
+    }
+    say!("Installing {}", names.join(" "));
+    let code = crate::sys_cmds::update(false, true, None, names.to_vec(), false);
+    if crate::sys_cmds::kept(code) {
+        say!("Installed: {}", names.join(" "));
+    }
+    code
+}
+
+/// `simurvan apps remove --package NAME...`. Needs root.
+pub fn remove_packages(names: &[String]) -> ExitCode {
+    let m = Machine::system();
+    if !m.is_root() {
+        tell!("error: removing needs root: run it with sudo");
+        return ExitCode::from(crate::EXIT_USAGE);
+    }
+    remove_on(&m, names)
+}
+
+/// [`remove_packages`] on `m`: under the update lock (refused at once
+/// while it is held, an update or rollback is unfinished, or pacman
+/// runs), what is installed read under it, each name checked
+/// ([`refusal`]), then `pacman -Rns`, or `-Rn` when what would leave with
+/// it holds one of Simurvan's own.
+pub fn remove_on<E: Exec>(m: &Machine<E>, names: &[String]) -> ExitCode {
+    let _lock = match update::lock_for_change(m) {
+        Ok(l) => l,
+        Err(e) => return crate::sys_cmds::fail(&e),
+    };
+    let local = local(&m.root);
+    let ess = essentials(&m.root, m.arch);
+    for n in names {
+        if let Some(why) = refusal_among(n, names, &local, &ess) {
+            tell!("Not removed: {why}.");
+            return ExitCode::from(crate::EXIT_FAILED);
+        }
+    }
+    // Planned for all of them at once: what they share leaves only when
+    // none stays to need it, so one plan sees all that would go.
+    let keep_deps = match removal(m, names, &ess) {
+        Ok(plan) => plan.is_none(),
+        Err(why) => {
+            tell!("Not removed: {why}");
+            return ExitCode::from(crate::EXIT_FAILED);
+        }
+    };
+    say!("Removing {}", names.join(" "));
+    let mut args = vec![if keep_deps { "-Rn" } else { "-Rns" }, "--noconfirm"];
+    args.extend(names.iter().map(String::as_str));
+    match m.exec.live("pacman", &args) {
+        Ok(0) => {
+            say!("Removed: {}", names.join(" "));
+            ExitCode::SUCCESS
+        }
+        Ok(code) => {
+            tell!("pacman {}: exit {code}", args.join(" "));
+            ExitCode::from(crate::EXIT_FAILED)
+        }
+        Err(e) => {
+            tell!("pacman: {e}");
+            ExitCode::from(crate::EXIT_FAILED)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::expect_used, clippy::unwrap_used)]
+    use super::*;
+    use std::cell::RefCell;
+
+    /// A stand-in sync database as `pacman -Si` says it.
+    const SI: &str = "\
+Repository      : core
+Name            : bash
+Version         : 5.2.037-1
+Description     : The GNU Bourne Again shell
+Depends On      : readline  glibc
+Download Size   : 1.80 MiB
+Installed Size  : 9.20 MiB
+
+Repository      : extra
+Name            : firefox
+Version         : 134.0-1
+Description     : Fast, Private & Safe Web Browser
+Depends On      : gtk3  libxt  nss
+Download Size   : 70.00 MiB
+Installed Size  : 260.00 MiB
+
+Repository      : extra
+Name            : firefox-i18n-fa
+Version         : 134.0-1
+Description     : Persian language pack for Firefox
+Depends On      : firefox
+Download Size   : 500.00 KiB
+Installed Size  : 600.00 KiB
+
+Repository      : extra
+Name            : python-firefox-tools
+Version         : 1.0-1
+Description     : Scripts that drive firefox
+Depends On      : python  gtk3
+Download Size   : 40.00 KiB
+Installed Size  : 120.00 KiB
+
+Repository      : extra
+Name            : librewolf-like-browser
+Version         : 2.0-1
+Description     : A web browser built from firefox
+                  with telemetry removed
+Depends On      : gtk3
+Download Size   : 60.00 MiB
+Installed Size  : 240.00 MiB
+
+Repository      : extra
+Name            : gimp
+Version         : 3.0.0-1
+Description     : GNU Image Manipulation Program
+Depends On      : gtk3  babl
+Download Size   : 20.00 MiB
+Installed Size  : 100.00 MiB
+
+Repository      : simurvan
+Name            : gimp
+Version         : 3.0.0-2
+Description     : GNU Image Manipulation Program (rebuilt)
+Depends On      : gtk3
+Download Size   : 20.00 MiB
+Installed Size  : 100.00 MiB
+
+Repository      : simurvan
+Name            : simurvan-greeter
+Version         : 1.0-1
+Description     : The Simurvan greeter
+Depends On      : None
+Download Size   : 1.00 MiB
+Installed Size  : 2.00 MiB
+
+";
+
+    fn ready(i: Index) -> Vec<Pkg> {
+        match i {
+            Index::Ready(p) => p,
+            Index::NoDb => Vec::new(),
+        }
+    }
+
+    fn set(v: &[&str]) -> BTreeSet<String> {
+        v.iter().map(|s| (*s).to_owned()).collect()
+    }
+    fn names_of(h: &[Hit]) -> Vec<&str> {
+        h.iter().map(|h| h.name.as_str()).collect()
+    }
+
+    #[test]
+    fn the_databases_are_read_whole_with_sizes_and_apps() {
+        let p = parse_si(SI);
+        assert_eq!(p.len(), 8);
+        let ff = &p[1];
+        assert_eq!(
+            (ff.repo.as_str(), ff.name.as_str(), ff.version.as_str()),
+            ("extra", "firefox", "134.0-1")
+        );
+        assert_eq!(ff.download, 70 * 1_048_576);
+        assert_eq!(ff.size, 260 * 1_048_576);
+        assert!(ff.app, "gtk3 makes it an app");
+        assert!(!p[0].app, "bash is no app");
+        assert!(
+            !p[3].app,
+            "a language's module is no app, whatever it links"
+        );
+        assert!(p[2].size == 600 * 1024 && !p[2].app);
+        assert_eq!(
+            p[4].about,
+            "A web browser built from firefox with telemetry removed"
+        );
+        assert_eq!(said(p[1].size), "260 MB");
+        assert_eq!(bytes("1.50 GiB"), 1_610_612_736);
+        assert_eq!(bytes("12 B"), 12);
+        assert_eq!(bytes("nothing"), 0);
+    }
+
+    #[test]
+    fn results_rank_the_name_then_its_start_then_apps_then_descriptions() {
+        let p = parse_si(SI);
+        let none = BTreeSet::new();
+        let (h, total) = search(&p, "firefox", &none, &BTreeMap::new(), LIMIT);
+        assert_eq!(
+            names_of(&h),
+            [
+                "firefox",
+                "firefox-i18n-fa",
+                "python-firefox-tools",
+                "librewolf-like-browser"
+            ]
+        );
+        assert_eq!(total, 4);
+        // Every word must be there, in the name or the description; case
+        // is not minded.
+        let (h, _) = search(&p, "Web BROWSER", &none, &BTreeMap::new(), LIMIT);
+        assert_eq!(names_of(&h), ["firefox", "librewolf-like-browser"]);
+        // Words that join into a name: that name first.
+        let (h, _) = search(&p, "firefox i18n", &none, &BTreeMap::new(), LIMIT);
+        assert_eq!(h[0].name, "firefox-i18n-fa");
+        assert_eq!(
+            search(&p, "  ", &none, &BTreeMap::new(), LIMIT).0,
+            Vec::<Hit>::new()
+        );
+        assert_eq!(
+            search(&p, "nowhere", &none, &BTreeMap::new(), LIMIT).0,
+            Vec::<Hit>::new()
+        );
+        // The limit cuts the list, never the count.
+        let (h, total) = search(&p, "firefox", &none, &BTreeMap::new(), 2);
+        assert_eq!((h.len(), total), (2, 4));
+    }
+
+    #[test]
+    fn installed_packages_are_marked_and_a_package_in_two_repositories_shows_once() {
+        let p = parse_si(SI);
+        let have = set(&["gimp"]);
+        let cur: BTreeMap<String, String> = [("gimp".to_owned(), "gimp".to_owned())].into();
+        let (h, total) = search(&p, "gimp", &have, &cur, LIMIT);
+        assert_eq!(total, 1);
+        assert_eq!(h[0].repo, "extra", "pacman.conf's first repository wins");
+        assert!(h[0].installed && h[0].app);
+        assert_eq!(h[0].curated, "gimp");
+        assert_eq!(h[0].size, "100 MB");
+    }
+
+    #[test]
+    fn the_index_is_kept_until_a_database_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let m = Machine {
+            root: root.to_path_buf(),
+            exec: Script::new(&[("pacman -Si", Ok(SI.to_owned()))]),
+            arch: Arch::X86_64,
+        };
+        let cache = root.join("cache/simurvan/packages.tsv");
+        // Never synced: nothing to search, pacman not asked.
+        assert_eq!(index(&m, Some(&cache)).unwrap(), Index::NoDb);
+        assert_eq!(m.exec.ran(), Vec::<String>::new());
+        let sync = root.join("var/lib/pacman/sync");
+        std::fs::create_dir_all(&sync).unwrap();
+        std::fs::write(sync.join("core.db"), "a").unwrap();
+        let first = ready(index(&m, Some(&cache)).unwrap());
+        assert_eq!(first.len(), 8);
+        assert_eq!(m.exec.ran().len(), 1);
+        // Read back from the cache: pacman not asked again.
+        let again = ready(index(&m, Some(&cache)).unwrap());
+        assert_eq!(again, first);
+        assert_eq!(m.exec.ran().len(), 1);
+        // A sync changes a database: made again.
+        std::fs::write(sync.join("extra.db"), "bb").unwrap();
+        index(&m, Some(&cache)).unwrap();
+        assert_eq!(m.exec.ran().len(), 2);
+        // An index of other databases is not read.
+        assert!(read_index(&std::fs::read_to_string(&cache).unwrap(), "other").is_none());
+    }
+
+    #[test]
+    fn offline_and_a_held_lock_are_said() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join("proc/net")).unwrap();
+        let head =
+            "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n";
+        std::fs::write(
+            root.join("proc/net/route"),
+            format!("{head}lo\t00000000\t00000000\t0001\n"),
+        )
+        .unwrap();
+        assert!(!online(root), "only loopback: offline");
+        std::fs::write(
+            root.join("proc/net/route"),
+            format!("{head}wlan0\t0001A8C0\t00000000\t0001\nwlan0\t00000000\t0101A8C0\t0003\n"),
+        )
+        .unwrap();
+        assert!(online(root));
+        std::fs::write(root.join("proc/net/route"), head).unwrap();
+        std::fs::write(
+            root.join("proc/net/ipv6_route"),
+            "00000000000000000000000000000000 00 00000000000000000000000000000000 00 fe800000000000000000000000000001 00000400 00000001 00000000 00000003    eth0\n",
+        )
+        .unwrap();
+        assert!(online(root), "an IPv6 default route counts");
+        assert!(busy(root).is_none());
+        std::fs::create_dir_all(root.join("var/lib/pacman")).unwrap();
+        std::fs::write(root.join("var/lib/pacman/db.lck"), "").unwrap();
+        assert!(busy(root).unwrap().contains("holds its lock"));
+    }
+
+    fn pkg(root: &Path, name: &str, ver: &str, explicit: bool, depends: &[&str], desktop: bool) {
+        let d = root.join(format!("var/lib/pacman/local/{name}-{ver}"));
+        std::fs::create_dir_all(&d).unwrap();
+        let mut desc = format!(
+            "%NAME%\n{name}\n\n%VERSION%\n{ver}\n\n%DESC%\nabout {name}\n\n%SIZE%\n10485760\n\n"
+        );
+        if !explicit {
+            desc.push_str("%REASON%\n1\n\n");
+        }
+        if !depends.is_empty() {
+            let _ = write!(desc, "%DEPENDS%\n{}\n\n", depends.join("\n"));
+        }
+        std::fs::write(d.join("desc"), desc).unwrap();
+        let files = if desktop {
+            format!("%FILES%\nusr/\nusr/share/applications/{name}.desktop\n")
+        } else {
+            "%FILES%\nusr/\nusr/bin/x\n".to_owned()
+        };
+        std::fs::write(d.join("files"), files).unwrap();
+    }
+
+    #[test]
+    fn simurvans_own_a_dependency_and_a_needed_package_are_never_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        pkg(root, "neovim", "0.10-1", true, &[], true);
+        pkg(root, "simurvan-greeter", "1.0-1", true, &[], false);
+        pkg(root, "firefox", "134.0-1", true, &["gtk3"], true);
+        pkg(root, "gtk3", "3.24-1", false, &[], false);
+        pkg(root, "zenity", "4.0-1", true, &["gtk3"], true);
+        pkg(root, "nvidia-utils", "560-1", true, &[], false);
+        pkg(
+            root,
+            "firefox-i18n-fa",
+            "134.0-1",
+            true,
+            &["firefox"],
+            false,
+        );
+        pkg(root, "htop", "3.3-1", true, &[], false);
+        std::fs::create_dir_all(root.join("var/lib/simurvan")).unwrap();
+        std::fs::write(
+            root.join("var/lib/simurvan/hardware-plan.json"),
+            r#"{"packages":["nvidia-utils"],"simurvan":[],"nonfree":[]}"#,
+        )
+        .unwrap();
+        let l = local(root);
+        assert_eq!(installed_names(root), l.keys().cloned().collect());
+        let ess = essentials(root, Arch::X86_64);
+        assert!(
+            refusal("neovim", &l, &ess)
+                .unwrap()
+                .contains("part of Simurvan"),
+            "base set"
+        );
+        assert!(
+            refusal("simurvan-greeter", &l, &ess)
+                .unwrap()
+                .contains("part of Simurvan")
+        );
+        assert!(
+            refusal("nvidia-utils", &l, &ess)
+                .unwrap()
+                .contains("part of Simurvan"),
+            "hardware"
+        );
+        assert!(
+            refusal("gtk3", &l, &ess)
+                .unwrap()
+                .contains("came with another package")
+        );
+        assert_eq!(
+            refusal("firefox", &l, &ess).unwrap(),
+            "firefox-i18n-fa needs firefox; remove firefox-i18n-fa first"
+        );
+        assert!(refusal("nope", &l, &ess).unwrap().contains("not installed"));
+        assert_eq!(refusal("zenity", &l, &ess), None);
+        assert_eq!(refusal("htop", &l, &ess), None);
+
+        // Installed by you: what the person put there, apps first.
+        let c = Catalog::parse(crate::apps::CATALOG).unwrap();
+        let rows = mine(&l, &ess, &c);
+        let n: Vec<&str> = rows.iter().map(|r| r.name.as_str()).collect();
+        assert!(
+            n.contains(&"zenity") && n.contains(&"htop") && n.contains(&"firefox-i18n-fa"),
+            "{n:?}"
+        );
+        assert!(
+            !n.iter()
+                .any(|x| ["neovim", "gtk3", "simurvan-greeter", "nvidia-utils"].contains(x)),
+            "{n:?}"
+        );
+        let zen = n.iter().position(|x| *x == "zenity").unwrap();
+        let htop = n.iter().position(|x| *x == "htop").unwrap();
+        assert!(zen < htop, "apps first: {n:?}");
+        let ff = rows.iter().find(|r| r.name == "firefox").unwrap();
+        assert_eq!(
+            (ff.curated.as_str(), ff.title.as_str()),
+            ("firefox", "Firefox"),
+            "an app of the list once, by its name"
+        );
+    }
+
+    /// Answers each program line from its table; records them.
+    struct Script {
+        answers: Vec<(String, Result<String, ()>)>,
+        ran: RefCell<Vec<String>>,
+    }
+    impl Script {
+        fn new(a: &[(&str, Result<String, ()>)]) -> Self {
+            Self {
+                answers: a
+                    .iter()
+                    .map(|(k, v)| ((*k).to_owned(), v.clone()))
+                    .collect(),
+                ran: RefCell::new(Vec::new()),
+            }
+        }
+        fn ran(&self) -> Vec<String> {
+            self.ran.borrow().clone()
+        }
+    }
+    impl Exec for Script {
+        fn output(&self, program: &str, args: &[&str]) -> Result<String, simurvan_system::Error> {
+            let line = format!("{program} {}", args.join(" "));
+            self.ran.borrow_mut().push(line.clone());
+            match self.answers.iter().find(|(k, _)| *k == line) {
+                Some((_, Ok(v))) => Ok(v.clone()),
+                _ => Err(simurvan_system::Error::Failed {
+                    program: program.to_owned(),
+                    code: Some(1),
+                    stderr: String::new(),
+                }),
+            }
+        }
+        fn live(&self, program: &str, args: &[&str]) -> Result<i32, simurvan_system::Error> {
+            self.ran
+                .borrow_mut()
+                .push(format!("{program} {}", args.join(" ")));
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn info_says_what_an_install_brings_and_what_a_removal_frees() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        pkg(root, "zenity", "4.0-1", true, &["gtk3"], true);
+        pkg(root, "gtk3", "3.24-1", false, &[], false);
+        let m = Machine {
+            root: root.to_path_buf(),
+            exec: Script::new(&[
+                (
+                    "pacman -Sp --print-format %n firefox",
+                    Ok("firefox-i18n-fa\nfirefox\n".to_owned()),
+                ),
+                (
+                    "pacman -Rsp --print-format %n zenity",
+                    Ok("zenity\ngtk3\n".to_owned()),
+                ),
+            ]),
+            arch: Arch::X86_64,
+        };
+        let p = parse_si(SI);
+        let i = info(&m, &p, "firefox", &BTreeSet::new()).unwrap();
+        assert!(!i.installed && i.app && !i.online);
+        assert_eq!(i.brings, ["firefox-i18n-fa"]);
+        assert_eq!((i.download.as_str(), i.disk.as_str()), ("70 MB", "261 MB"));
+        let i = info(&m, &p, "zenity", &BTreeSet::new()).unwrap();
+        assert!(i.installed && i.removable, "{i:?}");
+        assert_eq!(i.takes, ["gtk3"]);
+        assert_eq!(i.frees, "20 MB");
+        // What would leave holds one of Simurvan's own: only it leaves.
+        let i = info(&m, &p, "zenity", &set(&["gtk3"])).unwrap();
+        assert_eq!((i.takes.len(), i.frees.as_str()), (0, "10 MB"), "{i:?}");
+        assert!(info(&m, &p, "nowhere", &BTreeSet::new()).is_err());
+    }
+
+    #[test]
+    fn an_install_is_refused_offline_while_pacman_runs_and_for_unknown_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        pkg(root, "gimp", "3.0.0-1", true, &["gtk3"], true);
+        let m = Machine {
+            root: root.to_path_buf(),
+            exec: Script::new(&[]),
+            arch: Arch::X86_64,
+        };
+        let p = parse_si(SI);
+        let names = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let r = install_refusal(&m, &p, &names(&["nowhere"])).unwrap();
+        assert_eq!(r.0, crate::EXIT_USAGE);
+        let r = install_refusal(&m, &p, &names(&["gimp"])).unwrap();
+        assert!(r.1.contains("installed already"));
+        let r = install_refusal(&m, &p, &names(&["firefox"])).unwrap();
+        assert!(r.1.contains("offline"), "{r:?}");
+        std::fs::create_dir_all(root.join("proc/net")).unwrap();
+        std::fs::write(
+            root.join("proc/net/route"),
+            "Iface\tDestination\neth0\t00000000\t0101A8C0\n",
+        )
+        .unwrap();
+        assert_eq!(install_refusal(&m, &p, &names(&["firefox"])), None);
+        std::fs::write(root.join("var/lib/pacman/db.lck"), "").unwrap();
+        let r = install_refusal(&m, &p, &names(&["firefox"])).unwrap();
+        assert!(r.1.contains("holds its lock"));
+        assert_eq!(m.exec.ran(), Vec::<String>::new(), "nothing was run");
+    }
+
+    #[test]
+    fn a_removal_runs_under_the_lock_and_refuses_simurvans_own() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        pkg(root, "neovim", "0.10-1", true, &[], true);
+        pkg(root, "zenity", "4.0-1", true, &["gtk3"], true);
+        pkg(root, "gtk3", "3.24-1", false, &[], false);
+        let m = Machine {
+            root: root.to_path_buf(),
+            exec: Script::new(&[(
+                "pacman -Rsp --print-format %n zenity",
+                Ok("zenity\ngtk3\n".to_owned()),
+            )]),
+            arch: Arch::X86_64,
+        };
+        let one = |n: &str| vec![n.to_owned()];
+        assert_eq!(
+            remove_on(&m, &one("neovim")),
+            ExitCode::from(crate::EXIT_FAILED)
+        );
+        assert_eq!(
+            remove_on(&m, &one("gtk3")),
+            ExitCode::from(crate::EXIT_FAILED)
+        );
+        assert!(
+            !m.exec.ran().iter().any(|l| l.starts_with("pacman -R")),
+            "{:?}",
+            m.exec.ran()
+        );
+        // pacman running: refused before anything is read or run.
+        std::fs::write(root.join("var/lib/pacman/db.lck"), "").unwrap();
+        assert_eq!(
+            remove_on(&m, &one("zenity")),
+            ExitCode::from(crate::EXIT_FAILED)
+        );
+        assert_eq!(m.exec.ran(), Vec::<String>::new());
+        std::fs::remove_file(root.join("var/lib/pacman/db.lck")).unwrap();
+        assert_eq!(remove_on(&m, &one("zenity")), ExitCode::SUCCESS);
+        assert_eq!(
+            m.exec.ran().last().unwrap(),
+            "pacman -Rns --noconfirm zenity"
+        );
+        assert!(
+            update::lock_for_change(&m).is_ok(),
+            "the lock is free again"
+        );
+    }
+
+    /// An installed package that provides `provides`.
+    fn provider(root: &Path, name: &str, provides: &[&str]) {
+        pkg(root, name, "1.0-1", true, &[], false);
+        let d = root.join(format!("var/lib/pacman/local/{name}-1.0-1/desc"));
+        let mut desc = std::fs::read_to_string(&d).unwrap();
+        let _ = write!(desc, "%PROVIDES%\n{}\n\n", provides.join("\n"));
+        std::fs::write(d, desc).unwrap();
+    }
+
+    #[test]
+    fn a_removal_of_several_previews_them_together_and_keeps_simurvans_own() {
+        // a and b share `shared` (Simurvan's own); alone, neither preview
+        // holds it, since the other still needs it.
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        pkg(root, "a", "1-1", true, &["shared", "da"], false);
+        pkg(root, "b", "1-1", true, &["shared", "db"], false);
+        pkg(root, "shared", "1-1", false, &[], false);
+        pkg(root, "da", "1-1", false, &[], false);
+        pkg(root, "db", "1-1", false, &[], false);
+        std::fs::create_dir_all(root.join("var/lib/simurvan")).unwrap();
+        std::fs::write(
+            root.join("var/lib/simurvan/hardware-plan.json"),
+            r#"{"packages":["shared"],"simurvan":[],"nonfree":[]}"#,
+        )
+        .unwrap();
+        let m = Machine {
+            root: root.to_path_buf(),
+            exec: Script::new(&[
+                ("pacman -Rsp --print-format %n a", Ok("a\nda\n".to_owned())),
+                ("pacman -Rsp --print-format %n b", Ok("b\ndb\n".to_owned())),
+                (
+                    "pacman -Rsp --print-format %n a b",
+                    Ok("a\nb\nda\ndb\nshared\n".to_owned()),
+                ),
+            ]),
+            arch: Arch::X86_64,
+        };
+        let both = vec!["a".to_owned(), "b".to_owned()];
+        assert_eq!(remove_on(&m, &both), ExitCode::SUCCESS);
+        assert_eq!(
+            m.exec.ran().last().unwrap(),
+            "pacman -Rn --noconfirm a b",
+            "{:?}",
+            m.exec.ran()
+        );
+    }
+
+    #[test]
+    fn the_index_is_made_again_when_the_repositories_change() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let m = Machine {
+            root: root.to_path_buf(),
+            exec: Script::new(&[("pacman -Si", Ok(SI.to_owned()))]),
+            arch: Arch::X86_64,
+        };
+        let cache = root.join("cache/simurvan/packages.tsv");
+        let sync = root.join("var/lib/pacman/sync");
+        std::fs::create_dir_all(&sync).unwrap();
+        std::fs::write(sync.join("core.db"), "a").unwrap();
+        std::fs::write(sync.join("extra.db"), "b").unwrap();
+        std::fs::create_dir_all(root.join("etc/pacman.d")).unwrap();
+        std::fs::write(
+            root.join("etc/pacman.conf"),
+            "[options]\n[core]\nInclude = /etc/pacman.d/mirrorlist\n[extra]\nInclude = /etc/pacman.d/repos\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("etc/pacman.d/mirrorlist"), "Server = x\n").unwrap();
+        std::fs::write(root.join("etc/pacman.d/repos"), "Server = y\n").unwrap();
+        index(&m, Some(&cache)).unwrap();
+        index(&m, Some(&cache)).unwrap();
+        assert_eq!(m.exec.ran().len(), 1);
+        // A repository turned off (its database stays): made again.
+        std::fs::write(
+            root.join("etc/pacman.conf"),
+            "[options]\n[core]\nInclude = /etc/pacman.d/mirrorlist\n#[extra]\n#Include = /etc/pacman.d/repos\n",
+        )
+        .unwrap();
+        index(&m, Some(&cache)).unwrap();
+        assert_eq!(m.exec.ran().len(), 2);
+        // A file pacman.conf includes changes: made again.
+        std::fs::write(
+            root.join("etc/pacman.d/mirrorlist"),
+            "[extra]\nServer = x\n",
+        )
+        .unwrap();
+        index(&m, Some(&cache)).unwrap();
+        assert_eq!(m.exec.ran().len(), 3);
+        // The repositories moved (same files, same sizes): made again.
+        let conf = "[options]\n[extra]\nInclude = /etc/pacman.d/repos\n[core]\nInclude = /etc/pacman.d/mirrorlist\n";
+        std::fs::write(root.join("etc/pacman.conf"), conf).unwrap();
+        index(&m, Some(&cache)).unwrap();
+        let moved = conf.replace(
+            "[extra]\nInclude = /etc/pacman.d/repos\n[core]\nInclude = /etc/pacman.d/mirrorlist\n",
+            "[core]\nInclude = /etc/pacman.d/mirrorlist\n[extra]\nInclude = /etc/pacman.d/repos\n",
+        );
+        std::fs::write(root.join("etc/pacman.conf"), &moved).unwrap();
+        index(&m, Some(&cache)).unwrap();
+        assert_eq!(m.exec.ran().len(), 5);
+        assert!(
+            signature(root).unwrap().contains(";conf=core+extra:"),
+            "{:?}",
+            signature(root)
+        );
+    }
+
+    #[test]
+    fn a_search_shows_only_the_copy_pacman_takes() {
+        let p = parse_si(SI);
+        let none = BTreeSet::new();
+        // Only the second repository's copy says "rebuilt"; pacman takes
+        // the first one, so nothing answers.
+        let (h, total) = search(&p, "gimp rebuilt", &none, &BTreeMap::new(), LIMIT);
+        assert_eq!((names_of(&h), total), (Vec::<&str>::new(), 0), "{h:?}");
+    }
+
+    #[test]
+    fn a_preview_pacman_refuses_is_an_error_with_its_words() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let m = Machine {
+            root: root.to_path_buf(),
+            exec: Script::new(&[]),
+            arch: Arch::X86_64,
+        };
+        let p = parse_si(SI);
+        let (code, e) = info(&m, &p, "gimp", &BTreeSet::new()).unwrap_err();
+        assert_eq!(code, crate::EXIT_FAILED);
+        assert!(e.contains("pacman cannot install gimp"), "{e}");
+    }
+
+    #[test]
+    fn one_of_two_providers_may_be_removed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        provider(root, "dash", &["sh"]);
+        provider(root, "mksh", &["sh"]);
+        pkg(root, "script", "1-1", true, &["sh"], false);
+        let l = local(root);
+        let ess = BTreeSet::new();
+        assert_eq!(refusal("dash", &l, &ess), None, "mksh still gives sh");
+        let tmp2 = tempfile::tempdir().unwrap();
+        let root2 = tmp2.path();
+        provider(root2, "dash", &["sh"]);
+        pkg(root2, "script", "1-1", true, &["sh"], false);
+        assert_eq!(
+            refusal("dash", &local(root2), &ess).unwrap(),
+            "script needs dash; remove script first"
+        );
+    }
+
+    #[test]
+    fn a_removal_pacman_cannot_plan_is_refused_with_its_words() {
+        // pacman knows what the names alone do not (a versioned need the
+        // other provider does not meet): its plan failing stops it.
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        provider(root, "dash", &["sh"]);
+        let m = Machine {
+            root: root.to_path_buf(),
+            exec: Script::new(&[]),
+            arch: Arch::X86_64,
+        };
+        let i = info(&m, &[], "dash", &BTreeSet::new()).unwrap();
+        assert!(!i.removable, "{i:?}");
+        assert!(i.why.contains("pacman cannot remove dash"), "{i:?}");
+        assert_eq!(
+            remove_on(&m, &["dash".to_owned()]),
+            ExitCode::from(crate::EXIT_FAILED)
+        );
+        assert!(
+            !m.exec
+                .ran()
+                .iter()
+                .any(|l| l.starts_with("pacman -R") && !l.starts_with("pacman -Rsp")),
+            "{:?}",
+            m.exec.ran()
+        );
+    }
+}

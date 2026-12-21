@@ -18,6 +18,7 @@ designed around one rule: *it never breaks.*
 
 The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands in alpha 2.
 
+- Install anything from the repositories in the menu: the Install tab searches every package of the official repositories and Simurvan's as you type, apps first, says what comes with it and how much it takes before it installs, with a snapshot and undo, and lists what you installed to remove it again, never Simurvan's own, by [@itscallssh](https://github.com/itscallssh)
 - About shows the machine as it really is: every screen (built-in marked), every graphics card and which one shows the screens, processor sockets, cores and threads, the battery's health on a laptop, a virtual machine's hypervisor and other internal drives, in a square that its content fills evenly, by [@itscallssh](https://github.com/itscallssh)
 - A new About room (SUPER+CTRL+O): Simurvan's own logo, sharp at any scale, the version, channel and build as the headline, memory, disk and uptime at a glance, then this computer and its software in two clear groups, every value read from the machine and one click to copy it all for a bug report, by [@itscallssh](https://github.com/itscallssh)
 - The whole menu by keyboard: Tab walks the search, the results and the tabs (Settings, Install, Power), with one clear focus ring, and typing always searches; every key inside the menu is listed in the Keys panel (SUPER+/) and the keybindings guide, by [@itscallssh](https://github.com/itscallssh)

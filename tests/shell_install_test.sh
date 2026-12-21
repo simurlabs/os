@@ -9,7 +9,15 @@
 #    list --json`, the work `pkexec simurvan apps add|remove`, and those
 #    subcommands exist in the CLI;
 #  - the page is built only while open, its moving line stops with reduced
-#    motion, and every key it names is handled.
+#    motion, and every key it names is handled;
+#  - any package of the enabled repositories (ADR 0258): the Install tab is
+#    the page, whose field searches the list's apps and then
+#    `simurvan apps search --json`; a package's install or removal is
+#    `pkexec simurvan apps add|remove --package` after `simurvan apps info
+#    --json` said what comes or leaves; Installed by you is `simurvan apps
+#    mine --json`; offline, no package list yet and a running pacman are
+#    said; the wait for the password can be called off; the CLI has the
+#    commands and docs/CLI.md a row for each.
 set -uo pipefail
 ROOT=${SHELL_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 python3 - "$ROOT" <<'PY'
@@ -72,14 +80,26 @@ view = rd("shell/launcher/InstallView.qml")
 launcher = rd("shell/launcher/Launcher.qml")
 main = rd("crates/simurvan-cli/src/main.rs")
 ok("the list comes from simurvan apps list --json", '["simurvan", "apps", "list", "--json"]' in svc)
-ok("the work runs through pkexec simurvan apps", '["pkexec", "simurvan", "apps", verb, id]' in svc)
+ok("the work runs through pkexec simurvan apps", '["pkexec", "simurvan", "apps", "add", id]' in svc and '["pkexec", "simurvan", "apps", "remove", id]' in svc)
 ok("the CLI has apps list, add and remove", all(x in main for x in ("enum AppsCmd", "List {", "Add {", "Remove {")))
 ok("nothing on the page runs a command or reads a file", not re.search(r"Process\s*\{|FileView|pacman", view))
 ok("the page is built only while open", "active: Ui.menuPage.startsWith(\"install\")" in launcher)
 ok("its moving line stops with reduced motion", "!Theme.reducedMotion" in view)
-ok("one job at a time", "if (root.job !== null" in svc)
+ok("one job at a time", "if (root.job !== null)" in svc)
 ok("Esc, Enter and the arrows are handled", all(k in view for k in ("Qt.Key_Escape", "Qt.Key_Return", "Qt.Key_Up", "Qt.Key_Down", "Qt.Key_Left", "Qt.Key_Right")))
 ok("a password not given is said plainly", "126" in svc and "no password was given" in svc)
+
+cli_doc = rd("docs/CLI.md")
+ok("the Install tab is its page", 'if (id === "install" && !Ui.menuPage.startsWith("install"))' in launcher and 'Ui.menuPage = "install";' in launcher)
+ok("the page searches the list's apps, then the repositories", "Installs.match(root.words)" in view and '"From the repositories"' in view and '["simurvan", "apps", "search", "--json", "--limit", "40", "--"]' in svc)
+ok("a package's change is asked about first, then runs through pkexec", '["simurvan", "apps", "info", "--json", "--", name]' in svc and '["pkexec", "simurvan", "apps", verb, "--package", i.name]' in svc and "Installs.ask(" in view and "Installs.confirm()" in view)
+ok("Installed by you lists what the person installed", '["simurvan", "apps", "mine", "--json"]' in svc and '"Installed by you"' in view)
+ok("offline, no package list and a running pacman are said", all(x in view for x in ("You are offline", "not downloaded yet", "i.busy")))
+ok("the wait for the password can be called off, nothing else", "readonly property bool cancellable: root.job !== null && root.waiting" in svc and "Installs.cancel()" in view)
+ok("a refusal says why (Simurvan's own, needed by another)", "!adding && !i.removable ? i.why" in view)
+ok("the CLI has apps search, info, mine, index and --package", all(x in main for x in ("Search {", "Info {", "Mine {", "Index,", "package: bool")))
+ok("docs/CLI.md has a row for each new command", all(x in cli_doc for x in ("`simurvan apps search WORD... [--json] [--limit N]`", "`simurvan apps info PACKAGE [--json]`", "`simurvan apps mine [--json]`", "`simurvan apps index`", "`simurvan apps add --package PACKAGE...`", "`simurvan apps remove --package PACKAGE...`")))
+ok("right to left: every text of the page mirrors its alignment", view.count("horizontalAlignment: Text.AlignLeft") >= 8)
 
 print(f"shell install: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
