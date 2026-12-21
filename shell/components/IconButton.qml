@@ -2,13 +2,24 @@ import QtQuick
 import qs.services
 
 // A square button with one icon (ADR 0190): move up, move down, remove.
-// `label` names it for a screen reader and for its tooltip.
+// `label` names it for a screen reader and for its tooltip. `tabStop`
+// makes Tab reach it, Enter or Space press it and the accent ring show
+// where it is (ADR 0255: the menu's pages' Back).
 Rectangle {
     id: root
     property string name: ""
     property string label: ""
     property real size: 16
+    property bool tabStop: false
     signal clicked
+    activeFocusOnTab: root.tabStop
+    Keys.onPressed: event => {
+        if (root.enabled && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space)) {
+            root.clicked();
+            event.accepted = true;
+        }
+    }
+    FocusRing {}
 
     implicitWidth: 28
     implicitHeight: 28

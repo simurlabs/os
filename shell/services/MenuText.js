@@ -384,3 +384,71 @@ function themeName(name) {
     if (!name) return "";
     return String(name).charAt(0).toUpperCase() + String(name).slice(1);
 }
+
+// ---- Every part of the menu by keyboard (ADR 0255). The menu has three
+// places the keys can be: the search field ("search"), what is under it
+// ("body": the home's tiles, the app grid, a tab's rows or what was
+// found) and the strip of tabs ("rail"). Tab walks them in that order and
+// Shift+Tab back; typing always goes to the search field.
+const zones = ["search", "body", "rail"];
+function zoneStep(zone, step) {
+    const i = zones.indexOf(zone);
+    const n = zones.length;
+    return zones[((i < 0 ? 0 : i) + step + n) % n];
+}
+// An arrow key as the screen draws it: in a right-to-left menu the rows
+// are mirrored, so Left moves to the next item and Right to the one
+// before (the start edge, where the tabs are, is on the right). The
+// answer is logical: "left" is always toward the start edge.
+function screenArrow(key, rtl) {
+    if (!rtl) return key;
+    return key === "left" ? "right" : key === "right" ? "left" : key;
+}
+// The tab strip is a column: Up and Down move, never past either end;
+// Home and End go to the first and the last.
+function railMove(at, n, key) {
+    if (n <= 0) return 0;
+    const i = Math.max(0, Math.min(n - 1, at));
+    switch (key) {
+    case "up": return Math.max(0, i - 1);
+    case "down": return Math.min(n - 1, i + 1);
+    case "home": return 0;
+    case "end": return n - 1;
+    default: return i;
+    }
+}
+// On the home, the arrow toward the start edge from the first tile of
+// either row goes to the tabs; elsewhere it moves over the tiles.
+function homeAtStart(index, a) {
+    return index === 0 || index === a;
+}
+// What a key does in the menu (not on a page inside it), as one step:
+//   { zone }        move to that place;
+//   { rail }        choose that tab in the strip (keys stay there);
+//   { pick }        open that tab, keys go to its rows;
+//   { activate }    open the chosen entry (as Enter does);
+//   null            not the menu's: the field or the view takes it.
+// `key` is "tab", "backtab", "left", "right", "up", "down", "home",
+// "end", "enter", "space" or "escape" (arrows already as the screen draws
+// them, screenArrow); `s` is { zone, rail, tabs, atStart }: atStart when
+// the body's choice sits at its start edge (a list always does: it has
+// no columns).
+function zoneKey(key, s) {
+    const zone = s.zone;
+    if (key === "tab") return { zone: zoneStep(zone, 1) };
+    if (key === "backtab") return { zone: zoneStep(zone, -1) };
+    if (zone === "rail") {
+        if (key === "up" || key === "down" || key === "home" || key === "end")
+            return { rail: railMove(s.rail, s.tabs, key) };
+        if (key === "enter" || key === "space") return { pick: railMove(s.rail, s.tabs, "") };
+        if (key === "right") return { zone: "body" };
+        if (key === "escape") return { zone: "search" };
+        return null;
+    }
+    if (zone === "body") {
+        if (key === "space") return { activate: true };
+        if (key === "left" && s.atStart) return { zone: "rail" };
+        return null;
+    }
+    return null;
+}
