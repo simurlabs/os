@@ -732,6 +732,13 @@ FocusScope {
                             (no.activeFocus ? yes : no).forceActiveFocus();
                             if (!yes.enabled)
                                 no.forceActiveFocus();
+                        } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up || event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp || event.key === Qt.Key_Home || event.key === Qt.Key_End) {
+                            // The keys read the names; they never reach
+                            // the rows under the sheet.
+                            const end = Math.max(0, namesPart.contentHeight - namesPart.height);
+                            const line = Math.round(18 * Appearance.textScale);
+                            const step = event.key === Qt.Key_Down ? line : event.key === Qt.Key_Up ? -line : event.key === Qt.Key_PageDown ? namesPart.height : event.key === Qt.Key_PageUp ? -namesPart.height : event.key === Qt.Key_End ? end : -end;
+                            namesPart.contentY = Math.max(0, Math.min(end, namesPart.contentY + step));
                         } else
                             return;
                         event.accepted = true;

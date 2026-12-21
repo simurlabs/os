@@ -244,7 +244,13 @@ fn conf_print(root: &Path) -> String {
             }
         }
     }
-    format!("{:016x}", h.finish())
+    // The repositories it turns on, in its order, said outright.
+    let repos: Vec<&str> = conf
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix('[')?.strip_suffix(']'))
+        .filter(|r| *r != "options")
+        .collect();
+    format!("{}:{:016x}", repos.join("+"), h.finish())
 }
 
 fn clean(s: &str) -> String {
@@ -834,37 +840,52 @@ pub fn info<E: Exec>(
     } else if let Some(why) = refusal(name, &local, essentials) {
         i.why = why;
     } else {
-        i.removable = true;
-        let gone =
-            removal(m, &[name.to_owned()], essentials).unwrap_or_else(|| vec![name.to_owned()]);
-        i.frees = said(
-            gone.iter()
-                .filter_map(|n| local.get(n))
-                .map(|p| p.size)
-                .sum(),
-        );
-        i.takes = gone.into_iter().filter(|n| n != name).collect();
+        match removal(m, &[name.to_owned()], essentials) {
+            Err(why) => i.why = why,
+            Ok(plan) => {
+                i.removable = true;
+                let gone = plan.unwrap_or_else(|| vec![name.to_owned()]);
+                i.frees = said(
+                    gone.iter()
+                        .filter_map(|n| local.get(n))
+                        .map(|p| p.size)
+                        .sum(),
+                );
+                i.takes = gone.into_iter().filter(|n| n != name).collect();
+            }
+        }
     }
     Ok(i)
 }
 
 /// What removing all of `targets` together takes (`pacman -Rs` planned
-/// for them at once): them and the packages installed only for them; `None`
-/// when that holds one of Simurvan's own or pacman cannot plan it, so
-/// only they may leave.
+/// for them at once): them and the packages installed only for them;
+/// `Ok(None)` when that holds one of Simurvan's own, so only they may
+/// leave.
+///
+/// # Errors
+///
+/// pacman cannot plan it (it checks every need, versions too, that the
+/// names alone do not show): its words, and nothing may leave.
 fn removal<E: Exec>(
     m: &Machine<E>,
     targets: &[String],
     essentials: &BTreeSet<String>,
-) -> Option<Vec<String>> {
+) -> Result<Option<Vec<String>>, String> {
     let mut args = vec!["-Rsp", "--print-format", "%n"];
     args.extend(targets.iter().map(String::as_str));
     let all = m
         .exec
         .output("pacman", &args)
         .map(|o| names(&o))
-        .unwrap_or_default();
-    (!all.is_empty() && !all.iter().any(|n| essentials.contains(n))).then_some(all)
+        .map_err(|e| format!("pacman cannot remove {}: {e}", targets.join(" ")))?;
+    if all.is_empty() {
+        return Err(format!(
+            "pacman cannot remove {}: it named nothing to remove",
+            targets.join(" ")
+        ));
+    }
+    Ok((!all.iter().any(|n| essentials.contains(n))).then_some(all))
 }
 
 #[derive(Serialize)]
@@ -1125,7 +1146,13 @@ pub fn remove_on<E: Exec>(m: &Machine<E>, names: &[String]) -> ExitCode {
     }
     // Planned for all of them at once: what they share leaves only when
     // none stays to need it, so one plan sees all that would go.
-    let keep_deps = removal(m, names, &ess).is_none();
+    let keep_deps = match removal(m, names, &ess) {
+        Ok(plan) => plan.is_none(),
+        Err(why) => {
+            tell!("Not removed: {why}");
+            return ExitCode::from(crate::EXIT_FAILED);
+        }
+    };
     say!("Removing {}", names.join(" "));
     let mut args = vec![if keep_deps { "-Rn" } else { "-Rns" }, "--noconfirm"];
     args.extend(names.iter().map(String::as_str));
@@ -1719,6 +1746,22 @@ Installed Size  : 2.00 MiB
         .unwrap();
         index(&m, Some(&cache)).unwrap();
         assert_eq!(m.exec.ran().len(), 3);
+        // The repositories moved (same files, same sizes): made again.
+        let conf = "[options]\n[extra]\nInclude = /etc/pacman.d/repos\n[core]\nInclude = /etc/pacman.d/mirrorlist\n";
+        std::fs::write(root.join("etc/pacman.conf"), conf).unwrap();
+        index(&m, Some(&cache)).unwrap();
+        let moved = conf.replace(
+            "[extra]\nInclude = /etc/pacman.d/repos\n[core]\nInclude = /etc/pacman.d/mirrorlist\n",
+            "[core]\nInclude = /etc/pacman.d/mirrorlist\n[extra]\nInclude = /etc/pacman.d/repos\n",
+        );
+        std::fs::write(root.join("etc/pacman.conf"), &moved).unwrap();
+        index(&m, Some(&cache)).unwrap();
+        assert_eq!(m.exec.ran().len(), 5);
+        assert!(
+            signature(root).unwrap().contains(";conf=core+extra:"),
+            "{:?}",
+            signature(root)
+        );
     }
 
     #[test]
@@ -1763,6 +1806,35 @@ Installed Size  : 2.00 MiB
         assert_eq!(
             refusal("dash", &local(root2), &ess).unwrap(),
             "script needs dash; remove script first"
+        );
+    }
+
+    #[test]
+    fn a_removal_pacman_cannot_plan_is_refused_with_its_words() {
+        // pacman knows what the names alone do not (a versioned need the
+        // other provider does not meet): its plan failing stops it.
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        provider(root, "dash", &["sh"]);
+        let m = Machine {
+            root: root.to_path_buf(),
+            exec: Script::new(&[]),
+            arch: Arch::X86_64,
+        };
+        let i = info(&m, &[], "dash", &BTreeSet::new()).unwrap();
+        assert!(!i.removable, "{i:?}");
+        assert!(i.why.contains("pacman cannot remove dash"), "{i:?}");
+        assert_eq!(
+            remove_on(&m, &["dash".to_owned()]),
+            ExitCode::from(crate::EXIT_FAILED)
+        );
+        assert!(
+            !m.exec
+                .ran()
+                .iter()
+                .any(|l| l.starts_with("pacman -R") && !l.starts_with("pacman -Rsp")),
+            "{:?}",
+            m.exec.ran()
         );
     }
 }

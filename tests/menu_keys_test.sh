@@ -592,6 +592,21 @@ Item {
             verify(names.text.indexOf("package-number-59") >= 0, "the last one is there");
             verify(list.contentHeight > list.height && list.interactive, "longer than the room: it scrolls");
             verify(list.height <= 120, "and leaves the buttons their room");
+            // The keys read them too: Down and Up scroll the names and
+            // stay in the sheet.
+            const on = v.Window.activeFocusItem;
+            verify(on.Accessible.name === "Install" || on.Accessible.name === "Cancel", "the keys are in the sheet");
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_Down);
+            verify(list.contentY > 0, "Down scrolls the names");
+            compare(v.Window.activeFocusItem, on, "and the keys stay on the button");
+            verify(v.sheetShown);
+            keyClick(Qt.Key_End);
+            compare(list.contentY, list.contentHeight - list.height, "End: the last names");
+            keyClick(Qt.Key_Up);
+            verify(list.contentY < list.contentHeight - list.height, "Up scrolls back");
+            keyClick(Qt.Key_Home);
+            compare(list.contentY, 0, "Home: the first names");
             // pacman could not plan it: its own words say why.
             Installs.info = { name: "big", failed: true, why: "pacman failed (exit 1): error: target not found: libfoo" };
             wait(0);

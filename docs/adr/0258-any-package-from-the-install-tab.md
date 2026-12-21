@@ -60,7 +60,8 @@ fast on every machine, and every part complete.
    the packages that come with it (`pacman -Sp`), the download and the
    room on disk; for a removal, the packages only it used (`pacman -Rsp`)
    and what it frees; the names wrap in a part of the sheet that scrolls
-   when they are many. When pacman cannot plan an install (a dependency
+   when they are many, by Up/Down, Page Up/Down, Home and End too (the
+   keys stay in the sheet). When pacman cannot plan an install (a dependency
    in no repository, a damaged database), the sheet says pacman's own
    words and cannot go ahead. Enter goes ahead, Esc calls it off. The sheet says
    why it cannot go ahead when it cannot: offline, a pacman holding its
@@ -80,7 +81,9 @@ fast on every machine, and every part complete.
    no other installed package that stays provides; each says why. Several
    packages are planned together (one `pacman -Rsp` for all), and when
    what would leave with them holds one of Simurvan's own, only the
-   packages leave (`-Rn`).
+   packages leave (`-Rn`). When pacman cannot plan the removal (a need
+   it checks with versions, which the names alone do not show), it is
+   refused with pacman's words before the password is asked.
 8. **Installed by you** (`simurvan apps mine`): each installed app of the
    list once, by its name, then every package installed on purpose that
    is not Simurvan's own, graphical apps first.
