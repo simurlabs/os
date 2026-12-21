@@ -209,7 +209,13 @@ function batteries(a) {
     return (a.batteries || []).map(b => {
         const v = [b.health_percent !== null && b.health_percent !== undefined ? "Health " + b.health_percent + "%" : "", b.cycles > 0 ? n(b.cycles, "cycle") : ""].filter(x => x !== "").join(" · ");
         const d = [((b.maker || "") + " " + (b.model || "")).trim(), b.technology || ""].filter(x => x !== "").join(" · ");
-        return v !== "" ? [v, d] : [d, ""];
+        if (v !== "")
+            return [v, d];
+        if (d !== "")
+            return [d, ""];
+        // A battery that says only its charge and state keeps its row.
+        const now = [b.charge_percent !== null && b.charge_percent !== undefined ? b.charge_percent + "% charged" : "", b.status || ""].filter(x => x !== "");
+        return now.length > 0 ? [now[0], now.slice(1).join(" · ")] : [b.name || "", ""];
     }).filter(r => r[0] !== "");
 }
 
@@ -236,7 +242,7 @@ function groups(a) {
         {
             title: "This computer",
             rows: [
-                ...one("Computer", a.model || (a.virtualization ? "Virtual machine" : ""), a.model ? computerDetail(a) : hypervisor(a.virtualization)),
+                ...one("Computer", a.model || (a.virtualization ? "Virtual machine" : (KINDS[a.chassis] || "")), a.model ? computerDetail(a) : hypervisor(a.virtualization)),
                 ...one("Processor", a.cpu || "", cpuDetail(a)),
                 ...kind("Graphics", "Graphics", graphics(a)),
                 ...kind("Display", "Displays", displays(a)),

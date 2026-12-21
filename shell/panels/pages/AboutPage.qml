@@ -59,6 +59,33 @@ FocusScope {
         Ui.close();
         System.run("doctor");
     }
+    // The widest name of a group, in whole pixels of the rows' type.
+    function nameWidth(g) {
+        return Math.ceil(g.rows.reduce((w, r) => Math.max(w, keyMetrics.advanceWidth(r[0])), 0));
+    }
+    // The row shared between the groups by what each holds on one line:
+    // all of it when it fits, with the rest shared out evenly; else in
+    // proportion, each between two and three fifths of it. Whole pixels.
+    function share(naturals, avail) {
+        const n = naturals.length;
+        if (n === 0 || !(avail > 0))
+            return [];
+        if (n === 1)
+            return [Math.floor(avail)];
+        const sum = naturals.reduce((a, b) => a + b, 0);
+        let ws;
+        if (sum <= avail) {
+            const extra = (avail - sum) / n;
+            ws = naturals.map(x => x + extra);
+        } else {
+            ws = naturals.map(x => Math.min(0.6, Math.max(0.4 / (n - 1), x / sum)) * avail);
+            const s2 = ws.reduce((a, b) => a + b, 0);
+            ws = ws.map(x => x * avail / s2);
+        }
+        ws = ws.map(Math.floor);
+        ws[n - 1] += Math.floor(avail) - ws.reduce((a, b) => a + b, 0);
+        return ws;
+    }
     Timer { id: saidTimer; interval: 1800; onTriggered: copyButton.said = false }
 
     Keys.onPressed: event => {
@@ -278,10 +305,17 @@ FocusScope {
             Label { id: keyType; visible: false }
             FontMetrics { id: keyMetrics; font: keyType.font }
 
-            // This computer, then its software, side by side.
+            // This computer, then its software, side by side. Each group's
+            // width is worked out here from what it holds, before the
+            // layout runs, so a value that wraps never changes the width it
+            // wrapped in (no second pass of the layout).
             RowLayout {
                 id: groupsRow
                 objectName: "aboutGroups"
+                // What each group holds on one line: its longest name, the
+                // gap, its longest value.
+                readonly property var naturals: root.groups.map(g => 2 + root.nameWidth(g) + 16 + Math.ceil(g.rows.reduce((w, r) => Math.max(w, keyMetrics.advanceWidth(r[1])), 0)) + 2)
+                readonly property var widths: root.share(groupsRow.naturals, body.width - groupsRow.spacing * Math.max(0, root.groups.length - 1))
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: 24
@@ -291,16 +325,14 @@ FocusScope {
                     delegate: ColumnLayout {
                         id: group
                         required property var modelData
+                        required property int index
                         // The longest name in this group, in whole pixels.
-                        readonly property int keyWidth: Math.ceil(group.modelData.rows.reduce((w, r) => Math.max(w, keyMetrics.advanceWidth(r[0])), 0))
-                        // As wide as its longest name and value on one line,
-                        // never more than three fifths of the row: the row
-                        // shares out what is left, so values wrap only
-                        // when the two together cannot fit.
-                        readonly property int natural: 2 + group.keyWidth + 16 + Math.ceil(group.modelData.rows.reduce((w, r) => Math.max(w, keyMetrics.advanceWidth(r[1])), 0)) + 2
-                        Layout.fillWidth: true
+                        readonly property int keyWidth: root.nameWidth(group.modelData)
+                        readonly property int colWidth: groupsRow.widths[group.index] || 0
+                        Layout.preferredWidth: group.colWidth
+                        Layout.minimumWidth: group.colWidth
+                        Layout.maximumWidth: group.colWidth
                         Layout.fillHeight: true
-                        Layout.preferredWidth: Math.min(group.natural, Math.round(groupsRow.width * 0.6))
                         Layout.alignment: Qt.AlignTop
                         spacing: 0
                         SectionTitle {
@@ -347,9 +379,10 @@ FocusScope {
                                     id: lines
                                     anchors.left: key.right
                                     anchors.leftMargin: 16
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: 2
                                     anchors.verticalCenter: parent.verticalCenter
+                                    // From the group's own width, never the
+                                    // width the layout is still settling.
+                                    width: Math.max(0, group.colWidth - 2 - group.keyWidth - 16 - 2)
                                     spacing: 1
                                     Label {
                                         id: value

@@ -21,6 +21,7 @@
 #       clipboard through wl-copy; Tab walks Copy, Health check, Source
 #       code; D runs the health check;
 #     - right to left, the logo sits on the right;
+#     - the layout settles in one pass (no recursive rearrange);
 #     - the card is a square that its content fills evenly (the foot on
 #       its bottom edge, no empty band), each group's names only as wide
 #       as the longest; a machine with everything scrolls inside it.
@@ -369,7 +370,7 @@ Item {
                 }
             }
             verify(shown.indexOf("Simurvan") >= 0 && shown.indexOf("0.1.0-alpha.2") >= 0 && shown.indexOf("Testing") >= 0, "the headline");
-            verify(shown.indexOf(AboutText.keep("2880 × 1920 · 120 Hz · 2×")) >= 0 && shown.indexOf("BOE NE135 · built-in · 13.5″") >= 0, "the screen");
+            verify(shown.indexOf(AboutText.keep("2880 × 1920 · 120 Hz · 2×")) >= 0 && shown.indexOf(AboutText.keep("BOE NE135 · built-in · 13.5″")) >= 0, "the screen");
             verify(shown.indexOf("Health 86% · 212 cycles") >= 0 && shown.indexOf("Laptop") >= 0 && shown.indexOf("4 cores · 8 threads") >= 0, "battery, kind, cores");
             verify(shown.indexOf("Hyprland 0.52.1") >= 0 && shown.indexOf("1043") >= 0, "compositor and packages");
             verify(shown.filter(t => /unknown/i.test(t)).length === 0, "never unknown");
@@ -571,6 +572,11 @@ for s in 1 1.5 2; do
 done
 run 1 tst_about_room.qml
 ok "the room: rows, missing rows, copy, keys, right to left" $?
+# A value that wraps must not change the width it wrapped in: the layout
+# settles in one pass, never Qt's "recursive rearrange" (it gives up after
+# two passes and leaves the rows where they fell).
+! grep -q "recursive rearrange" "$work/out-1-tst_about_room.qml.log"
+ok "the room's layout settles in one pass (no recursive rearrange)" $?
 
 # ---- 3. The logo's sharpness, measured on Qt's own pictures: the sum of
 # the steps between neighbouring pixels, against the same vector drawn

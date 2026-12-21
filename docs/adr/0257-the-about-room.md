@@ -88,11 +88,18 @@ filled in the theme's colour.
    shows which screen; a card with no 3D driver (ADR 0050's list, a
    virtio GPU without virgl) says "drawn on the processor"; a display
    controller `lspci` lists that no driver took is listed too; the
-   firmware's framebuffer only when it is the only card. A virtual
+   firmware's framebuffer is never a second card: when one card no driver
+   took is there, it is that card's picture (the card gets its screens and
+   is drawn on the processor), and it is named only when it is all there
+   is. A virtual
    machine's hypervisor from `systemd-detect-virt --vm` (nothing on a real
    machine). Other drives from `/proc/self/mounts`: block devices other
    than the one `/` is on, not the boot partitions, not a removable drive
-   or one mounted under `/run/media`, sized with one `df` call.
+   (a mapped device, `dm-N`, is followed to the drives under it, so an
+   unlocked stick is not taken for an internal drive) or one mounted
+   under `/run/media`, sized with one `df` call. A battery that gives
+   only its charge keeps its row; a computer with a kind and no model
+   shows its kind.
 6. **One source of truth.** `simurvan system about` (Rust,
    `crates/simurvan-cli/src/about_panel.rs`) reads the new values, each
    cheaply and once: the channel from the first `Server` of the
@@ -141,7 +148,10 @@ filled in the theme's colour.
    is set per resolution and nothing is animated. Each group's names take
    the width of its longest name (measured in the rows' type), and the two
    groups share the row by what they hold on one line (each at most three
-   fifths of it), so values wrap only when both cannot fit; a short last
+   fifths of it), so values wrap only when both cannot fit; those widths
+   are worked out from the text before the layout runs, so a value that
+   wraps never changes the width it wrapped in and the layout settles in
+   one pass; a short last
    word stays with the one before it ("Gen 10"). From 1366x768 up a
    common machine fits in the square; a machine with more (three screens,
    three cards, two batteries) scrolls its groups under the headline, the
@@ -166,7 +176,8 @@ filled in the theme's colour.
   screens 768 to 2160 tall with everything fitting, two screens included;
   the foot on the card's bottom edge with no gap over 40 px above it at
   768, 1000, 1080, 1440 and 2160 tall screens, the names' column as wide
-  as the longest name, a machine with everything scrolling inside the
+  as the longest name, the layout settling in one pass (no recursive
+  rearrange), a machine with everything scrolling inside the
   square), unit tests on stand-in `sys` trees for 0, 1, 2 and 3 graphics
   cards, 1, 2 and 3 screens, a battery and none, a virtual machine and
   other drives,

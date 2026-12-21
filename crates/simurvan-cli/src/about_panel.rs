@@ -396,6 +396,9 @@ pub fn graphics(
     let cards = crate::machine::gpus(sys);
     let connectors = crate::machine::entries(&drm);
     let mut out: Vec<(String, AboutGpu)> = Vec::new();
+    // The firmware's framebuffer, kept apart: it is the picture of a card
+    // no driver took, when `lspci` lists one.
+    let mut fb: Vec<(String, AboutGpu)> = Vec::new();
     let mut ids: Option<String> = None;
     for g in &cards {
         let dev = drm.join(&g.card).join("device");
@@ -434,7 +437,8 @@ pub fn graphics(
             .filter(|c| read_trim(&drm.join(format!("{prefix}{c}")).join("status")) == "connected")
             .map(str::to_owned)
             .collect();
-        out.push((
+        let target = if firmware { &mut fb } else { &mut out };
+        target.push((
             slot,
             AboutGpu {
                 name,
@@ -448,6 +452,7 @@ pub fn graphics(
             },
         ));
     }
+    let taken = out.len();
     for (slot, name) in lspci_names {
         if !out.iter().any(|(s, _)| s == slot) {
             out.push((
@@ -458,6 +463,19 @@ pub fn graphics(
                 },
             ));
         }
+    }
+    // The framebuffer shows the screens of a card no driver took: one such
+    // card takes its screens and is drawn on the processor; with none, the
+    // framebuffer is all there is.
+    match (out.len() - taken, fb.pop()) {
+        (0, Some(f)) => out.push(f),
+        (1, Some((_, f))) => {
+            if let Some((_, g)) = out.last_mut() {
+                g.screens = f.screens;
+                g.software = true;
+            }
+        }
+        _ => {}
     }
     out.into_iter().map(|(_, g)| g).collect()
 }
@@ -612,18 +630,33 @@ pub fn drive_mounts(mounts: &str, sys: &Path) -> Vec<String> {
     out
 }
 
-/// The block device (or the disk its partition is on) says it is removable.
+/// The block device, the disk its partition is on, or (for a mapped
+/// device: an unlocked or pooled drive) any device under it says it is
+/// removable.
 fn removable(sys: &Path, dev: &str) -> bool {
-    let Some(name) = dev.rsplit('/').next() else {
-        return false;
+    let class = sys.join("class/block");
+    let name = match dev.strip_prefix("mapper/") {
+        // The kernel names a mapped device dm-N; its own name is in dm/name.
+        Some(mapped) => crate::machine::entries(&class)
+            .into_iter()
+            .find(|e| e.starts_with("dm-") && read_trim(&class.join(e).join("dm/name")) == mapped),
+        None => dev.rsplit('/').next().map(str::to_owned),
     };
-    let p = sys.join("class/block").join(name);
+    name.is_some_and(|n| removable_at(&class, &n, 0))
+}
+
+fn removable_at(class: &Path, name: &str, depth: u8) -> bool {
+    let p = class.join(name);
     let at = |d: &Path| read_trim(&d.join("removable")) == "1";
     at(&p)
         || std::fs::canonicalize(&p)
             .ok()
             .and_then(|c| c.parent().map(Path::to_path_buf))
             .is_some_and(|d| at(&d))
+        || (depth < 4
+            && crate::machine::entries(&p.join("slaves"))
+                .iter()
+                .any(|s| removable_at(class, s, depth + 1)))
 }
 
 /// `df -B1 --output=target,size,avail -- MOUNTS`: each drive's size and
@@ -1148,6 +1181,50 @@ mod tests {
                 total_bytes: 1_000_204_886_016,
                 free_bytes: 225_485_783_040
             }]
+        );
+    }
+
+    #[test]
+    fn a_driver_that_failed_leaves_one_card_not_two() {
+        let sys = Sys::new();
+        sys.w(
+            "class/drm/card0/device/uevent",
+            "DRIVER=simple-framebuffer\n",
+        )
+        .link(
+            "class/drm/card0/device/driver",
+            "/bus/platform/drivers/simple-framebuffer",
+        )
+        .w("class/drm/card0-Unknown-1/status", "connected\n");
+        let lspci = "01:00.0 \"VGA compatible controller\" \"NVIDIA Corporation\" \"AD106 [GeForce RTX 4060 Ti]\"\n";
+        let g = graphics(sys.path(), &lspci_gpus(lspci), &no_ids);
+        assert_eq!(g.len(), 1, "the framebuffer is that card's picture: {g:?}");
+        assert_eq!(g[0].name, "NVIDIA GeForce RTX 4060 Ti");
+        assert_eq!(g[0].driver, "", "no driver took it");
+        assert!(g[0].software, "and it is drawn on the processor");
+        assert_eq!(g[0].screens, vec!["Unknown-1".to_owned()]);
+    }
+
+    #[test]
+    fn an_unlocked_removable_drive_is_not_internal() {
+        let sys = Sys::new();
+        sys.w("block/sdb/removable", "1\n")
+            .w("block/sdb/sdb1/size", "1\n")
+            .link("class/block/sdb1", "../../block/sdb/sdb1")
+            .w("block/dm-0/dm/name", "backup\n")
+            .w("block/dm-0/slaves/sdb1/.keep", "")
+            .link("class/block/dm-0", "../../block/dm-0")
+            .w("block/nvme0n1/removable", "0\n")
+            .w("block/nvme0n1/nvme0n1p3/size", "1\n")
+            .link("class/block/nvme0n1p3", "../../block/nvme0n1/nvme0n1p3")
+            .w("block/dm-1/dm/name", "vg-data\n")
+            .w("block/dm-1/slaves/nvme0n1p3/.keep", "")
+            .link("class/block/dm-1", "../../block/dm-1");
+        let mounts = "/dev/nvme0n1p2 / ext4 rw 0 0\n/dev/mapper/backup /mnt/backup ext4 rw 0 0\n/dev/mapper/vg-data /data ext4 rw 0 0\n";
+        assert_eq!(
+            drive_mounts(mounts, sys.path()),
+            vec!["/data".to_owned()],
+            "the mapped removable drive is followed to its stick"
         );
     }
 }
