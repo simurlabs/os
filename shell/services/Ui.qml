@@ -47,27 +47,15 @@ Singleton {
     // above it, so a panel always sits over what opened it, by click or by
     // key. A page with no cell (keys) opens in the middle.
     property var anchors: ({})
-    // ...and how wide it is: the open panel's card carries the cell's
-    // thread on its edge, as wide as the cell, right above it (ADR 0256).
-    property var spans: ({})
-    function setAnchor(page, screenName, x, width) {
-        const known = root.anchors[page] && root.anchors[page][screenName] === x;
-        const sameSpan = width === undefined || (root.spans[page] && root.spans[page][screenName] === width);
-        if (known && sameSpan) return;
+    function setAnchor(page, screenName, x) {
         const a = Object.assign({}, root.anchors);
         a[page] = Object.assign({}, a[page] || {});
         a[page][screenName] = x;
         root.anchors = a;
-        if (width === undefined) return;
-        const s = Object.assign({}, root.spans);
-        s[page] = Object.assign({}, s[page] || {});
-        s[page][screenName] = width;
-        root.spans = s;
     }
-    function spanFor(page, screenName) {
-        const s = root.spans[page];
-        return s && s[screenName] !== undefined ? s[screenName] : 0;
-    }
+    // The screen the open panel stands on: only that screen's bar marks
+    // the cell open (ADR 0256). Set by the panel as it opens.
+    property string panelScreen: ""
     // A panel with no cell of its own opens over its kin's: Monitors over
     // the display cell (brightness). The rest centre on the screen.
     readonly property var anchorKin: ({ "monitor": "display" })

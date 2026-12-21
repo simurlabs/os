@@ -26,12 +26,13 @@ Row {
             Accessible.name: modelData.tooltipTitle || modelData.title || modelData.id
             // Answers like every bar cell (ADR 0256); open while its menu is.
             CellFace {
-                hovered: trayMouse.containsMouse
+                hovered: trayHover.hovered
                 pressed: trayMouse.pressed
                 open: menu.visible
-                points: cell.modelData.onlyMenu === true
+                threaded: true
                 press: trayIcon
             }
+            HoverHandler { id: trayHover; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: Qt.PointingHandCursor }
             IconImage {
                 id: trayIcon
                 anchors.centerIn: parent
@@ -43,9 +44,7 @@ Row {
             MouseArea {
                 id: trayMouse
                 anchors.fill: parent
-                hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-                cursorShape: Qt.PointingHandCursor
                 onClicked: event => {
                     const m = cell.modelData;
                     Ui.close();

@@ -7,12 +7,13 @@ versioning: [SemVer](https://semver.org).
 
 ### Changed (How the bar's cells answer; ADR 0256)
 
-- Every cell of the bar (Wi-Fi, sound, battery, the clock, every switch, the launcher and the tray) answers the same way. Pointed at, it shows a quiet wash at once, and a cell that opens a panel shows a short accent tick on the side the panel comes from; leaving fades out in a moment. A press gives the cell's content a little. While its panel is open the wash turns to the accent and the tick stretches into a thread across the cell; the panel wears the same thread on its edge right above the cell, so cell and panel read as one piece. The glow under an open cell is gone.
+- Every cell of the bar (Wi-Fi, sound, battery, the clock, every switch, the launcher and the tray) answers the same way. Pointed at, it shows a plain, neutral fill at once and nothing else; leaving fades it out in a moment. A press gives the cell's content a little. While its panel is open the fill is tinted with the accent and a thin accent line runs across the whole cell on the panel's side, growing from the middle; the panel itself carries no line. A switch that is on is tinted, without a line. The glow under an open cell is gone.
 - With a panel open, a click on another cell opens that cell's panel at once (it took two clicks), and a click on any other part of the bar closes the panel.
-- Bar mode (SUPER+X): the cell the arrows are on wears the wash and a square accent ring; the bar unfolds in one frame instead of sliding.
+- Bar mode (SUPER+X): the cell the arrows are on wears the fill and a square accent ring; the bar unfolds in one frame instead of sliding.
 - Tips: once one has shown, the next cell's shows at once while the pointer moves along the bar; a click puts the tip away.
-- Cheap on every machine, software rendering included: a cell's states are a few rectangles moved by render-thread animators, nothing resizes or re-lays out, no layer or shader; the workspaces, the recording dot and the bar's drag ghost lost their script and colour animations too.
-- Tests: new `tests/bar_cell_test.sh` (a real pointer with qmltestrunner, in CI), `tests/menu_perf_test.sh`, `tests/shell_bar_test.sh`.
+- No stuck hover: a tap on a touch screen no longer leaves a cell lit, a cell hidden while pointed at comes back quiet, and with two screens only the bar of the screen with the open panel marks its cell (every bar did). Cells sit on whole pixels, so no seam shows between them at a fractional scale.
+- Cheap on every machine, software rendering included: a cell's states are two rectangles moved by render-thread animators, nothing resizes or re-lays out, no layer or shader; the workspaces, the recording dot and the bar's drag ghost lost their script and colour animations too.
+- Tests: new `tests/bar_cell_test.sh` (a real pointer and touch with qmltestrunner, in CI), `tests/menu_perf_test.sh`, `tests/shell_bar_test.sh`.
 
 ### Changed (Every part of the menu by keyboard; ADR 0255)
 

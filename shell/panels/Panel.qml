@@ -69,8 +69,13 @@ PanelWindow {
         ScaleAnimator { target: card; from: 0.98; to: 1; duration: Theme.motionSlow; easing.type: Theme.curve }
     }
     onOpenChanged: {
-        if (!open) reveal.stop();
-        else arrive();
+        if (!open) {
+            reveal.stop();
+        } else {
+            // The bar of this screen marks the cell (ADR 0256), no other.
+            Ui.panelScreen = win.modelData ? win.modelData.name : "";
+            arrive();
+        }
     }
     function arrive() {
         if (Theme.reducedMotion) {
@@ -111,23 +116,6 @@ PanelWindow {
 
         // Swallow clicks so they do not close the panel.
         MouseArea { anchors.fill: parent }
-
-        // The cell's thread (ADR 0256): the open cell's accent line carried
-        // onto the card's edge on the bar's side, as wide as the cell and
-        // right above it, over the hairline, so cell and card read as one
-        // piece. A panel with no cell (keys) has none.
-        Rectangle {
-            id: thread
-            readonly property real span: Ui.spanFor(Ui.page, win.modelData ? win.modelData.name : "")
-            parent: card
-            z: 1
-            visible: span > 0 && card.anchorX >= 0
-            width: Math.min(span, card.width)
-            height: 2
-            x: Math.max(0, Math.min(card.anchorX - span / 2 - card.x, card.width - width))
-            y: Ui.barOnTop ? 0 : card.height - height
-            color: Theme.accent
-        }
 
         // The page is clipped at the card's own edge, not at its padding,
         // so a focus ring drawn just outside a control stays whole; the

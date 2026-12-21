@@ -227,8 +227,9 @@ PanelWindow {
             anchors.bottom: parent.bottom
 
             // The launcher: the Simurgh in the theme's accent (ADR 0239),
-            // answering like every cell (ADR 0256): washed when pointed
-            // at, accent-washed and threaded while the menu is open.
+            // answering like every cell (ADR 0256): a plain fill when
+            // pointed at, tinted with the accent while the menu is open on
+            // this screen, with the line on its edge.
             Item {
                 width: parent.height
                 height: parent.height
@@ -236,13 +237,15 @@ PanelWindow {
                 Accessible.name: "Launcher"
                 Accessible.onPressAction: Ui.launcher()
                 CellFace {
-                    hovered: launchMouse.containsMouse
+                    hovered: launchHover.hovered
                     pressed: launchMouse.pressed
-                    open: Ui.launcherOpen
+                    open: Ui.launcherOpen && win.here
+                    threaded: true
                     press: launchMark
                 }
+                HoverHandler { id: launchHover; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: Qt.PointingHandCursor }
                 SimurghMark { id: launchMark; anchors.centerIn: parent; size: Math.round(parent.height * 0.65); color: Theme.accent }
-                MouseArea { id: launchMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Ui.launcher() }
+                MouseArea { id: launchMouse; anchors.fill: parent; onClicked: Ui.launcher() }
             }
 
             // Workspaces: numbered squares, 1..5 at least (more when used).
@@ -281,7 +284,7 @@ PanelWindow {
                             height: 22
                             radius: Theme.radiusSmall
                             // Pointed at: the cells' wash, at once (ADR 0256).
-                            color: active ? Theme.accent : (wsMouse.containsMouse ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, Theme.dark ? 0.07 : 0.06) : "transparent")
+                            color: active ? Theme.accent : (wsHover.hovered ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, Theme.dark ? 0.07 : 0.06) : "transparent")
                             border.color: active ? Theme.accent : (used ? Theme.border : "transparent")
                             border.width: Theme.borderWidth
                             // For a screen reader (audit UI-6): a square says nothing there.
@@ -312,7 +315,8 @@ PanelWindow {
                                     }
                                 }
                             }
-                            MouseArea { id: wsMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { Ui.close(); Hypr.focusWorkspace(parent.modelData); } }
+                            HoverHandler { id: wsHover; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: Qt.PointingHandCursor }
+                            MouseArea { anchors.fill: parent; onClicked: { Ui.close(); Hypr.focusWorkspace(parent.modelData); } }
                         }
                     }
                 }
@@ -419,7 +423,8 @@ PanelWindow {
         BarCell {
             id: clock
             letter: "C"
-            anchors.horizontalCenter: parent.horizontalCenter
+            // Centred on a whole pixel (ADR 0256): no half-pixel edge.
+            x: Math.round((parent.width - width) / 2)
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             page: "calendar"

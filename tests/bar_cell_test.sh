@@ -6,15 +6,21 @@
 # BarTip, with stand-ins for the shell's services and for Quickshell's
 # popup window, and moves, presses and clicks at a row of cells:
 #
-#   - a hover answers at once (the wash and, on a cell with a panel, the
-#     tick), even with motion on; leaving fades, calmly, to nothing;
+#   - a hover is a plain fill and nothing else, at once even with motion
+#     on; leaving fades, calmly, to nothing;
 #   - nothing a hover, a press or an open panel does changes a cell's size
-#     or place, or touches the cell beside it;
-#   - a cell shows its open state exactly while its panel is open, and only
-#     one cell is open at a time;
+#     or place (whole pixels), or touches the cell beside it;
+#   - a cell is open (the tint and the line across it) exactly while its
+#     panel is, only one at a time, only on the bar of the panel's screen;
+#     a switch that is on is tinted without a line; every way of closing
+#     clears it;
+#   - hover and open are one fill: no blink, no grey flick on the way out;
 #   - a click on another cell hands the open panel over to it in one click;
 #     a click on a cell with no panel closes the open one;
-#   - a press gives the content a little and lets it go;
+#   - a cell hidden, hidden half way through a fade, or made again draws
+#     its state at once; a theme change mid-hover follows at once; a
+#     finger's tap leaves no hover;
+#   - the line grows from the middle; a press gives a little and lets go;
 #   - bar mode's choice wears the square accent ring, and only it;
 #   - once one tip has shown, the next cell's shows at once, and a press
 #     puts the tip away;
@@ -60,6 +66,12 @@ module qs.services
 singleton Theme 1.0 Theme.qml
 singleton Ui 1.0 Ui.qml
 singleton Shortcuts 1.0 Shortcuts.qml
+singleton Appearance 1.0 Appearance.qml
+EOF
+cat >"$work/imports/qs/services/Appearance.qml" <<'EOF'
+pragma Singleton
+import QtQuick
+QtObject { property real textScale: 1 }
 EOF
 cat >"$work/imports/qs/services/Theme.qml" <<'EOF'
 pragma Singleton
@@ -76,6 +88,7 @@ QtObject {
     property color danger: "#e0565b"
     property color dangerSoft: "#4a2224"
     property int borderWidth: 1
+    property int radiusSmall: 6
     property bool reducedMotion: true
     property int motion: reducedMotion ? 0 : 160
     property int motionFast: reducedMotion ? 0 : 110
@@ -108,6 +121,8 @@ Item {
     property bool barOnTop: false
     property bool launcherOpen: false
     property string debugHover: ""
+    property string panelScreen: ""
+    function toggleBarMode() { page = ""; barMode = !barMode; }
     property var spans: ({})
     function setAnchor(page, screenName, x, width) { const s = Object.assign({}, spans); s[page] = width; spans = s; }
     function open(name) { page = name; barMode = false; }
@@ -151,15 +166,26 @@ import qs.services
 Item {
     id: host
     width: 600
-    height: 200
+    height: 300
 
     Row {
         id: bar
         y: 120
         height: 34
-        BarCell { id: wifi; page: "wifi"; letter: "W"; label: "Wi-Fi"; screenName: "S"; Rectangle { width: 16; height: 16 } }
-        BarCell { id: sound; page: "sound"; letter: "A"; label: "Sound"; screenName: "S"; Rectangle { width: 16; height: 16 } }
-        BarCell { id: dnd; letter: "Z"; label: "Do not disturb"; property int runs: 0; onClicked: runs++; Rectangle { width: 16; height: 16 } }
+        BarCell { id: wifi; page: "wifi"; letter: "W"; label: "Wi-Fi"; screenName: "S"; Text { text: "Wi-Fi name"; font.pixelSize: 13 } }
+        BarCell { id: sound; page: "sound"; letter: "A"; label: "Sound"; screenName: "S"; Rectangle { width: 16.4; height: 16 } }
+        BarCell { id: dnd; letter: "Z"; label: "Do not disturb"; property int runs: 0; property bool on: false; lit: on; onClicked: runs++; Rectangle { width: 16; height: 16 } }
+    }
+    // The same Wi-Fi cell on a second screen's bar.
+    Row {
+        id: other
+        y: 220
+        height: 34
+        BarCell { id: wifi2; page: "wifi"; letter: "W"; label: "Wi-Fi"; screenName: "T"; Rectangle { width: 16; height: 16 } }
+    }
+    Component {
+        id: made
+        BarCell { page: "wifi"; letter: "W"; label: "Wi-Fi"; screenName: "S"; Rectangle { width: 16; height: 16 } }
     }
 
     SignalSpy { id: wifiWidth; target: wifi; signalName: "widthChanged" }
@@ -171,39 +197,48 @@ Item {
         name: "BarCell"
         when: windowShown
 
+        function tint() { return Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16); }
+        function plain() { return Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.07); }
         function face(c) { return findChild(c, "cellFace"); }
         function tip(c) { return findChild(c, "barTip"); }
         // A real pointer always moves before it presses.
         function at(c) { mouseMove(c, c.width / 2, c.height / 2); }
         function click(c) { at(c); mouseClick(c, c.width / 2, c.height / 2); }
         function away() { mouseMove(host, 590, 10); }
+        function quiet(c) {
+            tryCompare(face(c).plate, "opacity", 0, 3000);
+            tryCompare(face(c).thread, "opacity", 0, 3000);
+            tryCompare(face(c).press, "scale", 1, 3000);
+        }
         // Every test starts from a quiet bar: what the last one left fades
         // out at its own pace first, then motion is off unless asked for.
         function init() {
             Ui.page = "";
+            Ui.panelScreen = "";
             Ui.barMode = false;
             Ui.debugHover = "";
-            for (const c of [wifi, sound, dnd]) c.selected = false;
+            Theme.text = "#f2e8e2";
+            Theme.dark = true;
+            dnd.on = false;
+            dnd.runs = 0;
+            for (const c of [wifi, sound, dnd, wifi2]) { c.selected = false; c.visible = true; }
             away();
-            for (const c of [wifi, sound, dnd]) {
-                for (const part of ["plate", "tick", "thread"]) tryCompare(face(c)[part], "opacity", 0, 3000);
-                tryCompare(face(c).press, "scale", 1, 3000);
-                tryCompare(tip(c), "shown", false, 3000);
-            }
+            for (const c of [wifi, sound, dnd, wifi2]) { quiet(c); tryCompare(tip(c), "shown", false, 3000); }
             tryCompare(Ui, "tipWarm", false, 3000);
             Theme.reducedMotion = true;
             for (const s of [wifiWidth, wifiImplicit, soundX, soundInk]) s.clear();
         }
 
-        function test_a_hover_answers_at_once_even_with_motion() {
+        function test_a_hover_is_a_plain_fill_at_once_even_with_motion() {
             Theme.reducedMotion = false;
             at(wifi);
-            compare(face(wifi).plate.opacity, 1, "the wash is there in the same frame");
-            compare(face(wifi).tick.opacity, 1, "a cell with a panel shows where it comes from");
+            compare(face(wifi).plate.opacity, 1, "the fill is there in the same frame");
+            compare(face(wifi).plate.color, plain(), "a plain, neutral fill");
+            compare(face(wifi).thread.opacity, 0, "no line on hover");
             compare(wifi.ink, Theme.text, "the ink lifts at once");
             at(dnd);
             compare(face(dnd).plate.opacity, 1);
-            compare(face(dnd).tick.opacity, 0, "a cell with no panel has no tick");
+            compare(face(dnd).thread.opacity, 0);
         }
 
         function test_leaving_fades_calmly_to_nothing() {
@@ -212,12 +247,12 @@ Item {
             away();
             verify(face(wifi).plate.opacity > 0, "leaving is not a cut");
             tryCompare(face(wifi).plate, "opacity", 0, 3000);
-            tryCompare(face(wifi).tick, "opacity", 0, 3000);
+            verify(!wifi.hovered);
         }
 
         function test_nothing_changes_size_or_touches_the_neighbour() {
             const w = wifi.width, h = wifi.height;
-            at(wifi);
+            verify(Number.isInteger(wifi.width) && Number.isInteger(sound.width) && Number.isInteger(sound.x) && Number.isInteger(dnd.x), "whole pixels: no seam at any scale");
             at(wifi);
             mousePress(wifi, wifi.width / 2, wifi.height / 2);
             mouseRelease(wifi, wifi.width / 2, wifi.height / 2);
@@ -238,8 +273,10 @@ Item {
             compare(open(), 0);
             Ui.page = "wifi";
             verify(wifi.lit);
-            compare(face(wifi).thread.opacity, 1, "the thread is drawn");
             compare(face(wifi).plate.opacity, 1);
+            compare(face(wifi).plate.color, tint(), "the accent tint");
+            compare(face(wifi).thread.opacity, 1, "the cell wears the line across it");
+            compare(face(wifi).thread.width, wifi.width);
             compare(wifi.ink, Theme.accent);
             compare(open(), 1, "one cell open");
             Ui.page = "sound";
@@ -247,32 +284,133 @@ Item {
             compare(face(wifi).thread.opacity, 0);
             compare(face(sound).thread.opacity, 1);
             compare(open(), 1, "still one cell open");
-            Ui.page = "";
-            compare(open(), 0);
-            compare(face(sound).thread.opacity, 0);
-            compare(face(sound).plate.opacity, 0);
+            dnd.on = true;
+            compare(face(dnd).plate.opacity, 1, "a switch that is on is tinted");
+            compare(face(dnd).thread.opacity, 0, "and wears no line: it opens no panel");
+        }
+
+        function test_every_way_of_closing_clears_the_cell() {
+            const ways = [() => Ui.close(), () => { Ui.page = ""; }, () => Ui.toggleBarMode()];
+            for (const shut of ways) {
+                Ui.barMode = false;
+                Ui.page = "wifi";
+                compare(face(wifi).thread.opacity, 1);
+                shut();
+                verify(!wifi.lit);
+                compare(face(wifi).plate.opacity, 0);
+                compare(face(wifi).thread.opacity, 0);
+            }
         }
 
         function test_a_click_hands_the_panel_over() {
             Ui.page = "wifi";
             click(sound);
             compare(Ui.page, "sound", "one click from one panel to the next");
+            compare(face(wifi).plate.opacity, 0);
+            compare(face(sound).plate.opacity, 1);
             click(sound);
             compare(Ui.page, "", "the same cell closes it");
+            compare(face(sound).plate.opacity, 1, "still under the pointer: the plain fill, no blink");
+            compare(face(sound).plate.color, plain());
             Ui.page = "wifi";
             click(dnd);
             compare(dnd.runs, 1);
             compare(Ui.page, "", "a cell with no panel closes the open one");
         }
 
-        function test_the_tick_grows_into_the_thread() {
+        function test_hover_and_open_are_one_fill() {
             Theme.reducedMotion = false;
             at(wifi);
             Ui.page = "wifi";
-            verify(face(wifi).thread.scale < 1, "it starts as the tick");
-            fuzzyCompare(face(wifi).thread.scale, face(wifi).tick.width / wifi.width, 0.05);
+            compare(face(wifi).plate.opacity, 1);
+            compare(face(wifi).plate.color, tint());
+            Ui.page = "";
+            compare(face(wifi).plate.opacity, 1, "hovered still: never a flick to nothing");
+            compare(face(wifi).plate.color, plain());
+            away();
+            tryCompare(face(wifi).plate, "opacity", 0, 3000);
+            Ui.page = "wifi";
+            Ui.page = "";
+            compare(face(wifi).plate.color, tint(), "fading out it keeps its tint, never turns grey");
+            tryCompare(face(wifi).plate, "opacity", 0, 3000);
+        }
+
+        function test_only_the_bar_of_the_panels_screen_marks_it() {
+            Ui.panelScreen = "S";
+            Ui.page = "wifi";
+            verify(wifi.lit);
+            verify(!wifi2.lit, "the other screen's bar stays quiet");
+            compare(face(wifi2).plate.opacity, 0);
+            compare(face(wifi2).thread.opacity, 0);
+            Ui.panelScreen = "T";
+            verify(!wifi.lit && wifi2.lit, "it follows the panel to the other screen");
+        }
+
+        function test_a_hidden_cell_never_keeps_a_hover() {
+            at(wifi);
+            compare(face(wifi).plate.opacity, 1);
+            wifi.visible = false;
+            verify(!wifi.hovered);
+            compare(face(wifi).plate.opacity, 0);
+            away();
+            wifi.visible = true;
+            verify(!wifi.hovered);
+            compare(face(wifi).plate.opacity, 0, "shown again, it is quiet");
+        }
+
+        function test_hidden_half_way_through_a_fade_ends_it() {
+            Theme.reducedMotion = false;
+            at(sound);
+            away();
+            sound.visible = false;
+            compare(face(sound).plate.opacity, 0, "no fade left half way");
+            sound.visible = true;
+            compare(face(sound).plate.opacity, 0);
+        }
+
+        function test_a_cell_made_again_draws_its_state_at_once() {
+            Theme.reducedMotion = false;
+            Ui.page = "wifi";
+            const c = made.createObject(other);
+            compare(face(c).plate.opacity, 1);
+            compare(face(c).thread.opacity, 1);
+            compare(face(c).thread.scale, 1);
+            Ui.page = "";
+            c.destroy();
+            wait(0);
+            const d = made.createObject(other);
+            compare(face(d).plate.opacity, 0);
+            compare(face(d).thread.opacity, 0);
+            d.destroy();
+            wait(0);
+        }
+
+        function test_a_theme_change_mid_hover_follows_at_once() {
+            at(wifi);
+            Theme.text = "#20242c";
+            Theme.dark = false;
+            compare(face(wifi).plate.color, Qt.rgba(0x20 / 255, 0x24 / 255, 0x2c / 255, 0.06));
+            compare(face(wifi).plate.opacity, 1);
+            compare(wifi.ink, Theme.text);
+        }
+
+        function test_a_finger_never_leaves_a_cell_lit() {
+            touchEvent(dnd).press(0, dnd, dnd.width / 2, dnd.height / 2).commit();
+            touchEvent(dnd).release(0, dnd, dnd.width / 2, dnd.height / 2).commit();
+            compare(dnd.runs, 1, "a tap runs it");
+            verify(!dnd.hovered, "no hover after a tap");
+            compare(face(dnd).plate.opacity, 0);
+            compare(face(dnd).press.scale, 1);
+        }
+
+        function test_the_line_grows_from_the_middle() {
+            Theme.reducedMotion = false;
+            Ui.page = "wifi";
+            verify(face(wifi).thread.scale < 1, "it starts short");
+            compare(face(wifi).thread.opacity, 1);
             tryCompare(face(wifi).thread, "scale", 1, 3000);
-            tryCompare(face(wifi).tick, "opacity", 0, 3000);
+            Ui.page = "";
+            tryCompare(face(wifi).thread, "opacity", 0, 3000);
         }
 
         function test_a_press_gives_and_lets_go() {
@@ -302,7 +440,6 @@ Item {
             at(sound);
             compare(tip(wifi).shown, false);
             compare(tip(sound).shown, true, "the next tip shows at once");
-            at(sound);
             mousePress(sound, sound.width / 2, sound.height / 2);
             compare(tip(sound).shown, false, "a press puts it away");
             mouseRelease(sound, sound.width / 2, sound.height / 2);

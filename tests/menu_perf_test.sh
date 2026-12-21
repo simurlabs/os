@@ -132,11 +132,15 @@ check "no layer, shader, effect or blur in the bar's cells" \
 check "a cell's moving values are never read by a binding (opacity and scale are set in handlers)" \
     bash -c 'test -s "$1" && ! grep -nE "^\s*[a-zA-Z.]+:\s*[^/]*(wash|tickLine|threadLine|plate|tick|thread)\.(opacity|scale)" "$1"' _ "${BAR_KIT[0]}"
 check "a cell answers at once: in by assignment, out by an OpacityAnimator in motionFast" \
-    bash -c 'grep -qF "if (on || Theme.reducedMotion) item.opacity = on ? 1 : 0;" "$1" && grep -qF "OpacityAnimator { id: plateOut; target: wash; to: 0; duration: Theme.motionFast" "$1" && grep -qF "ScaleAnimator { id: threadIn" "$1"' _ "${BAR_KIT[0]}"
+    bash -c 'grep -qF "if (lifted || Theme.reducedMotion || !visible) wash.opacity = lifted ? 1 : 0;" "$1" && grep -qF "OpacityAnimator { id: fade; target: wash; to: 0; duration: Theme.motionFast" "$1" && grep -qF "ScaleAnimator { id: grow; target: threadLine" "$1"' _ "${BAR_KIT[0]}"
 check "a cell never changes size by itself: no animated width, bar mode unfolds in one frame" \
-    bash -c '! grep -qE "Behavior on implicitWidth" "$1" && grep -qF "implicitWidth: row.implicitWidth + horizontalPadding * 2" "$1"' _ "${BAR_KIT[1]}"
-check "the open panel's card carries its cell's thread, as wide as the cell" \
-    bash -c 'grep -qF "Ui.spanFor(Ui.page" "$1" && grep -qF "Math.round(root.width));" "$2" && grep -qF "function spanFor(page, screenName)" "$3"' _ "$PANEL" "${BAR_KIT[1]}" "$ROOT/shell/services/Ui.qml"
+    bash -c '! grep -qE "Behavior on implicitWidth" "$1" && grep -qF "implicitWidth: Math.ceil(row.implicitWidth + horizontalPadding * 2" "$1"' _ "${BAR_KIT[1]}"
+check "a hover is one plain fill: the only line is the open cell's own, none on the panel" \
+    bash -c '[[ $(grep -cE "^\s*color: Theme.accent$" "$1") -eq 1 ]] && grep -qF "readonly property bool lined: open && threaded" "$1" && ! grep -qE "spanFor|Ui\.spans" "$2" "$3"' _ "${BAR_KIT[0]}" "$PANEL" "$ROOT/shell/services/Ui.qml"
+check "only the bar of the panel's screen marks its cell" \
+    bash -c 'grep -qF "Ui.panelScreen === screenName" "$1" && grep -qF "Ui.panelScreen = win.modelData ? win.modelData.name : \"\";" "$2"' _ "${BAR_KIT[1]}" "$PANEL"
+check "hover follows a hovering pointer only (no touch), on whole pixels" \
+    bash -c 'grep -qF "acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad" "$1" && ! grep -qF "hoverEnabled: true" "$1" && grep -qF "implicitWidth: Math.ceil(" "$1" && grep -qF "antialiasing: false" "$2"' _ "${BAR_KIT[1]}" "${BAR_KIT[0]}"
 check "the panels open with render-thread animators" bash -c 'grep -qF "OpacityAnimator {" "$1" && grep -qF "ScaleAnimator {" "$1" && ! grep -qE "NumberAnimation" "$1"' _ "$PANEL"
 check "no monospace and no capitals in the menu, the panels or their parts" \
     bash -c '! grep -nE "fontMono|JetBrains|text\.toUpperCase\(\)|Font\.AllUppercase|letterSpacing: [0-9]" "$@"' _ "${FAMILY_FILES[@]}"

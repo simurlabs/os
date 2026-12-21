@@ -11,13 +11,15 @@ Item {
     id: root
     property string page: ""
     property string label: ""
-    property bool lit: page !== "" && Ui.page === page
+    // Open only on the bar of the screen its panel stands on (ADR 0256).
+    property bool lit: page !== "" && Ui.page === page && (Ui.panelScreen === "" || screenName === "" || Ui.panelScreen === screenName)
     property bool alert: false
     property real horizontalPadding: 12
     property real spacing: 8
-    // Under the pointer, or forced for a preview (SIMURVAN_DEBUG_HOVER=<the
-    // cell's letter>; Ui reads it once).
-    readonly property bool hovered: mouse.containsMouse || (Ui.debugHover !== "" && Ui.debugHover === letter)
+    // Under a pointer that hovers (a mouse or a touchpad; a finger never
+    // leaves a cell lit), while the cell is shown; or forced for a preview
+    // (SIMURVAN_DEBUG_HOVER=<the cell's letter>; Ui reads it once).
+    readonly property bool hovered: visible && (hover.hovered || (Ui.debugHover !== "" && Ui.debugHover === letter))
     readonly property color ink: alert ? Theme.danger : (lit ? Theme.accent : (hovered || (Ui.barMode && selected) ? Theme.text : Theme.subtext))
     property string screenName: ""
     // false: a left click only runs `clicked` (the layout cell switches
@@ -38,7 +40,8 @@ Item {
     readonly property bool badged: Ui.barMode && letter !== ""
     // Never animated (ADR 0256): bar mode unfolds in one frame, and nothing
     // a hover, a press or an open panel does changes a cell's size.
-    implicitWidth: row.implicitWidth + horizontalPadding * 2 + (badged ? 20 : 0)
+    // Whole pixels, so cells side by side meet without a seam at any scale.
+    implicitWidth: Math.ceil(row.implicitWidth + horizontalPadding * 2 + (badged ? 20 : 0))
     implicitHeight: parent ? parent.height : 34
     width: implicitWidth
     height: implicitHeight
@@ -61,7 +64,7 @@ Item {
     function report() {
         if (root.page === "" || root.screenName === "" || !root.visible) return;
         const p = root.mapToItem(null, root.width / 2, 0);
-        Ui.setAnchor(root.page, root.screenName, Math.round(p.x), Math.round(root.width));
+        Ui.setAnchor(root.page, root.screenName, Math.round(p.x));
     }
     onXChanged: Qt.callLater(report)
     onWidthChanged: Qt.callLater(report)
@@ -75,7 +78,7 @@ Item {
         open: root.lit
         focused: Ui.barMode && root.selected
         alert: root.alert
-        points: root.page !== "" && root.clickOpens
+        threaded: root.page !== ""
         press: row
     }
     Row {
@@ -103,17 +106,20 @@ Item {
             color: root.selected ? Theme.accentInk : Theme.accent
         }
     }
+    HoverHandler {
+        id: hover
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        cursorShape: Qt.PointingHandCursor
+        onHoveredChanged: if (!hovered) root.tipHeld = false
+    }
     MouseArea {
         id: mouse
         anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
         acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
         onPressed: root.tipHeld = true
-        onExited: root.tipHeld = false
         onClicked: m => m.button === Qt.RightButton ? root.secondary() : (m.button === Qt.MiddleButton ? root.middleClicked() : root.activate())
     }
     // A press puts the tip away until the pointer leaves and comes back.
     property bool tipHeld: false
-    BarTip { objectName: "barTip"; target: root; hovered: mouse.containsMouse && Ui.page === "" && !root.tipHeld; text: root.tip; keys: root.page !== "" ? Shortcuts.of(root.page) : [] }
+    BarTip { objectName: "barTip"; target: root; hovered: root.visible && hover.hovered && Ui.page === "" && !root.tipHeld; text: root.tip; keys: root.page !== "" ? Shortcuts.of(root.page) : [] }
 }
