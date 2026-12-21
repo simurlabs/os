@@ -34,6 +34,7 @@ macro_rules! tell {
     };
 }
 
+mod about_panel;
 mod appearance_panel;
 mod apps;
 mod apps_live;

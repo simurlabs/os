@@ -1898,6 +1898,13 @@ fn finish<E: Exec>(m: &Machine<E>, j: &mut Entry, result: &str) {
         result: result.to_owned(),
     };
     let _ = journal::write(m, j);
+    // ADR 0257: the day of the last kept update outlives the next journal.
+    if result.starts_with("updated") {
+        let _ = crate::write_atomic(
+            &m.path(journal::LAST_UPDATED),
+            format!("{}\n", j.started).as_bytes(),
+        );
+    }
 }
 
 /// Whether a process holds pacman's database lock in this root: libalpm
@@ -2831,6 +2838,35 @@ mod tests {
 
     fn read(p: &Path) -> String {
         std::fs::read_to_string(p).unwrap_or_default()
+    }
+
+    /// ADR 0257: an update that ends kept leaves the day it started in a
+    /// mark of its own, and a later one that changed nothing (it replaces
+    /// the journal) or was undone leaves that mark as it was, so About
+    /// still says when the system was last updated.
+    #[test]
+    fn the_last_kept_update_outlives_a_later_one_that_changed_nothing() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let m = machine(r, Script::default());
+        let entry = |started| Entry {
+            started,
+            phase: Phase::Started,
+            desktop: Vec::new(),
+            known: Vec::new(),
+            root: None,
+            boot: None,
+        };
+        let mark = r.join(journal::LAST_UPDATED.trim_start_matches('/'));
+        finish(&m, &mut entry(1_765_000_000), "updated, snapshots 4..5");
+        assert_eq!(read(&mark), "1765000000\n");
+        finish(&m, &mut entry(1_765_100_000), "nothing changed");
+        finish(&m, &mut entry(1_765_200_000), "undone: x");
+        finish(&m, &mut entry(1_765_300_000), "stopped: y");
+        assert_eq!(read(&mark), "1765000000\n");
+        assert_eq!(phase(r), "finished");
+        finish(&m, &mut entry(1_765_400_000), "updated, snapshots 8..9");
+        assert_eq!(read(&mark), "1765400000\n");
     }
 
     #[test]

@@ -756,15 +756,26 @@ check "ADR 0255: Segmented and the keyboard chips move the way they are drawn ri
 
 # ---- ADR 0218: what the About and Time zone panels say
 A=$ROOT/shell/services/About.js
-tally < <(js "$A" '
+tally < <(TZ=UTC js "$A" '
 ok("0218: sizes in binary units", bytes(16514838528) === "15.4 GB" && bytes(512110190592) === "477 GB" && bytes(1023) === "1023 B" && bytes(0) === "" && bytes(undefined) === "");
 ok("0218: how long it has run", uptime(3 * 86400 + 4 * 3600 + 60) === "3 days, 4 hours" && uptime(86400) === "1 day" && uptime(2 * 3600 + 5 * 60) === "2 hours, 5 minutes" && uptime(60) === "1 minute" && uptime(30) === "0 minutes" && uptime(-1) === "");
 ok("0218: the disk line", disk(120 * 1073741824, 476 * 1073741824) === "120 GB free of 476 GB" && disk(1, 0) === "");
 const m = { system: "Simurvan", version: "0.1.0-alpha.2", build: "2026-12-16", model: "Dell Latitude 5420", cpu: "Intel Core i5-1145G7", cores: 8, memory_bytes: 17179869184, gpus: ["Intel Iris Xe Graphics"], disk_bytes: 512110190592, disk_free_bytes: 300000000000, kernel: "6.12.4-arch1-1", boot: "UEFI", firmware_version: "1.23.0", hostname: "simurgh", uptime_seconds: 3700, architecture: "x86_64" };
 const r = rows(m);
-ok("0218: the rows, in order", r.map(x => x[0]).join("|") === "Computer|Processor|Memory|Graphics|Disk|Kernel|Firmware|Name|Running for" && r[1][1] === "Intel Core i5-1145G7 · 8 threads" && r[6][1] === "UEFI 1.23.0");
+ok("0218, 0257: the rows, in the order of their groups (memory, disk and running time are the glance)", r.map(x => x[0]).join("|") === "Computer|Processor|Graphics|Firmware|Architecture|Kernel|Desktop shell" && r[1][1] === "Intel Core i5-1145G7 · 8 threads" && r[3][1] === "UEFI 1.23.0");
 ok("0218: what the machine did not say is left out, never made up", rows({ kernel: "6.12" }).map(x => x[0]).join() === "Kernel" && rows(null).length === 0);
-ok("0218: copied as plain text with the version first", text(m).split("\n")[0] === "Simurvan 0.1.0-alpha.2 (2026-12-16)" && text(m).indexOf("Architecture: x86_64\n") > 0);
+ok("0218, 0257: copied as plain text with the version first", text(m).split("\n")[0] === "Simurvan 0.1.0-alpha.2" && text(m).split("\n")[1] === "Build: 2026-12-16" && text(m).indexOf("Architecture: x86_64\n") > 0);
+const f = Object.assign({}, m, { channel: "testing", revision: "r1500.g0123abcd", built_at: 1797800000, quickshell_version: "0.3.2", hyprland_version: "0.52.1", memory_available_bytes: 8589934592, packages: 1043, installed_at: 1796700000, updated_at: 1797830000, displays: [{ name: "eDP-1", title: "BOE NE135", width: 2880, height: 1920, refresh: 119.98, scale: 2 }, { name: "DP-1", title: "", width: 2560, height: 1440, refresh: 59.94, scale: 1 }] });
+ok("0257: the channel and the build, as people read them", channel("testing") === "Testing" && channel("stable") === "Stable" && channel("mine") === "" && channel(undefined) === "" && build("r1500.g0123abcd") === "1500 · 0123abcd" && buildLine(f) === "Build 1500 · 0123abcd, 20 December 2026" && buildLine({ build: "rolling" }) === "Build rolling" && buildLine({}) === "");
+ok("0257: dates and screens", date(1797800000) === "20 December 2026" && isoDate(1797800000) === "2026-12-20" && date(0) === "" && screen(f.displays[0]) === "2880 × 1920 · 120 Hz · 2×" && screen(f.displays[1]) === "2560 × 1440 · 59.94 Hz" && screen({ width: 0, height: 0 }) === "" && hz(143.97) === "144 Hz");
+const g = groups(f);
+ok("0257: two groups, each row from the machine", g.map(x => x.title).join("|") === "This computer|Software" && g[0].rows.map(x => x[0]).join("|") === "Computer|Processor|Graphics|Display 1|Display 2|Firmware|Architecture" && g[0].rows[3][1] === "2880 × 1920 · 120 Hz · 2× · BOE NE135" && g[1].rows.map(x => x.join("=")).join("|") === "Kernel=6.12.4-arch1-1|Desktop shell=0.1.0-alpha.2 · Quickshell 0.3.2|Compositor=Hyprland 0.52.1|Packages=1043|Installed=8 December 2026|Last update=21 December 2026");
+ok("0257: what the machine did not say has no row and no group", groups({ kernel: "6.12" }).length === 1 && groups({ kernel: "6.12" })[0].rows.length === 1 && groups({}).length === 0 && groups(null).length === 0 && JSON.stringify(groups(f)).indexOf("nknown") < 0);
+const gl = glance(f);
+ok("0257: memory, disk and running time at a glance", gl.map(x => x[0]).join("|") === "Memory|Disk|Running for" && gl[0][1] === "8 GB" && gl[0][2] === "used of 16 GB" && gl[0][3] === 0.5 && gl[1][2] === "used of 477 GB" && gl[2][1] === "1 h 1 min" && gl[2][2] === "as simurgh");
+ok("0257: no figure the machine did not give", glance({ memory_bytes: 4294967296 }).map(x => x.join("/")).join("|") === "Memory/4 GB/installed/-1" && glance({}).length === 0 && uptimeShort(3 * 86400 + 4 * 3600) === "3 d 4 h" && uptimeShort(600) === "10 min");
+const t = text(f).split("\n");
+ok("0257: the copied text, for a bug report", t[0] === "Simurvan 0.1.0-alpha.2 (testing)" && t[1] === "Build: r1500.g0123abcd, 2026-12-20" && t.indexOf("Display: eDP-1 2880x1920 @ 120 Hz, scale 2, BOE NE135") > 0 && t.indexOf("Display: DP-1 2560x1440 @ 59.94 Hz, scale 1") > 0 && t.indexOf("Memory: 8 GB used of 16 GB") > 0 && t.indexOf("Desktop shell: 0.1.0-alpha.2, Quickshell 0.3.2") > 0 && t.indexOf("Compositor: Hyprland 0.52.1") > 0 && t.indexOf("Packages: 1043") > 0 && t.indexOf("Installed: 2026-12-08") > 0 && t.indexOf("Last update: 2026-12-21") > 0 && t.indexOf("Uptime: 1 hour, 1 minute") > 0 && text(f).indexOf("simurgh") < 0 && t[t.length - 1] === "" && t.every(l => l === "" || /^[^:]+: |^Simurvan /.test(l)));
 ')
 check "ADR 0218: the About page reads its words from About.js" grep -qF 'import "../../services/About.js" as AboutText' "$ROOT/shell/panels/pages/AboutPage.qml"
 Z=$ROOT/shell/services/TimeZones.js
