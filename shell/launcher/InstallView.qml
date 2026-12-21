@@ -61,15 +61,17 @@ FocusScope {
         return true;
     }
     // Up and Down while an app's button has the keys: the keys follow
-    // the choice to the next app's button.
+    // the choice to the next app's button, in this same key press. The
+    // list makes the rows coming into view at its next layout (the next
+    // frame), so a key pressed before it, as soon as the page opens,
+    // would find no row there: lay the list out now.
     function choose(i) {
+        const onButton = root.Window.activeFocusItem?.isRowAction === true;
         root.sel = i;
+        list.forceLayout();
         list.positionViewAtIndex(i, ListView.Contain);
-        const f = root.Window.activeFocusItem;
-        if (f && f !== root && f.isRowAction) {
-            const it = list.itemAtIndex(i);
-            if (it) it.button.forceActiveFocus();
-        }
+        if (onButton)
+            list.itemAtIndex(i).button.forceActiveFocus();
     }
     Keys.onPressed: event => {
         Ui.keysShown = true;

@@ -84,7 +84,11 @@ of the menu found more:
    walks into its controls, Shift+Tab out to the strip. On the Install
    page Space installs or removes the app chosen as Enter does, the app
    chosen wears the ring while the page has the keys, and Up and Down from
-   an app's button carry the keys to the next app's button.
+   an app's button carry the keys to the next app's button in that same
+   key press. The list makes the rows that come into view only at its
+   next layout, on the next frame; a key pressed before it (as soon as
+   the page opens) found no row there and the keys stayed behind, so the
+   page lays the list out first (`forceLayout`).
 8. **No footer of key hints; one list of the keys.** ADR 0218 decision 6
    holds: the menu shows no row of keys. The ring is the hint: Tab moves
    it, and where it lands says what Enter will open. Every key inside the
@@ -96,9 +100,12 @@ of the menu found more:
    them and a chord pressed is still asked of the desktop's keys.
    docs/KEYBINDINGS.md has an "Inside the menu" section, row for row the
    same list. tests/shell_keys_test.sh fails when the menu (Launcher and
-   the Appearance, Install and Keyboard pages) answers a Qt key that no
-   listed key names, or a Ctrl or Alt key not listed with its modifier,
-   or when the guide's section differs from the list.
+   the Appearance, Install and Keyboard pages) answers a key that is not
+   listed as the very chord it is: each key the code answers is read with
+   the Ctrl and Alt of its own clause (`k === Qt.Key_Down || (ctrl && k
+   === Qt.Key_J)` is plain Down and Ctrl+J), so plain J on the Keyboard
+   page is not covered by Ctrl+J. It also fails when the guide's section
+   differs from the list.
 9. **Speed.** Nothing here runs per frame or per search: a key computes
    one small step; the rings are bindings on a property that changes on
    a key. The menu's budget (tests/menu_perf_test.sh) is unchanged.
@@ -118,7 +125,9 @@ of the menu found more:
   Segmented right to left and the Install page, and at a small menu of
   the menu's own parts (AppTile, the Sound LiveTile, MenuTab) driven by
   `keyOwner`: one ring as Tab walks, Space on the Sound tile mutes and
-  types nothing, typing on the strip with a page open searches. It runs
+  types nothing, typing on the strip with a page open searches. The
+  window's next frame is held back, so its keys land before any part
+  lays itself out at that frame, as on a fast machine. It runs
   in CI with small stand-ins for the two shell-runtime modules a tile
   imports (an app's icon path and its icon picture).
 - Not checked: a screen reader walking the strip; a real session's key

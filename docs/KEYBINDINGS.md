@@ -121,6 +121,8 @@ when the menu answers a key that is not here.
 | `Esc` | Clear, back, then close |
 | `←→` | Install: section before, after |
 | `Space` | Install: add or remove the app |
+| `J` | Keyboard: the next row, as ↓ |
+| `K` | Keyboard: the row before, as ↑ |
 | `Delete` | Keyboard: remove, press twice |
 | `Alt+↑↓` | Keyboard: move a layout |
 

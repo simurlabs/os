@@ -165,9 +165,13 @@ ok("a chord pressed is still asked of the desktop's keys", g("sheetFind") == ["w
 ok("Actions builds the panel's sheet from actions.json and MenuText.keys",
    'import "MenuText.js" as MenuText' in aq and "readonly property var keysPanel: KeysLogic.sheet(data, MenuText.keys)" in aq and "KeysLogic.find(Actions.all, chord)" in kp)
 
-# Every key the menu answers is on the list: the menu and the pages
-# inside its card. A Qt key read there is a key of a listed chord, and a
-# line that reads Ctrl or Alt names a key listed with that modifier.
+# Every key the menu answers is on the list, as the chord it is: the
+# menu and the pages inside its card. Each Qt key the code answers (=== or
+# a range, or a case of a switch; a guard with !== leaves its key alone)
+# is read with the modifiers of its own clause, the part of the condition
+# around it up to an || at its level: `k === Qt.Key_Down || (ctrl && k
+# === Qt.Key_J)` is plain Down and Ctrl+J. A listed chord must have the
+# same Ctrl and Alt (Shift is how Backtab is pressed).
 QT_TOKEN = {"Backtab": "Tab", "Return": "Enter", "Enter": "Enter", "Escape": "Esc", "PageUp": "Page Up", "PageDown": "Page Down",
             "Left": "←", "Right": "→", "Up": "↑", "Down": "↓"}
 def covers(token, qt):
@@ -178,24 +182,52 @@ def covers(token, qt):
     if m and re.fullmatch(r"\d", qt):
         return int(m.group(1)) <= int(qt) <= int(m.group(2))
     return token == want
-def listed(qt, mod=None):
-    return any(covers(k[-1], qt) and (mod is None or mod in k) and (qt != "Backtab" or "SHIFT" in k) for _, _, k in mk)
+def listed(qt, mods):
+    return any(covers(k[-1], qt) and set(k[:-1]) - {"SHIFT"} == mods and (qt != "Backtab" or "SHIFT" in k) for _, _, k in mk)
+def clause(line, p, q):
+    """The text of the conditions that hold for line[p:q]: what is joined
+    to it by && out to the line's ends, leaving out every alternative of
+    an || it is one side of."""
+    def walk(i, step, opener, closer):
+        depth, part, skip = 0, [], False
+        while 0 <= i < len(line):
+            c = line[i]
+            if c == closer:
+                depth += 1
+            elif c == opener:
+                if depth > 0:
+                    depth -= 1
+                else:
+                    skip = False  # out of the group the || was in
+            elif depth == 0 and c == "|" and 0 <= i + step < len(line) and line[i + step] == "|":
+                skip = True
+            if not skip:
+                part.append(c)
+            i += step
+        return "".join(part[::step])
+    return walk(p - 1, -1, "(", ")") + line[p:q] + walk(q, 1, ")", "(")
+def modifiers(text):
+    text = re.sub(r"!\s*\((?:[^()]|\([^()]*\))*\)", "", text)
+    mods = set()
+    if re.search(r"\bctrl\b|ControlModifier", text):
+        mods.add("CTRL")
+    if re.search(r"\balt\b|AltModifier", text):
+        mods.add("ALT")
+    return mods
 menu_files = ["shell/launcher/Launcher.qml", "shell/launcher/InstallView.qml", "shell/launcher/AppearanceView.qml", "shell/launcher/KeyboardView.qml"]
-missing, unmod = set(), set()
+missing = set()
 for f in menu_files:
     for line in rd(f).splitlines():
-        found = re.findall(r"Qt\.Key_(\w+)", line)
-        for qt in found:
-            if not listed(qt):
-                missing.add(f.split("/")[-1] + ": " + qt)
-        # A key compared as equal (a guard that compares with !== is a
-        # key the line leaves alone).
-        eq = re.findall(r"(?:===|>=|<=)\s*Qt\.Key_(\w+)", line)
-        for word, mod in (("ctrl &&", "CTRL"), ("ControlModifier", "CTRL"), ("alt &&", "ALT"), ("AltModifier", "ALT")):
-            if eq and word in line and not any(listed(qt, mod) for qt in eq):
-                unmod.add(f.split("/")[-1] + ": " + mod + " " + "/".join(eq))
-ok("every key the menu answers is on the list (" + ", ".join(sorted(missing)) + ")", mk and all(rd(f) for f in menu_files) and not missing)
-ok("every Ctrl or Alt key the menu answers is on the list with it (" + ", ".join(sorted(unmod)) + ")", mk and not unmod)
+        for m in re.finditer(r"(?:===|>=|<=|\bcase)\s*Qt\.Key_(\w+)", line):
+            mods = modifiers(clause(line, m.start(), m.end()))
+            if not listed(m.group(1), mods):
+                missing.add(f.split("/")[-1] + ": " + "+".join(sorted(mods) + [m.group(1)]))
+ok("the clause of a key says its modifiers", [sorted(modifiers(clause(l, l.index("Qt.Key_" + k), l.index("Qt.Key_" + k) + 7 + len(k)))) for l, k in [
+       ("} else if (k === Qt.Key_Down || (ctrl && k === Qt.Key_J))", "Down"), ("} else if (k === Qt.Key_Down || (ctrl && k === Qt.Key_J))", "J"),
+       ("if (ctrl && (k === Qt.Key_Tab || k === Qt.Key_Backtab)) {", "Backtab"), ("} else if ((event.modifiers & Qt.AltModifier) && (event.key === Qt.Key_Up || event.key === Qt.Key_Down)) {", "Down"),
+       ("const next = x(event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier));", "Tab"), ("if (alt && win.home && k >= Qt.Key_1 && k <= Qt.Key_6) {", "6")]]
+   == [[], ["CTRL"], ["CTRL"], ["ALT"], [], ["ALT"]])
+ok("every key the menu answers is on the list, with its own modifiers (" + ", ".join(sorted(missing)) + ")", mk and all(rd(f) for f in menu_files) and not missing)
 
 # docs/KEYBINDINGS.md writes the same list out, row for row.
 kb = rd("docs/KEYBINDINGS.md")

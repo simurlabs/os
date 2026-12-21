@@ -15,7 +15,8 @@
 #     right-to-left page Left goes to the next option;
 #   - the Install page: Space installs the app chosen, Tab walks Back and
 #     each app's button, Up and Down carry the keys to the next app's
-#     button, Enter there installs it, Esc goes back;
+#     button in the same press, as soon as the page opens, Enter there
+#     installs it, Esc goes back;
 #   - a small menu of the menu's own parts (AppTile, the Sound LiveTile,
 #     MenuTab) driven by its own key decision (MenuText.keyOwner): Tab
 #     carries one ring from the rows to the strip, a tile chosen while the
@@ -417,33 +418,51 @@ Item {
             const v = installLoader.item;
             v.forceActiveFocus();
             Installs.added = [];
-            keyClick(Qt.Key_Down);
-            keyClick(Qt.Key_Space);
-            compare(Installs.added.join(), "go", "Space installs the app chosen");
-            keyClick(Qt.Key_Return);
-            compare(Installs.added.join(), "go,go", "Enter too");
+            // Keys pressed the moment the page opens, before the list has
+            // drawn a frame (its rows past the first are made at its next
+            // layout): Down from the first app's button carries the keys
+            // to the next app's button at once, and Enter installs that app.
             keyClick(Qt.Key_Tab);
             compare(v.Window.activeFocusItem.Accessible.name, "Back to the menu", "Tab reaches Back");
-            keyClick(Qt.Key_Space);
-            compare(host.installBacks, 1, "Space on Back goes back");
             keyClick(Qt.Key_Tab);
             compare(v.Window.activeFocusItem.Accessible.name, "Install", "then the first app's button");
-            compare(v.sel, 0, "and the app chosen follows it");
             compare(v.Window.activeFocusItem.parent.index, 0, "the first app's own button");
+            compare(v.sel, 0, "and the app chosen follows it");
             keyClick(Qt.Key_Down);
             compare(v.sel, 1);
             compare(v.Window.activeFocusItem.isRowAction, true, "Down carries the keys to an app's button");
             compare(v.Window.activeFocusItem.parent.index, 1, "the next app's own button");
             keyClick(Qt.Key_Return);
-            compare(Installs.added.join(), "go,go,go", "Enter on it installs that app");
+            compare(Installs.added.join(), "go", "Enter on it installs that app");
+            keyClick(Qt.Key_Up);
+            compare(v.Window.activeFocusItem.parent.index, 0, "Up carries them back");
             keyClick(Qt.Key_Escape);
-            compare(host.installBacks, 2, "Esc goes back");
+            compare(host.installBacks, 1, "Esc from a button goes back");
+            // From the page itself, opened again: Space and Enter install
+            // the app chosen, Space on Back goes back.
+            installLoader.active = false;
+            installLoader.active = true;
+            tryVerify(() => installLoader.item !== null);
+            const p = installLoader.item;
+            p.forceActiveFocus();
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_Space);
+            compare(Installs.added.join(), "go,go", "Space installs the app chosen");
+            keyClick(Qt.Key_Return);
+            compare(Installs.added.join(), "go,go,go", "Enter too");
+            keyClick(Qt.Key_Tab);
+            compare(p.Window.activeFocusItem.Accessible.name, "Back to the menu", "Tab from the page reaches Back");
+            keyClick(Qt.Key_Space);
+            compare(host.installBacks, 2, "Space on Back goes back");
             installLoader.active = false;
         }
     }
 }
 EOF
-QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$RUNNER" -import "$work/imports" -input "$work/tst_menu_keys.qml" >"$work/out" 2>&1
+# The window's next frame is held back (QT_QPA_UPDATE_IDLE_TIME), so the
+# keys land before the parts lay themselves out at that frame, as they do
+# on a fast machine whatever its speed here.
+QT_QPA_UPDATE_IDLE_TIME=10000 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$RUNNER" -import "$work/imports" -input "$work/tst_menu_keys.qml" >"$work/out" 2>&1
 rc=$?
 grep -E '^(PASS|FAIL!|QWARN|Totals)|Loc:|Actual|Expected|error|Error|[Ww]arning' "$work/out"
 if ((rc != 0)); then

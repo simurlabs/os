@@ -505,6 +505,8 @@ var keys = [
     { key: ["Esc"], title: "Clear, back, then close" },
     { key: ["←→"], title: "Install: section before, after" },
     { key: ["Space"], title: "Install: add or remove the app" },
+    { key: ["J"], title: "Keyboard: the next row, as ↓" },
+    { key: ["K"], title: "Keyboard: the row before, as ↑" },
     { key: ["Delete"], title: "Keyboard: remove, press twice" },
     { key: ["ALT", "↑↓"], title: "Keyboard: move a layout" }
 ];
