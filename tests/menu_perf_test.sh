@@ -100,7 +100,7 @@ PANEL=$ROOT/shell/panels/Panel.qml
 FAMILY=$(find "$ROOT/shell/components" "$ROOT/shell/panels" "$ROOT/shell/launcher" -name '*.qml' ! -name 'BarCell.qml' ! -name 'BarTip.qml' ! -name 'Card.qml')
 mapfile -t FAMILY_FILES <<<"$FAMILY"
 check "the panels are the shell's surface: square, no frame, never unmapped" \
-    bash -c 'grep -qF "Surface {" "$1" && ! grep -qF "Card {" "$1" && ! grep -qF "frame: true" "$1" && grep -qF "visible: true" "$1" && grep -qF "layer: open ? WlrLayer.Overlay : WlrLayer.Background" "$1" && grep -qF "keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None" "$1" && grep -qF "mask: open ? null : closedMask" "$1"' _ "$PANEL"
+    bash -c 'grep -qF "Surface {" "$1" && ! grep -qF "Card {" "$1" && ! grep -qF "frame: true" "$1" && grep -qF "visible: true" "$1" && grep -qF "layer: open ? WlrLayer.Overlay : WlrLayer.Background" "$1" && grep -qF "keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None" "$1" && grep -qF "mask: open ? openMask : closedMask" "$1" && grep -qF "intersection: Intersection.Subtract" "$1"' _ "$PANEL"
 check "the VM tests find an open panel on the overlay level, not just its layer" bash -c 'grep -qF "[[ \$1 == simurvan-panel || \$1 == simurvan-menu ]] && q=" "$1" && grep -qF ".levels[\"3\"]" "$1"' _ "$ROOT/tests/e2e/panels-guest.sh"
 check "a panel clips at the card's edge, not its padding, so focus rings stay whole" python3 - "$PANEL" <<'PY'
 import re, sys
@@ -109,6 +109,38 @@ room = re.search(r"Item \{\s*id: room\s*anchors\.fill: parent\s*clip: true", s)
 scope = re.search(r"FocusScope \{\s*id: scope\s*anchors\.fill: parent\s*anchors\.margins: 18\s*(\w+)", s)
 sys.exit(0 if room and scope and room.start() < scope.start() and scope.group(1) != "clip" else 1)
 PY
+# ADR 0256: the bar's cells answer at almost no cost on every machine,
+# software rendering included: their states are a few rectangles whose
+# opacity and scale move by render-thread animators started from change
+# handlers; nothing animates by script, colour or layout, nothing is a
+# layer or a shader, and no binding reads a value that moves.
+BAR_KIT=("$ROOT/shell/components/CellFace.qml" "$ROOT/shell/components/BarCell.qml" "$ROOT/shell/components/BarTip.qml" "$ROOT/shell/bar/Bar.qml" "$ROOT/shell/bar/Tray.qml")
+check "the bar's cells answer through CellFace (cells, the launcher, the tray)" \
+    bash -c 'grep -qF "CellFace {" "$1" && [[ $(grep -c "CellFace {" "$2") -ge 1 ]] && grep -qF "CellFace {" "$3"' _ "${BAR_KIT[1]}" "${BAR_KIT[3]}" "${BAR_KIT[4]}"
+check "the bar animates by render-thread animators only: no script, colour or layout animation" \
+    bash -c 'for f; do test -s "$f" || exit 1; done; ! grep -nE "\b(NumberAnimation|PropertyAnimation|ColorAnimation|SmoothedAnimation|SpringAnimation|AnchorAnimation|ParentAnimation)\b|Behavior on (width|height|x |implicitWidth|implicitHeight|color|anchors)" "$@"' _ "${BAR_KIT[@]}"
+check "every Behavior in the bar is an animator" \
+    python3 - "${BAR_KIT[@]}" <<'PY'
+import re, sys
+for f in sys.argv[1:]:
+    for m in re.finditer(r"Behavior on (\w+)\s*\{\s*(\w+)", open(f).read()):
+        if not m.group(2).endswith("Animator"):
+            sys.exit(1)
+PY
+check "no layer, shader, effect or blur in the bar's cells" \
+    bash -c 'for f; do test -s "$f" || exit 1; done; ! grep -nE "layer\.enabled|ShaderEffect|MultiEffect|FastBlur|GaussianBlur|OpacityMask|DropShadow" "$@"' _ "${BAR_KIT[@]}"
+check "a cell's moving values are never read by a binding (opacity and scale are set in handlers)" \
+    bash -c 'test -s "$1" && ! grep -nE "^\s*[a-zA-Z.]+:\s*[^/]*(wash|tickLine|threadLine|plate|tick|thread)\.(opacity|scale)" "$1"' _ "${BAR_KIT[0]}"
+check "a cell answers at once: in by assignment, out by an OpacityAnimator in motionFast" \
+    bash -c 'grep -qF "if (lifted || Theme.reducedMotion || !visible) wash.opacity = lifted ? 1 : 0;" "$1" && grep -qF "OpacityAnimator { id: fade; target: wash; to: 0; duration: Theme.motionFast" "$1" && grep -qF "ScaleAnimator { id: grow; target: threadLine" "$1"' _ "${BAR_KIT[0]}"
+check "a cell never changes size by itself: no animated width, bar mode unfolds in one frame" \
+    bash -c '! grep -qE "Behavior on implicitWidth" "$1" && grep -qF "implicitWidth: Math.ceil(row.implicitWidth + horizontalPadding * 2" "$1"' _ "${BAR_KIT[1]}"
+check "a hover is one plain fill: the only line is the open cell's own, none on the panel" \
+    bash -c '[[ $(grep -cE "^\s*color: Theme.accent$" "$1") -eq 1 ]] && grep -qF "readonly property bool lined: open && threaded" "$1" && ! grep -qE "spanFor|Ui\.spans" "$2" "$3"' _ "${BAR_KIT[0]}" "$PANEL" "$ROOT/shell/services/Ui.qml"
+check "only the bar of the panel's screen marks its cell" \
+    bash -c 'grep -qF "Ui.panelScreen === screenName" "$1" && grep -qF "Ui.panelScreen = win.modelData ? win.modelData.name : \"\";" "$2"' _ "${BAR_KIT[1]}" "$PANEL"
+check "hover follows a hovering pointer only (no touch), on whole pixels" \
+    bash -c 'grep -qF "acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad" "$1" && ! grep -qF "hoverEnabled: true" "$1" && grep -qF "implicitWidth: Math.ceil(" "$1" && grep -qF "antialiasing: false" "$2"' _ "${BAR_KIT[1]}" "${BAR_KIT[0]}"
 check "the panels open with render-thread animators" bash -c 'grep -qF "OpacityAnimator {" "$1" && grep -qF "ScaleAnimator {" "$1" && ! grep -qE "NumberAnimation" "$1"' _ "$PANEL"
 check "no monospace and no capitals in the menu, the panels or their parts" \
     bash -c '! grep -nE "fontMono|JetBrains|text\.toUpperCase\(\)|Font\.AllUppercase|letterSpacing: [0-9]" "$@"' _ "${FAMILY_FILES[@]}"

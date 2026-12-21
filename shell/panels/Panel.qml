@@ -30,8 +30,23 @@ PanelWindow {
     color: "transparent"
     exclusionMode: ExclusionMode.Ignore
     anchors { top: true; bottom: true; left: true; right: true }
-    mask: open ? null : closedMask
+    mask: open ? openMask : closedMask
     Region { id: closedMask }
+    // Open, it takes every click but the bar's (ADR 0256): a click on
+    // another cell hands the panel over to it in one click, a click on any
+    // other part of the bar closes it there.
+    readonly property int barHeight: Layers.bar.height || 34
+    Region {
+        id: openMask
+        width: win.width
+        height: win.height
+        Region {
+            intersection: Intersection.Subtract
+            y: Ui.barOnTop ? 0 : win.height - win.barHeight
+            width: win.width
+            height: win.barHeight
+        }
+    }
     WlrLayershell.namespace: "simurvan-panel"
     WlrLayershell.layer: open ? WlrLayer.Overlay : WlrLayer.Background
     WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
@@ -56,11 +71,26 @@ PanelWindow {
     onOpenChanged: {
         if (!open) {
             reveal.stop();
-        } else if (Theme.reducedMotion) {
+        } else {
+            // The bar of this screen marks the cell (ADR 0256), no other.
+            Ui.panelScreen = win.modelData ? win.modelData.name : "";
+            arrive();
+        }
+    }
+    function arrive() {
+        if (Theme.reducedMotion) {
             card.opacity = 1;
             card.scale = 1;
         } else {
             reveal.restart();
+        }
+    }
+    // Handed over from one cell to another (ADR 0256): the card arrives
+    // over its new cell as a fresh one does.
+    Connections {
+        target: Ui
+        function onPageChanged() {
+            if (win.open) win.arrive();
         }
     }
 
@@ -72,7 +102,7 @@ PanelWindow {
         // The panels section (ADR 0028 layers).
         // ADR 0187: over the bar's cell that opens it, square to the bar,
         // never off the screen; the keys panel (no cell) in the middle.
-        readonly property int barHeight: Layers.bar.height || 34
+        readonly property int barHeight: win.barHeight
         readonly property real anchorX: Ui.anchorFor(Ui.page, win.modelData ? win.modelData.name : "")
         width: page.item && page.item.preferredWidth ? page.item.preferredWidth : (Layers.panels.width || 400)
         height: Math.min(page.item ? page.item.implicitHeight + 36 : 200, win.height - barHeight - 48)

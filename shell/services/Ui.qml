@@ -53,6 +53,9 @@ Singleton {
         a[page][screenName] = x;
         root.anchors = a;
     }
+    // The screen the open panel stands on: only that screen's bar marks
+    // the cell open (ADR 0256). Set by the panel as it opens.
+    property string panelScreen: ""
     // A panel with no cell of its own opens over its kin's: Monitors over
     // the display cell (brightness). The rest centre on the screen.
     readonly property var anchorKin: ({ "monitor": "display" })
@@ -60,6 +63,18 @@ Singleton {
         const a = root.anchors[page] || root.anchors[root.anchorKin[page] || ""];
         return a && a[screenName] !== undefined ? a[screenName] : -1;
     }
+
+    // A bar cell's tip (ADR 0190) waits a moment the first time; once one
+    // has shown, the next cell's shows at once while the pointer moves
+    // along the bar, and the wait comes back a moment after the last tip
+    // went away (ADR 0256).
+    property bool tipWarm: false
+    function tipShown() { tipCool.stop(); root.tipWarm = true; }
+    function tipHidden() { tipCool.restart(); }
+    Timer { id: tipCool; interval: 600; onTriggered: root.tipWarm = false }
+    // A preview's stand-in for the pointer: the letter of the bar cell to
+    // draw as hovered (SIMURVAN_DEBUG_HOVER=W); read once, empty in use.
+    readonly property string debugHover: Quickshell.env("SIMURVAN_DEBUG_HOVER") || ""
 
     // Bar mode (ADR 0190): the bar holds the keyboard and every cell shows
     // its letter. SUPER+X; Esc, SUPER+X again or a click elsewhere ends it.

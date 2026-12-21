@@ -19,6 +19,7 @@ designed around one rule: *it never breaks.*
 The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands in alpha 2.
 
 - The whole menu by keyboard: Tab walks the search, the results and the tabs (Settings, Install, Power), with one clear focus ring, and typing always searches; every key inside the menu is listed in the Keys panel (SUPER+/) and the keybindings guide, by [@itscallssh](https://github.com/itscallssh)
+- Make every bar cell answer at once: a plain fill on hover, a tint and a line across the cell while its panel is open, one click from one panel to the next, tips that follow the pointer without waiting, and no stuck hover, cheap even with software rendering, by [@itscallssh](https://github.com/itscallssh)
 - A new Display panel that draws your screens as they stand: drag one to arrange them, choose the main screen, turn one off, mirror one, and try it all for 15 seconds before you keep it, by [@itscallssh](https://github.com/itscallssh)
 - In VMware, the screen now comes up at your monitor's own size instead of a stretched 1280x800, by [@itscallssh](https://github.com/itscallssh)
 - Your own themes: `simurvan theme new` starts one in `~/.config/simurvan/themes`, and [docs/THEMES.md](docs/THEMES.md) shows how to send it in, by [@itscallssh](https://github.com/itscallssh)

@@ -118,7 +118,7 @@ PanelWindow {
             color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.18)
             border.color: Theme.accent
             border.width: 2
-            Behavior on y { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
+            Behavior on y { YAnimator { duration: Theme.motion; easing.type: Theme.curve } }
         }
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -200,7 +200,13 @@ PanelWindow {
                 const base = Ui.barOnTop ? 0 : h - win.barHeight;
                 target = (base + m.y) < h / 2 ? "top" : "bottom";
             }
-            onReleased: { if (dragging) Ui.setBarEdge(target); dragging = false; }
+            // A click on the bar's empty part closes the open panel (its
+            // window lets the bar's clicks through, ADR 0256).
+            onReleased: {
+                if (dragging) Ui.setBarEdge(target);
+                else if (Ui.page !== "") Ui.close();
+                dragging = false;
+            }
             onCanceled: dragging = false
         }
 
@@ -221,17 +227,25 @@ PanelWindow {
             anchors.bottom: parent.bottom
 
             // The launcher: the Simurgh in the theme's accent (ADR 0239),
-            // on a light wash of it when pointed at or open.
-            Rectangle {
+            // answering like every cell (ADR 0256): a plain fill when
+            // pointed at, tinted with the accent while the menu is open on
+            // this screen, with the line on its edge.
+            Item {
                 width: parent.height
                 height: parent.height
-                color: launchMouse.containsMouse || Ui.launcherOpen ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.16) : "transparent"
                 Accessible.role: Accessible.Button
                 Accessible.name: "Launcher"
                 Accessible.onPressAction: Ui.launcher()
-                Behavior on color { ColorAnimation { duration: Theme.motion } }
-                SimurghMark { anchors.centerIn: parent; size: Math.round(parent.height * 0.65); color: Theme.accent }
-                MouseArea { id: launchMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Ui.launcher() }
+                CellFace {
+                    hovered: launchHover.hovered
+                    pressed: launchMouse.pressed
+                    open: Ui.launcherOpen && win.here
+                    threaded: true
+                    press: launchMark
+                }
+                HoverHandler { id: launchHover; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: Qt.PointingHandCursor }
+                SimurghMark { id: launchMark; anchors.centerIn: parent; size: Math.round(parent.height * 0.65); color: Theme.accent }
+                MouseArea { id: launchMouse; anchors.fill: parent; onClicked: Ui.launcher() }
             }
 
             // Workspaces: numbered squares, 1..5 at least (more when used).
@@ -269,14 +283,14 @@ PanelWindow {
                             width: apps.length > 0 ? wsRow.implicitWidth + 12 : 22
                             height: 22
                             radius: Theme.radiusSmall
-                            color: active ? Theme.accent : (wsMouse.containsMouse ? Theme.raised : "transparent")
+                            // Pointed at: the cells' wash, at once (ADR 0256).
+                            color: active ? Theme.accent : (wsHover.hovered ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, Theme.dark ? 0.07 : 0.06) : "transparent")
                             border.color: active ? Theme.accent : (used ? Theme.border : "transparent")
                             border.width: Theme.borderWidth
                             // For a screen reader (audit UI-6): a square says nothing there.
                             Accessible.role: Accessible.Button
                             Accessible.name: "Workspace " + modelData + (active ? ", current" : "")
                             Accessible.onPressAction: Hypr.focusWorkspace(modelData)
-                            Behavior on color { ColorAnimation { duration: Theme.motion } }
                             Row {
                                 id: wsRow
                                 anchors.centerIn: parent
@@ -301,7 +315,8 @@ PanelWindow {
                                     }
                                 }
                             }
-                            MouseArea { id: wsMouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: Hypr.focusWorkspace(parent.modelData) }
+                            HoverHandler { id: wsHover; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: Qt.PointingHandCursor }
+                            MouseArea { anchors.fill: parent; onClicked: { Ui.close(); Hypr.focusWorkspace(parent.modelData); } }
                         }
                     }
                 }
@@ -408,7 +423,8 @@ PanelWindow {
         BarCell {
             id: clock
             letter: "C"
-            anchors.horizontalCenter: parent.horizontalCenter
+            // Centred on a whole pixel (ADR 0256): no half-pixel edge.
+            x: Math.round((parent.width - width) / 2)
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             page: "calendar"
@@ -557,15 +573,17 @@ PanelWindow {
                 tip: Toggles.recording ? "Recording: click to stop and keep it in Videos" : "Record an area of the screen"
                 onClicked: Toggles.toggleRecord()
                 Rectangle {
+                    id: recDot
                     anchors.verticalCenter: parent.verticalCenter
                     visible: Toggles.recording
                     width: 8; height: 8
                     color: Theme.danger
-                    SequentialAnimation on opacity {
+                    // Breathing on the render thread (ADR 0256).
+                    SequentialAnimation {
                         running: Toggles.recording && !Theme.reducedMotion
                         loops: Animation.Infinite
-                        NumberAnimation { to: 0.3; duration: 600 }
-                        NumberAnimation { to: 1; duration: 600 }
+                        OpacityAnimator { target: recDot; to: 0.3; duration: 600 }
+                        OpacityAnimator { target: recDot; to: 1; duration: 600 }
                     }
                 }
                 Icon { anchors.verticalCenter: parent.verticalCenter; visible: !Toggles.recording; name: "video"; size: 16; color: recCell.ink }
