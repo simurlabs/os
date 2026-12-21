@@ -14,7 +14,10 @@ var CAP = {
     Return: "Enter", Escape: "Esc", Space: "Space", Tab: "Tab", slash: "/", comma: ","
 };
 // More words a search finds a key by ("enter" finds SUPER Return).
-var SAY = { Return: "enter return", Esc: "esc escape", "/": "slash", "←↑↓→": "arrows left right up down", "1–9": "digits numbers" };
+var SAY = {
+    Return: "enter return", Esc: "esc escape", "/": "slash", "←↑↓→": "arrows left right up down", "1–9": "digits numbers",
+    "←→": "arrows left right", "↑↓": "arrows up down", "1–6": "digits numbers"
+};
 
 function isMod(k) { return MODS.indexOf(String(k).toUpperCase()) >= 0; }
 function modName(k) { return String(k).toUpperCase(); }
@@ -61,7 +64,7 @@ function byId(actions, id) {
     return null;
 }
 
-// The groups as chips: [{ id, title, digit }], 1 to 4 in file order, then
+// The groups as chips: [{ id, title, digit }], 1, 2... in order, then
 // All on 0.
 function chips(keyGroups) {
     var out = (keyGroups || []).map(function (g, i) { return { id: g.id, title: g.title, digit: String(i + 1) }; });
@@ -141,6 +144,20 @@ function layout(actions, keyGroups, group, query) {
     var flat = [];
     left.concat(right).forEach(function (it) { if (it.action) flat.push(it.action); });
     return { left: left, right: right, flat: flat };
+}
+
+// The Keys panel's whole sheet: { actions, keyGroups }, actions.json's
+// actions and groups, then the keys inside the menu (MenuText.keys) as one
+// more group, Menu (ADR 0255; "Inside the menu" in the guide), found by
+// a word like any other. They are the menu's own keys, not the desktop's: no bind, so
+// Enter runs none of them and a chord pressed is never one of them.
+var MENU_GROUP = { id: "menu", title: "Menu" };
+function sheet(doc, menuKeys) {
+    var acts = (doc && doc.actions) || [], groups = (doc && doc.key_groups) || [];
+    var inside = (menuKeys || []).map(function (k, i) {
+        return { id: "menu-key:" + i, title: k.title, key: k.key, keys: MENU_GROUP.id };
+    });
+    return { actions: acts.concat(inside), keyGroups: inside.length ? groups.concat([MENU_GROUP]) : groups };
 }
 
 // A group longer than this is split in two columns.
@@ -265,8 +282,9 @@ function luaString(s) {
     return "\"" + String(s).replace(/\\/g, "\\\\").replace(/"/g, "\\\"").replace(/[\r\n]/g, " ") + "\"";
 }
 
-// The keys at the panel's foot.
-function hints(waiting, searching) {
+// The keys at the panel's foot; `groups` is how many group chips there
+// are (0 is All, 1 to groups each one).
+function hints(waiting, searching, groups) {
     if (waiting) return [["Any key", "Look it up"], ["Esc", "Stop"]];
-    return [["Type", "Find"], ["Tab", "Press a key"], ["0–4", "Group"], ["↑↓", "Move"], ["Enter", "Run"], ["Esc", searching ? "Clear" : "Close"]];
+    return [["Type", "Find"], ["Tab", "Press a key"], ["0–" + groups, "Group"], ["↑↓", "Move"], ["Enter", "Run"], ["Esc", searching ? "Clear" : "Close"]];
 }

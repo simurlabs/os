@@ -14,14 +14,18 @@ Rectangle {
     property string value: ""
     property bool on: true
     property bool selected: false
+    // The keyboard's ring: on the chosen tile while the keys are on the
+    // tiles (ADR 0255); chosen without them, a tone lifted as under the
+    // pointer.
+    property bool ring: selected
     default property alias content: slot.data
     signal picked
 
     implicitWidth: 172
     implicitHeight: 112
     radius: Theme.radiusInner + 4
-    color: hover.hovered ? Qt.lighter(Theme.raised, Theme.dark ? 1.12 : 0.97) : Theme.raised
-    border.width: root.selected ? 2 : 0
+    color: hover.hovered || (root.selected && !root.ring) ? Qt.lighter(Theme.raised, Theme.dark ? 1.12 : 0.97) : Theme.raised
+    border.width: root.ring ? 2 : 0
     border.color: Theme.accent
     scale: press.pressed ? 0.97 : 1
     Behavior on color {

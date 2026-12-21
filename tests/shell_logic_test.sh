@@ -706,6 +706,53 @@ check "ADR 0245: the home's rows shrink to fit the card, never clipped" bash -c 
 check "ADR 0245: a page inside the card follows the keyboard's focus (ScrollList)" bash -c 'grep -qF "ScrollList {" "$1" && grep -qF "id: pageScroll" "$1" && ! grep -qE "^\s*Flickable \{" "$1" && grep -qF "onActiveFocusItemChanged" "$2" && grep -qF "root.reveal(f)" "$2"' _ "$LA" "$ROOT/shell/components/ScrollList.qml"
 check "ADR 0245: the tabs come from MenuText.tabs, the strip from them" bash -c 'grep -qF "readonly property var tabs: MenuText.tabs" "$1" && grep -qF "model: Menu.tabs" "$2" && grep -qF "MenuTab {" "$2"' _ "$ROOT/shell/services/Menu.qml" "$LA"
 
+# ---- ADR 0255: every part of the menu by keyboard. Tab walks the search,
+# what is under it and the strip of tabs (Settings, Install, Power...);
+# in the strip Up/Down choose and Enter or Space opens; in a right-to-left
+# menu Left and Right follow the mirrored rows.
+tally < <(js "$ROOT/shell/services/MenuText.js" '
+ok("0255: Tab walks search, body, tabs and round again", zoneStep("search", 1) === "body" && zoneStep("body", 1) === "rail" && zoneStep("rail", 1) === "search");
+ok("0255: Shift+Tab walks back", zoneStep("search", -1) === "rail" && zoneStep("rail", -1) === "body" && zoneStep("body", -1) === "search" && zoneStep("nope", 1) === "body");
+ok("0255: Tab and Shift+Tab move from every place", ["search", "body", "rail"].every(z => zoneKey("tab", { zone: z }).zone === zoneStep(z, 1) && zoneKey("backtab", { zone: z }).zone === zoneStep(z, -1)));
+const R = (key, rail) => zoneKey(key, { zone: "rail", rail: rail, tabs: 5, atStart: false });
+ok("0255: in the tabs Up and Down choose, never past an end", R("down", 0).rail === 1 && R("up", 1).rail === 0 && R("up", 0).rail === 0 && R("down", 4).rail === 4 && R("home", 3).rail === 0 && R("end", 1).rail === 4);
+ok("0255: Settings, Install and Power open by Enter or Space", R("enter", 1).pick === 1 && R("space", 3).pick === 3 && R("enter", 4).pick === 4 && R("space", 9).pick === 4);
+ok("0255: from the tabs the arrow inward goes to the rows, Esc to the search", R("right", 2).zone === "body" && R("escape", 2).zone === "search" && R("left", 2) === null);
+ok("0255: typing in the tabs goes to the search field", R("a", 2) === null && R("", 2) === null);
+const B = (key, atStart) => zoneKey(key, { zone: "body", rail: 0, tabs: 5, atStart: atStart });
+ok("0255: on the rows Space opens the one chosen", B("space", false).activate === true);
+ok("0255: the arrow toward the tabs from the start edge reaches them", B("left", true).zone === "rail" && B("left", false) === null && B("right", true) === null);
+ok("0255: Enter, Esc and Up/Down stay with the view", B("enter", true) === null && B("escape", true) === null && B("up", true) === null && B("down", false) === null);
+const S = key => zoneKey(key, { zone: "search", rail: 0, tabs: 5, atStart: true });
+ok("0255: in the search field only Tab moves on: Space, Left and Right edit the words", S("space") === null && S("left") === null && S("right") === null && S("enter") === null && S("tab").zone === "body");
+ok("0255: right to left, Left and Right swap as the rows are drawn", screenArrow("left", true) === "right" && screenArrow("right", true) === "left" && screenArrow("up", true) === "up" && screenArrow("left", false) === "left" && screenArrow("", true) === "");
+ok("0255: right to left, Right from the first tile reaches the tabs on the right", zoneKey(screenArrow("right", true), { zone: "body", atStart: true }).zone === "rail" && zoneKey(screenArrow("left", true), { zone: "rail", rail: 0, tabs: 5 }).zone === "body");
+ok("0255: the first tile of either home row is at the start edge", homeAtStart(0, 7) && homeAtStart(7, 7) && !homeAtStart(3, 7) && !homeAtStart(8, 7));
+ok("0255: an empty strip stays put", railMove(3, 0, "down") === 0);
+// Who answers a key (Greptile on #305): the Sound tile slider, then a
+// page open behind the strip, then the walk, then typing, then the view.
+const K = (o) => keyOwner(Object.assign({ name: "", zone: "body", page: false, rail: 0, tabs: 5, atStart: false, types: false, erases: false, slider: false, ctrl: false, alt: false }, o));
+ok("0255: Space on the Sound tile mutes, never types a blank", K({ name: "space", types: true, slider: true }).owner === "slider" && K({ name: "left", slider: true }).owner === "slider");
+ok("0255: elsewhere on the rows Space opens; in the search it types", K({ name: "space", types: true }).owner === "zone" && K({ name: "space", types: true }).act.activate === true && K({ name: "space", types: true, zone: "search" }).owner === "type");
+ok("0255: a letter types, Tab walks, Ctrl+J is the view", K({ types: true }).owner === "type" && K({ name: "tab" }).act.zone === "rail" && K({ ctrl: true }).owner === "view" && K({ name: "tab", ctrl: true }).owner === "view");
+ok("0255: typing on the strip with a page open closes the page and searches", K({ zone: "rail", page: true, types: true }).owner === "type" && K({ zone: "rail", page: true, types: true }).closePage === true && K({ zone: "rail", page: true, erases: true }).closePage === true);
+ok("0255: typing on the strip with no page open keeps the menu as it is", K({ zone: "rail", types: true }).owner === "type" && K({ zone: "rail", types: true }).closePage === false && K({ zone: "rail", erases: true }).owner === "type");
+ok("0255: Backspace edits the search from the strip only; under the search the view takes it", K({ erases: true }).owner === "view" && K({ zone: "search", erases: true }).owner === "view");
+ok("0255: with a page open, Tab, Shift+Tab, Esc and the arrow inward go back into the page", ["tab", "backtab", "escape", "right"].every(n => K({ zone: "rail", page: true, name: n }).act.zone === "search") && K({ zone: "rail", page: true, name: "escape", ctrl: true }).act.zone === "search");
+ok("0255: with a page open the strip still walks its tabs", K({ zone: "rail", page: true, name: "down", rail: 1 }).act.rail === 2 && K({ zone: "rail", page: true, name: "enter", rail: 3 }).act.pick === 3);
+')
+MT=$ROOT/shell/components/MenuTab.qml
+check "ADR 0255: the rows and the strip both ask MenuText.keyOwner who answers a key" bash -c '[[ $(grep -c "const who = MenuText.keyOwner({" "$1") -eq 2 ]] && grep -qF "const arrow = MenuText.screenArrow(name, Ui.rightToLeft);" "$1" && grep -qF "atStart: win.home ? MenuText.homeAtStart(win.homeAt, a) : !win.appGrid" "$1" && [[ $(grep -c "win.applyZone(who.act);" "$1") -eq 2 ]] && grep -qF "win.searchFromStrip(event, who.closePage);" "$1"' _ "$LA"
+check "ADR 0255: every tile of the menu says when it wears the ring (one ring at a time)" bash -c 'awk "/^ *(AppTile|LiveTile) \\{/{n++; d=1; r=0; next} d&&/^ *ring: /{r=1} d&&/^ *}/{d=0; if(r) m++} END{exit !(n>0 && n==m)}" "$1"' _ "$LA"
+check "ADR 0255: Tab no longer steps a row (it walks the places); Ctrl+J/K still do" bash -c '! grep -qE "k === Qt.Key_Tab \|\| \(ctrl && k === Qt.Key_J\)|k === Qt.Key_Backtab \|\| \(ctrl && k === Qt.Key_K\)|\(ctrl && k === Qt.Key_J\) \|\| k === Qt.Key_Tab|\(ctrl && k === Qt.Key_K\) \|\| k === Qt.Key_Backtab" "$1" && grep -qF "(ctrl && k === Qt.Key_J)" "$1"' _ "$LA"
+check "ADR 0255: each tab of the strip takes the keys, with the accent ring" bash -c 'grep -qF "activeFocusOnTab: true" "$1" && grep -qF "property bool ring: activeFocus" "$1" && grep -qF "visible: root.ring" "$1" && grep -qF "ring: win.zone === \"rail\" && win.railAt === index" "$2" && grep -qF "border.color: Theme.accent" "$1" && grep -qF "Accessible.focusable: true" "$1"' _ "$MT" "$LA"
+check "ADR 0255: the strip answers its keys, and a tab reached by Tab from a page holds them" bash -c 'grep -qF "id: railTabs" "$1" && grep -qF "Keys.onPressed: event => win.railKey(event)" "$1" && grep -qF "win.zone = \"rail\";" "$1" && grep -qF "const t = railTabs.itemAt(win.railAt);" "$1"' _ "$LA"
+check "ADR 0255: the search pill, the rows and the tiles show where the keys are" bash -c 'grep -qF "border.width: win.zone === \"search\" && (win.searching || Ui.keysShown)" "$1" && grep -qF "border.width: win.zone === \"body\" ? 2 : 0" "$1" && grep -qF "selected: win.homeAt === index && win.zone !== \"rail\"" "$1" && grep -qF "selected: app.index === win.current && win.zone !== \"rail\"" "$1"' _ "$LA"
+check "ADR 0255: Ctrl+Tab moves between the tabs from a page inside the card too" bash -c 'grep -qF "if (Ui.menuPage === \"\" || !(event.modifiers & Qt.ControlModifier)" "$1"' _ "$LA"
+check "ADR 0255: the pages Back is a Tab stop, Enter or Space presses it" bash -c 'grep -qF "activeFocusOnTab: root.tabStop" "$1" && grep -qF "FocusRing {}" "$1" && grep -qF "event.key === Qt.Key_Space" "$1" && [[ $(grep -c "label: \"Back to the menu\"; tabStop: true" "$2" "$3" | grep -c ":1") -eq 2 ]]' _ "$ROOT/shell/components/IconButton.qml" "$ROOT/shell/launcher/AppearanceView.qml" "$ROOT/shell/launcher/InstallView.qml"
+check "ADR 0255: the menu's keys are pressed in CI (menu_keys_test.sh)" grep -qF 'bash tests/menu_keys_test.sh' "$ROOT/.github/workflows/ci.yml"
+check "ADR 0255: Segmented and the keyboard chips move the way they are drawn right to left" bash -c 'grep -qF "root.LayoutMirroring.enabled ? Qt.Key_Right : Qt.Key_Left" "$1" && grep -qF "(k === Qt.Key_Right) !== root.LayoutMirroring.enabled" "$2"' _ "$ROOT/shell/components/Segmented.qml" "$ROOT/shell/launcher/KeyboardView.qml"
+
 # ---- ADR 0218: what the About and Time zone panels say
 A=$ROOT/shell/services/About.js
 tally < <(js "$A" '

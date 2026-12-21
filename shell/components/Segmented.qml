@@ -1,8 +1,9 @@
 import QtQuick
 import qs.services
 
-// One of a few options. Left/Right (H/L) choose. `label` names the
-// choice for a screen reader (audit UI-6); each option is a radio button.
+// One of a few options. Left/Right (H/L) choose, as drawn on the screen.
+// `label` names the choice for a screen reader (audit UI-6); each option
+// is a radio button.
 Rectangle {
     id: root
     property var options: []      // [{ id, label, icon }]
@@ -27,10 +28,14 @@ Rectangle {
         for (let i = 0; i < options.length; i++) if (options[i].id === current) return i;
         return -1;
     }
+    // In a right-to-left page the options are drawn mirrored: Left goes to
+    // the next one, Right to the one before (ADR 0255).
     Keys.onPressed: event => {
         const i = index();
-        if ((event.key === Qt.Key_Left || event.key === Qt.Key_H) && i > 0) { root.chosen(options[i - 1].id); event.accepted = true; }
-        else if ((event.key === Qt.Key_Right || event.key === Qt.Key_L) && i < options.length - 1) { root.chosen(options[i + 1].id); event.accepted = true; }
+        const back = event.key === Qt.Key_H || (event.key === (root.LayoutMirroring.enabled ? Qt.Key_Right : Qt.Key_Left));
+        const fwd = event.key === Qt.Key_L || (event.key === (root.LayoutMirroring.enabled ? Qt.Key_Left : Qt.Key_Right));
+        if (back && i > 0) { root.chosen(options[i - 1].id); event.accepted = true; }
+        else if (fwd && i < options.length - 1) { root.chosen(options[i + 1].id); event.accepted = true; }
         else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) event.accepted = true;
     }
 

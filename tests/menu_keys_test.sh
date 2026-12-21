@@ -1,0 +1,473 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016  # the QML below is written with literal $
+# Every part of the Simurvan menu by keyboard (ADR 0255), driven by real
+# key presses: Qt's own qmltestrunner on the offscreen platform (no
+# compositor, no screen) loads the menu's own parts and presses keys at
+# them (QtTest keyClick), with stand-ins for the shell's services (the
+# theme, the Ui state and `simurvan apps`, which the Install page reads)
+# and for the two shell-runtime modules an app tile imports:
+#
+#   - a tab of the menu's strip (MenuTab: Settings, Install, Power...) is
+#     reached by Tab and wears the accent ring only while it has the keys;
+#   - a page's Back (IconButton with tabStop) is reached by Tab and pressed
+#     by Enter and by Space; one without tabStop is skipped as before;
+#   - a choice of a few (Segmented) moves the way it is drawn: in a
+#     right-to-left page Left goes to the next option;
+#   - the Install page: Space installs the app chosen, Tab walks Back and
+#     each app's button, Up and Down carry the keys to the next app's
+#     button in the same press, as soon as the page opens, Enter there
+#     installs it, Esc goes back;
+#   - a small menu of the menu's own parts (AppTile, the Sound LiveTile,
+#     MenuTab) driven by its own key decision (MenuText.keyOwner): Tab
+#     carries one ring from the rows to the strip, a tile chosen while the
+#     strip has the keys wears none; Space on the Sound tile mutes and
+#     types nothing; typing on the strip with a page open closes the page
+#     and the words land in the search.
+#
+# The menu's own walk between its places (search, rows, strip) is pure
+# logic, MenuText.zoneKey, checked in tests/shell_logic_test.sh.
+#
+#   tests/menu_keys_test.sh
+#
+# Needs Qt 6's qmltestrunner with the QtTest and QtQuick QML modules (Arch:
+# qt6-declarative; apt: qt6-declarative-dev-tools, qml6-module-qttest).
+set -uo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+RUNNER=${SIMURVAN_QMLTESTRUNNER:-}
+if [[ -z $RUNNER ]]; then
+    for c in /usr/lib/qt6/bin/qmltestrunner /usr/lib/*/qt6/bin/qmltestrunner qmltestrunner6 qmltestrunner; do
+        if command -v "$c" >/dev/null 2>&1; then RUNNER=$c; break; fi
+    done
+fi
+[[ -n $RUNNER ]] || { echo "menu_keys_test: missing: qmltestrunner (Qt 6)" >&2; exit 1; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/menu-keys.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+
+# The shell's parts as `qs.components`, as the shell itself imports them.
+mkdir -p "$work/imports/qs/services" "$work/imports/qs/components"
+cp -r "$ROOT/shell/components/." "$work/imports/qs/components/"
+{
+    echo "module qs.components"
+    for f in "$work"/imports/qs/components/*.qml; do
+        b=$(basename "$f" .qml)
+        echo "$b 1.0 $b.qml"
+    done
+} >"$work/imports/qs/components/qmldir"
+
+# Stand-ins for the services the parts read.
+cat >"$work/imports/qs/services/qmldir" <<'EOF'
+module qs.services
+singleton Theme 1.0 Theme.qml
+singleton Appearance 1.0 Appearance.qml
+singleton Ui 1.0 Ui.qml
+singleton Installs 1.0 Installs.qml
+EOF
+cat >"$work/imports/qs/services/Theme.qml" <<'EOF'
+pragma Singleton
+import QtQuick
+QtObject {
+    property color accent: "#e8794a"
+    property color accentInk: "#1b1410"
+    property color accentSoft: "#4a2e22"
+    property color base: "#141110"
+    property color surface: "#1f1a18"
+    property color raised: "#2a2421"
+    property color border: "#3a322e"
+    property color text: "#f2e8e2"
+    property color subtext: "#cbbcb3"
+    property color muted: "#8f817a"
+    property color danger: "#e0565b"
+    property color dangerSoft: "#4a2224"
+    property color success: "#7fbf7a"
+    property int borderWidth: 1
+    property int radiusSmall: 8
+    property int radiusInner: 12
+    property int motion: 0
+    property int motionFast: 0
+    property bool dark: true
+    property bool reducedMotion: true
+    property string font: "Inter"
+}
+EOF
+cat >"$work/imports/qs/services/Appearance.qml" <<'EOF'
+pragma Singleton
+import QtQuick
+QtObject { property real textScale: 1 }
+EOF
+cat >"$work/imports/qs/services/Ui.qml" <<'EOF'
+pragma Singleton
+import QtQuick
+QtObject { property bool keysShown: false; property bool rightToLeft: false }
+EOF
+cat >"$work/imports/qs/services/Installs.qml" <<'EOF'
+pragma Singleton
+import QtQuick
+QtObject {
+    property var sections: [{ id: "languages", title: "Languages", icon: "code" }, { id: "browsers", title: "Browsers", icon: "globe" }]
+    property var apps: [
+        { id: "python", section: "languages", title: "Python", about: "a language", size: "80 MB", installed: false },
+        { id: "go", section: "languages", title: "Go", about: "a language", size: "200 MB", installed: false },
+        { id: "rust", section: "languages", title: "Rust", about: "a language", size: "300 MB", installed: false }
+    ]
+    property var job: null
+    property string done: ""
+    property string line: ""
+    property bool failed: false
+    property bool loaded: true
+    property var added: []
+    property var removed: []
+    function inSection(id) { return apps.filter(a => a.section === id); }
+    function count(id) { return apps.filter(a => a.section === id && a.installed).length; }
+    function refresh() {}
+    function add(id) { added = added.concat([id]); }
+    function remove(id) { removed = removed.concat([id]); }
+}
+EOF
+
+# Small stand-ins for the two shell-runtime modules a tile imports: the
+# icon path of an app (none here) and its icon picture (an Image).
+mkdir -p "$work/imports/Quickshell/Widgets"
+cat >"$work/imports/Quickshell/qmldir" <<'EOF'
+module Quickshell
+singleton Quickshell 1.0 Quickshell.qml
+EOF
+cat >"$work/imports/Quickshell/Quickshell.qml" <<'EOF'
+pragma Singleton
+import QtQuick
+QtObject { function iconPath(name, fallback) { return ""; } }
+EOF
+cat >"$work/imports/Quickshell/Widgets/qmldir" <<'EOF'
+module Quickshell.Widgets
+IconImage 1.0 IconImage.qml
+EOF
+cat >"$work/imports/Quickshell/Widgets/IconImage.qml" <<'EOF'
+import QtQuick
+Image { property real implicitSize: 0; width: implicitSize; height: implicitSize }
+EOF
+
+cat >"$work/tst_menu_keys.qml" <<EOF
+import QtQuick
+import QtTest
+import qs.components
+import qs.services
+import "file://$ROOT/shell/launcher"
+import "file://$ROOT/shell/services/MenuText.js" as MenuText
+
+Item {
+    id: host
+    width: 1000
+    height: 700
+
+    // The strip as the menu draws it, after a field that holds the keys.
+    property int picked: -1
+    Column {
+        id: strip
+        x: 0
+        TextInput { id: search; width: 200; height: 30; activeFocusOnTab: true }
+        Repeater {
+            id: tabs
+            model: ["Apps", "Settings", "Switches", "Install", "Power"]
+            MenuTab {
+                required property string modelData
+                required property int index
+                title: modelData
+                icon: "settings"
+                onPicked: host.picked = index
+            }
+        }
+    }
+
+    // A page's Back, and a quiet button that is no Tab stop.
+    property int backs: 0
+    property int quiet: 0
+    Row {
+        id: backs
+        x: 300
+        TextInput { id: before; width: 100; height: 30; activeFocusOnTab: true }
+        IconButton { id: quietButton; name: "x"; label: "Quiet"; onClicked: host.quiet++ }
+        IconButton { id: back; name: "chevron-left"; label: "Back to the menu"; tabStop: true; onClicked: host.backs++ }
+    }
+
+    // Choices of a few, left to right and right to left.
+    property string ltrChoice: "b"
+    property string rtlChoice: "b"
+    Column {
+        x: 300
+        y: 60
+        width: 300
+        Segmented { id: ltr; width: 300; options: [{ id: "a", label: "A" }, { id: "b", label: "B" }, { id: "c", label: "C" }]; current: host.ltrChoice; onChosen: id => host.ltrChoice = id }
+        Item {
+            width: 300
+            height: 40
+            LayoutMirroring.enabled: true
+            LayoutMirroring.childrenInherit: true
+            Segmented { id: rtl; width: 300; options: [{ id: "a", label: "A" }, { id: "b", label: "B" }, { id: "c", label: "C" }]; current: host.rtlChoice; onChosen: id => host.rtlChoice = id }
+        }
+    }
+
+    // A small menu from the menu's own parts: the search field, a home row
+    // (AppTile, the Sound LiveTile), the strip (MenuTab), a page that can
+    // be open inside the card, and the menu's own decision of who answers
+    // a key (MenuText.keyOwner). Each tile's and tab's ring is bound as
+    // the menu binds it. (The menu's window itself needs the shell's
+    // runtime; tests/shell_logic_test.sh checks it asks keyOwner too.)
+    Item {
+        id: menu
+        x: 0
+        y: 120
+        width: 600
+        height: 70
+        property string zone: "search"
+        property int at: 0
+        property int railAt: 0
+        property bool page: false
+        property bool muted: false
+        readonly property var tiles: ["files", "sound"]
+        function goZone(z) {
+            zone = z;
+            if (z === "rail")
+                menuTabs.itemAt(railAt).forceActiveFocus();
+            else if (z === "body")
+                menuRows.forceActiveFocus();
+            else if (page)
+                pageItem.forceActiveFocus();
+            else
+                menuSearch.forceActiveFocus();
+        }
+        function key(event, zone) {
+            const name = event.key === Qt.Key_Tab ? "tab" : event.key === Qt.Key_Backtab ? "backtab" : event.key === Qt.Key_Space ? "space" : event.key === Qt.Key_Left ? "left" : event.key === Qt.Key_Right ? "right" : event.key === Qt.Key_Escape ? "escape" : "";
+            const types = event.text !== "" && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127;
+            const who = MenuText.keyOwner({ name: name, page: page, types: types, erases: event.key === Qt.Key_Backspace, slider: zone === "body" && tiles[at] === "sound" && (name === "left" || name === "right" || name === "space"), ctrl: false, alt: false, zone: zone, rail: railAt, tabs: 2, atStart: at === 0 });
+            if (who.owner === "slider" && name === "space")
+                muted = !muted;
+            else if (who.owner === "zone" && who.act.zone !== undefined)
+                goZone(who.act.zone);
+            else if (who.owner === "zone" && who.act.rail !== undefined)
+                railAt = who.act.rail;
+            else if (who.owner === "type" && zone !== "search") {
+                if (who.closePage)
+                    page = false;
+                goZone("search");
+                menuSearch.insert(menuSearch.cursorPosition, event.text);
+            } else if (zone === "body" && name === "right")
+                at = Math.min(tiles.length - 1, at + 1);
+            else
+                return;
+            event.accepted = true;
+        }
+        TextInput {
+            id: menuSearch
+            width: 100
+            height: 30
+            Keys.onPressed: event => { if (event.key === Qt.Key_Tab) menu.key(event, "search"); }
+        }
+        FocusScope {
+            id: menuRows
+            x: 110
+            width: 300
+            height: 70
+            Keys.onPressed: event => menu.key(event, "body")
+            Row {
+                AppTile { id: filesTile; title: "Files"; glyph: "folder"; selected: menu.at === 0 && menu.zone !== "rail"; ring: selected && menu.zone === "body" }
+                LiveTile { id: soundTile; title: "Sound"; selected: menu.at === 1 && menu.zone !== "rail"; ring: selected && menu.zone === "body" }
+            }
+        }
+        Column {
+            x: 420
+            Repeater {
+                id: menuTabs
+                model: ["Apps", "Settings"]
+                MenuTab {
+                    required property string modelData
+                    required property int index
+                    title: modelData
+                    icon: "settings"
+                    ring: menu.zone === "rail" && menu.railAt === index
+                    Keys.onPressed: event => menu.key(event, "rail")
+                }
+            }
+        }
+        Item { id: pageItem; focus: false; Keys.onPressed: event => { if (event.key === Qt.Key_Tab) { menu.goZone("rail"); event.accepted = true; } } }
+        // Every ring in the small menu that is on.
+        function rings() {
+            const on = [];
+            if (filesTile.children[0].border.width === 2) on.push("Files");
+            if (soundTile.border.width === 2) on.push("Sound");
+            for (let i = 0; i < 2; i++)
+                if (host.ring(menuTabs.itemAt(i)) !== null) on.push(menuTabs.itemAt(i).title);
+            return on.join();
+        }
+    }
+    property int installBacks: 0
+    Loader { id: installLoader; x: 0; y: 200; width: 900; active: false
+        sourceComponent: InstallView { focus: true; onBack: host.installBacks++ } }
+
+    // The keyboard's ring of an item: its 2 px accent line, shown.
+    function ring(item) {
+        for (let i = 0; i < item.children.length; i++) {
+            const c = item.children[i];
+            if (c.border !== undefined && c.border.width === 2 && Qt.colorEqual(c.border.color, Theme.accent) && c.visible && c.color.a === 0)
+                return c;
+        }
+        return null;
+    }
+
+    TestCase {
+        name: "MenuKeys"
+        when: windowShown
+
+        function test_1_tab_reaches_every_tab_of_the_strip() {
+            search.forceActiveFocus();
+            for (let i = 0; i < 5; i++)
+                verify(host.ring(tabs.itemAt(i)) === null, "no ring before the keys come: " + i);
+            for (let i = 0; i < 5; i++) {
+                keyClick(Qt.Key_Tab);
+                verify(tabs.itemAt(i).activeFocus, "Tab reaches tab " + i);
+                verify(host.ring(tabs.itemAt(i)) !== null, "with the accent ring: " + i);
+                for (let j = 0; j < 5; j++)
+                    if (j !== i)
+                        verify(host.ring(tabs.itemAt(j)) === null, "one ring at a time");
+            }
+            keyClick(Qt.Key_Backtab);
+            verify(tabs.itemAt(3).activeFocus, "Shift+Tab back to Install");
+        }
+        function test_2_a_tab_says_it_can_take_the_keys() {
+            compare(tabs.itemAt(1).Accessible.focusable, true);
+            compare(tabs.itemAt(1).activeFocusOnTab, true);
+        }
+        function test_3_back_by_tab_enter_and_space() {
+            before.forceActiveFocus();
+            keyClick(Qt.Key_Tab);
+            verify(back.activeFocus, "Tab skips the quiet button and reaches Back");
+            verify(!quietButton.activeFocus);
+            keyClick(Qt.Key_Return);
+            compare(host.backs, 1, "Enter presses Back");
+            keyClick(Qt.Key_Space);
+            compare(host.backs, 2, "Space presses Back");
+            compare(host.quiet, 0);
+        }
+        function test_4_segmented_moves_as_drawn() {
+            ltr.forceActiveFocus();
+            keyClick(Qt.Key_Left);
+            compare(host.ltrChoice, "a", "left to right: Left is the one before");
+            keyClick(Qt.Key_Right);
+            compare(host.ltrChoice, "b");
+            rtl.forceActiveFocus();
+            keyClick(Qt.Key_Left);
+            compare(host.rtlChoice, "c", "right to left: Left is the next one, as drawn");
+            keyClick(Qt.Key_Right);
+            compare(host.rtlChoice, "b");
+        }
+        function test_6_one_ring_at_a_time_on_the_tiles() {
+            menu.at = 0;
+            menu.page = false;
+            menuSearch.text = "";
+            menu.goZone("search");
+            verify(filesTile.selected, "the first tile is chosen under the search");
+            compare(menu.rings(), "", "with the keys in the search no tile rings (the pill does)");
+            compare(filesTile.children[0].color, Theme.accentSoft, "the chosen tile keeps its quiet fill");
+            keyClick(Qt.Key_Tab);
+            compare(menu.zone, "body");
+            compare(menu.rings(), "Files", "on the rows the chosen AppTile wears the ring, alone");
+            keyClick(Qt.Key_Right);
+            compare(menu.rings(), "Sound", "and the chosen LiveTile");
+            keyClick(Qt.Key_Tab);
+            compare(menu.zone, "rail");
+            compare(menu.rings(), "Apps", "on the strip only the tab rings");
+            keyClick(Qt.Key_Tab);
+            compare(menu.zone, "search");
+            verify(soundTile.selected);
+            compare(menu.rings(), "", "back in the search no tile rings");
+            verify(Qt.colorEqual(soundTile.color, Qt.lighter(Theme.raised, 1.12)), "the chosen LiveTile shows a lifted tone instead");
+        }
+        function test_7_space_on_the_sound_tile_mutes() {
+            menu.at = 1;
+            menu.muted = false;
+            menuSearch.text = "";
+            menu.goZone("body");
+            keyClick(Qt.Key_Space);
+            compare(menu.muted, true, "Space mutes");
+            compare(menuSearch.text, "", "and types no blank in the search");
+            compare(menu.zone, "body", "the keys stay on the tile");
+            keyClick(Qt.Key_Space);
+            compare(menu.muted, false, "Space again unmutes");
+        }
+        function test_8_typing_on_the_strip_with_a_page_open() {
+            menu.page = true;
+            menuSearch.text = "";
+            menu.railAt = 1;
+            menu.goZone("rail");
+            keyClick(Qt.Key_F);
+            keyClick(Qt.Key_I);
+            compare(menu.page, false, "the page closes");
+            compare(menu.zone, "search");
+            verify(menuSearch.activeFocus, "the keys are in the search field");
+            compare(menuSearch.text, "fi", "and the words are searched");
+            menu.page = true;
+            menu.goZone("rail");
+            keyClick(Qt.Key_Tab);
+            compare(menu.page, true, "Tab on the strip goes back into the open page");
+            verify(pageItem.activeFocus);
+            menu.page = false;
+        }
+        function test_5_install_page_by_keyboard() {
+            installLoader.active = true;
+            tryVerify(() => installLoader.item !== null);
+            const v = installLoader.item;
+            v.forceActiveFocus();
+            Installs.added = [];
+            // Keys pressed the moment the page opens, before the list has
+            // drawn a frame (its rows past the first are made at its next
+            // layout): Down from the first app's button carries the keys
+            // to the next app's button at once, and Enter installs that app.
+            keyClick(Qt.Key_Tab);
+            compare(v.Window.activeFocusItem.Accessible.name, "Back to the menu", "Tab reaches Back");
+            keyClick(Qt.Key_Tab);
+            compare(v.Window.activeFocusItem.Accessible.name, "Install", "then the first app's button");
+            compare(v.Window.activeFocusItem.parent.index, 0, "the first app's own button");
+            compare(v.sel, 0, "and the app chosen follows it");
+            keyClick(Qt.Key_Down);
+            compare(v.sel, 1);
+            compare(v.Window.activeFocusItem.isRowAction, true, "Down carries the keys to an app's button");
+            compare(v.Window.activeFocusItem.parent.index, 1, "the next app's own button");
+            keyClick(Qt.Key_Return);
+            compare(Installs.added.join(), "go", "Enter on it installs that app");
+            keyClick(Qt.Key_Up);
+            compare(v.Window.activeFocusItem.parent.index, 0, "Up carries them back");
+            keyClick(Qt.Key_Escape);
+            compare(host.installBacks, 1, "Esc from a button goes back");
+            // From the page itself, opened again: Space and Enter install
+            // the app chosen, Space on Back goes back.
+            installLoader.active = false;
+            installLoader.active = true;
+            tryVerify(() => installLoader.item !== null);
+            const p = installLoader.item;
+            p.forceActiveFocus();
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_Space);
+            compare(Installs.added.join(), "go,go", "Space installs the app chosen");
+            keyClick(Qt.Key_Return);
+            compare(Installs.added.join(), "go,go,go", "Enter too");
+            keyClick(Qt.Key_Tab);
+            compare(p.Window.activeFocusItem.Accessible.name, "Back to the menu", "Tab from the page reaches Back");
+            keyClick(Qt.Key_Space);
+            compare(host.installBacks, 2, "Space on Back goes back");
+            installLoader.active = false;
+        }
+    }
+}
+EOF
+# The window's next frame is held back (QT_QPA_UPDATE_IDLE_TIME), so the
+# keys land before the parts lay themselves out at that frame, as they do
+# on a fast machine whatever its speed here.
+QT_QPA_UPDATE_IDLE_TIME=10000 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$RUNNER" -import "$work/imports" -input "$work/tst_menu_keys.qml" >"$work/out" 2>&1
+rc=$?
+grep -E '^(PASS|FAIL!|QWARN|Totals)|Loc:|Actual|Expected|error|Error|[Ww]arning' "$work/out"
+if ((rc != 0)); then
+    echo "menu_keys_test: failed (qmltestrunner exit $rc); its whole output:"
+    cat "$work/out"
+    exit 1
+fi
+echo "menu keys: passed"

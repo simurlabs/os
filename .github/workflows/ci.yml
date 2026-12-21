@@ -436,6 +436,12 @@ jobs:
       # (audit LOGIN-TAB).
       - name: The password field's keys (qmltestrunner)
         run: pacman -S --noconfirm --needed qt6-declarative && bash tests/greeter_keys_test.sh
+      # ADR 0255: every part of the menu by keyboard: its tabs reached by
+      # Tab with the accent ring, a page's Back by Tab, Enter and Space,
+      # choices that move as drawn right to left, the Install page
+      # (qmltestrunner, offscreen, real key presses).
+      - name: The menu's keys (qmltestrunner)
+        run: pacman -S --noconfirm --needed qt6-declarative && bash tests/menu_keys_test.sh
       # ADR 0179: the field's row of dots as Qt draws it (qmltestrunner,
       # offscreen, software renderer) at 1024x768, 1920x1080 and 2560x1600:
       # a dot a character, centred, well clear of the bird, a key makes

@@ -17,6 +17,18 @@ FocusScope {
     // never revealed behind it.
     property real viewTop: 0
     readonly property real pinnedHeight: shot.y > shotSlot.y ? shot.height + 12 : 0
+    // Tab from the page itself walks into its controls, Shift+Tab out to
+    // the menu's tabs: the window alone would start again from its first
+    // control (ADR 0255).
+    Keys.onPressed: event => {
+        if ((event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab) || (event.modifiers & (Qt.ControlModifier | Qt.AltModifier)) || root.Window.activeFocusItem !== root)
+            return;
+        Ui.keysShown = true;
+        const next = root.nextItemInFocusChain(event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier));
+        if (next)
+            next.forceActiveFocus();
+        event.accepted = true;
+    }
 
     // The choices, as `simurvan appearance` keeps them (services/Appearance).
     readonly property var ch: Appearance.choice
@@ -51,7 +63,7 @@ FocusScope {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            IconButton { name: "chevron-left"; size: 18; label: "Back to the menu"; onClicked: root.back() }
+            IconButton { name: "chevron-left"; size: 18; label: "Back to the menu"; tabStop: true; onClicked: root.back() }
             Label { text: "Appearance"; font.pixelSize: 16; strong: true }
             Label { text: "in the Simurvan menu · SUPER+Space, then type"; small: true; color: Theme.muted; Layout.fillWidth: true }
         }

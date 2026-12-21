@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Hyprland
 import "KeysLogic.js" as KeysLogic
+import "MenuText.js" as MenuText
 
 // Every action of the desktop, once (ADR 0196): /usr/share/simurvan/
 // actions.json. The Simurvan menu (its groups and entries), the Keys panel,
@@ -39,6 +40,11 @@ Singleton {
         title: g.title,
         keys: all.filter(a => a.keys === g.id && a.key).map(a => [a.key, a.title])
     }))
+
+    // The Keys panel's sheet: every key of actions.json, then the keys
+    // inside the menu, from the menu's own list, as one more group (ADR
+    // 0255): { actions, keyGroups }.
+    readonly property var keysPanel: KeysLogic.sheet(data, MenuText.keys)
 
     // The keys the Keys panel opens on (top_keys, ADR 0229), most used first.
     readonly property var topKeys: KeysLogic.top(all, data.top_keys || [])

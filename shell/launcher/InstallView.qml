@@ -11,8 +11,10 @@ import qs.components
 // while it runs, then how it ended. The list, the sizes and the work are
 // `simurvan apps` (services/Installs.qml).
 //
-// Keys: Up and Down choose an app, Left and Right a section, Enter
-// installs or removes the app chosen, Esc goes back.
+// Keys: Up and Down choose an app, Left and Right a section, Enter or
+// Space installs or removes the app chosen, Esc goes back; Tab walks Back
+// and each app's button, then the menu's tabs (ADR 0255). The app chosen
+// wears the accent ring while the page has the keys.
 FocusScope {
     id: root
     implicitHeight: col.implicitHeight
@@ -47,13 +49,39 @@ FocusScope {
         return w.length > 1 ? (w[0][0] + w[1][0]).toUpperCase() : app.title.slice(0, 2);
     }
 
+    // Tab from the page itself walks into its controls (Back, each app's
+    // button), Shift+Tab out to the menu's tabs: the window alone would
+    // start again from its first control (ADR 0255).
+    function walk(event) {
+        if ((event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab) || (event.modifiers & (Qt.ControlModifier | Qt.AltModifier)) || root.Window.activeFocusItem !== root)
+            return false;
+        const next = root.nextItemInFocusChain(event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier));
+        if (next) next.forceActiveFocus();
+        event.accepted = true;
+        return true;
+    }
+    // Up and Down while an app's button has the keys: the keys follow
+    // the choice to the next app's button, in this same key press. The
+    // list makes the rows coming into view at its next layout (the next
+    // frame), so a key pressed before it, as soon as the page opens,
+    // would find no row there: lay the list out now.
+    function choose(i) {
+        const onButton = root.Window.activeFocusItem?.isRowAction === true;
+        root.sel = i;
+        list.forceLayout();
+        list.positionViewAtIndex(i, ListView.Contain);
+        if (onButton)
+            list.itemAtIndex(i).button.forceActiveFocus();
+    }
     Keys.onPressed: event => {
+        Ui.keysShown = true;
+        if (root.walk(event)) return;
         if (event.key === Qt.Key_Escape) { root.back(); event.accepted = true; }
-        else if (event.key === Qt.Key_Down) { root.sel = Math.min(root.sel + 1, root.rows.length - 1); list.positionViewAtIndex(root.sel, ListView.Contain); event.accepted = true; }
-        else if (event.key === Qt.Key_Up) { root.sel = Math.max(root.sel - 1, 0); list.positionViewAtIndex(root.sel, ListView.Contain); event.accepted = true; }
+        else if (event.key === Qt.Key_Down) { root.choose(Math.min(root.sel + 1, root.rows.length - 1)); event.accepted = true; }
+        else if (event.key === Qt.Key_Up) { root.choose(Math.max(root.sel - 1, 0)); event.accepted = true; }
         else if (event.key === Qt.Key_Left) { root.moveSection(-1); event.accepted = true; }
         else if (event.key === Qt.Key_Right) { root.moveSection(1); event.accepted = true; }
-        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { root.act(root.rows[root.sel]); event.accepted = true; }
+        else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) { root.act(root.rows[root.sel]); event.accepted = true; }
     }
 
     Component.onCompleted: Installs.refresh()
@@ -67,7 +95,7 @@ FocusScope {
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
-            IconButton { name: "chevron-left"; size: 18; label: "Back to the menu"; onClicked: root.back() }
+            IconButton { name: "chevron-left"; size: 18; label: "Back to the menu"; tabStop: true; onClicked: root.back() }
             Label { text: "Install"; font.pixelSize: 16; strong: true }
             Label { text: "languages, browsers and apps, one tap each"; small: true; color: Theme.muted; Layout.fillWidth: true; elide: Text.ElideRight }
         }
@@ -140,12 +168,16 @@ FocusScope {
                 spacing: 2
                 model: root.rows
                 boundsBehavior: Flickable.StopAtBounds
+                // Up and Down from an app's button are the page's (choose),
+                // never the list's own.
+                keyNavigationEnabled: false
                 delegate: Rectangle {
                     id: row
                     required property var modelData
                     required property int index
                     readonly property bool chosen: index === root.sel
                     readonly property bool busy: Installs.job !== null && Installs.job.id === modelData.id
+                    readonly property alias button: action
                     width: ListView.view.width
                     height: 60
                     radius: Theme.radiusSmall
@@ -154,6 +186,16 @@ FocusScope {
                     Accessible.role: Accessible.ListItem
                     Accessible.name: modelData.title + ", " + modelData.about + (modelData.installed ? ", installed" : "")
 
+                    // The keyboard's ring on the app chosen, while the page
+                    // itself has the keys (a button keeps its own).
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: parent.radius
+                        color: "transparent"
+                        border.color: Theme.accent
+                        border.width: 2
+                        visible: row.chosen && Ui.keysShown && root.Window.activeFocusItem === root
+                    }
                     MouseArea {
                         id: rowMouse
                         anchors.fill: parent
@@ -222,6 +264,8 @@ FocusScope {
                         icon: row.busy || row.modelData.installed ? "" : "plus"
                         enabled: Installs.job === null
                         opacity: enabled || row.busy ? 1 : 0.5
+                        readonly property bool isRowAction: true
+                        onActiveFocusChanged: if (activeFocus) root.sel = row.index
                         onClicked: { root.sel = row.index; root.act(row.modelData); }
                     }
                 }

@@ -262,7 +262,9 @@ FocusScope {
                         langs.at = -1;
                         Qt.callLater(() => list.reveal(langRows.itemAt(langs.picked)));
                     } else if ((k === Qt.Key_Left || k === Qt.Key_Right) && lang) {
-                        langs.at = KeyboardLogic.step(langs.cur, k === Qt.Key_Right ? 1 : -1, lang.layouts.length);
+                        // The chips are mirrored in a right-to-left menu:
+                        // the arrow moves the way they are drawn (ADR 0255).
+                        langs.at = KeyboardLogic.step(langs.cur, (k === Qt.Key_Right) !== root.LayoutMirroring.enabled ? 1 : -1, lang.layouts.length);
                     } else if (k === Qt.Key_Escape) {
                         Ui.keysShown = true;
                         root.closeTyping();

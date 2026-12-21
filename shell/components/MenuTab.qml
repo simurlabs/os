@@ -5,12 +5,16 @@ import qs.services
 // icon and its name under it. The chosen tab is a tile filled with the
 // accent and a dark icon; the others are quiet until the pointer is on
 // them. A press answers in the same frame (the tile dips), the colour
-// eases in Theme.motionFast.
+// eases in Theme.motionFast. It takes the keys too (ADR 0255): Tab
+// reaches the strip, and the tab with them wears the accent ring.
 Item {
     id: root
     property string icon: ""
     property string title: ""
     property bool active: false
+    // The keyboard's ring: while it has the keys, or while the menu says
+    // the strip's keys are on it (ADR 0255).
+    property bool ring: activeFocus
     signal picked
 
     implicitWidth: 72
@@ -19,6 +23,8 @@ Item {
     Accessible.name: root.title
     Accessible.selected: root.active
     Accessible.onPressAction: root.picked()
+    Accessible.focusable: true
+    activeFocusOnTab: true
 
     Rectangle {
         id: well
@@ -41,6 +47,16 @@ Item {
             weight: 2
             color: root.active ? Theme.accentInk : hover.hovered ? Theme.text : Theme.subtext
         }
+    }
+    // The keyboard's ring, around the tile, a step out from it.
+    Rectangle {
+        anchors.fill: well
+        anchors.margins: -3
+        radius: well.radius + 3
+        color: "transparent"
+        border.color: Theme.accent
+        border.width: 2
+        visible: root.ring
     }
     Label {
         anchors.top: well.bottom

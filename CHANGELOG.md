@@ -5,6 +5,16 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Every part of the menu by keyboard; ADR 0255)
+
+- The menu is keyboard-first: Tab walks the search field, what is under it and the strip of tabs (Apps, Settings with Update, Switches, Install, Power), Shift+Tab back. In the strip Up and Down choose a tab and Enter or Space opens it; the arrow toward the strip from the first tile, or from a tab's rows, reaches it. Typing goes to the search field from anywhere, from the strip with a page open too (the page closes). The place with the keys wears the theme's accent ring, and only that place: a tile chosen while the keys are elsewhere keeps its quiet tone.
+- Tab and Shift+Tab no longer step one row or tile: the arrows, Ctrl+J/K and Page Up/Down still do. Ctrl+Tab steps the tabs from a page inside the card too.
+- Space opens the chosen entry as Enter does; on the Sound tile Space mutes, Left and Right move the volume.
+- In a right-to-left menu Left and Right move the way the tiles, the app grid, choices and the Keyboard page's layouts are drawn.
+- The Appearance and Install pages: Back is reached by Tab and pressed by Enter or Space; Tab on the page walks into its controls and then the menu's tabs. On Install, Space installs or removes the app chosen, the app chosen wears the ring, and Up and Down from an app's button carry the keys to the next app's button at once, as soon as the page opens too (the list took them before).
+- Every key inside the menu is written down once, in the menu's own list: the Keys panel (SUPER+/) shows them as a fifth group, Menu (5), found by a word like any key, and `docs/KEYBINDINGS.md` has an Inside the menu section. A test fails when the menu answers a key that is not on the list as the chord it is (plain J is not Ctrl+J), or the guide differs.
+- Tests: `tests/shell_logic_test.sh`, `tests/shell_keys_test.sh`, new `tests/menu_keys_test.sh` (real key presses with qmltestrunner, in CI).
+
 ### Changed (The Display panel draws the layout; ADR 0254)
 
 - The Display panel now draws your screens as they are laid out, each to its true proportion with your wallpaper, its number, name and size, and "Main" on the main screen. Drag a screen, or press Shift and an arrow, and it snaps beside another. Choose a screen to turn it on or off (never the last one), make it the main screen (workspace 1 opens there), show a copy of another screen, or set its resolution, refresh rate, text size, rotation and, where the screen takes it, variable refresh. Identify shows each screen's number on it.

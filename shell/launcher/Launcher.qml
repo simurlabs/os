@@ -28,6 +28,15 @@ import "../services/MenuText.js" as MenuText
 // then closes. Appearance, Keyboard and Install open inside the card, so
 // the card never changes size.
 //
+// Every part of it by keyboard (ADR 0255): Tab walks the search field,
+// what is under it and the strip of tabs, Shift+Tab back; the one with
+// the keys wears the accent ring. In the strip Up and Down choose a tab,
+// Enter or Space opens it; the arrow toward the strip from the first tile
+// (or from a row) reaches it, the other arrow comes back. In a
+// right-to-left menu Left and Right follow the mirrored rows. Typing
+// always goes to the search field. From a page inside the card Tab walks
+// its controls and then the strip.
+//
 // Fast by construction: the window is made once per screen and only shown;
 // it opens with render-thread animators (opacity and scale of one item, no
 // script per frame and no layout while it moves); views cross-fade instead
@@ -82,6 +91,10 @@ PanelWindow {
     }
     // The home's cursor: the apps used most, then the live tiles.
     property int homeAt: 0
+    // Where the keys are (ADR 0255): "search", "body" or "rail", and the
+    // tab chosen in the strip while it has them.
+    property string zone: "search"
+    property int railAt: 0
     readonly property string query: field.text
     readonly property bool searching: query.trim() !== ""
     readonly property bool home: tab === "apps" && !allApps && !searching && Ui.menuPage === ""
@@ -147,6 +160,138 @@ PanelWindow {
         const n = Menu.tabs.length;
         const at = Menu.tabs.findIndex(t => t.id === win.tab);
         win.showTab(Menu.tabs[(at + step + n) % n].id);
+    }
+    // A key as the menu names it (ADR 0255), "" for any other.
+    function keyName(event) {
+        switch (event.key) {
+        case Qt.Key_Tab:
+            return event.modifiers & Qt.ShiftModifier ? "backtab" : "tab";
+        case Qt.Key_Backtab:
+            return "backtab";
+        case Qt.Key_Left:
+            return "left";
+        case Qt.Key_Right:
+            return "right";
+        case Qt.Key_Up:
+            return "up";
+        case Qt.Key_Down:
+            return "down";
+        case Qt.Key_Home:
+            return "home";
+        case Qt.Key_End:
+            return "end";
+        case Qt.Key_Return:
+        case Qt.Key_Enter:
+            return "enter";
+        case Qt.Key_Space:
+            return "space";
+        case Qt.Key_Escape:
+            return "escape";
+        default:
+            return "";
+        }
+    }
+    // A key that types: it goes to the search field from anywhere.
+    function types(event) {
+        return event.text !== "" && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127 && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier));
+    }
+    // The tab the strip stands for: the one shown, or a page's own.
+    function shownTab() {
+        return Math.max(0, Menu.tabs.findIndex(t => t.id === (Ui.menuPage === "" ? win.tab : win.pageTab)));
+    }
+    // The page open inside the card, if any.
+    function pageItem() {
+        return Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
+    }
+    // The keys go to a place of the menu (ADR 0255).
+    function goZone(z) {
+        Ui.keysShown = true;
+        if (z === "rail") {
+            win.railAt = win.shownTab();
+            win.zone = "rail";
+            const t = railTabs.itemAt(win.railAt);
+            if (t)
+                t.forceActiveFocus();
+            return;
+        }
+        win.zone = z;
+        const page = win.pageItem();
+        if (page)
+            page.forceActiveFocus();
+        else
+            field.input.forceActiveFocus();
+    }
+    // Enter or Space on the chosen entry.
+    function activate() {
+        if (win.home)
+            win.enterHome();
+        else
+            win.enter(win.results[win.current]);
+    }
+    function applyZone(act) {
+        if (act.zone !== undefined) {
+            win.goZone(act.zone);
+        } else if (act.rail !== undefined) {
+            win.railAt = act.rail;
+            const t = railTabs.itemAt(act.rail);
+            if (t)
+                t.forceActiveFocus();
+        } else if (act.pick !== undefined) {
+            Ui.menuPage = "";
+            win.showTab(Menu.tabs[act.pick].id);
+            win.goZone("body");
+        } else if (act.activate)
+            win.activate();
+    }
+    // Back from a page inside the card to the menu's search.
+    function closePage() {
+        Ui.menuPage = "";
+        win.zone = "search";
+        field.input.forceActiveFocus();
+    }
+    // A key on a tab of the strip.
+    function railKey(event) {
+        const name = win.keyName(event);
+        const ctrl = event.modifiers & Qt.ControlModifier;
+        Ui.keysShown = true;
+        if (ctrl && (name === "tab" || name === "backtab")) {
+            Ui.menuPage = "";
+            win.stepTab(name === "backtab" ? -1 : 1);
+            win.goZone("rail");
+            event.accepted = true;
+            return;
+        }
+        const who = MenuText.keyOwner({
+            name: MenuText.screenArrow(name, Ui.rightToLeft),
+            page: Ui.menuPage !== "",
+            types: win.types(event),
+            erases: event.key === Qt.Key_Backspace,
+            ctrl: !!ctrl,
+            alt: !!(event.modifiers & Qt.AltModifier),
+            zone: "rail",
+            rail: win.railAt,
+            tabs: Menu.tabs.length,
+            atStart: false
+        });
+        if (who.owner === "zone")
+            win.applyZone(who.act);
+        else if (who.owner === "type")
+            win.searchFromStrip(event, who.closePage);
+        else
+            return;
+        event.accepted = true;
+    }
+    // A key that types, or Backspace, on the strip edits the search field
+    // and the keys go there with it; a page open inside the card closes
+    // first, so the words are searched (ADR 0255).
+    function searchFromStrip(event, closePage) {
+        if (closePage)
+            win.closePage();
+        win.goZone("search");
+        if (win.types(event))
+            field.input.insert(field.input.cursorPosition, event.text);
+        else if (field.text !== "")
+            field.input.remove(field.text.length - 1, field.text.length);
     }
     function enter(it) {
         if (!it || it.kind === "Header")
@@ -245,6 +390,9 @@ PanelWindow {
         win.tab = g !== "" && Menu.tabOf(g) !== "" ? Menu.tabOf(g) : "apps";
         win.allApps = g === "apps";
         win.homeAt = 0;
+        win.zone = "search";
+        // The keys' ring and hints show once a key moves (ADR 0208).
+        Ui.keysShown = false;
         field.text = "";
         refresh();
         // A page the menu opens on (Appearance, Keyboard) keeps the keys.
@@ -338,17 +486,27 @@ PanelWindow {
                 anchors.centerIn: parent
                 spacing: 10
                 Repeater {
+                    id: railTabs
                     model: Menu.tabs
                     MenuTab {
                         required property var modelData
+                        required property int index
                         icon: modelData.icon
                         title: modelData.title
                         active: Ui.menuPage === "" ? win.tab === modelData.id : modelData.id === win.pageTab
+                        ring: win.zone === "rail" && win.railAt === index
                         onPicked: {
                             Ui.menuPage = "";
                             win.showTab(modelData.id);
+                            win.zone = "search";
                             field.input.forceActiveFocus();
                         }
+                        // Reached by Tab from a page, too (ADR 0255).
+                        onActiveFocusChanged: if (activeFocus) {
+                            win.zone = "rail";
+                            win.railAt = index;
+                        }
+                        Keys.onPressed: event => win.railKey(event)
                     }
                 }
             }
@@ -371,6 +529,16 @@ PanelWindow {
             anchors.leftMargin: 36
             anchors.rightMargin: 36
             clip: true
+            // On a page inside the card: Ctrl+Tab and Ctrl+Shift+Tab still
+            // move between the tabs (ADR 0255).
+            Keys.onPressed: event => {
+                if (Ui.menuPage === "" || !(event.modifiers & Qt.ControlModifier) || (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab))
+                    return;
+                Ui.menuPage = "";
+                win.stepTab(event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier) ? -1 : 1);
+                win.goZone("search");
+                event.accepted = true;
+            }
 
             // Appearance, Keyboard and Install, inside the card (ADR 0195,
             // 0227, 0234). Each built only while it is open.
@@ -393,10 +561,7 @@ PanelWindow {
                     sourceComponent: AppearanceView {
                         focus: true
                         viewTop: pageScroll.contentY
-                        onBack: {
-                            Ui.menuPage = "";
-                            field.input.forceActiveFocus();
-                        }
+                        onBack: win.closePage()
                         Keys.onEscapePressed: back()
                         Component.onCompleted: forceActiveFocus()
                     }
@@ -408,10 +573,7 @@ PanelWindow {
                     visible: active
                     sourceComponent: KeyboardView {
                         focus: true
-                        onBack: {
-                            Ui.menuPage = "";
-                            field.input.forceActiveFocus();
-                        }
+                        onBack: win.closePage()
                     }
                 }
                 Loader {
@@ -422,10 +584,7 @@ PanelWindow {
                     sourceComponent: InstallView {
                         focus: true
                         section: Ui.menuPage.indexOf(":") > 0 ? Ui.menuPage.slice(Ui.menuPage.indexOf(":") + 1) : ""
-                        onBack: {
-                            Ui.menuPage = "";
-                            field.input.forceActiveFocus();
-                        }
+                        onBack: win.closePage()
                         Component.onCompleted: forceActiveFocus()
                     }
                 }
@@ -470,8 +629,10 @@ PanelWindow {
                     height: 46
                     radius: height / 2
                     color: Theme.raised
-                    border.width: field.input.activeFocus && win.searching ? 1 : 0
-                    border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
+                    // The keyboard's ring while the keys are here (ADR
+                    // 0255); a softer line while typing with no key moved.
+                    border.width: win.zone === "search" && (win.searching || Ui.keysShown) ? (Ui.keysShown ? 2 : 1) : 0
+                    border.color: Ui.keysShown ? Theme.accent : Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
                     Icon {
                         id: lens
                         anchors.left: parent.left
@@ -484,6 +645,15 @@ PanelWindow {
                     }
                     Field {
                         id: field
+                        // The field took the keys back (a click, a page
+                        // closed): the strip no longer has them.
+                        Connections {
+                            target: field.input
+                            function onActiveFocusChanged() {
+                                if (field.input.activeFocus && win.zone === "rail")
+                                    win.zone = "search";
+                            }
+                        }
                         anchors.left: lens.right
                         anchors.leftMargin: 2
                         anchors.right: count.left
@@ -492,12 +662,7 @@ PanelWindow {
                         plain: true
                         forwardKeys: [keys]
                         onTextChanged: win.refresh()
-                        onAccepted: {
-                            if (win.home)
-                                win.enterHome();
-                            else
-                                win.enter(win.results[win.current]);
-                        }
+                        onAccepted: win.activate()
                     }
                     Label {
                         id: count
@@ -527,6 +692,9 @@ PanelWindow {
                     const alt = event.modifiers & Qt.AltModifier;
                     const empty = field.text === "";
                     const k = event.key;
+                    const name = win.keyName(event);
+                    if (name !== "")
+                        Ui.keysShown = true;
                     // The tabs: Ctrl+Tab and Ctrl+Shift+Tab.
                     if (ctrl && (k === Qt.Key_Tab || k === Qt.Key_Backtab)) {
                         win.stepTab(k === Qt.Key_Backtab || shift ? -1 : 1);
@@ -542,31 +710,65 @@ PanelWindow {
                         event.accepted = true;
                         return;
                     }
+                    // The arrows as the screen draws them (ADR 0255): in a
+                    // right-to-left menu the rows are mirrored.
+                    const arrow = MenuText.screenArrow(name, Ui.rightToLeft);
+                    const a = win.rowA;
+                    const b = win.tiles.length;
+                    const onSound = win.home && win.homeAt >= a && win.tiles[win.homeAt - a] === "sound";
+                    // The Sound tile's slider takes Left and Right (it is
+                    // drawn left to right in every language), Space mutes.
+                    const slider = onSound && win.zone === "body" && (name === "left" || name === "right" || name === "space");
+                    const who = MenuText.keyOwner({
+                        name: arrow,
+                        page: Ui.menuPage !== "",
+                        types: win.types(event),
+                        erases: k === Qt.Key_Backspace,
+                        slider: slider,
+                        ctrl: !!ctrl,
+                        alt: !!alt,
+                        zone: win.zone,
+                        rail: win.railAt,
+                        tabs: Menu.tabs.length,
+                        atStart: win.home ? MenuText.homeAtStart(win.homeAt, a) : !win.appGrid
+                    });
+                    if (who.owner === "zone") {
+                        win.applyZone(who.act);
+                        event.accepted = true;
+                        return;
+                    }
+                    // Typing: the keys are back in the search field.
+                    if (who.owner === "type") {
+                        win.zone = "search";
+                        return;
+                    }
                     if (k === Qt.Key_Escape) {
                         if (!empty)
                             field.text = "";
                         else if (!win.up())
                             Ui.launcherOpen = false;
+                        win.zone = "search";
                         event.accepted = true;
                         return;
                     }
                     // Home: the arrows move over the tiles; a chosen slider
                     // takes Left and Right.
                     if (win.home) {
-                        const a = win.rowA;
-                        const b = win.tiles.length;
-                        const key = k === Qt.Key_Left ? "left" : k === Qt.Key_Right ? "right" : k === Qt.Key_Up ? "up" : k === Qt.Key_Down ? "down" : "";
-                        const onSound = win.homeAt >= a && win.tiles[win.homeAt - a] === "sound";
-                        if (onSound && (key === "left" || key === "right") && win.sink && win.sink.audio) {
-                            win.setVolume(win.sink.audio.volume + (key === "right" ? 0.05 : -0.05));
+                        const key = arrow === "left" || arrow === "right" || arrow === "up" || arrow === "down" ? arrow : "";
+                        if (onSound && (name === "left" || name === "right") && win.sink && win.sink.audio) {
+                            win.setVolume(win.sink.audio.volume + (name === "right" ? 0.05 : -0.05));
+                        } else if (slider && name === "space") {
+                            if (win.sink && win.sink.audio)
+                                win.sink.audio.muted = !win.sink.audio.muted;
                         } else if (key !== "") {
                             win.homeAt = MenuText.homeMove(win.homeAt, a, b, key);
-                        } else if (k === Qt.Key_Tab || (ctrl && k === Qt.Key_J))
+                        } else if (ctrl && k === Qt.Key_J)
                             win.homeAt = Math.min(a + b - 1, win.homeAt + 1);
-                        else if (k === Qt.Key_Backtab || (ctrl && k === Qt.Key_K))
+                        else if (ctrl && k === Qt.Key_K)
                             win.homeAt = Math.max(0, win.homeAt - 1);
                         else
                             return;
+                        win.zone = "body";
                         event.accepted = true;
                         return;
                     }
@@ -574,7 +776,7 @@ PanelWindow {
                     // the first column goes back.
                     if (win.appGrid) {
                         const cols = grid.columns;
-                        const key = k === Qt.Key_Left ? "left" : k === Qt.Key_Right ? "right" : k === Qt.Key_Up ? "up" : k === Qt.Key_Down ? "down" : "";
+                        const key = arrow === "left" || arrow === "right" || arrow === "up" || arrow === "down" ? arrow : "";
                         if (key !== "") {
                             const to = MenuText.gridMove(win.current, n, cols, key);
                             if (to < 0)
@@ -583,12 +785,13 @@ PanelWindow {
                                 win.current = to;
                         } else if (k === Qt.Key_Backspace && empty) {
                             win.up();
-                        } else if (k === Qt.Key_Tab || (ctrl && k === Qt.Key_J))
+                        } else if (ctrl && k === Qt.Key_J)
                             win.current = Math.min(n - 1, win.current + 1);
-                        else if (k === Qt.Key_Backtab || (ctrl && k === Qt.Key_K))
+                        else if (ctrl && k === Qt.Key_K)
                             win.current = Math.max(0, win.current - 1);
                         else
                             return;
+                        win.zone = win.appGrid ? "body" : "search";
                         grid.positionViewAtIndex(win.current, GridView.Contain);
                         event.accepted = true;
                         return;
@@ -596,9 +799,9 @@ PanelWindow {
                     if (empty && k === Qt.Key_Backspace) {
                         if (!win.up())
                             return;
-                    } else if (k === Qt.Key_Down || (ctrl && k === Qt.Key_J) || k === Qt.Key_Tab)
+                    } else if (k === Qt.Key_Down || (ctrl && k === Qt.Key_J))
                         win.current = MenuText.nextRow(rows, win.current, 1);
-                    else if (k === Qt.Key_Up || (ctrl && k === Qt.Key_K) || k === Qt.Key_Backtab)
+                    else if (k === Qt.Key_Up || (ctrl && k === Qt.Key_K))
                         win.current = MenuText.nextRow(rows, win.current, -1);
                     else if (k === Qt.Key_PageDown) {
                         let to = win.current;
@@ -612,6 +815,8 @@ PanelWindow {
                         win.current = to;
                     } else
                         return;
+                    if (k !== Qt.Key_Backspace)
+                        win.zone = "body";
                     list.positionViewAtIndex(win.current, ListView.Contain);
                     event.accepted = true;
                 }
@@ -659,7 +864,8 @@ PanelWindow {
                                     well: Math.round(92 * win.fitA) - 24
                                     icon: modelData.icon || ""
                                     title: modelData.title
-                                    selected: win.homeAt === index
+                                    selected: win.homeAt === index && win.zone !== "rail"
+                                    ring: selected && win.zone === "body"
                                     shortcut: String(index + 1)
                                     onPicked: win.enter(modelData)
                                 }
@@ -670,7 +876,8 @@ PanelWindow {
                                 well: Math.round(92 * win.fitA) - 24
                                 glyph: "layout-grid"
                                 title: "All apps"
-                                selected: win.homeAt === win.frequent.length
+                                selected: win.homeAt === win.frequent.length && win.zone !== "rail"
+                                ring: selected && win.zone === "body"
                                 onPicked: win.showTab("apps", true)
                             }
                         }
@@ -689,7 +896,8 @@ PanelWindow {
                                     id: slot
                                     required property string modelData
                                     required property int index
-                                    readonly property bool chosen: win.homeAt === win.rowA + index
+                                    readonly property bool chosen: win.homeAt === win.rowA + index && win.zone !== "rail"
+                                    readonly property bool ringed: chosen && win.zone === "body"
                                     sourceComponent: modelData === "sound" ? soundTile : modelData === "wifi" ? wifiTile : modelData === "battery" ? batteryTile : themeTile
                                 }
                             }
@@ -728,7 +936,8 @@ PanelWindow {
                             well: 58
                             icon: app.modelData.icon || ""
                             title: app.modelData.title
-                            selected: app.index === win.current
+                            selected: app.index === win.current && win.zone !== "rail"
+                            ring: selected && win.zone === "body"
                             onPicked: win.enter(app.modelData)
                         }
                     }
@@ -761,6 +970,10 @@ PanelWindow {
                     highlight: Rectangle {
                         color: Theme.raised
                         radius: Theme.radiusInner
+                        // The keyboard's ring while the keys are on the
+                        // rows (ADR 0255).
+                        border.width: win.zone === "body" ? 2 : 0
+                        border.color: Theme.accent
                     }
                     delegate: Item {
                         id: row
@@ -930,6 +1143,7 @@ PanelWindow {
             on: !!(w && w.enabled && w.ssid)
             value: !w || !w.enabled ? "Off" : w.ssid ? w.ssid : "Not connected"
             selected: parent && parent.chosen
+            ring: parent && parent.ringed
             onPicked: win.openTile("wifi")
         }
     }
@@ -943,6 +1157,7 @@ PanelWindow {
             title: audio ? "Sound · " + Math.round(audio.volume * 100) + "%" : "Sound"
             on: !!(audio && !audio.muted)
             selected: parent && parent.chosen
+            ring: parent && parent.ringed
             onPicked: win.openTile("sound")
             LineSlider {
                 anchors.fill: parent
@@ -962,6 +1177,7 @@ PanelWindow {
             title: "Theme"
             value: MenuText.themeName(Theme.data.name)
             selected: parent && parent.chosen
+            ring: parent && parent.ringed
             onPicked: win.openTile("theme")
         }
     }
@@ -975,6 +1191,7 @@ PanelWindow {
             on: !!(b && !b.low)
             value: b ? b.percent + "%" : ""
             selected: parent && parent.chosen
+            ring: parent && parent.ringed
             onPicked: win.openTile("battery")
         }
     }
