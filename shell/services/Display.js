@@ -191,34 +191,128 @@ function nudge(drafts, i, dir) {
     return best;
 }
 
-// The drafts made whole again after a change: every screen with a picture
-// of its own touching the ones placed before it, none overlapping. A
-// screen that already fits keeps its place; one that was beside another
-// before the change (`prev`, the drafts before it) stays beside it, moved
-// along as that one grew or shrank (as ADR 0150 does for a rescaled
-// screen); else it goes to the nearest place that fits. Then the whole
-// layout is moved so it starts at 0,0. `first`, when given, is placed
-// first and keeps its place (the screen just moved or changed).
-function settle(drafts, first, prev) {
-    const out = drafts.map(d => Object.assign({}, d));
-    const order = [];
-    for (let i = 0; i < out.length; i++)
-        if (shows(out[i]))
-            order.push(i);
-    order.sort((a, b) => (a === first ? -1 : b === first ? 1 : (out[a].x - out[b].x) || (out[a].y - out[b].y)));
+// Whether the change to screen i is only a move: the same size, another
+// place. A dragged or nudged screen, not one that grew or shrank.
+function onlyMoved(out, i, prev) {
+    if (!prev || i === undefined || i < 0 || !prev[i] || !out[i] || !shows(prev[i]) || !shows(out[i]))
+        return false;
+    const a = logical(out[i]), b = logical(prev[i]);
+    return a.w === b.w && a.h === b.h && (out[i].x !== prev[i].x || out[i].y !== prev[i].y);
+}
+
+// The screens in `order` placed one by one: one that fits where it is
+// stays; else it goes beside a screen it was beside before (`besides`),
+// else to the nearest place that fits.
+function place(out, order, besides) {
     const placed = [];
     const fitsAt = (i, x, y) => {
         const r = rectOf(out[i], x, y);
         return placed.every(j => !overlaps(r, rectOf(out[j]))) && placed.some(j => touches(r, rectOf(out[j])));
     };
-    // Where i stays beside a screen it was beside before the change.
-    const besides = i => {
+    for (const i of order) {
+        if (placed.length > 0 && !fitsAt(i, out[i].x, out[i].y)) {
+            let best = besides(i, placed).find(c => fitsAt(i, c.x, c.y)) || null;
+            if (!best) {
+                let bd = Infinity;
+                for (const c of candidates(out, i, placed)) {
+                    const dd = Math.hypot(c.x - out[i].x, c.y - out[i].y);
+                    if (dd < bd) {
+                        bd = dd;
+                        best = c;
+                    }
+                }
+            }
+            if (best) {
+                out[i].x = best.x;
+                out[i].y = best.y;
+            }
+        }
+        placed.push(i);
+    }
+    return placed;
+}
+
+// The screens with a picture of their own, left to right, then top to
+// bottom; `first` ahead of them all.
+function shownOrder(out, first, skip) {
+    const order = [];
+    for (let i = 0; i < out.length; i++)
+        if (i !== skip && shows(out[i]))
+            order.push(i);
+    order.sort((a, b) => (a === first ? -1 : b === first ? 1 : (out[a].x - out[b].x) || (out[a].y - out[b].y)));
+    return order;
+}
+
+// The layout moved so it starts at 0,0.
+function atOrigin(out) {
+    const placed = [];
+    for (let i = 0; i < out.length; i++)
+        if (shows(out[i]))
+            placed.push(i);
+    if (placed.length > 0) {
+        const mx = Math.min.apply(null, placed.map(i => out[i].x));
+        const my = Math.min.apply(null, placed.map(i => out[i].y));
+        for (const i of placed) {
+            out[i].x -= mx;
+            out[i].y -= my;
+        }
+    }
+    return out;
+}
+
+// A screen moved (dragged or nudged) lands where it was dropped: beside
+// the screen it touches there, at the same offset, once the others have
+// closed up the place it left, in their own order. Null when it touches
+// none or would overlap one once they closed up.
+function settleMove(drafts, first, prev) {
+    const out = drafts.map(d => Object.assign({}, d));
+    const me = rectOf(out[first]);
+    let anchor = -1;
+    for (const j of shownOrder(out, -1, first)) {
+        if (touches(me, rectOf(out[j]))) {
+            anchor = j;
+            break;
+        }
+    }
+    if (anchor < 0)
+        return null;
+    const dx = out[first].x - out[anchor].x, dy = out[first].y - out[anchor].y;
+    const rest = place(out, shownOrder(out, -1, first), () => []);
+    out[first].x = out[anchor].x + dx;
+    out[first].y = out[anchor].y + dy;
+    const r = rectOf(out[first]);
+    if (rest.some(j => overlaps(r, rectOf(out[j]))))
+        return null;
+    return atOrigin(out);
+}
+
+// The drafts made whole again after a change: every screen with a picture
+// of its own touching the ones placed before it, none overlapping. A
+// screen moved (only its place changed) lands where it was dropped and the
+// others close up in their own order (settleMove). Otherwise a screen that
+// already fits keeps its place; one that was beside another before the
+// change (`prev`, the drafts before it) stays beside it, moved along as
+// that one grew or shrank (as ADR 0150 does for a rescaled screen); else
+// it goes to the nearest place that fits. Then the whole layout is moved
+// so it starts at 0,0. `first`, when given, is placed first and keeps its
+// place (the screen just moved or changed).
+function settle(drafts, first, prev) {
+    if (onlyMoved(drafts, first, prev)) {
+        const moved = settleMove(drafts, first, prev);
+        if (moved)
+            return moved;
+    }
+    const out = drafts.map(d => Object.assign({}, d));
+    const moving = onlyMoved(drafts, first, prev);
+    // Where i stays beside a screen it was beside before the change; never
+    // beside the screen just moved, which left its neighbours on purpose.
+    const besides = (i, placed) => {
         const res = [];
         if (!prev || !prev[i] || !shows(prev[i]))
             return res;
         const pi = rectOf(prev[i]), me = logical(out[i]);
         for (const j of placed) {
-            if (!prev[j] || !shows(prev[j]))
+            if (!prev[j] || !shows(prev[j]) || (moving && j === first))
                 continue;
             const pj = rectOf(prev[j]), nj = rectOf(out[j]);
             const dx = nj.x0 - pj.x0, dy = nj.y0 - pj.y0;
@@ -237,38 +331,10 @@ function settle(drafts, first, prev) {
         }
         return res;
     };
-    for (const i of order) {
-        if (placed.length > 0 && !fitsAt(i, out[i].x, out[i].y)) {
-            let best = besides(i).find(c => fitsAt(i, c.x, c.y)) || null;
-            if (!best) {
-                let bd = Infinity;
-                for (const c of candidates(out, i, placed)) {
-                    const dd = Math.hypot(c.x - out[i].x, c.y - out[i].y);
-                    if (dd < bd) {
-                        bd = dd;
-                        best = c;
-                    }
-                }
-            }
-            if (best) {
-                out[i].x = best.x;
-                out[i].y = best.y;
-            }
-        }
-        placed.push(i);
-    }
-    if (placed.length > 0) {
-        const mx = Math.min.apply(null, placed.map(i => out[i].x));
-        const my = Math.min.apply(null, placed.map(i => out[i].y));
-        for (const i of placed) {
-            out[i].x -= mx;
-            out[i].y -= my;
-        }
-    }
-    return out;
+    place(out, shownOrder(out, first, -1), besides);
+    return atOrigin(out);
 }
 
-// The box around every picture, for drawing the layout to scale.
 function box(drafts) {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const d of drafts) {

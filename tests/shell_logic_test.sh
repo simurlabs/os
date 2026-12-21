@@ -579,6 +579,11 @@ const grown = settle([Object.assign({}, lap, { step: 120 }), dell, tv], 0, [lap,
 ok("0254: a larger screen pushes its neighbours along and nothing overlaps", ok3(grown) && grown[1].x === 2880 && grown[2].x === 5440 && grown[1].y === 0 && grown[2].y === 0);
 const moved = settle([Object.assign({}, lap, { x: -5000 }), dell, tv], 0);
 ok("0254: settle starts the layout at 0,0", Math.min.apply(null, moved.map(d => d.x)) === 0 && ok3(moved));
+const sa = Object.assign({}, tv, { name: "A", x: 0 }), sb = Object.assign({}, tv, { name: "B", x: 1920 }), sc = Object.assign({}, tv, { name: "C", x: 3840 });
+const dropped = settle([sa, Object.assign({}, sb, { x: 5760 }), sc], 1, [sa, sb, sc]);
+ok("0254: a screen dragged past its neighbours lands where it was dropped", ok3(dropped) && dropped[0].x === 0 && dropped[2].x === 1920 && dropped[1].x === 3840 && dropped.every(d => d.y === 0));
+const lifted = settle([sa, Object.assign({}, sb, { x: 0, y: -1080 }), sc], 1, [sa, sb, sc]);
+ok("0254: a screen dragged on top of another stays there, the rest close up in order", ok3(lifted) && lifted[1].x === 0 && lifted[1].y === 0 && lifted[0].x === 0 && lifted[0].y === 1080 && lifted[2].x === 1920 && lifted[2].y === 1080);
 const off = settle([lap, Object.assign({}, dell, { enabled: false }), tv]);
 ok("0254: a screen turned off leaves no gap", ok3(off) && off[2].x === 1440);
 ok("0254: a copy takes no place", box([lap, Object.assign({}, dell, { mirror: "eDP-1" })]).w === 1440);

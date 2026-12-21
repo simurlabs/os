@@ -41,9 +41,11 @@ put them back.
    the main screen, I shows each screen's number on the screen itself for
    a moment. Every move goes through one function (`Display.settle`) that
    keeps the layout whole: no two pictures overlap, every picture touches
-   another along an edge, a screen beside another before a change stays
-   beside it as that one grows or shrinks (as ADR 0150), and the layout
-   starts at 0,0.
+   another along an edge, a screen moved lands where it was dropped
+   (beside the screen it touches there) while the others close up the
+   place it left in their own order, a screen beside another before a
+   change stays beside it as that one grows or shrinks (as ADR 0150), and
+   the layout starts at 0,0.
 3. **The chosen screen's settings.** Use this screen (on or off), Main
    screen, Shows (its own picture or a copy of another screen with its
    own), Resolution, Refresh rate, Text size, Rotation and, only where
@@ -133,9 +135,11 @@ put them back.
   off; a screen turned off goes last and is marked; the main screen; a
   copy; overlaps and gaps refused; variable refresh only where taken;
   every choice from the screen's own list; keep's lines by key; an older
-  trial file.
+  trial file; every Hyprland function the try sends is in Hyprland's own
+  API (its stubs in `tests/fixtures`).
 - `tests/shell_logic_test.sh` (`Display.js`): logical sizes, snap, nudge,
-  settle (grown neighbour, off screen, 0,0), box, numbers, the layout
+  settle (grown neighbour, a screen dragged past or on top of the
+  others, off screen, 0,0), box, numbers, the layout
   JSON, states and the pending line.
 - `tests/lid_test.sh`: a screen marked off goes off with no lid, never
   leaves no screen, and the lid and the marks together.

@@ -734,7 +734,7 @@ pub fn main_rule(output: &str) -> String {
 /// Workspace 1 moved there now; a session without it changes nothing.
 pub fn main_move(output: &str) -> String {
     format!(
-        "pcall(function() hl.dispatch(hl.workspace.move({{ workspace = \"1\", monitor = \"{output}\" }})) end)"
+        "pcall(function() hl.dispatch(hl.dsp.workspace.move({{ workspace = \"1\", monitor = \"{output}\" }})) end)"
     )
 }
 
@@ -1576,6 +1576,80 @@ mod tests {
         let mut tv = choice("HDMI-A-1", "1920x1080@60", 1.0, 1440, 0);
         tv.x = 1440;
         assert!(plan_layout(&s, &layout(vec![dell, tv], Some("eDP-1"))).is_ok());
+    }
+
+    /// The `hl.` functions a line calls: `hl.dsp.workspace.move(` gives
+    /// `["dsp", "workspace", "move"]`.
+    fn hl_calls(line: &str) -> Vec<Vec<String>> {
+        let mut out = Vec::new();
+        let mut rest = line;
+        while let Some(i) = rest.find("hl.") {
+            let after = &rest[i + 3..];
+            let end = after
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '.'))
+                .unwrap_or(after.len());
+            if after[end..].starts_with('(') {
+                out.push(after[..end].split('.').map(str::to_string).collect());
+            }
+            rest = &after[end..];
+        }
+        out
+    }
+
+    /// Whether Hyprland's own API (the stubs Hyprland generates) has `path` under `hl`.
+    fn hyprland_has(stubs: &str, path: &[String]) -> bool {
+        let mut class = "HL.API".to_string();
+        for (n, seg) in path.iter().enumerate() {
+            let head = format!("---@class {class}\n");
+            let Some(start) = stubs.find(&head) else {
+                return false;
+            };
+            let body = &stubs[start + head.len()..];
+            let body = &body[..body.find("\nlocal ").unwrap_or(body.len())];
+            let field = format!("---@field {seg} ");
+            let Some(line) = body.lines().find(|l| l.starts_with(&field)) else {
+                return false;
+            };
+            let ty = line[field.len()..].trim();
+            if n + 1 < path.len() {
+                if !ty.starts_with("HL.") {
+                    return false;
+                }
+                ty.clone_into(&mut class);
+            }
+        }
+        true
+    }
+
+    #[test]
+    fn every_hyprland_function_a_layout_try_sends_exists() {
+        // The lines run inside `pcall` or `hyprctl eval`, so a wrong name
+        // would fail without a word; check them against Hyprland's API.
+        let stubs = include_str!("../../../tests/fixtures/hyprland-0.57.2-stubs.lua");
+        let s = three();
+        let tv = choice("HDMI-A-1", "1920x1080@60", 1.0, 4000, 0);
+        let mut lap = choice("eDP-1", "2880x1800@120", 2.0, 0, 0);
+        lap.enabled = false;
+        let mut dell = choice("DP-1", "3840x2160@60", 1.5, 1440, 0);
+        dell.vrr = Some(2);
+        let p = plan_layout(&s, &layout(vec![tv, lap, dell], Some("HDMI-A-1"))).unwrap();
+        let mut lines: Vec<String> = p.before.iter().chain(&p.after).cloned().collect();
+        lines.extend(p.block.iter().filter_map(|(_, l)| l.clone()));
+        lines.push(main_move("DP-1"));
+        lines.push(off_rule("DP-1"));
+        lines.push(main_rule("DP-1"));
+        let mut seen = 0;
+        for line in &lines {
+            for call in hl_calls(line) {
+                seen += 1;
+                assert!(
+                    hyprland_has(stubs, &call),
+                    "hl.{} is not in Hyprland's API: {line}",
+                    call.join(".")
+                );
+            }
+        }
+        assert!(seen >= 4, "the lines call Hyprland: {lines:?}");
     }
 
     #[test]
