@@ -396,6 +396,23 @@ Item {
             }
         }
 
+        // On a screen too short for the square the card is held to what
+        // the screen leaves (the panel caps it there), and the page with
+        // it: the scrolling part ends inside the card, so its foot can be
+        // scrolled into view whole.
+        function test_a_short_screen_scrolls_inside_the_card() {
+            System.about = host.full;
+            Ui.rightToLeft = false;
+            for (const h of [480, 600, 700]) {
+                const p = createTemporaryObject(sized, host, { screenHeight: h });
+                waitForRendering(host);
+                const room = h - 34 - 48;
+                verify(p.implicitHeight + 36 <= room, "the page fits the card at " + h + ": " + (p.implicitHeight + 36) + " in " + room);
+                const flick = find(p, i => i.objectName === "aboutScroll");
+                verify(flick.y + flick.height <= p.implicitHeight + 0.5, "the scrolling part ends inside the page at " + h);
+            }
+        }
+
         function test_right_to_left() {
             const ltr = open(host.full, false);
             const l1 = find(ltr, i => i.pixels !== undefined && i.offset !== undefined);

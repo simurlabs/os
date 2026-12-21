@@ -32,9 +32,13 @@ FocusScope {
     readonly property var glance: AboutText.glance(root.a)
     readonly property var groups: AboutText.groups(root.a)
     readonly property string channel: AboutText.channel(root.a.channel)
+    // What the screen leaves the card above the bar (Panel.qml caps the
+    // card there too).
+    readonly property real room: root.screenHeight - (Layers.bar.height || 34) - 48
     // The card adds 18 px of padding on each side: the page is as tall as
-    // the card is wide, less that, so the card is square.
-    implicitHeight: root.side - 36
+    // the card is wide, less that, so the card is square; on a screen too
+    // short for that, as tall as the screen leaves, and the groups scroll.
+    implicitHeight: Math.min(root.side, root.room) - 36
 
     LayoutMirroring.enabled: Ui.rightToLeft
     LayoutMirroring.childrenInherit: true

@@ -101,7 +101,9 @@ filled in the theme's colour.
    then Health check, Source code (only when os-release names an https
    page) and, beside them, one quiet line: free software under the
    GPL-3.0, the Simurgh a trademark of Saman Shirdel. From 1366x768 up it
-   all fits in the square; on a shorter screen the groups scroll under the
+   all fits in the square; on a screen too short for the square the card
+   (and the page in it) is held to what the screen leaves above the bar,
+   and the groups scroll under the
    headline and a control that takes the keys is brought into view.
 
 ## Consequences
