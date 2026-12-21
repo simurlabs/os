@@ -59,13 +59,47 @@ filled in the theme's colour.
    in use of its size, each with a thin bar (warning colour from 90%), and
    how long it has been running, as three equal tiles with tabular
    figures.
-5. **Two groups.** This computer: computer, processor and threads,
-   graphics, every screen on (resolution, refresh rate, scale, make and
-   model), firmware, architecture. Software: kernel, desktop shell (the
-   system's version and the Quickshell it runs on), compositor (Hyprland's
-   version), packages, installed, last update. Name and value rows with
-   hairlines between them; a row only when the machine gave its value,
-   a group only when it has a row; never "unknown".
+5. **Two groups, every item the machine has** (amended 2026-12-21,
+   Saman 20:29: show whatever hardware the machine really has, every
+   variation). This computer: the computer (its kind from the firmware's
+   chassis type: laptop, desktop, tablet, all-in-one, server; or "virtual
+   machine" and the hypervisor), the processor (sockets when more than
+   one, physical cores and threads under its name), every graphics card,
+   every screen that is on (the mode, then make and model, "built-in" for
+   the computer's own `eDP`, `LVDS` or `DSI` panel, the size in inches
+   when the screen reports one), every battery of the computer (health as
+   full against design capacity, charge cycles when it counts them; its
+   maker, model and kind under it; none on a desktop), other internal
+   drives that are mounted (free of size), firmware, architecture.
+   Software: kernel, desktop shell (the system's version and the
+   Quickshell it runs on), compositor (Hyprland's version), packages,
+   installed, last update. Name and value rows with hairlines between
+   them, the details on a quieter second line; a second item of a kind
+   (screen, card, battery, drive) continues the row above under one plural
+   name, with no hairline between; a row only when the machine gave its
+   value, a group only when it has a row; never "unknown". Hyprland has no
+   main screen of its own, so a screen is marked built-in, not "primary".
+   Graphics cards: those under `/sys/class/drm` (`cardN`, its `uevent`'s
+   PCI slot and id), named by `lspci -mm` for that slot, else by the PCI
+   ID list (`/usr/share/hwdata/pci.ids`, read only then), else by the
+   vendor and the device's number; its own memory only where the driver
+   says it (`mem_info_vram_total`, amdgpu); with more than one card, the
+   connectors with a screen plugged in (`cardN-*/status`) say which card
+   shows which screen; a card with no 3D driver (ADR 0050's list, a
+   virtio GPU without virgl) says "drawn on the processor"; a display
+   controller `lspci` lists that no driver took is listed too; the
+   firmware's framebuffer is never a second card: when one card no driver
+   took is there, it is that card's picture (the card gets its screens and
+   is drawn on the processor), and it is named only when it is all there
+   is. A virtual
+   machine's hypervisor from `systemd-detect-virt --vm` (nothing on a real
+   machine). Other drives from `/proc/self/mounts`: block devices other
+   than the one `/` is on, not the boot partitions, not a removable drive
+   (a mapped device, `dm-N`, is followed to the drives under it, so an
+   unlocked stick is not taken for an internal drive) or one mounted
+   under `/run/media`, sized with one `df` call. A battery that gives
+   only its charge keeps its row; a computer with a kind and no model
+   shows its kind.
 6. **One source of truth.** `simurvan system about` (Rust,
    `crates/simurvan-cli/src/about_panel.rs`) reads the new values, each
    cheaply and once: the channel from the first `Server` of the
@@ -81,12 +115,17 @@ filled in the theme's colour.
    replaced by the next update, one that changed nothing too), else from
    the journal of a system updated before that mark;
    the screens from `hyprctl -j monitors`, only inside the desktop session
-   and within the read limit; the project's page from os-release. The
+   and within the read limit; the project's page from os-release; the
+   hardware of point 5 as lists (`graphics`, `batteries`, `drives`,
+   `displays`) and plain values (`cpu_sockets`, `cpu_cores`, `chassis`,
+   `virtualization`), each empty, zero or `null` when not given. The
    shell reads it as before (`System.loadAbout`: at session start and when
    the room opens, never on a timer) and `About.js` turns it into words.
 7. **Copy system info.** Plain text, one `Name: value` line each, dates as
-   `YYYY-MM-DD`, screens as `eDP-1 2880x1920 @ 120 Hz, scale 2, BOE NE135` (make and model last), without
-   the computer's name; through `wl-copy` as before. C copies, D runs the
+   `YYYY-MM-DD`, screens as `eDP-1 2880x1920 @ 120 Hz, scale 2, BOE NE135, built-in, 13.5 in`,
+   one line per card (driver, own memory, the screens it shows, the boot
+   display), per battery and per other drive, the kind of computer and the
+   hypervisor, without the computer's name; through `wl-copy` as before. C copies, D runs the
    health check, Tab walks Copy, Health check, Source code.
 8. **The Wing look.** Square card (the panel's), the theme's hairline,
    no blur, Inter, no monospace, no capitals, sentence-case group titles;
@@ -97,14 +136,29 @@ filled in the theme's colour.
    the screen leaves above the bar (less the panel's 48 px of air), never
    under 560; the page is that less the card's 18 px padding on each side.
    Inside it: the logo and headline on top, the three tiles in a row, then
-   the two groups side by side (a long value wraps onto a second line),
-   then Health check, Source code (only when os-release names an https
-   page) and, beside them, one quiet line: free software under the
-   GPL-3.0, the Simurgh a trademark of Saman Shirdel. From 1366x768 up it
-   all fits in the square; on a screen too short for the square the card
-   (and the page in it) is held to what the screen leaves above the bar,
-   and the groups scroll under the
-   headline and a control that takes the keys is brought into view.
+   the two groups side by side, then Health check, Source code (only when
+   os-release names an https page) and, beside them, one quiet line: free
+   software under the GPL-3.0, the Simurgh a trademark of Saman Shirdel.
+   The content fills the square evenly at every screen size (amended
+   2026-12-21, Saman 20:28: no empty band at the bottom): below the
+   headline the page is at least as tall as the card leaves it, and the
+   room left over goes, in the layout itself, to the rows (each up to
+   14 px more air) and to the gaps between the parts (under the tiles up
+   to 30 px), with the foot pinned to the card's bottom edge; no padding
+   is set per resolution and nothing is animated. Each group's names take
+   the width of its longest name (measured in the rows' type), and the two
+   groups share the row by what they hold on one line (each at most three
+   fifths of it), so values wrap only when both cannot fit; those widths
+   are worked out from the text before the layout runs, so a value that
+   wraps never changes the width it wrapped in and the layout settles in
+   one pass; a short last
+   word stays with the one before it ("Gen 10"). From 1366x768 up a
+   common machine fits in the square; a machine with more (three screens,
+   three cards, two batteries) scrolls its groups under the headline, the
+   card held square and never stretched. On a screen too short for the
+   square the card (and the page in it) is held to what the screen leaves
+   above the bar, and the groups scroll under the headline and a control
+   that takes the keys is brought into view.
 
 ## Consequences
 
@@ -119,11 +173,20 @@ filled in the theme's colour.
   with half the pixels as the control; every row from the stand-in
   machine, missing rows hidden, C and Enter copy the text, Tab order, D,
   right to left, the card's width over its height within 0.9 and 1.1 on
-  screens 768 to 2160 tall with everything fitting, two screens included),
+  screens 768 to 2160 tall with everything fitting, two screens included;
+  the foot on the card's bottom edge with no gap over 40 px above it at
+  768, 1000, 1080, 1440 and 2160 tall screens, the names' column as wide
+  as the longest name, the layout settling in one pass (no recursive
+  rearrange), a machine with everything scrolling inside the
+  square), unit tests on stand-in `sys` trees for 0, 1, 2 and 3 graphics
+  cards, 1, 2 and 3 screens, a battery and none, a virtual machine and
+  other drives,
   `tests/shell_logic_test.sh` (About.js),
   `about_panel` and `system_panel` unit tests, and an update test (the
   last kept update's mark outlives one that changed nothing).
-- Not checked: a real session on real hardware (the values were read on
+- Not checked: a real hybrid-graphics laptop, a machine with several
+  sockets, a real battery's values and a real virtual machine (each read
+  only from stand-in `sys` trees and stand-in machines); a real session on real hardware (the values were read on
   stand-in folders and a stand-in machine in the previews), a real
   fractional-scale monitor, `hyprctl` and pacman's database on an
   installed system, the clipboard in a real session.

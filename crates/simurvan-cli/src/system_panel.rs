@@ -80,6 +80,21 @@ pub struct About {
     pub displays: Vec<crate::about_panel::AboutScreen>,
     /// The project's page, as os-release names it (`HOME_URL`).
     pub home_url: String,
+    // ADR 0257: the hardware as it is, every item of it.
+    /// Every graphics card, the one showing the screens marked.
+    pub graphics: Vec<crate::about_panel::AboutGpu>,
+    /// Processor sockets and physical cores (0 when /proc/cpuinfo does not
+    /// say); `cores` above is the threads.
+    pub cpu_sockets: u32,
+    pub cpu_cores: u32,
+    /// The computer's own batteries; none on a desktop.
+    pub batteries: Vec<crate::about_panel::AboutBattery>,
+    /// `laptop`, `desktop`, `tablet`, `all-in-one`, `server` or empty.
+    pub chassis: String,
+    /// The hypervisor's id (`kvm`) in a virtual machine, else empty.
+    pub virtualization: String,
+    /// Other internal drives that are mounted, besides `/`.
+    pub drives: Vec<crate::about_panel::AboutDrive>,
 }
 
 /// What the Date and time panel shows.
@@ -318,28 +333,9 @@ pub fn disk(df: &str) -> (u64, u64) {
 
 /// `lspci -mm`: the graphics devices, as "vendor device".
 pub fn gpus(lspci: &str) -> Vec<String> {
-    lspci
-        .lines()
-        .filter_map(|l| {
-            let f: Vec<&str> = l.split('"').collect();
-            // slot "class" "vendor" "device" ...
-            let (class, vendor, device) = (f.get(1)?, f.get(3)?, f.get(5)?);
-            let is_gpu =
-                class.starts_with("VGA") || class.starts_with("3D") || class.starts_with("Display");
-            if !is_gpu {
-                return None;
-            }
-            let vendor = vendor
-                .replace("Advanced Micro Devices, Inc. [AMD/ATI]", "AMD")
-                .replace("NVIDIA Corporation", "NVIDIA")
-                .replace("Intel Corporation", "Intel");
-            // "TU117M [GeForce GTX 1650 Mobile / Max-Q]" → the bracketed name.
-            let device = device
-                .rsplit_once('[')
-                .and_then(|(_, r)| r.strip_suffix(']'))
-                .unwrap_or(device);
-            Some(format!("{vendor} {device}"))
-        })
+    crate::about_panel::lspci_gpus(lspci)
+        .into_iter()
+        .map(|(_, name)| name)
         .collect()
 }
 
@@ -428,6 +424,12 @@ pub fn read_about(root: &Root, exec: &dyn Exec, session: bool) -> About {
         .output("df", &["-B1", "--output=size,avail", "/"])
         .map_or((0, 0), |o| disk(&o));
     let uefi = root.exists("/sys/firmware/efi");
+    let lspci = exec.output("lspci", &["-mm"]).unwrap_or_default();
+    let (cpu_sockets, cpu_cores) = more::cpu_layout(&root.read("/proc/cpuinfo"));
+    let sys = root.0.join("sys");
+    let graphics = more::graphics(&sys, &more::lspci_gpus(&lspci), &|| {
+        root.read(more::PCI_IDS)
+    });
     About {
         system: if name.is_empty() {
             "Simurvan".into()
@@ -446,10 +448,7 @@ pub fn read_about(root: &Root, exec: &dyn Exec, session: bool) -> About {
         cpu,
         cores,
         memory_bytes: memory(&meminfo),
-        gpus: exec
-            .output("lspci", &["-mm"])
-            .map(|o| gpus(&o))
-            .unwrap_or_default(),
+        gpus: gpus(&lspci),
         disk_bytes,
         disk_free_bytes,
         uptime_seconds: uptime(&root.read("/proc/uptime")),
@@ -479,7 +478,32 @@ pub fn read_about(root: &Root, exec: &dyn Exec, session: bool) -> About {
         } else {
             Vec::new()
         },
+        graphics,
+        cpu_sockets,
+        cpu_cores,
+        batteries: more::batteries(&sys),
+        chassis: more::chassis(&root.read("/sys/class/dmi/id/chassis_type")),
+        virtualization: exec
+            .output("systemd-detect-virt", &["--vm"])
+            .map(|o| more::hypervisor(&o))
+            .unwrap_or_default(),
+        drives: other_drives(root, exec),
     }
+}
+
+/// The other internal drives that are mounted, each with its size and what
+/// is free (one `df` call, none when there are none).
+fn other_drives(root: &Root, exec: &dyn Exec) -> Vec<crate::about_panel::AboutDrive> {
+    use crate::about_panel as more;
+    let mounts = more::drive_mounts(&root.read("/proc/self/mounts"), &root.0.join("sys"));
+    if mounts.is_empty() {
+        return Vec::new();
+    }
+    let mut args = vec!["-B1", "--output=target,size,avail", "--"];
+    args.extend(mounts.iter().map(String::as_str));
+    exec.output("df", &args)
+        .map(|o| more::drives(&o))
+        .unwrap_or_default()
 }
 
 /// The time zone, network time and the zones to choose from.
@@ -1014,6 +1038,10 @@ mod tests {
     }
 
     #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one stand-in machine, written and then read back value by value"
+    )]
     fn about_reads_a_machine() {
         let dir = tempfile::tempdir().unwrap_or_else(|e| unreachable!("{e}"));
         let w = |p: &str, t: &str| {
@@ -1038,6 +1066,11 @@ mod tests {
         w("sys/class/dmi/id/product_name", "Latitude 5420\n");
         w("sys/class/dmi/id/bios_version", "1.23.0\n");
         w("sys/firmware/efi/.keep", "");
+        w("sys/class/dmi/id/chassis_type", "1\n");
+        w(
+            "proc/self/mounts",
+            "/dev/vda2 / btrfs rw 0 0\n/dev/vdb1 /data ext4 rw 0 0\n",
+        );
         // ADR 0257: the rest of what the About room shows.
         w(
             "etc/pacman.conf",
@@ -1076,6 +1109,11 @@ mod tests {
                     r#"[{"name":"eDP-1","make":"BOE","model":"NE135","width":2880,"height":1920,"refreshRate":120.0,"scale":2.0}]"#,
                 ),
             ),
+            ("systemd-detect-virt --vm", Ok("kvm\n")),
+            (
+                "df -B1 --output=target,size,avail -- /data",
+                Ok("Mounted on 1B-blocks Avail\n/data 2000 500\n"),
+            ),
         ]);
         let a = read_about(&Root(dir.path().into()), &calls, true);
         assert!(calls.all_made(), "{:?}", calls.seen.borrow());
@@ -1108,6 +1146,18 @@ mod tests {
         assert_eq!(a.displays.len(), 1);
         assert_eq!(a.displays[0].title, "BOE NE135");
         assert!((a.displays[0].scale - 2.0).abs() < f64::EPSILON);
+        assert_eq!(
+            a.virtualization, "kvm",
+            "a virtual machine says its hypervisor"
+        );
+        assert_eq!(a.chassis, "", "chassis Other says nothing");
+        assert!(a.batteries.is_empty() && a.graphics.is_empty());
+        assert_eq!(a.drives.len(), 1);
+        assert_eq!(
+            (a.drives[0].mount.as_str(), a.drives[0].total_bytes),
+            ("/data", 2000)
+        );
+        assert_eq!((a.cpu_sockets, a.cpu_cores), (0, 0));
     }
 
     #[test]
