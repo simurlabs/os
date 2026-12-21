@@ -51,6 +51,8 @@ for every external monitor.
 - The page lists fewer modes on virtual GPUs and on monitors that accept
   more than they show; a mode above the native one can still be set by
   hand in `~/.config/simurvan/monitors.lua`.
+- On VMware the preferred mode is 1280x800 until its guest tools give the
+  host's size; ADR 0253 installs them.
 - Not checked: a real monitor that lists modes above its panel, or the
   page in VMware itself; the cap is unit-tested on fixture sysfs trees.
 

@@ -1,0 +1,11 @@
+# VMware Workstation 17 with its SVGA 3D GPU (vmwgfx), as Saman's virtual machine is: a virtual machine (the hypervisor flag)
+efi
+efivar Boot0000
+mem 8192000
+cpu GenuineIntel 6 154 fpu vme de pse tsc msr pae mce sse sse2 ssse3 sse4_1 sse4_2 avx avx2 hypervisor
+dmi sys_vendor VMware, Inc.
+dmi product_name VMware20,1
+pci 0000:00:00.0 0600 8086:7190 -
+pci 0000:00:0f.0 0300 15ad:0405 vmwgfx
+pci 0000:02:01.0 0200 8086:100f e1000
+disk /dev/nvme0n1 silent

@@ -88,7 +88,7 @@ unsupported = "NVIDIA Riva 128 (1997, SGS-Thomson's vendor id): far below what a
 
 [[decision]]
 drivers = ["bochs", "cirrus_qemu", "qxl", "vmwgfx", "hyperv_drm", "vboxvideo"]
-base = "a virtual machine's GPU: the kernel drives it and Mesa (in the base set) draws; ADR 0042 decision 4 gives virtual machines no GPU row, and the ISO E2E's VM checks it"
+base = "a virtual machine's GPU: the kernel drives it and Mesa (in the base set) draws; ADR 0042 decision 4 gives virtual machines no GPU row (a VMware machine gets its guest tools by its DMI strings, ADR 0253), and the ISO E2E's VM checks it"
 
 [[decision]]
 drivers = ["ast", "mgag200", "hibmc_drm"]

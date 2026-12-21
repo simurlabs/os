@@ -38,6 +38,8 @@ battery where the plan reads them:
 - `qemu-virtio-gpu.txt`: QEMU with virtio-vga and a CPU that says
   `hypervisor`.
 - `surface-laptop-3.txt`: Microsoft Surface Laptop 3 (Ice Lake).
+- `vmware-workstation.txt`: VMware Workstation with its SVGA GPU (vmwgfx)
+  and VMware's DMI strings: the guest tools' row (ADR 0253).
 - `framework-13-intel.txt`: Framework Laptop 13 (Meteor Lake).
 - `laptop-intel-broadcom-wl.txt`: Haswell laptop with Broadcom's BCM43142
   Wi-Fi (`14e4:4365` on Dell's board `1028:0016`), which only Broadcom's

@@ -18,6 +18,7 @@ designed around one rule: *it never breaks.*
 
 The new desktop shell, built in [Quickshell](https://quickshell.org/). It lands in alpha 2.
 
+- In VMware, the screen now comes up at your monitor's own size instead of a stretched 1280x800, by [@itscallssh](https://github.com/itscallssh)
 - Your own themes: `simurvan theme new` starts one in `~/.config/simurvan/themes`, and [docs/THEMES.md](docs/THEMES.md) shows how to send it in, by [@itscallssh](https://github.com/itscallssh)
 - A Themes room on SUPER+SHIFT+T: try every theme on the whole desktop before you keep it, by [@itscallssh](https://github.com/itscallssh)
 - A lock screen that is only the password field: your wallpaper blurred, one square card, a line that grows as you type, and the keyboard layout at its foot, by [@itscallssh](https://github.com/itscallssh)

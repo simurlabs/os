@@ -2095,6 +2095,19 @@ devices = [1]
     }
 
     #[test]
+    fn a_vmware_machine_gets_its_guest_tools_and_no_gpu_driver() {
+        // ADR 0253: without vmtoolsd the virtual GPU prefers 1280x800 and
+        // the host stretches it; with it, the host's size is preferred.
+        let p = file("vmware-workstation.txt");
+        assert_eq!(rows(&p), ["vmware-guest"]);
+        assert_eq!(strs(&p.packages), ["open-vm-tools"]);
+        assert_eq!(strs(&p.services), ["vmtoolsd.service"]);
+        assert_eq!(p.fired[0].because, ["dmi sys_vendor=VMware, Inc."]);
+        // QEMU's machines are not VMware's: still nothing.
+        assert_eq!(rows(&file("qemu-virtio-gpu.txt")), Vec::<&str>::new());
+    }
+
+    #[test]
     fn microsoft_surface() {
         let p = file("surface-laptop-3.txt");
         assert_eq!(
