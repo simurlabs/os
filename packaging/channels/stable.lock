@@ -1,7 +1,7 @@
 # simurvan stable channel (ADR 0013). Written by the Promote workflow:
 # review it in its pull request; stable serves exactly these files.
-cut=2026-12-14T19:30:46Z
-soak_until=2026-12-21T19:30:46Z
+cut=2026-12-21T10:47:12Z
+soak_until=2026-12-28T10:47:12Z
 adbaba5cf4154c0ad6017388f3df9354f1be381e55bf76aafd688d00577952ac  greetd-0.10.3-2.1-x86_64.pkg.tar.zst
 a5acffb34012950c9260faa57f1523f6c27fc7c0a3ea94504a5d7db0b117e3f6  hyprland-0.57.2-2.4-x86_64.pkg.tar.zst
 60e1b51e736c084036bb5ff54fd55a6d2ecf76fb9cca50b71b1f27f5ab9df5dc  linux-surface-7.3.6.arch1-1-x86_64.pkg.tar.zst
