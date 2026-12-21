@@ -468,7 +468,10 @@ pub fn read_about(root: &Root, exec: &dyn Exec, session: bool) -> About {
         memory_available_bytes: more::memory_available(&meminfo),
         packages,
         installed_at: more::written_at(&root.0.join(more::INSTALLED_MARK.trim_start_matches('/'))),
-        updated_at: more::last_update(&root.read(simurvan_system::journal::PATH)),
+        updated_at: more::last_update(
+            &root.read(simurvan_system::journal::LAST_UPDATED),
+            &root.read(simurvan_system::journal::PATH),
+        ),
         displays: if session {
             exec.output("hyprctl", &["-j", "monitors"])
                 .map(|o| more::screens(&o))

@@ -205,7 +205,7 @@ function text(a) {
     add("Computer", a.model || "");
     add("Processor", threads(a));
     add("Graphics", (a.gpus || []).join(", "));
-    (a.displays || []).forEach(d => add("Display", (d.name ? d.name + " " : "") + d.width + "x" + d.height + (d.refresh > 0 ? " @ " + hz(d.refresh) : "") + (d.scale > 0 ? ", scale " + Math.round(d.scale * 100) / 100 : "")));
+    (a.displays || []).forEach(d => add("Display", (d.name ? d.name + " " : "") + d.width + "x" + d.height + (d.refresh > 0 ? " @ " + hz(d.refresh) : "") + (d.scale > 0 ? ", scale " + Math.round(d.scale * 100) / 100 : "") + (d.title ? ", " + d.title : "")));
     const mem = a.memory_available_bytes > 0 ? usage(a.memory_bytes - a.memory_available_bytes, a.memory_bytes) : null;
     add("Memory", mem ? mem.used + " used of " + mem.total : bytes(a.memory_bytes));
     add("Disk", disk(a.disk_free_bytes, a.disk_bytes));

@@ -39,6 +39,10 @@ use crate::{Error, Exec, Machine};
 
 /// The journal, inside the root subvolume.
 pub const PATH: &str = "/var/lib/simurvan/update/journal";
+/// When the last update that was kept started (unix time, one line):
+/// [`PATH`] is replaced by every update, one that changed nothing too, so
+/// the day the system last changed is kept here (ADR 0257).
+pub const LAST_UPDATED: &str = "/var/lib/simurvan/update/last-updated";
 /// The snapper filter that hides [`PATH`]'s directory from comparisons.
 pub const FILTER: &str = "/etc/snapper/filters/simurvan.txt";
 /// What [`FILTER`] must contain.

@@ -169,10 +169,16 @@ pub fn memory_available(meminfo: &str) -> u64 {
         .map_or(0, |kib| kib * 1024)
 }
 
-/// When the last update that changed the system started (unix time), from
-/// the update journal: only an update that finished as "updated", never
-/// one that was stopped or undone.
-pub fn last_update(journal: &str) -> u64 {
+/// When the last update that changed the system started (unix time): the
+/// mark the last kept update left, or, on a system updated before that
+/// mark was kept, the update journal (only an update that finished as
+/// "updated", never one that was stopped or undone). The later wins.
+pub fn last_update(mark: &str, journal: &str) -> u64 {
+    let marked = mark.trim().parse::<u64>().unwrap_or(0);
+    marked.max(journal_update(journal))
+}
+
+fn journal_update(journal: &str) -> u64 {
     match simurvan_system::journal::Entry::parse(journal) {
         Ok(e) => match &e.phase {
             simurvan_system::journal::Phase::Finished { result }
@@ -305,13 +311,25 @@ mod tests {
         let j = |phase: &str, result: &str| {
             format!("version=1\nstarted=1765000000\nphase={phase}\nresult={result}\n")
         };
+        // The mark the last kept update left wins: an update after it that
+        // changed nothing replaced the journal, not the date.
         assert_eq!(
-            last_update(&j("finished", "updated, snapshots 4..5")),
+            last_update("1764000000\n", &j("finished", "nothing changed")),
+            1_764_000_000
+        );
+        assert_eq!(
+            last_update("1764000000\n", &j("finished", "updated, snapshots 6..7")),
             1_765_000_000
         );
-        assert_eq!(last_update(&j("finished", "nothing changed")), 0);
-        assert_eq!(last_update(&j("finished", "undone: x")), 0);
-        assert_eq!(last_update(""), 0);
+        // No mark (a system updated before the mark was kept): the journal.
+        assert_eq!(
+            last_update("", &j("finished", "updated, snapshots 4..5")),
+            1_765_000_000
+        );
+        assert_eq!(last_update("", &j("finished", "nothing changed")), 0);
+        assert_eq!(last_update("", &j("finished", "undone: x")), 0);
+        assert_eq!(last_update("not a number", ""), 0);
+        assert_eq!(last_update("", ""), 0);
     }
 
     #[test]
