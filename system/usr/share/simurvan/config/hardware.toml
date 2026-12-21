@@ -940,6 +940,27 @@ vendor = 0x14e4
 devices = [0x4355]
 not_subsystems = [[0x14e4, 0x4355]]
 
+# ------------------------------------------------------- Virtual machines
+#
+# A virtual machine's GPU gets no row (ADR 0042 decision 4). VMware's
+# virtual GPU (vmwgfx) prefers 1280x800 until the host says how large its
+# window or screen is, and only VMware's guest tools say it: without them
+# the guest stays at 1280x800 and the host stretches it, blurred (ADR 0253).
+
+[[row]]
+id = "vmware-guest"
+reason = "a VMware virtual machine: open-vm-tools' vmtoolsd tells the virtual GPU the size of the host's window or screen (its resolutionKMS plugin), so the screen's preferred mode is that size, the one every screen comes up at, and follows the window when it changes"
+source = [
+    "https://wiki.archlinux.org/title/VMware/Install_Arch_Linux_as_a_guest",
+    "https://github.com/vmware/open-vm-tools/blob/master/open-vm-tools/tools.conf ([resolutionKMS]: on when vmwgfx is there, since 11.3.0)",
+    "Arch open-vm-tools 6:13.1.10-2: usr/lib/open-vm-tools/plugins/vmsvc/libresolutionKMS.so, usr/lib/systemd/system/vmtoolsd.service",
+]
+packages = ["open-vm-tools"]
+services = ["vmtoolsd.service"]
+[[row.when]]
+[row.when.dmi]
+sys_vendor = "VMware*"
+
 # ------------------------------------------------------- Makers' machines
 
 [[row]]

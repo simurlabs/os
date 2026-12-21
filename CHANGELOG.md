@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (A VMware guest comes up at the host's screen size; ADR 0253)
+
+- In a VMware virtual machine the screen came up at 1280x800, stretched by the host, and the Display page offered nothing larger. Simurvan now installs VMware's guest tools (`open-vm-tools`, `vmtoolsd.service`) on a VMware machine, so the screen comes up at the size of the host's window or screen and the Display page offers up to it. A machine installed before gets them at its next boot with a network after the update.
+- Tests: `hardware_plan` unit test on a VMware machine's fixture.
+
 ### Added (Your own themes; ADR 0252)
 
 - Your own themes: one file each in `~/.config/simurvan/themes`. `simurvan theme new <name> --from <theme>` starts one; it is in the Themes room (SUPER+SHIFT+T) at once, after the built-in ones, marked "Yours". `simurvan theme check <name>` checks its contrast; a theme that fails is left out of the room. Its picture sits beside it, or names one Simurvan installs.

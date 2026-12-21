@@ -28,6 +28,7 @@ nvidia-open 620.73.04.
 | Hardware | What Simurvan does | Status |
 |---|---|---|
 | QEMU/KVM virtual machine (virtio-gpu, standard VGA, QXL) | no GPU row; software drawing where needed (ADR 0036) | verified (ISO E2E) |
+| VMware virtual machine (vmwgfx) | no GPU row; `open-vm-tools` with `vmtoolsd.service`, so the screen comes up at the host's size (ADR 0253) | matched |
 | Intel Gen12+ graphics: Tiger Lake to Meteor Lake, Arrow Lake (i915); Lunar Lake, Battlemage, Panther Lake (xe) | `vulkan-intel`, `intel-media-driver`, `vpl-gpu-rt` | matched |
 | Intel Gen8 to Gen11 graphics (Broadwell to Ice Lake, Jasper Lake) | `vulkan-intel`, `intel-media-driver` | matched |
 | Intel Gen7 and older graphics | `libva-intel-driver` (and `vulkan-intel` on Gen7) | matched |
