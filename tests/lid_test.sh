@@ -58,9 +58,9 @@ hl = {
     end,
     on = function(event, fn) events[event] = events[event] or {}; table.insert(events[event], fn) end,
 }
-simurvan = { monitors = { lid = true } }
+simurvan = { monitors = { lid = true, off = {} } }
 local lid = dofile("$LID")
-local function watch() binds, events = {}, {}; lid.watch(function() return simurvan.monitors.lid end) end
+local function watch() binds, events = {}, {}; lid.watch(function() return simurvan.monitors.lid end, function() return simurvan.monitors.off end) end
 watch()
 function bind(chord) binds[chord]() end
 function on(event) for _, fn in ipairs(events[event] or {}) do fn() end end
@@ -112,6 +112,25 @@ check "no laptop panel (a desktop): the lid's word changes nothing" \
     is "$(lid "$DESK" 'seen(true); bind("switch:on:Lid Switch"); seen(false)')" ""
 check "simurvan.monitors.lid = false: the panel stays on" \
     is "$(lid "$DOCKED" 'simurvan.monitors.lid = false; bind("switch:on:Lid Switch"); seen(true)')" ""
+# ADR 0254: a screen turned off in the Display panel follows the same
+# rule: off only while another screen is on, back when none is.
+check "0254: a screen turned off in the panel goes off at the next read, with no lid at all" \
+    is "$(lid "$DESK" 'simurvan.monitors.off["HDMI-A-1"] = true; on("config.reloaded")')" \
+    $'OFF HDMI-A-1\nRUN /usr/share/simurvan/bin/lid-state'
+check "0254: ... and when another screen comes" \
+    is "$(lid '{ { name = "DP-1", enabled = true } }' 'simurvan.monitors.off["HDMI-A-1"] = true; plug("HDMI-A-1"); on("monitor.added")')" \
+    $'OFF HDMI-A-1\nRUN /usr/share/simurvan/bin/lid-state'
+check "0254: never all off: the only screen left comes back" \
+    is "$(lid "$DESK" 'simurvan.monitors.off["HDMI-A-1"] = true; on("config.reloaded"); unplug("DP-1"); on("monitor.removed")')" \
+    $'OFF HDMI-A-1\nRUN /usr/share/simurvan/bin/lid-state\nRUN hyprctl reload\nRUN /usr/share/simurvan/bin/lid-state'
+check "0254: every screen marked off is no screen off: none goes" \
+    is "$(lid "$DESK" 'simurvan.monitors.off["HDMI-A-1"] = true; simurvan.monitors.off["DP-1"] = true; on("config.reloaded")')" \
+    "RUN /usr/share/simurvan/bin/lid-state"
+check "0254: a docked laptop, lid closed, the external screen marked off: the panel stays on" \
+    is "$(lid "$DOCKED" 'simurvan.monitors.off["DP-1"] = true; seen(true)')" ""
+check "0254: the lid opened while a screen is off by choice reads the config again, then that screen goes off again" \
+    is "$(lid '{ { name = "eDP-1", enabled = true }, { name = "DP-1", enabled = true }, { name = "HDMI-A-1", enabled = true } }' 'simurvan.monitors.off["HDMI-A-1"] = true; seen(true); bind("switch:off:Lid Switch"); reload(); simurvan.monitors.off["HDMI-A-1"] = true; on("config.reloaded")')" \
+    $'OFF eDP-1\nOFF HDMI-A-1\nRUN hyprctl reload\nOFF HDMI-A-1\nRUN /usr/share/simurvan/bin/lid-state'
 check "lid.lua and Screens.js name the laptop panels simurvan names" \
     bash -c 'grep -qF "[\"eDP\", \"LVDS\", \"DSI\"].iter().any(|p| output.starts_with(p))" "$1" &&
         grep -qxF "M.prefixes = { \"eDP\", \"LVDS\", \"DSI\" }" "$2" &&
@@ -153,8 +172,9 @@ check "... an answer that is no lid's: nothing changes" is "$(state odd)" "rc=0"
 check "... and it says nothing" bash -c '[[ ! -s $1 ]]' _ "$work/out"
 
 # ---- the wiring: the desktop and the login screen watch the lid
-check "the desktop watches the lid, outside a section, as simurvan.monitors.lid says" \
-    grep -qxF 'require("/usr/share/simurvan/hypr/lid").watch(function() return simurvan.monitors.lid end)' "$SHARE/hypr/simurvan.lua"
+check "the desktop watches the lid, outside a section, as simurvan.monitors.lid says, and the screens the panel turned off (ADR 0254)" \
+    grep -qxF 'require("/usr/share/simurvan/hypr/lid").watch(function() return simurvan.monitors.lid end, function() return simurvan.monitors.off end)' "$SHARE/hypr/simurvan.lua"
+check "... none turned off by default, at every read" grep -qxF 'simurvan.monitors.off = {}' "$SHARE/hypr/monitors.lua"
 check "... on by default" grep -qxF 'simurvan.monitors.lid = true' "$SHARE/hypr/monitors.lua"
 check "the login screen watches the lid" grep -qxF 'require("/usr/share/simurvan/hypr/lid").watch()' "$SHARE/greeter/hyprland.lua"
 

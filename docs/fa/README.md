@@ -16,6 +16,7 @@
 
 پوسته‌ی تازه‌ی دسکتاپ سیمروان، ساخته‌شده با Quickshell. با alpha 2 می‌آد.
 
+- پنل نمایشگر تازه که صفحه‌هات رو همون‌طور که کنار هم هستن می‌کشه: با کشیدن مرتبشون کن، صفحه‌ی اصلی رو انتخاب کن، یکی رو خاموش یا آینه کن، و همه رو ۱۵ ثانیه امتحان کن قبل از اینکه نگهش داری، توسط [@itscallssh](https://github.com/itscallssh)
 - توی VMware صفحه حالا با اندازه خود مانیتورت بالا میاد، نه 1280x800 کش‌اومده، توسط [@itscallssh](https://github.com/itscallssh)
 - تم خودت: `simurvan theme new` یکی توی `~/.config/simurvan/themes` می‌سازه و [راهنمای تم‌ها](../THEMES.md) می‌گه چطور با یه PR بفرستیش، توسط [@itscallssh](https://github.com/itscallssh)
 - اتاق تم‌ها با SUPER+SHIFT+T: هر تم رو قبل از نگه‌داشتن روی کل دسکتاپ امتحان کن، توسط [@itscallssh](https://github.com/itscallssh)

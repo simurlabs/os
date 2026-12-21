@@ -793,6 +793,39 @@ pub struct HyprMonitor {
     pub make: String,
     #[serde(default)]
     pub model: String,
+    /// Hyprland's own number for the screen; `mirror_of` names it.
+    #[serde(default)]
+    pub id: i64,
+    /// The id of the screen this one shows a copy of, or `none`
+    /// (ADR 0254).
+    #[serde(default)]
+    pub mirror_of: String,
+    /// Variable refresh is on now (ADR 0254).
+    #[serde(default)]
+    pub vrr: bool,
+    /// Has the keyboard's focus.
+    #[serde(default)]
+    pub focused: bool,
+    #[serde(default)]
+    pub hardware_details: HyprHardware,
+    #[serde(default)]
+    pub active_workspace: HyprWorkspace,
+}
+
+/// What hyprctl says the screen's hardware can do.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HyprHardware {
+    /// The screen and its link take a variable refresh rate.
+    #[serde(default)]
+    pub vrr_capable: bool,
+}
+
+/// The workspace a screen shows.
+#[derive(Debug, Default, Deserialize)]
+pub struct HyprWorkspace {
+    #[serde(default)]
+    pub id: i64,
 }
 
 impl HyprMonitor {

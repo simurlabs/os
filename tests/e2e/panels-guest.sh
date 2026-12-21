@@ -648,6 +648,7 @@ panel_display() {
     panel_begin display
     local scr name want back mode scale
     if in_session 20 simurvan monitors list && scr=$(jq -c 'first(.[] | select(.disabled | not)) // empty' "$PANELS_DIR/out") && [[ -n $scr ]]; then
+        cp -- "$PANELS_DIR/out" "$PANELS_DIR/list.json"
         name=$(jq -r .name <<<"$scr")
         back=$(jq -c '{w: .width, h: .height, scale: (.scale / 120)}' <<<"$scr")
         same_mon "$(mon_now "$name")" "$back" &&
@@ -679,6 +680,22 @@ panel_display() {
         pbad "monitors try" "$(err); now $(mon_now "$name")"
     in_session 20 simurvan monitors revert && wait_until 10 is_back &&
         pok "its Escape (simurvan monitors revert) puts it back ($back)" || pbad "monitors revert" "$(err); now $(mon_now "$name")"
+    # ADR 0254: the panel tries the whole layout at once (--layout), and
+    # never one that leaves no screen on.
+    local lay
+    lay=$(jq -c --arg m "$mode" --argjson s "$scale" '{screens: [{output: .name, mode: $m, scale: $s, transform: .transform, x: .x, y: .y}]}' <<<"$scr")
+    in_session 20 simurvan monitors try --layout "$lay" && wait_until 10 is_want &&
+        pok "the panel's layout try (simurvan monitors try --layout) changes the screen" ||
+        pbad "monitors try --layout" "$(err); now $(mon_now "$name")"
+    in_session 20 simurvan monitors revert && wait_until 10 is_back &&
+        pok "... and its Escape puts it back" || pbad "monitors revert after --layout" "$(err); now $(mon_now "$name")"
+    lay=$(jq -c '{screens: [.[] | {output: .name, mode: "\(.width)x\(.height)@\(.refresh)", scale: (.scale / 120), transform: .transform, x: .x, y: .y, enabled: false}]}' "$PANELS_DIR/list.json" 2>/dev/null)
+    if [[ -n $lay ]] && ! in_session 20 simurvan monitors try --layout "$lay" && is_back; then
+        pok "a layout with every screen off is refused, and nothing changes"
+    else
+        pbad "every screen off refused" "$(err); now $(mon_now "$name")"
+        is_back || in_session 20 simurvan monitors revert
+    fi
     in_session 20 simurvan monitors try "$name" --mode "$mode" --scale "$scale" --seconds 4 && wait_until 10 is_want &&
         wait_until 20 is_back && pok "a change nobody keeps is put back by itself after its seconds" ||
         pbad "a trial puts itself back" "now $(mon_now "$name")"
