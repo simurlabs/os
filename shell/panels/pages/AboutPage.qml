@@ -198,14 +198,14 @@ FocusScope {
                         required property var modelData
                         Layout.fillWidth: true
                         Layout.preferredWidth: 1
-                        implicitHeight: 86
+                        implicitHeight: 94
                         radius: Theme.radiusSmall
                         color: Theme.raised
 
                         Column {
                             anchors.fill: parent
-                            anchors.margins: 12
-                            spacing: 2
+                            anchors.margins: 14
+                            spacing: 3
                             Label {
                                 width: parent.width
                                 text: tile.modelData[0]
@@ -236,7 +236,7 @@ FocusScope {
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.bottom: parent.bottom
-                            anchors.margins: 12
+                            anchors.margins: 14
                             height: 3
                             radius: height / 2
                             color: Theme.border
