@@ -153,6 +153,11 @@ FocusScope {
         field.text = "";
         if (id === "mine")
             Installs.loadMine();
+        // Opened from Default apps (ADR 0259): searched for the kind.
+        if (Ui.installWords) {
+            field.text = Ui.installWords;
+            Ui.installWords = "";
+        }
     }
     // What a row's button does.
     function act(r) {

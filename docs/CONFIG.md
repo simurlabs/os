@@ -89,6 +89,9 @@ layers (`layers`) and the default apps (`apps`).
 
 Files and links opened from other apps follow the XDG defaults set at
 first login in `~/.config/mimeapps.list` (folders: Nautilus; web pages:
-Chromium; text: Neovim); change them with `xdg-mime default`. Chromium
+Chromium; text: Neovim), and the terminal is the first of
+`~/.config/xdg-terminals.list` (foot until you choose). Change them in
+the menu's Default apps or with `simurvan defaults set KIND APP` (ADR
+0259), which set every file type of a kind at once; the keys follow. Chromium
 is not on the ISO: `simurvan-apps-online.service` installs it on the first
 boot with internet; until then `MOD+B` shows a notification.

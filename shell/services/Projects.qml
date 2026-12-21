@@ -31,9 +31,10 @@ Singleton {
         const ws = workspaceName(p);
         Hypr.focusWorkspace("name:" + ws);
         const hasWindows = Hyprland.workspaces.values.some(w => w.name === ws && w.toplevels.values.length > 0);
-        // A project opens with a terminal in its folder the first time.
+        // A project opens with a terminal in its folder the first time:
+        // the terminal chosen in Default apps (ADR 0259).
         if (!hasWindows)
-            Hypr.execOn("name:" + ws, "foot --working-directory=" + Hypr.sh(p.path));
+            Hypr.execOn("name:" + ws, "simurvan defaults open terminal --dir " + Hypr.sh(p.path));
     }
 
     // Follow the focused workspace: landing on p:<name> makes it current.

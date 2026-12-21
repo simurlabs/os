@@ -105,6 +105,8 @@ jobs:
       - run: bash tests/menu_perf_test.sh
       # ADR 0234: the Install section, its list and the packages on the snapshot.
       - run: bash tests/shell_install_test.sh
+      # Default apps (ADR 0259): the page, its CLI and who starts through it.
+      - run: bash tests/shell_defaults_test.sh
       - run: bash tests/actions_test.sh
       # ADR 0197: the Wi-Fi panel and `simurvan net`.
       - run: bash tests/shell_wifi_test.sh

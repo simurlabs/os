@@ -26,15 +26,17 @@ Rules:
 |---|---|---|
 | `SUPER+Space` | `palette.open` | the Simurvan menu: apps, every panel, the session (ADR 0188; fuzzel when the shell is not running); its own keys are under Inside the menu |
 | `SUPER+/` | `help.keys` | the keys panel: the keys used most first, groups 1–5 (0 all; 5 is the keys inside the menu), find a key by a word or by pressing it (Ctrl+W asks about SUPER+Ctrl+W; Tab, then a key), Enter runs it (ADR 0187, 0229) |
-| `SUPER+Return` | `terminal.open` | terminal (foot), in the folder of the window in front: the folder Files shows, or the one the terminal is in; else home |
-| `SUPER+E` | `files.open` | file manager (Nautilus), on the folder of the window in front (the terminal's folder); else home |
-| `SUPER+B` | `browser.open` | browser (Chromium) |
-| `SUPER+N` | `editor.open` | editor (Neovim in foot) |
+| `SUPER+Return` | `terminal.open` | the terminal chosen in Default apps (foot until you choose), in the folder of the window in front: the folder Files shows, or the one the terminal is in; else home |
+| `SUPER+E` | `files.open` | the file manager chosen in Default apps (Nautilus), on the folder of the window in front (the terminal's folder); else home |
+| `SUPER+B` | `browser.open` | the web browser chosen in Default apps (Chromium) |
+| `SUPER+N` | `editor.open` | the text editor chosen in Default apps (Neovim, in the terminal) |
 | `SUPER+Q` | `window.close` | close focused window |
 
-The apps are one table, the `apps` section (ADR 0028): change one in
-`~/.config/simurvan/apps.lua`, e.g. `simurvan.apps.browser = "firefox"`,
-and its key follows. Your own keys go in `~/.config/simurvan/keys.lua`.
+These four keys open the apps chosen in Default apps (the menu's
+Settings, or `simurvan defaults set`, ADR 0259), the same ones files and
+links open in. To have a key run something else, set it in the `apps`
+section, `~/.config/simurvan/apps.lua`, e.g. `simurvan.apps.browser =
+"firefox"`; that line wins for the key only. Your own keys go in `~/.config/simurvan/keys.lua`.
 
 ## Projects
 
@@ -122,8 +124,9 @@ when the menu answers a key that is not here.
 | `←→` | Install: section before, after |
 | `Space` | Install: add or remove the one chosen |
 | `Enter` | Install: in its sheet, go ahead |
-| `J` | Keyboard: the next row, as ↓ |
-| `K` | Keyboard: the row before, as ↑ |
+| `Enter` | Default apps: a kind's apps, then use one |
+| `J` | Keyboard, Default apps: the next row, as ↓ |
+| `K` | Keyboard, Default apps: the row before, as ↑ |
 | `Delete` | Keyboard: remove, press twice |
 | `Alt+↑↓` | Keyboard: move a layout |
 

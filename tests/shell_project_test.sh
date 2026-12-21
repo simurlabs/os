@@ -135,7 +135,7 @@ ok("Enter: add, open, or nothing with the reason", g("enter") == [
 ok("Enter in either field goes", "k === Qt.Key_Return || k === Qt.Key_Enter" in pp and "root.go();" in pp and "onAccepted: root.go()" in pp)
 ok("an added project is opened on its workspace at once", '["simurvan", "project", "add", "--name=" + e.name, "--", e.path]' in pp
    and "Projects.openProject({ name: adder.name, path: adder.path })" in pp and "pending" not in ps)
-ok("a project opens on p:<name>, a terminal in its folder the first time", 'return "p:" + p.name;' in ps and '"foot --working-directory=" + Hypr.sh(p.path)' in ps)
+ok("a project opens on p:<name>, a terminal in its folder the first time", 'return "p:" + p.name;' in ps and '"simurvan defaults open terminal --dir " + Hypr.sh(p.path)' in ps)
 ok("what `project add` said, in plain words", g("errors") == [
     "~/x is not a folder", "“web” is already a project", "Could not save it: Permission denied (os error 13)",
     "The project could not be added", "Your settings have a mistake, so nothing was added: /home/saman/.config/simurvan/system.toml: bad key"]

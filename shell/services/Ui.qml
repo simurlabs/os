@@ -145,9 +145,14 @@ Singleton {
     property bool launcherOpen: false
     // A page inside the menu ("" is the search; "appearance").
     property string menuPage: ""
+    // The Install page opened from another page (ADR 0259): the words it
+    // searches at once, and the page its Back returns to.
+    property string installWords: ""
+    property string installBack: ""
+    onMenuPageChanged: if (!menuPage.startsWith("install") && menuPage !== "defaults") installBack = ""
     // The group the menu opens on ("" for the top; the IPC's `menu setup`).
     property string menuGroup: ""
-    onLauncherOpenChanged: { if (launcherOpen) themesOpen = false; else { menuPage = ""; menuGroup = ""; } }
+    onLauncherOpenChanged: { if (launcherOpen) themesOpen = false; else { menuPage = ""; menuGroup = ""; installWords = ""; installBack = ""; } }
     // The Themes room is one surface among the others (ADR 0251): any of
     // them opening, by key, IPC or click, closes it (and puts back what it
     // was trying).

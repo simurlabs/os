@@ -406,6 +406,13 @@
    "group": "setup"
   },
   {
+   "id": "menu:defaults",
+   "title": "Default apps",
+   "words": "default apps applications open with browser web links terminal console editor text files folders file manager mail email pdf documents images photos pictures viewer video movies player music audio songs archives zip",
+   "icon": "app-window",
+   "group": "setup"
+  },
+  {
    "id": "panel:keyboard",
    "title": "Keyboard",
    "words": "keyboard layout language typing now switch",

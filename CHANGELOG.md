@@ -5,6 +5,17 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (Default apps; ADR 0259)
+
+- Settings in the menu has Default apps (search "default", "browser", "terminal", "pdf"...): the web browser, terminal, text editor, files, mail, PDF and documents, images, video, music and archives, each with the app that opens it now, its icon and name. Enter opens a kind's installed apps, the one in use checked; Enter on another chooses it. A kind no installed app opens says so and offers Install, searched for that kind; Back from there returns to Default apps.
+- One choice sets every file type and link of the kind (all of a browser's http, https and HTML; every text format for the editor; every video format the player opens), keeps every other line of `~/.config/mimeapps.list`, and writes it in one rename (through a link to the file it points at). The terminal is the first of `~/.config/xdg-terminals.list`.
+- The keys follow it: SUPER+Return, SUPER+E, SUPER+B and SUPER+N open the terminal, file manager, browser and editor chosen; a line in `~/.config/simurvan/apps.lua` still wins for its key, and the page says so.
+- Apps that run in a terminal (Neovim, btop) started from the menu now open in the terminal chosen; so do a project's first terminal and the System panel's Change password and Health check, each given its folder, title and command the way that terminal takes them.
+- The apps offered are the installed ones whose desktop files say they open the kind, read from every applications folder of the XDG data dirs with Flatpak's exports; nothing is invented.
+- `simurvan doctor` warns when no installed app opens what the terminal, editor or Files key opens, and notes the kinds nothing opens yet.
+- New: `simurvan defaults list [--json]`, `simurvan defaults set KIND APP`, `simurvan defaults open KIND [--dir DIR] [--title T] [ARG...]`, `simurvan defaults launch APP [ARG...]`.
+- Tests: `defaults` unit tests on stand-in XDG trees (several candidates, none, the person's choice over the system's, mimeapps.list kept line for line, a link kept, a desktop's own list, a chosen app gone, a kind split between apps, Flatpak's exports, hidden and TryExec, the terminal's list order and each terminal's folder, title and command, Exec field codes and quoting, apps.lua's own keys), `tests/shell_defaults_test.sh`, `tests/menu_keys_test.sh` (the page by key presses), `tests/menu_perf_test.sh`, `tests/hypr_lua_check.py` (the keys run `simurvan defaults open`).
+
 ### Added (Any package of the repositories from the Install tab; ADR 0258)
 
 - The menu's Install tab is now the Install page, with its own search field. Typing finds the list's apps first, then every package of the enabled repositories (Arch's official ones and Simurvan's; never the AUR) under "From the repositories": the name itself first, then names that start with the words, graphical apps, other names, and last the descriptions; each with its repository, size or "Installed", and one button. Results come from an index of the synced databases kept in `~/.cache/simurvan/packages.tsv` and made again after a sync, never from pacman on a key; the words are searched once the typing rests.

@@ -24,6 +24,11 @@
 #     Enter there confirms, Esc calls it off, offline Enter changes
 #     nothing; Esc clears the words, then goes back; Left and Right walk
 #     the sections to Installed by you;
+#   - Default apps (ADR 0259): Up and Down (J, K) walk the kinds, Enter
+#     or Space opens a kind's apps with the keys on the one in use, Enter
+#     on another chooses it and the keys come back to the kind, a kind with
+#     no app offers Install searched for it, Esc closes the drawer, then
+#     goes back;
 #   - a small menu of the menu's own parts (AppTile, the Sound LiveTile,
 #     MenuTab) driven by its own key decision (MenuText.keyOwner): Tab
 #     carries one ring from the rows to the strip, a tile chosen while the
@@ -70,6 +75,7 @@ singleton Theme 1.0 Theme.qml
 singleton Appearance 1.0 Appearance.qml
 singleton Ui 1.0 Ui.qml
 singleton Installs 1.0 Installs.qml
+singleton Defaults 1.0 Defaults.qml
 EOF
 cat >"$work/imports/qs/services/Theme.qml" <<'EOF'
 pragma Singleton
@@ -169,12 +175,38 @@ QtObject {
 }
 EOF
 
+# Default apps (ADR 0259), as `simurvan defaults list --json` answers.
+cat >"$work/imports/qs/services/Defaults.qml" <<'EOF'
+pragma Singleton
+import QtQuick
+QtObject {
+    property var rows: [
+        { kind: "browser", title: "Web browser", icon: "globe", install: "browser", default: { id: "b.desktop", name: "Bee", icon: "" }, from: "user", missing: "", mixed: false, keys_override: false,
+          candidates: [{ id: "a.desktop", name: "Aye", icon: "" }, { id: "b.desktop", name: "Bee", icon: "" }, { id: "c.desktop", name: "Sea", icon: "" }] },
+        { kind: "mail", title: "Mail", icon: "mail", install: "mail", default: null, from: "none", missing: "", mixed: false, keys_override: false, candidates: [] }
+    ]
+    property bool loaded: true
+    property string busy: ""
+    property string failed: ""
+    property var chosen: []
+    signal kept(string kind)
+    function load() {}
+    function set(kind, id) { chosen = chosen.concat([kind + " " + id]); }
+}
+EOF
+
 # Small stand-ins for the two shell-runtime modules a tile imports: the
 # icon path of an app (none here) and its icon picture (an Image).
 mkdir -p "$work/imports/Quickshell/Widgets"
 cat >"$work/imports/Quickshell/qmldir" <<'EOF'
 module Quickshell
 singleton Quickshell 1.0 Quickshell.qml
+singleton DesktopEntries 1.0 DesktopEntries.qml
+EOF
+cat >"$work/imports/Quickshell/DesktopEntries.qml" <<'EOF'
+pragma Singleton
+import QtQuick
+QtObject { function heuristicLookup(name) { return null; } }
 EOF
 cat >"$work/imports/Quickshell/Quickshell.qml" <<'EOF'
 pragma Singleton
@@ -347,6 +379,11 @@ Item {
     Loader { id: installLoader; x: 0; y: 200; width: 900; active: false
         sourceComponent: InstallView { focus: true; onBack: host.installBacks++ } }
 
+    property int defaultsBacks: 0
+    property var installWords: []
+    Loader { id: defaultsLoader; x: 0; y: 200; width: 700; active: false
+        sourceComponent: DefaultsView { focus: true; onBack: host.defaultsBacks++; onInstall: words => host.installWords = host.installWords.concat([words]) } }
+
     // The keyboard's ring of an item: its 2 px accent line, shown.
     function ring(item) {
         for (let i = 0; i < item.children.length; i++) {
@@ -454,6 +491,50 @@ Item {
             compare(menu.page, true, "Tab on the strip goes back into the open page");
             verify(pageItem.activeFocus);
             menu.page = false;
+        }
+        // Default apps (ADR 0259): the rows by Up and Down, a kind's apps
+        // by Enter with the keys on the one in use, Enter on another
+        // chooses it and the keys come back to the kind; a kind with no app
+        // offers Install searched for it; Esc closes the drawer, then goes
+        // back.
+        function test_9_default_apps_by_keyboard() {
+            defaultsLoader.active = true;
+            tryVerify(() => defaultsLoader.item !== null);
+            const v = defaultsLoader.item;
+            v.forceActiveFocus();
+            tryVerify(() => v.Window.activeFocusItem && v.Window.activeFocusItem.isKind === true, 3000, "the keys start on the first kind");
+            const f = () => v.Window.activeFocusItem;
+            compare(f().kind, "browser");
+            keyClick(Qt.Key_Down);
+            compare(f().kind, "mail", "Down: the next kind");
+            keyClick(Qt.Key_K);
+            compare(f().kind, "browser", "K: the kind before");
+            keyClick(Qt.Key_Return);
+            compare(v.drawer, "browser", "Enter opens its apps");
+            tryVerify(() => f().isApp === true && f().title === "Bee", 3000, "on the one in use");
+            verify(f().current, "checked");
+            keyClick(Qt.Key_Down);
+            compare(f().title, "Sea", "Down: the next app");
+            keyClick(Qt.Key_Return);
+            compare(Defaults.chosen, ["browser c.desktop"], "Enter chooses it for the kind");
+            compare(v.drawer, "", "the drawer closes");
+            tryVerify(() => f().isKind === true && f().kind === "browser", 3000, "the keys are back on the kind");
+            keyClick(Qt.Key_Space);
+            compare(v.drawer, "browser", "Space opens it too");
+            keyClick(Qt.Key_Escape);
+            compare(v.drawer, "", "Esc closes the drawer");
+            tryVerify(() => f().isKind === true && f().kind === "browser", 3000);
+            compare(host.defaultsBacks, 0, "and does not go back yet");
+            keyClick(Qt.Key_J);
+            keyClick(Qt.Key_Return);
+            compare(v.drawer, "mail");
+            tryVerify(() => f().isInstall === true, 3000, "a kind with no app: the keys on Install");
+            keyClick(Qt.Key_Return);
+            compare(host.installWords, ["mail"], "Install, searched for the kind");
+            keyClick(Qt.Key_Escape);
+            keyClick(Qt.Key_Escape);
+            compare(host.defaultsBacks, 1, "Esc again goes back");
+            defaultsLoader.active = false;
         }
         function test_5_install_page_by_keyboard() {
             installLoader.active = true;

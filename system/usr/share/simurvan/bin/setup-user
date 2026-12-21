@@ -120,7 +120,8 @@ place simurvan/panels.json "$C/simurvan/panels.json"
 
 # Default apps for files and links opened from other apps (Nautilus,
 # Chromium, Neovim), and Chromium on Wayland. Only when the user has no
-# choices of their own yet.
+# choices of their own yet; Default apps (`simurvan defaults`, ADR 0259)
+# changes them, and the keys follow.
 place mimeapps.list "$C/mimeapps.list"
 place chromium/chromium-flags.conf "$C/chromium-flags.conf"
 
