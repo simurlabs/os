@@ -452,3 +452,30 @@ function zoneKey(key, s) {
     }
     return null;
 }
+// Who answers a key in the menu (ADR 0255), the first that wants it:
+//   1. the Sound tile's slider: Left, Right and Space while the rows have
+//      the keys ({ owner: "slider" });
+//   2. a page open inside the card, from the strip: Tab, Shift+Tab, Esc
+//      and the arrow toward the page go back into it ({ owner: "zone" });
+//   3. the walk between the menu's places, never with Ctrl or Alt
+//      (zoneKey; { owner: "zone", act });
+//   4. the search field: a key that types, or Backspace on the strip
+//      ({ owner: "type", closePage }: a page open behind the strip closes
+//      first, so the words are searched);
+//   5. the view under the search ({ owner: "view" }).
+// `s` is zoneKey's state plus { name, page, types, erases, slider, ctrl,
+// alt }: `name` as the screen draws it (screenArrow), `page` when a page
+// is open inside the card, `types` for a key that types, `erases` for
+// Backspace.
+function keyOwner(s) {
+    const rail = s.zone === "rail";
+    if (s.slider) return { owner: "slider" };
+    if (rail && s.page && (s.name === "tab" || s.name === "backtab" || s.name === "escape" || s.name === "right"))
+        return { owner: "zone", act: { zone: "search" } };
+    if (!s.ctrl && !s.alt) {
+        const act = zoneKey(s.name, s);
+        if (act !== null) return { owner: "zone", act: act };
+    }
+    if (s.types || (rail && s.erases)) return { owner: "type", closePage: rail && !!s.page };
+    return { owner: "view" };
+}

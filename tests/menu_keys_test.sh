@@ -4,7 +4,8 @@
 # key presses: Qt's own qmltestrunner on the offscreen platform (no
 # compositor, no screen) loads the menu's own parts and presses keys at
 # them (QtTest keyClick), with stand-ins for the shell's services (the
-# theme, the Ui state and `simurvan apps`, which the Install page reads):
+# theme, the Ui state and `simurvan apps`, which the Install page reads)
+# and for the two shell-runtime modules an app tile imports:
 #
 #   - a tab of the menu's strip (MenuTab: Settings, Install, Power...) is
 #     reached by Tab and wears the accent ring only while it has the keys;
@@ -14,7 +15,13 @@
 #     right-to-left page Left goes to the next option;
 #   - the Install page: Space installs the app chosen, Tab walks Back and
 #     each app's button, Up and Down carry the keys to the next app's
-#     button, Enter there installs it, Esc goes back.
+#     button, Enter there installs it, Esc goes back;
+#   - a small menu of the menu's own parts (AppTile, the Sound LiveTile,
+#     MenuTab) driven by its own key decision (MenuText.keyOwner): Tab
+#     carries one ring from the rows to the strip, a tile chosen while the
+#     strip has the keys wears none; Space on the Sound tile mutes and
+#     types nothing; typing on the strip with a page open closes the page
+#     and the words land in the search.
 #
 # The menu's own walk between its places (search, rows, strip) is pure
 # logic, MenuText.zoneKey, checked in tests/shell_logic_test.sh.
@@ -118,12 +125,34 @@ QtObject {
 }
 EOF
 
+# Small stand-ins for the two shell-runtime modules a tile imports: the
+# icon path of an app (none here) and its icon picture (an Image).
+mkdir -p "$work/imports/Quickshell/Widgets"
+cat >"$work/imports/Quickshell/qmldir" <<'EOF'
+module Quickshell
+singleton Quickshell 1.0 Quickshell.qml
+EOF
+cat >"$work/imports/Quickshell/Quickshell.qml" <<'EOF'
+pragma Singleton
+import QtQuick
+QtObject { function iconPath(name, fallback) { return ""; } }
+EOF
+cat >"$work/imports/Quickshell/Widgets/qmldir" <<'EOF'
+module Quickshell.Widgets
+IconImage 1.0 IconImage.qml
+EOF
+cat >"$work/imports/Quickshell/Widgets/IconImage.qml" <<'EOF'
+import QtQuick
+Image { property real implicitSize: 0; width: implicitSize; height: implicitSize }
+EOF
+
 cat >"$work/tst_menu_keys.qml" <<EOF
 import QtQuick
 import QtTest
 import qs.components
 import qs.services
 import "file://$ROOT/shell/launcher"
+import "file://$ROOT/shell/services/MenuText.js" as MenuText
 
 Item {
     id: host
@@ -177,6 +206,99 @@ Item {
         }
     }
 
+    // A small menu from the menu's own parts: the search field, a home row
+    // (AppTile, the Sound LiveTile), the strip (MenuTab), a page that can
+    // be open inside the card, and the menu's own decision of who answers
+    // a key (MenuText.keyOwner). Each tile's and tab's ring is bound as
+    // the menu binds it. (The menu's window itself needs the shell's
+    // runtime; tests/shell_logic_test.sh checks it asks keyOwner too.)
+    Item {
+        id: menu
+        x: 0
+        y: 120
+        width: 600
+        height: 70
+        property string zone: "search"
+        property int at: 0
+        property int railAt: 0
+        property bool page: false
+        property bool muted: false
+        readonly property var tiles: ["files", "sound"]
+        function goZone(z) {
+            zone = z;
+            if (z === "rail")
+                menuTabs.itemAt(railAt).forceActiveFocus();
+            else if (z === "body")
+                menuRows.forceActiveFocus();
+            else if (page)
+                pageItem.forceActiveFocus();
+            else
+                menuSearch.forceActiveFocus();
+        }
+        function key(event, zone) {
+            const name = event.key === Qt.Key_Tab ? "tab" : event.key === Qt.Key_Backtab ? "backtab" : event.key === Qt.Key_Space ? "space" : event.key === Qt.Key_Left ? "left" : event.key === Qt.Key_Right ? "right" : event.key === Qt.Key_Escape ? "escape" : "";
+            const types = event.text !== "" && event.text.charCodeAt(0) >= 32 && event.text.charCodeAt(0) !== 127;
+            const who = MenuText.keyOwner({ name: name, page: page, types: types, erases: event.key === Qt.Key_Backspace, slider: zone === "body" && tiles[at] === "sound" && (name === "left" || name === "right" || name === "space"), ctrl: false, alt: false, zone: zone, rail: railAt, tabs: 2, atStart: at === 0 });
+            if (who.owner === "slider" && name === "space")
+                muted = !muted;
+            else if (who.owner === "zone" && who.act.zone !== undefined)
+                goZone(who.act.zone);
+            else if (who.owner === "zone" && who.act.rail !== undefined)
+                railAt = who.act.rail;
+            else if (who.owner === "type" && zone !== "search") {
+                if (who.closePage)
+                    page = false;
+                goZone("search");
+                menuSearch.insert(menuSearch.cursorPosition, event.text);
+            } else if (zone === "body" && name === "right")
+                at = Math.min(tiles.length - 1, at + 1);
+            else
+                return;
+            event.accepted = true;
+        }
+        TextInput {
+            id: menuSearch
+            width: 100
+            height: 30
+            Keys.onPressed: event => { if (event.key === Qt.Key_Tab) menu.key(event, "search"); }
+        }
+        FocusScope {
+            id: menuRows
+            x: 110
+            width: 300
+            height: 70
+            Keys.onPressed: event => menu.key(event, "body")
+            Row {
+                AppTile { id: filesTile; title: "Files"; glyph: "folder"; selected: menu.at === 0 && menu.zone !== "rail"; ring: selected && menu.zone === "body" }
+                LiveTile { id: soundTile; title: "Sound"; selected: menu.at === 1 && menu.zone !== "rail"; ring: selected && menu.zone === "body" }
+            }
+        }
+        Column {
+            x: 420
+            Repeater {
+                id: menuTabs
+                model: ["Apps", "Settings"]
+                MenuTab {
+                    required property string modelData
+                    required property int index
+                    title: modelData
+                    icon: "settings"
+                    ring: menu.zone === "rail" && menu.railAt === index
+                    Keys.onPressed: event => menu.key(event, "rail")
+                }
+            }
+        }
+        Item { id: pageItem; focus: false; Keys.onPressed: event => { if (event.key === Qt.Key_Tab) { menu.goZone("rail"); event.accepted = true; } } }
+        // Every ring in the small menu that is on.
+        function rings() {
+            const on = [];
+            if (filesTile.children[0].border.width === 2) on.push("Files");
+            if (soundTile.border.width === 2) on.push("Sound");
+            for (let i = 0; i < 2; i++)
+                if (host.ring(menuTabs.itemAt(i)) !== null) on.push(menuTabs.itemAt(i).title);
+            return on.join();
+        }
+    }
     property int installBacks: 0
     Loader { id: installLoader; x: 0; y: 200; width: 900; active: false
         sourceComponent: InstallView { focus: true; onBack: host.installBacks++ } }
@@ -236,6 +358,58 @@ Item {
             compare(host.rtlChoice, "c", "right to left: Left is the next one, as drawn");
             keyClick(Qt.Key_Right);
             compare(host.rtlChoice, "b");
+        }
+        function test_6_one_ring_at_a_time_on_the_tiles() {
+            menu.at = 0;
+            menu.page = false;
+            menuSearch.text = "";
+            menu.goZone("search");
+            verify(filesTile.selected, "the first tile is chosen under the search");
+            compare(menu.rings(), "", "with the keys in the search no tile rings (the pill does)");
+            compare(filesTile.children[0].color, Theme.accentSoft, "the chosen tile keeps its quiet fill");
+            keyClick(Qt.Key_Tab);
+            compare(menu.zone, "body");
+            compare(menu.rings(), "Files", "on the rows the chosen AppTile wears the ring, alone");
+            keyClick(Qt.Key_Right);
+            compare(menu.rings(), "Sound", "and the chosen LiveTile");
+            keyClick(Qt.Key_Tab);
+            compare(menu.zone, "rail");
+            compare(menu.rings(), "Apps", "on the strip only the tab rings");
+            keyClick(Qt.Key_Tab);
+            compare(menu.zone, "search");
+            verify(soundTile.selected);
+            compare(menu.rings(), "", "back in the search no tile rings");
+            verify(Qt.colorEqual(soundTile.color, Qt.lighter(Theme.raised, 1.12)), "the chosen LiveTile shows a lifted tone instead");
+        }
+        function test_7_space_on_the_sound_tile_mutes() {
+            menu.at = 1;
+            menu.muted = false;
+            menuSearch.text = "";
+            menu.goZone("body");
+            keyClick(Qt.Key_Space);
+            compare(menu.muted, true, "Space mutes");
+            compare(menuSearch.text, "", "and types no blank in the search");
+            compare(menu.zone, "body", "the keys stay on the tile");
+            keyClick(Qt.Key_Space);
+            compare(menu.muted, false, "Space again unmutes");
+        }
+        function test_8_typing_on_the_strip_with_a_page_open() {
+            menu.page = true;
+            menuSearch.text = "";
+            menu.railAt = 1;
+            menu.goZone("rail");
+            keyClick(Qt.Key_F);
+            keyClick(Qt.Key_I);
+            compare(menu.page, false, "the page closes");
+            compare(menu.zone, "search");
+            verify(menuSearch.activeFocus, "the keys are in the search field");
+            compare(menuSearch.text, "fi", "and the words are searched");
+            menu.page = true;
+            menu.goZone("rail");
+            keyClick(Qt.Key_Tab);
+            compare(menu.page, true, "Tab on the strip goes back into the open page");
+            verify(pageItem.activeFocus);
+            menu.page = false;
         }
         function test_5_install_page_by_keyboard() {
             installLoader.active = true;

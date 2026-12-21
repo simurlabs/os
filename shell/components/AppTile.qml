@@ -14,6 +14,9 @@ Item {
     property string glyph: ""
     property string title: ""
     property bool selected: false
+    // The keyboard's ring: on the chosen tile while the keys are on the
+    // tiles (ADR 0255); chosen without them, only its soft fill.
+    property bool ring: selected
     property string shortcut: ""
     property int well: 68
     signal picked
@@ -31,7 +34,7 @@ Item {
         radius: Theme.radiusInner + 4
         anchors.horizontalCenter: parent.horizontalCenter
         color: root.selected ? Theme.accentSoft : hover.hovered ? Qt.lighter(Theme.raised, Theme.dark ? 1.18 : 0.96) : Theme.raised
-        border.width: root.selected ? 2 : 0
+        border.width: root.ring ? 2 : 0
         border.color: Theme.accent
         scale: press.pressed ? 0.94 : 1
         Behavior on color {

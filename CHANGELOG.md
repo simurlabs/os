@@ -7,7 +7,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Changed (Every part of the menu by keyboard; ADR 0255)
 
-- The menu is keyboard-first: Tab walks the search field, what is under it and the strip of tabs (Apps, Settings with Update, Switches, Install, Power), Shift+Tab back. In the strip Up and Down choose a tab and Enter or Space opens it; the arrow toward the strip from the first tile, or from a tab's rows, reaches it. Typing goes to the search field from anywhere. The place with the keys wears the theme's accent ring.
+- The menu is keyboard-first: Tab walks the search field, what is under it and the strip of tabs (Apps, Settings with Update, Switches, Install, Power), Shift+Tab back. In the strip Up and Down choose a tab and Enter or Space opens it; the arrow toward the strip from the first tile, or from a tab's rows, reaches it. Typing goes to the search field from anywhere, from the strip with a page open too (the page closes). The place with the keys wears the theme's accent ring, and only that place: a tile chosen while the keys are elsewhere keeps its quiet tone.
 - Tab and Shift+Tab no longer step one row or tile: the arrows, Ctrl+J/K and Page Up/Down still do. Ctrl+Tab steps the tabs from a page inside the card too.
 - Space opens the chosen entry as Enter does; on the Sound tile Space mutes, Left and Right move the volume.
 - In a right-to-left menu Left and Right move the way the tiles, the app grid, choices and the Keyboard page's layouts are drawn.

@@ -261,37 +261,37 @@ PanelWindow {
             event.accepted = true;
             return;
         }
-        // A page inside the card: Tab, Shift+Tab, Esc and the arrow
-        // toward it go back into the page.
-        const inward = MenuText.screenArrow(name, Ui.rightToLeft) === "right";
-        if (Ui.menuPage !== "" && (name === "tab" || name === "backtab" || name === "escape" || inward)) {
-            win.goZone("search");
-            event.accepted = true;
-            return;
-        }
-        const act = MenuText.zoneKey(MenuText.screenArrow(name, Ui.rightToLeft), {
+        const who = MenuText.keyOwner({
+            name: MenuText.screenArrow(name, Ui.rightToLeft),
+            page: Ui.menuPage !== "",
+            types: win.types(event),
+            erases: event.key === Qt.Key_Backspace,
+            ctrl: !!ctrl,
+            alt: !!(event.modifiers & Qt.AltModifier),
             zone: "rail",
             rail: win.railAt,
             tabs: Menu.tabs.length,
             atStart: false
         });
-        if (act !== null) {
-            win.applyZone(act);
-            event.accepted = true;
+        if (who.owner === "zone")
+            win.applyZone(who.act);
+        else if (who.owner === "type")
+            win.searchFromStrip(event, who.closePage);
+        else
             return;
-        }
-        if (Ui.menuPage !== "")
-            return;
-        if (win.types(event)) {
-            win.goZone("search");
+        event.accepted = true;
+    }
+    // A key that types, or Backspace, on the strip edits the search field
+    // and the keys go there with it; a page open inside the card closes
+    // first, so the words are searched (ADR 0255).
+    function searchFromStrip(event, closePage) {
+        if (closePage)
+            win.closePage();
+        win.goZone("search");
+        if (win.types(event))
             field.input.insert(field.input.cursorPosition, event.text);
-            event.accepted = true;
-        } else if (event.key === Qt.Key_Backspace) {
-            win.goZone("search");
-            if (field.text !== "")
-                field.input.remove(field.text.length - 1, field.text.length);
-            event.accepted = true;
-        }
+        else if (field.text !== "")
+            field.input.remove(field.text.length - 1, field.text.length);
     }
     function enter(it) {
         if (!it || it.kind === "Header")
@@ -719,21 +719,26 @@ PanelWindow {
                     // The Sound tile's slider takes Left and Right (it is
                     // drawn left to right in every language), Space mutes.
                     const slider = onSound && win.zone === "body" && (name === "left" || name === "right" || name === "space");
-                    if (!ctrl && !alt && !slider) {
-                        const act = MenuText.zoneKey(arrow, {
-                            zone: win.zone,
-                            rail: win.railAt,
-                            tabs: Menu.tabs.length,
-                            atStart: win.home ? MenuText.homeAtStart(win.homeAt, a) : !win.appGrid
-                        });
-                        if (act !== null) {
-                            win.applyZone(act);
-                            event.accepted = true;
-                            return;
-                        }
+                    const who = MenuText.keyOwner({
+                        name: arrow,
+                        page: Ui.menuPage !== "",
+                        types: win.types(event),
+                        erases: k === Qt.Key_Backspace,
+                        slider: slider,
+                        ctrl: !!ctrl,
+                        alt: !!alt,
+                        zone: win.zone,
+                        rail: win.railAt,
+                        tabs: Menu.tabs.length,
+                        atStart: win.home ? MenuText.homeAtStart(win.homeAt, a) : !win.appGrid
+                    });
+                    if (who.owner === "zone") {
+                        win.applyZone(who.act);
+                        event.accepted = true;
+                        return;
                     }
                     // Typing: the keys are back in the search field.
-                    if (win.types(event)) {
+                    if (who.owner === "type") {
                         win.zone = "search";
                         return;
                     }
@@ -860,6 +865,7 @@ PanelWindow {
                                     icon: modelData.icon || ""
                                     title: modelData.title
                                     selected: win.homeAt === index && win.zone !== "rail"
+                                    ring: selected && win.zone === "body"
                                     shortcut: String(index + 1)
                                     onPicked: win.enter(modelData)
                                 }
@@ -871,6 +877,7 @@ PanelWindow {
                                 glyph: "layout-grid"
                                 title: "All apps"
                                 selected: win.homeAt === win.frequent.length && win.zone !== "rail"
+                                ring: selected && win.zone === "body"
                                 onPicked: win.showTab("apps", true)
                             }
                         }
@@ -890,6 +897,7 @@ PanelWindow {
                                     required property string modelData
                                     required property int index
                                     readonly property bool chosen: win.homeAt === win.rowA + index && win.zone !== "rail"
+                                    readonly property bool ringed: chosen && win.zone === "body"
                                     sourceComponent: modelData === "sound" ? soundTile : modelData === "wifi" ? wifiTile : modelData === "battery" ? batteryTile : themeTile
                                 }
                             }
@@ -929,6 +937,7 @@ PanelWindow {
                             icon: app.modelData.icon || ""
                             title: app.modelData.title
                             selected: app.index === win.current && win.zone !== "rail"
+                            ring: selected && win.zone === "body"
                             onPicked: win.enter(app.modelData)
                         }
                     }
@@ -1134,6 +1143,7 @@ PanelWindow {
             on: !!(w && w.enabled && w.ssid)
             value: !w || !w.enabled ? "Off" : w.ssid ? w.ssid : "Not connected"
             selected: parent && parent.chosen
+            ring: parent && parent.ringed
             onPicked: win.openTile("wifi")
         }
     }
@@ -1147,6 +1157,7 @@ PanelWindow {
             title: audio ? "Sound · " + Math.round(audio.volume * 100) + "%" : "Sound"
             on: !!(audio && !audio.muted)
             selected: parent && parent.chosen
+            ring: parent && parent.ringed
             onPicked: win.openTile("sound")
             LineSlider {
                 anchors.fill: parent
@@ -1166,6 +1177,7 @@ PanelWindow {
             title: "Theme"
             value: MenuText.themeName(Theme.data.name)
             selected: parent && parent.chosen
+            ring: parent && parent.ringed
             onPicked: win.openTile("theme")
         }
     }
@@ -1179,6 +1191,7 @@ PanelWindow {
             on: !!(b && !b.low)
             value: b ? b.percent + "%" : ""
             selected: parent && parent.chosen
+            ring: parent && parent.ringed
             onPicked: win.openTile("battery")
         }
     }

@@ -41,7 +41,14 @@ of the menu found more:
    strip of tabs. Tab goes search, then rows, then strip, then search
    again; Shift+Tab goes back. Ctrl+Tab and Ctrl+Shift+Tab still step the
    tabs from anywhere, now from a page inside the card too. The walk is
-   one pure function, `MenuText.zoneKey`, tested on its own.
+   one pure function, `MenuText.zoneKey`, tested on its own. Who answers
+   a key, on the rows and on the strip alike, is one more pure function,
+   `MenuText.keyOwner`, the first that wants it: the Sound tile's slider
+   (Left, Right and Space while the rows have the keys), then a page open
+   inside the card (from the strip, Tab, Shift+Tab, Esc and the arrow
+   toward the page go back into it), then the walk (never with Ctrl or
+   Alt), then the search field (a key that types; Backspace too on the
+   strip), then the view under the search.
 2. **The strip by keyboard.** In the strip Up and Down choose a tab (Home
    and End the first and the last), Enter or Space opens it and puts the
    keys on its rows, Esc goes back to the search, and the arrow toward
@@ -51,11 +58,16 @@ of the menu found more:
    and then the strip, and the strip's Tab goes back into the page.
 3. **Typing goes to the search field from anywhere.** A key that types,
    pressed on the rows or the strip, goes to the search field and the
-   keys go back there with it; Backspace on the strip too.
+   keys go back there with it; Backspace on the strip too. Typing on the
+   strip while a page is open inside the card closes the page first, so
+   the words land in the search and show what they find.
 4. **One visible ring, in the accent.** The place with the keys wears the
    theme's accent ring, 2 px: the search pill, the chosen row or tile, or
-   the tab in the strip (around its tile, a step out). While the strip
-   has the keys the rows' choice is shown quietly, so there is one ring.
+   the tab in the strip (around its tile, a step out). There is one ring
+   at a time: a tile (AppTile, LiveTile) wears it only while the rows
+   have the keys (its `ring`); while the search has them the chosen tile
+   keeps only its quiet tone (what Enter opens), and while the strip has
+   them the rows show no choice.
    The pill's ring comes once a key moves (ADR 0208), so a menu opened
    and used with the pointer stays as quiet as before.
 5. **Space opens, as Enter does,** on the rows and in the strip. On the
@@ -92,6 +104,11 @@ of the menu found more:
 - tests/shell_logic_test.sh checks `zoneKey`, `screenArrow`, `railMove`
   and the wiring; tests/menu_keys_test.sh presses real keys
   (qmltestrunner, offscreen) at the strip's tabs, a page's Back,
-  Segmented right to left and the Install page, in CI.
+  Segmented right to left and the Install page, and at a small menu of
+  the menu's own parts (AppTile, the Sound LiveTile, MenuTab) driven by
+  `keyOwner`: one ring as Tab walks, Space on the Sound tile mutes and
+  types nothing, typing on the strip with a page open searches. It runs
+  in CI with small stand-ins for the two shell-runtime modules a tile
+  imports (an app's icon path and its icon picture).
 - Not checked: a screen reader walking the strip; a real session's key
   repeat on the strip.
