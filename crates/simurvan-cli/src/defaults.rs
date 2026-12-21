@@ -595,12 +595,30 @@ struct Ini {
 }
 
 impl Ini {
-    fn read(path: &Path) -> Self {
-        Self {
-            lines: std::fs::read_to_string(path)
-                .map(|t| t.lines().map(str::to_owned).collect())
-                .unwrap_or_default(),
+    /// The file's lines; a missing file is an empty one. A file that is
+    /// there but cannot be read is an error, so it is never written over.
+    fn load(path: &Path) -> std::io::Result<Self> {
+        match std::fs::read_to_string(path) {
+            Ok(t) => Ok(Self {
+                lines: t.lines().map(str::to_owned).collect(),
+            }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(e) => Err(e),
         }
+    }
+
+    /// For finding what opens what: a list that cannot be read names
+    /// nothing.
+    fn read(path: &Path) -> Self {
+        Self::load(path).unwrap_or_default()
+    }
+
+    /// For a choice: the list to change, refused when it cannot be read.
+    fn load_to_change(path: &Path) -> Result<Self, Refused> {
+        Self::load(path).map_err(|e| Refused::Unreadable {
+            path: path.to_path_buf(),
+            error: e.to_string(),
+        })
     }
 
     /// The IDs a section gives `mime`, in order.
@@ -724,25 +742,44 @@ fn effective<'a>(
             }
         }
     }
+    if let Some(e) = added(files, apps, mime) {
+        return (Some(e), From::None, missing);
+    }
+    // The desktop files are below every list: every removal applies.
     let removed: Vec<String> = files
         .iter()
         .flat_map(|(_, _, ini)| ini.get("Removed Associations", mime))
         .collect();
-    for (_, _, ini) in files {
-        for id in ini.get("Added Associations", mime) {
-            if !removed.contains(&id)
-                && let Some(e) = apps.get(&id)
-            {
-                return (Some(e), From::None, missing);
-            }
-        }
-    }
     let mut openers: Vec<&Entry> = apps
         .values()
         .filter(|e| e.mime.iter().any(|m| m == mime) && !removed.contains(&e.id))
         .collect();
     openers.sort_by_key(|e| (!in_categories(kind, e), e.name.to_lowercase(), e.id.clone()));
     (openers.first().copied(), From::None, missing)
+}
+
+/// The first installed app an added association gives `mime`, most
+/// important file first. A file's removals apply to itself and the files
+/// below it, never to one above it (the MIME applications spec), so a
+/// system's removal cannot undo the person's own addition.
+fn added<'a>(
+    files: &[(PathBuf, bool, Ini)],
+    apps: &'a BTreeMap<String, Entry>,
+    mime: &str,
+) -> Option<&'a Entry> {
+    let mut removed: Vec<String> = Vec::new();
+    for (_, _, ini) in files {
+        removed.extend(ini.get("Removed Associations", mime));
+        let found = ini
+            .get("Added Associations", mime)
+            .into_iter()
+            .filter(|id| !removed.contains(id))
+            .find_map(|id| apps.get(&id));
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
 }
 
 /// The terminal now: the first installed terminal an xdg-terminals.list
@@ -754,8 +791,19 @@ fn effective_terminal<'a>(
 ) -> (Option<&'a Entry>, From, String) {
     let kind = kind("terminal").unwrap_or(&KINDS[1]);
     let mut missing = String::new();
+    // A terminal a list leaves out is never used by a line after it, a
+    // list below it or the fallbacks.
+    let mut skipped: Vec<String> = Vec::new();
     for (file, user) in env.terminal_files() {
-        for id in terminal_ids(&Ini::read(&file)) {
+        for line in terminal_lines(&Ini::read(&file)) {
+            let id = match line {
+                TermLine::Skip(id) => {
+                    skipped.push(id);
+                    continue;
+                }
+                TermLine::Use(id) if skipped.contains(&id) => continue,
+                TermLine::Use(id) => id,
+            };
             match apps.get(&id) {
                 Some(e) if in_categories(kind, e) => {
                     return (
@@ -769,23 +817,44 @@ fn effective_terminal<'a>(
             }
         }
     }
-    if let Some(e) = apps.get(BASE_TERMINAL) {
+    let usable = |e: &&Entry| !skipped.contains(&e.id);
+    if let Some(e) = apps.get(BASE_TERMINAL).filter(usable) {
         return (Some(e), From::System, missing);
     }
-    (candidates(kind, apps).first().copied(), From::None, missing)
+    (
+        candidates(kind, apps).into_iter().find(usable),
+        From::None,
+        missing,
+    )
 }
 
-/// The terminals a list names, in order: one desktop file ID a line (an
-/// action after `:` and a leading `+` dropped; a `-` line names one not
-/// to use, so it is left out).
-fn terminal_ids(ini: &Ini) -> Vec<String> {
+/// One line of an xdg-terminals.list: a terminal to use, or (a leading
+/// `-`) one not to.
+#[derive(Debug, PartialEq, Eq)]
+enum TermLine {
+    Use(String),
+    Skip(String),
+}
+
+/// The lines of a list that name a terminal, in order: one desktop file
+/// ID a line, an action after `:` and a leading `+` dropped; comments and
+/// blank lines left out.
+fn terminal_lines(ini: &Ini) -> Vec<TermLine> {
     ini.lines
         .iter()
         .map(|l| l.trim())
-        .filter(|l| !l.is_empty() && !l.starts_with('#') && !l.starts_with('-'))
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
         .map(|l| {
-            let l = l.trim_start_matches('+');
-            l.split(':').next().unwrap_or(l).to_owned()
+            let (skip, rest) = match l.strip_prefix('-') {
+                Some(rest) => (true, rest),
+                None => (false, l.trim_start_matches('+')),
+            };
+            let id = rest.split(':').next().unwrap_or(rest).to_owned();
+            if skip {
+                TermLine::Skip(id)
+            } else {
+                TermLine::Use(id)
+            }
         })
         .collect()
 }
@@ -909,6 +978,11 @@ pub enum Refused {
         id: String,
         choices: Vec<String>,
     },
+    /// A list that is there but cannot be read: it is never replaced.
+    Unreadable {
+        path: PathBuf,
+        error: String,
+    },
 }
 
 impl std::fmt::Display for Refused {
@@ -930,6 +1004,11 @@ impl std::fmt::Display for Refused {
                 "{id} is not an installed app for {kind}; the choices are {}",
                 choices.join(", ")
             ),
+            Self::Unreadable { path, error } => write!(
+                f,
+                "could not read {}: {error}; nothing was changed",
+                path.display()
+            ),
         }
     }
 }
@@ -948,7 +1027,7 @@ pub fn plan_set(env: &Env, kind_id: &str, id: &str) -> Result<Vec<(PathBuf, Stri
         });
     };
     if k.core.is_empty() {
-        return Ok(plan_terminal(env, &entry.id));
+        return plan_terminal(env, &entry.id);
     }
     let types: Vec<&str> = k
         .types
@@ -961,7 +1040,7 @@ pub fn plan_set(env: &Env, kind_id: &str, id: &str) -> Result<Vec<(PathBuf, Stri
     // there is set there too, or the choice would not take.
     for d in &env.desktops {
         let p = env.config_home.join(format!("{d}-mimeapps.list"));
-        let mut ini = Ini::read(&p);
+        let mut ini = Ini::load_to_change(&p)?;
         let mut touched = false;
         for t in &types {
             if !ini.get("Default Applications", t).is_empty() {
@@ -974,7 +1053,7 @@ pub fn plan_set(env: &Env, kind_id: &str, id: &str) -> Result<Vec<(PathBuf, Stri
         }
     }
     let p = env.config_home.join("mimeapps.list");
-    let mut ini = Ini::read(&p);
+    let mut ini = Ini::load_to_change(&p)?;
     for t in &types {
         ini.set("Default Applications", t, Some(&entry.id));
         let removed = ini.get("Removed Associations", t);
@@ -998,45 +1077,48 @@ pub fn plan_set(env: &Env, kind_id: &str, id: &str) -> Result<Vec<(PathBuf, Stri
 
 /// The terminal first in the person's list (and in a desktop's own list of
 /// theirs that names terminals), the rest kept as they were.
-fn plan_terminal(env: &Env, id: &str) -> Vec<(PathBuf, String)> {
-    let mut out = Vec::new();
-    let mut files: Vec<PathBuf> = env
-        .desktops
-        .iter()
-        .map(|d| env.config_home.join(format!("{d}-xdg-terminals.list")))
-        .filter(|p| !terminal_ids(&Ini::read(p)).is_empty())
-        .collect();
-    files.push(env.config_home.join("xdg-terminals.list"));
-    for p in files {
-        let ini = Ini::read(&p);
-        let named = |l: &str| {
-            let l = l.trim().trim_start_matches(['+', '-']);
-            l.split(':').next().unwrap_or(l) == id
-        };
-        // Leading comments stay on top; the choice comes after them.
-        let lead = ini
-            .lines
-            .iter()
-            .take_while(|l| l.trim().starts_with('#'))
-            .count();
-        let mut lines: Vec<String> = ini.lines[..lead].to_vec();
-        lines.push(id.to_owned());
-        lines.extend(ini.lines[lead..].iter().filter(|l| !named(l)).cloned());
-        out.push((p, Ini { lines }.text()));
+fn plan_terminal(env: &Env, id: &str) -> Result<Vec<(PathBuf, String)>, Refused> {
+    let mut lists = Vec::new();
+    for d in &env.desktops {
+        let p = env.config_home.join(format!("{d}-xdg-terminals.list"));
+        let ini = Ini::load_to_change(&p)?;
+        if !terminal_lines(&ini).is_empty() {
+            lists.push((p, ini));
+        }
     }
-    out
+    let p = env.config_home.join("xdg-terminals.list");
+    let ini = Ini::load_to_change(&p)?;
+    lists.push((p, ini));
+    Ok(lists
+        .into_iter()
+        .map(|(p, ini)| (p, terminal_first(&ini, id)))
+        .collect())
+}
+
+/// `ini` with `id` its first terminal: after the leading comments, every
+/// other line naming it (to use or not) taken out.
+fn terminal_first(ini: &Ini, id: &str) -> String {
+    let named = |l: &str| {
+        let l = l.trim().trim_start_matches(['+', '-']);
+        l.split(':').next().unwrap_or(l) == id
+    };
+    let lead = ini
+        .lines
+        .iter()
+        .take_while(|l| l.trim().starts_with('#'))
+        .count();
+    let mut lines: Vec<String> = ini.lines[..lead].to_vec();
+    lines.push(id.to_owned());
+    lines.extend(ini.lines[lead..].iter().filter(|l| !named(l)).cloned());
+    Ini { lines }.text()
 }
 
 /// Replaces `path` with `text` in one rename: the new file is written
-/// beside it (beside the file a link points at, so a link kept in
-/// someone's dotfiles stays a link), flushed, given the old file's mode,
-/// and renamed over it.
+/// beside it (beside the file its links end at, however many, so links
+/// kept in someone's dotfiles stay links), flushed, given the old file's
+/// mode, and renamed over it.
 pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
-    let target = match std::fs::read_link(path) {
-        Ok(to) if to.is_absolute() => to,
-        Ok(to) => path.parent().unwrap_or(Path::new("/")).join(to),
-        Err(_) => path.to_path_buf(),
-    };
+    let target = crate::follow_symlinks(path)?;
     let dir = target.parent().unwrap_or(Path::new("/"));
     std::fs::create_dir_all(dir)?;
     let mode = std::fs::metadata(&target).map_or(0o644, |m| m.permissions().mode() & 0o7777);
@@ -1406,6 +1488,7 @@ pub fn set_cmd(kind_id: &str, id: &str) -> ExitCode {
             return ExitCode::from(match e {
                 Refused::NoKind(_) => crate::EXIT_USAGE,
                 Refused::NotOne { .. } => crate::EXIT_FAILED,
+                Refused::Unreadable { .. } => crate::EXIT_IO,
             });
         }
     };
@@ -1861,7 +1944,7 @@ mod tests {
         assert_eq!(t.row("terminal").default.unwrap().id, "kitty.desktop");
         t.put(
             "home/.config/xdg-terminals.list",
-            "# mine\n-foot.desktop\nnot-installed.desktop\nfoot.desktop:new-window\n",
+            "# mine\n-kitty.desktop\nnot-installed.desktop\nfoot.desktop:new-window\n",
         );
         let r = t.row("terminal");
         assert_eq!(r.default.unwrap().id, "foot.desktop");
@@ -1870,9 +1953,127 @@ mod tests {
         t.set("terminal", "Alacritty");
         assert_eq!(
             t.read("home/.config/xdg-terminals.list"),
-            "# mine\nAlacritty.desktop\n-foot.desktop\nnot-installed.desktop\nfoot.desktop:new-window\n"
+            "# mine\nAlacritty.desktop\n-kitty.desktop\nnot-installed.desktop\nfoot.desktop:new-window\n"
         );
         assert_eq!(t.row("terminal").default.unwrap().id, "Alacritty.desktop");
+    }
+
+    #[test]
+    fn a_terminal_a_list_leaves_out_is_never_opened_by_a_list_below_or_the_fallback() {
+        let t = Tree::new();
+        t.sys("foot.desktop", "Foot", "foot", TERM);
+        t.sys("kitty.desktop", "kitty", "kitty", TERM);
+        t.put("home/.config/xdg-terminals.list", "-foot.desktop\n");
+        // Simurvan's own terminal is left out: the next installed one.
+        assert_eq!(t.row("terminal").default.unwrap().id, "kitty.desktop");
+        // A list below that names it does not bring it back.
+        t.put("etc/xdg/xdg-terminals.list", "foot.desktop\n");
+        let r = t.row("terminal");
+        assert_eq!(r.default.unwrap().id, "kitty.desktop");
+        assert_eq!(r.from, From::None);
+        // Later lines of the same list do not either.
+        t.put(
+            "home/.config/xdg-terminals.list",
+            "-foot.desktop\nfoot.desktop\n",
+        );
+        assert_eq!(t.row("terminal").default.unwrap().id, "kitty.desktop");
+        // Every terminal left out: none, never one it was told not to use.
+        t.put(
+            "home/.config/xdg-terminals.list",
+            "-foot.desktop\n-kitty.desktop\n",
+        );
+        assert_eq!(t.row("terminal").default, None);
+    }
+
+    #[test]
+    fn a_systems_removed_association_does_not_undo_the_persons_added_one() {
+        let t = Tree::new();
+        t.sys("chromium.desktop", "Chromium", "chromium %U", BROWSER);
+        t.sys("firefox.desktop", "Firefox", "firefox %u", BROWSER);
+        let types = "x-scheme-handler/http=firefox.desktop;\nx-scheme-handler/https=firefox.desktop;\ntext/html=firefox.desktop;\napplication/xhtml+xml=firefox.desktop;\n";
+        t.put(
+            "etc/xdg/mimeapps.list",
+            &format!("[Removed Associations]\n{types}"),
+        );
+        // Below the person's file, removed: Chromium opens it.
+        assert_eq!(t.row("browser").default.unwrap().id, "chromium.desktop");
+        t.put(
+            "home/.config/mimeapps.list",
+            &format!("[Added Associations]\n{types}"),
+        );
+        assert_eq!(t.row("browser").default.unwrap().id, "firefox.desktop");
+        // A removal in the person's own file still holds over the system's
+        // added association.
+        t.put(
+            "etc/xdg/mimeapps.list",
+            &format!("[Added Associations]\n{types}"),
+        );
+        t.put(
+            "home/.config/mimeapps.list",
+            &format!("[Removed Associations]\n{types}"),
+        );
+        assert_eq!(t.row("browser").default.unwrap().id, "chromium.desktop");
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_is_never_replaced() {
+        let t = Tree::new();
+        t.sys("firefox.desktop", "Firefox", "firefox %u", BROWSER);
+        t.sys("foot.desktop", "Foot", "foot", TERM);
+        // Not UTF-8: a comment in another encoding.
+        let bytes: &[u8] = b"[Default Applications]\n# caf\xe9\nimage/png=x.desktop\n";
+        for rel in [
+            "home/.config/mimeapps.list",
+            "home/.config/xdg-terminals.list",
+        ] {
+            let p = t.root.join(rel);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, bytes).unwrap();
+        }
+        let e = plan_set(&t.env, "browser", "firefox.desktop").unwrap_err();
+        assert!(matches!(e, Refused::Unreadable { .. }), "{e}");
+        assert!(e.to_string().contains("mimeapps.list"), "{e}");
+        let e = plan_set(&t.env, "terminal", "foot.desktop").unwrap_err();
+        assert!(matches!(e, Refused::Unreadable { .. }), "{e}");
+        for rel in [
+            "home/.config/mimeapps.list",
+            "home/.config/xdg-terminals.list",
+        ] {
+            assert_eq!(std::fs::read(t.root.join(rel)).unwrap(), bytes);
+        }
+        // A missing file is only an empty one.
+        std::fs::remove_file(t.root.join("home/.config/mimeapps.list")).unwrap();
+        assert!(plan_set(&t.env, "browser", "firefox.desktop").is_ok());
+    }
+
+    #[test]
+    fn a_link_to_a_link_is_followed_to_the_file() {
+        let t = Tree::new();
+        t.sys("firefox.desktop", "Firefox", "firefox %u", BROWSER);
+        let real = t.root.join("dots/real/mimeapps.list");
+        std::fs::create_dir_all(real.parent().unwrap()).unwrap();
+        std::fs::write(&real, "[Default Applications]\nimage/png=x.desktop\n").unwrap();
+        let mid = t.root.join("dots/mimeapps.list");
+        std::os::unix::fs::symlink("real/mimeapps.list", &mid).unwrap();
+        let link = t.root.join("home/.config/mimeapps.list");
+        std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&mid, &link).unwrap();
+        t.set("browser", "firefox.desktop");
+        for l in [&link, &mid] {
+            assert!(
+                std::fs::symlink_metadata(l)
+                    .unwrap()
+                    .file_type()
+                    .is_symlink(),
+                "{}",
+                l.display()
+            );
+        }
+        let text = std::fs::read_to_string(&real).unwrap();
+        assert!(
+            text.contains("image/png=x.desktop") && text.contains("text/html=firefox.desktop"),
+            "{text}"
+        );
     }
 
     #[test]

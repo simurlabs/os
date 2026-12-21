@@ -31,6 +31,8 @@ FocusScope {
     // The kind the keys were on, to come back to when the list is made
     // again.
     property string at: ""
+    // Waiting on the first list: never once it failed.
+    readonly property bool reading: !Defaults.loaded && Defaults.listFailed === ""
 
     Component.onCompleted: {
         Defaults.failed = "";
@@ -47,6 +49,15 @@ FocusScope {
             if (r && r.firstChoice)
                 r.firstChoice().forceActiveFocus();
         });
+    }
+    // An app of a kind's drawer used: the one in use closes the drawer,
+    // unless the kind is split between apps, when using it makes the kind
+    // whole; any other is chosen.
+    function use(r, id) {
+        if (r.default && r.default.id === id && !r.mixed)
+            root.toggle(r.kind);
+        else
+            root.choose(r.kind, id);
     }
     function choose(kind, id) {
         Defaults.set(kind, id);
@@ -66,6 +77,8 @@ FocusScope {
         const it = kinds.itemAt(i);
         if (it)
             it.head.forceActiveFocus();
+        else if (retryRow.visible)
+            retryRow.forceActiveFocus();
         else
             root.forceActiveFocus();
     }
@@ -122,6 +135,8 @@ FocusScope {
             h.push(["Enter", "Use it"]);
         else if (f && f.isInstall)
             h.push(["Enter", "Install one"]);
+        else if (f && f.isRetry)
+            h.push(["Enter", "Try again"]);
         h.push(["Esc", root.drawer !== "" ? "Close" : "Back"]);
         return h;
     }
@@ -149,11 +164,30 @@ FocusScope {
         }
         Label {
             Layout.fillWidth: true
-            visible: !Defaults.loaded
+            visible: root.reading
             horizontalAlignment: Text.AlignLeft
             text: "Reading the apps installed"
             small: true
             color: Theme.muted
+        }
+        // The list could not be read: why, and the way to read it again.
+        Label {
+            Layout.fillWidth: true
+            visible: Defaults.listFailed !== ""
+            horizontalAlignment: Text.AlignLeft
+            text: "The apps installed could not be read: " + Defaults.listFailed
+            small: true
+            wrapMode: Text.Wrap
+            color: Theme.danger
+        }
+        AppRow {
+            id: retryRow
+            readonly property bool isRetry: true
+            Layout.fillWidth: true
+            visible: Defaults.listFailed !== ""
+            icon: "refresh"
+            title: "Try again"
+            onActivated: Defaults.load()
         }
 
         Repeater {
@@ -214,7 +248,7 @@ FocusScope {
                             appName: modelData.name
                             title: modelData.name
                             current: !!kindBox.r.default && kindBox.r.default.id === modelData.id
-                            onActivated: current ? root.toggle(kindBox.r.kind) : root.choose(kindBox.r.kind, modelData.id)
+                            onActivated: root.use(kindBox.r, modelData.id)
                         }
                     }
                     Label {

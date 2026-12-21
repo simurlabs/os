@@ -112,7 +112,7 @@ EOF
 cat >"$work/imports/qs/services/Ui.qml" <<'EOF'
 pragma Singleton
 import QtQuick
-QtObject { property bool keysShown: false; property bool rightToLeft: false }
+QtObject { property bool keysShown: false; property bool rightToLeft: false; property string installWords: "" }
 EOF
 cat >"$work/imports/qs/services/Installs.qml" <<'EOF'
 pragma Singleton
@@ -186,11 +186,13 @@ QtObject {
         { kind: "mail", title: "Mail", icon: "mail", install: "mail", default: null, from: "none", missing: "", mixed: false, keys_override: false, candidates: [] }
     ]
     property bool loaded: true
+    property string listFailed: ""
+    property int loads: 0
     property string busy: ""
     property string failed: ""
     property var chosen: []
     signal kept(string kind)
-    function load() {}
+    function load() { loads++; }
     function set(kind, id) { chosen = chosen.concat([kind + " " + id]); }
 }
 EOF
@@ -535,6 +537,58 @@ Item {
             keyClick(Qt.Key_Escape);
             compare(host.defaultsBacks, 1, "Esc again goes back");
             defaultsLoader.active = false;
+        }
+        // A kind split between apps: Enter on the app checked sets every
+        // type of the kind to it, as the row promises.
+        function test_9b_default_apps_a_split_kind_is_made_whole() {
+            const rows = Defaults.rows;
+            Defaults.rows = rows.map(r => r.kind === "browser" ? Object.assign({}, r, { mixed: true }) : r);
+            Defaults.chosen = [];
+            defaultsLoader.active = true;
+            tryVerify(() => defaultsLoader.item !== null);
+            const v = defaultsLoader.item;
+            v.forceActiveFocus();
+            const f = () => v.Window.activeFocusItem;
+            tryVerify(() => f() && f().isKind === true && f().kind === "browser", 3000);
+            keyClick(Qt.Key_Return);
+            tryVerify(() => f().isApp === true && f().title === "Bee", 3000, "on the one in use");
+            keyClick(Qt.Key_Return);
+            compare(Defaults.chosen, ["browser b.desktop"], "Enter on the checked app sets the whole kind");
+            Defaults.rows = rows;
+            defaultsLoader.active = false;
+        }
+        // The list could not be read: said, never "Reading" forever, and
+        // Try again reads it again, by keyboard.
+        function test_9c_default_apps_a_list_that_failed_says_so() {
+            const rows = Defaults.rows;
+            Defaults.rows = [];
+            Defaults.loaded = false;
+            Defaults.listFailed = "simurvan: not found";
+            defaultsLoader.active = true;
+            tryVerify(() => defaultsLoader.item !== null);
+            const v = defaultsLoader.item;
+            const before = Defaults.loads;
+            v.forceActiveFocus();
+            const f = () => v.Window.activeFocusItem;
+            tryVerify(() => f() && f().isRetry === true, 3000, "the keys on Try again");
+            verify(v.reading === false, "not shown as still reading");
+            keyClick(Qt.Key_Return);
+            compare(Defaults.loads, before + 1, "Enter reads the list again");
+            Defaults.listFailed = "";
+            Defaults.loaded = true;
+            Defaults.rows = rows;
+            defaultsLoader.active = false;
+        }
+        // Opened from Default apps: the page searches the words it was
+        // given at once, and takes them only once.
+        function test_9d_install_opened_for_a_kind_searches_it() {
+            Ui.installWords = "go";
+            installLoader.active = true;
+            tryVerify(() => installLoader.item !== null);
+            compare(Installs.query, "go", "searched for the kind as it opens");
+            compare(Ui.installWords, "", "the words are taken once");
+            installLoader.active = false;
+            Installs.search("");
         }
         function test_5_install_page_by_keyboard() {
             installLoader.active = true;

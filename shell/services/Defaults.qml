@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "DefaultsList.js" as DefaultsList
 
 // Default apps (ADR 0259): each kind of thing (web browser, terminal, text
 // editor, files, mail, documents, images, video, music, archives), the app
@@ -17,6 +18,9 @@ Singleton {
 
     property var rows: []
     property bool loaded: false
+    // Why the last list could not be read, in its own words; "" when it
+    // was. The page says it and offers to read it again.
+    property string listFailed: ""
     // The kind whose choice is being written, "" when none.
     property string busy: ""
     // What went wrong with the last choice, in its own words; "" when fine.
@@ -29,6 +33,7 @@ Singleton {
             lister.again = true;
             return;
         }
+        root.listFailed = "";
         lister.running = true;
         limit.restart();
     }
@@ -66,19 +71,18 @@ Singleton {
         property bool again: false
         command: ["simurvan", "defaults", "list", "--json"]
         stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const l = JSON.parse(text);
-                    if (Array.isArray(l)) {
-                        root.rows = l;
-                        root.loaded = true;
-                    }
-                } catch (e) {
-                    console.warn("simurvan: defaults: the list is not valid JSON:", e);
-                }
-            }
+            id: listerOut
         }
-        onExited: {
+        stderr: StdioCollector {
+            id: listerErr
+        }
+        onExited: code => {
+            const got = DefaultsList.readList(code, listerOut.text, listerErr.text);
+            if (got.rows !== null) {
+                root.rows = got.rows;
+                root.loaded = true;
+            }
+            root.listFailed = got.failed;
             if (lister.again) {
                 lister.again = false;
                 root.load();
@@ -96,7 +100,7 @@ Singleton {
             if (code === 0)
                 root.kept(setter.kind);
             else
-                root.failed = (setterErr.text || "").replace(/^error: /, "").trim() || "The choice could not be kept";
+                root.failed = DefaultsList.errorWords(setterErr.text, "The choice could not be kept");
             root.load();
         }
     }

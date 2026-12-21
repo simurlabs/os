@@ -64,10 +64,13 @@ and every part complete.
 6. **What opens a kind now** is found as the MIME applications spec says:
    the first installed app a mimeapps.list names, the person's files
    before the system's (a desktop's own `<desktop>-mimeapps.list` first);
-   else an added association, else the first app that says it opens it,
-   leaving out removed associations. The terminal: the person's list,
-   the system's, then Simurvan's own terminal (foot), then the first
-   installed. A chosen app no longer installed is named, and the next one
+   else an added association, else the first app that says it opens it.
+   A file's removed associations apply to itself and the files below it,
+   never to one above it, so a system's removal does not undo the
+   person's own addition. The terminal: the person's list, the system's,
+   then Simurvan's own terminal (foot), then the first installed; a
+   terminal a list leaves out (a `-` line) is skipped by every line after
+   it, every list below it and both fallbacks. A chosen app no longer installed is named, and the next one
    opens meanwhile; a kind whose types open in different apps is marked.
 7. **Choosing writes every type of the kind**, not one: the types that
    make it always, and the kind's other types the app says it opens (the
@@ -75,10 +78,13 @@ and every part complete.
    kept, its order and comments too; the chosen app is taken out of the
    kind's Removed Associations; a desktop's own list of the person's that
    names the type is set too, or the choice would not take. The file is
-   written beside itself and renamed over (through a link, to the file it
-   points at, so dotfiles kept in a repository stay linked), with its
-   mode kept. An app that is not a candidate for the kind is refused with
-   the choices named.
+   written beside itself and renamed over (through its links, however
+   many, to the file they end at, so dotfiles kept in a repository stay
+   linked), with its mode kept. A list that is there but cannot be read
+   (not UTF-8, no permission) is never written over: the choice is
+   refused with the reason and nothing changes. An app that is not a
+   candidate for the kind is refused with the choices named. Choosing the
+   app in use for a kind split between apps makes the kind whole.
 8. **The page.** Settings, Default apps (searchable by default, browser,
    terminal, editor, files, mail, pdf, images, video, music, archives and
    more), inside the menu's card like Keyboard: one row a kind with its
@@ -97,7 +103,10 @@ and every part complete.
 9. **Speed.** The page is built only while open; the list is one
    `simurvan defaults list --json` call when it opens (a few milliseconds
    for hundreds of desktop files), stopped after five seconds; the last
-   list read stays on screen; a choice is a second call. No animation of
+   list read stays on screen; a list that could not be read (the call
+   failed, was stopped or did not answer a list) is said with its reason
+   and a Try again row, never left as "Reading"; a choice is a second
+   call. No animation of
    its own: the row's answers are the kit's (Feel). Nothing runs at the
    shell's start.
 10. **The health check** (`simurvan doctor`, as the person) warns when no

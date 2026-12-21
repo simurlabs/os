@@ -74,7 +74,7 @@ ok("no app or kind is written in QML", not re.search(r'(chromium|firefox|nautilu
 ok("a kind with no app says so", "No app installed opens" in view and '"None installed"' in view)
 ok("it offers Install searched for the kind", "onActivated: root.install(kindBox.r.install)" in nview
    and "Ui.installWords = words; Ui.installBack = \"defaults\"; Ui.menuPage = \"install\";" in la)
-ok("the Install page searches the words it is given", "if (Ui.installWords) { field.text = Ui.installWords; Ui.installWords = \"\"; }" in inst)
+ok("the Install page searches the words it is given as it opens", "function takeWords() { if (!Ui.installWords) return; field.text = Ui.installWords; Ui.installWords = \"\"; }" in inst and "root.takeWords(); }" in inst)
 ok("its Back comes back to Default apps", 'if (Ui.installBack !== "") { Ui.menuPage = Ui.installBack; Ui.installBack = ""; } else win.closePage();' in la)
 ok("leaving the menu forgets both", 'installWords = ""; installBack = "";' in ui)
 
