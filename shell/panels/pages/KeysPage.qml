@@ -8,7 +8,8 @@ import "../../services/KeysLogic.js" as KeysLogic
 // SUPER+/ opens it in the middle of the screen. Answer first: the keys
 // used most, in large caps (actions.json top_keys); once a key is asked
 // about, the answer takes their place, the chord large and what it does.
-// The groups are chips, 1 to 4 and 0 for All, one shown at a time.
+// The groups are chips, 1 to 5 (the fifth is the keys inside the menu,
+// ADR 0255) and 0 for All, one shown at a time.
 // Typing a word finds a key by its name or its keys; a chord the panel
 // sees (Ctrl, Alt or Super held) is looked up as the key with SUPER, and
 // Tab waits for any one key, so SUPER+E is asked as E. Up and Down move,
@@ -34,7 +35,7 @@ FocusScope {
     readonly property int bandHeight: root.tileHeight * 2 + 10
 
     readonly property string q: filter.text.trim()
-    readonly property var lay: KeysLogic.layout(Actions.all, Actions.keyGroups, root.group, root.q)
+    readonly property var lay: KeysLogic.layout(Actions.keysPanel.actions, Actions.keysPanel.keyGroups, root.group, root.q)
     readonly property var selAction: root.lay.flat.length ? root.lay.flat[Math.min(root.sel, root.lay.flat.length - 1)] : null
     readonly property string mode: root.freeChord.length ? "free" : (root.answered || root.q !== "") && root.selAction ? "answer" : root.q !== "" ? "none" : "top"
     // What Enter just could not run: a key of many (SUPER and an arrow).
@@ -115,7 +116,7 @@ FocusScope {
             } else if (k === Qt.Key_Return || k === Qt.Key_Enter) {
                 root.run(root.selAction);
             } else if (k >= Qt.Key_0 && k <= Qt.Key_9 && !mods.shift) {
-                const g = KeysLogic.groupOfDigit(Actions.keyGroups, k - Qt.Key_0);
+                const g = KeysLogic.groupOfDigit(Actions.keysPanel.keyGroups, k - Qt.Key_0);
                 if (g !== null) root.pickGroup(g);
             } else if (k === Qt.Key_Escape && (filter.text !== "" || root.answered || root.freeChord.length)) {
                 root.pickGroup(root.group);
@@ -250,7 +251,7 @@ FocusScope {
             forwardKeys: [catcher]
         }
 
-        // ---- The groups, as chips: 1 to 4, 0 for All; Tab waits for a key.
+        // ---- The groups, as chips: 1 to 5, 0 for All; Tab waits for a key.
         Item {
             Layout.fillWidth: true
             implicitHeight: 40
@@ -260,7 +261,7 @@ FocusScope {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 8
                 Repeater {
-                    model: KeysLogic.chips(Actions.keyGroups)
+                    model: KeysLogic.chips(Actions.keysPanel.keyGroups)
                     Rectangle {
                         id: chip
                         required property var modelData
@@ -357,7 +358,7 @@ FocusScope {
             // As tall as the tallest group, so a chip never moves what is
             // around it; All scrolls in it. Never taller than the screen
             // leaves room for.
-            implicitHeight: Math.min(KeysLogic.tallest(Actions.all, Actions.keyGroups) * 36 + 30, Math.max(240, root.Window.height - 470))
+            implicitHeight: Math.min(KeysLogic.tallest(Actions.keysPanel.actions, Actions.keysPanel.keyGroups) * 36 + 30, Math.max(240, root.Window.height - 470))
             contentHeight: cols.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
@@ -451,7 +452,7 @@ FocusScope {
 
         KeyHints {
             Layout.fillWidth: true
-            hints: KeysLogic.hints(root.waiting, root.q !== "" || root.answered)
+            hints: KeysLogic.hints(root.waiting, root.q !== "" || root.answered, Actions.keysPanel.keyGroups.length)
         }
     }
 }

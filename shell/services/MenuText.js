@@ -479,3 +479,32 @@ function keyOwner(s) {
     if (s.types || (rail && s.erases)) return { owner: "type", closePage: rail && !!s.page };
     return { owner: "view" };
 }
+// The keys inside the menu and the pages inside its card (ADR 0255): the
+// one list the Keys panel shows as its group "Inside the menu" (SUPER+/,
+// KeysLogic.sheet) and docs/KEYBINDINGS.md writes out.
+// tests/shell_keys_test.sh fails when the menu answers a key that is not
+// here, or the document differs. A key is written as actions.json writes
+// one: modifiers first, arrows as drawn.
+var keys = [
+    { key: ["Tab"], title: "Next place: search, rows, tabs" },
+    { key: ["SHIFT", "Tab"], title: "The place before" },
+    { key: ["CTRL", "Tab"], title: "Next tab, from a page too" },
+    { key: ["CTRL", "SHIFT", "Tab"], title: "The tab before" },
+    { key: ["←↑↓→"], title: "Move, the way it is drawn" },
+    { key: ["CTRL", "J"], title: "Next tile or row" },
+    { key: ["CTRL", "K"], title: "Tile or row before" },
+    { key: ["Page Down"], title: "Eight rows down" },
+    { key: ["Page Up"], title: "Eight rows up" },
+    { key: ["Home"], title: "In the tabs, the first" },
+    { key: ["End"], title: "In the tabs, the last" },
+    { key: ["Enter"], title: "Open the one chosen" },
+    { key: ["Space"], title: "Open; on the Sound tile, mute" },
+    { key: ["←→"], title: "Sound tile: the volume" },
+    { key: ["ALT", "1–6"], title: "An app used most" },
+    { key: ["Backspace"], title: "Erase; with no words, back" },
+    { key: ["Esc"], title: "Clear, back, then close" },
+    { key: ["←→"], title: "Install: section before, after" },
+    { key: ["Space"], title: "Install: add or remove the app" },
+    { key: ["Delete"], title: "Keyboard: remove, press twice" },
+    { key: ["ALT", "↑↓"], title: "Keyboard: move a layout" }
+];

@@ -12,7 +12,8 @@ versioning: [SemVer](https://semver.org).
 - Space opens the chosen entry as Enter does; on the Sound tile Space mutes, Left and Right move the volume.
 - In a right-to-left menu Left and Right move the way the tiles, the app grid, choices and the Keyboard page's layouts are drawn.
 - The Appearance and Install pages: Back is reached by Tab and pressed by Enter or Space; Tab on the page walks into its controls and then the menu's tabs. On Install, Space installs or removes the app chosen, the app chosen wears the ring, and Up and Down from an app's button carry the keys to the next app's button (the list took them before).
-- Tests: `tests/shell_logic_test.sh`, new `tests/menu_keys_test.sh` (real key presses with qmltestrunner, in CI).
+- Every key inside the menu is written down once, in the menu's own list: the Keys panel (SUPER+/) shows them as a fifth group, Menu (5), found by a word like any key, and `docs/KEYBINDINGS.md` has an Inside the menu section. A test fails when the menu answers a key that is not on the list, or the guide differs.
+- Tests: `tests/shell_logic_test.sh`, `tests/shell_keys_test.sh`, new `tests/menu_keys_test.sh` (real key presses with qmltestrunner, in CI).
 
 ### Changed (The Display panel draws the layout; ADR 0254)
 

@@ -2,7 +2,7 @@
 
 - Status: proposed (2026-12-21)
 - Date: 2026-12-21
-- Builds on: ADR 0188 (the menu), ADR 0218 (no footer of key hints), ADR 0208 (the keys shown once the keyboard is in use), ADR 0217 (its sections and the app grid), ADR 0245 (the menu's own look and its tab strip), ADR 0246 (one family of panels)
+- Builds on: ADR 0188 (the menu), ADR 0229 (the Keys panel), ADR 0218 (no footer of key hints), ADR 0208 (the keys shown once the keyboard is in use), ADR 0217 (its sections and the app grid), ADR 0245 (the menu's own look and its tab strip), ADR 0246 (one family of panels)
 - Changes: ADR 0245's keys: Tab and Shift+Tab no longer step one row or tile (Ctrl+J/K, the arrows and Page Up/Down still do); they walk the menu's places
 
 ## Context
@@ -85,10 +85,20 @@ of the menu found more:
    page Space installs or removes the app chosen as Enter does, the app
    chosen wears the ring while the page has the keys, and Up and Down from
    an app's button carry the keys to the next app's button.
-8. **No footer of key hints.** ADR 0218 decision 6 holds: the menu
-   shows no row of keys. The ring is the hint: Tab moves it, and where it
-   lands says what Enter will open. Ctrl+Tab and the arrows are written
-   in the guide (this ADR and the CHANGELOG).
+8. **No footer of key hints; one list of the keys.** ADR 0218 decision 6
+   holds: the menu shows no row of keys. The ring is the hint: Tab moves
+   it, and where it lands says what Enter will open. Every key inside the
+   menu and the pages inside its card is written once, in the menu's own
+   `MenuText.keys` (a key as actions.json writes one, and what it does).
+   The Keys panel (SUPER+/, ADR 0229) reads it through `KeysLogic.sheet`
+   as one more group after actions.json's, Menu on chip 5,
+   found by a word like any key; they bind nothing, so Enter runs none of
+   them and a chord pressed is still asked of the desktop's keys.
+   docs/KEYBINDINGS.md has an "Inside the menu" section, row for row the
+   same list. tests/shell_keys_test.sh fails when the menu (Launcher and
+   the Appearance, Install and Keyboard pages) answers a Qt key that no
+   listed key names, or a Ctrl or Alt key not listed with its modifier,
+   or when the guide's section differs from the list.
 9. **Speed.** Nothing here runs per frame or per search: a key computes
    one small step; the rings are bindings on a property that changes on
    a key. The menu's budget (tests/menu_perf_test.sh) is unchanged.
@@ -101,8 +111,9 @@ of the menu found more:
   it is.
 - Tab no longer steps one row; muscle memory for that moves to the
   arrows (unchanged) or Ctrl+J/K.
-- tests/shell_logic_test.sh checks `zoneKey`, `screenArrow`, `railMove`
-  and the wiring; tests/menu_keys_test.sh presses real keys
+- tests/shell_logic_test.sh checks `zoneKey`, `keyOwner`, `screenArrow`,
+  `railMove` and the wiring; tests/shell_keys_test.sh the list of keys
+  inside the menu, the Keys panel's fifth group and the guide; tests/menu_keys_test.sh presses real keys
   (qmltestrunner, offscreen) at the strip's tabs, a page's Back,
   Segmented right to left and the Install page, and at a small menu of
   the menu's own parts (AppTile, the Sound LiveTile, MenuTab) driven by

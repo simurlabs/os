@@ -429,9 +429,11 @@ Item {
             keyClick(Qt.Key_Tab);
             compare(v.Window.activeFocusItem.Accessible.name, "Install", "then the first app's button");
             compare(v.sel, 0, "and the app chosen follows it");
+            compare(v.Window.activeFocusItem.parent.index, 0, "the first app's own button");
             keyClick(Qt.Key_Down);
             compare(v.sel, 1);
-            compare(v.Window.activeFocusItem.isRowAction, true, "Down carries the keys to the next app's button");
+            compare(v.Window.activeFocusItem.isRowAction, true, "Down carries the keys to an app's button");
+            compare(v.Window.activeFocusItem.parent.index, 1, "the next app's own button");
             keyClick(Qt.Key_Return);
             compare(Installs.added.join(), "go,go,go", "Enter on it installs that app");
             keyClick(Qt.Key_Escape);
@@ -443,9 +445,10 @@ Item {
 EOF
 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$RUNNER" -import "$work/imports" -input "$work/tst_menu_keys.qml" >"$work/out" 2>&1
 rc=$?
-grep -E '^(PASS|FAIL!|Totals)|Loc:|Actual|Expected|error|Error' "$work/out"
+grep -E '^(PASS|FAIL!|QWARN|Totals)|Loc:|Actual|Expected|error|Error|[Ww]arning' "$work/out"
 if ((rc != 0)); then
-    echo "menu_keys_test: failed (qmltestrunner exit $rc)"
+    echo "menu_keys_test: failed (qmltestrunner exit $rc); its whole output:"
+    cat "$work/out"
     exit 1
 fi
 echo "menu keys: passed"

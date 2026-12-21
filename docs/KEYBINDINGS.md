@@ -24,8 +24,8 @@ Rules:
 
 | Chord | Action id | Does |
 |---|---|---|
-| `SUPER+Space` | `palette.open` | the Simurvan menu: apps, every panel, the session (ADR 0188; fuzzel when the shell is not running) |
-| `SUPER+/` | `help.keys` | the keys panel: the keys used most first, groups 1–4 (0 all), find a key by a word or by pressing it (Ctrl+W asks about SUPER+Ctrl+W; Tab, then a key), Enter runs it (ADR 0187, 0229) |
+| `SUPER+Space` | `palette.open` | the Simurvan menu: apps, every panel, the session (ADR 0188; fuzzel when the shell is not running); its own keys are under Inside the menu |
+| `SUPER+/` | `help.keys` | the keys panel: the keys used most first, groups 1–5 (0 all; 5 is the keys inside the menu), find a key by a word or by pressing it (Ctrl+W asks about SUPER+Ctrl+W; Tab, then a key), Enter runs it (ADR 0187, 0229) |
 | `SUPER+Return` | `terminal.open` | terminal (foot), in the folder of the window in front: the folder Files shows, or the one the terminal is in; else home |
 | `SUPER+E` | `files.open` | file manager (Nautilus), on the folder of the window in front (the terminal's folder); else home |
 | `SUPER+B` | `browser.open` | browser (Chromium) |
@@ -91,6 +91,38 @@ and its key follows. Your own keys go in `~/.config/simurvan/keys.lua`.
 
 Each panel opens over the bar's cell for it, and its key shows in its
 header. The same key closes it; Esc closes it too (ADR 0187).
+
+## Inside the menu
+
+Once the menu is open (`SUPER+Space`), these are its own keys and are
+not action ids (ADR 0255). Typing goes to the search from anywhere in
+the menu. The list is the menu's own (`MenuText.keys`): the keys panel
+(`SUPER+/`) shows it as its group Menu (chip 5), and a test fails
+when the menu answers a key that is not here.
+
+| Key | Does |
+|---|---|
+| `Tab` | Next place: search, rows, tabs |
+| `Shift+Tab` | The place before |
+| `Ctrl+Tab` | Next tab, from a page too |
+| `Ctrl+Shift+Tab` | The tab before |
+| `←↑↓→` | Move, the way it is drawn |
+| `Ctrl+J` | Next tile or row |
+| `Ctrl+K` | Tile or row before |
+| `Page Down` | Eight rows down |
+| `Page Up` | Eight rows up |
+| `Home` | In the tabs, the first |
+| `End` | In the tabs, the last |
+| `Enter` | Open the one chosen |
+| `Space` | Open; on the Sound tile, mute |
+| `←→` | Sound tile: the volume |
+| `Alt+1–6` | An app used most |
+| `Backspace` | Erase; with no words, back |
+| `Esc` | Clear, back, then close |
+| `←→` | Install: section before, after |
+| `Space` | Install: add or remove the app |
+| `Delete` | Keyboard: remove, press twice |
+| `Alt+↑↓` | Keyboard: move a layout |
 
 ## Login screen
 
