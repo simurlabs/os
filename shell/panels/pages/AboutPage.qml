@@ -225,14 +225,14 @@ FocusScope {
                             anchors.bottom: parent.bottom
                             anchors.margins: 14
                             height: 3
-                            radius: 1.5
+                            radius: height / 2
                             color: Theme.border
                             Rectangle {
                                 anchors.left: parent.left
                                 anchors.top: parent.top
                                 anchors.bottom: parent.bottom
                                 width: Math.max(3, Math.round(parent.width * Math.min(1, tile.modelData[3])))
-                                radius: 1.5
+                                radius: height / 2
                                 color: tile.modelData[3] >= 0.9 ? Theme.warning : Theme.accent
                             }
                         }
