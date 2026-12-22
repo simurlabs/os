@@ -52,6 +52,13 @@ pub fn on_mains<R: Runner>(host: &Host<R>) -> Option<bool> {
     (!online.is_empty()).then(|| online.contains(&true))
 }
 
+/// Whether the machine has a battery of its own, readable or not yet: a
+/// pack whose driver still loads, or whose level is briefly unreadable,
+/// still counts.
+pub fn present<R: Runner>(host: &Host<R>) -> bool {
+    supplies(host).is_some_and(|mut s| s.any(|x| x.is("Battery")))
+}
+
 /// One supply under `/sys/class/power_supply`.
 struct Supply(std::path::PathBuf);
 

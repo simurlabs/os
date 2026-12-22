@@ -31,6 +31,7 @@ pub const HYSTERESIS: u8 = 3;
 /// events wake the service.
 pub const TICK: Duration = Duration::from_secs(60);
 
+
 /// Where the machine's power comes from, as the profile sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Situation {
@@ -192,14 +193,24 @@ pub enum Stopped {
     NoBattery,
 }
 
-/// The service: follow the power until stopped. Returns at once when the
-/// setting is off or there is no battery; otherwise never.
-pub fn watch<R: Runner>(host: &Host<R>, events: Option<&Uevents>) -> Stopped {
+/// Why the service has nothing to do, or `None` when it follows the power.
+/// A battery whose level cannot be read yet is followed: its next reading
+/// counts. One that appears later starts the service again (its udev rule).
+pub fn idle<R: Runner>(host: &Host<R>) -> Option<Stopped> {
     if !is_on(host) {
-        return Stopped::Off;
+        Some(Stopped::Off)
+    } else if !battery::present(host) {
+        Some(Stopped::NoBattery)
+    } else {
+        None
     }
-    if reading(host).is_none() {
-        return Stopped::NoBattery;
+}
+
+/// The service: follow the power until stopped. Returns at once when
+/// [`idle`] says so; otherwise never.
+pub fn watch<R: Runner>(host: &Host<R>, events: Option<&Uevents>) -> Stopped {
+    if let Some(why) = idle(host) {
+        return why;
     }
     let mut rules = Rules::default();
     loop {
@@ -290,6 +301,22 @@ mod tests {
     }
 
     const ALL: &str = "  performance:\n\n* balanced:\n\n  power-saver:\n";
+
+    #[test]
+    fn a_battery_not_readable_yet_is_followed_and_none_leaves_it_idle() {
+        let t = tempfile::tempdir().expect("tmp");
+        let h = host(t.path(), Script::default());
+        assert_eq!(idle(&h), Some(Stopped::NoBattery));
+        supply(t.path(), "AC", &[("type", "Mains"), ("online", "1")]);
+        assert_eq!(idle(&h), Some(Stopped::NoBattery));
+        // The pack's driver is there, its level not yet.
+        supply(t.path(), "BAT0", &[("type", "Battery")]);
+        assert_eq!(reading(&h), None);
+        assert_eq!(idle(&h), None);
+        std::fs::create_dir_all(t.path().join("etc/simurvan")).expect("etc");
+        std::fs::write(h.sys(SETTING), setting_text(false)).expect("setting");
+        assert_eq!(idle(&h), Some(Stopped::Off));
+    }
 
     #[test]
     fn each_situation_asks_for_its_profile() {
