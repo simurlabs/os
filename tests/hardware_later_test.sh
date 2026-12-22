@@ -542,9 +542,10 @@ unit_ok() { # unit_ok FILE
     done <"$f"
     # systemd.special(7): a unit without default dependencies that should
     # stop at shutdown says so itself.
-    if grep -qx 'DefaultDependencies=no' "$f"; then
-        grep -qE '^Conflicts=(.* )?shutdown\.target( |$)' "$f" && grep -qE '^Before=(.* )?shutdown\.target( |$)' "$f" ||
-            { echo "$f: DefaultDependencies=no without Conflicts= and Before=shutdown.target"; return 1; }
+    if grep -qx 'DefaultDependencies=no' "$f" && ! { grep -qE '^Conflicts=(.* )?shutdown\.target( |$)' "$f" &&
+        grep -qE '^Before=(.* )?shutdown\.target( |$)' "$f"; }; then
+        echo "$f: DefaultDependencies=no without Conflicts= and Before=shutdown.target"
+        return 1
     fi
     [[ $f == *.timer ]] || ((execs == 1)) || { echo "$f: $execs ExecStart lines"; return 1; }
     grep -qx '\[Unit\]' "$f" || { echo "$f: no [Unit]"; return 1; }
