@@ -69,8 +69,11 @@ function healthWord(pct) {
     return "Replace soon";
 }
 
-// What each power mode does, in one honest line.
-function modeLine(id) {
+// What each power mode does, in one honest line; a pick held against the
+// automatic choice says how long it holds (ADR 0261).
+function modeLine(id, held) {
+    if (held)
+        return "Held until you plug in, unplug or run low.";
     switch (id) {
     case "power-saver":
         return "Lasts longer; a little slower.";
@@ -80,6 +83,13 @@ function modeLine(id) {
         return "Speed when it is needed, quiet otherwise.";
     }
     return "";
+}
+
+// Whether the mode in use is the person's own pick against the automatic
+// choice: `auto` is `simurvan status`'s power_auto ({ on, target }), null
+// without a battery; the target is there while the service runs.
+function held(auto, current) {
+    return auto !== null && auto !== undefined && auto.on && !!auto.target && !!current && current !== auto.target;
 }
 
 // UPower's history (busctl --json=short, a(udu): time, percent, state),

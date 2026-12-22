@@ -12,9 +12,10 @@ import "../../services/Battery.js" as Battery
 // first: how long, in words, and under it the percent, the clock time it
 // lasts until or fills by, and the power flowing; low is said with what to
 // do. Then the charge, the last six hours as a graph with the time on
-// power shaded, the power mode with one line on what it does, stopping the
-// charge at 80 percent as a switch (where the battery allows it), and
-// health as a word, whose numbers open with Enter.
+// power shaded, the power mode with one line on what it does, Automatic
+// (ADR 0261: the mode follows the charger and the battery) as a switch,
+// stopping the charge at 80 percent as a switch (where the battery allows
+// it), and health as a word, whose numbers open with Enter.
 FocusScope {
     id: root
     property Item first: Status.powerProfile !== null ? profile : limitRow
@@ -117,14 +118,18 @@ FocusScope {
                 root.limitOn = setLimit.want;
                 limitRow.say(setLimit.want ? "Stops at " + root.limitEnd + "%" : "Charges to 100%");
             } else {
-                // Refused (polkit said no, or the firmware): said in red.
-                root.limitErr = true;
-                limitFail.restart();
+                root.refuse(limitRow);
             }
         }
     }
-    property bool limitErr: false
-    Timer { id: limitFail; interval: 2400; onTriggered: root.limitErr = false }
+    // A change refused (polkit said no, or the firmware): said in red on
+    // its row for a moment.
+    property Item refused: null
+    Timer { id: refusal; interval: 2400; onTriggered: root.refused = null }
+    function refuse(row) {
+        root.refused = row;
+        refusal.restart();
+    }
     function toggleLimit() {
         if (root.limitBusy || root.packPath === "") return;
         root.limitBusy = true;
@@ -134,6 +139,22 @@ FocusScope {
         setLimit.running = true;
     }
 
+    // Automatic power profiles (ADR 0261): the machine's setting, through
+    // pkexec. A mode picked while it is on holds until the power changes.
+    readonly property var auto: Status.powerAuto
+    readonly property bool held: Battery.held(root.auto, Status.powerProfile)
+    property bool autoBusy: false
+    function toggleAuto() {
+        if (root.autoBusy || root.auto === null) return;
+        root.autoBusy = true;
+        const on = !root.auto.on;
+        Status.setPowerAuto(on, ok => {
+            root.autoBusy = false;
+            if (ok) autoRow.say(on ? "Follows the power" : "You choose the mode");
+            else root.refuse(autoRow);
+        });
+    }
+
     // ADR 0200: the keyboard never falls off the panel. A change of mode
     // can redraw the choice under it; the last chosen row takes it back.
     property Item last: null
@@ -141,7 +162,7 @@ FocusScope {
         target: root.Window
         function onActiveFocusItemChanged() {
             const f = root.Window.activeFocusItem;
-            if (f === profile || f === limitRow || f === healthRow) root.last = f;
+            if (f === profile || f === autoRow || f === limitRow || f === healthRow) root.last = f;
             else if (f === null || f === root) Qt.callLater(() => {
                 const t = root.last && root.last.visible ? root.last : root.first;
                 if (t && (root.Window.activeFocusItem === null || root.Window.activeFocusItem === root)) t.forceActiveFocus();
@@ -153,6 +174,7 @@ FocusScope {
     readonly property var hints: {
         const h = [];
         if (profile.activeFocus) h.push(["←→", "Mode"]);
+        else if (autoRow.activeFocus) h.push(["Enter", root.auto && root.auto.on ? "Choose by hand" : "Follow the power"]);
         else if (limitRow.activeFocus) h.push(["Enter", root.limitOn ? "Charge to 100%" : "Stop at " + root.limitEnd + "%"]);
         else if (healthRow.activeFocus) h.push(["Enter", root.details ? "Fewer details" : "Details"]);
         h.push(["↑↓", "Choose"], ["Esc", Ui.parentPage !== "" ? "Back" : "Close"]);
@@ -309,7 +331,7 @@ FocusScope {
             Layout.bottomMargin: 4
             visible: Status.powerProfile !== null
             label: "Power mode"
-            options: Format.profiles
+            options: Format.profiles.filter(p => p.id !== "performance" || Status.hasPerformance)
             current: Status.powerProfile || ""
             onChosen: id => Status.setProfile(id)
         }
@@ -318,9 +340,34 @@ FocusScope {
             Layout.fillWidth: true
             Layout.bottomMargin: 6
             visible: Status.powerProfile !== null
-            text: Battery.modeLine(Status.powerProfile || "")
+            text: Battery.modeLine(Status.powerProfile || "", root.held)
             small: true
             color: Theme.muted
+        }
+
+        PanelRow {
+            id: autoRow
+            Layout.fillWidth: true
+            visible: root.auto !== null
+            icon: "battery-charging"
+            title: "Automatic"
+            detail: "Follows the charger"
+            Accessible.description: "Performance on the charger, balanced on battery, power saver at 20% or less. " + (root.auto && root.auto.on ? "On" : "Off")
+            value: root.refused === autoRow ? "Not allowed" : ""
+            valueColor: Theme.danger
+            Toggle {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                // Out of the way of a refusal and of what just happened.
+                visible: root.refused !== autoRow && autoRow.said === ""
+                label: "Automatic power mode"
+                activeFocusOnTab: false
+                on: root.auto !== null && root.auto.on
+                onToggled: root.toggleAuto()
+            }
+            armed: root.refused === autoRow
+            busy: root.autoBusy
+            onActivated: root.toggleAuto()
         }
 
         PanelRow {
@@ -333,18 +380,18 @@ FocusScope {
             Accessible.description: "Keeps the battery healthy longer. " + (root.limitOn ? "On" : "Off")
             // A switch, like every on and off in the panels; a refusal is
             // said in red in its place.
-            value: root.limitErr ? "Not allowed" : ""
+            value: root.refused === limitRow ? "Not allowed" : ""
             valueColor: Theme.danger
             Toggle {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                visible: !root.limitErr
+                visible: root.refused !== limitRow && limitRow.said === ""
                 label: "Stop charging at " + root.limitEnd + "%"
                 activeFocusOnTab: false
                 on: root.limitOn
                 onToggled: root.toggleLimit()
             }
-            armed: root.limitErr
+            armed: root.refused === limitRow
             busy: root.limitBusy
             onActivated: root.toggleLimit()
         }

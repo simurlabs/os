@@ -163,5 +163,16 @@ check "  … bash-completion, fwupd and pkgfile wait in BASE_TOOLS" "3" \
     "$(sed -n '/^pub const BASE_TOOLS/,/^];/p' "$lib" | grep -cE '^    "(bash-completion|fwupd|pkgfile)",')"
 check "  … fzf in DEVELOPER" "1" "$(sed -n '/^pub const DEVELOPER/,/^];/p' "$lib" | grep -cxF '    "fzf",')"
 
+# A Simurvan unit baseline.conf enables is one the simurvan package ships,
+# so the update that brings the line brings the unit (ADR 0261).
+unshipped_units() {
+    local u
+    for u in $(awk '$1 == "enable" && $2 ~ /^simurvan-/ { print $2 }' "$CONF"); do
+        [[ -f $ROOT_DIR/system/usr/lib/systemd/system/$u ]] || printf '%s\n' "$u"
+    done
+}
+check "every simurvan unit baseline.conf enables ships in the package" "" "$(unshipped_units)"
+ok "  … the automatic power profiles among them (ADR 0261)" grep -qx 'enable simurvan-power-auto.service' "$CONF"
+
 printf 'baseline: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

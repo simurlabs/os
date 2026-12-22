@@ -1,5 +1,5 @@
 //! Commands the simurvan shell calls: status, Wi-Fi, brightness, power
-//! profile, do not disturb, night light, and the project list.
+//! profile and its automatic choice, do not disturb, night light, and the project list.
 //!
 //! Output for the shell is JSON (one object per line for `--watch`). Errors
 //! go to stderr as one line, with the usual exit codes.
@@ -372,6 +372,45 @@ pub fn power_profile(profile: &str) -> ExitCode {
         Ok(h) => done(simurvan_status::prefs::set_power_profile(&h, profile)),
         Err(c) => c,
     }
+}
+
+/// `simurvan power-auto` (ADR 0261): the setting, or the service itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum PowerAuto {
+    On,
+    Off,
+    Watch,
+}
+
+pub fn power_auto(action: PowerAuto) -> ExitCode {
+    match action {
+        PowerAuto::Watch => power_auto_watch(),
+        PowerAuto::On | PowerAuto::Off if !simurvan_system::Machine::system().is_root() => {
+            eprintln!(
+                "error: this needs root: pkexec simurvan power-auto {}",
+                if action == PowerAuto::On { "on" } else { "off" }
+            );
+            ExitCode::from(EXIT_USAGE)
+        }
+        PowerAuto::On | PowerAuto::Off => done(simurvan_status::power_auto::set(
+            &Host::machine(),
+            action == PowerAuto::On,
+        )),
+    }
+}
+
+/// What `simurvan-power-auto.service` runs: follow the power until
+/// stopped; at once done when the setting is off or there is no battery.
+fn power_auto_watch() -> ExitCode {
+    use simurvan_status::power_auto::{Stopped, watch};
+    let events = simurvan_status::uevent::Uevents::open()
+        .inspect_err(|e| eprintln!("no device events ({e}): the battery is read every minute"))
+        .ok();
+    match watch(&Host::machine(), events.as_ref()) {
+        Stopped::Off => eprintln!("automatic power profiles are off"),
+        Stopped::NoBattery => eprintln!("no battery: the profile stays as it is"),
+    }
+    ExitCode::SUCCESS
 }
 
 pub fn dnd(v: OnOff) -> ExitCode {

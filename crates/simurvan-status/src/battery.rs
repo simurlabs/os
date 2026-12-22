@@ -32,34 +32,57 @@ pub const LOW_PERCENT: u8 = 15;
 /// laptops (`ThinkPad`s with `BAT0` and `BAT1`) drain one pack first, so
 /// every pack counts: see [`combine`].
 pub fn read<R: Runner>(host: &Host<R>) -> Option<Battery> {
+    let packs: Vec<Pack> = supplies(host)?
+        .filter(|s| s.is("Battery") && s.get("present").as_deref() != Some("0"))
+        .map(|s| pack(&|f| s.get(f)))
+        .collect();
+    combine(&packs)
+}
+
+/// Whether the machine runs on an external supply: a mains adapter or a
+/// USB (Type-C) charger the kernel reports `online`. `None` when it lists
+/// none, as some batteries' firmware does; then only the battery's own
+/// state can tell (ADR 0261).
+pub fn on_mains<R: Runner>(host: &Host<R>) -> Option<bool> {
+    let online: Vec<bool> = supplies(host)?
+        .filter(|s| s.is("Mains") || s.is("USB"))
+        .filter_map(|s| s.get("online"))
+        .map(|v| v != "0")
+        .collect();
+    (!online.is_empty()).then(|| online.contains(&true))
+}
+
+/// One supply under `/sys/class/power_supply`.
+struct Supply(std::path::PathBuf);
+
+impl Supply {
+    fn get(&self, f: &str) -> Option<String> {
+        std::fs::read_to_string(self.0.join(f))
+            .ok()
+            .map(|s| s.trim().to_owned())
+    }
+
+    fn is(&self, kind: &str) -> bool {
+        self.get("type").as_deref() == Some(kind)
+    }
+}
+
+/// The machine's own supplies, by name. Peripherals (a mouse, a headset)
+/// report `scope` `Device` and are left out.
+fn supplies<R: Runner>(host: &Host<R>) -> Option<impl Iterator<Item = Supply>> {
     let dir = host.sys("/sys/class/power_supply");
-    let mut names: Vec<_> = std::fs::read_dir(&dir)
+    let mut paths: Vec<_> = std::fs::read_dir(&dir)
         .ok()?
         .filter_map(Result::ok)
-        .map(|e| e.file_name())
+        .map(|e| e.path())
         .collect();
-    names.sort();
-    let mut packs = Vec::new();
-    for name in names {
-        let base = dir.join(&name);
-        let get = |f: &str| {
-            std::fs::read_to_string(base.join(f))
-                .ok()
-                .map(|s| s.trim().to_owned())
-        };
-        if get("type").as_deref() != Some("Battery") {
-            continue;
-        }
-        // Peripheral batteries (mice, headsets) report scope=Device.
-        if get("scope").as_deref() == Some("Device") {
-            continue;
-        }
-        if get("present").as_deref() == Some("0") {
-            continue;
-        }
-        packs.push(pack(&|f| get(f)));
-    }
-    combine(&packs)
+    paths.sort();
+    Some(
+        paths
+            .into_iter()
+            .map(Supply)
+            .filter(|s| s.get("scope").as_deref() != Some("Device")),
+    )
 }
 
 fn num(s: Option<String>) -> Option<u64> {
@@ -244,6 +267,27 @@ mod tests {
         for (f, v) in files {
             std::fs::write(d.join(f), format!("{v}\n")).ok();
         }
+    }
+
+    #[test]
+    fn on_mains_is_any_charger_online_and_unknown_without_one() {
+        let t = tempfile::tempdir().expect("temp dir");
+        assert_eq!(on_mains(&host(t.path())), None);
+        supply(t.path(), "BAT0", &[("type", "Battery"), ("capacity", "50")]);
+        supply(
+            t.path(),
+            "hidpp_battery_0",
+            &[("type", "USB"), ("scope", "Device"), ("online", "1")],
+        );
+        assert_eq!(on_mains(&host(t.path())), None);
+        supply(t.path(), "AC", &[("type", "Mains"), ("online", "0")]);
+        assert_eq!(on_mains(&host(t.path())), Some(false));
+        supply(
+            t.path(),
+            "ucsi-source-psy-USBC000:001",
+            &[("type", "USB"), ("online", "1")],
+        );
+        assert_eq!(on_mains(&host(t.path())), Some(true));
     }
 
     #[test]

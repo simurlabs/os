@@ -330,6 +330,7 @@ for f in /usr/lib/systemd/system/simurvan-update-recover.service \
     /usr/lib/systemd/system/simurvan-hardware-check.service \
     /usr/lib/systemd/system/simurvan-state-retry.service \
     /usr/lib/systemd/system/simurvan-appdata.service \
+    /usr/lib/systemd/system/simurvan-power-auto.service \
     /usr/share/libalpm/hooks/95-simurvan-boot-backup.hook \
     /usr/share/libalpm/hooks/00-simurvan-modules-save.hook \
     /usr/share/libalpm/hooks/00-simurvan-rollback-pending.hook \

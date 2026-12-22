@@ -52,7 +52,7 @@ mod shell_cmds;
 mod sys_cmds;
 mod system_panel;
 mod theme_apply;
-use shell_cmds::{NetCmd, OnOff, WifiCmd};
+use shell_cmds::{NetCmd, OnOff, PowerAuto, WifiCmd};
 
 const EXIT_FAILED: u8 = 1;
 const EXIT_USAGE: u8 = 2;
@@ -117,6 +117,13 @@ enum Command {
     },
     /// Set the power profile: power-saver, balanced or performance.
     PowerProfile { profile: String },
+    /// Automatic power profiles on a laptop: performance on the charger,
+    /// balanced on battery, power saver at 20 percent or less (ADR 0261).
+    /// `on` and `off` need root; `watch` is the service.
+    PowerAuto {
+        #[arg(value_enum)]
+        action: PowerAuto,
+    },
     /// Do not disturb.
     Dnd {
         #[arg(value_enum)]
@@ -942,6 +949,7 @@ fn main() -> ExitCode {
             restore,
         } => shell_cmds::brightness(value.as_deref(), dim, restore),
         Command::PowerProfile { profile } => shell_cmds::power_profile(&profile),
+        Command::PowerAuto { action } => shell_cmds::power_auto(action),
         Command::Dnd { state } => shell_cmds::dnd(state),
         Command::NightLight { state } => shell_cmds::night_light(state),
         Command::Project(c) => project(c),

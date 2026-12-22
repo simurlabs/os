@@ -29,6 +29,9 @@ Singleton {
     property var battery: null       // { percent, state, minutes, low }
     property var brightness: null    // percent or null
     property var powerProfile: null  // "power-saver" | "balanced" | "performance" | null
+    // Automatic power profiles (ADR 0261): { on, target } on a machine with
+    // a battery, else null; target is the service's last choice.
+    property var powerAuto: null
     property var dnd: null           // bool (simurvan dnd; ADR 0194), null before the first read
     property bool nightLight: false
     property bool online: false      // the status process is delivering
@@ -85,6 +88,9 @@ Singleton {
         }
     }
     property bool profileLive: false
+    // Performance only where the hardware has it; asked of the daemon only
+    // once it answers (above).
+    readonly property bool hasPerformance: !root.profileDaemon || PowerProfiles.hasPerformanceProfile
 
     function apply(line) {
         let s;
@@ -94,6 +100,7 @@ Singleton {
         root.brightness = s.brightness;
         if (!root.profileLive) root.powerProfile = s.power_profile;
         if (s.power_profile) root.profileDaemon = true;
+        root.powerAuto = s.power_auto ?? null;
         root.dnd = s.dnd;
         root.nightLight = s.night_light === true;
         // hyprsunset starts neutral at login: put night light back on.
@@ -106,9 +113,13 @@ Singleton {
     property bool restored: false
 
     // Run `simurvan <args>`; `done(ok, stderr)` is called when it exits.
-    function run(args, done, stdinText) {
+    function run(args, done, stdinText) { start(["simurvan"].concat(args), done, stdinText); }
+    // As root, through pkexec, which asks for the password.
+    function runRoot(args, done) { start(["pkexec", "simurvan"].concat(args), done); }
+
+    function start(command, done, stdinText) {
         const p = runner.createObject(root, {
-            command: ["simurvan"].concat(args),
+            command: command,
             stdinEnabled: stdinText !== undefined,
             input: stdinText !== undefined ? stdinText : ""
         });
@@ -147,6 +158,8 @@ Singleton {
     function forget(ssid) { run(WifiArgs.forget(ssid), () => scan(false)); }
     function setBrightness(p) { root.brightness = p; run(["brightness", String(Math.round(p))]); }
     function setProfile(p) { root.powerProfile = p; run(["power-profile", p]); }
+    // The machine's setting, root's (ADR 0261); `done(ok)` when it is said.
+    function setPowerAuto(on, done) { runRoot(["power-auto", on ? "on" : "off"], done); }
     function setDnd(on) { root.dnd = on; run(["dnd", on ? "on" : "off"]); }
     function setNightLight(on) { root.nightLight = on; run(["night-light", on ? "on" : "off"]); }
 
