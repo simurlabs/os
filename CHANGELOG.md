@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (Two CI checks that failed on a busy runner)
+
+- The menu speed check's live p95 of 20 opens was the slowest open, not the 19th: one open in twenty that waited on the shared runner failed CI (main after #306, #314 and #318: the Wi-Fi panel at 108 ms against 75). It is now the nearest rank, so a real regression on every open still fails it.
+- `simurvan-status`'s RC-12 tests waited 5 s to see a stopped process end; on a loaded runner that end was seen later. They now wait up to 30 s, still under the 60 s the process would live unstopped, and say the process's state when they fail.
+- Tests: `tests/menu_perf_test.sh` (the p95 rank), `simurvan-status` `exec::tests`.
+
 ### Fixed (Icons are smooth; ADR 0262)
 
 - The shell's icons (the bar, panels, menu, OSD and the bar's Simurgh) were drawn with no antialiasing on a GPU, so their edges looked stair-stepped, most at fractional scales. They are now drawn with Qt's curve renderer, smooth at every scale; under a software scene graph they keep the default renderer, which already antialiases there.
