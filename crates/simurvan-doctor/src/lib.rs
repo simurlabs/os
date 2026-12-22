@@ -192,6 +192,7 @@ pub fn run_all(host: &Host) -> Vec<CheckResult> {
         check_root_fs(host),
         check_rollback_layout(host),
         check_update(host),
+        check_app_data(host),
         state::check(host),
         storage::check(host),
         boot::check(host),
@@ -508,6 +509,98 @@ fn check_update(host: &Host) -> CheckResult {
         );
     }
     pass("update", "no unfinished update; snapper filter in place")
+}
+
+/// App and service data a rollback left in its kept root (ADR 0260): it
+/// moves to the restored system as the machine shuts down, or at its first
+/// boot after a power cut; anything still there is said, with the one
+/// command that brings it in. A record only root can read (`/.snapshots`)
+/// is left to `sudo simurvan doctor`; the last move's report is readable
+/// by everyone.
+fn check_app_data(host: &Host) -> CheckResult {
+    use simurvan_system::appdata;
+    const BRING: &str = "sudo simurvan rollback --bring-back, then restart: it moves in before any service starts, and what this system wrote in the same places is kept beside them";
+    let m = host.machine();
+    if let Ok(Some(c)) = appdata::pending(&m) {
+        if !c.asked && appdata::this_boot(&m) == c.boot {
+            return pass(
+                "app-data",
+                format!(
+                    "app and service data moves to snapshot {} as this computer shuts down",
+                    c.number
+                ),
+            );
+        }
+        if c.asked {
+            return warn(
+                "app-data",
+                format!(
+                    "app and service data in {} moves in at the next boot",
+                    c.kept()
+                ),
+                "restart",
+            );
+        }
+        return warn(
+            "app-data",
+            format!(
+                "app and service data written before the rollback is still only in {}",
+                c.kept()
+            ),
+            BRING,
+        );
+    }
+    let report = appdata::read_report(&m);
+    let lines = |key: &str| -> Vec<String> {
+        report
+            .iter()
+            .filter(|(k, _)| k == key)
+            .map(|(_, v)| v.clone())
+            .collect()
+    };
+    let from = lines("from").pop().unwrap_or_default();
+    let left = lines("left");
+    if !left.is_empty() {
+        return warn(
+            "app-data",
+            format!("{} data places are still only in {from}", left.len()),
+            BRING,
+        )
+        .with_details(left);
+    }
+    let newer: Vec<String> = lines("newer")
+        .iter()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split(' ').collect();
+            match f.as_slice() {
+                [unit, package, wrote, "-"] => Some(format!(
+                    "{unit}: last written by {package} {wrote}, which this system does not have"
+                )),
+                [unit, package, wrote, has] => Some(format!(
+                    "{unit}: last written by {package} {wrote}; this system has {has}"
+                )),
+                _ => None,
+            }
+        })
+        .collect();
+    if !newer.is_empty() {
+        return warn(
+            "app-data",
+            "data a newer app version wrote may not open with the version this system has",
+            "sudo simurvan update brings the newer versions back",
+        )
+        .with_details(newer);
+    }
+    let aside: Vec<String> = lines("aside")
+        .iter()
+        .filter_map(|l| l.split_once(' '))
+        .map(|(u, a)| format!("{u}: what this system wrote there is kept as {a}"))
+        .collect();
+    pass(
+        "app-data",
+        "app and service data stays out of rollbacks and undone updates",
+    )
+    .with_details(aside)
 }
 
 fn check_binary(

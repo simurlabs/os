@@ -24,6 +24,11 @@ post_install() {
     # nothing while none is written down.
     systemctl enable --quiet simurvan-state-retry.service 2>/dev/null ||
         echo "simurvan: enable simurvan-state-retry.service by hand"
+    # App and service data out of rollbacks (ADR 0260): its data places
+    # become subvolumes at the next boot, before any service; a rollback's
+    # data moves to the restored system at shutdown.
+    systemctl enable --quiet simurvan-appdata.service 2>/dev/null ||
+        echo "simurvan: enable simurvan-appdata.service by hand"
     if [ -d /sys/class/drm ]; then
         simurvan machine detect >/dev/null 2>&1 ||
             echo "simurvan: \`simurvan machine detect\` failed; it runs again at boot"
@@ -63,5 +68,5 @@ post_upgrade() {
 }
 
 pre_remove() {
-    systemctl disable --quiet simurvan-update-recover.service simurvan-boot-check.service simurvan-console-font.service simurvan-machine.service simurvan-hardware-check.service simurvan-state-retry.service 2>/dev/null || true
+    systemctl disable --quiet simurvan-update-recover.service simurvan-boot-check.service simurvan-console-font.service simurvan-machine.service simurvan-hardware-check.service simurvan-state-retry.service simurvan-appdata.service 2>/dev/null || true
 }

@@ -283,3 +283,54 @@ fn a_missing_chromium_is_a_note_until_it_comes_online() {
     assert_eq!(r.status, Status::Pass);
     assert!(r.summary.contains("pending: chromium"), "{r}");
 }
+
+fn app_data(host: &Host) -> simurvan_doctor::CheckResult {
+    run_all(host)
+        .into_iter()
+        .find(|r| r.id == "app-data")
+        .expect("check exists")
+}
+
+#[test]
+fn app_data_left_in_a_kept_root_is_said_with_the_command_that_brings_it_in() {
+    let (t, host) = healthy();
+    let r = t.path();
+    assert_eq!(status_of(&host, "app-data"), Status::Pass);
+    write(r, "proc/sys/kernel/random/boot_id", "b1\n");
+    write(
+        r,
+        ".snapshots/.simurvan-carry",
+        "version=1\nid=20261222T000000Z\nnumber=5\nboot=b0\nasked=0\n",
+    );
+    let c = app_data(&host);
+    assert_eq!(c.status, Status::Warn, "{c}");
+    assert!(c.summary.contains("@.broken-20261222T000000Z"), "{c}");
+    assert!(
+        c.hint.starts_with("sudo simurvan rollback --bring-back"),
+        "{c}"
+    );
+    // In the boot of the rollback itself it moves at shutdown.
+    write(r, "proc/sys/kernel/random/boot_id", "b0\n");
+    assert_eq!(status_of(&host, "app-data"), Status::Pass);
+    // A move that left a place behind, and data a newer version wrote.
+    fs::remove_file(r.join(".snapshots/.simurvan-carry")).expect("rm");
+    write(
+        r,
+        "var/lib/simurvan/appdata/last-carry",
+        "version=1\nrollback=5\nfrom=@.broken-x\nmoved=/var/lib/postgres/data\nnewer=/var/lib/postgres/data postgresql 17.0-1 16.1-1\n",
+    );
+    let c = app_data(&host);
+    assert_eq!(c.status, Status::Warn, "{c}");
+    assert_eq!(
+        c.details,
+        ["/var/lib/postgres/data: last written by postgresql 17.0-1; this system has 16.1-1"]
+    );
+    write(
+        r,
+        "var/lib/simurvan/appdata/last-carry",
+        "version=1\nrollback=5\nfrom=@.broken-x\nleft=/var/lib/docker it holds btrfs subvolumes of its own\n",
+    );
+    let c = app_data(&host);
+    assert_eq!(c.status, Status::Warn, "{c}");
+    assert!(c.summary.contains("@.broken-x"), "{c}");
+}

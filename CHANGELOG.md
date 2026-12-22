@@ -5,6 +5,16 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (App and service data survives a rollback and an undone update; ADR 0260)
+
+- A rollback no longer takes app and service data back with the system, and neither does the undo of a failed update. Under `/var/lib`, `/var/opt`, `/var/spool` and `/srv`, everything pacman's database does not list as a package's (less pacman's own database, Simurvan's records and DKMS's built modules) is data: a database cluster, container images and volumes, virtual machine disks, model files, mail, and whatever an app not yet written keeps there. Package files, `/usr`, `/etc` and the kernel still go back.
+- Each data place becomes its own btrfs subvolume inside `@` at boot, before any service starts (`simurvan-appdata.service`; existing machines move at the first boot after this update, cut-off safe at every step). Snapshots of the root no longer hold app data, so they stay small.
+- The undo of a failed update keeps what services wrote meanwhile: a snapper filter of every data place, written before `snapper undochange`.
+- `simurvan rollback N` moves the data to the restored system as the machine shuts down, after every service stopped (one rename per place), or at its first boot after a power cut. It says how many places move, and names data a newer version of its app wrote than the snapshot has.
+- New: `sudo simurvan rollback --bring-back [@.broken-ID]` moves the data a kept root still holds (a rollback whose move did not happen, or one from before this version) at the next boot, keeping what the system wrote there since beside it.
+- `simurvan doctor` has an `app-data` row: it warns while a kept root holds data that was not moved, with that command, and about data a newer app version wrote.
+- Tests: `appdata` unit tests on a stand-in btrfs (a database written after the snapshot survives a rollback, as a subvolume and not yet one; a service's data written during a failed update survives the undo while a package file under /var/lib goes back; an unknown app's directory survives both; the move to subvolumes and the carry cut off at every step; a power cut before the shutdown; `--bring-back` keeping both; the version order), an undo test in the update tests, doctor's `app-data` row, and the VM end-to-end test (data written during an undone update and after the rolled-back snapshot is kept and is its own subvolume).
+
 ### Added (Default apps; ADR 0259)
 
 - Settings in the menu has Default apps (search "default", "browser", "terminal", "pdf"...): the web browser, terminal, text editor, files, mail, PDF and documents, images, video, music and archives, each with the app that opens it now, its icon and name. Enter opens a kind's installed apps, the one in use checked; Enter on another chooses it. A kind no installed app opens says so and offers Install, searched for that kind; Back from there returns to Default apps.

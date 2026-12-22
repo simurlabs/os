@@ -181,7 +181,7 @@ enum Command {
     /// The current system is kept and can be restored. Needs root.
     Rollback {
         /// Snapshot number (see --list).
-        #[arg(required_unless_present_any = ["list", "factory"])]
+        #[arg(required_unless_present_any = ["list", "factory", "bring_back", "data_at"])]
         number: Option<u32>,
         /// List the snapshots you can roll back to.
         #[arg(long, conflicts_with_all = ["number", "factory"])]
@@ -194,6 +194,16 @@ enum Command {
         /// (ADR 0210).
         #[arg(long, requires = "list")]
         json: bool,
+        /// Move the app and service data a rollback left in its kept root
+        /// (the last one, or KEPT, an @.broken-<id>) into the system at the
+        /// next boot; what the system wrote there since is kept beside it
+        /// (ADR 0260).
+        #[arg(long, value_name = "KEPT", num_args = 0..=1, default_missing_value = "", conflicts_with_all = ["number", "list", "factory"])]
+        bring_back: Option<String>,
+        /// Run by simurvan-appdata.service: `boot` (before any service)
+        /// or `shutdown` (after every service).
+        #[arg(long, hide = true, value_parser = ["boot", "shutdown"], conflicts_with_all = ["number", "list", "factory", "bring_back"])]
+        data_at: Option<String>,
     },
     /// Kernel files in /boot (run by a pacman hook; rarely by hand).
     #[command(subcommand, hide = true)]
@@ -877,6 +887,22 @@ fn monitors(c: MonitorsCmd) -> ExitCode {
     }
 }
 
+/// `simurvan rollback`, its arguments taken apart.
+fn rollback(c: Command) -> ExitCode {
+    let Command::Rollback {
+        number,
+        list,
+        factory,
+        json,
+        bring_back,
+        data_at,
+    } = c
+    else {
+        return ExitCode::from(EXIT_USAGE);
+    };
+    sys_cmds::rollback_cmd(number, (list, factory, json), bring_back, data_at)
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
@@ -940,12 +966,7 @@ fn main() -> ExitCode {
             state_only,
             ..
         } => sys_cmds::update(dry_run, yes, file, add, state_only),
-        Command::Rollback {
-            number,
-            list,
-            factory,
-            json,
-        } => sys_cmds::rollback(number, list, factory, json),
+        c @ Command::Rollback { .. } => rollback(c),
         Command::Boot(BootCmd::Backup) => sys_cmds::boot_backup(),
         Command::Boot(BootCmd::Check) => sys_cmds::boot_check(),
         Command::Boot(BootCmd::LimineUpdate) => sys_cmds::limine_update(),

@@ -33,6 +33,7 @@
     reason = "a write to a dead terminal must not end an update half way (ADR 0154)"
 )]
 
+pub mod appdata;
 pub mod arch;
 pub mod baseline;
 pub mod boot;

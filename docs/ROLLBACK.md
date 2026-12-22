@@ -183,9 +183,41 @@ system never had. Running it again after an interruption finishes the job.
 
 `simurvan rollback --list` shows the snapshots; a "before" snapshot is the
 system just before an update. `sudo simurvan rollback N` makes snapshot N
-your whole system (everything except `/home`, `/var/log` and the package
-cache) from the next boot. The current system is kept as the subvolume
-`@.broken-<time>`.
+your whole system (everything except `/home`, `/var/log`, the package
+cache and app and service data, below) from the next boot. The current
+system is kept as the subvolume `@.broken-<time>`.
+
+### App and service data is never rolled back
+
+What apps and services write at run time is data, not system: a database
+cluster, container images and volumes, virtual machine disks, model
+files, mail. Under `/var/lib`, `/var/opt`, `/var/spool` and `/srv`,
+everything pacman's database does not list as a package's file (less
+pacman's own database, `/var/lib/simurvan` and `/var/lib/dkms`) is data;
+the rule names no app, so it covers every app. Package files there, and
+`/usr`, `/etc` and the kernel, go back as before.
+
+- Each data place (`/var/lib/docker`, `/var/lib/postgres/data`,
+  `/srv/www`) is its own btrfs subvolume inside `@`, made at boot before
+  any service starts (`simurvan-appdata.service`): snapshots of the root
+  do not hold it, so they stay small.
+- `sudo simurvan rollback N` says how many data places move, and names
+  data a newer version of its app wrote than snapshot N has (that app may
+  refuse to open it; `sudo simurvan update` brings the newer version
+  back). The data moves to the restored system as the machine shuts down,
+  after every service has stopped: one rename per place, whatever its
+  size. After a power cut before that, the restored system's first boot
+  moves it before any service starts.
+- The undo of a failed update keeps what services wrote during the update
+  (`/etc/snapper/filters/simurvan-data.txt`, written before every undo).
+- When data stays in `@.broken-<time>` (the move could not happen, or the
+  rollback was made before this version), `simurvan doctor` says so.
+  `sudo simurvan rollback --bring-back [@.broken-<time>]` moves it in at
+  the next boot, before any service; what the system wrote in the same
+  place since is kept beside it as `.NAME.simurvan-kept-<id>`. The last
+  move's report is `/var/lib/simurvan/appdata/last-carry`.
+
+Design: [ADR 0260](adr/0260-app-data-survives-rollback-and-undo.md).
 
 The boot entries go with it: N's own kernel boots through the normal
 entry (no update fallback stays the default), and on Limine the entries'
@@ -311,7 +343,9 @@ root restored from a snapshot is not moved further back
 
 ## Cleaning up
 
-Old roots stay until you delete them:
+Old roots stay until you delete them. Run `simurvan doctor` first: while
+`app-data` warns, the old root still holds data that was not moved, and
+`btrfs subvolume delete` refuses one that holds a data subvolume.
 
 ```sh
 sudo mount -o subvolid=5 /dev/<root-partition> /mnt
