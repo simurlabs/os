@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (A USB stick is no longer called damaged while the installer starts)
+
+- On a USB stick the live system copied itself to RAM from (a Ventoy or other multiboot stick, or any stick on a machine with enough memory), the medium check could say the stick was damaged ("simurvan/image/shared.list cannot be read") although it was not: the installer, looking at the medium as it started, removed the directory the check had the stick mounted on, and that took the stick away from the check mid-read. The installer now leaves that directory in place, so the check reads the whole medium. Amendment of 2026-12-22 to ADR 0175.
+
 ### Fixed (App and service data survives a rollback and an undone update; ADR 0260)
 
 - A rollback no longer takes app and service data back with the system, and neither does the undo of a failed update. Under `/var/lib`, `/var/opt`, `/var/spool` and `/srv`, everything pacman's database does not list as a package's (less pacman's own database, Simurvan's records and DKMS's built modules) is data: a database cluster, container images and volumes, virtual machine disks, model files, mail, and whatever an app not yet written keeps there. Package files, `/usr`, `/etc` and the kernel still go back.
