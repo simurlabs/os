@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The live speed check warns on pull requests; ADR 0265)
+
+- CI's live speed check of the menu and the panels no longer blocks a pull request: there a result over its limit is a warning. On main it still fails the run, so packages still wait on it. Every other check still blocks.
+- Tests: `tests/ci_live_speed_gate_test.sh`.
+
 ### Fixed (Two CI checks that failed on a busy runner)
 
 - The menu speed check's live p95 of 20 opens was the slowest open, not the 19th: one open in twenty that waited on the shared runner failed CI (main after #306, #314 and #318: the Wi-Fi panel at 108 ms against 75). It is now the nearest rank, so a real regression on every open still fails it.
