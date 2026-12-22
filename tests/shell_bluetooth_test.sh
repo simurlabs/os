@@ -64,6 +64,32 @@ ok("the keyboard follows a device between groups", "root.chosen = device.address
 ok("looking stops when the panel closes", "Component.onDestruction: if (adapter && adapter.discovering) adapter.discovering = false" in page)
 ok("key hints name every key", all(k in page for k in ['"Trust"', '["Del", "Forget"]', '"Look"', '"Show"']))
 
+# ADR 0264: pairing goes through Simurvan's own agent, and the person.
+agent = rd("shell/services/BtAgent.qml")
+shellqml = rd("shell/shell.qml")
+cli = rd("crates/simurvan-cli/src/main.rs")
+rs = rd("crates/simurvan-cli/src/bt_agent.rs")
+ok("ADR 0264: the shell runs the pairing agent", '["simurvan", "bluetooth", "agent"]' in agent and "stdinEnabled: true" in agent and "SplitParser" in agent)
+ok("ADR 0264: the agent runs from the shell's start, not only with the panel", "BtAgent.ready;" in shellqml)
+ok("ADR 0264: the agent is started again when it stops", "onExited:" in agent and "proc.running = true" in agent)
+ok("ADR 0264: a question opens the Bluetooth panel", 'Ui.open("bluetooth")' in agent)
+ok("ADR 0264: answers go back as `<id> yes [value]` or `<id> no`", '" yes"' in agent and '" no"' in agent and "proc.write(" in agent)
+ok("ADR 0264: BlueZ's cancel takes the question away", "m.cancel === 0 || root.question.id === m.cancel" in agent)
+ok("ADR 0264: `simurvan bluetooth agent` exists", "Bluetooth(BluetoothCmd)" in cli and "bt_agent::run()" in cli)
+ok("ADR 0264: it registers as BlueZ's default agent that shows and takes codes",
+   '"RegisterAgent"' in rs and '"RequestDefaultAgent"' in rs and 'CAPABILITY: &str = "KeyboardDisplay"' in rs)
+ok("ADR 0264: it answers every question BlueZ asks",
+   all(f in rs for f in ["fn request_pin_code", "fn display_pin_code", "fn request_passkey", "fn display_passkey",
+                          "fn request_confirmation", "fn request_authorization", "fn authorize_service", "fn cancel", "fn release"]))
+ok("ADR 0264: it registers again after bluetoothd restarts", "receive_name_owner_changed_with_args" in rs)
+ok("ADR 0264: the panel shows the code and asks Pair or Cancel",
+   "BtAgent.question !== null" in page and "Bt.spacedCode(" in page and 'text: ask.q && (ask.q.ask === "service") ? "Allow" : "Pair"' in page and "BtAgent.answer(false)" in page)
+ok("ADR 0264: a PIN or code is typed in the panel", "Bt.asksText(" in page and "Bt.typedOk(q, typed.text)" in page)
+ok("ADR 0264: looking stops before pairing", page.find("root.stopLooking();\n            d.trusted = true;") > 0)
+ok("ADR 0264: a failed pairing is said on its row", "function onPairingChanged()" in page and "Couldn't pair" in page)
+ok("ADR 0264: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0264-bluetooth-pairs-through-the-person.md"))
+   and "0264-bluetooth-pairs-through-the-person.md" in rd("docs/adr/README.md"))
+
 print(f"shell bluetooth: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
 PY

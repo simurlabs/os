@@ -1,0 +1,77 @@
+pragma Singleton
+
+import QtQuick
+import Quickshell
+import Quickshell.Io
+
+// Bluetooth pairing (ADR 0264). BlueZ pairs only through an agent: a phone
+// shows a code and waits for this computer to say it sees the same one.
+// `simurvan bluetooth agent` is that agent; it hands each question here as
+// a JSON line, and the Bluetooth panel opens to ask the person. Kept
+// running from the shell's start; started again a moment after it stops.
+Singleton {
+    id: root
+
+    // The open question, or null: { ask: confirm|authorize|service|pin|
+    // passkey, id, name, address, path, passkey?, uuid? }, or a code to
+    // type on the device: { show: passkey|pin, name, address, passkey|pin }.
+    property var question: null
+    // Registered with BlueZ as the default agent.
+    property bool ready: false
+
+    function answer(yes, value) {
+        const q = root.question;
+        if (!q || q.id === undefined)
+            return;
+        let line = q.id + (yes ? " yes" : " no");
+        if (yes && value !== undefined && String(value).trim() !== "")
+            line += " " + String(value).trim();
+        proc.write(line + "\n");
+        root.question = null;
+    }
+    // A code shown to type on the device goes when it pairs, or by Esc.
+    function dismiss() {
+        root.question = null;
+    }
+
+    function take(line) {
+        let m;
+        try {
+            m = JSON.parse(line);
+        } catch (e) {
+            return;
+        }
+        if (m.ready) {
+            root.ready = true;
+        } else if (m.waiting) {
+            root.ready = false;
+            root.question = null;
+        } else if (m.ask || m.show) {
+            root.question = m;
+            Ui.open("bluetooth");
+        } else if (m.cancel !== undefined) {
+            if (root.question && (m.cancel === 0 || root.question.id === m.cancel))
+                root.question = null;
+        }
+    }
+
+    Process {
+        id: proc
+        command: ["simurvan", "bluetooth", "agent"]
+        running: true
+        stdinEnabled: true
+        stdout: SplitParser {
+            onRead: line => root.take(line)
+        }
+        onExited: {
+            root.ready = false;
+            root.question = null;
+            again.start();
+        }
+    }
+    Timer {
+        id: again
+        interval: 3000
+        onTriggered: proc.running = true
+    }
+}

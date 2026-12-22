@@ -38,6 +38,7 @@ mod about_panel;
 mod appearance_panel;
 mod apps;
 mod apps_live;
+mod bt_agent;
 mod defaults;
 mod firmware_panel;
 mod here;
@@ -232,6 +233,9 @@ enum Command {
     /// Keyboard layouts and repeat, for the Keyboard panel (ADR 0190).
     #[command(subcommand)]
     Keyboard(KeyboardCmd),
+    /// Bluetooth pairing, for the shell (ADR 0264).
+    #[command(subcommand)]
+    Bluetooth(BluetoothCmd),
     /// Touchpad and mouse, for the Keyboard panel (ADR 0205).
     #[command(subcommand)]
     Pointer(PointerCmd),
@@ -478,6 +482,13 @@ fn on_off(s: &str) -> Result<bool, String> {
 }
 
 #[derive(Debug, Subcommand)]
+enum BluetoothCmd {
+    /// The pairing agent: `BlueZ`'s questions as JSON lines on stdout, the
+    /// answers on stdin (`<id> yes [value]`, `<id> no`). The shell runs it.
+    Agent,
+}
+
+#[derive(Subcommand, Debug)]
 enum KeyboardCmd {
     /// Every layout, variant and layout switch this system knows, as JSON.
     List,
@@ -993,6 +1004,7 @@ fn main() -> ExitCode {
         Command::State { check } => sys_cmds::state(check),
         Command::Monitors(c) => monitors(c),
         Command::Keyboard(c) => keyboard(c),
+        Command::Bluetooth(BluetoothCmd::Agent) => bt_agent::run(),
         Command::System(c) => system(c),
         Command::Firmware(c) => firmware(c),
         Command::Here { show, program } => here::run(show, &program),

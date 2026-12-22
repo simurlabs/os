@@ -125,5 +125,8 @@ ShellRoot {
         Layers.bar;
         Menu.items;
         Notifications.unread;
+        // The Bluetooth pairing agent runs from the start (ADR 0264): a
+        // phone can ask to pair while no panel is open.
+        BtAgent.ready;
     }
 }
