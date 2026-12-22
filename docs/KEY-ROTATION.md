@@ -74,7 +74,7 @@ recipe's.
 ### Stage 2: `REPO_KEY_STAGE=new` (now)
 
 Done: the promote pull request with the 20261213 keyring (#290) was
-merged 2026-12-20, and `REPO_KEY_STAGE=new` (#302) on 2026-12-21; CI
+merged 2026-12-19, and `REPO_KEY_STAGE=new` (#302) on 2026-12-21; CI
 signs with the new key since. What follows is the record of how.
 
 **Condition, all of:**
