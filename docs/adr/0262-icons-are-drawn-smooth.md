@@ -35,9 +35,16 @@ never showed it.
    antialiases, so the icons are smooth there too.
 3. **A Shape with no edge keeps the default:** `Light.qml`'s soft radial
    light fades to nothing.
-4. **Held by a test:** `tests/shell_icons_smooth_test.sh` fails when any
-   Shape in `shell/` (other than the soft light) lacks the choice, or
-   takes the curve renderer with no software fallback.
+4. **Held by two tests.** `tests/shell_icons_smooth_test.sh` reads the
+   files: it fails when any Shape in `shell/` (other than the soft light)
+   lacks the choice, or takes the curve renderer with no software
+   fallback. `tests/shell_icons_draw_test.sh` draws: the real `Icon`,
+   `WifiIcon` and `SimurghMark` in a window under Xvfb, grabbed on their
+   first frame with no colour changed afterwards, on Mesa's GL and on the
+   software scene graph; each of the twelve icons must have ink (none
+   blank) and partial pixels on its edges (smooth). On main's components
+   it fails all twelve on GL (no partial pixels). The CI job "Quickshell
+   shell" runs it (Greptile's review of #319).
 
 ## Consequences
 

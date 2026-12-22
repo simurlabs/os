@@ -8,7 +8,7 @@ versioning: [SemVer](https://semver.org).
 ### Fixed (Icons are smooth; ADR 0262)
 
 - The shell's icons (the bar, panels, menu, OSD and the bar's Simurgh) were drawn with no antialiasing on a GPU, so their edges looked stair-stepped, most at fractional scales. They are now drawn with Qt's curve renderer, smooth at every scale; under a software scene graph they keep the default renderer, which already antialiases there.
-- Tests: `tests/shell_icons_smooth_test.sh`.
+- Tests: `tests/shell_icons_smooth_test.sh` (every Shape's renderer) and `tests/shell_icons_draw_test.sh` (the real icons drawn on their first frame on Mesa's GL and the software scene graph: none blank, all smooth).
 
 ### Added (Automatic power profiles; ADR 0261)
 
