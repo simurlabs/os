@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Networking
 import "Traffic.js" as Traffic
 
 // The network in use, for the Wi-Fi panel (ADR 0197). While the panel is
@@ -83,10 +84,13 @@ Singleton {
     }
 
     // The connected Wi-Fi interface, from NetworkManager, else the link.
-    // NetworkManager's word decides when it has a Wi-Fi device: a
-    // disconnected one is no interface, so the graph starts over on the
-    // next connection. The link's interface only where it has none.
-    readonly property string device: Status.wifiDevice ? (Status.wifiDevice.connected && Status.wifiDevice.name ? Status.wifiDevice.name : "") : (link && link.device ? link.device : "")
+    // The Wi-Fi interface to read (Traffic.pickDevice): a connected one
+    // NetworkManager knows, none when it knows only disconnected ones.
+    readonly property var wifiDevices: Networking.devices.values.filter(d => d.type === DeviceType.Wifi).map(d => ({
+                name: d.name,
+                connected: d.connected
+            }))
+    readonly property string device: Traffic.pickDevice(wifiDevices, link && link.device ? link.device : "")
     // A new interface, or none: the graph starts over, not before.
     onDeviceChanged: clearTraffic()
     function clearTraffic() {
