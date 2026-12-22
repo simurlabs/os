@@ -289,7 +289,7 @@ FocusScope {
                     Layout.fillWidth: true
                     visible: text !== ""
                     text: ask.q ? Bt.spacedCode(ask.q.passkey || ask.q.pin || "") : ""
-                    font.family: Theme.fontMono
+                    font.family: Theme.font
                     font.pixelSize: Math.round(30 * Appearance.textScale)
                     font.features: { "tnum": 1 }
                     color: Theme.accent
