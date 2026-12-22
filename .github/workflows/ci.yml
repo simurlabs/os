@@ -123,6 +123,7 @@ jobs:
       - run: bash tests/shell_keyboard_test.sh
       - run: bash tests/shell_calendar_test.sh
       - run: bash tests/shell_media_test.sh
+      - run: bash tests/shell_icons_smooth_test.sh
       # ADR 0229: the Keys panel, learnt at a glance.
       - run: bash tests/shell_keys_test.sh
       # ADR 0230: New project, a folder becomes a project in one key.
@@ -588,7 +589,7 @@ jobs:
     timeout-minutes: 20
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     steps:
-      - run: pacman -Syu --noconfirm --needed qt6-declarative quickshell git
+      - run: pacman -Syu --noconfirm --needed qt6-declarative quickshell git xorg-server-xvfb mesa python
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -601,6 +602,11 @@ jobs:
             /usr/lib/qt6/bin/qmlformat "$f" >/dev/null || { echo "parse error: $f"; fail=1; }
           done < <(find shell -name '*.qml' -print0)
           exit $fail
+      # The real icon components drawn and grabbed on their first frame, on
+      # Mesa's GL and on the software scene graph: none blank, all smooth
+      # (ADR 0262).
+      - name: Icons draw, smooth, on the GPU and in software
+        run: bash tests/shell_icons_draw_test.sh
       # Start the shell with no display and keep its log. Not gating yet:
       # promote it once the expected offscreen messages are known.
       - name: Offscreen start (informational)

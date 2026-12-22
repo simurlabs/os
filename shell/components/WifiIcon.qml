@@ -27,6 +27,11 @@ Item {
         height: 24
         scale: root.size / 24
         transformOrigin: Item.TopLeft
+        // Smooth edges (ADR 0262): the curve renderer antialiases at the
+        // screen's own pixels, at any scale. Under a software scene graph
+        // (ADR 0036) it drew nothing until a colour changed (ADR 0187), so
+        // there the default renderer draws, with hard edges.
+        preferredRendererType: GraphicsInfo.api === GraphicsInfo.Software ? Shape.GeometryRenderer : Shape.CurveRenderer
 
         ShapePath {
             strokeColor: root.color
