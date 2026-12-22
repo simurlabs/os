@@ -7,5 +7,7 @@
   "open_source": "CI, Build and test on Arch Linux, run 50555942953 job 155995325973 (headless sway, pixman, 1920x1080), 2026-12-20",
   "open_panel_p50_ms_software": 34,
   "open_panel_p95_ms_software": 37,
-  "open_panel_source": "CI, Build and test on Arch Linux, run 50561185239 job 156011976576 (headless sway, pixman, 1920x1080, the Wi-Fi panel), 2026-12-20"
+  "open_panel_source": "CI, Build and test on Arch Linux, run 50561185239 job 156011976576 (headless sway, pixman, 1920x1080, the Wi-Fi panel), 2026-12-20",
+  "open_budget_p50_ms": 100,
+  "open_budget_source": "ADR 0266: twice the 44 to 49 ms the CI runner measured on 2026-12-22 and 2026-12-23, half the ~200 ms a hidden-window regression cost"
 }
