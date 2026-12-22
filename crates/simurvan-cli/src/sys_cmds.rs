@@ -657,6 +657,11 @@ pub fn appdata(when: &str) -> ExitCode {
                         s.converted.len()
                     );
                 }
+                for u in &s.returned {
+                    say!(
+                        "  /{u} is part of the system again: a package installs files there (its data places stay out of rollbacks)"
+                    );
+                }
                 for u in &s.nested {
                     say!("  /{u} stays inside the root: it holds btrfs subvolumes of its own");
                 }

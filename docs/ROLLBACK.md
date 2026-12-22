@@ -201,6 +201,13 @@ the rule names no app, so it covers every app. Package files there, and
   `/srv/www`) is its own btrfs subvolume inside `@`, made at boot before
   any service starts (`simurvan-appdata.service`): snapshots of the root
   do not hold it, so they stay small.
+- Package files are never inside a data place: a directory holding a path
+  a package lists is part of the system. A data place a package takes
+  over later (its package was removed while it held data, then installed
+  again) is turned back into a plain directory of the system at the next
+  boot, before any service; its own data places become subvolumes again.
+  Until that boot `sudo simurvan update` waits and says why: its snapshot
+  would not hold the package's files.
 - `sudo simurvan rollback N` says how many data places move, and names
   data a newer version of its app wrote than snapshot N has (that app may
   refuse to open it; `sudo simurvan update` brings the newer version
