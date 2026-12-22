@@ -14,7 +14,7 @@
 set -uo pipefail
 ROOT=${SHELL_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 python3 - "$ROOT" <<'PY'
-import os, sys
+import os, re, sys
 root = sys.argv[1]
 def rd(p):
     try:
@@ -94,6 +94,18 @@ ok("ADR 0264: a pairing question stops looking, and opening the panel for one do
    "a.discovering = false;" in agent and "if (!root.on || BtAgent.question !== null) return;" in page and "if (q !== null) {\n                root.stopLooking();" in page)
 ok("ADR 0264: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0264-bluetooth-pairs-through-the-person.md"))
    and "0264-bluetooth-pairs-through-the-person.md" in rd("docs/adr/README.md"))
+
+# Greptile on #321: a pairing question keeps the keys, and the menu gives
+# way to it.
+bpage = rd("shell/panels/pages/BluetoothPage.qml")
+bagent = rd("shell/services/BtAgent.qml")
+ok("the page's first stop is the question while one is asked, else the switch",
+   "property Item first: ask.visible ? ask.target : radio" in bpage)
+ok("the question's stop: the field, else Pair, else Done for a code only shown",
+   "readonly property Item target: Bt.asksText(q) ? typed.input : q && q.show ? cancelButton : pairButton" in bpage
+   and "id: cancelButton" in bpage and "ask.target.forceActiveFocus()" in bpage)
+ok("a pairing question closes the menu before it opens the page",
+   re.search(r"root\.question = m;\s*(//[^\n]*\n\s*)*Ui\.launcherOpen = false;\s*Ui\.open\(\"bluetooth\"\);", bagent) is not None)
 
 print(f"shell bluetooth: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)

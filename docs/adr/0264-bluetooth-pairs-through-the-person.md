@@ -62,3 +62,12 @@ makes many adapters (the AX201 among them) time out.
   runtime); no new package on the system.
 - Not verified on a real phone in this change: the stand-in BlueZ holds
   the protocol, Saman's Nitro 5 is the first real check.
+
+## Review (2026-12-23)
+
+- A pairing question keeps the keyboard: the page's first focus stop is
+  the question (its field, else Pair, else Done for a code only shown)
+  while one is asked, so the panel's focus after loading no longer moves
+  to the Bluetooth switch, where Enter would turn Bluetooth off.
+- A pairing question closes the Simurvan menu before it opens the page,
+  so the menu cannot cover the question or keep its keys.

@@ -8,6 +8,7 @@ versioning: [SemVer](https://semver.org).
 ### Fixed (Bluetooth pairs with phones and other devices; ADR 0264)
 
 - Pairing a phone, and most other devices, always failed: BlueZ pairs only through an agent that answers its questions (is this the code the phone shows? what PIN?), and Simurvan had none. `simurvan bluetooth agent` is now that agent, run by the shell from its start. A phone's code opens the Bluetooth panel with Pair and Cancel; a PIN or code is typed there; a device you say yes to is trusted. The panel stops looking for devices before it pairs, which some adapters need, and says on the row when a pairing fails.
+- A pairing question keeps the keyboard (Enter pairs, a PIN types into its field) and closes the Simurvan menu if it was open.
 - Tests: `crates/simurvan-cli/tests/bt_agent.rs` (the agent against a stand-in BlueZ on a private bus: yes, no and no answer), `tests/shell_bluetooth_test.sh`, `tests/shell_logic_test.sh`.
 
 ### Fixed (Bluetooth and the system tray show on the bar; ADR 0263)

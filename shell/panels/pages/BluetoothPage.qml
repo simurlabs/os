@@ -22,7 +22,11 @@ import "../../services/Bt.js" as Bt
 // and the keys at the foot are the ones the chosen row takes.
 FocusScope {
     id: root
-    property Item first: radio
+    // The keyboard's first stop: the pairing question while one is asked
+    // (its field, else Pair, else Done), else the switch. The panel moves
+    // focus here after the page loads, so a question opening the page keeps
+    // the keys (ADR 0264).
+    property Item first: ask.visible ? ask.target : radio
     implicitHeight: col.implicitHeight
 
     readonly property var adapter: Bluetooth.defaultAdapter
@@ -259,9 +263,12 @@ FocusScope {
             implicitHeight: askCol.implicitHeight + 32
             // A question stops the looking (a pairing times out beside it on
             // many adapters) and takes the keyboard.
+            // Where the keys go for this question: the field to type in,
+            // else Pair (or Allow), else Done for a code only shown.
+            readonly property Item target: Bt.asksText(q) ? typed.input : q && q.show ? cancelButton : pairButton
             onQChanged: if (q !== null) {
                 root.stopLooking();
-                Qt.callLater(() => (Bt.asksText(q) ? typed.input : pairButton).forceActiveFocus());
+                Qt.callLater(() => ask.target.forceActiveFocus());
             }
             function yes() {
                 if (!q) return;
@@ -326,6 +333,7 @@ FocusScope {
                         Keys.onEscapePressed: ask.no()
                     }
                     Button {
+                        id: cancelButton
                         text: ask.q && ask.q.show ? "Done" : "Cancel"
                         onClicked: ask.no()
                         Keys.onEscapePressed: ask.no()

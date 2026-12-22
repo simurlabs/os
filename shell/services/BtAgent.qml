@@ -54,6 +54,9 @@ Singleton {
             if (a && a.discovering)
                 a.discovering = false;
             root.question = m;
+            // The menu would cover the question and keep the keys: close it
+            // first, as Menu.open() does.
+            Ui.launcherOpen = false;
             Ui.open("bluetooth");
         } else if (m.cancel !== undefined) {
             if (root.question && (m.cancel === 0 || root.question.id === m.cancel))
