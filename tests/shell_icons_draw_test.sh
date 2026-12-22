@@ -21,11 +21,14 @@ if [[ -z $QML ]] || ! command -v Xvfb >/dev/null; then
     exit 1
 fi
 work=$(mktemp -d)
-Xvfb :77 -screen 0 1024x768x24 -nolisten tcp >/dev/null 2>&1 &
+Xvfb :77 -screen 0 1024x768x24 -nolisten tcp >"$work/xvfb.log" 2>&1 &
 xvfb=$!
 trap 'kill "$xvfb" 2>/dev/null; [[ -n ${ICONS_DRAW_KEEP:-} ]] && cp "$work"/*.png "$ICONS_DRAW_KEEP"/ 2>/dev/null; rm -rf -- "$work"' EXIT
-sleep 1
-fixture=$work/draw.qml
+for _ in $(seq 1 50); do
+    [[ -S /tmp/.X11-unix/X77 ]] && break
+    sleep 0.1
+done
+[[ -S /tmp/.X11-unix/X77 ]] || { echo "FAIL: Xvfb did not start"; cat "$work/xvfb.log"; exit 1; }
 mkdir -p "$work/tests/fixtures/icons"
 ln -s "$ROOT/shell" "$work/shell"
 cp "$ROOT/tests/fixtures/icons/draw.qml" "$work/tests/fixtures/icons/draw.qml"
@@ -39,10 +42,11 @@ for mode in gpu software; do
         env+=(QSG_RHI_BACKEND=opengl)
     fi
     rm -f "$work/tests/fixtures/icons/drawn.png"
-    env "${env[@]}" timeout 30 "$QML" "$fixture" >"$work/$mode.log" 2>&1
+    env "${env[@]}" QT_DEBUG_PLUGINS="${ICONS_DRAW_DEBUG:-0}" timeout 30 "$QML" "$fixture" >"$work/$mode.log" 2>&1
+    rc=$?
     mv -f "$work/tests/fixtures/icons/drawn.png" "$work/$mode.png" 2>/dev/null
     if ! grep -q "icons-draw api $mode" "$work/$mode.log"; then
-        echo "FAIL $mode: the fixture did not draw on the $mode path"
+        echo "FAIL $mode: the fixture did not draw on the $mode path ($QML exit $rc)"
         cat "$work/$mode.log"
         fail=1
         continue
