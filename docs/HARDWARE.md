@@ -55,7 +55,7 @@ nvidia-open 620.73.04.
 | Intel CPUs (family 6, and family 18: Nova Lake, Razor Lake) | `intel-ucode`; `thermald` on laptops (ADR 0047) | matched |
 | Framework, ASUS ROG/TUF | `framework-system`, `asusctl` | matched |
 | Dell laptops | `libsmbios` (`smbios-battery-ctl`, `smbios-thermal-ctl`) (ADR 0047) | matched |
-| Lenovo, HP and other makers' laptops | the kernel's platform drivers (`thinkpad_acpi`, `ideapad-laptop`, `hp-wmi`, ...): charge limits where the firmware has them, power profiles through `power-profiles-daemon`; Arch has no maker's tool for them | kernel only |
+| Lenovo, HP and other makers' laptops | the kernel's platform drivers (`thinkpad_acpi`, `ideapad-laptop`, `hp-wmi`, ...): charge limits where the firmware has them, power profiles through `power-profiles-daemon` (following the charger and the battery on its own, ADR 0261); Arch has no maker's tool for them | kernel only |
 | Microsoft Surface touch and pen, Apple T2 Macs | a note: not supported yet (both need a kernel Simurvan does not build, ADR 0047); `simurvan doctor` warns with the note and what works instead (ADR 0068) | matched; held by the hardware harness |
 | Fingerprint readers | not handled yet (needs PAM in the login screen, `sudo` and the lock screen) | not supported |
 | Intel low-power mode daemon (`intel-lpmd`) | not installed: off by default in its own configuration | not supported |

@@ -615,6 +615,9 @@ ok("0215: subline", subline(base, at) === "76% · until about 01:34 · 8.4 W out
 ok("0215: low", warning(12, false, false) === "Plug in soon." && warning(4, false, false).indexOf("Plug in now") === 0 && warning(12, true, true) === "" && warning(40, false, false) === "");
 ok("0215: health word", healthWord(91) === "Good" && healthWord(65) === "Worn" && healthWord(50) === "Replace soon" && healthWord(0) === "");
 ok("0215: mode lines", modeLine("power-saver") !== "" && modeLine("balanced") !== "" && modeLine("performance") !== "" && modeLine("x") === "");
+ok("0261: a held pick", modeLine("performance", true) === "Held until you plug in, unplug or run low." && modeLine("performance", false) === modeLine("performance"));
+const auto = { on: true, target: "balanced" };
+ok("0261: held only against a running choice", held(auto, "performance") && !held(auto, "balanced") && !held({ on: false, target: "balanced" }, "performance") && !held({ on: true, target: null }, "performance") && !held(null, "performance") && !held(auto, null));
 const pts = historyPoints([[1000, 76, 2], [700, 90, 2], [400, 100, 4], [100, 50, 1], [50, 40, 1], [500, 0, 2]], 100, 1000);
 ok("0215: history points", pts.length === 4 && pts[0].x === 0 && pts[3].x === 1 && pts[3].y === 0.76 && pts[0].charging && !pts[3].charging);
 const sp = chargingSpans(pts);

@@ -68,5 +68,5 @@ post_upgrade() {
 }
 
 pre_remove() {
-    systemctl disable --quiet simurvan-update-recover.service simurvan-boot-check.service simurvan-console-font.service simurvan-machine.service simurvan-hardware-check.service simurvan-state-retry.service simurvan-appdata.service 2>/dev/null || true
+    systemctl disable --quiet simurvan-update-recover.service simurvan-boot-check.service simurvan-console-font.service simurvan-machine.service simurvan-hardware-check.service simurvan-state-retry.service simurvan-appdata.service simurvan-power-auto.service 2>/dev/null || true
 }

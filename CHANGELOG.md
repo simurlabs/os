@@ -5,6 +5,15 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (Automatic power profiles; ADR 0261)
+
+- On a laptop the power profile now follows the power: performance on the charger, balanced on battery, power saver at 20 percent or less (until 23, so it never flips back and forth at the line). It changes only when you plug in, unplug or the battery crosses low, so a mode you pick in Battery holds until then, and the panel says so quietly under the modes.
+- Battery has an Automatic switch (on by default, where there is a battery). It is the machine's setting, `/etc/simurvan/power-auto`, and asks for the administrator's password to change, as firmware updates do. Performance is offered only where the machine has it; without it the charger keeps balanced.
+- New: `simurvan-power-auto.service`, a small root service woken by the kernel's power-supply events (on battery it also reads the battery once a minute), setting the profile through power-profiles-daemon. `baseline.conf` enables it, so the update brings it to installed machines; it runs from their next boot. On a machine without a battery it ends at once.
+- New: `simurvan power-auto <on|off|watch>`; `simurvan status` gives `power_auto` (`on`, `target`) on a machine with a battery.
+- The service is ordered after no unit of power-profiles-daemon (which waits for the target the service is enabled under, a boot cycle), and the setting file is written readable (0644) whatever root's umask, so the panel never shows Automatic on while it is off.
+- Tests: `simurvan-status` `power_auto` unit tests (the setting under a strict umask, each situation's profile, low with its hysteresis, a pick held until the next change, a profile not set tried again, performance missing, the chargers' word, the setting), `uevent`, `prefs::offered_profiles` and `battery::on_mains`; `tests/shell_battery_test.sh`, `tests/shell_logic_test.sh`, `tests/baseline_test.sh`, `tests/package_test.sh`.
+
 ### Fixed (A USB stick is no longer called damaged while the installer starts)
 
 - On a USB stick the live system copied itself to RAM from (a Ventoy or other multiboot stick, or any stick on a machine with enough memory), the medium check could say the stick was damaged ("simurvan/image/shared.list cannot be read") although it was not: the installer, looking at the medium as it started, removed the directory the check had the stick mounted on, and that took the stick away from the check mid-read. The installer now leaves that directory in place, so the check reads the whole medium. Amendment of 2026-12-22 to ADR 0175.

@@ -1,0 +1,5 @@
+# Automatic power profiles (ADR 0261): a battery whose driver appears after
+# boot starts simurvan-power-auto.service, which ended at once when it found
+# none. The service's own checks (the setting, a battery of the machine's
+# own) still decide whether it follows the power.
+ACTION=="add", SUBSYSTEM=="power_supply", ATTR{type}=="Battery", TAG+="systemd", ENV{SYSTEMD_WANTS}+="simurvan-power-auto.service"

@@ -32,6 +32,28 @@ pub fn set_power_profile<R: Runner>(host: &Host<R>, profile: &str) -> Result<(),
     host.run("powerprofilesctl", &["set", profile]).map(drop)
 }
 
+/// The profiles power-profiles-daemon offers on this machine, from
+/// `powerprofilesctl list`: one `NAME:` heading each (the active one
+/// starred), its drivers indented under it. Power saver and balanced are
+/// always there; performance only where the hardware has it.
+///
+/// # Errors
+///
+/// Fails when `powerprofilesctl` fails.
+pub fn offered_profiles<R: Runner>(host: &Host<R>) -> Result<Vec<&'static str>, Error> {
+    let out = host.run("powerprofilesctl", &["list"])?;
+    Ok(PROFILES
+        .into_iter()
+        .filter(|p| out.lines().any(|l| is_heading(l, p)))
+        .collect())
+}
+
+fn is_heading(line: &str, profile: &str) -> bool {
+    line.trim_start_matches(['*', ' '])
+        .strip_suffix(':')
+        .is_some_and(|name| name == profile)
+}
+
 /// mako's mode used for do not disturb. The shipped mako config hides
 /// notifications in it.
 pub const DND_MODE: &str = "do-not-disturb";
@@ -128,6 +150,25 @@ mod tests {
         assert!(power_profile(&h).is_err());
         assert!(set_power_profile(&h, "performance").is_ok());
         assert!(set_power_profile(&h, "turbo").is_err());
+        assert!(h.runner.done());
+    }
+
+    #[test]
+    fn offered_profiles_are_the_headings_of_the_list() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let list = "* balanced:\n    CpuDriver:\tintel_pstate\n    PlatformDriver:\tplaceholder\n\n  power-saver:\n    CpuDriver:\tintel_pstate\n";
+        let full = "  performance:\n    Degraded:   no\n\n* balanced:\n\n  power-saver:\n";
+        let h = host(
+            Script::default()
+                .expect("powerprofilesctl list", list)
+                .expect("powerprofilesctl list", full),
+            t.path(),
+        );
+        assert_eq!(
+            offered_profiles(&h).ok(),
+            Some(vec!["power-saver", "balanced"])
+        );
+        assert_eq!(offered_profiles(&h).ok(), Some(PROFILES.to_vec()));
         assert!(h.runner.done());
     }
 

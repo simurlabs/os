@@ -7,7 +7,10 @@
 #  - details only when asked for;
 #  - it answers as ADR 0200 says: busy while the limit changes, the result
 #    said on the row, refused in red, keys for the chosen row, keyboard
-#    kept on the panel.
+#    kept on the panel;
+#  - ADR 0261: Automatic as a switch on a machine with a battery (the
+#    machine's setting, through pkexec), a pick held against it said
+#    quietly, and performance offered only where the hardware has it.
 set -uo pipefail
 ROOT=${SHELL_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 python3 - "$ROOT" <<'PY'
@@ -51,7 +54,7 @@ ok("the bar marks where charging stops", "visible: root.limitOn" in page and "ro
 ok("power mode stays", "Segmented" in page and "Status.setProfile(id)" in page)
 ok("the charge limit goes through UPower", "EnableChargeThreshold" in page and "ChargeThresholdSupported" in page and "/sys/class" not in page)
 ok("the charge limit shows only where supported", "visible: root.limitSupported" in page)
-ok("a refused change is said in red", '"Not allowed"' in page and "armed: root.limitErr" in page)
+ok("a refused change is said in red", '"Not allowed"' in page and "armed: root.refused === limitRow" in page and "root.refuse(limitRow)" in page)
 ok("the limit row is busy while it changes", "busy: root.limitBusy" in page)
 ok("health shows cycles", '" cycles"' in page and "ChargeCycles" in page and "healthPercentage" in page)
 ok("details only when asked for", "property bool details: false" in page and "visible: root.details" in page)
@@ -60,6 +63,15 @@ ok("the keyboard stays on the panel", "onActiveFocusItemChanged" in page and "Ke
 ok("no battery is said plainly", "This computer runs on mains power." in page)
 ok("PanelRow answers like every row", "Feel {" in row and "function say(" in row and "Key_Left" in row)
 ok("there is a heart icon", '"heart":' in icons)
+
+status = rd("shell/services/Status.qml")
+ok("ADR 0261: Automatic is a switch, only with a battery", 'title: "Automatic"' in page and "visible: root.auto !== null" in page and "onToggled: root.toggleAuto()" in page and "on: root.auto !== null && root.auto.on" in page)
+ok("ADR 0261: the setting is the machine's, changed through pkexec", 'runRoot(["power-auto", on ? "on" : "off"]' in status and '["pkexec", "simurvan"]' in status and "Status.setPowerAuto(on" in page)
+ok("ADR 0261: the status gives it", "root.powerAuto = s.power_auto ?? null" in status)
+ok("ADR 0261: busy while it changes, a refusal in red", "busy: root.autoBusy" in page and "armed: root.refused === autoRow" in page and "root.refuse(autoRow)" in page)
+ok("ADR 0261: a pick held against it is said quietly", "Battery.modeLine(Status.powerProfile || \"\", root.held)" in page and "Battery.held(root.auto, Status.powerProfile)" in page and '"Held until you plug in, unplug or run low."' in js)
+ok("ADR 0261: performance only where the hardware has it", 'p.id !== "performance" || Status.hasPerformance' in page and "!root.profileDaemon || PowerProfiles.hasPerformanceProfile" in status)
+ok("ADR 0261: Enter's word on the Automatic row", '"Choose by hand"' in page and "f === autoRow" in page)
 
 print(f"shell battery: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)

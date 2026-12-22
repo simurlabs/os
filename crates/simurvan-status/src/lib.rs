@@ -17,7 +17,9 @@ pub mod backlight;
 pub mod battery;
 pub mod exec;
 pub mod net;
+pub mod power_auto;
 pub mod prefs;
+pub mod uevent;
 pub mod wifi;
 
 use serde::Serialize;
@@ -105,6 +107,20 @@ impl Host<System> {
     }
 }
 
+impl Host<System> {
+    /// The real machine for root's own work (the power-profile service and
+    /// its setting, ADR 0261): `/` as it is, no person's directories. A
+    /// system service has no `HOME`.
+    pub fn machine() -> Self {
+        Self {
+            root: PathBuf::from("/"),
+            runner: System,
+            state_dir: PathBuf::from("/var/lib/simurvan"),
+            runtime_dir: None,
+        }
+    }
+}
+
 impl<R: Runner> Host<R> {
     pub(crate) fn sys(&self, abs: &str) -> PathBuf {
         self.root.join(abs.trim_start_matches('/'))
@@ -141,6 +157,8 @@ pub struct Status {
     /// Do not disturb, when mako runs.
     pub dnd: Option<bool>,
     pub night_light: bool,
+    /// Automatic power profiles (ADR 0261), on a machine with a battery.
+    pub power_auto: Option<power_auto::PowerAuto>,
 }
 
 /// The parts of [`Status`] that come from helper programs (`nmcli`,
@@ -165,9 +183,11 @@ pub fn read_helpers<R: Runner>(host: &Host<R>) -> Helpers {
 /// Combine fresh file-backed parts (battery, backlight, night light: plain
 /// file reads, no processes) with the given helper-backed parts.
 pub fn read_with<R: Runner>(host: &Host<R>, helpers: &Helpers) -> Status {
+    let battery = battery::read(host);
     Status {
+        power_auto: battery.as_ref().map(|_| power_auto::read(host)),
         wifi: helpers.wifi.clone(),
-        battery: battery::read(host),
+        battery,
         brightness: backlight::read(host).map(backlight::Backlight::percent),
         power_profile: helpers.power_profile.clone(),
         dnd: helpers.dnd,
@@ -184,7 +204,18 @@ pub fn read<R: Runner>(host: &Host<R>) -> Status {
 /// synced, renamed over the target, then the directory synced. On error the
 /// temp file is removed.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    write_atomic_with(path, bytes, None)
+}
+
+/// [`write_atomic`] for a file other users must read (a machine setting the
+/// panel shows): mode 0644 whatever the writer's umask.
+pub(crate) fn write_atomic_readable(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    write_atomic_with(path, bytes, Some(0o644))
+}
+
+fn write_atomic_with(path: &Path, bytes: &[u8], mode: Option<u32>) -> Result<(), Error> {
     use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
     let io = |source| Error::Io {
         path: path.to_owned(),
         source,
@@ -196,6 +227,9 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     let (tmp_path, mut file) = tempfile_in(dir).map_err(io)?;
     let result = (|| {
         file.write_all(bytes)?;
+        if let Some(m) = mode {
+            file.set_permissions(std::fs::Permissions::from_mode(m))?;
+        }
         file.sync_all()?;
         drop(file);
         std::fs::rename(&tmp_path, path)?;
@@ -251,6 +285,8 @@ mod tests {
         };
         let s = read_with(&h, &helpers);
         assert_eq!(s.dnd, Some(true));
+        // No battery: nothing to say about automatic power profiles.
+        assert_eq!(s.power_auto, None);
         assert!(h.runner.seen.borrow().is_empty());
     }
 
