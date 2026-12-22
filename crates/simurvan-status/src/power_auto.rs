@@ -31,7 +31,6 @@ pub const HYSTERESIS: u8 = 3;
 /// events wake the service.
 pub const TICK: Duration = Duration::from_secs(60);
 
-
 /// Where the machine's power comes from, as the profile sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Situation {
