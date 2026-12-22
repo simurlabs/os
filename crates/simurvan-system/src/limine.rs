@@ -3848,11 +3848,53 @@ pub fn installed_limine_package<E: Exec>(m: &Machine<E>) -> Option<String> {
     None
 }
 
+/// Whether this boot came through the copy at `/EFI/simurvan`: the loader
+/// names it in `LoaderImageIdentifier`, or `LoaderInfo` holds a brand only
+/// that copy carries. Limine 12.11 sets `LoaderInfo` ("Limine 12.11.1")
+/// but not `LoaderImageIdentifier` (ISO E2E run 46332926536). A rebuild of
+/// one upstream version (12.11.1-1 to 12.11.1-2) carries the brand of the
+/// removable copy too, so then `LoaderInfo` proves nothing and the new
+/// binary keeps waiting (audit L1). Only copies read whole count: a copy
+/// that cannot be read proves nothing either way.
+fn booted_through_primary<E: Exec>(m: &Machine<E>, esp: &Path) -> bool {
+    let vars = EfiVars::of(m);
+    let image = vars
+        .get("LoaderImageIdentifier")
+        .unwrap_or_default()
+        .replace('/', "\\")
+        .to_ascii_lowercase();
+    if image.contains("\\efi\\simurvan\\") {
+        return true;
+    }
+    vars.get("LoaderInfo")
+        .filter(|info| info.starts_with("Limine "))
+        .is_some_and(|info| {
+            let brand = wide(&info);
+            holds(&esp.join(limine_primary(m.arch)), &brand) == Some(true)
+                && holds(&esp.join(limine_removable(m.arch)), &brand) == Some(false)
+        })
+}
+
+/// `text` as a UEFI binary carries it (`L"Limine 12.11.1"`): UTF-16LE with
+/// its NUL.
+fn wide(text: &str) -> Vec<u8> {
+    text.encode_utf16()
+        .chain([0])
+        .flat_map(u16::to_le_bytes)
+        .collect()
+}
+
+/// Whether the file at `path` holds `needle`; `None` when it cannot be
+/// read, so a failed read is never taken for an answer.
+fn holds(path: &Path, needle: &[u8]) -> Option<bool> {
+    let bytes = std::fs::read(path).ok()?;
+    Some(bytes.windows(needle.len()).any(|w| w == needle))
+}
+
 /// During the boot check: when a new Limine is pending and this boot came
-/// through the copy at `/EFI/simurvan` (the loader says so in
-/// `LoaderImageIdentifier`, or `LoaderInfo` names the installed version),
-/// the removable copy gets it too. Without that
-/// evidence nothing changes: the previous binary stays the fallback.
+/// through the copy at `/EFI/simurvan` ([`booted_through_primary`]), the
+/// removable copy gets it too. Without that evidence nothing changes: the
+/// previous binary stays the fallback.
 ///
 /// # Errors
 ///
@@ -3860,22 +3902,7 @@ pub fn installed_limine_package<E: Exec>(m: &Machine<E>) -> Option<String> {
 pub fn promote_binary<E: Exec>(m: &Machine<E>) -> Result<bool, Error> {
     let esp = m.path(ESP);
     let pending = esp.join(LIMINE_PENDING);
-    if !pending.exists() {
-        return Ok(false);
-    }
-    let vars = EfiVars::of(m);
-    let image = vars
-        .get("LoaderImageIdentifier")
-        .unwrap_or_default()
-        .replace('/', "\\")
-        .to_ascii_lowercase();
-    // Limine 12.11 sets LoaderInfo ("Limine 12.11.1") but not
-    // LoaderImageIdentifier (ISO E2E run 46332926536). The removable copy
-    // still holds the previous version, so the installed package's version
-    // in LoaderInfo means this boot came through the new binary.
-    let via_info = installed_limine_version(m)
-        .is_some_and(|v| vars.get("LoaderInfo").as_deref() == Some(format!("Limine {v}").as_str()));
-    if !(image.contains("\\efi\\simurvan\\") || via_info) {
+    if !pending.exists() || !booted_through_primary(m, &esp) {
         return Ok(false);
     }
     let (primary_name, removable_name) = (limine_primary(m.arch), limine_removable(m.arch));
@@ -6898,13 +6925,17 @@ mod tests {
             .out(DF, "Avail\n900000000\n");
         let mm = limine_machine(t.path(), s);
         let esp = t.path().join("boot");
+        let (new, old) = (
+            limine_binary("new", "12.11.3"),
+            limine_binary("old", "12.11.1"),
+        );
         for (p, b) in [
-            ("usr/share/limine/BOOTX64.EFI", "new"),
-            ("boot/EFI/simurvan/BOOTX64.EFI", "old"),
-            ("boot/EFI/BOOT/BOOTX64.EFI", "old"),
+            ("usr/share/limine/BOOTX64.EFI", new.as_slice()),
+            ("boot/EFI/simurvan/BOOTX64.EFI", old.as_slice()),
+            ("boot/EFI/BOOT/BOOTX64.EFI", old.as_slice()),
             (
                 "var/lib/pacman/local/limine-12.11.3-1/desc",
-                "%NAME%\nlimine\n\n%VERSION%\n12.11.3-1\n",
+                b"%NAME%\nlimine\n\n%VERSION%\n12.11.3-1\n",
             ),
         ] {
             let p = t.path().join(p);
@@ -6924,9 +6955,15 @@ mod tests {
         info("Limine 12.11.3");
         assert_eq!(promote_binary(&mm).ok(), Some(true));
         assert_eq!(
-            std::fs::read_to_string(esp.join(limine_removable(Arch::X86_64))).unwrap_or_default(),
-            "new"
+            std::fs::read(esp.join(limine_removable(Arch::X86_64))).unwrap_or_default(),
+            new
         );
+    }
+
+    /// A stand-in Limine binary: `tag`, then the `LoaderInfo` it sets,
+    /// built in as Limine builds it (`L"Limine <version>"`).
+    fn limine_binary(tag: &str, version: &str) -> Vec<u8> {
+        [tag.as_bytes(), &wide(&format!("Limine {version}"))].concat()
     }
 
     /// ADR 0178: the menu shows Simurvan, the collapsed `Advanced options`
@@ -7252,5 +7289,78 @@ mod tests {
             titles,
             [MICROSOFT_TITLE.to_owned(), format!("{MICROSOFT_TITLE} (2)")]
         );
+    }
+
+    /// Audit L1: a new Limine waits at /EFI/simurvan until a boot through
+    /// it; the removable copy keeps the previous binary until then. A new
+    /// package of the same upstream version (12.11.1-1 to 12.11.1-2, a
+    /// rebuild) reports the same `LoaderInfo` as the previous binary, so a
+    /// boot through the untried copy cannot be told from one through the
+    /// removable copy by `LoaderInfo`; this boot came through the removable
+    /// copy (the old one) and must not promote the untried one over it.
+    #[test]
+    fn audit_l1_a_boot_through_the_old_copy_of_the_same_version_promotes_nothing() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = Script::default()
+            .out(FIND, "/dev/vda1 vfat rw\n")
+            .out(DF, "Avail\n900000000\n");
+        let mm = limine_machine(t.path(), s);
+        let esp = t.path().join("boot");
+        let (untried, old) = (
+            limine_binary("12.11.1-2 (untried)", "12.11.1"),
+            limine_binary("12.11.1-1", "12.11.1"),
+        );
+        for (p, b) in [
+            ("usr/share/limine/BOOTX64.EFI", untried.as_slice()),
+            ("boot/EFI/simurvan/BOOTX64.EFI", old.as_slice()),
+            ("boot/EFI/BOOT/BOOTX64.EFI", old.as_slice()),
+            (
+                "var/lib/pacman/local/limine-12.11.1-2/desc",
+                b"%NAME%\nlimine\n\n%VERSION%\n12.11.1-2\n",
+            ),
+        ] {
+            let p = t.path().join(p);
+            assert!(std::fs::create_dir_all(p.parent().unwrap_or(t.path())).is_ok());
+            assert!(std::fs::write(p, b).is_ok());
+        }
+        assert_eq!(update_binary(&mm).ok(), Some(true));
+        // The firmware started /EFI/BOOT (the old 12.11.1-1 binary), which
+        // says what every 12.11.1 says, and no LoaderImageIdentifier.
+        let mut b = vec![6u8, 0, 0, 0];
+        b.extend(wide("Limine 12.11.1"));
+        assert!(std::fs::write(var(t.path(), "LoaderInfo"), b).is_ok());
+        let promoted = promote_binary(&mm);
+        assert_eq!(
+            std::fs::read(esp.join(limine_removable(Arch::X86_64))).unwrap_or_default(),
+            old,
+            "the fallback copy was replaced by a binary no boot went through (promote_binary: {promoted:?})"
+        );
+        assert!(esp.join(LIMINE_PENDING).exists());
+    }
+
+    /// Audit L1, review: a fallback copy that cannot be read is no proof
+    /// that this boot skipped it. The removable copy stands in as a
+    /// directory, which reading as a file fails on; the new binary keeps
+    /// waiting and nothing is written over the fallback.
+    #[test]
+    fn audit_l1_a_fallback_that_cannot_be_read_proves_nothing() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = Script::default()
+            .out(FIND, "/dev/vda1 vfat rw\n")
+            .out(DF, "Avail\n900000000\n");
+        let mm = limine_machine(t.path(), s);
+        let esp = t.path().join("boot");
+        let primary = esp.join(limine_primary(Arch::X86_64));
+        let removable = esp.join(limine_removable(Arch::X86_64));
+        assert!(std::fs::create_dir_all(primary.parent().unwrap_or(t.path())).is_ok());
+        assert!(std::fs::write(&primary, limine_binary("12.11.3-1", "12.11.3")).is_ok());
+        assert!(std::fs::create_dir_all(&removable).is_ok());
+        assert!(std::fs::write(esp.join(LIMINE_PENDING), "pending").is_ok());
+        let mut b = vec![6u8, 0, 0, 0];
+        b.extend(wide("Limine 12.11.3"));
+        assert!(std::fs::write(var(t.path(), "LoaderInfo"), b).is_ok());
+        assert_eq!(promote_binary(&mm).ok(), Some(false));
+        assert!(removable.is_dir(), "the unreadable fallback was replaced");
+        assert!(esp.join(LIMINE_PENDING).exists());
     }
 }
