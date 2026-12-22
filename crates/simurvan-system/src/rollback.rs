@@ -279,8 +279,19 @@ fn marked(dir: &Path, id: &str) -> bool {
 /// Whether rollback `j` got past its commit point: `@` is its copy, or the
 /// old root already has its kept name.
 fn committed(top: &Path, j: &Journal) -> bool {
-    let kept = top.join(j.kept());
-    marked(&top.join(layout::ROOT_SUBVOL), &j.id) || (kept.is_dir() && !marked(&kept, &j.id))
+    committed_id(top, &j.id)
+}
+
+/// [`committed`] for the rollback with this id, as the data carry of ADR
+/// 0260 reads it (its own record names the rollback by id).
+pub(crate) fn committed_id(top: &Path, id: &str) -> bool {
+    let kept = top.join(format!("{}.broken-{id}", layout::ROOT_SUBVOL));
+    marked(&top.join(layout::ROOT_SUBVOL), id) || (kept.is_dir() && !marked(&kept, id))
+}
+
+/// [`marked`], for the data carry.
+pub(crate) fn marked_id(dir: &Path, id: &str) -> bool {
+    marked(dir, id)
 }
 
 /// Swap two subvolumes in one step: `renameat2(RENAME_EXCHANGE)`, which
@@ -430,6 +441,7 @@ fn resume<E: Exec>(m: &Machine<E>, j: &Journal) -> Result<Resumed, Error> {
     // copy's kernel: the root's own again, before the fallback goes.
     crate::limine::slots_back(m, &boot::source_in(&m.root), &snapshot_kernel(m, j.number))?;
     crate::fallback::disarm(m)?;
+    crate::appdata::forget(m, &j.id);
     remove_journal(m)?;
     Ok(Resumed::Cancelled { number: j.number })
 }
@@ -533,6 +545,13 @@ fn swap_root<E: Exec>(
     // boot state (a failed kernel as the default again).
     let before = BootState::read(m);
     write_journal(m, &j)?;
+    // The app and service data of the root being replaced moves to the
+    // restored one as the machine shuts down (ADR 0260): recorded before
+    // the swap, so a cut-off after it still finds the record.
+    if let Err(e) = crate::appdata::begin(m, &j.id, number) {
+        let _ = remove_journal(m);
+        return Err(e);
+    }
 
     let src = format!("{TOP}/{source_rel}");
     let at = format!("{TOP}/{}", layout::ROOT_SUBVOL);
@@ -603,6 +622,7 @@ fn cancel<E: Exec>(
     let state = before.put_back(m);
     match (deleted, state) {
         (Ok(()), Ok(())) => {
+            crate::appdata::forget(m, &j.id);
             let _ = remove_journal(m);
             failure
         }
@@ -666,6 +686,7 @@ fn take_back<E: Exec>(
         && kernel.is_ok()
         && state.is_ok()
     {
+        crate::appdata::forget(m, &j.id);
         let _ = remove_journal(m);
     }
     match (kernel, state) {

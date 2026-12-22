@@ -9,7 +9,9 @@ e2e-canary owns /usr/bin/qs (the health check runs `qs --version`) and
      kernel upgrade would, so rollback must put the old one back
   3  a bad upgrade: qs no longer starts (health check must undo it)
   4  a bad upgrade: its install script deletes /boot/initramfs-linux.img
-     (health check must undo it and put the kernel files back)
+     (health check must undo it and put the kernel files back), and
+     writes app data under /var/lib, as a service running meanwhile would
+     (the undo must keep it, ADR 0260)
   5  an upgrade cut off by a power cut: its install script deletes the
      initramfs, says so in /run/e2e-in-scriptlet and hangs, so the test can
      cut the power while pacman is half done (recovery at the next boot
@@ -50,7 +52,7 @@ INSTALL = {
     # Zero padding after a cpio archive is allowed, so the initramfs still
     # boots on a real machine.
     2: "post_upgrade() {\n  head -c 512 /dev/zero >> /boot/initramfs-linux.img\n}\n",
-    4: "post_upgrade() {\n  rm -f /boot/initramfs-linux.img\n}\n",
+    4: "post_upgrade() {\n  rm -f /boot/initramfs-linux.img\n  mkdir -p /var/lib/e2e-app\n  echo 4 > /var/lib/e2e-app/during-update\n}\n",
     5: "post_upgrade() {\n  rm -f /boot/initramfs-linux.img\n  touch /run/e2e-in-scriptlet\n  sleep 3600\n}\n",
     6: "post_upgrade() {\n  head -c 512 /dev/zero >> /boot/initramfs-linux.img\n}\n",
     8: "post_upgrade() {\n  head -c 65536 /dev/zero > /boot/initramfs-linux.img\n}\n",

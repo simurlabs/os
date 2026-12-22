@@ -5,7 +5,7 @@
 //! RX-SY-13, ADR 0154).
 
 use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE};
-use simurvan_system::{Error, Machine, boot, rollback as rb, snapper, update as up};
+use simurvan_system::{Error, Machine, appdata, boot, rollback as rb, snapper, update as up};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -380,7 +380,7 @@ pub fn update(
             warnings,
             ..
         }) => {
-            tell!("The update was undone; your system is as it was (snapshot {pre}).");
+            tell!("The update was undone; your system is as it was (snapshot {pre}).\n{DATA_KEPT}");
             for r in reasons {
                 tell!("  because: {r}");
             }
@@ -445,6 +445,7 @@ pub fn recover(reboot_if_needed: bool) -> ExitCode {
         }
         up::Recovered::Undone { pre } => {
             say!("An interrupted update was undone; your system is as it was (snapshot {pre}).");
+            say!("{DATA_KEPT}");
         }
         up::Recovered::AnotherRoot { phase, root } => {
             say!(
@@ -469,6 +470,21 @@ pub fn recover(reboot_if_needed: bool) -> ExitCode {
             tell!("error: could not reboot; reboot by hand");
             ExitCode::from(EXIT_FAILED)
         }
+    }
+}
+
+/// `simurvan rollback`: `--bring-back` and `--data-at` (ADR 0260), or a
+/// rollback, or the list.
+pub fn rollback_cmd(
+    number: Option<u32>,
+    (list, factory, json): (bool, bool, bool),
+    bring_back: Option<String>,
+    data_at: Option<String>,
+) -> ExitCode {
+    match (bring_back, data_at) {
+        (Some(kept), _) => self::bring_back(&kept),
+        (None, Some(when)) => appdata(&when),
+        (None, None) => rollback(number, list, factory, json),
     }
 }
 
@@ -514,11 +530,142 @@ pub fn rollback(number: Option<u32>, list: bool, factory: bool, json: bool) -> E
                 "The current system is kept as the subvolume {}.",
                 done.kept_as
             );
+            for line in data_preview(&appdata::preview(&m, done.number)) {
+                say!("{line}");
+            }
+            if let Err(e) = appdata::arm_shutdown(&m) {
+                tell!(
+                    "warning: the move of app and service data at shutdown could not be set up ({e}); after the restart, `sudo simurvan rollback --bring-back` moves it"
+                );
+            }
             say!("Reboot now: `systemctl reboot`.");
             ExitCode::SUCCESS
         }
         Err(e) => fail(&e),
     }
+}
+
+/// Said after an undone update (ADR 0260).
+const DATA_KEPT: &str = "App and service data (in /var/lib, /var/opt, /var/spool and /srv) was kept as the update left it.";
+
+/// What a rollback says about app and service data (ADR 0260): it moves to
+/// the restored system as this one shuts down, and which of it a newer
+/// version of its app wrote than the restored system has.
+pub(crate) fn data_preview((units, newer): &(usize, Vec<appdata::Newer>)) -> Vec<String> {
+    let mut out = Vec::new();
+    if *units > 0 {
+        out.push(format!(
+            "App and service data is not rolled back: {units} {} in /var/lib, /var/opt, /var/spool and /srv {} to the restored system as this one shuts down.",
+            if *units == 1 { "place" } else { "places" },
+            if *units == 1 { "moves" } else { "move" },
+        ));
+    }
+    for n in newer {
+        out.push(match &n.restored {
+            Some(r) => format!(
+                "  /{} was last written by {} {}; the restored system has {r}, which may not open it. `sudo simurvan update` brings the newer version back.",
+                n.unit, n.package, n.wrote
+            ),
+            None => format!(
+                "  /{} belongs to {} {}, which the restored system does not have; `sudo simurvan update --add {}` installs it again.",
+                n.unit, n.package, n.wrote, n.package
+            ),
+        });
+    }
+    out
+}
+
+/// `simurvan rollback --bring-back [KEPT]` (ADR 0260).
+pub fn bring_back(kept: &str) -> ExitCode {
+    let m = Machine::system();
+    let kept = (!kept.is_empty()).then_some(kept);
+    match appdata::ask(&m, kept) {
+        Ok(name) => {
+            say!(
+                "The app and service data in {name} moves into your system at the next boot, before any service starts."
+            );
+            say!(
+                "Where your system wrote to the same place since, that is kept beside it as NAME.simurvan-kept-<id>."
+            );
+            say!("Reboot to do it now: `systemctl reboot`.");
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(&e),
+    }
+}
+
+/// `simurvan rollback --data-at boot|shutdown`, run by
+/// simurvan-appdata.service (ADR 0260): carry a rollback's data, then (at
+/// boot) make every data place its own subvolume.
+pub fn appdata(when: &str) -> ExitCode {
+    let m = Machine::system();
+    let at = if when == "shutdown" {
+        appdata::When::Shutdown
+    } else {
+        appdata::When::Boot
+    };
+    // Started after boot (to arm its stop): nothing to do at start, as
+    // services are running.
+    if at == appdata::When::Boot && !appdata::at_early_boot(&m) {
+        return ExitCode::SUCCESS;
+    }
+    let mut code = ExitCode::SUCCESS;
+    match appdata::carry(&m, at) {
+        Ok(Some(c)) => {
+            say!(
+                "App and service data from {}: {} moved into the restored system.",
+                c.kept_as,
+                c.moved.len()
+            );
+            for (u, a) in &c.aside {
+                say!("  /{u}: what this system wrote there is kept as {a}");
+            }
+            for (u, why) in &c.left {
+                tell!(
+                    "  /{u} stays in {} ({why}); `sudo simurvan rollback --bring-back` tries again at the next boot",
+                    c.kept_as
+                );
+            }
+            for n in &c.newer {
+                tell!(
+                    "  /{} was last written by {} {}; this system has {}",
+                    n.unit,
+                    n.package,
+                    n.wrote,
+                    n.restored.as_deref().unwrap_or("none")
+                );
+            }
+        }
+        Ok(None) => {}
+        Err(e) => {
+            tell!("error: app and service data was not moved: {e}");
+            code = ExitCode::from(EXIT_FAILED);
+        }
+    }
+    if at == appdata::When::Boot {
+        match appdata::settle(&m) {
+            Ok(s) => {
+                if !s.converted.is_empty() {
+                    say!(
+                        "App and service data: {} places became their own subvolumes (kept out of rollbacks).",
+                        s.converted.len()
+                    );
+                }
+                for u in &s.nested {
+                    say!("  /{u} stays inside the root: it holds btrfs subvolumes of its own");
+                }
+                for (u, why) in &s.left {
+                    tell!("  /{u} stays inside the root, not kept out of rollbacks: {why}");
+                }
+            }
+            Err(simurvan_system::Error::Layout(_)) => {}
+            Err(e) => {
+                tell!("error: app and service data places: {e}");
+                code = ExitCode::from(EXIT_FAILED);
+            }
+        }
+    }
+    code
 }
 
 /// `simurvan update --dry-run --json` (ADR 0210): the upgrades for the

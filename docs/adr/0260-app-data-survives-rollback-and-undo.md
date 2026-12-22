@@ -1,0 +1,175 @@
+# ADR 0260: App and service data survives a rollback and an undone update
+
+- Status: proposed (2026-12-22)
+- Date: 2026-12-22
+- Builds on: ADR 0008 (rollback by subvolume swap), ADR 0009 (the update journal), ADR 0094 (a rollback cut off anywhere still boots), ADR 0095 (an update journal belongs to the root that wrote it)
+- Changes: `simurvan rollback` (a carry record before the swap, what it says about data, `--bring-back`), the undo of a failed update (a snapper filter of data), a new boot and shutdown service `simurvan-appdata.service`, `simurvan doctor` (`app-data`), the end-to-end test
+
+## Context
+
+Saman (2026-12-22 02:27): the data of apps and services is rolled back
+with the system. The btrfs layout has `@` (`/`), `@home`, `@snapshots`,
+`@log` (`/var/log`) and `@pkg` (`/var/cache/pacman/pkg`), so everything in
+`/var/lib` (database clusters, container images and volumes, virtual
+machine disks, model files), `/srv`, `/var/spool` and `/var/opt` lives in
+`@`. `simurvan rollback N` replaces `@` with a copy of snapshot N and keeps
+the old root as `@.broken-<id>`: every write since snapshot N, days of a
+database's work, vanishes from the running system without a word, and
+the person is not told it is in `@.broken-<id>`. The undo of a failed
+update (`snapper undochange pre..post`) takes back every file anything
+wrote during the update window, a service's included. Snapshots of `@`
+also pin every block of that data, so a container store that churns
+fills the disk through old snapshots.
+
+He asked for a permanent fix for every app and service, not a list of
+databases: principled, efficient, and transparent.
+
+## Decision
+
+1. **The rule.** Under the data roots `/var/lib`, `/var/opt`,
+   `/var/spool` and `/srv` (FHS: variable state of apps, and data the
+   machine serves), every path pacman's local database lists as a
+   package's file or directory is *system state*, and so are three records
+   that only mean something beside the package versions they came with:
+   `/var/lib/pacman` (the database itself), `/var/lib/simurvan` (this
+   system's own records) and `/var/lib/dkms` (modules built for the
+   installed kernels). Everything else there is *data*: what apps and
+   services create at run time. The unit of data is the topmost path no
+   package lists, an entry of a data root or of a package's directory
+   below one (`/var/lib/docker`, `/var/lib/postgres/data`, `/srv/www`).
+   pacman's database is the truth of ownership, as for `pacman -Qo`; the
+   rule names no app, so it covers apps that do not exist yet. Paths
+   mounted from elsewhere are not in `@` and are left alone; a directory
+   with a mount further down is not one unit, each of its entries beside
+   the mount is. System state
+   (`/usr`, `/etc`, `/boot`'s kernel copy, package files anywhere, the
+   three records) goes back with a rollback and an undo as before.
+2. **Each data unit is its own subvolume nested in `@`.**
+   `simurvan-appdata.service` runs `simurvan rollback --data-at boot`
+   before `sysinit.target`, so before any ordinary service starts: every
+   directory unit that is not yet a subvolume gets one beside it
+   (`.NAME.simurvan-new`), a reflinked copy (`cp -aT --reflink=auto`, a
+   metadata copy on btrfs; the No_COW attribute of a database's directory
+   is set on the copy first, or its reflinks would fail), the copy is
+   synced, then one `renameat2(RENAME_EXCHANGE)` makes the subvolume the
+   unit and the old tree goes. A snapshot does not descend into nested
+   subvolumes, so root snapshots stop holding data (they stay small), and
+   `snapper undochange` never sees it. This needs no journal: a cut-off
+   leaves a `.NAME.simurvan-new` that is a subvolume (an unfinished copy;
+   the unit is untouched) or one that is not (the old tree after the
+   exchange), and the next boot removes it and goes on. Existing machines
+   move in place at the first boot after `simurvan update` brings this
+   version (the package enables the service); a fresh install starts with
+   no data, and each unit becomes a subvolume at the boot after it first
+   appears. A unit that holds subvolumes of its own (a container store on
+   btrfs's own storage driver) stays as it is, said by the service: a copy
+   would turn them into plain directories.
+3. **An undone update keeps the data.** Before `snapper undochange`, the
+   undo writes the snapper filter `/etc/snapper/filters/simurvan-data.txt`
+   (snapper(8), FILTERS: each line is an `fnmatch` pattern with
+   `FNM_LEADING_DIR`, applied to every comparison snapper makes, cached
+   ones included) with every data unit of the live root and of the pre
+   snapshot, by what either package database lists, and itself. So the
+   data stays as the update window left it, subvolume or not, at no cost:
+   nothing is copied. Package files are still put back whole from the pre
+   snapshot (`pkgfiles`), which never touches a path no package lists.
+4. **A rollback carries the data to the restored root.** Before its swap,
+   `simurvan rollback` writes a carry record (`/.snapshots/.simurvan-carry`,
+   in `@snapshots`, which no rollback replaces) with its id and the
+   `boot_id`. The data units move from the kept root into `@` while the
+   machine shuts down: the same service's stop runs after every ordinary
+   service has stopped (they are ordered after `sysinit.target`, the
+   service before it), so nothing writes them. On the boot the update
+   that brought the service was installed in, it is enabled but not
+   running, so `simurvan rollback` starts it (its start does nothing
+   outside early boot: `sysinit.target` is already active) and its stop
+   runs at this shutdown. A subvolume moves by one
+   rename across subvolumes (`btrfs_rename` allows a subvolume root to),
+   O(1) whatever its size; a unit not yet a subvolume (made since the
+   boot) is reflinked into a new subvolume. In a snapshot taken after the
+   units became subvolumes, each unit is btrfs's empty stand-in for a
+   nested subvolume (inode 2, `BTRFS_EMPTY_SUBVOL_DIR_OBJECTID`): btrfs
+   refuses to rename it, and an exchange with it aborts the transaction
+   and leaves the filesystem read-only, so it is only ever removed with
+   `rmdir` (`btrfs_unlink_subvol`), never set aside, exchanged or made a
+   subvolume. Until its data comes, nothing can write into it, so a
+   service cannot start a second copy of its data beside the real one.
+   A copy of the unit from an older snapshot is set aside first and
+   removed once the unit is in place (snapshot N still has it). Each step is recorded before it is taken, so
+   a cut-off is finished by the next run. After a power cut before the
+   shutdown, the restored root's first boot does it before any service,
+   when `journalctl --list-boots` says the boot before it was the
+   rollback's; the record notes that boot before it moves anything, so
+   when that early carry is itself cut off (no service ran either) the
+   boot after finishes it. An early carry that ends with a place left, or with an error
+   clears the note, since services start next. At any later moment the restored system may have written in
+   those places, so nothing moves on its own; `simurvan doctor` says so,
+   and `sudo simurvan rollback --bring-back` moves them at the next boot,
+   keeping what the restored system wrote beside each one as
+   `.NAME.simurvan-kept-<id>`. The same command brings in the data of a
+   kept root made before this decision (`--bring-back @.broken-<id>`).
+5. **Data a newer app version wrote.** A unit belongs to the package that
+   lists the nearest directory above it below its data root, else to the
+   package named as its first part (`/var/lib/docker`: docker). When that
+   package is newer in the root being replaced than in snapshot N
+   (pacman's version order, `vercmp`), `simurvan rollback` says so before
+   the reboot, names both versions and says that `sudo simurvan update`
+   brings the newer one back; the carry's report and `simurvan doctor`
+   say it again. The data is never changed or deleted for it: a database
+   server refusing a newer data directory is told plainly instead of
+   finding it silently replaced by an older copy.
+6. **Transparency.** `simurvan rollback` says how many data places move
+   and when; the undo says the data was kept; the service writes what it
+   moved, set aside or left by design to the journal, and what it could not do to
+   the console too (it runs at every boot, which goes from the firmware's
+   logo straight to the login screen, ADR 0180); the last carry's report is
+   `/var/lib/simurvan/appdata/last-carry`; `simurvan doctor`'s `app-data`
+   row warns while a kept root holds data that was not carried, with the
+   one command that brings it in. Nothing deletes `@.broken-<id>` on its
+   own, and `btrfs subvolume delete` refuses one that still holds a data
+   subvolume.
+
+## Options weighed
+
+- **Top-level subvolumes for a list of data directories** (a subvolume
+  each for docker, libvirt, postgres, mysql, ollama, mounted by fstab):
+  O(1) and common, but a hand list. An app not on it is still rolled
+  back, and every new app means a new release and a migration.
+- **One persistent `@var` or `@varlib` subvolume**: covers everything,
+  but `/var/lib/pacman` and every package's file under `/var/lib` would no
+  longer roll back with the packages; pacman's database out of step with
+  `/usr` breaks the machine. Moving the database elsewhere breaks every
+  tool that expects it there.
+- **Carry by copy at every rollback** (no subvolumes): generic, but every
+  rollback walks and reflinks every file of every store (minutes for a
+  container store with millions of files, at shutdown), and snapshots
+  keep pinning the data.
+- **`snapper undochange` restricted to package files** (passing the
+  changed package files on the command line): fixes the undo only, and a
+  full upgrade changes more paths than one command line holds.
+- **Chosen: the rule above, units as nested subvolumes, the snapper
+  filter for undo, and the carry at shutdown.** Generic by pacman's
+  ownership, O(1) per rollback once a unit is a subvolume, smaller
+  snapshots, the undo costs nothing, every step cut-off safe, and the
+  rollback's own swap and recovery (ADR 0094) unchanged.
+
+## Consequences
+
+- Rolling back no longer restores old app data. A person who wants a
+  database as it was at snapshot N reads it from the snapshot's place in
+  the kept root or restores it with the app's own tools; the data in the
+  snapshots taken before this decision is still there.
+- Caches that packages' hooks build under `/var/lib` (a catalog, an
+  index) are carried like any data; their hooks build them again on the
+  next change of their packages.
+- The first boot after the update makes every existing unit a subvolume:
+  a metadata walk of each store, once. A unit with subvolumes of its own
+  is left inside the root and is carried by nothing; the service names
+  it at every boot.
+- The data written between `simurvan rollback` and the shutdown is in
+  the kept root until the shutdown moves it, and is carried with the rest.
+- Not checked on real hardware or a real session: the rule, the
+  conversion, the undo filter and the carry are tested on stand-in btrfs
+  trees (every cut-off point of the conversion and the carry) and in the
+  aarch64 VM end-to-end test (app data written during an undone update and
+  after a rolled-back snapshot is kept, and becomes a subvolume).

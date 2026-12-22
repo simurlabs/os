@@ -498,6 +498,11 @@ unit_ok() { # unit_ok FILE
                 Service:ProtectKernelLogs | Service:ProtectControlGroups | Service:RestrictSUIDSGID | \
                 Service:RestrictRealtime | Service:RestrictNamespaces | Service:LockPersonality | \
                 Service:MemoryDenyWriteExecute | Service:SystemCallArchitectures) ;;
+            # App data kept out of rollbacks (ADR 0260): an early-boot unit
+            # (ordered before sysinit.target, which default dependencies
+            # would order it after: a cycle), started only on a writable
+            # root, whose stop moves a rollback's data at shutdown.
+            Unit:DefaultDependencies | Unit:ConditionPathIsReadWrite | Service:ExecStop) ;;
             Install:WantedBy | Timer:OnBootSec | Timer:OnUnitInactiveSec | Timer:AccuracySec) ;;
             *) echo "$f:$n: $key is not a key Simurvan's units use in [$sec]"; return 1 ;;
         esac
@@ -507,7 +512,9 @@ unit_ok() { # unit_ok FILE
                     [[ $u =~ ^[A-Za-z0-9@_.-]+\.(service|target|timer|socket|mount)$ ]] || { echo "$f:$n: $u is not a unit name"; return 1; }
                 done ;;
             ExecStart) execs=$((execs + 1)); [[ $val =~ ^-?/ ]] || { echo "$f:$n: ExecStart needs an absolute path"; return 1; } ;;
-            ExecStartPre | ExecCondition) [[ $val =~ ^-?/ ]] || { echo "$f:$n: $key needs an absolute path"; return 1; } ;;
+            ExecStartPre | ExecCondition | ExecStop) [[ $val =~ ^-?/ ]] || { echo "$f:$n: $key needs an absolute path"; return 1; } ;;
+            ConditionPathIsReadWrite) [[ $val =~ ^!?/ ]] || { echo "$f:$n: $key needs an absolute path"; return 1; } ;;
+            DefaultDependencies) [[ $val == no ]] || { echo "$f:$n: $key=$val (yes is the default: leave it out)"; return 1; } ;;
             NotifyAccess) [[ $val =~ ^(main|exec|all)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
             DynamicUser | PrivateNetwork | NoNewPrivileges | ProtectKernelTunables | ProtectKernelModules | ProtectKernelLogs | \
                 ProtectControlGroups | RestrictSUIDSGID | RestrictRealtime | RestrictNamespaces | LockPersonality | \
@@ -533,12 +540,29 @@ unit_ok() { # unit_ok FILE
             StandardOutput | StandardError) [[ $val =~ ^(journal|journal\+console|null|tty)$ ]] || { echo "$f:$n: $key=$val"; return 1; } ;;
         esac
     done <"$f"
+    # systemd.special(7): a unit without default dependencies that should
+    # stop at shutdown says so itself.
+    if grep -qx 'DefaultDependencies=no' "$f" && ! { grep -qE '^Conflicts=(.* )?shutdown\.target( |$)' "$f" &&
+        grep -qE '^Before=(.* )?shutdown\.target( |$)' "$f"; }; then
+        echo "$f: DefaultDependencies=no without Conflicts= and Before=shutdown.target"
+        return 1
+    fi
     [[ $f == *.timer ]] || ((execs == 1)) || { echo "$f: $execs ExecStart lines"; return 1; }
     grep -qx '\[Unit\]' "$f" || { echo "$f: no [Unit]"; return 1; }
 }
 for f in "$U"/*.service "$U"/*.timer; do
     check "unit ${f##*/} reads as a unit" unit_ok "$f"
 done
+
+# ADR 0260 within ADR 0180 (from the firmware's logo straight to the login
+# screen, no text between): simurvan-appdata.service runs at every boot,
+# so what it did goes to the journal only; what went wrong (stderr) is
+# also on the console.
+D=$U/simurvan-appdata.service
+check "the app-data unit's routine lines stay off the boot screen" grep -qx 'StandardOutput=journal' "$D"
+check "... its problems are on the console too" grep -qx 'StandardError=journal+console' "$D"
+check "... which is where the command says them" grep -qF 'tell!("error: app and service data places: {e}");' "$ROOT/crates/simurvan-cli/src/sys_cmds.rs"
+check "... a place that could not become a subvolume included" grep -qF 'tell!("  /{u} stays inside the root, not kept out of rollbacks: {why}");' "$ROOT/crates/simurvan-cli/src/sys_cmds.rs"
 
 # ---- SH-M3: apps-online (Chromium, ADR 0028) shares the update's lock
 # with hardware-later at the same boot: another update holding it is

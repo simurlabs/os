@@ -169,6 +169,10 @@ CONF
         [[ $(cat /usr/share/e2e/version) == 2 ]] &&
         [[ $(sha /boot/initramfs-linux.img) == $(cat "$STATE/initramfs.v2") ]] &&
         pass "D deleted initramfs detected, undone, kernel files back in /boot" || fail "D boot undo" "$o"
+    # ADR 0260: what a service wrote under /var/lib during that update is
+    # app data, kept by the undo.
+    [[ $(cat /var/lib/e2e-app/during-update 2>/dev/null) == 4 ]] && grep -q 'App and service data' <<<"$o" &&
+        pass "D app data written during the undone update is kept" || fail "D app data kept" "$(ls -la /var/lib/e2e-app 2>&1) $o"
 
     # E-G. refusals change nothing.
     install -d -m 0700 /run/simurvan/lock
@@ -194,6 +198,9 @@ CONF
         pass "rollback --list shows the pre-update snapshot" || fail "rollback --list" "$o"
 
     # H. roll back to before update B; takes effect at the next boot.
+    # App data written after that snapshot must move to the restored root
+    # as this one shuts down (ADR 0260).
+    echo "after-b" >/var/lib/e2e-app/after-snapshot
     pre=$(cat "$STATE/pre_b" 2>/dev/null || echo 0)
     o=$(out_of simurvan rollback "$pre")
     printf '%s\n' "$o" >>"$STATE/log"
@@ -218,7 +225,13 @@ stage2() {
     kept=$(find "$top" -maxdepth 1 -name '@.broken-*' -printf '%f\n' | head -n1)
     [[ -n $kept && -f $top/$kept/etc/e2e-marker && $(cat "$top/$kept/etc/e2e-marker") == after-update ]] &&
         pass "the previous root is kept as $kept" || fail "kept root" "$(ls "$top")"
+    [[ -n $kept && ! -e $top/$kept/var/lib/e2e-app ]] &&
+        pass "the kept root holds no app data any more" || fail "app data left in the kept root" "$(ls "$top/$kept/var/lib" 2>&1)"
     umount "$top"
+    [[ $(cat /var/lib/e2e-app/after-snapshot 2>/dev/null) == after-b && $(cat /var/lib/e2e-app/during-update 2>/dev/null) == 4 ]] &&
+        pass "app data written after the snapshot survived the rollback (ADR 0260)" || fail "app data after rollback" "$(ls -la /var/lib/e2e-app 2>&1)"
+    btrfs subvolume show /var/lib/e2e-app >/dev/null 2>&1 &&
+        pass "the app's data is its own subvolume" || fail "app data subvolume" "$(btrfs subvolume show /var/lib/e2e-app 2>&1)"
     ! grep -E '[[:space:]]btrfs[[:space:]]' /etc/fstab | grep -q subvolid= && pass "fstab mounts by name" || fail "fstab"
     local pre
     pre=$(cat "$STATE/pre_b")
@@ -226,6 +239,7 @@ stage2() {
     local doc
     doc=$(simurvan doctor 2>&1)
     grep -q '^\[ ok \] rollback' <<<"$doc" && pass "doctor: rollback layout still ok" || fail "doctor after rollback" "$(grep rollback <<<"$doc")"
+    grep -q '^\[ ok \] app-data' <<<"$doc" && pass "doctor: no app data left behind" || fail "doctor app-data" "$(grep -A3 app-data <<<"$doc")"
 
     # The rolled-back system updates normally again.
     publish 2

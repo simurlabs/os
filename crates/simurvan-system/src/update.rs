@@ -1833,6 +1833,9 @@ fn undo<E: Exec>(
     // The Limine config from before the state facts changed it (it is on
     // the EFI partition, outside every snapshot).
     state::restore_config(m)?;
+    // App and service data stays as the update window left it (ADR 0260):
+    // snapper's filter keeps every data unit out of the undo.
+    crate::appdata::write_filter(m, &m.path(&format!("/.snapshots/{pre}/snapshot")), &post_db)?;
     // Without a post snapshot, `pre..0` compares with the live system.
     snapper::undochange(&m.exec, pre, post.unwrap_or(0))?;
     // snapper misses content changes that kept their mtime; package files
@@ -3354,6 +3357,65 @@ mod tests {
         );
         assert!(m.exec.done(), "{:?}", m.exec.seen());
         assert_eq!(phase(r), "finished");
+    }
+
+    #[test]
+    fn an_undone_update_keeps_the_data_services_wrote_meanwhile() {
+        // ADR 0260: the undo's snapper filter names every data place, of
+        // the live root and of the pre snapshot, and nothing a package
+        // lists.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        thermald_later(r);
+        let cp = snap_dbs(r, 70, Some(71));
+        write(
+            r,
+            "var/lib/postgres/data/base/1",
+            "written during the update",
+        );
+        write(
+            r,
+            ".snapshots/70/snapshot/var/lib/gone-since/x",
+            "only before",
+        );
+        crate::pkgfiles::tests::add_pkg(
+            &r.join(".snapshots/71/snapshot"),
+            "shipped",
+            "1-1",
+            &["var/lib/shipped/", "var/lib/shipped/defaults.conf"],
+        );
+        write(r, "var/lib/shipped/defaults.conf", "a package's");
+        let s = healthy(
+            add_thermald(70)
+                .effect(ADD_THERMALD, install_thermald(r.to_owned()), Reply::Code(0))
+                .fail("mkinitcpio -P", "==> ERROR: no room")
+                .out(&post(70), "71\n")
+                .out("snapper --no-dbus -c root status 70..71", "")
+                .out("snapper --no-dbus -c root undochange 70..71", "")
+                .out(&cp, ""),
+            &[],
+        );
+        let m = machine(r, s);
+        let got = run(
+            &m,
+            &Options {
+                add: vec!["thermald".into()],
+                ..opts()
+            },
+        );
+        assert!(matches!(&got, Ok(Outcome::Undone { .. })), "{got:?}");
+        let filter = read(&r.join("etc/snapper/filters/simurvan-data.txt"));
+        let lines: Vec<&str> = filter.lines().filter(|l| l.starts_with('/')).collect();
+        assert!(lines.contains(&"/var/lib/postgres"), "{filter}");
+        assert!(lines.contains(&"/var/lib/gone-since"), "{filter}");
+        assert!(
+            !lines.iter().any(|l| l.starts_with("/var/lib/shipped")),
+            "{filter}"
+        );
+        assert!(
+            !lines.iter().any(|l| l.starts_with("/var/lib/simurvan")),
+            "{filter}"
+        );
     }
 
     /// A row left for later with nothing to install (ADR 0045, ADR 0046):

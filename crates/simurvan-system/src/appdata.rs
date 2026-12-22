@@ -1,0 +1,2118 @@
+//! App and service data stays out of rollbacks and undone updates
+//! (ADR 0260).
+//!
+//! A rollback replaces `@` with a copy of a snapshot, and the undo of a
+//! failed update runs `snapper undochange`; both act on everything inside
+//! `@`. Packages are system state and must go back with them; what apps and
+//! services write at run time under the data roots (a database cluster,
+//! container images and volumes, virtual machine disks, mail spools, model
+//! files) is data and must not.
+//!
+//! **The rule.** Under the data roots ([`DATA_ROOTS`]: `/var/lib`,
+//! `/var/opt`, `/var/spool`, `/srv`) every path pacman's local database
+//! lists as a package's file or directory is system state, and so is a
+//! fixed short list of records that only make sense with the package
+//! versions beside them ([`SYSTEM_STATE`]: pacman's own database, simurvan's
+//! records, DKMS's built modules). Everything else there is data. A *data
+//! unit* is the topmost such path: an entry of a data root, or of a
+//! package-owned directory below one, that no package lists
+//! (`/var/lib/docker`, `/var/lib/postgres/data`). The rule names no app, so
+//! it covers apps that do not exist yet; pacman's database is the truth of
+//! ownership, as it is for `pacman -Qo`. Paths mounted from elsewhere are
+//! not in `@` and are left alone.
+//!
+//! **Where units live.** Each directory unit becomes its own btrfs
+//! subvolume nested in `@` ([`settle`], at boot before any service starts).
+//! A snapshot of `@` does not descend into nested subvolumes, so root
+//! snapshots stay small and `snapper undochange` never sees the data; a
+//! subvolume can be renamed into another subvolume in one step
+//! (`btrfs_rename` allows a subvolume root to move across subvolumes), so
+//! moving it to a restored root is O(1) whatever its size.
+//!
+//! **Undo.** Before `snapper undochange`, [`write_filter`] lists every unit
+//! of the live root and of the pre snapshot in the snapper filter
+//! [`FILTER`] (snapper(8), FILTERS: `fnmatch` with `FNM_LEADING_DIR`), so
+//! snapper leaves them, subvolume or not, as the update window left them.
+//!
+//! **Rollback.** `simurvan rollback` writes a carry record ([`CARRY`], in
+//! `@snapshots`, which no rollback replaces) before its swap. The units
+//! move from the kept root (`@.broken-<id>`) to the restored `@` while the
+//! machine shuts down, after every service has stopped
+//! (`simurvan-appdata.service` is ordered before `sysinit.target`, so it
+//! stops after them; `simurvan rollback` starts it when the update that
+//! brought it has not been booted yet), or, after a power cut, at the
+//! restored root's first boot before any service (and at the boot after
+//! one whose early carry was itself cut off). Any later moment would replace data the
+//! restored system already wrote, so then nothing moves on its own: doctor
+//! says so and `simurvan rollback --bring-back` moves them at the next boot,
+//! keeping what the restored system wrote beside each one.
+
+use crate::pkgfiles::{Db, read_db};
+use crate::{Error, Exec, Machine, layout};
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+/// Where runtime data of apps and services lives (FHS 3.0 §5.8, §5.12,
+/// §5.14, §3.17).
+pub const DATA_ROOTS: [&str; 4] = ["var/lib", "var/opt", "var/spool", "srv"];
+/// System state under a data root that no package lists but that belongs
+/// to the package versions beside it: rolled back with them.
+pub const SYSTEM_STATE: [&str; 3] = ["var/lib/pacman", "var/lib/simurvan", "var/lib/dkms"];
+/// The infix of every name this module makes beside a unit; such a name is
+/// never a unit itself.
+const OURS: &str = ".simurvan-";
+/// The snapper filter that keeps every unit out of `undochange`.
+pub const FILTER: &str = "/etc/snapper/filters/simurvan-data.txt";
+/// The carry record of the last rollback, in `@snapshots`.
+pub const CARRY: &str = "/.snapshots/.simurvan-carry";
+/// What the last carry did, in the root it carried into.
+pub const REPORT: &str = "/var/lib/simurvan/appdata/last-carry";
+const VERSION: &str = "1";
+
+/// Every path the packages in `dbs` list, without the trailing `/`.
+#[must_use]
+pub fn owned(dbs: &[&Db]) -> BTreeSet<String> {
+    dbs.iter()
+        .flat_map(|db| db.values())
+        .flat_map(|(_, files)| files.iter())
+        .map(|f| f.trim_end_matches('/').to_owned())
+        .collect()
+}
+
+/// Mount points other than `/`, relative to it: what is mounted there is
+/// not in `@`.
+fn mount_points<E: Exec>(m: &Machine<E>) -> Vec<String> {
+    let text = std::fs::read_to_string(m.path("/proc/self/mountinfo")).unwrap_or_default();
+    layout::parse_mountinfo(&text)
+        .into_iter()
+        .map(|mt| mt.mount_point.trim_start_matches('/').to_owned())
+        .filter(|p| !p.is_empty())
+        .collect()
+}
+
+/// Whether `a` is `b` or below it.
+fn within(a: &str, b: &str) -> bool {
+    a == b || a.strip_prefix(b).is_some_and(|r| r.starts_with('/'))
+}
+
+/// The data units of the root at `root`, relative to it, sorted: see the
+/// module. `owned` is what the packages list; `mounts` the mount points
+/// (what is mounted on a path, or on a path above it, is not in `@`; a
+/// directory with a mount further down is not one unit, its entries
+/// beside the mount are).
+#[must_use]
+pub fn units(root: &Path, owned: &BTreeSet<String>, mounts: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for top in DATA_ROOTS {
+        let is_dir = std::fs::symlink_metadata(root.join(top)).is_ok_and(|md| md.is_dir());
+        if is_dir && !mounted_on(mounts, top) {
+            walk(root, top, owned, mounts, &mut out);
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Something is mounted on `rel` or on a directory above it.
+fn mounted_on(mounts: &[String], rel: &str) -> bool {
+    mounts.iter().any(|mp| within(rel, mp))
+}
+
+fn walk(
+    root: &Path,
+    dir: &str,
+    owned: &BTreeSet<String>,
+    mounts: &[String],
+    out: &mut Vec<String>,
+) {
+    let Ok(entries) = std::fs::read_dir(root.join(dir)) else {
+        return;
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| !n.contains(OURS) && !n.contains('\n'))
+        .collect();
+    names.sort();
+    for name in names {
+        let rel = format!("{dir}/{name}");
+        if SYSTEM_STATE.contains(&rel.as_str()) || mounted_on(mounts, &rel) {
+            continue;
+        }
+        let is_dir = || std::fs::symlink_metadata(root.join(&rel)).is_ok_and(|md| md.is_dir());
+        if owned.contains(&rel) {
+            if is_dir() {
+                walk(root, &rel, owned, mounts, out);
+            }
+        } else if !mounts.iter().any(|mp| within(mp, &rel)) {
+            out.push(rel);
+        } else if is_dir() {
+            // Something is mounted further down: what is beside it is
+            // still in `@`, each entry its own unit.
+            walk(root, &rel, owned, mounts, out);
+        }
+    }
+}
+
+/// `rel` as an `fnmatch` pattern that matches only itself.
+fn pattern(rel: &str) -> String {
+    let mut p = String::from("/");
+    for c in rel.chars() {
+        if matches!(c, '*' | '?' | '[' | ']' | '\\') {
+            p.push('\\');
+        }
+        p.push(c);
+    }
+    p
+}
+
+/// The text of [`FILTER`] for these units: the file itself first, so an
+/// undo never takes back the list it is reading.
+#[must_use]
+pub fn filter_text(units: &BTreeSet<String>) -> String {
+    let mut s = format!(
+        "# simurvan (ADR 0260): app and service data, kept out of `snapper undochange`.\n# Written before every undo; do not edit.\n{FILTER}\n"
+    );
+    for u in units {
+        s.push_str(&pattern(u));
+        s.push('\n');
+    }
+    s
+}
+
+/// Write [`FILTER`] for an undo back to the snapshot at `pre_root`: the
+/// units of the live root and of the snapshot, by what either database
+/// (the snapshot's and `post_db`, the one after the update) lists. Returns
+/// how many units it keeps.
+///
+/// # Errors
+///
+/// Fails when the filter cannot be written: the undo must not then go on
+/// and take the data back.
+pub fn write_filter<E: Exec>(
+    m: &Machine<E>,
+    pre_root: &Path,
+    post_db: &Db,
+) -> Result<usize, Error> {
+    let pre_db = read_db(pre_root).unwrap_or_default();
+    let owned = owned(&[&pre_db, post_db]);
+    let mounts = mount_points(m);
+    let all: BTreeSet<String> = units(&m.root, &owned, &mounts)
+        .into_iter()
+        .chain(units(pre_root, &owned, &mounts))
+        .collect();
+    crate::fail_point("appdata:filter")?;
+    crate::write_atomic(&m.path(FILTER), filter_text(&all).as_bytes())?;
+    Ok(all.len())
+}
+
+/// The subvolumes of the filesystem holding `at`, by their path from the
+/// top level (`@/var/lib/machines`), as `btrfs subvolume list` prints them.
+fn subvolumes<E: Exec>(m: &Machine<E>, at: &Path) -> Result<BTreeSet<String>, Error> {
+    let out = m
+        .exec
+        .output("btrfs", &["subvolume", "list", &at.to_string_lossy()])?;
+    Ok(out
+        .lines()
+        .filter_map(|l| l.split_once(" path ").map(|(_, p)| p.to_owned()))
+        .collect())
+}
+
+/// The inode number btrfs gives the empty directory a snapshot shows where
+/// its subvolume held a nested one (`BTRFS_EMPTY_SUBVOL_DIR_OBJECTID`). It
+/// stands for a subvolume that lives elsewhere: btrfs refuses to rename it
+/// (`btrfs_rename`: `-ENOTEMPTY`), and an exchange with it aborts the
+/// transaction (`btrfs_rename_exchange` takes it for an inode of its own),
+/// which leaves the filesystem read-only. Only `rmdir` may touch it
+/// (`btrfs_unlink_subvol`).
+const PLACEHOLDER_INO: &str = "2";
+
+/// Whether `path` is such a placeholder: an empty directory with that
+/// inode number.
+fn placeholder<E: Exec>(m: &Machine<E>, path: &Path) -> bool {
+    std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_none())
+        && m.exec
+            .output("stat", &["-c", "%i", "--", &s(path)])
+            .is_ok_and(|o| o.trim() == PLACEHOLDER_INO)
+}
+
+/// `rel`'s sibling named for this module's `what` (`.name.simurvan-new`).
+fn beside(rel: &str, what: &str) -> String {
+    let (dir, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+    format!("{dir}/.{name}{OURS}{what}")
+}
+
+/// Whether `path` carries btrfs's `No_COW` attribute (`lsattr -d`): a copy
+/// must have it too, or the reflink of a `No_COW` file fails.
+fn nocow<E: Exec>(m: &Machine<E>, path: &Path) -> bool {
+    m.exec
+        .output("lsattr", &["-d", &path.to_string_lossy()])
+        .is_ok_and(|o| o.split_whitespace().next().is_some_and(|f| f.contains('C')))
+}
+
+fn s(p: &Path) -> String {
+    p.to_string_lossy().into_owned()
+}
+
+/// A new subvolume at `dst` holding a reflinked copy of directory `src`
+/// (owner, mode, times, ACLs, xattrs), on disk when this returns.
+fn copy_into_subvolume<E: Exec>(m: &Machine<E>, src: &Path, dst: &Path) -> Result<(), Error> {
+    m.exec.output("btrfs", &["subvolume", "create", &s(dst)])?;
+    if nocow(m, src) {
+        m.exec.output("chattr", &["+C", &s(dst)])?;
+    }
+    crate::fail_point("appdata:copy")?;
+    m.exec
+        .output("cp", &["-aT", "--reflink=auto", &s(src), &s(dst)])?;
+    m.exec.output("sync", &[]).map(drop)
+}
+
+/// Remove `path`: a subvolume (`subvol`) or a tree that holds none.
+fn remove<E: Exec>(m: &Machine<E>, path: &Path, subvol: bool) -> Result<(), Error> {
+    if subvol {
+        m.exec
+            .output("btrfs", &["subvolume", "delete", &s(path)])
+            .map(drop)
+    } else {
+        m.exec
+            .output("rm", &["-rf", "--one-file-system", "--", &s(path)])
+            .map(drop)
+    }
+}
+
+/// What [`settle`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Settled {
+    /// Units that became subvolumes now.
+    pub converted: Vec<String>,
+    /// Units that hold btrfs subvolumes of their own (a container store on
+    /// btrfs's own driver), left as they are: a copy would make them plain
+    /// directories.
+    pub nested: Vec<String>,
+    /// Units that could not become subvolumes, with why.
+    pub left: Vec<(String, String)>,
+}
+
+/// Make every directory unit of the running root its own subvolume. Run at
+/// boot before any service starts (`simurvan-appdata.service`), so nothing
+/// writes the unit while it is copied. Each unit: a subvolume beside it
+/// (`.name.simurvan-new`), a reflinked copy (metadata only on btrfs), then
+/// one `renameat2(RENAME_EXCHANGE)` makes the subvolume the unit, and the
+/// old tree goes. A cut-off anywhere is finished by the next run from what
+/// is on disk alone: a leftover that is a subvolume is an unfinished copy
+/// (the unit is still the old tree), one that is not is the old tree after
+/// the exchange. A unit that holds subvolumes of its own (a container
+/// store on btrfs's own driver) is left as it is: a copy would make them
+/// plain directories.
+///
+/// # Errors
+///
+/// Fails when the root is not simurvan's btrfs layout or its subvolumes
+/// cannot be listed; one unit that fails is reported in `left`.
+pub fn settle<E: Exec>(m: &Machine<E>) -> Result<Settled, Error> {
+    if !m.is_root() {
+        return Err(Error::NotRoot);
+    }
+    layout::check_to_finish(m)?;
+    let db = read_db(&m.root)?;
+    let mut vols = subvolumes(m, &m.root)?;
+    let at = |rel: &str| format!("{}/{rel}", layout::ROOT_SUBVOL);
+    let mut done = Settled::default();
+    for u in units(&m.root, &owned(&[&db]), &mount_points(m)) {
+        let tmp_rel = beside(&u, "new");
+        let (unit, tmp) = (m.root.join(&u), m.root.join(&tmp_rel));
+        let step = (|| {
+            if std::fs::symlink_metadata(&tmp).is_ok() {
+                crate::fail_point("appdata:leftover")?;
+                remove(m, &tmp, vols.remove(&at(&tmp_rel)))?;
+            }
+            if vols.contains(&at(&u))
+                || !std::fs::symlink_metadata(&unit).is_ok_and(|md| md.is_dir())
+            {
+                return Ok(None);
+            }
+            let inner = format!("{}/", at(&u));
+            if vols.iter().any(|v| v.starts_with(&inner)) {
+                return Ok(Some(false));
+            }
+            if placeholder(m, &unit) {
+                return Err(Error::Invalid(
+                    "its data is in a kept root, not here (`simurvan doctor`)".into(),
+                ));
+            }
+            crate::fail_point("appdata:create")?;
+            copy_into_subvolume(m, &unit, &tmp)?;
+            crate::fail_point("appdata:exchange")?;
+            m.exec.output(
+                "mv",
+                &["--exchange", "--no-target-directory", &s(&unit), &s(&tmp)],
+            )?;
+            crate::fail_point("appdata:remove-old")?;
+            remove(m, &tmp, false)?;
+            Ok::<_, Error>(Some(true))
+        })();
+        match step {
+            Ok(Some(true)) => {
+                vols.insert(at(&u));
+                done.converted.push(u);
+            }
+            Ok(Some(false)) => done.nested.push(u),
+            Ok(None) => {}
+            Err(e) => done.left.push((u, e.to_string())),
+        }
+    }
+    Ok(done)
+}
+
+/// The carry record of one rollback.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Carry {
+    /// The rollback's id: its kept root is `@.broken-<id>`.
+    pub id: String,
+    pub number: u32,
+    /// `boot_id` of the boot the rollback ran in.
+    pub boot: String,
+    /// The person asked for it (`simurvan rollback --bring-back`): what
+    /// the restored root wrote since is kept beside each unit.
+    pub asked: bool,
+    /// Units whose copy is in place; only the old one is left to remove.
+    pub done: Vec<String>,
+    /// Units whose place in the restored root was set aside, and where.
+    pub aside: Vec<(String, String)>,
+    /// The boot whose early carry began and did not end: cut off before
+    /// any service started, so the next boot may finish it.
+    pub begun: String,
+}
+
+impl Carry {
+    /// The kept root it carries from (`@.broken-<id>`).
+    #[must_use]
+    pub fn kept(&self) -> String {
+        format!("{}.broken-{}", layout::ROOT_SUBVOL, self.id)
+    }
+    fn copy(&self) -> String {
+        format!("{}.rollback-{}", layout::ROOT_SUBVOL, self.id)
+    }
+    fn render(&self) -> String {
+        let mut s = format!(
+            "version={VERSION}\nid={}\nnumber={}\nboot={}\nasked={}\nbegun={}\n",
+            self.id,
+            self.number,
+            self.boot,
+            u8::from(self.asked),
+            self.begun
+        );
+        for d in &self.done {
+            let _ = writeln!(s, "done={d}");
+        }
+        for (u, a) in &self.aside {
+            let _ = writeln!(s, "aside={u} {a}");
+        }
+        s
+    }
+    fn parse(text: &str) -> Option<Self> {
+        let all = |key: &str| {
+            text.lines()
+                .filter_map(|l| l.strip_prefix(key).and_then(|r| r.strip_prefix('=')))
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        let one = |key: &str| all(key).into_iter().next();
+        if one("version").as_deref() != Some(VERSION) {
+            return None;
+        }
+        let id =
+            one("id").filter(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_alphanumeric()))?;
+        Some(Self {
+            id,
+            number: one("number")?.parse().ok()?,
+            boot: one("boot").unwrap_or_default(),
+            asked: one("asked").as_deref() == Some("1"),
+            begun: one("begun").unwrap_or_default(),
+            done: all("done"),
+            aside: all("aside")
+                .into_iter()
+                .filter_map(|l| l.split_once(' ').map(|(u, a)| (u.to_owned(), a.to_owned())))
+                .collect(),
+        })
+    }
+}
+
+/// The carry record, if one is waiting.
+///
+/// # Errors
+///
+/// Fails when it is there but cannot be read or parsed.
+pub fn pending<E: Exec>(m: &Machine<E>) -> Result<Option<Carry>, Error> {
+    let p = m.path(CARRY);
+    match std::fs::read_to_string(&p) {
+        Ok(t) => Carry::parse(&t).map(Some).ok_or_else(|| {
+            Error::Invalid(format!(
+                "{CARRY} cannot be read; check `simurvan doctor`, then remove it"
+            ))
+        }),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(crate::io_err(&p)(e)),
+    }
+}
+
+fn save<E: Exec>(m: &Machine<E>, c: &Carry) -> Result<(), Error> {
+    crate::write_atomic(&m.path(CARRY), c.render().as_bytes())
+}
+
+/// This boot's `boot_id`.
+#[must_use]
+pub fn this_boot<E: Exec>(m: &Machine<E>) -> String {
+    std::fs::read_to_string(m.path("/proc/sys/kernel/random/boot_id"))
+        .map(|s| s.trim().to_owned())
+        .unwrap_or_default()
+}
+
+/// Record, before its swap, that rollback `id` to `number` has data to
+/// carry. Called by `simurvan rollback`.
+///
+/// # Errors
+///
+/// Fails when the record cannot be written; the rollback then stops.
+pub fn begin<E: Exec>(m: &Machine<E>, id: &str, number: u32) -> Result<(), Error> {
+    save(
+        m,
+        &Carry {
+            id: id.to_owned(),
+            number,
+            boot: this_boot(m),
+            asked: false,
+            done: Vec::new(),
+            aside: Vec::new(),
+            begun: String::new(),
+        },
+    )
+}
+
+/// Drop the record of rollback `id`, which was taken back.
+pub fn forget<E: Exec>(m: &Machine<E>, id: &str) {
+    if pending(m).ok().flatten().is_some_and(|c| c.id == id) {
+        let _ = std::fs::remove_file(m.path(CARRY));
+    }
+}
+
+/// `simurvan rollback --bring-back [KEPT]`: move the units of the kept root
+/// (the last rollback's, or `kept`, an `@.broken-<id>` of an earlier one)
+/// at the next boot, before any service, keeping what the restored root
+/// wrote in their places beside them. Returns the kept root's name.
+///
+/// # Errors
+///
+/// Fails without root, or when nothing names a kept root.
+pub fn ask<E: Exec>(m: &Machine<E>, kept: Option<&str>) -> Result<String, Error> {
+    if !m.is_root() {
+        return Err(Error::NotRoot);
+    }
+    let prefix = format!("{}.broken-", layout::ROOT_SUBVOL);
+    let mut c = match (pending(m)?, kept) {
+        (Some(c), None) => c,
+        (Some(c), Some(k)) if k.strip_prefix(&prefix) == Some(c.id.as_str()) => c,
+        (_, Some(k)) => {
+            let id = k
+                .strip_prefix(&prefix)
+                .filter(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_alphanumeric()))
+                .ok_or_else(|| {
+                    Error::Invalid(format!(
+                        "{k} is not a kept root (they are named {prefix}<id>)"
+                    ))
+                })?;
+            Carry {
+                id: id.to_owned(),
+                number: 0,
+                boot: String::new(),
+                asked: true,
+                done: Vec::new(),
+                aside: Vec::new(),
+                begun: String::new(),
+            }
+        }
+        (None, None) => {
+            return Err(Error::Invalid(
+                "no rollback has data waiting; name a kept root: `sudo simurvan rollback --bring-back @.broken-<id>`".into(),
+            ));
+        }
+    };
+    c.asked = true;
+    save(m, &c)?;
+    Ok(c.kept())
+}
+
+/// Whether this is early boot, before `sysinit.target` is reached: no
+/// ordinary service has started. Started at any other time (by
+/// [`arm_shutdown`]), `simurvan-appdata.service` does nothing at start.
+#[must_use]
+pub fn at_early_boot<E: Exec>(m: &Machine<E>) -> bool {
+    m.exec
+        .output("systemctl", &["is-active", "--quiet", "sysinit.target"])
+        .is_err()
+}
+
+/// Make sure `simurvan-appdata.service` is active in this boot, so its stop
+/// carries a rollback's data at shutdown: on the boot the update that
+/// brought it was installed in, it was enabled but not started.
+///
+/// # Errors
+///
+/// Fails when systemd cannot start it.
+pub fn arm_shutdown<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    m.exec
+        .output("systemctl", &["start", "simurvan-appdata.service"])
+        .map(drop)
+}
+
+/// When [`carry`] runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum When {
+    /// Early boot, before any service.
+    Boot,
+    /// Shutdown, after every service stopped.
+    Shutdown,
+}
+
+/// A unit whose data was last written by a newer version of the package
+/// it belongs to than the restored root has.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Newer {
+    pub unit: String,
+    pub package: String,
+    pub wrote: String,
+    /// The restored root's version; `None` when it does not have it.
+    pub restored: Option<String>,
+}
+
+/// What [`carry`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Carried {
+    pub kept_as: String,
+    pub moved: Vec<String>,
+    /// Units whose place the restored root had filled, and where that is.
+    pub aside: Vec<(String, String)>,
+    /// Units left in the kept root, with why.
+    pub left: Vec<(String, String)>,
+    pub newer: Vec<Newer>,
+}
+
+/// The device of the btrfs mounted at `/`.
+fn root_device<E: Exec>(m: &Machine<E>) -> Result<String, Error> {
+    let text = std::fs::read_to_string(m.path("/proc/self/mountinfo")).unwrap_or_default();
+    let mounts = layout::parse_mountinfo(&text);
+    layout::mounted_at(&mounts, "/")
+        .filter(|mt| mt.fs_type == "btrfs")
+        .map(|mt| mt.source.clone())
+        .ok_or_else(|| Error::Layout("/ is not btrfs".into()))
+}
+
+/// The boot before this one in the journal (`journalctl --list-boots`),
+/// as `boot_id` writes it; empty when the journal does not say.
+fn previous_boot<E: Exec>(m: &Machine<E>) -> String {
+    m.exec
+        .output("journalctl", &["--list-boots", "--no-pager", "-q"])
+        .ok()
+        .and_then(|o| {
+            o.lines().find_map(|l| {
+                let mut f = l.split_whitespace();
+                (f.next() == Some("-1")).then(|| f.next().map(str::to_owned))?
+            })
+        })
+        .unwrap_or_default()
+}
+
+/// Two `boot_id`s are the same boot (journalctl writes them without `-`).
+fn same_boot(a: &str, b: &str) -> bool {
+    let n = |s: &str| s.replace('-', "").to_ascii_lowercase();
+    !a.is_empty() && n(a) == n(b)
+}
+
+/// Move the last rollback's data units from its kept root into `@` (see
+/// the module). `None` when nothing waits, or nothing may move now.
+///
+/// # Errors
+///
+/// Fails when the top level cannot be mounted or read, or the record
+/// cannot be updated; one unit that fails is reported in `left` and stays
+/// in the kept root, never deleted.
+pub fn carry<E: Exec>(m: &Machine<E>, when: When) -> Result<Option<Carried>, Error> {
+    let Some(mut c) = pending(m)? else {
+        return Ok(None);
+    };
+    let now = this_boot(m);
+    let replace = match when {
+        When::Shutdown => !c.asked && same_boot(&c.boot, &now),
+        // The restored root's first boot, or the boot after one whose
+        // early carry was cut off: no service has run on it yet.
+        When::Boot => {
+            let before = previous_boot(m);
+            !c.asked
+                && !same_boot(&c.boot, &now)
+                && (same_boot(&c.boot, &before) || same_boot(&c.begun, &before))
+        }
+    };
+    let asked_now = c.asked && when == When::Boot;
+    if !replace && !asked_now {
+        return Ok(None);
+    }
+    if when == When::Boot {
+        // Cut off from here, the next boot finishes it; ended (done or
+        // not, by any error), services start, and nothing moves on its own
+        // after.
+        c.begun.clone_from(&now);
+        save(m, &c)?;
+    }
+    let result = carry_on_top(m, &mut c, replace);
+    if when == When::Boot && !matches!(&result, Ok(Some(done)) if done.left.is_empty()) {
+        return end_early_carry(m, result);
+    }
+    result
+}
+
+/// Mount the top level and carry there; unmounted again however it ends.
+fn carry_on_top<E: Exec>(
+    m: &Machine<E>,
+    c: &mut Carry,
+    replace: bool,
+) -> Result<Option<Carried>, Error> {
+    let device = root_device(m)?;
+    let top_dir = m.path(crate::rollback::TOP);
+    std::fs::create_dir_all(&top_dir).map_err(crate::io_err(&top_dir))?;
+    m.exec.output(
+        "mount",
+        &[
+            "-t",
+            "btrfs",
+            "-o",
+            "subvolid=5",
+            &device,
+            crate::rollback::TOP,
+        ],
+    )?;
+    let result = carry_mounted(m, c, &top_dir, replace);
+    let _ = m.exec.output("sync", &[]);
+    let _ = m.exec.output("umount", &[crate::rollback::TOP]);
+    result
+}
+
+/// An early carry ended with data still in the kept root (`result`):
+/// services start now, so the next boot may not replace what they write.
+/// The carry's own error is never hidden by one closing its record.
+fn end_early_carry<E: Exec>(
+    m: &Machine<E>,
+    result: Result<Option<Carried>, Error>,
+) -> Result<Option<Carried>, Error> {
+    let closed = match pending(m) {
+        Ok(Some(mut left)) if !left.begun.is_empty() => {
+            left.begun.clear();
+            save(m, &left)
+        }
+        Ok(_) => Ok(()),
+        Err(e) => Err(e),
+    };
+    match (result, closed) {
+        (result, Ok(())) => result,
+        (Ok(_), Err(e)) => Err(e),
+        (Err(first), Err(e)) => Err(Error::Invalid(format!(
+            "{first}; and the record of this boot's carry could not be closed: {e}"
+        ))),
+    }
+}
+
+fn carry_mounted<E: Exec>(
+    m: &Machine<E>,
+    c: &mut Carry,
+    top: &Path,
+    replace: bool,
+) -> Result<Option<Carried>, Error> {
+    let root_name = layout::ROOT_SUBVOL;
+    // The rollback got past its swap: `@` is its copy (still marked), or
+    // its old root has the kept name.
+    let committed = crate::rollback::committed_id(top, &c.id);
+    if !committed {
+        if !crate::rollback::pending(m) {
+            // Taken back: there is nothing to carry.
+            let _ = std::fs::remove_file(m.path(CARRY));
+        }
+        return Ok(None);
+    }
+    let from_name = [c.kept(), c.copy()]
+        .into_iter()
+        .find(|n| top.join(n).is_dir() && !crate::rollback::marked_id(&top.join(n), &c.id))
+        .ok_or_else(|| Error::Invalid(format!("{} is gone", c.kept())))?;
+    let (from, to) = (top.join(&from_name), top.join(root_name));
+    let (from_db, to_db) = (read_db(&from).unwrap_or_default(), read_db(&to)?);
+    let owned = owned(&[&from_db, &to_db]);
+    let vols = subvolumes(m, top)?;
+    let mut out = Carried {
+        kept_as: c.kept(),
+        ..Carried::default()
+    };
+    for u in units(&from, &owned, &mount_points(m)) {
+        match carry_one(m, c, (&from, &from_name), &to, &u, &vols) {
+            Ok(true) => out.moved.push(u),
+            Ok(false) => {}
+            Err(e) => out.left.push((u, e.to_string())),
+        }
+    }
+    // What the restored root held in a unit's place: a copy of the
+    // snapshot (in the snapshot still) when nothing has run on it yet,
+    // else the restored root's own data, kept for the person.
+    for (u, aside) in std::mem::take(&mut c.aside) {
+        let p = to.join(&aside);
+        if replace && std::fs::symlink_metadata(&p).is_ok() {
+            crate::fail_point("appdata:drop-aside")?;
+            remove(m, &p, vols.contains(&format!("{root_name}/{aside}")))?;
+        } else if !replace {
+            out.aside.push((u, format!("/{aside}")));
+        }
+    }
+    out.newer = newer(&out.moved, &from_db, &to_db);
+    // A run that found the work done (an earlier one was cut off after
+    // its report) leaves that report as it is.
+    if !(out.moved.is_empty() && out.aside.is_empty() && out.left.is_empty()) {
+        report(&to, c.number, &out)?;
+    }
+    if out.left.is_empty() {
+        crate::fail_point("appdata:close")?;
+        std::fs::remove_file(m.path(CARRY)).map_err(crate::io_err(&m.path(CARRY)))?;
+    } else {
+        save(m, c)?;
+    }
+    Ok(Some(out))
+}
+
+/// Move unit `u` from the kept root into `to`. `Ok(false)`: it was moved
+/// before.
+fn carry_one<E: Exec>(
+    m: &Machine<E>,
+    c: &mut Carry,
+    (from, from_name): (&Path, &str),
+    to: &Path,
+    u: &str,
+    vols: &BTreeSet<String>,
+) -> Result<bool, Error> {
+    let (src, dst) = (from.join(u), to.join(u));
+    let Ok(meta) = std::fs::symlink_metadata(&src) else {
+        return Ok(false);
+    };
+    let tmp = to.join(beside(u, "carry"));
+    if c.done.iter().any(|d| d == u) {
+        // The copy is whole: into place, if it is not yet; then the old
+        // one goes.
+        if std::fs::symlink_metadata(&tmp).is_ok() {
+            std::fs::rename(&tmp, &dst).map_err(crate::io_err(&tmp))?;
+        } else if std::fs::symlink_metadata(&dst).is_err() {
+            return Err(Error::Invalid(format!(
+                "its copy is gone from the restored system; it stays in {from_name}"
+            )));
+        }
+        crate::fail_point("appdata:remove-carried")?;
+        remove(m, &src, false)?;
+        return Ok(true);
+    }
+    let src_vol = vols.contains(&format!("{from_name}/{u}"));
+    let inner = format!("{from_name}/{u}/");
+    if !src_vol && vols.iter().any(|v| v.starts_with(&inner)) {
+        return Err(Error::Invalid(
+            "it holds btrfs subvolumes of its own, which a copy would make plain directories"
+                .into(),
+        ));
+    }
+    if std::fs::symlink_metadata(&dst).is_ok() && placeholder(m, &dst) {
+        // The snapshot's stand-in for the subvolume being moved: it holds
+        // nothing, and only `rmdir` may remove it.
+        crate::fail_point("appdata:placeholder")?;
+        std::fs::remove_dir(&dst).map_err(crate::io_err(&dst))?;
+    }
+    if std::fs::symlink_metadata(&dst).is_ok() {
+        let aside = beside(u, &format!("kept-{}", c.id));
+        if std::fs::symlink_metadata(to.join(&aside)).is_ok() {
+            return Err(Error::Invalid(format!(
+                "the restored system has both /{u} and /{aside}"
+            )));
+        }
+        c.aside.push((u.to_owned(), aside.clone()));
+        save(m, c)?;
+        crate::fail_point("appdata:aside")?;
+        std::fs::rename(&dst, to.join(&aside)).map_err(crate::io_err(&dst))?;
+    }
+    parents(from, to, u)?;
+    if src_vol {
+        // One rename, whatever its size: a subvolume may move across
+        // subvolumes (fs/btrfs/inode.c, btrfs_rename).
+        crate::fail_point("appdata:move")?;
+        std::fs::rename(&src, &dst).map_err(crate::io_err(&src))?;
+        return Ok(true);
+    }
+    if std::fs::symlink_metadata(&tmp).is_ok() {
+        remove(m, &tmp, meta.is_dir())?;
+    }
+    crate::fail_point("appdata:carry-copy")?;
+    if meta.is_dir() {
+        copy_into_subvolume(m, &src, &tmp)?;
+    } else {
+        m.exec
+            .output("cp", &["-a", "--reflink=auto", &s(&src), &s(&tmp)])?;
+        m.exec.output("sync", &[])?;
+    }
+    // Whole and on disk: recorded before it goes into place, so a cut-off
+    // from here is finished from the record (above).
+    c.done.push(u.to_owned());
+    save(m, c)?;
+    crate::fail_point("appdata:place")?;
+    std::fs::rename(&tmp, &dst).map_err(crate::io_err(&tmp))?;
+    crate::fail_point("appdata:remove-carried")?;
+    remove(m, &src, false)?;
+    Ok(true)
+}
+
+/// Make the directories above `u` that `to` lacks, each with the owner and
+/// mode it has in `from`.
+fn parents(from: &Path, to: &Path, u: &str) -> Result<(), Error> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    let mut rel = PathBuf::new();
+    let parts: Vec<&str> = u.split('/').collect();
+    for part in &parts[..parts.len().saturating_sub(1)] {
+        rel.push(part);
+        let d = to.join(&rel);
+        if std::fs::symlink_metadata(&d).is_ok() {
+            continue;
+        }
+        let md = std::fs::metadata(from.join(&rel)).map_err(crate::io_err(&d))?;
+        std::fs::create_dir(&d).map_err(crate::io_err(&d))?;
+        std::fs::set_permissions(&d, std::fs::Permissions::from_mode(md.mode() & 0o7777))
+            .map_err(crate::io_err(&d))?;
+        if crate::effective_uid() == Some(0) {
+            std::os::unix::fs::chown(&d, Some(md.uid()), Some(md.gid()))
+                .map_err(crate::io_err(&d))?;
+        }
+    }
+    Ok(())
+}
+
+/// The package unit `u` belongs to in `db`: the one that lists the
+/// nearest directory above it below its data root, else one named as its
+/// first part (`var/lib/docker`: docker).
+fn owner_of(u: &str, db: &Db) -> Option<String> {
+    let root = DATA_ROOTS.iter().find(|r| within(u, r))?;
+    let lists = |p: &str| {
+        db.iter()
+            .find(|(_, (_, files))| files.iter().any(|f| f.trim_end_matches('/') == p))
+            .map(|(n, _)| n.clone())
+    };
+    let mut p = u;
+    while let Some((up, _)) = p.rsplit_once('/') {
+        if up.len() <= root.len() {
+            break;
+        }
+        if let Some(n) = lists(up) {
+            return Some(n);
+        }
+        p = up;
+    }
+    let first = u[root.len() + 1..].split('/').next()?;
+    db.contains_key(first).then(|| first.to_owned())
+}
+
+/// The units in `moved` whose package `from_db` has newer than `to_db`.
+#[must_use]
+pub fn newer(moved: &[String], from_db: &Db, to_db: &Db) -> Vec<Newer> {
+    moved
+        .iter()
+        .filter_map(|u| {
+            let package = owner_of(u, from_db)?;
+            let wrote = from_db.get(&package)?.0.clone();
+            let restored = to_db.get(&package).map(|p| p.0.clone());
+            let older = restored
+                .as_deref()
+                .is_none_or(|r| vercmp(&wrote, r) == std::cmp::Ordering::Greater);
+            older.then(|| Newer {
+                unit: u.clone(),
+                package,
+                wrote,
+                restored,
+            })
+        })
+        .collect()
+}
+
+/// What a rollback to snapshot `number` will carry, said before it runs:
+/// how many units, and which were written by a newer version than the
+/// snapshot has.
+#[must_use]
+pub fn preview<E: Exec>(m: &Machine<E>, number: u32) -> (usize, Vec<Newer>) {
+    let live = read_db(&m.root).unwrap_or_default();
+    let snap = read_db(&m.path(&format!("/.snapshots/{number}/snapshot"))).unwrap_or_default();
+    let all = units(&m.root, &owned(&[&live, &snap]), &mount_points(m));
+    let n = newer(&all, &live, &snap);
+    (all.len(), n)
+}
+
+/// Write [`REPORT`] into the root at `to`.
+fn report(to: &Path, number: u32, c: &Carried) -> Result<(), Error> {
+    let mut s = format!("version={VERSION}\nrollback={number}\nfrom={}\n", c.kept_as);
+    for u in &c.moved {
+        let _ = writeln!(s, "moved=/{u}");
+    }
+    for (u, a) in &c.aside {
+        let _ = writeln!(s, "aside=/{u} {a}");
+    }
+    for (u, why) in &c.left {
+        let _ = writeln!(s, "left=/{u} {}", why.replace('\n', " "));
+    }
+    for n in &c.newer {
+        let _ = writeln!(
+            s,
+            "newer=/{} {} {} {}",
+            n.unit,
+            n.package,
+            n.wrote,
+            n.restored.as_deref().unwrap_or("-")
+        );
+    }
+    crate::write_atomic(&to.join(REPORT.trim_start_matches('/')), s.as_bytes())
+}
+
+/// The last carry's report, as `(key, value)` lines.
+#[must_use]
+pub fn read_report<E: Exec>(m: &Machine<E>) -> Vec<(String, String)> {
+    std::fs::read_to_string(m.path(REPORT))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.split_once('=').map(|(k, v)| (k.to_owned(), v.to_owned())))
+        .collect()
+}
+
+/// pacman's version order (libalpm's `alpm_pkg_vercmp`): `epoch:version-rel`.
+#[must_use]
+pub fn vercmp(left: &str, right: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    fn split(v: &str) -> (&str, &str, Option<&str>) {
+        let (epoch, rest) = match v.split_once(':') {
+            Some((e, r)) if e.bytes().all(|c| c.is_ascii_digit()) => (e, r),
+            _ => ("0", v),
+        };
+        match rest.rsplit_once('-') {
+            Some((ver, rel)) => (epoch, ver, Some(rel)),
+            None => (epoch, rest, None),
+        }
+    }
+    let (epoch_l, ver_l, rel_l) = split(left);
+    let (epoch_r, ver_r, rel_r) = split(right);
+    rpmvercmp(epoch_l, epoch_r)
+        .then_with(|| rpmvercmp(ver_l, ver_r))
+        .then_with(|| match (rel_l, rel_r) {
+            (Some(l), Some(r)) => rpmvercmp(l, r),
+            _ => Ordering::Equal,
+        })
+}
+
+/// libalpm's `rpmvercmp`: runs of digits or of letters compared run by
+/// run (numbers as numbers), a number newer than letters, a longer
+/// separator newer; at the end, what has a letter run left is older.
+fn rpmvercmp(left: &str, right: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    /// The end of the run of `digits` (or of letters) starting at `from`.
+    fn run_end(s: &[u8], from: usize, digits: bool) -> usize {
+        s[from..]
+            .iter()
+            .position(|c| {
+                if digits {
+                    !c.is_ascii_digit()
+                } else {
+                    !c.is_ascii_alphabetic()
+                }
+            })
+            .map_or(s.len(), |n| from + n)
+    }
+    fn skip_separators(s: &[u8], from: usize) -> usize {
+        s[from..]
+            .iter()
+            .position(u8::is_ascii_alphanumeric)
+            .map_or(s.len(), |n| from + n)
+    }
+    fn trim_zeros(s: &[u8]) -> &[u8] {
+        let n = s.iter().take_while(|&&c| c == b'0').count();
+        &s[n.min(s.len().saturating_sub(1))..]
+    }
+    if left == right {
+        return Ordering::Equal;
+    }
+    let (one, two) = (left.as_bytes(), right.as_bytes());
+    let (mut at_one, mut at_two) = (0, 0);
+    loop {
+        let (sep_one, sep_two) = (skip_separators(one, at_one), skip_separators(two, at_two));
+        if sep_one >= one.len() || sep_two >= two.len() {
+            at_one = sep_one;
+            at_two = sep_two;
+            break;
+        }
+        if sep_one - at_one != sep_two - at_two {
+            return (sep_one - at_one).cmp(&(sep_two - at_two));
+        }
+        let digits = one[sep_one].is_ascii_digit();
+        let (end_one, end_two) = (run_end(one, sep_one, digits), run_end(two, sep_two, digits));
+        if end_two == sep_two {
+            // Different kinds: a number is newer than letters.
+            return if digits {
+                Ordering::Greater
+            } else {
+                Ordering::Less
+            };
+        }
+        let (run_one, run_two) = (&one[sep_one..end_one], &two[sep_two..end_two]);
+        let ord = if digits {
+            let (n_one, n_two) = (trim_zeros(run_one), trim_zeros(run_two));
+            n_one.len().cmp(&n_two.len()).then(n_one.cmp(n_two))
+        } else {
+            run_one.cmp(run_two)
+        };
+        if ord != Ordering::Equal {
+            return ord;
+        }
+        at_one = end_one;
+        at_two = end_two;
+    }
+    match (one.get(at_one), two.get(at_two)) {
+        (None, None) => Ordering::Equal,
+        (None, Some(c)) => {
+            if c.is_ascii_alphabetic() {
+                Ordering::Greater
+            } else {
+                Ordering::Less
+            }
+        }
+        (Some(c), _) => {
+            if c.is_ascii_alphabetic() {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
+    use super::*;
+    use crate::failpoint;
+    use crate::pkgfiles::tests::add_pkg;
+    use std::cell::RefCell;
+
+    /// In the stand-in btrfs a subvolume is a directory holding this file.
+    const SUBVOL: &str = ".stand-in-subvolume";
+    const B0: &str = "11111111-2222-3333-4444-555555555555";
+    const B1: &str = "99999999-8888-7777-6666-555555555555";
+    const ID: &str = "20261222T000000Z";
+
+    fn put(p: &Path, s: &str) {
+        assert!(std::fs::create_dir_all(p.parent().unwrap_or(p)).is_ok());
+        assert!(std::fs::write(p, s).is_ok());
+    }
+
+    fn read(p: &Path) -> String {
+        std::fs::read_to_string(p).unwrap_or_else(|_| "<none>".into())
+    }
+
+    fn is_vol(p: &Path) -> bool {
+        std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) && p.join(SUBVOL).is_file()
+    }
+
+    /// Copy `from` into `to` as `cp -a` would: subvolumes below become
+    /// plain directories (`plain`), or empty ones as a snapshot leaves them.
+    /// The mode that marks a placeholder in the stand-in btrfs (btrfs marks
+    /// it by its inode number, which a test's files cannot have); it moves
+    /// with the directory, as the real one does.
+    const PLACEHOLDER_MODE: u32 = 0o1555;
+
+    /// A placeholder btrfs would show: a snapshot's empty stand-in for a
+    /// nested subvolume.
+    fn is_placeholder(p: &Path) -> bool {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::symlink_metadata(p)
+            .is_ok_and(|m| m.is_dir() && m.permissions().mode() & 0o7777 == PLACEHOLDER_MODE)
+            && std::fs::read_dir(p).is_ok_and(|mut d| d.next().is_none())
+    }
+
+    fn copy(from: &Path, to: &Path, snapshot: bool) -> std::io::Result<()> {
+        let md = std::fs::symlink_metadata(from)?;
+        if md.file_type().is_symlink() {
+            return std::os::unix::fs::symlink(std::fs::read_link(from)?, to);
+        }
+        if !md.is_dir() {
+            return std::fs::copy(from, to).map(drop);
+        }
+        std::fs::create_dir_all(to)?;
+        for e in std::fs::read_dir(from)? {
+            let e = e?;
+            if e.file_name() == SUBVOL {
+                continue;
+            }
+            let (src, dst) = (e.path(), to.join(e.file_name()));
+            if snapshot && (is_vol(&src) || is_placeholder(&src)) {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::create_dir(&dst)?;
+                std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(PLACEHOLDER_MODE))?;
+            } else {
+                copy(&src, &dst, snapshot)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn vols_under(p: &Path, top: &Path, out: &mut Vec<String>) {
+        let Ok(d) = std::fs::read_dir(p) else { return };
+        for e in d.filter_map(Result::ok) {
+            let q = e.path();
+            if std::fs::symlink_metadata(&q).is_ok_and(|m| m.is_dir()) {
+                if is_vol(&q) {
+                    let rel = q.strip_prefix(top).unwrap_or(&q);
+                    out.push(rel.to_string_lossy().into_owned());
+                }
+                vols_under(&q, top, out);
+            }
+        }
+    }
+
+    /// The machine's programs, on the stand-in btrfs whose top level is
+    /// `top`.
+    struct Fs {
+        top: PathBuf,
+        boots: RefCell<String>,
+    }
+
+    impl std::fmt::Debug for Fs {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("Fs")
+        }
+    }
+
+    impl Fs {
+        fn run(&self, program: &str, args: &[&str]) -> Result<String, Error> {
+            let io = |e: std::io::Error| Error::Invalid(format!("{program}: {e}"));
+            let nested = |p: &Path| {
+                let mut v = Vec::new();
+                vols_under(p, &self.top, &mut v);
+                !v.is_empty()
+            };
+            match (program, args) {
+                ("mount" | "umount" | "sync" | "chattr", _) => Ok(String::new()),
+                ("lsattr", [_, p]) => Ok(format!("---------------------- {p}\n")),
+                ("journalctl", _) => Ok(self.boots.borrow().clone()),
+                ("btrfs", ["subvolume", "list", _]) => {
+                    let mut v = Vec::new();
+                    vols_under(&self.top, &self.top, &mut v);
+                    Ok(v.iter().fold(String::new(), |mut o, p| {
+                        let _ = writeln!(o, "ID 300 gen 9 top level 5 path {p}");
+                        o
+                    }))
+                }
+                ("btrfs", ["subvolume", "create", p]) => {
+                    std::fs::create_dir(p).map_err(io)?;
+                    std::fs::write(Path::new(p).join(SUBVOL), "").map_err(io)?;
+                    Ok(String::new())
+                }
+                ("btrfs", ["subvolume", "snapshot", src, dst]) => {
+                    copy(Path::new(src), Path::new(dst), true).map_err(io)?;
+                    std::fs::write(Path::new(dst).join(SUBVOL), "").map_err(io)?;
+                    Ok(String::new())
+                }
+                ("stat", ["-c", "%i", "--", p]) => Ok(if is_placeholder(Path::new(p)) {
+                    "2\n".into()
+                } else {
+                    "1000\n".into()
+                }),
+                ("btrfs", ["subvolume", "delete", p]) => {
+                    let p = Path::new(p);
+                    if !is_vol(p) || nested(p) {
+                        return Err(Error::Invalid(format!(
+                            "btrfs: cannot delete {}",
+                            p.display()
+                        )));
+                    }
+                    std::fs::remove_dir_all(p)
+                        .map_err(io)
+                        .map(|()| String::new())
+                }
+                ("mv", ["--exchange", "--no-target-directory", a, b]) => {
+                    assert!(
+                        !is_placeholder(Path::new(a)) && !is_placeholder(Path::new(b)),
+                        "an exchange with a snapshot's placeholder aborts btrfs's transaction: the filesystem goes read-only"
+                    );
+                    let t = PathBuf::from(format!("{a}.x"));
+                    std::fs::rename(a, &t).map_err(io)?;
+                    std::fs::rename(b, a).map_err(io)?;
+                    std::fs::rename(&t, b).map_err(io).map(|()| String::new())
+                }
+                ("cp", ["-aT", "--reflink=auto", src, dst]) => {
+                    copy(Path::new(src), Path::new(dst), false)
+                        .map_err(io)
+                        .map(|()| String::new())
+                }
+                ("cp", ["-a", "--reflink=auto", src, dst]) => {
+                    copy(Path::new(src), Path::new(dst), false)
+                        .map_err(io)
+                        .map(|()| String::new())
+                }
+                ("rm", ["-rf", "--one-file-system", "--", p]) => {
+                    let p = Path::new(p);
+                    if is_vol(p) || nested(p) {
+                        return Err(Error::Invalid(format!("rm: skipping {}", p.display())));
+                    }
+                    match std::fs::symlink_metadata(p) {
+                        Ok(m) if m.is_dir() => std::fs::remove_dir_all(p).map_err(io)?,
+                        Ok(_) => std::fs::remove_file(p).map_err(io)?,
+                        Err(_) => {}
+                    }
+                    Ok(String::new())
+                }
+                _ => Err(Error::Invalid(format!(
+                    "the stand-in machine has no `{program} {}`",
+                    args.join(" ")
+                ))),
+            }
+        }
+    }
+
+    impl Exec for Fs {
+        fn output(&self, program: &str, args: &[&str]) -> Result<String, Error> {
+            let cmd = format!("{program} {}", args.join(" "));
+            failpoint::step(&format!("run: {cmd}"));
+            let out = self.run(program, args);
+            failpoint::step(&format!("ran: {cmd}"));
+            out
+        }
+        fn live(&self, program: &str, args: &[&str]) -> Result<i32, Error> {
+            self.output(program, args).map(|_| 0)
+        }
+    }
+
+    /// A machine: btrfs top level with `@` and `@snapshots`.
+    struct World {
+        _t: tempfile::TempDir,
+        top: PathBuf,
+    }
+
+    impl World {
+        fn root(&self, name: &str) -> PathBuf {
+            self.top.join(name)
+        }
+        /// The machine as it runs root `name`, in boot `boot`.
+        fn at(&self, name: &str, boot: &str) -> Machine<Fs> {
+            let r = self.root(name);
+            put(
+                &r.join("proc/sys/kernel/random/boot_id"),
+                &format!("{boot}\n"),
+            );
+            Machine {
+                root: r,
+                exec: Fs {
+                    top: self.top.clone(),
+                    boots: RefCell::new(format!(
+                        "-1 {} Mon\n 0 {} Tue\n",
+                        B0.replace('-', ""),
+                        boot.replace('-', "")
+                    )),
+                },
+                arch: crate::Arch::X86_64,
+            }
+        }
+        fn snapshot(&self, n: u32) {
+            let fs = Fs {
+                top: self.top.clone(),
+                boots: RefCell::default(),
+            };
+            let dst = self.root(&format!("@snapshots/{n}"));
+            assert!(std::fs::create_dir_all(&dst).is_ok());
+            assert!(
+                fs.run(
+                    "btrfs",
+                    &[
+                        "subvolume",
+                        "snapshot",
+                        &s(&self.root("@")),
+                        &s(&dst.join("snapshot"))
+                    ]
+                )
+                .is_ok()
+            );
+        }
+        /// What `simurvan rollback N` does to the subvolumes (rollback.rs
+        /// is tested on its own): the record, the copy, the swap, the
+        /// kept name.
+        fn rollback(&self, n: u32) {
+            let m = self.at("@", B0);
+            assert!(begin(&m, ID, n).is_ok());
+            let fs = Fs {
+                top: self.top.clone(),
+                boots: RefCell::default(),
+            };
+            let copy = self.root(&format!("@.rollback-{ID}"));
+            assert!(
+                fs.run(
+                    "btrfs",
+                    &[
+                        "subvolume",
+                        "snapshot",
+                        &s(&self.root(&format!("@snapshots/{n}/snapshot"))),
+                        &s(&copy)
+                    ]
+                )
+                .is_ok()
+            );
+            put(&copy.join("var/lib/simurvan/rollback-of"), ID);
+            assert!(
+                fs.run(
+                    "mv",
+                    &[
+                        "--exchange",
+                        "--no-target-directory",
+                        &s(&copy),
+                        &s(&self.root("@"))
+                    ]
+                )
+                .is_ok()
+            );
+            assert!(std::fs::rename(&copy, self.root(&format!("@.broken-{ID}"))).is_ok());
+            assert!(std::fs::remove_file(self.root("@/var/lib/simurvan/rollback-of")).is_ok());
+        }
+    }
+
+    fn link(target: &Path, at: &Path) {
+        assert!(std::fs::create_dir_all(at.parent().unwrap_or(at)).is_ok());
+        assert!(std::os::unix::fs::symlink(target, at).is_ok());
+    }
+
+    /// Every root sees the shared parts of the machine.
+    fn wire(top: &Path, r: &Path) {
+        let _ = std::fs::remove_file(r.join(".snapshots"));
+        let _ = std::fs::remove_dir(r.join(".snapshots"));
+        link(&top.join("@snapshots"), &r.join(".snapshots"));
+        let _ = std::fs::remove_file(r.join("run/simurvan/btrfs-top"));
+        link(top, &r.join("run/simurvan/btrfs-top"));
+        put(&r.join("proc/self/status"), "Uid:\t0\t0\t0\t0\n");
+        put(&r.join("etc/snapper/configs/root"), "SUBVOLUME=\"/\"\n");
+        put(
+            &r.join("proc/self/mountinfo"),
+            "36 1 0:30 /@ / rw shared:1 - btrfs /dev/vda2 rw,subvol=/@\n38 36 0:30 /@snapshots /.snapshots rw shared:3 - btrfs /dev/vda2 rw,subvol=/@snapshots\n40 36 0:30 /@log /var/log rw - btrfs /dev/vda2 rw,subvol=/@log\n",
+        );
+    }
+
+    /// A root with a database server, a package that ships a file under
+    /// /var/lib, and their data.
+    fn world() -> World {
+        let t = tempfile::tempdir().expect("temp dir");
+        let top = std::fs::canonicalize(t.path()).expect("canonical");
+        let fs = Fs {
+            top: top.clone(),
+            boots: RefCell::default(),
+        };
+        for v in ["@", "@snapshots"] {
+            assert!(
+                fs.run("btrfs", &["subvolume", "create", &s(&top.join(v))])
+                    .is_ok()
+            );
+        }
+        let r = top.join("@");
+        wire(&top, &r);
+        add_pkg(
+            &r,
+            "filesystem",
+            "2025-1",
+            &[
+                "srv/",
+                "var/",
+                "var/lib/",
+                "var/log/",
+                "var/opt/",
+                "var/spool/",
+            ],
+        );
+        add_pkg(
+            &r,
+            "postgresql",
+            "16.1-1",
+            &[
+                "usr/",
+                "usr/bin/",
+                "usr/bin/postgres",
+                "var/",
+                "var/lib/",
+                "var/lib/postgres/",
+            ],
+        );
+        add_pkg(
+            &r,
+            "shipped",
+            "1-1",
+            &[
+                "var/",
+                "var/lib/",
+                "var/lib/shipped/",
+                "var/lib/shipped/defaults.conf",
+            ],
+        );
+        put(&r.join("usr/bin/postgres"), "postgres 16");
+        put(&r.join("etc/marker"), "before");
+        put(&r.join("var/lib/shipped/defaults.conf"), "v1");
+        put(&r.join("var/lib/postgres/data/PG_VERSION"), "16");
+        put(&r.join("var/lib/postgres/data/base/1"), "rows 1");
+        put(&r.join("var/lib/simurvan/update/journal"), "x");
+        put(&r.join("var/lib/pacman/sync/core.db"), "db");
+        assert!(std::fs::create_dir_all(r.join("var/log/journal")).is_ok());
+        World { _t: t, top }
+    }
+
+    fn rel_units(r: &Path) -> Vec<String> {
+        let db = read_db(r).unwrap_or_default();
+        units(r, &owned(&[&db]), &["var/log".into(), ".snapshots".into()])
+    }
+
+    #[test]
+    fn units_are_what_no_package_lists_under_the_data_roots() {
+        let w = world();
+        let r = w.root("@");
+        put(&r.join("srv/www/index.html"), "hi");
+        put(&r.join("var/lib/docker/overlay2/x"), "layer");
+        put(&r.join("var/spool/mail/saman"), "mail");
+        put(&r.join("var/lib/.data.simurvan-new/x"), "ours");
+        assert!(std::fs::create_dir_all(r.join("var/lib/dkms/x")).is_ok());
+        assert_eq!(
+            rel_units(&r),
+            [
+                "srv/www",
+                "var/lib/docker",
+                "var/lib/postgres/data",
+                "var/spool/mail"
+            ]
+        );
+        // What is mounted from elsewhere is not in `@`.
+        let db = read_db(&r).unwrap_or_default();
+        let got = units(&r, &owned(&[&db]), &["var/lib/docker".into(), "srv".into()]);
+        assert_eq!(got, ["var/lib/postgres/data", "var/spool/mail"]);
+        // A mount further down an app's directory: what is beside it is
+        // still data in `@`.
+        let got = units(&r, &owned(&[&db]), &["var/lib/docker/overlay2".into()]);
+        assert_eq!(got, ["srv/www", "var/lib/postgres/data", "var/spool/mail"]);
+        put(&r.join("var/lib/docker/volumes/v/x"), "volume");
+        let got = units(&r, &owned(&[&db]), &["var/lib/docker/overlay2".into()]);
+        assert!(
+            got.contains(&"var/lib/docker/volumes".to_owned()),
+            "{got:?}"
+        );
+        assert!(
+            !got.iter()
+                .any(|u| u == "var/lib/docker" || u.starts_with("var/lib/docker/overlay2")),
+            "{got:?}"
+        );
+    }
+
+    #[test]
+    fn the_filter_matches_each_unit_and_only_it() {
+        let set: BTreeSet<String> = ["var/lib/a[1]*".to_owned(), "srv/b".to_owned()].into();
+        let t = filter_text(&set);
+        assert!(t.contains(&format!("\n{FILTER}\n")), "{t}");
+        assert!(t.ends_with("\n/srv/b\n/var/lib/a\\[1\\]\\*\n"), "{t}");
+    }
+
+    /// Every path under `base/rel`, a nested subvolume as an empty directory.
+    fn tree(base: &Path, rel: &str, out: &mut BTreeSet<String>) {
+        let Ok(d) = std::fs::read_dir(base.join(rel)) else {
+            return;
+        };
+        for e in d.filter_map(Result::ok) {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name == SUBVOL || name == "proc" && rel.is_empty() {
+                continue;
+            }
+            let r = if rel.is_empty() {
+                name
+            } else {
+                format!("{rel}/{name}")
+            };
+            if std::fs::symlink_metadata(e.path())
+                .is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+            {
+                if is_vol(&e.path()) {
+                    // A nested subvolume: an empty directory in a snapshot.
+                    out.insert(r);
+                    continue;
+                }
+                tree(base, &r, out);
+            }
+            out.insert(r);
+        }
+    }
+
+    /// What `snapper undochange pre..live` does with the filters in
+    /// /etc/snapper/filters (snapper(8), FILTERS; snapper's File.cc: a
+    /// path is skipped when `fnmatch(pattern, path, FNM_LEADING_DIR)`
+    /// matches): every other difference goes back to `pre`.
+    fn undochange(pre: &Path, live: &Path) {
+        let mut pats = Vec::new();
+        for f in std::fs::read_dir(live.join("etc/snapper/filters"))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            for l in read(&f.path()).lines().filter(|l| l.starts_with('/')) {
+                pats.push(l.replace('\\', ""));
+            }
+        }
+        let skip = |rel: &str| {
+            let abs = format!("/{rel}");
+            pats.iter().any(|p| within(&abs, p))
+        };
+        let (mut a, mut b) = (BTreeSet::new(), BTreeSet::new());
+        tree(pre, "", &mut a);
+        tree(live, "", &mut b);
+        for rel in b.difference(&a).filter(|r| !skip(r)) {
+            let p = live.join(rel);
+            let _ = std::fs::remove_dir_all(&p);
+            let _ = std::fs::remove_file(&p);
+        }
+        for rel in a.iter().filter(|r| !skip(r)) {
+            let (src, dst) = (pre.join(rel), live.join(rel));
+            if src.is_file() && read(&src) != read(&dst) {
+                put(&dst, &read(&src));
+            }
+        }
+    }
+
+    #[test]
+    fn a_services_data_written_during_a_failed_update_survives_the_undo() {
+        let w = world();
+        w.snapshot(5);
+        let r = w.root("@");
+        // The update window: a package file changes, the database and an
+        // app nobody knew of write.
+        add_pkg(
+            &r,
+            "shipped",
+            "2-1",
+            &[
+                "var/",
+                "var/lib/",
+                "var/lib/shipped/",
+                "var/lib/shipped/defaults.conf",
+            ],
+        );
+        let _ = std::fs::remove_dir_all(r.join("var/lib/pacman/local/shipped-1-1"));
+        put(&r.join("var/lib/shipped/defaults.conf"), "v2");
+        put(&r.join("etc/marker"), "after");
+        put(&r.join("var/lib/postgres/data/base/1"), "rows 2");
+        put(&r.join("var/lib/newapp/state"), "new");
+        let post_db = read_db(&r).unwrap_or_default();
+        let m = w.at("@", B0);
+        let pre = w.root("@snapshots/5/snapshot");
+        assert_eq!(write_filter(&m, &pre, &post_db).ok(), Some(2));
+        undochange(&pre, &r);
+        assert_eq!(read(&r.join("var/lib/postgres/data/base/1")), "rows 2");
+        assert_eq!(read(&r.join("var/lib/newapp/state")), "new");
+        assert_eq!(read(&r.join("var/lib/shipped/defaults.conf")), "v1");
+        assert_eq!(read(&r.join("etc/marker")), "before");
+        assert!(r.join("var/lib/pacman/local/shipped-1-1").is_dir());
+    }
+
+    #[test]
+    fn without_the_filter_the_undo_takes_the_data_back() {
+        // The fault ADR 0260 fixes, shown on the same stand-in undo.
+        let w = world();
+        w.snapshot(5);
+        let r = w.root("@");
+        put(&r.join("var/lib/postgres/data/base/1"), "rows 2");
+        undochange(&w.root("@snapshots/5/snapshot"), &r);
+        assert_eq!(read(&r.join("var/lib/postgres/data/base/1")), "rows 1");
+    }
+
+    /// After the snapshot, the database writes, an unknown app appears, a
+    /// package file and /etc change; then the rollback to it.
+    fn written_after(w: &World) {
+        let r = w.root("@");
+        put(&r.join("var/lib/postgres/data/base/1"), "rows 2");
+        put(&r.join("var/lib/newapp/state"), "new");
+        put(&r.join("var/lib/shipped/defaults.conf"), "v2");
+        put(&r.join("etc/marker"), "after");
+    }
+
+    fn restored_as_expected(w: &World) {
+        let r = w.root("@");
+        assert_eq!(read(&r.join("var/lib/postgres/data/base/1")), "rows 2");
+        assert_eq!(read(&r.join("var/lib/postgres/data/PG_VERSION")), "16");
+        assert_eq!(read(&r.join("var/lib/newapp/state")), "new");
+        assert_eq!(read(&r.join("var/lib/shipped/defaults.conf")), "v1");
+        assert_eq!(read(&r.join("etc/marker")), "before");
+        let kept = w.root(&format!("@.broken-{ID}"));
+        assert!(!kept.join("var/lib/postgres/data").exists());
+        assert!(!kept.join("var/lib/newapp").exists());
+        let mut left = Vec::new();
+        vols_under(&w.top, &w.top, &mut left);
+        let names: Vec<String> = std::fs::read_dir(r.join("var/lib"))
+            .map(|d| {
+                d.filter_map(Result::ok)
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert!(!names.iter().any(|n| n.contains(OURS)), "{names:?}");
+        assert!(!r.join(".snapshots/.simurvan-carry").exists());
+    }
+
+    fn rollback_case(settled_first: bool) {
+        let w = world();
+        if settled_first {
+            let got = settle(&w.at("@", B0));
+            assert_eq!(
+                got.ok().map(|s| s.converted),
+                Some(vec!["var/lib/postgres/data".to_owned()])
+            );
+            assert!(is_vol(&w.root("@/var/lib/postgres/data")));
+        }
+        w.snapshot(5);
+        written_after(&w);
+        w.rollback(5);
+        // The old root shuts down, after every service stopped.
+        let got = carry(&w.at(&format!("@.broken-{ID}"), B0), When::Shutdown);
+        let got = got.ok().flatten().expect("carried");
+        assert_eq!(got.moved, ["var/lib/newapp", "var/lib/postgres/data"]);
+        assert!(
+            got.left.is_empty() && got.aside.is_empty() && got.newer.is_empty(),
+            "{got:?}"
+        );
+        restored_as_expected(&w);
+        assert!(is_vol(&w.root("@/var/lib/postgres/data")));
+    }
+
+    #[test]
+    fn a_database_written_after_the_snapshot_survives_a_rollback() {
+        rollback_case(true);
+    }
+
+    #[test]
+    fn data_not_yet_its_own_subvolume_survives_a_rollback_too() {
+        rollback_case(false);
+    }
+
+    #[test]
+    fn after_a_power_cut_the_first_boot_carries_and_a_later_boot_does_not() {
+        let w = world();
+        w.snapshot(5);
+        written_after(&w);
+        w.rollback(5);
+        // Not the restored root's first boot: it may have written there.
+        let m = w.at("@", B1);
+        *m.exec.boots.borrow_mut() = format!("-2 {B0}\n-1 {B1}\n 0 x\n");
+        assert_eq!(carry(&m, When::Boot).ok().flatten(), None);
+        assert!(w.root("@/.snapshots/.simurvan-carry").exists());
+        // Its first boot, before any service: carried.
+        let first = carry(&w.at("@", B1), When::Boot).ok().flatten();
+        assert!(first.is_some_and(|c| c.moved.len() == 2));
+        restored_as_expected(&w);
+    }
+
+    #[test]
+    fn bring_back_keeps_what_the_restored_system_wrote_beside_it() {
+        let w = world();
+        w.snapshot(5);
+        written_after(&w);
+        w.rollback(5);
+        // The restored system ran and wrote (its copy of the snapshot).
+        put(&w.root("@/var/lib/postgres/data/base/1"), "rows since");
+        let m = w.at("@", B1);
+        *m.exec.boots.borrow_mut() = String::new();
+        assert_eq!(carry(&m, When::Boot).ok().flatten(), None);
+        assert_eq!(
+            ask(&m, None).map_err(|e| e.to_string()),
+            Ok(format!("@.broken-{ID}"))
+        );
+        assert_eq!(carry(&m, When::Shutdown).ok().flatten(), None);
+        let got = carry(&m, When::Boot).ok().flatten().expect("carried");
+        let aside = format!("var/lib/postgres/.data.simurvan-kept-{ID}");
+        assert_eq!(
+            got.aside,
+            [("var/lib/postgres/data".to_owned(), format!("/{aside}"))]
+        );
+        let r = w.root("@");
+        assert_eq!(read(&r.join("var/lib/postgres/data/base/1")), "rows 2");
+        assert_eq!(read(&r.join(&aside).join("base/1")), "rows since");
+        assert!(
+            read(&r.join(REPORT.trim_start_matches('/')))
+                .contains(&format!("aside=/var/lib/postgres/data /{aside}\n"))
+        );
+    }
+
+    #[test]
+    fn data_a_newer_version_wrote_is_named() {
+        let w = world();
+        w.snapshot(5);
+        let r = w.root("@");
+        let _ = std::fs::remove_dir_all(r.join("var/lib/pacman/local/postgresql-16.1-1"));
+        add_pkg(
+            &r,
+            "postgresql",
+            "17.0-1",
+            &["usr/", "var/", "var/lib/", "var/lib/postgres/"],
+        );
+        let snap = w.root("@snapshots/5/snapshot");
+        let _ = std::fs::remove_dir_all(snap.join("var/lib/pacman/local/postgresql-16.1-1"));
+        add_pkg(
+            &snap,
+            "postgresql",
+            "16.1-1",
+            &["usr/", "var/", "var/lib/", "var/lib/postgres/"],
+        );
+        let (n, newer) = preview(&w.at("@", B0), 5);
+        assert_eq!(n, 1);
+        assert_eq!(
+            newer,
+            [Newer {
+                unit: "var/lib/postgres/data".into(),
+                package: "postgresql".into(),
+                wrote: "17.0-1".into(),
+                restored: Some("16.1-1".into()),
+            }]
+        );
+    }
+
+    /// Run `f`, killed at boundary `at`; whether it was.
+    fn killed_at<T>(at: usize, f: impl FnOnce() -> T) -> bool {
+        failpoint::count(Some(at));
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+        let _ = failpoint::counted();
+        r.is_err()
+    }
+
+    fn quiet() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            let before = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                if info.payload().downcast_ref::<failpoint::Crash>().is_none() {
+                    before(info);
+                }
+            }));
+        });
+    }
+
+    #[test]
+    fn the_move_to_subvolumes_is_cut_off_safe_and_idempotent() {
+        quiet();
+        let mut at = 1;
+        loop {
+            let w = world();
+            put(&w.root("@/var/lib/docker/overlay2/l/x"), "layer");
+            if !killed_at(at, || settle(&w.at("@", B0))) {
+                break;
+            }
+            // The next boot finishes it.
+            let again = settle(&w.at("@", B0));
+            assert!(again.is_ok_and(|s| s.left.is_empty()), "cut at {at}");
+            let r = w.root("@");
+            for (u, f, want) in [
+                ("var/lib/postgres/data", "base/1", "rows 1"),
+                ("var/lib/docker", "overlay2/l/x", "layer"),
+            ] {
+                assert!(is_vol(&r.join(u)), "cut at {at}: {u}");
+                assert_eq!(read(&r.join(u).join(f)), want, "cut at {at}");
+            }
+            assert_eq!(rel_units(&r).len(), 2, "cut at {at}");
+            assert_eq!(
+                settle(&w.at("@", B0)).ok(),
+                Some(Settled::default()),
+                "cut at {at}"
+            );
+            at += 1;
+        }
+        assert!(at > 10, "{at}");
+    }
+
+    #[test]
+    fn a_unit_holding_subvolumes_stays_as_it_is() {
+        let w = world();
+        let fs = Fs {
+            top: w.top.clone(),
+            boots: RefCell::default(),
+        };
+        let r = w.root("@");
+        assert!(
+            std::fs::create_dir_all(r.join("var/lib/containers/storage/btrfs/subvolumes")).is_ok()
+        );
+        assert!(
+            fs.run(
+                "btrfs",
+                &[
+                    "subvolume",
+                    "create",
+                    &s(&r.join("var/lib/containers/storage/btrfs/subvolumes/a"))
+                ]
+            )
+            .is_ok()
+        );
+        let got = settle(&w.at("@", B0)).expect("settled");
+        assert_eq!(got.nested, ["var/lib/containers"]);
+        assert_eq!(got.left, []);
+        assert!(!is_vol(&r.join("var/lib/containers")));
+    }
+
+    #[test]
+    fn a_carry_is_cut_off_safe() {
+        quiet();
+        for settled in [false, true] {
+            let mut at = 1;
+            loop {
+                let w = world();
+                if settled {
+                    assert!(settle(&w.at("@", B0)).is_ok());
+                }
+                w.snapshot(5);
+                written_after(&w);
+                w.rollback(5);
+                let old = format!("@.broken-{ID}");
+                if !killed_at(at, || carry(&w.at(&old, B0), When::Shutdown)) {
+                    break;
+                }
+                // The power went: the restored root's first boot finishes
+                // (nothing left to do when the cut came after the record
+                // closed).
+                let got = carry(&w.at("@", B1), When::Boot);
+                assert!(
+                    got.as_ref()
+                        .is_ok_and(|c| c.as_ref().is_none_or(|c| c.left.is_empty())),
+                    "settled {settled}, cut at {at}: {got:?}"
+                );
+                restored_as_expected(&w);
+                at += 1;
+            }
+            assert!(at > 5, "{at}");
+        }
+    }
+
+    #[test]
+    fn a_snapshot_s_placeholders_are_never_exchanged_or_set_aside() {
+        // A snapshot taken after the data became subvolumes holds an empty
+        // stand-in for each; a rollback to it must remove each stand-in,
+        // never rename or exchange it (btrfs refuses the one, and the
+        // other aborts its transaction: the filesystem goes read-only).
+        let w = world();
+        assert!(settle(&w.at("@", B0)).is_ok());
+        w.snapshot(5);
+        written_after(&w);
+        w.rollback(5);
+        let r = w.root("@");
+        let data = r.join("var/lib/postgres/data");
+        assert!(is_placeholder(&data));
+        // A boot of the restored root before the data came: left alone.
+        let m = w.at("@", B1);
+        *m.exec.boots.borrow_mut() = String::new();
+        let got = settle(&m).expect("settled");
+        assert_eq!(got.converted, Vec::<String>::new());
+        assert_eq!(got.left.len(), 1, "{got:?}");
+        // --bring-back: the stand-in holds nothing to keep beside.
+        assert!(ask(&m, None).is_ok());
+        let got = carry(&m, When::Boot).ok().flatten().expect("carried");
+        assert!(got.aside.is_empty() && got.left.is_empty(), "{got:?}");
+        assert!(is_vol(&data));
+        assert_eq!(read(&data.join("base/1")), "rows 2");
+        assert_eq!(settle(&m).ok(), Some(Settled::default()));
+    }
+
+    #[test]
+    fn a_first_boot_carry_cut_off_is_finished_at_the_boot_after() {
+        quiet();
+        let mut at = 1;
+        loop {
+            let w = world();
+            w.snapshot(5);
+            written_after(&w);
+            w.rollback(5);
+            // No shutdown carry (the power went); the first boot's is cut.
+            if !killed_at(at, || carry(&w.at("@", B1), When::Boot)) {
+                break;
+            }
+            let m = w.at("@", "33333333-3333-3333-3333-333333333333");
+            *m.exec.boots.borrow_mut() = format!("-2 {B0}\n-1 {B1}\n 0 x\n");
+            let noted = pending(&m)
+                .ok()
+                .flatten()
+                .is_none_or(|c| same_boot(&c.begun, B1));
+            if !noted {
+                // Cut before the first boot noted its carry (only the
+                // journal was read): nothing tells that no service ran,
+                // so nothing moves on its own, nothing is lost, and
+                // `--bring-back` brings it in.
+                assert_eq!(carry(&m, When::Boot).ok().flatten(), None, "cut at {at}");
+                let kept = w.root(&format!("@.broken-{ID}"));
+                assert_eq!(read(&kept.join("var/lib/postgres/data/base/1")), "rows 2");
+                assert!(ask(&m, None).is_ok());
+            }
+            let got = carry(&m, When::Boot);
+            assert!(
+                got.as_ref()
+                    .is_ok_and(|c| c.as_ref().is_none_or(|c| c.left.is_empty())),
+                "cut at {at}: {got:?}"
+            );
+            let r = w.root("@");
+            assert_eq!(
+                read(&r.join("var/lib/postgres/data/base/1")),
+                "rows 2",
+                "cut at {at}"
+            );
+            assert_eq!(read(&r.join("var/lib/newapp/state")), "new", "cut at {at}");
+            assert!(
+                !r.join(".snapshots/.simurvan-carry").exists(),
+                "cut at {at}"
+            );
+            if noted {
+                restored_as_expected(&w);
+            }
+            at += 1;
+        }
+        assert!(at > 5, "{at}");
+    }
+
+    #[test]
+    fn a_first_boot_carry_that_failed_is_not_retried_once_services_ran() {
+        let w = world();
+        w.snapshot(5);
+        written_after(&w);
+        w.rollback(5);
+        failpoint::arm("appdata:carry-copy");
+        let got = carry(&w.at("@", B1), When::Boot)
+            .ok()
+            .flatten()
+            .expect("ran");
+        failpoint::disarm_all();
+        assert_eq!(got.left.len(), 1, "{got:?}");
+        let c = pending(&w.at("@", B1)).ok().flatten().expect("record kept");
+        assert_eq!(c.begun, "");
+        let m = w.at("@", "33333333-3333-3333-3333-333333333333");
+        *m.exec.boots.borrow_mut() = format!("-1 {B1}\n 0 x\n");
+        assert_eq!(carry(&m, When::Boot).ok().flatten(), None);
+    }
+
+    #[test]
+    fn a_first_boot_carry_that_could_not_reach_the_top_level_is_not_retried() {
+        // It noted its boot, then could not mount the top level: services
+        // start, so the next boot keeps what they write beside the data.
+        let w = world();
+        w.snapshot(5);
+        written_after(&w);
+        w.rollback(5);
+        let m = w.at("@", B1);
+        let info = m.path("/proc/self/mountinfo");
+        let kept = std::fs::read_to_string(&info).expect("mountinfo");
+        put(&info, "");
+        assert!(carry(&m, When::Boot).is_err());
+        put(&info, &kept);
+        let c = pending(&m).ok().flatten().expect("record kept");
+        assert_eq!(c.begun, "");
+        let m = w.at("@", "33333333-3333-3333-3333-333333333333");
+        *m.exec.boots.borrow_mut() = format!("-1 {B1}\n 0 x\n");
+        assert_eq!(carry(&m, When::Boot).ok().flatten(), None);
+    }
+
+    #[test]
+    fn a_carry_s_error_is_said_with_one_closing_its_record() {
+        let w = world();
+        let m = w.at("@", B1);
+        put(&m.path("/.snapshots/.simurvan-carry"), "version=9\n");
+        let first = Err(Error::Invalid("the copy failed".into()));
+        let got = end_early_carry(&m, first).expect_err("both failed");
+        let said = got.to_string();
+        assert!(said.contains("the copy failed"), "{said}");
+        assert!(said.contains("could not be closed"), "{said}");
+    }
+
+    #[test]
+    fn a_bring_back_cut_off_anywhere_is_finished_at_the_next_boot() {
+        quiet();
+        let mut at = 1;
+        loop {
+            let w = world();
+            w.snapshot(5);
+            written_after(&w);
+            w.rollback(5);
+            put(&w.root("@/var/lib/postgres/data/base/1"), "rows since");
+            let m = w.at("@", B1);
+            assert!(ask(&m, None).is_ok());
+            if !killed_at(at, || carry(&m, When::Boot)) {
+                break;
+            }
+            let got = carry(&w.at("@", B1), When::Boot);
+            assert!(
+                got.as_ref()
+                    .is_ok_and(|c| c.as_ref().is_none_or(|c| c.left.is_empty())),
+                "cut at {at}: {got:?}"
+            );
+            let r = w.root("@");
+            assert_eq!(
+                read(&r.join("var/lib/postgres/data/base/1")),
+                "rows 2",
+                "cut at {at}"
+            );
+            let aside = format!("var/lib/postgres/.data.simurvan-kept-{ID}/base/1");
+            assert_eq!(read(&r.join(aside)), "rows since", "cut at {at}");
+            assert_eq!(read(&r.join("var/lib/newapp/state")), "new", "cut at {at}");
+            assert!(
+                !r.join(".snapshots/.simurvan-carry").exists(),
+                "cut at {at}"
+            );
+            at += 1;
+        }
+        assert!(at > 5, "{at}");
+    }
+
+    #[test]
+    fn started_after_boot_the_service_only_arms_its_stop() {
+        use crate::fake::Script;
+        let t = tempfile::tempdir().expect("temp dir");
+        let at = |s: Script| Machine {
+            root: t.path().to_owned(),
+            exec: s,
+            arch: crate::Arch::X86_64,
+        };
+        let m = at(Script::default().out("systemctl is-active --quiet sysinit.target", ""));
+        assert!(!at_early_boot(&m));
+        let m = at(Script::default().fail("systemctl is-active --quiet sysinit.target", ""));
+        assert!(at_early_boot(&m));
+        let m = at(Script::default().out("systemctl start simurvan-appdata.service", ""));
+        assert!(arm_shutdown(&m).is_ok() && m.exec.done());
+    }
+
+    #[test]
+    fn a_rollback_taken_back_leaves_nothing_to_carry() {
+        let w = world();
+        w.snapshot(5);
+        let m = w.at("@", B0);
+        assert!(begin(&m, ID, 5).is_ok());
+        let got = carry(&m, When::Shutdown);
+        assert_eq!(got.ok().flatten(), None);
+        assert!(!w.root("@/.snapshots/.simurvan-carry").exists());
+    }
+
+    #[test]
+    fn versions_compare_as_pacman_does() {
+        use std::cmp::Ordering::{Equal, Greater, Less};
+        for (a, b, want) in [
+            ("16.1-1", "15.4-2", Greater),
+            ("1.0-1", "1.0-2", Less),
+            ("1:1.0-1", "2.0-1", Greater),
+            ("1.0a", "1.0", Less),
+            ("1.0", "1.0.1", Less),
+            ("1.10", "1.9", Greater),
+            ("1.0.0", "1.0", Greater),
+            ("2.0-1", "2.0", Equal),
+            ("1.0rc1", "1.0", Less),
+            ("1.0", "1..0", Less),
+        ] {
+            assert_eq!(vercmp(a, b), want, "{a} vs {b}");
+        }
+    }
+}
