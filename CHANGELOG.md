@@ -9,6 +9,11 @@ versioning: [SemVer](https://semver.org).
 
 - On a USB stick the live system copied itself to RAM from (a Ventoy or other multiboot stick, or any stick on a machine with enough memory), the medium check could say the stick was damaged ("simurvan/image/shared.list cannot be read") although it was not: the installer, looking at the medium as it started, removed the directory the check had the stick mounted on, and that took the stick away from the check mid-read. The installer now leaves that directory in place, so the check reads the whole medium. Amendment of 2026-12-22 to ADR 0175.
 
+### Fixed (A rebuilt Limine never replaces the fallback before a boot through it)
+
+- A new Limine waits at `/EFI/simurvan` while `/EFI/BOOT` keeps the previous binary, until a boot proves the new one. The boot check took `LoaderInfo` naming the installed upstream version as that proof, but a rebuild of the same version (12.11.1-1 to 12.11.1-2) says the same `Limine 12.11.1`, so a boot through the old fallback copy promoted the untried binary over it and left no known-good Limine. `LoaderInfo` now proves a boot through `/EFI/simurvan` only when that copy carries the brand and the removable copy does not; otherwise the new binary keeps waiting (audit L1).
+- Tests: `simurvan-system` `limine::tests::audit_l1_a_boot_through_the_old_copy_of_the_same_version_promotes_nothing` and `limine::tests::loader_info_with_the_new_version_promotes_the_binary`.
+
 ### Fixed (App and service data survives a rollback and an undone update; ADR 0260)
 
 - A rollback no longer takes app and service data back with the system, and neither does the undo of a failed update. Under `/var/lib`, `/var/opt`, `/var/spool` and `/srv`, everything pacman's database does not list as a package's (less pacman's own database, Simurvan's records and DKMS's built modules) is data: a database cluster, container images and volumes, virtual machine disks, model files, mail, and whatever an app not yet written keeps there. Package files, `/usr`, `/etc` and the kernel still go back.
