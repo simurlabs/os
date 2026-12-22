@@ -101,7 +101,7 @@ databases: principled, efficient, and transparent.
    when `journalctl --list-boots` says the boot before it was the
    rollback's; the record notes that boot before it moves anything, so
    when that early carry is itself cut off (no service ran either) the
-   boot after finishes it. An early carry that ends with a place left
+   boot after finishes it. An early carry that ends with a place left, or with an error
    clears the note, since services start next. At any later moment the restored system may have written in
    those places, so nothing moves on its own; `simurvan doctor` says so,
    and `sudo simurvan rollback --bring-back` moves them at the next boot,

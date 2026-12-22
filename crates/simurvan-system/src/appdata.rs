@@ -657,10 +657,24 @@ pub fn carry<E: Exec>(m: &Machine<E>, when: When) -> Result<Option<Carried>, Err
     }
     if when == When::Boot {
         // Cut off from here, the next boot finishes it; ended (done or
-        // not), services start, and nothing moves on its own after.
+        // not, by any error), services start, and nothing moves on its own
+        // after.
         c.begun.clone_from(&now);
         save(m, &c)?;
     }
+    let result = carry_on_top(m, &mut c, replace);
+    if when == When::Boot && !matches!(&result, Ok(Some(done)) if done.left.is_empty()) {
+        return end_early_carry(m, result);
+    }
+    result
+}
+
+/// Mount the top level and carry there; unmounted again however it ends.
+fn carry_on_top<E: Exec>(
+    m: &Machine<E>,
+    c: &mut Carry,
+    replace: bool,
+) -> Result<Option<Carried>, Error> {
     let device = root_device(m)?;
     let top_dir = m.path(crate::rollback::TOP);
     std::fs::create_dir_all(&top_dir).map_err(crate::io_err(&top_dir))?;
@@ -675,18 +689,34 @@ pub fn carry<E: Exec>(m: &Machine<E>, when: When) -> Result<Option<Carried>, Err
             crate::rollback::TOP,
         ],
     )?;
-    let result = carry_mounted(m, &mut c, &top_dir, replace);
+    let result = carry_mounted(m, c, &top_dir, replace);
     let _ = m.exec.output("sync", &[]);
     let _ = m.exec.output("umount", &[crate::rollback::TOP]);
-    if when == When::Boot && !matches!(&result, Ok(Some(done)) if done.left.is_empty()) {
-        // Still there: services start now, so the next boot may not
-        // replace what they write.
-        if let Ok(Some(mut left)) = pending(m) {
-            left.begun.clear();
-            save(m, &left)?;
-        }
-    }
     result
+}
+
+/// An early carry ended with data still in the kept root (`result`):
+/// services start now, so the next boot may not replace what they write.
+/// The carry's own error is never hidden by one closing its record.
+fn end_early_carry<E: Exec>(
+    m: &Machine<E>,
+    result: Result<Option<Carried>, Error>,
+) -> Result<Option<Carried>, Error> {
+    let closed = match pending(m) {
+        Ok(Some(mut left)) if !left.begun.is_empty() => {
+            left.begun.clear();
+            save(m, &left)
+        }
+        Ok(_) => Ok(()),
+        Err(e) => Err(e),
+    };
+    match (result, closed) {
+        (result, Ok(())) => result,
+        (Ok(_), Err(e)) => Err(e),
+        (Err(first), Err(e)) => Err(Error::Invalid(format!(
+            "{first}; and the record of this boot's carry could not be closed: {e}"
+        ))),
+    }
 }
 
 fn carry_mounted<E: Exec>(
@@ -1962,6 +1992,39 @@ mod tests {
         let m = w.at("@", "33333333-3333-3333-3333-333333333333");
         *m.exec.boots.borrow_mut() = format!("-1 {B1}\n 0 x\n");
         assert_eq!(carry(&m, When::Boot).ok().flatten(), None);
+    }
+
+    #[test]
+    fn a_first_boot_carry_that_could_not_reach_the_top_level_is_not_retried() {
+        // It noted its boot, then could not mount the top level: services
+        // start, so the next boot keeps what they write beside the data.
+        let w = world();
+        w.snapshot(5);
+        written_after(&w);
+        w.rollback(5);
+        let m = w.at("@", B1);
+        let info = m.path("/proc/self/mountinfo");
+        let kept = std::fs::read_to_string(&info).expect("mountinfo");
+        put(&info, "");
+        assert!(carry(&m, When::Boot).is_err());
+        put(&info, &kept);
+        let c = pending(&m).ok().flatten().expect("record kept");
+        assert_eq!(c.begun, "");
+        let m = w.at("@", "33333333-3333-3333-3333-333333333333");
+        *m.exec.boots.borrow_mut() = format!("-1 {B1}\n 0 x\n");
+        assert_eq!(carry(&m, When::Boot).ok().flatten(), None);
+    }
+
+    #[test]
+    fn a_carry_s_error_is_said_with_one_closing_its_record() {
+        let w = world();
+        let m = w.at("@", B1);
+        put(&m.path("/.snapshots/.simurvan-carry"), "version=9\n");
+        let first = Err(Error::Invalid("the copy failed".into()));
+        let got = end_early_carry(&m, first).expect_err("both failed");
+        let said = got.to_string();
+        assert!(said.contains("the copy failed"), "{said}");
+        assert!(said.contains("could not be closed"), "{said}");
     }
 
     #[test]
