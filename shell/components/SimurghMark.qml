@@ -21,8 +21,11 @@ Item {
         height: 100
         scale: root.size / 100
         transformOrigin: Item.TopLeft
-        // The default renderer (Icon.qml, ADR 0187): CurveRenderer drew
-        // nothing under a software scene graph.
+        // Smooth edges (ADR 0262): the curve renderer antialiases at the
+        // screen's own pixels, at any scale. Under a software scene graph
+        // (ADR 0036) it drew nothing until a colour changed (ADR 0187), so
+        // there the default renderer draws, with hard edges.
+        preferredRendererType: GraphicsInfo.api === GraphicsInfo.Software ? Shape.GeometryRenderer : Shape.CurveRenderer
         ShapePath {
             strokeWidth: -1
             fillColor: root.color
