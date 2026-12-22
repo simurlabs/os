@@ -651,8 +651,11 @@ pub fn appdata(when: &str) -> ExitCode {
                         s.converted.len()
                     );
                 }
+                for u in &s.nested {
+                    say!("  /{u} stays inside the root: it holds btrfs subvolumes of its own");
+                }
                 for (u, why) in &s.left {
-                    say!("  /{u} stays inside the root: {why}");
+                    tell!("  /{u} stays inside the root, not kept out of rollbacks: {why}");
                 }
             }
             Err(simurvan_system::Error::Layout(_)) => {}

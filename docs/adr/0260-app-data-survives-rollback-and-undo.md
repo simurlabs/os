@@ -120,7 +120,7 @@ databases: principled, efficient, and transparent.
    finding it silently replaced by an older copy.
 6. **Transparency.** `simurvan rollback` says how many data places move
    and when; the undo says the data was kept; the service writes what it
-   moved or set aside to the journal, and what it left or could not do to
+   moved, set aside or left by design to the journal, and what it could not do to
    the console too (it runs at every boot, which goes from the firmware's
    logo straight to the login screen, ADR 0180); the last carry's report is
    `/var/lib/simurvan/appdata/last-carry`; `simurvan doctor`'s `app-data`

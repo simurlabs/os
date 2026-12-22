@@ -286,7 +286,11 @@ fn remove<E: Exec>(m: &Machine<E>, path: &Path, subvol: bool) -> Result<(), Erro
 pub struct Settled {
     /// Units that became subvolumes now.
     pub converted: Vec<String>,
-    /// Units left as they are, with why.
+    /// Units that hold btrfs subvolumes of their own (a container store on
+    /// btrfs's own driver), left as they are: a copy would make them plain
+    /// directories.
+    pub nested: Vec<String>,
+    /// Units that could not become subvolumes, with why.
     pub left: Vec<(String, String)>,
 }
 
@@ -353,9 +357,7 @@ pub fn settle<E: Exec>(m: &Machine<E>) -> Result<Settled, Error> {
                 vols.insert(at(&u));
                 done.converted.push(u);
             }
-            Ok(Some(false)) => done
-                .left
-                .push((u, "it holds btrfs subvolumes of its own".into())),
+            Ok(Some(false)) => done.nested.push(u),
             Ok(None) => {}
             Err(e) => done.left.push((u, e.to_string())),
         }
@@ -1854,7 +1856,8 @@ mod tests {
             .is_ok()
         );
         let got = settle(&w.at("@", B0)).expect("settled");
-        assert_eq!(got.left.len(), 1);
+        assert_eq!(got.nested, ["var/lib/containers"]);
+        assert_eq!(got.left, []);
         assert!(!is_vol(&r.join("var/lib/containers")));
     }
 
