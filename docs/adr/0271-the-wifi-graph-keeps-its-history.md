@@ -23,10 +23,15 @@ that slept drew a speed nobody saw).
    read. The shell starts it at load, so the first open already shows the
    last 40 s.
 2. **Opening the panel changes nothing.** Only a new interface, or none
-   (Wi-Fi off, disconnected), starts the graph over.
+   (Wi-Fi off, disconnected), starts the graph over. Where NetworkManager
+   knows the Wi-Fi device, its word decides: disconnected is no
+   interface, even if the panel read the link before.
 3. **The real speed**: the bytes since the last reading over the real
-   time between the two readings. A gap over 3 s, a reading under 0.2 s
-   after the last, or a counter that went back (the interface was reset)
+   time between the two readings. A gap over 3 s (a sleep) puts an empty
+   point for every second missed, up to the whole window, so old points
+   age out by time and the line breaks across the gap instead of joining
+   old traffic to new; no speed is invented for it. A reading under 0.2 s
+   after the last, or a counter that went back (the interface was reset),
    starts that counter over and draws nothing for it.
 4. The rule lives in `Traffic.js`, run by node in `tests/shell_logic_test.sh`.
 

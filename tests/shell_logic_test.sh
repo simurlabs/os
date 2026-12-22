@@ -836,8 +836,14 @@ c = step(c, "3000", 11000);
 ok("0271: bytes over one second", c.history.length === 1 && c.history[0] === 2000);
 c = step(c, "6000", 12500);
 ok("0271: over the real time between reads, not one tick", c.history[1] === 2000);
-const s = step(c, "999999", 20000);
-ok("0271: a gap over 3 s draws nothing and starts over", s.history.length === 2 && s.last === 999999 && s.at === 20000);
+const s = step(c, "999999", 20500);
+ok("0271: a gap over 3 s is a null for each second missed, no speed, and starts over",
+   s.history.length === 9 && s.history.slice(2).every(v => v === null) && s.last === 999999 && s.at === 20500);
+const s2 = step(s, "1000999", 21500);
+ok("0271: after the gap the next reading draws again", s2.history.length === 10 && s2.history[9] === 1000);
+const slept = step(c, "999999", 12500 + 120000);
+ok("0271: after a sleep longer than the window nothing before it is left", slept.history.length === 40 && slept.history.every(v => v === null));
+ok("0271: the newest speed is 0 when the newest second was not measured", latest(slept.history) === 0 && latest(s2.history) === 1000 && latest([]) === 0);
 const r = step(c, "10", 13500);
 ok("0271: a counter that went back draws nothing", r.history.length === 2 && r.last === 10);
 const q = step(c, "7000", 12550);
@@ -856,6 +862,9 @@ check "ADR 0271: opening the panel does not start the graph over" bash -c '! sed
 check "ADR 0271: only a new interface starts it over" grep -qF 'onDeviceChanged: clearTraffic()' "$N"
 check "ADR 0271: each reading goes through Traffic.step" grep -qF 'Traffic.step({ history: root.downHistory, last: root.lastRx, at: root.lastRxAt }, file.text(), now)' "$N"
 check "ADR 0271: the shell reads it from the start" grep -qF '        Net.device;' "$ROOT/shell/shell.qml"
+check "ADR 0271: a disconnected Wi-Fi device is no interface" grep -qF 'readonly property string device: Status.wifiDevice ? (Status.wifiDevice.connected && Status.wifiDevice.name ? Status.wifiDevice.name : "") : (link && link.device ? link.device : "")' "$N"
+check "ADR 0271: the graph breaks at a second nobody measured" grep -qF 'const nums = d.concat(u).filter(v => v !== null && v !== undefined);' "$ROOT/shell/components/FlowGraph.qml"
+check "ADR 0271: the rates read the newest measured speed" grep -qF 'readonly property real down: Traffic.latest(downHistory)' "$N"
 check "ADR 0271: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0271-the-wifi-graph-keeps-its-history.md" ]] && grep -qF "0271-the-wifi-graph-keeps-its-history.md" "$1/docs/adr/README.md"' _ "$ROOT"
 
 echo "shell logic: $PASS passed, $FAIL failed"

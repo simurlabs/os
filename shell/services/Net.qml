@@ -33,8 +33,8 @@ Singleton {
     // Bytes a second, newest last, 40 readings.
     property var downHistory: []
     property var upHistory: []
-    readonly property real down: downHistory.length ? downHistory[downHistory.length - 1] : 0
-    readonly property real up: upHistory.length ? upHistory[upHistory.length - 1] : 0
+    readonly property real down: Traffic.latest(downHistory)
+    readonly property real up: Traffic.latest(upHistory)
     property real lastRx: -1
     property real lastTx: -1
 
@@ -83,7 +83,10 @@ Singleton {
     }
 
     // The connected Wi-Fi interface, from NetworkManager, else the link.
-    readonly property string device: Status.wifiDevice && Status.wifiDevice.connected && Status.wifiDevice.name ? Status.wifiDevice.name : (link && link.device ? link.device : "")
+    // NetworkManager's word decides when it has a Wi-Fi device: a
+    // disconnected one is no interface, so the graph starts over on the
+    // next connection. The link's interface only where it has none.
+    readonly property string device: Status.wifiDevice ? (Status.wifiDevice.connected && Status.wifiDevice.name ? Status.wifiDevice.name : "") : (link && link.device ? link.device : "")
     // A new interface, or none: the graph starts over, not before.
     onDeviceChanged: clearTraffic()
     function clearTraffic() {
