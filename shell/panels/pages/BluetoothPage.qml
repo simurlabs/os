@@ -92,7 +92,8 @@ FocusScope {
     property double lookStarted: 0
     property int lookLeft: 0
     function look() {
-        if (!root.on) return;
+        // Never while a pairing question is open (ADR 0264).
+        if (!root.on || BtAgent.question !== null) return;
         root.adapter.discovering = true;
         root.lookStarted = Date.now();
         root.lookLeft = Bt.secondsLeft(root.lookStarted, root.lookStarted, root.lookSpan);
@@ -256,14 +257,20 @@ FocusScope {
             visible: BtAgent.question !== null
             readonly property var q: BtAgent.question
             implicitHeight: askCol.implicitHeight + 32
-            onQChanged: if (q !== null) Qt.callLater(() => (Bt.asksText(q) ? typed.input : pairButton).forceActiveFocus())
+            // A question stops the looking (a pairing times out beside it on
+            // many adapters) and takes the keyboard.
+            onQChanged: if (q !== null) {
+                root.stopLooking();
+                Qt.callLater(() => (Bt.asksText(q) ? typed.input : pairButton).forceActiveFocus());
+            }
             function yes() {
                 if (!q) return;
                 if (q.show) { BtAgent.dismiss(); return; }
                 if (Bt.asksText(q) && !Bt.typedOk(q, typed.text)) return;
+                // Read before answering: the answer takes the question away.
+                if (q.address) root.pairing = q.address;
                 BtAgent.answer(true, Bt.asksText(q) ? typed.text : undefined);
                 typed.text = "";
-                if (q.address) root.pairing = q.address;
             }
             function no() {
                 if (!q) return;
@@ -316,12 +323,12 @@ FocusScope {
                         primary: true
                         text: ask.q && (ask.q.ask === "service") ? "Allow" : "Pair"
                         onClicked: ask.yes()
-                        Keys.forwardTo: [ask]
+                        Keys.onEscapePressed: ask.no()
                     }
                     Button {
                         text: ask.q && ask.q.show ? "Done" : "Cancel"
                         onClicked: ask.no()
-                        Keys.forwardTo: [ask]
+                        Keys.onEscapePressed: ask.no()
                     }
                 }
             }

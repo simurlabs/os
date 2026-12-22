@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Bluetooth
 
 // Bluetooth pairing (ADR 0264). BlueZ pairs only through an agent: a phone
 // shows a code and waits for this computer to say it sees the same one.
@@ -47,6 +48,11 @@ Singleton {
             root.ready = false;
             root.question = null;
         } else if (m.ask || m.show) {
+            // Looking for devices beside a pairing makes many adapters
+            // (the AX201 among them) time out: stop it first.
+            const a = Bluetooth.defaultAdapter;
+            if (a && a.discovering)
+                a.discovering = false;
             root.question = m;
             Ui.open("bluetooth");
         } else if (m.cancel !== undefined) {

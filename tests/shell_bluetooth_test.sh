@@ -87,6 +87,11 @@ ok("ADR 0264: the panel shows the code and asks Pair or Cancel",
 ok("ADR 0264: a PIN or code is typed in the panel", "Bt.asksText(" in page and "Bt.typedOk(q, typed.text)" in page)
 ok("ADR 0264: looking stops before pairing", page.find("root.stopLooking();\n            d.trusted = true;") > 0)
 ok("ADR 0264: a failed pairing is said on its row", "function onPairingChanged()" in page and "Couldn't pair" in page)
+ok("ADR 0264: Enter on Cancel cancels: the buttons never hand Enter to the question", "Keys.forwardTo: [ask]" not in page and page.count("Keys.onEscapePressed: ask.no()") == 2)
+ok("ADR 0264: the device is kept before the answer takes the question away",
+   0 < page.find("if (q.address) root.pairing = q.address;") < page.find("BtAgent.answer(true,"))
+ok("ADR 0264: a pairing question stops looking, and opening the panel for one does not start it",
+   "a.discovering = false;" in agent and "if (!root.on || BtAgent.question !== null) return;" in page and "if (q !== null) {\n                root.stopLooking();" in page)
 ok("ADR 0264: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0264-bluetooth-pairs-through-the-person.md"))
    and "0264-bluetooth-pairs-through-the-person.md" in rd("docs/adr/README.md"))
 
