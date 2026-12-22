@@ -95,3 +95,68 @@ function unnamedNote(n) {
         return "";
     return n === 1 ? "and 1 device without a name" : "and " + n + " devices without a name";
 }
+
+// ADR 0264: what a pairing question says. `q` is one line of
+// `simurvan bluetooth agent`: { ask | show, name, passkey, pin, uuid }.
+function askTitle(q) {
+    if (!q)
+        return "";
+    const n = q.name || "A device";
+    if (q.show === "passkey" || q.show === "pin")
+        return "Type this code on " + n;
+    switch (q.ask) {
+    case "confirm":
+        return "Pair with " + n + "?";
+    case "authorize":
+        return n + " wants to pair";
+    case "service":
+        return n + " wants to connect";
+    case "pin":
+        return "PIN for " + n;
+    case "passkey":
+        return "Code for " + n;
+    }
+    return "";
+}
+
+function askNote(q) {
+    if (!q)
+        return "";
+    if (q.show)
+        return "Then press Enter on it.";
+    switch (q.ask) {
+    case "confirm":
+        return "Pair only if " + (q.name || "the device") + " shows the same code.";
+    case "authorize":
+    case "service":
+        return "Allow it only if you are pairing it now.";
+    case "pin":
+        return "Often 0000 or 1234, or the PIN in its manual.";
+    case "passkey":
+        return "The 6-digit code it shows.";
+    }
+    return "";
+}
+
+// The code as two groups of three, as a phone shows it ("123 456").
+function spacedCode(code) {
+    const c = String(code || "");
+    return c.length === 6 ? c.slice(0, 3) + " " + c.slice(3) : c;
+}
+
+// Whether the question needs something typed here.
+function asksText(q) {
+    return !!q && (q.ask === "pin" || q.ask === "passkey");
+}
+
+// What is typed is fit to send: a PIN of 1 to 16 characters, a code of 1 to 6 digits.
+function typedOk(q, text) {
+    const t = String(text || "").trim();
+    if (!q || t === "")
+        return false;
+    if (q.ask === "passkey")
+        return /^[0-9]{1,6}$/.test(t);
+    if (q.ask === "pin")
+        return t.length <= 16 && /^[\x21-\x7e]+$/.test(t);
+    return true;
+}

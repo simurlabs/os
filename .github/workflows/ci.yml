@@ -124,6 +124,8 @@ jobs:
       - run: bash tests/shell_calendar_test.sh
       - run: bash tests/shell_media_test.sh
       - run: bash tests/shell_icons_smooth_test.sh
+      # ADR 0263: the bar's late cells (Bluetooth, the tray) show.
+      - run: bash tests/shell_bar_late_cells_test.sh
       # ADR 0265: the live speed check blocks main, warns on a pull request.
       - run: bash tests/ci_live_speed_gate_test.sh
       # ADR 0229: the Keys panel, learnt at a glance.
@@ -617,6 +619,10 @@ jobs:
       # (ADR 0262).
       - name: Icons draw, smooth, on the GPU and in software
         run: bash tests/shell_icons_draw_test.sh
+      # The bar's late cells (Bluetooth, the tray) get their width, run
+      # under Qt (ADR 0263).
+      - name: The bar's late cells show
+        run: bash tests/shell_bar_late_cells_test.sh
       # Start the shell with no display and keep its log. Not gating yet:
       # promote it once the expected offscreen messages are known.
       - name: Offscreen start (informational)
