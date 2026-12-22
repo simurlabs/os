@@ -78,13 +78,14 @@ bicon = rd("shell/components/BatteryIcon.qml")
 bbar = rd("shell/bar/Bar.qml")
 bstatus = rd("shell/services/Status.qml")
 ok("ADR 0270: the charge fills the inside to the exact level, the rest faint",
-   "readonly property real fillW: level <= 0 ? 0 : Math.max(1.25, iw * level)" in bicon and "fillColor: root.faint" in bicon
+   "readonly property real fillW: iw * level" in bicon and "Math.max(1.25" not in bicon and "fillColor: root.faint" in bicon
    and "root.rect(root.ix + root.fillW, root.iy, root.iw - root.fillW, root.ih)" in bicon)
 ok("ADR 0270: plugged in, a bolt cut out of the charge where they meet",
    "fillRule: ShapePath.OddEvenFill" in bicon and '(root.plugged ? root.bolt : "")' in bicon and '"zap"' not in bicon)
 ok("ADR 0270: while charging the charge and the bolt are boltColor", "fillColor: root.charging ? root.boltColor : root.color" in bicon)
-ok("ADR 0270: the bar says plugged for every state but discharging and unknown",
-   'plugged: Status.battery !== null && Status.battery.state !== "discharging" && Status.battery.state !== "unknown"' in bbar)
+ok("ADR 0270: plugged is UPower's power source when it answers, else the battery's state",
+   "plugged: Status.plugged" in bbar and "return !UPower.onBattery;" in bstatus and "d !== null && d.ready && d.isPresent" in bstatus
+   and 'return battery !== null && battery.state !== "discharging" && battery.state !== "unknown";' in bstatus)
 ok("ADR 0270: the charger in or out shows at once (UPower onBattery, one status read)",
    "target: UPower" in bstatus and "function onOnBatteryChanged()" in bstatus and "once.running = true;" in bstatus)
 ok("ADR 0270: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0270-the-battery-icon-is-the-charge.md"))

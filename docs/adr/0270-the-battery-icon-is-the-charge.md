@@ -16,10 +16,12 @@ charger showed only at the next 2 s read.
 ## Decision
 
 1. **The charge to scale**: the body outlined, its whole inside faint
-   and filled from the left to the exact percentage, so every change of
-   a percent moves it.
-2. **On the charger, a bolt in the middle** (charging, full, or held by a
-   charge limit): cut out of the charge where they meet and solid over
+   and filled from the left to the exact percentage, with no minimum
+   width, so every change of a percent moves it, 1% included.
+2. **On the charger, a bolt in the middle**, by UPower's own power-source
+   reading when its daemon answers (a laptop drawing more than its
+   charger gives reads "discharging" while plugged in), else by the
+   battery's state (charging, full, or held by a charge limit): cut out of the charge where they meet and solid over
    the empty part, so it reads at any level. The cell no longer grows.
 3. **While charging, the charge and the bolt are green** (the theme's
    success); low and not charging, the whole icon is the danger ink, as

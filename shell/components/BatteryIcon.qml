@@ -26,7 +26,8 @@ Item {
     readonly property real iy: 7.75
     readonly property real iw: 15.75
     readonly property real ih: 8.5
-    readonly property real fillW: level <= 0 ? 0 : Math.max(1.25, iw * level)
+    // Exactly the charge: every percent moves it, 1% included.
+    readonly property real fillW: iw * level
     readonly property string bolt: "M13.4 6.6L7.9 13H11.3L10.1 17.4L15.6 11H12.2Z"
     readonly property color faint: Qt.rgba(color.r, color.g, color.b, 0.22)
 
