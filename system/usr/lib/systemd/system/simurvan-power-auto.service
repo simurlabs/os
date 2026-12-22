@@ -11,7 +11,9 @@
 [Unit]
 Description=Simurvan automatic power profiles
 Wants=power-profiles-daemon.service
-After=power-profiles-daemon.service
+# No After=: the daemon waits for multi-user.target, which waits for this
+# service, so ordering after it would be a boot cycle. A daemon not yet up
+# is a profile not set, tried again at the next reading.
 
 [Service]
 Type=exec

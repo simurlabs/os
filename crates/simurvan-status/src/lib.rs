@@ -204,7 +204,18 @@ pub fn read<R: Runner>(host: &Host<R>) -> Status {
 /// synced, renamed over the target, then the directory synced. On error the
 /// temp file is removed.
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    write_atomic_with(path, bytes, None)
+}
+
+/// [`write_atomic`] for a file other users must read (a machine setting the
+/// panel shows): mode 0644 whatever the writer's umask.
+pub(crate) fn write_atomic_readable(path: &Path, bytes: &[u8]) -> Result<(), Error> {
+    write_atomic_with(path, bytes, Some(0o644))
+}
+
+fn write_atomic_with(path: &Path, bytes: &[u8], mode: Option<u32>) -> Result<(), Error> {
     use std::io::Write;
+    use std::os::unix::fs::PermissionsExt;
     let io = |source| Error::Io {
         path: path.to_owned(),
         source,
@@ -216,6 +227,9 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
     let (tmp_path, mut file) = tempfile_in(dir).map_err(io)?;
     let result = (|| {
         file.write_all(bytes)?;
+        if let Some(m) = mode {
+            file.set_permissions(std::fs::Permissions::from_mode(m))?;
+        }
         file.sync_all()?;
         drop(file);
         std::fs::rename(&tmp_path, path)?;

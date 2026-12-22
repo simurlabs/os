@@ -13,7 +13,7 @@ serde.workspace = true
 thiserror.workspace = true
 # Signals a helper's whole process group on a timeout (kill(-pgid)), safely;
 # the kernel's uevents for the power-profile service (ADR 0261).
-rustix = { version = "1", default-features = false, features = ["std", "process", "net", "event"] }
+rustix = { version = "1", default-features = false, features = ["std", "process", "net", "event", "fs"] }
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -79,6 +79,11 @@ battery ran low.
 - The thresholds are fixed (20, and 23 to leave low); a setting for them
   can come later if anyone asks.
 
+- The unit is ordered after no unit of power-profiles-daemon, which waits
+  for `multi-user.target` that this unit is wanted by: a daemon not yet up
+  is a profile not set, tried again at the next reading. The setting file
+  is written mode 0644 whatever root's umask, so the panel can read it.
+
 ## Verification
 
 - `simurvan-status` unit tests: each situation's profile; low entered at

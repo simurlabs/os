@@ -167,12 +167,16 @@ check "  … fzf in DEVELOPER" "1" "$(sed -n '/^pub const DEVELOPER/,/^];/p' "$l
 # so the update that brings the line brings the unit (ADR 0261).
 unshipped_units() {
     local u
-    for u in $(awk '$1 == "enable" && $2 ~ /^simurvan-/ { print $2 }' "$CONF"); do
+    while read -r u; do
         [[ -f $ROOT_DIR/system/usr/lib/systemd/system/$u ]] || printf '%s\n' "$u"
-    done
+    done < <(awk '$1 == "enable" && $2 ~ /^simurvan-/ { print $2 }' "$CONF")
 }
 check "every simurvan unit baseline.conf enables ships in the package" "" "$(unshipped_units)"
 ok "  … the automatic power profiles among them (ADR 0261)" grep -qx 'enable simurvan-power-auto.service' "$CONF"
+# Enabled under multi-user.target, it must not be ordered after a unit that
+# waits for that target (power-profiles-daemon): a boot cycle drops a job.
+check "  … the power profiles unit is ordered after no unit of the daemon's" "" \
+    "$(grep -E '^After=.*power-profiles-daemon' "$ROOT_DIR/system/usr/lib/systemd/system/simurvan-power-auto.service")"
 
 printf 'baseline: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

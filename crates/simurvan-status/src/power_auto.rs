@@ -179,7 +179,7 @@ pub fn setting_text(on: bool) -> String {
 ///
 /// Fails when the setting cannot be written or the service not restarted.
 pub fn set<R: Runner>(host: &Host<R>, on: bool) -> Result<(), Error> {
-    crate::write_atomic(&host.sys(SETTING), setting_text(on).as_bytes())?;
+    crate::write_atomic_readable(&host.sys(SETTING), setting_text(on).as_bytes())?;
     host.run("systemctl", &["restart", UNIT]).map(drop)
 }
 
@@ -506,6 +506,25 @@ mod tests {
         .expect("setting");
         assert_eq!(watch(&h, None), Stopped::Off);
         assert!(h.runner.done());
+    }
+
+    #[test]
+    fn audit_pr318_the_setting_stays_readable_under_a_strict_umask() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = tempfile::tempdir().expect("temp dir");
+        let h = host(
+            t.path(),
+            Script::default().expect("systemctl restart simurvan-power-auto.service", ""),
+        );
+        let before = rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o077));
+        let done = set(&h, false);
+        rustix::process::umask(before);
+        done.expect("off");
+        let mode = std::fs::metadata(t.path().join("etc/simurvan/power-auto"))
+            .expect("setting")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o644, "the user's panel must read it");
     }
 
     #[test]
