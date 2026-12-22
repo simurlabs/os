@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (The Wi-Fi graph keeps its history; ADR 0271)
+
+- The Wi-Fi panel's traffic graph no longer starts over each time the panel opens: it is the last 40 seconds as they were. Each speed is measured over the real time between two readings, so a late reading or a machine that slept no longer draws a false spike.
+- Tests: `tests/shell_logic_test.sh`.
+
 ### Changed (The live speed check warns on pull requests; ADR 0265)
 
 - CI's live speed check of the menu and the panels no longer blocks a pull request: there a result over its limit is a warning. On main it still fails the run, so packages still wait on it. Every other check still blocks.

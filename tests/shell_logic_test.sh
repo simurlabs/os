@@ -825,5 +825,38 @@ ok("defaults: and without words, the fallback", errorWords("  ", "The choice cou
 check "ADR 0259: Default apps reads its calls through DefaultsList.js" grep -qF 'import "DefaultsList.js" as DefaultsList' "$ROOT/shell/services/Defaults.qml"
 check "ADR 0218: the Time zone page reads its search from TimeZones.js" grep -qF 'import "../../services/TimeZones.js" as Zones' "$ROOT/shell/panels/pages/TimePage.qml"
 
+
+# ---- ADR 0271: the Wi-Fi graph, real speeds, kept while the panel is shut
+T=$ROOT/shell/services/Traffic.js
+tally < <(js "$T" '
+let c = empty();
+c = step(c, "1000", 10000);
+ok("0271: the first reading draws nothing", c.history.length === 0 && c.last === 1000);
+c = step(c, "3000", 11000);
+ok("0271: bytes over one second", c.history.length === 1 && c.history[0] === 2000);
+c = step(c, "6000", 12500);
+ok("0271: over the real time between reads, not one tick", c.history[1] === 2000);
+const s = step(c, "999999", 20000);
+ok("0271: a gap over 3 s draws nothing and starts over", s.history.length === 2 && s.last === 999999 && s.at === 20000);
+const r = step(c, "10", 13500);
+ok("0271: a counter that went back draws nothing", r.history.length === 2 && r.last === 10);
+const q = step(c, "7000", 12550);
+ok("0271: a reading too soon draws nothing", q.history.length === 2);
+ok("0271: an empty or broken reading changes nothing", step(c, "", 13500) === c && step(c, "x", 13500) === c);
+let k = empty();
+for (let i = 0; i < 60; i++) k = step(k, String(i * 100), 1000 * i);
+ok("0271: the last 40 readings", k.history.length === 40 && k.history.every(v => v === 100));
+const before = c.history.slice();
+step(c, "9000", 13500);
+ok("0271: the input is not changed", JSON.stringify(c.history) === JSON.stringify(before));
+')
+N=$ROOT/shell/services/Net.qml
+check "ADR 0271: the traffic is read while Wi-Fi is connected, panel open or not" grep -qF 'running: root.device !== ""' "$N"
+check "ADR 0271: opening the panel does not start the graph over" bash -c '! sed -n "/onWatchingChanged/,/^    }/p" "$1" | grep -q "downHistory = \[\]"' _ "$N"
+check "ADR 0271: only a new interface starts it over" grep -qF 'onDeviceChanged: clearTraffic()' "$N"
+check "ADR 0271: each reading goes through Traffic.step" grep -qF 'Traffic.step({ history: root.downHistory, last: root.lastRx, at: root.lastRxAt }, file.text(), now)' "$N"
+check "ADR 0271: the shell reads it from the start" grep -qF '        Net.device;' "$ROOT/shell/shell.qml"
+check "ADR 0271: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0271-the-wifi-graph-keeps-its-history.md" ]] && grep -qF "0271-the-wifi-graph-keeps-its-history.md" "$1/docs/adr/README.md"' _ "$ROOT"
+
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))
