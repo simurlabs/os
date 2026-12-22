@@ -600,10 +600,12 @@ PanelWindow {
             Sep { visible: win.full }
 
             // The system tray: apps that live in the background. Loaded a
-            // moment after the bar, like Bluetooth (it asks D-Bus).
+            // moment after the bar, like Bluetooth (it asks D-Bus). Sized by
+            // the cell's own `shown`, never its `visible`, which reads false
+            // inside a hidden Loader and kept it hidden forever (ADR 0263).
             Loader {
                 height: parent.height
-                width: item && item.visible ? item.implicitWidth : 0
+                width: item && item.shown ? item.implicitWidth : 0
                 visible: width > 0
                 active: bluetoothLater.done
                 asynchronous: true
@@ -674,9 +676,10 @@ PanelWindow {
             // Bluetooth: Quickshell's Bluetooth is asked a moment after the
             // bar is up, never while the shell loads (a missing BlueZ must
             // not hold the first frame, as with power profiles: ADR 0036).
+            // Sized by the cell's `shown` (ADR 0263), like the tray.
             Loader {
                 height: parent.height
-                width: item && item.visible ? item.implicitWidth : 0
+                width: item && item.shown ? item.implicitWidth : 0
                 visible: width > 0
                 active: bluetoothLater.done
                 asynchronous: true

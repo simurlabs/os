@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (Bluetooth and the system tray show on the bar; ADR 0263)
+
+- Bluetooth was never on the bar, and neither was the system tray: both are loaded a moment after the bar, and their slot took its width from the cell's visibility, which reads hidden while the slot is hidden, so neither ever appeared. Each now says whether it has something to show (an adapter; an app in the tray) and the bar sizes it by that.
+- Tests: `tests/shell_bar_late_cells_test.sh` (the files, and the bar's own Loader lines run under Qt).
+
 ### Fixed (Two CI checks that failed on a busy runner)
 
 - The menu speed check's live p95 of 20 opens was the slowest open, not the 19th: one open in twenty that waited on the shared runner failed CI (main after #306, #314 and #318: the Wi-Fi panel at 108 ms against 75). It is now the nearest rank, so a real regression on every open still fails it.
