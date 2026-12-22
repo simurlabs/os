@@ -74,7 +74,13 @@ pub const CARRY_DIR: &str = "/.snapshots/.simurvan-carry.d";
 const CARRY_V1: &str = "/.snapshots/.simurvan-carry";
 /// What the last carry did, in the root it carried into.
 pub const REPORT: &str = "/var/lib/simurvan/appdata/last-carry";
-const VERSION: &str = "1";
+/// [`REPORT`]'s format.
+const REPORT_VERSION: &str = "1";
+/// The carry record's format. Version 1 (the first one, a single record)
+/// kept its copy of a unit as `.NAME.simurvan-carry`; version 2 names it
+/// per kept root.
+const RECORD_VERSION: &str = "2";
+const RECORD_V1: &str = "1";
 
 /// Every path the packages in `dbs` list, without the trailing `/`.
 #[must_use]
@@ -389,6 +395,8 @@ pub struct Carry {
     /// The boot whose early carry began and did not end: cut off before
     /// any service started, so the next boot may finish it.
     pub begun: String,
+    /// Written by the first version: its copies are `.NAME.simurvan-carry`.
+    pub v1: bool,
 }
 
 /// A rollback id: a UTC stamp, letters and digits only.
@@ -406,6 +414,17 @@ impl Carry {
             done: Vec::new(),
             aside: Vec::new(),
             begun: String::new(),
+            v1: false,
+        }
+    }
+    /// The name its copy of a unit has beside the unit's place: its own
+    /// per kept root, so another kept root carried in the same run never
+    /// takes it for its own (the first version had one record, one name).
+    fn copy_name(&self) -> String {
+        if self.v1 {
+            "carry".to_owned()
+        } else {
+            format!("carry-{}", self.id)
         }
     }
     /// The kept root it carries from (`@.broken-<id>`).
@@ -418,7 +437,8 @@ impl Carry {
     }
     fn render(&self) -> String {
         let mut s = format!(
-            "version={VERSION}\nid={}\nnumber={}\nboot={}\nasked={}\nbegun={}\n",
+            "version={}\nid={}\nnumber={}\nboot={}\nasked={}\nbegun={}\n",
+            if self.v1 { RECORD_V1 } else { RECORD_VERSION },
             self.id,
             self.number,
             self.boot,
@@ -441,9 +461,11 @@ impl Carry {
                 .collect::<Vec<_>>()
         };
         let one = |key: &str| all(key).into_iter().next();
-        if one("version").as_deref() != Some(VERSION) {
-            return None;
-        }
+        let v1 = match one("version").as_deref() {
+            Some(RECORD_V1) => true,
+            Some(RECORD_VERSION) => false,
+            _ => return None,
+        };
         let id = one("id").filter(|i| valid_id(i))?;
         Some(Self {
             id,
@@ -451,6 +473,7 @@ impl Carry {
             boot: one("boot").unwrap_or_default(),
             asked: one("asked").as_deref() == Some("1"),
             begun: one("begun").unwrap_or_default(),
+            v1,
             done: all("done"),
             aside: all("aside")
                 .into_iter()
@@ -921,9 +944,7 @@ fn carry_one<E: Exec>(
     let Ok(meta) = std::fs::symlink_metadata(&src) else {
         return Ok(false);
     };
-    // Its own per kept root: another kept root carried in the same run
-    // never takes this one's copy for its own.
-    let tmp = to.join(beside(u, &format!("carry-{}", c.id)));
+    let tmp = to.join(beside(u, &c.copy_name()));
     if c.done.iter().any(|d| d == u) {
         // The copy is whole: into place, if it is not yet (what took the
         // place since is set aside); then the old one goes.
@@ -1098,7 +1119,7 @@ fn report(to: &Path, boot: &str, number: u32, c: &Carried) -> Result<(), Error> 
     let mut s = std::fs::read_to_string(&path)
         .ok()
         .filter(|t| !boot.is_empty() && t.lines().any(|l| l == this_boot))
-        .unwrap_or_else(|| format!("version={VERSION}\n{this_boot}\n"));
+        .unwrap_or_else(|| format!("version={REPORT_VERSION}\n{this_boot}\n"));
     let _ = write!(s, "rollback={number}\nfrom={}\n", c.kept_as);
     for u in &c.moved {
         let _ = writeln!(s, "moved=/{u}");
@@ -2548,5 +2569,31 @@ mod tests {
         assert!(report(t.path(), B1, 5, &part("@.broken-b")).is_ok());
         assert!(report(t.path(), B1, 0, &part("@.broken-c")).is_ok());
         assert_eq!(froms(t.path()), ["from=@.broken-b", "from=@.broken-c"]);
+    }
+
+    /// A carry the first version began and could not finish (its copy
+    /// `.NAME.simurvan-carry` whole and recorded, not yet in place) is
+    /// finished from that copy after the update, even where an app made
+    /// the place again meanwhile: the source never goes without it.
+    #[test]
+    fn a_first_version_carry_cut_after_its_copy_is_finished_from_that_copy() {
+        let w = first_rollback_waiting();
+        let m = w.at("@", B1);
+        let r = w.root("@");
+        let kept = w.root(&format!("@.broken-{ID}"));
+        let unit = "var/lib/postgres/data";
+        assert!(copy(&kept.join(unit), &r.join(beside(unit, "carry")), false).is_ok());
+        assert!(std::fs::remove_file(record_path(&m, ID)).is_ok());
+        put(
+            &m.path(CARRY_V1),
+            &format!("version=1\nid={ID}\nnumber=5\nboot=\nasked=1\nbegun=\ndone={unit}\n"),
+        );
+        assert_eq!(read(&r.join(unit).join("base/1")), "rows 3");
+        let got = one(carry(&m, When::Boot)).ok().flatten().expect("carried");
+        assert!(got.left.is_empty(), "{got:?}");
+        assert_eq!(postgres(&w, "@"), "rows 2");
+        let aside = format!("var/lib/postgres/.data.simurvan-kept-{ID}/base/1");
+        assert_eq!(read(&r.join(aside)), "rows 3");
+        assert!(!r.join(beside(unit, "carry")).exists());
     }
 }

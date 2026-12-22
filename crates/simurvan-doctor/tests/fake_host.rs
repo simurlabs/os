@@ -300,7 +300,7 @@ fn app_data_left_in_a_kept_root_is_said_with_the_command_that_brings_it_in() {
     write(
         r,
         ".snapshots/.simurvan-carry.d/20261222T000000Z",
-        "version=1\nid=20261222T000000Z\nnumber=5\nboot=b0\nasked=0\n",
+        "version=2\nid=20261222T000000Z\nnumber=5\nboot=b0\nasked=0\n",
     );
     let c = app_data(&host);
     assert_eq!(c.status, Status::Warn, "{c}");
@@ -367,7 +367,7 @@ fn every_kept_root_whose_app_data_waits_is_said() {
         write(
             r,
             &format!(".snapshots/.simurvan-carry.d/{id}"),
-            &format!("version=1\nid={id}\nnumber=5\nboot={boot}\nasked={asked}\n"),
+            &format!("version=2\nid={id}\nnumber=5\nboot={boot}\nasked={asked}\n"),
         );
     }
     let c = app_data(&host);

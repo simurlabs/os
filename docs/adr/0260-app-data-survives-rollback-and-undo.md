@@ -192,7 +192,10 @@ recorded). Both lost track of data silently.
   is removed only when its kept root holds no data unit (or its rollback
   was taken back). A record found at the first version's place is moved
   into the directory (one rename) the first time root reads the records;
-  one that cannot be parsed moves as `v1` and is said as unreadable.
+  one that cannot be parsed moves as `v1` and is said as unreadable. The
+  record's format is version 2; a version 1 record keeps its version and
+  the copy name it used (`.NAME.simurvan-carry`), so a carry it began and
+  could not finish is finished from that copy.
 - **Carry** looks at every record, oldest rollback first, and moves each
   whose time it is by the rules above (the rollback's own at its
   shutdown or first boot; one asked for at the next boot). One kept root
@@ -228,6 +231,7 @@ recorded). Both lost track of data silently.
   putting a bring-back on hold, a bring-back refused while a rollback
   runs, two kept roots carried in one boot (newest in place; one failing
   neither stops the other nor loses its copy), the first version's record
-  taken in (also one that is not text), the
+  taken in (also one that is not text, and one whose carry was cut after
+  its copy), the
   report keeping every kept root of one boot, and doctor naming every
   waiting kept root.
