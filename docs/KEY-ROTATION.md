@@ -38,7 +38,9 @@ package signed by the new key, or by both keys, is refused there. So the
 old key signs one thing more, the keyring that trusts both, and nothing
 signs with the new key until machines have had it.
 
-### Stage 1: `REPO_KEY_STAGE=transition` (now)
+### Stage 1: `REPO_KEY_STAGE=transition` (done)
+
+Done: Key transition's `sign` finished 2026-12-13 15:42 Tehran.
 
 1. Settings (docs/ORGANIZATION.md): the `key-transition` environment
    (`main` only, reviewer `itscallssh`), `PKG_SIGNING_KEY` left a
@@ -69,7 +71,11 @@ Run Key transition soon after the merge: until it has, Packages' `audit`
 job fails, since `testing` serves an older `simurvan-keyring` than the
 recipe's.
 
-### Stage 2: `REPO_KEY_STAGE=new`
+### Stage 2: `REPO_KEY_STAGE=new` (now)
+
+Done: the promote pull request with the 20261213 keyring (#290) was
+merged 2026-12-19, and `REPO_KEY_STAGE=new` (#302) on 2026-12-21; CI
+signs with the new key since. What follows is the record of how.
 
 **Condition, all of:**
 
