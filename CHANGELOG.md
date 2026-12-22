@@ -14,6 +14,10 @@ versioning: [SemVer](https://semver.org).
 - The service is ordered after no unit of power-profiles-daemon (which waits for the target the service is enabled under, a boot cycle), and the setting file is written readable (0644) whatever root's umask, so the panel never shows Automatic on while it is off.
 - Tests: `simurvan-status` `power_auto` unit tests (the setting under a strict umask, each situation's profile, low with its hysteresis, a pick held until the next change, a profile not set tried again, performance missing, the chargers' word, the setting), `uevent`, `prefs::offered_profiles` and `battery::on_mains`; `tests/shell_battery_test.sh`, `tests/shell_logic_test.sh`, `tests/baseline_test.sh`, `tests/package_test.sh`.
 
+### Fixed (A USB stick is no longer called damaged while the installer starts)
+
+- On a USB stick the live system copied itself to RAM from (a Ventoy or other multiboot stick, or any stick on a machine with enough memory), the medium check could say the stick was damaged ("simurvan/image/shared.list cannot be read") although it was not: the installer, looking at the medium as it started, removed the directory the check had the stick mounted on, and that took the stick away from the check mid-read. The installer now leaves that directory in place, so the check reads the whole medium. Amendment of 2026-12-22 to ADR 0175.
+
 ### Fixed (A rebuilt Limine never replaces the fallback before a boot through it)
 
 - A new Limine waits at `/EFI/simurvan` while `/EFI/BOOT` keeps the previous binary, until a boot proves the new one. The boot check took `LoaderInfo` naming the installed upstream version as that proof, but a rebuild of the same version (12.11.1-1 to 12.11.1-2) says the same `Limine 12.11.1`, so a boot through the old fallback copy promoted the untried binary over it and left no known-good Limine. `LoaderInfo` now proves a boot through `/EFI/simurvan` only when that copy carries the brand and the removable copy does not; otherwise the new binary keeps waiting (audit L1).

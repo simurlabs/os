@@ -729,10 +729,18 @@ impl<E: Exec> Mounted<'_, E> {
 }
 
 impl<E: Exec> Drop for Mounted<'_, E> {
+    /// Unmounts our own mount and leaves [`OWN_MOUNT`] in place. The
+    /// medium check (its own mount namespace, `PrivateMounts=yes`) and the
+    /// installer (the live system's) each mount the medium there, on the
+    /// one `/run` both share. A directory removed in one namespace takes
+    /// every other namespace's mount on it away (the kernel's rmdir
+    /// detaches them, lazily): the installer asking whether the medium
+    /// carries the image took the medium from a check reading it, whose
+    /// next file then could not be opened (seen from a Ventoy stick,
+    /// 2026-12-22).
     fn drop(&mut self) {
         if self.own {
             let _ = self.m.exec.output("umount", &[OWN_MOUNT]);
-            let _ = std::fs::remove_dir(self.m.path(OWN_MOUNT));
         }
     }
 }
@@ -1306,39 +1314,23 @@ mod tests {
 
     #[test]
     fn the_root_image_is_checked_as_the_copy_in_ram() {
-        let (_t, m) = machine(good_sig()).expect("test fixture");
         // archiso copied the image to RAM and unmounted the medium; the
         // check mounts it again, read-only, from the command line's UUID.
-        let med = m.path(BOOTMNT);
-        let own = m.path(OWN_MOUNT);
-        std::fs::create_dir_all(own.parent().unwrap_or(&own)).ok();
-        std::fs::rename(&med, &own).ok();
+        let (_t, m) = remounted().expect("test fixture");
         write(
             &m.root,
             &format!("{RAM_COPY}/airootfs.sfs"),
             &vec![7u8; 3 * BUF + 5],
         );
-        std::fs::remove_file(own.join(ROOT_IMAGE)).ok();
-        write(&m.root, "dev/sdb", b"");
-        std::fs::create_dir_all(m.path("/dev/disk/by-uuid")).ok();
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(
-            "../../sdb",
-            m.path("/dev/disk/by-uuid/2026-11-30-00-00-00-00"),
-        )
-        .ok();
+        std::fs::remove_file(m.path(OWN_MOUNT).join(ROOT_IMAGE)).ok();
         let s = Script::default()
-            .ok("mount -o ro /dev/sdb /run/simurvan/medium-mnt", "")
+            .ok(MOUNT, "")
             .ok(
                 "gpgv --status-fd 1 --keyring",
                 &format!("[GNUPG:] GOODSIG X\n[GNUPG:] VALIDSIG {FPR} x\n"),
             )
-            .ok("umount /run/simurvan/medium-mnt", "");
-        let m = Machine {
-            root: m.root.clone(),
-            exec: s,
-            arch: simurvan_system::Arch::X86_64,
-        };
+            .ok(UMOUNT, "");
+        let m = scripted(&m, s);
         let (v, _) = run(&m);
         assert!(matches!(v, Verdict::Good { files: 3, .. }), "{v:?}");
         assert!(
@@ -1358,11 +1350,7 @@ mod tests {
                 &format!("[GNUPG:] GOODSIG X\n[GNUPG:] VALIDSIG {FPR} x\n"),
             )
             .ok("umount", "");
-        let m = Machine {
-            root: m.root.clone(),
-            exec: s,
-            arch: simurvan_system::Arch::X86_64,
-        };
+        let m = scripted(&m, s);
         assert!(matches!(run(&m).0, Verdict::Bad { file, .. } if file == ROOT_IMAGE));
     }
 
@@ -1388,6 +1376,113 @@ mod tests {
         assert_eq!(v, Verdict::Off);
         assert!(v.allows_install());
         assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+    }
+
+    /// A medium copytoram let go, found again by its device
+    /// (archisosearchuuid's `/dev/sdb`): its files at [`OWN_MOUNT`], as if
+    /// mounted there.
+    fn remounted() -> Option<(tempfile::TempDir, Machine<Script>)> {
+        let (t, m) = machine(Script::default())?;
+        let own = m.path(OWN_MOUNT);
+        std::fs::create_dir_all(own.parent()?).ok()?;
+        std::fs::rename(m.path(BOOTMNT), &own).ok()?;
+        write(&m.root, "dev/sdb", b"");
+        std::fs::create_dir_all(m.path("/dev/disk/by-uuid")).ok()?;
+        std::os::unix::fs::symlink(
+            "../../sdb",
+            m.path("/dev/disk/by-uuid/2026-11-30-00-00-00-00"),
+        )
+        .ok()?;
+        Some((t, m))
+    }
+
+    /// The same machine, its programs answering as `exec` says.
+    fn scripted(m: &Machine<Script>, exec: Script) -> Machine<Script> {
+        Machine {
+            root: m.root.clone(),
+            exec,
+            arch: simurvan_system::Arch::X86_64,
+        }
+    }
+
+    const MOUNT: &str = "mount -o ro /dev/sdb /run/simurvan/medium-mnt";
+    const UMOUNT: &str = "umount /run/simurvan/medium-mnt";
+
+    #[test]
+    fn our_own_mount_leaves_its_mountpoint_in_place() {
+        // The check (its own mount namespace) and the installer (the
+        // live system's) both mount the medium at OWN_MOUNT, a directory
+        // of /run that both namespaces share. Removing it from one
+        // namespace lazily detaches every other namespace's mount on it.
+        let (t, m) = remounted().expect("test fixture");
+        let own = m.path(OWN_MOUNT);
+        let (from, to) = (own.clone(), t.path().join("unmounted"));
+        // After our umount, what is left at OWN_MOUNT is an empty directory.
+        let s = Script::default()
+            .ok(MOUNT, "")
+            .ok(UMOUNT, "")
+            .effect(UMOUNT, move || {
+                std::fs::rename(&from, &to).ok();
+                std::fs::create_dir(&from).ok();
+            });
+        let m = scripted(&m, s);
+        let md = mount(&m).expect("mounted");
+        assert!(md.own);
+        drop(md);
+        assert_eq!(m.exec.seen(), [MOUNT, UMOUNT]);
+        assert!(
+            own.is_dir(),
+            "{OWN_MOUNT} was removed: the check standing on it in its own namespace loses its medium"
+        );
+    }
+
+    #[test]
+    fn the_installer_looking_at_the_medium_mid_check_leaves_the_check_its_medium() {
+        // Seen from a Ventoy stick, 2026-12-22: copytoram let the medium
+        // go, the check mounted it again in its namespace, and the
+        // installer, in the live system's, asked whether the medium
+        // carries the image while the check read. Stand-in for the
+        // kernel: after the installer's umount its view of OWN_MOUNT is
+        // empty (the check's files are under a mount it does not see); a
+        // directory then removed takes the check's mount with it (rmdir's
+        // detach_mounts), one still there keeps it.
+        let (t, m) = remounted().expect("test fixture");
+        let own = m.path(OWN_MOUNT);
+        let check_ns = t.path().join("check-namespace");
+        let installer = std::rc::Rc::new(std::cell::Cell::new(false));
+        let (flag, from, to) = (installer.clone(), own.clone(), check_ns.clone());
+        let s = Script::default()
+            .ok(MOUNT, "")
+            .ok(
+                "gpgv --status-fd 1 --keyring",
+                &format!("[GNUPG:] GOODSIG X\n[GNUPG:] VALIDSIG {FPR} x\n"),
+            )
+            .ok(MOUNT, "")
+            .ok(UMOUNT, "")
+            .ok(UMOUNT, "")
+            .effect(UMOUNT, move || {
+                if flag.get() {
+                    std::fs::rename(&from, &to).ok();
+                    std::fs::create_dir(&from).ok();
+                }
+            });
+        let m = scripted(&m, s);
+        let mut asked = false;
+        let v = check(&m, &mut |_| {
+            if std::mem::replace(&mut asked, true) {
+                return;
+            }
+            installer.set(true);
+            let _ = crate::image::on_medium(&m);
+            installer.set(false);
+            // Back in the check's namespace, if its mount is still there.
+            if own.is_dir() {
+                std::fs::remove_dir(&own).ok();
+                std::fs::rename(&check_ns, &own).ok();
+            }
+        });
+        assert!(asked);
+        assert!(matches!(v, Verdict::Good { files: 3, .. }), "{v:?}");
     }
 
     #[test]
