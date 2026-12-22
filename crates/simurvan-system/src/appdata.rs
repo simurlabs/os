@@ -1285,7 +1285,8 @@ fn carry_mounted<E: Exec>(
         // has: no data comes for them.
         for u in units(&to, &owned, &mounts) {
             let p = to.join(&u);
-            if !from_units.contains(&u)
+            // Both lists are sorted ([`units`]).
+            if from_units.binary_search(&u).is_err()
                 && placeholder(m, &p)
                 && let Err(e) = drop_stand_in(&p)
             {
