@@ -126,6 +126,8 @@ jobs:
       - run: bash tests/shell_icons_smooth_test.sh
       # ADR 0263: the bar's late cells (Bluetooth, the tray) show.
       - run: bash tests/shell_bar_late_cells_test.sh
+      # ADR 0265: the live speed check blocks main, warns on a pull request.
+      - run: bash tests/ci_live_speed_gate_test.sh
       # ADR 0229: the Keys panel, learnt at a glance.
       - run: bash tests/shell_keys_test.sh
       # ADR 0230: New project, a folder becomes a project in one key.
@@ -431,8 +433,16 @@ jobs:
       # headless sway, the packages of the step above).
       # ADR 0245: the real menu in headless sway, opened 20 times: the time
       # to its first frame against the software baseline, memory growth.
+      # ADR 0265: on a pull request it only warns (a shared runner's noise
+      # moved it past its limit with no change to the menu or the panels);
+      # on main it still fails the run, and so still holds back packages.
       - name: The menu's speed in a headless compositor
+        id: speed
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
         run: pacman -S --noconfirm --needed nodejs && MENU_PERF_LIVE=1 bash tests/menu_perf_test.sh target/debug/simurvan
+      - name: The menu's speed, said on the pull request
+        if: steps.speed.outcome == 'failure' && github.event_name == 'pull_request'
+        run: echo "::warning title=Menu and panel speed::The live speed check is over its limit on this pull request (see the step above). It does not block a merge (ADR 0265); on main it fails the run."
       - name: The cover's first frame is the cover drawn (tolerance 0)
         run: bash tests/cover_test.sh
       # The login screen's password field under real key presses (Qt's

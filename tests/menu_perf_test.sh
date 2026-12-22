@@ -17,8 +17,9 @@
 #     CI's headless-compositor job): the real shell in headless sway with
 #     software rendering, the menu opened and closed 20 times through IPC:
 #     the time from the call to the menu's first drawn frame (the shell
-#     logs it with SIMURVAN_PERF=1), median and 95th percentile against
-#     the stored baseline (+15%), and the shell's memory growth over the 20
+#     logs it with SIMURVAN_PERF=1); the median within a fixed budget
+#     (100 ms, the menu and the Wi-Fi panel alike; ADR 0266), the 95th
+#     percentile said, not gated; and the shell's memory growth over the 20
 #     cycles (at most 12 MiB). Software rendering is not a GPU: these are
 #     gates against regressions, not the design targets of ADR 0245.
 #
@@ -259,6 +260,7 @@ fi
 
 # The live p95 is the nearest rank (the 19th of 20 opens), never the
 # slowest: the slowest is the one open the shared runner kept waiting.
+check "ADR 0266: the live opens are held to one fixed budget, not a stored run plus a margin" python3 -c 'import sys; t = open(sys.argv[1]).read(); live = t[t.rindex("# ---- 3."):]; sys.exit(0 if "-le \"$budget\"" in live and "1.15 +" not in live and "\"open_budget_p50_ms\": 100" in open(sys.argv[2]).read() else 1)' "$0" "$BASE"
 check "the live p95 of 20 opens is the 19th, not the slowest" bash -c 'grep "^p95 = opens\\[" "$1" | grep -qF "math.ceil("' _ "$0"
 
 # ---- 3. The menu itself, in a headless compositor
@@ -346,24 +348,23 @@ if record == "1" and opens:
     base[key + "_p95_ms_software"] = p95
     json.dump(base, open(base_path, "w"), indent=2)
     open(base_path, "a").write("\n")
-print(json.dumps({"n": len(opens), "p50": p50, "p95": p95, "grow_mib": round(grow, 2), "base50": base.get(key + "_p50_ms_software"), "base95": base.get(key + "_p95_ms_software")}))
+print(json.dumps({"n": len(opens), "p50": p50, "p95": p95, "grow_mib": round(grow, 2), "base50": base.get(key + "_p50_ms_software"), "base95": base.get(key + "_p95_ms_software"), "budget": base.get("open_budget_p50_ms", 100)}))
 PY
 )
         echo "$name: $live"
-        read -r n p50 p95 b50 b95 < <(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["n"], d["p50"], d["p95"], d["base50"], d["base95"])' "$live")
+        read -r n p50 p95 b50 b95 budget < <(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["n"], d["p50"], d["p95"], d["base50"], d["base95"], d["budget"])' "$live")
         check "the $name drew on all 20 opens ($n)" test "$n" = 20
-        if [[ $b50 == None ]]; then
-            ok "a stored $name open baseline for software rendering" 1
-        else
-            # The median: 15% over the baseline, with 8 ms of slack (one
-            # frame of the headless compositor's own clock is noise). The
-            # tail: 15% with two frames of slack (33 ms), since on a shared
-            # runner one open in twenty can wait on the runner itself; a
-            # regression of the kind this guards (hiding the window) cost
-            # some 200 ms on every open.
-            check "$name: open to first frame p50 ${p50} ms within the baseline ${b50} ms (+15%)" python3 -c "import sys; sys.exit(0 if $p50 <= $b50 * 1.15 + 8 else 1)"
-            check "$name: open to first frame p95 ${p95} ms within the baseline ${b95} ms (+15%, two frames)" python3 -c "import sys; sys.exit(0 if $p95 <= $b95 * 1.15 + 33 else 1)"
-        fi
+        # ADR 0266: one fixed budget for the median, the same for the
+        # menu and every panel, never a stored run plus a margin. The
+        # same runner measured the Wi-Fi panel from 34 to 49 ms with no
+        # change to it, and its speed did not follow a timed CPU loop
+        # (12.1 ms: 45; 11.4 ms: 49), so a margin over one run fails on
+        # noise. 100 ms is twice what the runner measures and half what
+        # the regression this guards cost (hiding the window: some
+        # 200 ms on every open). The tail is said, not gated: one open
+        # in twenty waits on the shared runner (44 to 135 ms in a day).
+        check "$name: open to first frame p50 ${p50} ms within the budget ${budget} ms" test "$p50" -le "$budget"
+        echo "info: $name p95 ${p95} ms (not gated; stored run ${b50}/${b95} ms)"
     done
     # The menu is built once: 20 opens add next to nothing. A panel builds
     # its page on every open and lets it go on close (ADR 0246); what the

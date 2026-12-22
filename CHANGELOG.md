@@ -15,6 +15,16 @@ versioning: [SemVer](https://semver.org).
 - Bluetooth was never on the bar, and neither was the system tray: both are loaded a moment after the bar, and their slot took its width from the cell's visibility, which reads hidden while the slot is hidden, so neither ever appeared. Each now says whether it has something to show (an adapter; an app in the tray) and the bar sizes it by that.
 - Tests: `tests/shell_bar_late_cells_test.sh` (the files, and the bar's own Loader lines run under Qt).
 
+### Changed (The live speed check warns on pull requests; ADR 0265)
+
+- CI's live speed check of the menu and the panels no longer blocks a pull request: there a result over its limit is a warning. On main it still fails the run, so packages still wait on it. Every other check still blocks.
+- Tests: `tests/ci_live_speed_gate_test.sh`.
+
+### Changed (One fixed budget for opening the menu and the panels; ADR 0266)
+
+- CI's live speed check holds the menu and the panels to one budget, a median open of 100 ms, instead of a stored run plus 15%, which the shared runner's noise alone crossed. The 95th percentile is printed, not gated. A regression twice as slow as today still fails.
+- Tests: `tests/menu_perf_test.sh`.
+
 ### Fixed (Two CI checks that failed on a busy runner)
 
 - The menu speed check's live p95 of 20 opens was the slowest open, not the 19th: one open in twenty that waited on the shared runner failed CI (main after #306, #314 and #318: the Wi-Fi panel at 108 ms against 75). It is now the nearest rank, so a real regression on every open still fails it.
