@@ -10,6 +10,11 @@ versioning: [SemVer](https://semver.org).
 - After the smooth-icons update some bar icons (Display, the Simurgh) were blank on an Intel GPU: the curve renderer drew nothing there. Icons are now drawn with the renderer that draws everywhere and smoothed by multisampling, so they are both shown and smooth.
 - Tests: `tests/shell_icons_smooth_test.sh`, `tests/shell_icons_draw_test.sh`.
 
+### Changed (The battery icon is the charge; ADR 0270)
+
+- The bar's battery fills to the exact charge. On the charger a bolt sits inside it, and it turns green while charging; plugging in or out shows at once.
+- Tests: `tests/shell_battery_test.sh`.
+
 ### Changed (The sound icon follows the volume; ADR 0269)
 
 - The bar's sound icon and the volume OSD show the level: a filled speaker whose waves light one by one as the volume rises. Muted, it is the same speaker, empty inside, with a cross in front of it.

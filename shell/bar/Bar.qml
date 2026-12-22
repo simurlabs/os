@@ -710,7 +710,8 @@ PanelWindow {
                 }
             }
 
-            // Battery: the level, red when low.
+            // Battery: the charge to scale, red when low, a bolt on the
+            // charger, green while charging (ADR 0270).
             BarCell {
                 id: cell7
                 letter: "P"
@@ -724,6 +725,7 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     percent: Status.battery ? Status.battery.percent : 0
                     charging: cell7.charging
+                    plugged: Status.battery !== null && Status.battery.state !== "discharging" && Status.battery.state !== "unknown"
                     color: cell7.ink
                     boltColor: cell7.alert ? Theme.danger : Theme.success
                 }

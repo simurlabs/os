@@ -201,6 +201,15 @@ Singleton {
         onTriggered: watch.running = true
     }
 
+    // The charger plugged in or out shows at once (ADR 0270), not at the
+    // next 2 s read: UPower says so on D-Bus, and one status read follows.
+    Connections {
+        target: UPower
+        function onOnBatteryChanged() {
+            once.running = true;
+        }
+    }
+
     Process {
         id: once
         command: ["simurvan", "status"]
