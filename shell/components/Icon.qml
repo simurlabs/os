@@ -16,17 +16,21 @@ Item {
 
     implicitWidth: size
     implicitHeight: size
+    // Smooth edges (ADR 0267): on the GPU the icon is drawn into its own
+    // small layer with 4x multisampling, at the screen's pixels; the curve
+    // renderer (ADR 0262) left some icons blank on a real Intel GPU. Under
+    // a software scene graph QPainter already antialiases: no layer.
+    layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
+    layer.samples: 4
+    layer.smooth: true
 
     Shape {
         width: 24
         height: 24
         scale: root.size / 24
         transformOrigin: Item.TopLeft
-        // Smooth edges (ADR 0262): the curve renderer antialiases at the
-        // screen's own pixels, at any scale. Under a software scene graph
-        // (ADR 0036) it drew nothing until a colour changed (ADR 0187), so
-        // there the default renderer draws, with hard edges.
-        preferredRendererType: GraphicsInfo.api === GraphicsInfo.Software ? Shape.GeometryRenderer : Shape.CurveRenderer
+        // The geometry renderer, the one that drew everywhere (ADR 0267).
+        preferredRendererType: Shape.GeometryRenderer
         ShapePath {
             strokeColor: root.color
             strokeWidth: root.weight
