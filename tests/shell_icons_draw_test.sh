@@ -35,7 +35,9 @@ cp "$ROOT/tests/fixtures/icons/draw.qml" "$work/tests/fixtures/icons/draw.qml"
 fixture=$work/tests/fixtures/icons/draw.qml
 fail=0
 for mode in gpu software; do
-    env=(DISPLAY=:77 QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1)
+    # Qt built with journald writes its log there when stderr is no
+    # terminal; the fixture says which path it drew on through that log.
+    env=(DISPLAY=:77 QT_QPA_PLATFORM=xcb QT_SCALE_FACTOR=1 QT_FORCE_STDERR_LOGGING=1)
     if [[ $mode == software ]]; then
         env+=(QT_QUICK_BACKEND=software)
     else
