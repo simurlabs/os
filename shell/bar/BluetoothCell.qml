@@ -11,7 +11,10 @@ BarCell {
     readonly property var adapter: Bluetooth.defaultAdapter
     readonly property int connected: Bluetooth.devices.values.filter(d => d.connected).length
     readonly property bool on: adapter !== null && adapter.enabled
-    visible: adapter !== null
+    // Whether it has anything to show; Bar.qml's Loader sizes it by this
+    // (ADR 0263), since `visible` reads false while that Loader is hidden.
+    readonly property bool shown: adapter !== null
+    visible: shown
     page: "bluetooth"
     letter: "B"
     label: "Bluetooth, " + (!on ? "off" : connected > 0 ? connected + " connected" : "on")

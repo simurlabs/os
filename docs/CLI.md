@@ -78,6 +78,7 @@ A reader that closes stdout early (`simurvan state | head -1`, `| grep -q`) is n
 | `simurvan keyboard get` | Unreleased | never; JSON: the layouts, switch, other options, repeat, and the layout typing now |
 | `simurvan keyboard next` | Unreleased | types with the next layout |
 | `simurvan keyboard set [--layout L[:V]]... [--switch grp:…] [--repeat-rate N] [--repeat-delay MS]` | Unreleased | checks against the system's list (at most four, no duplicates, a switch for two or more), applies with `hyprctl eval`, keeps the panel's block of ~/.config/simurvan/input.lua; other xkb options kept |
+| `simurvan bluetooth agent` | Unreleased | runs until stdin closes; BlueZ's default pairing agent (KeyboardDisplay): each question as one JSON line on stdout, answered on stdin with `<id> yes [value]` or `<id> no`; 60 s of silence cancels; the shell runs it (ADR 0264) |
 | `simurvan pointer get` | Unreleased | never; JSON: whether a touchpad is there, tap to click, natural scrolling (touchpad and mouse), ignore while typing, speed −10 to 10 (ADR 0205) |
 | `simurvan pointer set [--natural-scroll on\|off] [--tap-to-click on\|off] [--disable-while-typing on\|off] [--mouse-natural-scroll on\|off] [--speed N]` | Unreleased | applies with `hyprctl eval`, keeps the Pointer panel's own block of ~/.config/simurvan/input.lua; what is not given stays |
 | `simurvan appearance get` | Unreleased | never; JSON: the Appearance page's choice, the theme showing now, and the pictures to offer (ADR 0195) |

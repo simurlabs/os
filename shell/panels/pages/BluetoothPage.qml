@@ -22,7 +22,11 @@ import "../../services/Bt.js" as Bt
 // and the keys at the foot are the ones the chosen row takes.
 FocusScope {
     id: root
-    property Item first: radio
+    // The keyboard's first stop: the pairing question while one is asked
+    // (its field, else Pair, else Done), else the switch. The panel moves
+    // focus here after the page loads, so a question opening the page keeps
+    // the keys (ADR 0264).
+    property Item first: ask.visible ? ask.target : radio
     implicitHeight: col.implicitHeight
 
     readonly property var adapter: Bluetooth.defaultAdapter
@@ -71,7 +75,17 @@ FocusScope {
             function onPairedChanged() {
                 if (!modelData.paired) return;
                 root.flashFor(modelData.address, "Paired");
+                // A code shown to type on it has done its work (ADR 0264).
+                const q = BtAgent.question;
+                if (q && q.show && q.address === modelData.address) BtAgent.dismiss();
                 if (root.pairing === modelData.address) { root.pairing = ""; modelData.connect(); }
+            }
+            // Pairing ended and it is not paired: say so on its row, and
+            // what to try (ADR 0264); never a silent stop.
+            function onPairingChanged() {
+                if (modelData.pairing || modelData.paired || root.pairing !== modelData.address) return;
+                root.pairing = "";
+                root.flashFor(modelData.address, "Couldn't pair. Put it in pairing mode and try again.");
             }
             function onTrustedChanged() { if (modelData.paired) root.flashFor(modelData.address, modelData.trusted ? "Trusted" : "Not trusted"); }
         }
@@ -82,7 +96,8 @@ FocusScope {
     property double lookStarted: 0
     property int lookLeft: 0
     function look() {
-        if (!root.on) return;
+        // Never while a pairing question is open (ADR 0264).
+        if (!root.on || BtAgent.question !== null) return;
         root.adapter.discovering = true;
         root.lookStarted = Date.now();
         root.lookLeft = Bt.secondsLeft(root.lookStarted, root.lookStarted, root.lookSpan);
@@ -110,6 +125,10 @@ FocusScope {
     readonly property var hints: {
         const h = [];
         const d = root.sel;
+        if (BtAgent.question !== null) {
+            h.push(["Enter", BtAgent.question.show ? "Done" : "Pair"], ["Esc", BtAgent.question.show ? "Done" : "Cancel"]);
+            return h;
+        }
         if (d) {
             h.push(["Enter", d.connected ? "Disconnect" : d.paired ? "Connect" : "Pair"]);
             if (d.paired) h.push(["T", d.trusted ? "Distrust" : "Trust"], ["Del", "Forget"]);
@@ -161,7 +180,14 @@ FocusScope {
     }
     function activate(d) {
         if (d.connected) d.disconnect();
-        else if (!d.paired) { d.trusted = true; root.pairing = d.address; d.pair(); }
+        else if (!d.paired) {
+            // Looking for devices while pairing makes many adapters (Intel
+            // AX201 among them) time out: stop looking first (ADR 0264).
+            root.stopLooking();
+            d.trusted = true;
+            root.pairing = d.address;
+            d.pair();
+        }
         else d.connect();
     }
 
@@ -218,6 +244,101 @@ FocusScope {
                 text: "Others can find “" + (root.adapter ? root.adapter.name : "") + "”"
                 small: true
                 color: Theme.accent
+            }
+        }
+
+        // A pairing question from BlueZ (ADR 0264): the code a phone shows,
+        // or a PIN or code to type, or a code to type on the device. Enter
+        // pairs, Esc declines; nothing pairs without the person's yes.
+        Rectangle {
+            id: ask
+            Layout.fillWidth: true
+            radius: Theme.radiusSmall
+            color: "transparent"
+            border.color: Theme.accent
+            border.width: 2
+            Layout.bottomMargin: 10
+            visible: BtAgent.question !== null
+            readonly property var q: BtAgent.question
+            implicitHeight: askCol.implicitHeight + 32
+            // A question stops the looking (a pairing times out beside it on
+            // many adapters) and takes the keyboard.
+            // Where the keys go for this question: the field to type in,
+            // else Pair (or Allow), else Done for a code only shown.
+            readonly property Item target: Bt.asksText(q) ? typed.input : q && q.show ? cancelButton : pairButton
+            onQChanged: if (q !== null) {
+                root.stopLooking();
+                Qt.callLater(() => ask.target.forceActiveFocus());
+            }
+            function yes() {
+                if (!q) return;
+                if (q.show) { BtAgent.dismiss(); return; }
+                if (Bt.asksText(q) && !Bt.typedOk(q, typed.text)) return;
+                // Read before answering: the answer takes the question away.
+                if (q.address) root.pairing = q.address;
+                BtAgent.answer(true, Bt.asksText(q) ? typed.text : undefined);
+                typed.text = "";
+            }
+            function no() {
+                if (!q) return;
+                if (q.show) BtAgent.dismiss(); else BtAgent.answer(false);
+                typed.text = "";
+            }
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Escape) { ask.no(); event.accepted = true; }
+                else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { ask.yes(); event.accepted = true; }
+            }
+            ColumnLayout {
+                id: askCol
+                anchors.fill: parent
+                anchors.margins: 16
+                spacing: 8
+                Label {
+                    Layout.fillWidth: true
+                    text: Bt.askTitle(ask.q)
+                    strong: true
+                    elide: Text.ElideRight
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: text !== ""
+                    text: ask.q ? Bt.spacedCode(ask.q.passkey || ask.q.pin || "") : ""
+                    font.family: Theme.font
+                    font.pixelSize: Math.round(30 * Appearance.textScale)
+                    font.features: { "tnum": 1 }
+                    color: Theme.accent
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: Bt.askNote(ask.q)
+                    small: true
+                    wrapMode: Text.WordWrap
+                    color: Theme.muted
+                }
+                Field {
+                    id: typed
+                    Layout.fillWidth: true
+                    visible: Bt.asksText(ask.q)
+                    placeholder: ask.q && ask.q.ask === "passkey" ? "6-digit code" : "PIN"
+                    forwardKeys: [ask]
+                }
+                RowLayout {
+                    spacing: 8
+                    Button {
+                        id: pairButton
+                        visible: !(ask.q && ask.q.show)
+                        primary: true
+                        text: ask.q && (ask.q.ask === "service") ? "Allow" : "Pair"
+                        onClicked: ask.yes()
+                        Keys.onEscapePressed: ask.no()
+                    }
+                    Button {
+                        id: cancelButton
+                        text: ask.q && ask.q.show ? "Done" : "Cancel"
+                        onClicked: ask.no()
+                        Keys.onEscapePressed: ask.no()
+                    }
+                }
             }
         }
 

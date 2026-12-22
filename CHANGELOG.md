@@ -25,6 +25,17 @@ versioning: [SemVer](https://semver.org).
 - The bar's Wi-Fi icon is a filled fan lit as far as the signal reaches. Off or disconnected it is the same fan, empty inside, with a line across it.
 - Tests: `tests/shell_wifi_test.sh`.
 
+### Fixed (Bluetooth pairs with phones and other devices; ADR 0264)
+
+- Pairing a phone, and most other devices, always failed: BlueZ pairs only through an agent that answers its questions (is this the code the phone shows? what PIN?), and Simurvan had none. `simurvan bluetooth agent` is now that agent, run by the shell from its start. A phone's code opens the Bluetooth panel with Pair and Cancel; a PIN or code is typed there; a device you say yes to is trusted. The panel stops looking for devices before it pairs, which some adapters need, and says on the row when a pairing fails.
+- A pairing question keeps the keyboard (Enter pairs, a PIN types into its field) and closes the Simurvan menu if it was open.
+- Tests: `crates/simurvan-cli/tests/bt_agent.rs` (the agent against a stand-in BlueZ on a private bus: yes, no and no answer), `tests/shell_bluetooth_test.sh`, `tests/shell_logic_test.sh`.
+
+### Fixed (Bluetooth and the system tray show on the bar; ADR 0263)
+
+- Bluetooth was never on the bar, and neither was the system tray: both are loaded a moment after the bar, and their slot took its width from the cell's visibility, which reads hidden while the slot is hidden, so neither ever appeared. Each now says whether it has something to show (an adapter; an app in the tray) and the bar sizes it by that.
+- Tests: `tests/shell_bar_late_cells_test.sh` (the files, and the bar's own Loader lines run under Qt).
+
 ### Changed (The live speed check warns on pull requests; ADR 0265)
 
 - CI's live speed check of the menu and the panels no longer blocks a pull request: there a result over its limit is a warning. On main it still fails the run, so packages still wait on it. Every other check still blocks.
