@@ -214,8 +214,12 @@ the rule names no app, so it covers every app. Package files there, and
   rollback was made before this version), `simurvan doctor` says so.
   `sudo simurvan rollback --bring-back [@.broken-<time>]` moves it in at
   the next boot, before any service; what the system wrote in the same
-  place since is kept beside it as `.NAME.simurvan-kept-<id>`. The last
-  move's report is `/var/lib/simurvan/appdata/last-carry`.
+  place since is kept beside it as `.NAME.simurvan-kept-<id>`. Each kept
+  root has its own record (`/.snapshots/.simurvan-carry.d/<id>`), so
+  doctor names every one whose data waits; `--bring-back` waits until a
+  rollback's restart, and a rollback puts a bring-back not yet done back
+  on hold (it says so). The last move's report is
+  `/var/lib/simurvan/appdata/last-carry`.
 
 Design: [ADR 0260](adr/0260-app-data-survives-rollback-and-undo.md).
 

@@ -513,70 +513,120 @@ fn check_update(host: &Host) -> CheckResult {
 
 /// App and service data a rollback left in its kept root (ADR 0260): it
 /// moves to the restored system as the machine shuts down, or at its first
-/// boot after a power cut; anything still there is said, with the one
-/// command that brings it in. A record only root can read (`/.snapshots`)
-/// is left to `sudo simurvan doctor`; the last move's report is readable
-/// by everyone.
+/// boot after a power cut; every kept root whose data still waits is said,
+/// each with the one command that brings it in. A record only root can
+/// read (`/.snapshots`) is left to `sudo simurvan doctor`; the last move's
+/// report is readable by everyone.
 fn check_app_data(host: &Host) -> CheckResult {
     use simurvan_system::appdata;
-    const BRING: &str = "sudo simurvan rollback --bring-back, then restart: it moves in before any service starts, and what this system wrote in the same places is kept beside them";
     let m = host.machine();
-    let pending = match appdata::pending(&m) {
-        Ok(p) => p,
+    let waiting = match appdata::pending(&m) {
+        Ok(w) => w,
         // `/.snapshots` is root's: `sudo simurvan doctor` reads it.
         Err(simurvan_system::Error::Io { source, .. })
             if source.kind() == std::io::ErrorKind::PermissionDenied =>
         {
-            None
+            appdata::Waiting::default()
         }
         Err(e) => {
             return warn(
                 "app-data",
-                format!("the record of a rollback's app data cannot be read: {e}"),
+                format!("the records of rollbacks' app data cannot be read: {e}"),
                 format!(
-                    "check `sudo simurvan rollback --list` and the kept roots, then remove {} and run `sudo simurvan rollback --bring-back @.broken-<id>`",
-                    appdata::CARRY
+                    "check `sudo simurvan rollback --list` and the kept roots, then fix {}",
+                    appdata::CARRY_DIR
                 ),
             );
         }
     };
-    if let Some(c) = pending {
-        if !c.asked && appdata::this_boot(&m) == c.boot {
-            return pass(
+    if let Some(row) = app_data_waiting(&waiting, &appdata::this_boot(&m)) {
+        return row;
+    }
+    app_data_report(&m)
+}
+
+/// The `app-data` row for the carry records waiting, worst first: one that
+/// cannot be read, kept roots whose data stays there, then those asked
+/// for or due at this shutdown. `None` when no record waits.
+fn app_data_waiting(
+    waiting: &simurvan_system::appdata::Waiting,
+    this_boot: &str,
+) -> Option<CheckResult> {
+    if !waiting.unreadable.is_empty() {
+        return Some(
+            warn(
                 "app-data",
-                format!(
-                    "app and service data moves to snapshot {} as this computer shuts down",
-                    c.number
-                ),
-            );
-        }
-        if c.asked {
-            return warn(
-                "app-data",
-                format!(
-                    "app and service data in {} moves in at the next boot",
-                    c.kept()
-                ),
-                "restart",
-            );
-        }
-        return warn(
-            "app-data",
-            format!(
-                "app and service data written before the rollback is still only in {}",
-                c.kept()
-            ),
-            BRING,
+                "the record of a rollback's app data cannot be read",
+                "check `sudo simurvan rollback --list` and the kept roots, then remove the record and run `sudo simurvan rollback --bring-back @.broken-<id>`",
+            )
+            .with_details(waiting.unreadable.clone()),
         );
     }
-    app_data_report(&m, BRING)
+    let (asked, rest): (Vec<_>, Vec<_>) = waiting.records.iter().partition(|c| c.asked);
+    let (due, stays): (Vec<_>, Vec<_>) = rest.into_iter().partition(|c| c.boot == this_boot);
+    let names = |cs: &[&simurvan_system::appdata::Carry]| {
+        cs.iter().map(|c| c.kept()).collect::<Vec<_>>().join(", ")
+    };
+    if !stays.is_empty() {
+        return Some(
+            warn(
+                "app-data",
+                format!(
+                    "app and service data written before a rollback is still only in {}",
+                    names(&stays)
+                ),
+                BRING_EACH,
+            )
+            .with_details(
+                stays
+                    .iter()
+                    .map(|c| format!("sudo simurvan rollback --bring-back {}", c.kept()))
+                    .collect(),
+            ),
+        );
+    }
+    if !asked.is_empty() {
+        return Some(warn(
+            "app-data",
+            format!(
+                "app and service data in {} moves in at the next boot",
+                names(&asked)
+            ),
+            "restart",
+        ));
+    }
+    due.first().map(|c| {
+        pass(
+            "app-data",
+            format!(
+                "app and service data moves to snapshot {} as this computer shuts down",
+                c.number
+            ),
+        )
+    })
+}
+
+/// What `doctor` says to do for a kept root whose data still waits; the
+/// commands are its detail lines.
+const BRING_EACH: &str = "run the line below for each kept root, then restart: it moves in before any service starts, and what this system wrote in the same places is kept beside it";
+
+/// The `left=` lines of a carry report, each with the kept root (`from=`)
+/// of the part it is in.
+fn report_left(report: &[(String, String)]) -> Vec<(String, String)> {
+    let mut from = String::new();
+    let mut out = Vec::new();
+    for (k, v) in report {
+        match k.as_str() {
+            "from" => from.clone_from(v),
+            "left" => out.push((from.clone(), v.clone())),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// The `app-data` row from the last carry's report (readable by everyone).
-fn app_data_report<E: simurvan_system::Exec>(
-    m: &simurvan_system::Machine<E>,
-    bring: &str,
-) -> CheckResult {
+fn app_data_report<E: simurvan_system::Exec>(m: &simurvan_system::Machine<E>) -> CheckResult {
     let report = simurvan_system::appdata::read_report(m);
     let lines = |key: &str| -> Vec<String> {
         report
@@ -585,15 +635,27 @@ fn app_data_report<E: simurvan_system::Exec>(
             .map(|(_, v)| v.clone())
             .collect()
     };
-    let from = lines("from").pop().unwrap_or_default();
-    let left = lines("left");
+    let left = report_left(&report);
     if !left.is_empty() {
+        // One part per kept root: its lines are together.
+        let mut roots: Vec<&str> = left.iter().map(|(from, _)| from.as_str()).collect();
+        roots.dedup();
+        let mut details: Vec<String> = left.iter().map(|(_, l)| l.clone()).collect();
+        details.extend(
+            roots
+                .iter()
+                .map(|r| format!("sudo simurvan rollback --bring-back {r}")),
+        );
         return warn(
             "app-data",
-            format!("{} data places are still only in {from}", left.len()),
-            bring,
+            format!(
+                "{} data places are still only in {}",
+                left.len(),
+                roots.join(", ")
+            ),
+            BRING_EACH,
         )
-        .with_details(left);
+        .with_details(details);
     }
     let newer: Vec<String> = lines("newer")
         .iter()

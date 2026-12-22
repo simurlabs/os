@@ -299,21 +299,21 @@ fn app_data_left_in_a_kept_root_is_said_with_the_command_that_brings_it_in() {
     write(r, "proc/sys/kernel/random/boot_id", "b1\n");
     write(
         r,
-        ".snapshots/.simurvan-carry",
-        "version=1\nid=20261222T000000Z\nnumber=5\nboot=b0\nasked=0\n",
+        ".snapshots/.simurvan-carry.d/20261222T000000Z",
+        "version=2\nid=20261222T000000Z\nnumber=5\nboot=b0\nasked=0\n",
     );
     let c = app_data(&host);
     assert_eq!(c.status, Status::Warn, "{c}");
     assert!(c.summary.contains("@.broken-20261222T000000Z"), "{c}");
-    assert!(
-        c.hint.starts_with("sudo simurvan rollback --bring-back"),
-        "{c}"
+    assert_eq!(
+        c.details,
+        ["sudo simurvan rollback --bring-back @.broken-20261222T000000Z"]
     );
     // In the boot of the rollback itself it moves at shutdown.
     write(r, "proc/sys/kernel/random/boot_id", "b0\n");
     assert_eq!(status_of(&host, "app-data"), Status::Pass);
     // A move that left a place behind, and data a newer version wrote.
-    fs::remove_file(r.join(".snapshots/.simurvan-carry")).expect("rm");
+    fs::remove_file(r.join(".snapshots/.simurvan-carry.d/20261222T000000Z")).expect("rm");
     write(
         r,
         "var/lib/simurvan/appdata/last-carry",
@@ -333,13 +333,86 @@ fn app_data_left_in_a_kept_root_is_said_with_the_command_that_brings_it_in() {
     let c = app_data(&host);
     assert_eq!(c.status, Status::Warn, "{c}");
     assert!(c.summary.contains("@.broken-x"), "{c}");
+    // Two kept roots carried in one boot: each part says its own.
+    write(
+        r,
+        "var/lib/simurvan/appdata/last-carry",
+        "version=1\nboot=b1\nrollback=5\nfrom=@.broken-x\nmoved=/srv/www\nrollback=0\nfrom=@.broken-y\nleft=/var/lib/docker it holds btrfs subvolumes of its own\n",
+    );
+    let c = app_data(&host);
+    assert_eq!(c.status, Status::Warn, "{c}");
+    assert_eq!(
+        c.summary, "1 data places are still only in @.broken-y",
+        "{c}"
+    );
+    assert_eq!(
+        c.details[1..],
+        ["sudo simurvan rollback --bring-back @.broken-y"]
+    );
+}
+
+/// Audit A3: every kept root whose data still waits is said, each with the
+/// command that brings it in, whatever else waits beside it.
+#[test]
+fn every_kept_root_whose_app_data_waits_is_said() {
+    let (t, host) = healthy();
+    let r = t.path();
+    write(r, "proc/sys/kernel/random/boot_id", "b2\n");
+    for (id, boot, asked) in [
+        ("20261222T000000Z", "b0", 0),
+        ("20261223T000000Z", "b1", 0),
+        ("20261224T000000Z", "b2", 0),
+        ("20261225T000000Z", "", 1),
+    ] {
+        write(
+            r,
+            &format!(".snapshots/.simurvan-carry.d/{id}"),
+            &format!("version=2\nid={id}\nnumber=5\nboot={boot}\nasked={asked}\n"),
+        );
+    }
+    let c = app_data(&host);
+    assert_eq!(c.status, Status::Warn, "{c}");
+    assert!(
+        c.summary
+            .ends_with("still only in @.broken-20261222T000000Z, @.broken-20261223T000000Z"),
+        "{c}"
+    );
+    assert_eq!(
+        c.details,
+        [
+            "sudo simurvan rollback --bring-back @.broken-20261222T000000Z",
+            "sudo simurvan rollback --bring-back @.broken-20261223T000000Z"
+        ]
+    );
+    // Once those came, the one asked for is said; then the one due at
+    // this shutdown.
+    for id in ["20261222T000000Z", "20261223T000000Z"] {
+        fs::remove_file(r.join(format!(".snapshots/.simurvan-carry.d/{id}"))).expect("rm");
+    }
+    let c = app_data(&host);
+    assert_eq!(c.status, Status::Warn, "{c}");
+    assert!(
+        c.summary
+            .contains("@.broken-20261225T000000Z moves in at the next boot"),
+        "{c}"
+    );
+    fs::remove_file(r.join(".snapshots/.simurvan-carry.d/20261225T000000Z")).expect("rm");
+    assert_eq!(status_of(&host, "app-data"), Status::Pass);
 }
 
 #[test]
 fn an_unreadable_app_data_record_is_said() {
     let (t, host) = healthy();
-    write(t.path(), ".snapshots/.simurvan-carry", "version=9\n");
+    write(
+        t.path(),
+        ".snapshots/.simurvan-carry.d/20261222T000000Z",
+        "version=9\n",
+    );
     let c = app_data(&host);
     assert_eq!(c.status, Status::Warn, "{c}");
     assert!(c.summary.contains("cannot be read"), "{c}");
+    assert_eq!(
+        c.details,
+        ["/.snapshots/.simurvan-carry.d/20261222T000000Z"]
+    );
 }

@@ -195,8 +195,9 @@ enum Command {
         #[arg(long, requires = "list")]
         json: bool,
         /// Move the app and service data a rollback left in its kept root
-        /// (the last one, or KEPT, an @.broken-<id>) into the system at the
-        /// next boot; what the system wrote there since is kept beside it
+        /// (the newest one whose data waits, or KEPT, an @.broken-<id>) into
+        /// the system at the next boot; what the system wrote there since is
+        /// kept beside it. Refused while a rollback waits for its restart
         /// (ADR 0260).
         #[arg(long, value_name = "KEPT", num_args = 0..=1, default_missing_value = "", conflicts_with_all = ["number", "list", "factory"])]
         bring_back: Option<String>,

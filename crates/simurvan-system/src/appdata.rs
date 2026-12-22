@@ -34,8 +34,10 @@
 //! [`FILTER`] (snapper(8), FILTERS: `fnmatch` with `FNM_LEADING_DIR`), so
 //! snapper leaves them, subvolume or not, as the update window left them.
 //!
-//! **Rollback.** `simurvan rollback` writes a carry record ([`CARRY`], in
-//! `@snapshots`, which no rollback replaces) before its swap. The units
+//! **Rollback.** `simurvan rollback` writes a carry record before its
+//! swap, one per kept root ([`CARRY_DIR`]`/<id>`, in `@snapshots`, which no
+//! rollback replaces): nothing replaces the record of another kept root
+//! whose data still waits. The units
 //! move from the kept root (`@.broken-<id>`) to the restored `@` while the
 //! machine shuts down, after every service has stopped
 //! (`simurvan-appdata.service` is ordered before `sysinit.target`, so it
@@ -64,11 +66,21 @@ pub const SYSTEM_STATE: [&str; 3] = ["var/lib/pacman", "var/lib/simurvan", "var/
 const OURS: &str = ".simurvan-";
 /// The snapper filter that keeps every unit out of `undochange`.
 pub const FILTER: &str = "/etc/snapper/filters/simurvan-data.txt";
-/// The carry record of the last rollback, in `@snapshots`.
-pub const CARRY: &str = "/.snapshots/.simurvan-carry";
+/// The carry records, in `@snapshots`: one file per kept root whose data
+/// still waits, named by its rollback's id.
+pub const CARRY_DIR: &str = "/.snapshots/.simurvan-carry.d";
+/// Where the first version of ADR 0260 kept its single record; [`pending`]
+/// takes one found there into [`CARRY_DIR`].
+const CARRY_V1: &str = "/.snapshots/.simurvan-carry";
 /// What the last carry did, in the root it carried into.
 pub const REPORT: &str = "/var/lib/simurvan/appdata/last-carry";
-const VERSION: &str = "1";
+/// [`REPORT`]'s format.
+const REPORT_VERSION: &str = "1";
+/// The carry record's format. Version 1 (the first one, a single record)
+/// kept its copy of a unit as `.NAME.simurvan-carry`; version 2 names it
+/// per kept root.
+const RECORD_VERSION: &str = "2";
+const RECORD_V1: &str = "1";
 
 /// Every path the packages in `dbs` list, without the trailing `/`.
 #[must_use]
@@ -383,9 +395,38 @@ pub struct Carry {
     /// The boot whose early carry began and did not end: cut off before
     /// any service started, so the next boot may finish it.
     pub begun: String,
+    /// Written by the first version: its copies are `.NAME.simurvan-carry`.
+    pub v1: bool,
+}
+
+/// A rollback id: a UTC stamp, letters and digits only.
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric())
 }
 
 impl Carry {
+    fn new(id: &str, number: u32, boot: String) -> Self {
+        Self {
+            id: id.to_owned(),
+            number,
+            boot,
+            asked: false,
+            done: Vec::new(),
+            aside: Vec::new(),
+            begun: String::new(),
+            v1: false,
+        }
+    }
+    /// The name its copy of a unit has beside the unit's place: its own
+    /// per kept root, so another kept root carried in the same run never
+    /// takes it for its own (the first version had one record, one name).
+    fn copy_name(&self) -> String {
+        if self.v1 {
+            "carry".to_owned()
+        } else {
+            format!("carry-{}", self.id)
+        }
+    }
     /// The kept root it carries from (`@.broken-<id>`).
     #[must_use]
     pub fn kept(&self) -> String {
@@ -396,7 +437,8 @@ impl Carry {
     }
     fn render(&self) -> String {
         let mut s = format!(
-            "version={VERSION}\nid={}\nnumber={}\nboot={}\nasked={}\nbegun={}\n",
+            "version={}\nid={}\nnumber={}\nboot={}\nasked={}\nbegun={}\n",
+            if self.v1 { RECORD_V1 } else { RECORD_VERSION },
             self.id,
             self.number,
             self.boot,
@@ -419,17 +461,19 @@ impl Carry {
                 .collect::<Vec<_>>()
         };
         let one = |key: &str| all(key).into_iter().next();
-        if one("version").as_deref() != Some(VERSION) {
-            return None;
-        }
-        let id =
-            one("id").filter(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_alphanumeric()))?;
+        let v1 = match one("version").as_deref() {
+            Some(RECORD_V1) => true,
+            Some(RECORD_VERSION) => false,
+            _ => return None,
+        };
+        let id = one("id").filter(|i| valid_id(i))?;
         Some(Self {
             id,
             number: one("number")?.parse().ok()?,
             boot: one("boot").unwrap_or_default(),
             asked: one("asked").as_deref() == Some("1"),
             begun: one("begun").unwrap_or_default(),
+            v1,
             done: all("done"),
             aside: all("aside")
                 .into_iter()
@@ -439,26 +483,98 @@ impl Carry {
     }
 }
 
-/// The carry record, if one is waiting.
+/// The carry records waiting, oldest rollback first (ids are UTC stamps),
+/// and the paths of any that cannot be read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Waiting {
+    pub records: Vec<Carry>,
+    pub unreadable: Vec<String>,
+}
+
+/// Every carry record waiting.
 ///
 /// # Errors
 ///
-/// Fails when it is there but cannot be read or parsed.
-pub fn pending<E: Exec>(m: &Machine<E>) -> Result<Option<Carry>, Error> {
-    let p = m.path(CARRY);
+/// Fails when [`CARRY_DIR`] is there but cannot be read; one record that
+/// cannot be read is named in [`Waiting::unreadable`] and the rest are read.
+pub fn pending<E: Exec>(m: &Machine<E>) -> Result<Waiting, Error> {
+    adopt_v1(m)?;
+    let dir = m.path(CARRY_DIR);
+    let entries = match std::fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Waiting::default()),
+        Err(e) => return Err(crate::io_err(&dir)(e)),
+    };
+    // A name starting with `.` is a write in progress (`write_atomic`).
+    let mut names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    names.sort();
+    let mut out = Waiting::default();
+    for name in names {
+        match record(m, &name) {
+            Ok(Some(c)) => out.records.push(c),
+            Ok(None) => {}
+            Err(_) => out.unreadable.push(format!("{CARRY_DIR}/{name}")),
+        }
+    }
+    Ok(out)
+}
+
+/// The record of rollback `id`, if it waits.
+fn record<E: Exec>(m: &Machine<E>, id: &str) -> Result<Option<Carry>, Error> {
+    let p = record_path(m, id);
     match std::fs::read_to_string(&p) {
-        Ok(t) => Carry::parse(&t).map(Some).ok_or_else(|| {
-            Error::Invalid(format!(
-                "{CARRY} cannot be read; check `simurvan doctor`, then remove it"
-            ))
-        }),
+        Ok(t) => Carry::parse(&t)
+            .filter(|c| c.id == id)
+            .map(Some)
+            .ok_or_else(|| {
+                Error::Invalid(format!(
+                    "{CARRY_DIR}/{id} cannot be read; check `simurvan doctor`, then remove it"
+                ))
+            }),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(crate::io_err(&p)(e)),
     }
 }
 
+fn record_path<E: Exec>(m: &Machine<E>, id: &str) -> PathBuf {
+    m.path(&format!("{CARRY_DIR}/{id}"))
+}
+
+/// A record the first version kept at [`CARRY_V1`] moves to its place in
+/// [`CARRY_DIR`] (one rename: cut off, it is either place). One that
+/// cannot be parsed moves too, named `v1`, so it is said as unreadable.
+fn adopt_v1<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    let old = m.path(CARRY_V1);
+    if !m.is_root() || std::fs::symlink_metadata(&old).is_err() {
+        return Ok(());
+    }
+    // Read as bytes: one that is not text is kept and said like any other
+    // that cannot be parsed, never a stop for the rest.
+    let bytes = std::fs::read(&old).map_err(crate::io_err(&old))?;
+    let name = std::str::from_utf8(&bytes)
+        .ok()
+        .and_then(Carry::parse)
+        .map_or_else(|| "v1".to_owned(), |c| c.id);
+    let dir = m.path(CARRY_DIR);
+    std::fs::create_dir_all(&dir).map_err(crate::io_err(&dir))?;
+    std::fs::rename(&old, dir.join(name)).map_err(crate::io_err(&old))
+}
+
 fn save<E: Exec>(m: &Machine<E>, c: &Carry) -> Result<(), Error> {
-    crate::write_atomic(&m.path(CARRY), c.render().as_bytes())
+    crate::write_atomic(&record_path(m, &c.id), c.render().as_bytes())
+}
+
+/// Remove the record of rollback `id`: nothing of its kept root waits.
+fn close<E: Exec>(m: &Machine<E>, id: &str) -> Result<(), Error> {
+    let p = record_path(m, id);
+    match std::fs::remove_file(&p) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(crate::io_err(&p)(e)),
+        _ => Ok(()),
+    }
 }
 
 /// This boot's `boot_id`.
@@ -470,77 +586,85 @@ pub fn this_boot<E: Exec>(m: &Machine<E>) -> String {
 }
 
 /// Record, before its swap, that rollback `id` to `number` has data to
-/// carry. Called by `simurvan rollback`.
+/// carry. Called by `simurvan rollback`. The records of earlier kept roots
+/// stay; a bring-back asked for one of them waits again, said on stderr:
+/// at the next boot it would put their older data in place of what this
+/// rollback carries.
 ///
 /// # Errors
 ///
-/// Fails when the record cannot be written; the rollback then stops.
+/// Fails when a record cannot be read or written; the rollback then stops.
 pub fn begin<E: Exec>(m: &Machine<E>, id: &str, number: u32) -> Result<(), Error> {
-    save(
-        m,
-        &Carry {
-            id: id.to_owned(),
-            number,
-            boot: this_boot(m),
-            asked: false,
-            done: Vec::new(),
-            aside: Vec::new(),
-            begun: String::new(),
-        },
-    )
+    for mut c in pending(m)?.records.into_iter().filter(|c| c.asked) {
+        c.asked = false;
+        save(m, &c)?;
+        crate::warn(&format!(
+            "simurvan: the data in {k} you asked to bring back stays there for now; after the restart, `sudo simurvan rollback --bring-back {k}` brings it in",
+            k = c.kept()
+        ));
+    }
+    save(m, &Carry::new(id, number, this_boot(m)))
 }
 
 /// Drop the record of rollback `id`, which was taken back.
 pub fn forget<E: Exec>(m: &Machine<E>, id: &str) {
-    if pending(m).ok().flatten().is_some_and(|c| c.id == id) {
-        let _ = std::fs::remove_file(m.path(CARRY));
-    }
+    let _ = close(m, id);
 }
 
 /// `simurvan rollback --bring-back [KEPT]`: move the units of the kept root
-/// (the last rollback's, or `kept`, an `@.broken-<id>` of an earlier one)
-/// at the next boot, before any service, keeping what the restored root
-/// wrote in their places beside them. Returns the kept root's name.
+/// (the newest one whose data waits, or `kept`, an `@.broken-<id>`) at the
+/// next boot, before any service, keeping what the restored root wrote in
+/// their places beside them. Returns the kept root's name. Other records
+/// are left as they are.
 ///
 /// # Errors
 ///
-/// Fails without root, or when nothing names a kept root.
+/// Fails without root, while an update or rollback runs, while a rollback
+/// waits for its restart (its data
+/// moves as the machine shuts down; asked for now, older data would land
+/// on top of it at the next boot), or when nothing names a kept root.
 pub fn ask<E: Exec>(m: &Machine<E>, kept: Option<&str>) -> Result<String, Error> {
     if !m.is_root() {
         return Err(Error::NotRoot);
     }
-    let prefix = format!("{}.broken-", layout::ROOT_SUBVOL);
-    let mut c = match (pending(m)?, kept) {
-        (Some(c), None) => c,
-        (Some(c), Some(k)) if k.strip_prefix(&prefix) == Some(c.id.as_str()) => c,
-        (_, Some(k)) => {
-            let id = k
-                .strip_prefix(&prefix)
-                .filter(|i| !i.is_empty() && i.bytes().all(|b| b.is_ascii_alphanumeric()))
-                .ok_or_else(|| {
-                    Error::Invalid(format!(
-                        "{k} is not a kept root (they are named {prefix}<id>)"
-                    ))
-                })?;
-            Carry {
-                id: id.to_owned(),
-                number: 0,
-                boot: String::new(),
-                asked: true,
-                done: Vec::new(),
-                aside: Vec::new(),
-                begun: String::new(),
-            }
-        }
-        (None, None) => {
-            return Err(Error::Invalid(
+    // A rollback holds it from before its record to its restart mark, so
+    // a bring-back is either before it (put on hold by `begin`) or refused
+    // below.
+    let _lock = crate::update::lock(m)?;
+    if crate::rollback::reboot_pending(m).is_some() {
+        return Err(Error::Busy(
+            "a rollback waits for this computer's restart, and its app and service data moves in as it shuts down: restart first, then bring back".into(),
+        ));
+    }
+    let records = pending(m)?.records;
+    let id = match kept {
+        Some(k) => kept_id(k)?,
+        None => records.last().map(|c| c.id.clone()).ok_or_else(|| {
+            Error::Invalid(
                 "no rollback has data waiting; name a kept root: `sudo simurvan rollback --bring-back @.broken-<id>`".into(),
-            ));
-        }
+            )
+        })?,
     };
+    let mut c = records
+        .into_iter()
+        .find(|c| c.id == id)
+        .unwrap_or_else(|| Carry::new(&id, 0, String::new()));
     c.asked = true;
     save(m, &c)?;
     Ok(c.kept())
+}
+
+/// The rollback id of kept root `kept` (`@.broken-<id>`).
+fn kept_id(kept: &str) -> Result<String, Error> {
+    let prefix = format!("{}.broken-", layout::ROOT_SUBVOL);
+    kept.strip_prefix(&prefix)
+        .filter(|i| valid_id(i))
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            Error::Invalid(format!(
+                "{kept} is not a kept root (they are named {prefix}<id>)"
+            ))
+        })
 }
 
 /// Whether this is early boot, before `sysinit.target` is reached: no
@@ -629,28 +753,48 @@ fn same_boot(a: &str, b: &str) -> bool {
     !a.is_empty() && n(a) == n(b)
 }
 
-/// Move the last rollback's data units from its kept root into `@` (see
-/// the module). `None` when nothing waits, or nothing may move now.
+/// Move the data units of every kept root whose time it is into `@` (see
+/// the module): the rollback's own at the shutdown after it or at the
+/// restored root's first boot, and those asked for at boot. Oldest rollback
+/// first, so the newest data ends in place. One result per kept root that
+/// moved or failed; none when nothing waits, or nothing may move now.
 ///
-/// # Errors
-///
-/// Fails when the top level cannot be mounted or read, or the record
-/// cannot be updated; one unit that fails is reported in `left` and stays
-/// in the kept root, never deleted.
-pub fn carry<E: Exec>(m: &Machine<E>, when: When) -> Result<Option<Carried>, Error> {
-    let Some(mut c) = pending(m)? else {
-        return Ok(None);
+/// A result fails when the top level cannot be mounted or read, or the
+/// record cannot be updated; one unit that fails is reported in `left`
+/// and stays in the kept root, never deleted. One kept root failing does
+/// not stop the next.
+pub fn carry<E: Exec>(m: &Machine<E>, when: When) -> Vec<Result<Carried, Error>> {
+    let records = match pending(m) {
+        Ok(w) => w.records,
+        Err(e) => return vec![Err(e)],
     };
     let now = this_boot(m);
+    let before = match when {
+        When::Boot if !records.is_empty() => previous_boot(m),
+        _ => String::new(),
+    };
+    records
+        .into_iter()
+        .filter_map(|c| carry_record(m, c, when, (&now, &before)).transpose())
+        .collect()
+}
+
+/// [`carry`] for record `c`; `None` when its time has not come. `boots`:
+/// this boot and the one before it.
+fn carry_record<E: Exec>(
+    m: &Machine<E>,
+    mut c: Carry,
+    when: When,
+    (now, before): (&str, &str),
+) -> Result<Option<Carried>, Error> {
     let replace = match when {
-        When::Shutdown => !c.asked && same_boot(&c.boot, &now),
+        When::Shutdown => !c.asked && same_boot(&c.boot, now),
         // The restored root's first boot, or the boot after one whose
         // early carry was cut off: no service has run on it yet.
         When::Boot => {
-            let before = previous_boot(m);
             !c.asked
-                && !same_boot(&c.boot, &now)
-                && (same_boot(&c.boot, &before) || same_boot(&c.begun, &before))
+                && !same_boot(&c.boot, now)
+                && (same_boot(&c.boot, before) || same_boot(&c.begun, before))
         }
     };
     let asked_now = c.asked && when == When::Boot;
@@ -661,12 +805,12 @@ pub fn carry<E: Exec>(m: &Machine<E>, when: When) -> Result<Option<Carried>, Err
         // Cut off from here, the next boot finishes it; ended (done or
         // not, by any error), services start, and nothing moves on its own
         // after.
-        c.begun.clone_from(&now);
+        now.clone_into(&mut c.begun);
         save(m, &c)?;
     }
     let result = carry_on_top(m, &mut c, replace);
     if when == When::Boot && !matches!(&result, Ok(Some(done)) if done.left.is_empty()) {
-        return end_early_carry(m, result);
+        return end_early_carry(m, &c.id, result);
     }
     result
 }
@@ -697,14 +841,16 @@ fn carry_on_top<E: Exec>(
     result
 }
 
-/// An early carry ended with data still in the kept root (`result`):
-/// services start now, so the next boot may not replace what they write.
-/// The carry's own error is never hidden by one closing its record.
+/// An early carry of rollback `id` ended with data still in its kept root
+/// (`result`): services start now, so the next boot may not replace what
+/// they write. The carry's own error is never hidden by one closing its
+/// record.
 fn end_early_carry<E: Exec>(
     m: &Machine<E>,
+    id: &str,
     result: Result<Option<Carried>, Error>,
 ) -> Result<Option<Carried>, Error> {
-    let closed = match pending(m) {
+    let closed = match record(m, id) {
         Ok(Some(mut left)) if !left.begun.is_empty() => {
             left.begun.clear();
             save(m, &left)
@@ -734,7 +880,7 @@ fn carry_mounted<E: Exec>(
     if !committed {
         if !crate::rollback::pending(m) {
             // Taken back: there is nothing to carry.
-            let _ = std::fs::remove_file(m.path(CARRY));
+            let _ = close(m, &c.id);
         }
         return Ok(None);
     }
@@ -773,11 +919,11 @@ fn carry_mounted<E: Exec>(
     // A run that found the work done (an earlier one was cut off after
     // its report) leaves that report as it is.
     if !(out.moved.is_empty() && out.aside.is_empty() && out.left.is_empty()) {
-        report(&to, c.number, &out)?;
+        report(&to, &this_boot(m), c.number, &out)?;
     }
     if out.left.is_empty() {
         crate::fail_point("appdata:close")?;
-        std::fs::remove_file(m.path(CARRY)).map_err(crate::io_err(&m.path(CARRY)))?;
+        close(m, &c.id)?;
     } else {
         save(m, c)?;
     }
@@ -798,11 +944,12 @@ fn carry_one<E: Exec>(
     let Ok(meta) = std::fs::symlink_metadata(&src) else {
         return Ok(false);
     };
-    let tmp = to.join(beside(u, "carry"));
+    let tmp = to.join(beside(u, &c.copy_name()));
     if c.done.iter().any(|d| d == u) {
-        // The copy is whole: into place, if it is not yet; then the old
-        // one goes.
+        // The copy is whole: into place, if it is not yet (what took the
+        // place since is set aside); then the old one goes.
         if std::fs::symlink_metadata(&tmp).is_ok() {
+            clear_place(m, c, to, u)?;
             std::fs::rename(&tmp, &dst).map_err(crate::io_err(&tmp))?;
         } else if std::fs::symlink_metadata(&dst).is_err() {
             return Err(Error::Invalid(format!(
@@ -821,24 +968,7 @@ fn carry_one<E: Exec>(
                 .into(),
         ));
     }
-    if std::fs::symlink_metadata(&dst).is_ok() && placeholder(m, &dst) {
-        // The snapshot's stand-in for the subvolume being moved: it holds
-        // nothing, and only `rmdir` may remove it.
-        crate::fail_point("appdata:placeholder")?;
-        std::fs::remove_dir(&dst).map_err(crate::io_err(&dst))?;
-    }
-    if std::fs::symlink_metadata(&dst).is_ok() {
-        let aside = beside(u, &format!("kept-{}", c.id));
-        if std::fs::symlink_metadata(to.join(&aside)).is_ok() {
-            return Err(Error::Invalid(format!(
-                "the restored system has both /{u} and /{aside}"
-            )));
-        }
-        c.aside.push((u.to_owned(), aside.clone()));
-        save(m, c)?;
-        crate::fail_point("appdata:aside")?;
-        std::fs::rename(&dst, to.join(&aside)).map_err(crate::io_err(&dst))?;
-    }
+    clear_place(m, c, to, u)?;
     parents(from, to, u)?;
     if src_vol {
         // One rename, whatever its size: a subvolume may move across
@@ -867,6 +997,35 @@ fn carry_one<E: Exec>(
     crate::fail_point("appdata:remove-carried")?;
     remove(m, &src, false)?;
     Ok(true)
+}
+
+/// Empty unit `u`'s place in `to` for the kept root's copy: a snapshot's
+/// stand-in goes, anything else is set aside (recorded first) as
+/// `.NAME.simurvan-kept-<id>`.
+fn clear_place<E: Exec>(m: &Machine<E>, c: &mut Carry, to: &Path, u: &str) -> Result<(), Error> {
+    let dst = to.join(u);
+    if std::fs::symlink_metadata(&dst).is_ok() && placeholder(m, &dst) {
+        // The snapshot's stand-in for the subvolume being moved: it holds
+        // nothing, and only `rmdir` may remove it.
+        crate::fail_point("appdata:placeholder")?;
+        std::fs::remove_dir(&dst).map_err(crate::io_err(&dst))?;
+    }
+    if std::fs::symlink_metadata(&dst).is_err() {
+        return Ok(());
+    }
+    let aside = beside(u, &format!("kept-{}", c.id));
+    if std::fs::symlink_metadata(to.join(&aside)).is_ok() {
+        return Err(Error::Invalid(format!(
+            "the restored system has both /{u} and /{aside}"
+        )));
+    }
+    let entry = (u.to_owned(), aside.clone());
+    if !c.aside.contains(&entry) {
+        c.aside.push(entry);
+        save(m, c)?;
+    }
+    crate::fail_point("appdata:aside")?;
+    std::fs::rename(&dst, to.join(&aside)).map_err(crate::io_err(&dst))
 }
 
 /// Make the directories above `u` that `to` lacks, each with the owner and
@@ -951,9 +1110,17 @@ pub fn preview<E: Exec>(m: &Machine<E>, number: u32) -> (usize, Vec<Newer>) {
     (all.len(), n)
 }
 
-/// Write [`REPORT`] into the root at `to`.
-fn report(to: &Path, number: u32, c: &Carried) -> Result<(), Error> {
-    let mut s = format!("version={VERSION}\nrollback={number}\nfrom={}\n", c.kept_as);
+/// Write [`REPORT`] into the root at `to`: one part per kept root, each
+/// starting with its `rollback=` and `from=` lines; the parts of the kept
+/// roots carried in this boot (`boot`) stay, an earlier boot's go.
+fn report(to: &Path, boot: &str, number: u32, c: &Carried) -> Result<(), Error> {
+    let path = to.join(REPORT.trim_start_matches('/'));
+    let this_boot = format!("boot={boot}");
+    let mut s = std::fs::read_to_string(&path)
+        .ok()
+        .filter(|t| !boot.is_empty() && t.lines().any(|l| l == this_boot))
+        .unwrap_or_else(|| format!("version={REPORT_VERSION}\n{this_boot}\n"));
+    let _ = write!(s, "rollback={number}\nfrom={}\n", c.kept_as);
     for u in &c.moved {
         let _ = writeln!(s, "moved=/{u}");
     }
@@ -973,7 +1140,7 @@ fn report(to: &Path, number: u32, c: &Carried) -> Result<(), Error> {
             n.restored.as_deref().unwrap_or("-")
         );
     }
-    crate::write_atomic(&to.join(REPORT.trim_start_matches('/')), s.as_bytes())
+    crate::write_atomic(&path, s.as_bytes())
 }
 
 /// The last carry's report, as `(key, value)` lines.
@@ -1348,13 +1515,17 @@ mod tests {
         /// is tested on its own): the record, the copy, the swap, the
         /// kept name.
         fn rollback(&self, n: u32) {
-            let m = self.at("@", B0);
-            assert!(begin(&m, ID, n).is_ok());
+            self.rollback_as(ID, B0, n);
+        }
+        /// [`World::rollback`] as rollback `id`, run in boot `boot`.
+        fn rollback_as(&self, id: &str, boot: &str, n: u32) {
+            let m = self.at("@", boot);
+            assert!(begin(&m, id, n).is_ok());
             let fs = Fs {
                 top: self.top.clone(),
                 boots: RefCell::default(),
             };
-            let copy = self.root(&format!("@.rollback-{ID}"));
+            let copy = self.root(&format!("@.rollback-{id}"));
             assert!(
                 fs.run(
                     "btrfs",
@@ -1367,7 +1538,7 @@ mod tests {
                 )
                 .is_ok()
             );
-            put(&copy.join("var/lib/simurvan/rollback-of"), ID);
+            put(&copy.join("var/lib/simurvan/rollback-of"), id);
             assert!(
                 fs.run(
                     "mv",
@@ -1380,8 +1551,14 @@ mod tests {
                 )
                 .is_ok()
             );
-            assert!(std::fs::rename(&copy, self.root(&format!("@.broken-{ID}"))).is_ok());
+            let kept = self.root(&format!("@.broken-{id}"));
+            assert!(std::fs::rename(&copy, &kept).is_ok());
             assert!(std::fs::remove_file(self.root("@/var/lib/simurvan/rollback-of")).is_ok());
+            // What the old root runs on until its restart (ADR 0100).
+            put(
+                &kept.join(crate::rollback::REBOOT_PENDING.trim_start_matches('/')),
+                "restart",
+            );
         }
     }
 
@@ -1662,7 +1839,7 @@ mod tests {
             })
             .unwrap_or_default();
         assert!(!names.iter().any(|n| n.contains(OURS)), "{names:?}");
-        assert!(!r.join(".snapshots/.simurvan-carry").exists());
+        assert!(no_record(&r));
     }
 
     fn rollback_case(settled_first: bool) {
@@ -1679,7 +1856,7 @@ mod tests {
         written_after(&w);
         w.rollback(5);
         // The old root shuts down, after every service stopped.
-        let got = carry(&w.at(&format!("@.broken-{ID}"), B0), When::Shutdown);
+        let got = one(carry(&w.at(&format!("@.broken-{ID}"), B0), When::Shutdown));
         let got = got.ok().flatten().expect("carried");
         assert_eq!(got.moved, ["var/lib/newapp", "var/lib/postgres/data"]);
         assert!(
@@ -1709,10 +1886,10 @@ mod tests {
         // Not the restored root's first boot: it may have written there.
         let m = w.at("@", B1);
         *m.exec.boots.borrow_mut() = format!("-2 {B0}\n-1 {B1}\n 0 x\n");
-        assert_eq!(carry(&m, When::Boot).ok().flatten(), None);
-        assert!(w.root("@/.snapshots/.simurvan-carry").exists());
+        assert_eq!(one(carry(&m, When::Boot)).ok().flatten(), None);
+        assert!(waiting(&w.at("@", B1)).is_some());
         // Its first boot, before any service: carried.
-        let first = carry(&w.at("@", B1), When::Boot).ok().flatten();
+        let first = one(carry(&w.at("@", B1), When::Boot)).ok().flatten();
         assert!(first.is_some_and(|c| c.moved.len() == 2));
         restored_as_expected(&w);
     }
@@ -1727,13 +1904,13 @@ mod tests {
         put(&w.root("@/var/lib/postgres/data/base/1"), "rows since");
         let m = w.at("@", B1);
         *m.exec.boots.borrow_mut() = String::new();
-        assert_eq!(carry(&m, When::Boot).ok().flatten(), None);
+        assert_eq!(one(carry(&m, When::Boot)).ok().flatten(), None);
         assert_eq!(
             ask(&m, None).map_err(|e| e.to_string()),
             Ok(format!("@.broken-{ID}"))
         );
-        assert_eq!(carry(&m, When::Shutdown).ok().flatten(), None);
-        let got = carry(&m, When::Boot).ok().flatten().expect("carried");
+        assert_eq!(one(carry(&m, When::Shutdown)).ok().flatten(), None);
+        let got = one(carry(&m, When::Boot)).ok().flatten().expect("carried");
         let aside = format!("var/lib/postgres/.data.simurvan-kept-{ID}");
         assert_eq!(
             got.aside,
@@ -1875,13 +2052,13 @@ mod tests {
                 written_after(&w);
                 w.rollback(5);
                 let old = format!("@.broken-{ID}");
-                if !killed_at(at, || carry(&w.at(&old, B0), When::Shutdown)) {
+                if !killed_at(at, || one(carry(&w.at(&old, B0), When::Shutdown))) {
                     break;
                 }
                 // The power went: the restored root's first boot finishes
                 // (nothing left to do when the cut came after the record
                 // closed).
-                let got = carry(&w.at("@", B1), When::Boot);
+                let got = one(carry(&w.at("@", B1), When::Boot));
                 assert!(
                     got.as_ref()
                         .is_ok_and(|c| c.as_ref().is_none_or(|c| c.left.is_empty())),
@@ -1916,7 +2093,7 @@ mod tests {
         assert_eq!(got.left.len(), 1, "{got:?}");
         // --bring-back: the stand-in holds nothing to keep beside.
         assert!(ask(&m, None).is_ok());
-        let got = carry(&m, When::Boot).ok().flatten().expect("carried");
+        let got = one(carry(&m, When::Boot)).ok().flatten().expect("carried");
         assert!(got.aside.is_empty() && got.left.is_empty(), "{got:?}");
         assert!(is_vol(&data));
         assert_eq!(read(&data.join("base/1")), "rows 2");
@@ -1933,26 +2110,27 @@ mod tests {
             written_after(&w);
             w.rollback(5);
             // No shutdown carry (the power went); the first boot's is cut.
-            if !killed_at(at, || carry(&w.at("@", B1), When::Boot)) {
+            if !killed_at(at, || one(carry(&w.at("@", B1), When::Boot))) {
                 break;
             }
             let m = w.at("@", "33333333-3333-3333-3333-333333333333");
             *m.exec.boots.borrow_mut() = format!("-2 {B0}\n-1 {B1}\n 0 x\n");
-            let noted = pending(&m)
-                .ok()
-                .flatten()
-                .is_none_or(|c| same_boot(&c.begun, B1));
+            let noted = waiting(&m).is_none_or(|c| same_boot(&c.begun, B1));
             if !noted {
                 // Cut before the first boot noted its carry (only the
                 // journal was read): nothing tells that no service ran,
                 // so nothing moves on its own, nothing is lost, and
                 // `--bring-back` brings it in.
-                assert_eq!(carry(&m, When::Boot).ok().flatten(), None, "cut at {at}");
+                assert_eq!(
+                    one(carry(&m, When::Boot)).ok().flatten(),
+                    None,
+                    "cut at {at}"
+                );
                 let kept = w.root(&format!("@.broken-{ID}"));
                 assert_eq!(read(&kept.join("var/lib/postgres/data/base/1")), "rows 2");
                 assert!(ask(&m, None).is_ok());
             }
-            let got = carry(&m, When::Boot);
+            let got = one(carry(&m, When::Boot));
             assert!(
                 got.as_ref()
                     .is_ok_and(|c| c.as_ref().is_none_or(|c| c.left.is_empty())),
@@ -1965,10 +2143,7 @@ mod tests {
                 "cut at {at}"
             );
             assert_eq!(read(&r.join("var/lib/newapp/state")), "new", "cut at {at}");
-            assert!(
-                !r.join(".snapshots/.simurvan-carry").exists(),
-                "cut at {at}"
-            );
+            assert!(no_record(&r), "cut at {at}");
             if noted {
                 restored_as_expected(&w);
             }
@@ -1984,17 +2159,17 @@ mod tests {
         written_after(&w);
         w.rollback(5);
         failpoint::arm("appdata:carry-copy");
-        let got = carry(&w.at("@", B1), When::Boot)
+        let got = one(carry(&w.at("@", B1), When::Boot))
             .ok()
             .flatten()
             .expect("ran");
         failpoint::disarm_all();
         assert_eq!(got.left.len(), 1, "{got:?}");
-        let c = pending(&w.at("@", B1)).ok().flatten().expect("record kept");
+        let c = waiting(&w.at("@", B1)).expect("record kept");
         assert_eq!(c.begun, "");
         let m = w.at("@", "33333333-3333-3333-3333-333333333333");
         *m.exec.boots.borrow_mut() = format!("-1 {B1}\n 0 x\n");
-        assert_eq!(carry(&m, When::Boot).ok().flatten(), None);
+        assert_eq!(one(carry(&m, When::Boot)).ok().flatten(), None);
     }
 
     #[test]
@@ -2009,22 +2184,22 @@ mod tests {
         let info = m.path("/proc/self/mountinfo");
         let kept = std::fs::read_to_string(&info).expect("mountinfo");
         put(&info, "");
-        assert!(carry(&m, When::Boot).is_err());
+        assert!(one(carry(&m, When::Boot)).is_err());
         put(&info, &kept);
-        let c = pending(&m).ok().flatten().expect("record kept");
+        let c = waiting(&m).expect("record kept");
         assert_eq!(c.begun, "");
         let m = w.at("@", "33333333-3333-3333-3333-333333333333");
         *m.exec.boots.borrow_mut() = format!("-1 {B1}\n 0 x\n");
-        assert_eq!(carry(&m, When::Boot).ok().flatten(), None);
+        assert_eq!(one(carry(&m, When::Boot)).ok().flatten(), None);
     }
 
     #[test]
     fn a_carry_s_error_is_said_with_one_closing_its_record() {
         let w = world();
         let m = w.at("@", B1);
-        put(&m.path("/.snapshots/.simurvan-carry"), "version=9\n");
+        put(&record_path(&m, ID), "version=9\n");
         let first = Err(Error::Invalid("the copy failed".into()));
-        let got = end_early_carry(&m, first).expect_err("both failed");
+        let got = end_early_carry(&m, ID, first).expect_err("both failed");
         let said = got.to_string();
         assert!(said.contains("the copy failed"), "{said}");
         assert!(said.contains("could not be closed"), "{said}");
@@ -2042,10 +2217,10 @@ mod tests {
             put(&w.root("@/var/lib/postgres/data/base/1"), "rows since");
             let m = w.at("@", B1);
             assert!(ask(&m, None).is_ok());
-            if !killed_at(at, || carry(&m, When::Boot)) {
+            if !killed_at(at, || one(carry(&m, When::Boot))) {
                 break;
             }
-            let got = carry(&w.at("@", B1), When::Boot);
+            let got = one(carry(&w.at("@", B1), When::Boot));
             assert!(
                 got.as_ref()
                     .is_ok_and(|c| c.as_ref().is_none_or(|c| c.left.is_empty())),
@@ -2060,10 +2235,7 @@ mod tests {
             let aside = format!("var/lib/postgres/.data.simurvan-kept-{ID}/base/1");
             assert_eq!(read(&r.join(aside)), "rows since", "cut at {at}");
             assert_eq!(read(&r.join("var/lib/newapp/state")), "new", "cut at {at}");
-            assert!(
-                !r.join(".snapshots/.simurvan-carry").exists(),
-                "cut at {at}"
-            );
+            assert!(no_record(&r), "cut at {at}");
             at += 1;
         }
         assert!(at > 5, "{at}");
@@ -2092,9 +2264,9 @@ mod tests {
         w.snapshot(5);
         let m = w.at("@", B0);
         assert!(begin(&m, ID, 5).is_ok());
-        let got = carry(&m, When::Shutdown);
+        let got = one(carry(&m, When::Shutdown));
         assert_eq!(got.ok().flatten(), None);
-        assert!(!w.root("@/.snapshots/.simurvan-carry").exists());
+        assert!(no_record(&w.root("@")));
     }
 
     #[test]
@@ -2114,5 +2286,314 @@ mod tests {
         ] {
             assert_eq!(vercmp(a, b), want, "{a} vs {b}");
         }
+    }
+
+    /// The one kept root a [`carry`] moved, if any.
+    fn one(got: Vec<Result<Carried, Error>>) -> Result<Option<Carried>, Error> {
+        assert!(got.len() < 2, "{got:?}");
+        got.into_iter().next().transpose()
+    }
+
+    /// The one carry record waiting, if any.
+    fn waiting<E: Exec>(m: &Machine<E>) -> Option<Carry> {
+        let mut w = pending(m).expect("records").records;
+        assert!(w.len() < 2, "{w:?}");
+        w.pop()
+    }
+
+    /// No carry record waits on the machine whose root is `r`.
+    fn no_record(r: &Path) -> bool {
+        std::fs::read_dir(r.join(CARRY_DIR.trim_start_matches('/')))
+            .map_or(true, |mut d| d.next().is_none())
+    }
+
+    const ID2: &str = "20261223T000000Z";
+    const B2: &str = "abababab-2222-3333-4444-555555555555";
+
+    /// Rollback `ID` to snapshot 5 whose data was not carried (its first
+    /// boot was not seen): it waits in `@.broken-ID`, "rows 2". The
+    /// restored root has since written "rows 3".
+    fn first_rollback_waiting() -> World {
+        let w = world();
+        w.snapshot(5);
+        written_after(&w);
+        w.rollback(5);
+        let m = w.at("@", B1);
+        *m.exec.boots.borrow_mut() = String::new();
+        assert_eq!(one(carry(&m, When::Boot)).ok().flatten(), None);
+        put(&w.root("@/var/lib/postgres/data/base/1"), "rows 3");
+        w
+    }
+
+    /// The machine's boot after `boot`.
+    fn next_boot(w: &World, boot: &str) -> Machine<Fs> {
+        let next = w.at("@", B2);
+        *next.exec.boots.borrow_mut() =
+            format!("-1 {}\n 0 {}\n", boot.replace('-', ""), B2.replace('-', ""));
+        next
+    }
+
+    fn postgres(w: &World, root: &str) -> String {
+        read(&w.root(&format!("{root}/var/lib/postgres/data/base/1")))
+    }
+
+    // Audit A3: `--bring-back @.broken-<older>` run after a rollback and
+    // before its restart replaced that rollback's carry record, so the
+    // newest data stayed in the kept root with nothing recording it.
+    #[test]
+    fn a_bring_back_before_a_rollback_s_restart_is_refused_and_drops_nothing() {
+        let w = world();
+        w.snapshot(5);
+        written_after(&w);
+        w.rollback(5);
+        assert!(one(carry(&w.at(&format!("@.broken-{ID}"), B0), When::Shutdown)).is_ok());
+        put(&w.root("@/var/lib/postgres/data/base/1"), "rows 3");
+        w.rollback_as(ID2, B1, 5);
+        let running = w.at(&format!("@.broken-{ID2}"), B1);
+        let asked = ask(&running, Some(&format!("@.broken-{ID}")));
+        assert!(
+            matches!(&asked, Err(Error::Busy(why)) if why.contains("restart first")),
+            "{asked:?}"
+        );
+        assert!(one(carry(&running, When::Shutdown)).is_ok_and(|c| c.is_some()));
+        assert_eq!(
+            one(carry(&next_boot(&w, B1), When::Boot)).ok().flatten(),
+            None
+        );
+        assert_eq!(postgres(&w, "@"), "rows 3");
+    }
+
+    // Audit A3, the same slot from the other side: a bring-back asked for
+    // one kept root replaced the record of another that still waits.
+    #[test]
+    fn a_bring_back_keeps_the_record_of_every_other_kept_root() {
+        let w = first_rollback_waiting();
+        // Rollback 2, whose data is not carried either (a power cut, its
+        // first boot not seen).
+        w.rollback_as(ID2, B1, 5);
+        let m = next_boot(&w, "00000000-0000-0000-0000-000000000000");
+        assert_eq!(one(carry(&m, When::Boot)).ok().flatten(), None);
+        assert!(ask(&m, Some(&format!("@.broken-{ID}"))).is_ok());
+        let got = one(carry(&m, When::Boot)).ok().flatten().expect("carried");
+        assert_eq!(got.kept_as, format!("@.broken-{ID}"));
+        // Rollback 2's data still waits, said, and comes when asked for.
+        assert_eq!(
+            ask(&m, None).map_err(|e| e.to_string()),
+            Ok(format!("@.broken-{ID2}"))
+        );
+        let got = one(carry(&m, When::Boot)).ok().flatten().expect("carried");
+        assert_eq!(got.kept_as, format!("@.broken-{ID2}"));
+        assert_eq!(postgres(&w, "@"), "rows 3");
+    }
+
+    // Audit A3: a rollback replaced the record of an earlier rollback whose
+    // data still waited in its kept root (`begin`).
+    #[test]
+    fn a_rollback_keeps_the_record_of_an_earlier_one_still_waiting() {
+        let w = first_rollback_waiting();
+        w.rollback_as(ID2, B1, 5);
+        let old = w.at(&format!("@.broken-{ID2}"), B1);
+        assert!(one(carry(&old, When::Shutdown)).is_ok_and(|c| c.is_some()));
+        assert_eq!(postgres(&w, "@"), "rows 3");
+        // Rollback 1's data is still on record and comes when asked for,
+        // the newer data kept beside it.
+        let m = next_boot(&w, B1);
+        assert_eq!(
+            ask(&m, None).map_err(|e| e.to_string()),
+            Ok(format!("@.broken-{ID}"))
+        );
+        let got = one(carry(&m, When::Boot)).ok().flatten().expect("carried");
+        assert_eq!(got.kept_as, format!("@.broken-{ID}"));
+        assert_eq!(postgres(&w, "@"), "rows 2");
+        let aside = format!("@/var/lib/postgres/.data.simurvan-kept-{ID}/base/1");
+        assert_eq!(read(&w.root(&aside)), "rows 3");
+    }
+
+    // A bring-back asked for, then a rollback before the restart: the
+    // rollback's data lands, and the older kept root waits again instead
+    // of replacing it at the next boot.
+    #[test]
+    fn a_rollback_puts_a_waiting_bring_back_back_on_hold() {
+        let w = first_rollback_waiting();
+        assert!(ask(&w.at("@", B1), None).is_ok());
+        w.rollback_as(ID2, B1, 5);
+        let old = w.at(&format!("@.broken-{ID2}"), B1);
+        assert!(one(carry(&old, When::Shutdown)).is_ok_and(|c| c.is_some()));
+        assert_eq!(
+            one(carry(&next_boot(&w, B1), When::Boot)).ok().flatten(),
+            None
+        );
+        assert_eq!(postgres(&w, "@"), "rows 3");
+        assert_eq!(postgres(&w, &format!("@.broken-{ID}")), "rows 2");
+        assert_eq!(
+            ask(&next_boot(&w, B1), None).map_err(|e| e.to_string()),
+            Ok(format!("@.broken-{ID}"))
+        );
+    }
+
+    /// A record the first version of ADR 0260 kept in its single place is
+    /// taken into the records, never lost; an unreadable one is said.
+    #[test]
+    fn a_record_in_the_first_version_s_place_is_taken_in() {
+        let w = first_rollback_waiting();
+        let m = w.at("@", B1);
+        let first = record_path(&m, ID);
+        let old = m.path(CARRY_V1);
+        assert!(std::fs::rename(&first, &old).is_ok());
+        let got = pending(&m).expect("records");
+        assert_eq!(
+            got.records
+                .iter()
+                .map(|c| c.id.as_str())
+                .collect::<Vec<_>>(),
+            [ID]
+        );
+        assert!(!old.exists() && first.exists());
+        put(&old, "version=9\n");
+        let got = pending(&m).expect("records");
+        assert_eq!(got.unreadable, [format!("{CARRY_DIR}/v1")]);
+        assert_eq!(got.records.len(), 1);
+        // Not even text: kept and said the same way, the rest still read.
+        assert!(std::fs::remove_file(record_path(&m, "v1")).is_ok());
+        assert!(std::fs::write(&old, [0xff, 0xfe, b'\n']).is_ok());
+        let got = pending(&m).expect("records");
+        assert_eq!(got.unreadable, [format!("{CARRY_DIR}/v1")]);
+        assert_eq!(got.records.len(), 1);
+    }
+
+    /// A bring-back while a rollback runs waits for neither: refused at
+    /// once, so it can never slip in between the rollback's record and its
+    /// restart mark.
+    #[test]
+    fn a_bring_back_while_a_rollback_runs_is_refused() {
+        let w = first_rollback_waiting();
+        let m = w.at("@", B1);
+        let held = crate::update::lock(&m).expect("lock");
+        assert!(matches!(ask(&m, None), Err(Error::Busy(_))));
+        drop(held);
+        assert!(ask(&m, None).is_ok());
+    }
+
+    /// Rollbacks `ID` ("rows 2") and `ID2` ("rows 3", newest), neither
+    /// carried; the machine at a later boot, running snapshot 5's copy.
+    fn two_waiting() -> (World, Machine<Fs>) {
+        let w = first_rollback_waiting();
+        w.rollback_as(ID2, B1, 5);
+        let m = next_boot(&w, "00000000-0000-0000-0000-000000000000");
+        assert_eq!(one(carry(&m, When::Boot)).ok().flatten(), None);
+        (w, m)
+    }
+
+    /// Two kept roots asked for together move in one boot, oldest first:
+    /// the newest data ends in place, the older beside it.
+    #[test]
+    fn kept_roots_asked_for_together_end_with_the_newest_in_place() {
+        let (w, m) = two_waiting();
+        assert!(ask(&m, Some(&format!("@.broken-{ID}"))).is_ok());
+        assert!(ask(&m, Some(&format!("@.broken-{ID2}"))).is_ok());
+        let got: Vec<String> = carry(&m, When::Boot)
+            .into_iter()
+            .map(|c| c.map_or_else(|e| e.to_string(), |c| c.kept_as))
+            .collect();
+        assert_eq!(got, [format!("@.broken-{ID}"), format!("@.broken-{ID2}")]);
+        assert_eq!(postgres(&w, "@"), "rows 3");
+        let aside = |id: &str| format!("@/var/lib/postgres/.data.simurvan-kept-{id}/base/1");
+        assert_eq!(read(&w.root(&aside(ID2))), "rows 2");
+        assert_eq!(read(&w.root(&aside(ID))), "rows 1");
+        assert!(no_record(&w.root("@")));
+        let report = read(&w.root(&format!("@{REPORT}")));
+        assert!(
+            report.contains(&format!("from=@.broken-{ID}\n")),
+            "{report}"
+        );
+        assert!(
+            report.contains(&format!("from=@.broken-{ID2}\n")),
+            "{report}"
+        );
+    }
+
+    /// One kept root failing does not stop the next, and the next never
+    /// takes its copy for its own: the failed one's data is never lost.
+    #[test]
+    fn a_kept_root_failing_neither_stops_the_next_nor_loses_its_copy() {
+        let (w, m) = two_waiting();
+        assert!(ask(&m, Some(&format!("@.broken-{ID}"))).is_ok());
+        assert!(ask(&m, Some(&format!("@.broken-{ID2}"))).is_ok());
+        // `ID`'s second unit (postgres) is copied, then cannot be placed.
+        failpoint::arm_nth("appdata:place", 2);
+        let got = carry(&m, When::Boot);
+        failpoint::disarm_all();
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert!(got.iter().all(Result::is_ok), "{got:?}");
+        assert_eq!(postgres(&w, "@"), "rows 3");
+        // At the boots after, `ID`'s copy never replaces what is in place
+        // without keeping it, and its data stays until it is placed.
+        for boot in ["44444444-4444-4444-4444-444444444444", B2] {
+            let next = w.at("@", boot);
+            let _ = carry(&next, When::Boot);
+        }
+        assert!(holds(&w.top, "rows 2"));
+        assert!(holds(&w.top, "rows 3"));
+    }
+
+    /// Some file below `dir` (links not followed) reads `text`.
+    fn holds(dir: &Path, text: &str) -> bool {
+        std::fs::read_dir(dir).is_ok_and(|d| {
+            d.filter_map(Result::ok).any(|e| match e.file_type() {
+                Ok(t) if t.is_dir() => holds(&e.path(), text),
+                Ok(t) if t.is_file() => read(&e.path()) == text,
+                _ => false,
+            })
+        })
+    }
+
+    /// The report says every kept root carried in one boot, and only the
+    /// last boot's.
+    #[test]
+    fn the_report_keeps_each_kept_root_carried_in_one_boot() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let part = |from: &str| Carried {
+            kept_as: from.to_owned(),
+            moved: vec!["srv/www".to_owned()],
+            ..Carried::default()
+        };
+        let froms = |t: &Path| {
+            std::fs::read_to_string(t.join(REPORT.trim_start_matches('/')))
+                .unwrap_or_default()
+                .lines()
+                .filter(|l| l.starts_with("from="))
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        assert!(report(t.path(), B0, 5, &part("@.broken-a")).is_ok());
+        assert!(report(t.path(), B1, 5, &part("@.broken-b")).is_ok());
+        assert!(report(t.path(), B1, 0, &part("@.broken-c")).is_ok());
+        assert_eq!(froms(t.path()), ["from=@.broken-b", "from=@.broken-c"]);
+    }
+
+    /// A carry the first version began and could not finish (its copy
+    /// `.NAME.simurvan-carry` whole and recorded, not yet in place) is
+    /// finished from that copy after the update, even where an app made
+    /// the place again meanwhile: the source never goes without it.
+    #[test]
+    fn a_first_version_carry_cut_after_its_copy_is_finished_from_that_copy() {
+        let w = first_rollback_waiting();
+        let m = w.at("@", B1);
+        let r = w.root("@");
+        let kept = w.root(&format!("@.broken-{ID}"));
+        let unit = "var/lib/postgres/data";
+        assert!(copy(&kept.join(unit), &r.join(beside(unit, "carry")), false).is_ok());
+        assert!(std::fs::remove_file(record_path(&m, ID)).is_ok());
+        put(
+            &m.path(CARRY_V1),
+            &format!("version=1\nid={ID}\nnumber=5\nboot=\nasked=1\nbegun=\ndone={unit}\n"),
+        );
+        assert_eq!(read(&r.join(unit).join("base/1")), "rows 3");
+        let got = one(carry(&m, When::Boot)).ok().flatten().expect("carried");
+        assert!(got.left.is_empty(), "{got:?}");
+        assert_eq!(postgres(&w, "@"), "rows 2");
+        let aside = format!("var/lib/postgres/.data.simurvan-kept-{ID}/base/1");
+        assert_eq!(read(&r.join(aside)), "rows 3");
+        assert!(!r.join(beside(unit, "carry")).exists());
     }
 }
