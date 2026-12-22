@@ -19,7 +19,7 @@ and another drawing when muted.
    thirds, three above. From the default sink's own volume, so every
    change shows at once.
 2. **Muted (or at 0): the same speaker, its outline alone, no waves, and
-   one line across it**, as Wi-Fi off.
+   a cross in front of it** (Saman's choice).
 3. **The bar's sound cell and the volume OSD** draw it; the other places
    that name the volume icon (sliders, the menu) keep the line icon.
 4. Smooth as every icon (ADR 0267), at 20 px beside the Wi-Fi fan.

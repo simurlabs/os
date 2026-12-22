@@ -78,9 +78,9 @@ osd = rd("shell/bar/Osd.qml")
 ok("ADR 0269: none, one, two or three waves as the volume rises",
    "readonly property int waves: muted || volume <= 0 ? 0 : volume < 0.34 ? 1 : volume < 0.67 ? 2 : 3" in sicon
    and all(f"root.waves >= {n} ? root.color : root.faint" in sicon for n in (1, 2, 3)))
-ok("ADR 0269: muted, the same speaker, its outline alone, no waves, one line across",
+ok("ADR 0269: muted, the same speaker, its outline alone, no waves, a cross in front",
    'fillColor: root.muted ? "transparent" : root.color' in sicon and sicon.count('strokeColor: root.muted ? "transparent"') == 3
-   and 'PathSvg { path: "M4 3L20 21" }' in sicon)
+   and 'PathSvg { path: "M15 9L21 15M21 9L15 15" }' in sicon and "M4 3L20 21" not in sicon)
 ok("ADR 0269: the bar and the OSD draw it from the real volume",
    "SoundIcon { anchors.verticalCenter: parent.verticalCenter; volume: win.sink && win.sink.audio ? win.sink.audio.volume : 0; muted: cell5.muted" in bar
    and 'visible: win.kind === "sound"' in osd and "volume: win.vol" in osd)

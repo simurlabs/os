@@ -4,7 +4,7 @@ import QtQuick.Shapes
 // Sound (ADR 0269), as the Wi-Fi fan (ADR 0268): a filled speaker and
 // three waves, faint, lit one by one as the volume rises (`volume` 0..1:
 // none at 0, one to a third, two to two thirds, three above). Muted: the
-// same speaker, its outline alone, no waves, and one line across it.
+// same speaker, its outline alone, no waves, and a cross in front of it.
 // Smooth as every icon (ADR 0267).
 Item {
     id: root
@@ -63,13 +63,13 @@ Item {
             fillColor: "transparent"
             PathSvg { path: root.wave(11) }
         }
-        // Muted: one line across it.
+        // Muted: a cross in front of it, where the waves were.
         ShapePath {
             strokeColor: root.muted ? root.color : "transparent"
             strokeWidth: 1.75
             capStyle: ShapePath.RoundCap
             fillColor: "transparent"
-            PathSvg { path: "M4 3L20 21" }
+            PathSvg { path: "M15 9L21 15M21 9L15 15" }
         }
     }
 }

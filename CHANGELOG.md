@@ -12,7 +12,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Changed (The sound icon follows the volume; ADR 0269)
 
-- The bar's sound icon and the volume OSD show the level: a filled speaker whose waves light one by one as the volume rises. Muted, it is the same speaker, empty inside, with a line across it.
+- The bar's sound icon and the volume OSD show the level: a filled speaker whose waves light one by one as the volume rises. Muted, it is the same speaker, empty inside, with a cross in front of it.
 - Tests: `tests/shell_sound_test.sh`.
 
 ### Changed (The Wi-Fi icon is a fan; ADR 0268)
