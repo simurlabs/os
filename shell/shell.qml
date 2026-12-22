@@ -125,6 +125,9 @@ ShellRoot {
         Layers.bar;
         Menu.items;
         Notifications.unread;
+        // The Wi-Fi traffic is read from the start (ADR 0271), so the
+        // panel's graph is already the last 40 s when it opens.
+        Net.device;
         // The Bluetooth pairing agent runs from the start (ADR 0264): a
         // phone can ask to pair while no panel is open.
         BtAgent.ready;

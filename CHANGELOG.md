@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (The Wi-Fi graph keeps its history; ADR 0271)
+
+- The Wi-Fi panel's traffic graph no longer starts over each time the panel opens: it is the last 40 seconds as they were. Each speed is measured over the real time between two readings, so a late reading or a machine that slept no longer draws a false spike.
+- Tests: `tests/shell_logic_test.sh`.
+
 ### Fixed (The Display icon and the Simurgh show again; ADR 0267)
 
 - After the smooth-icons update some bar icons (Display, the Simurgh) were blank on an Intel GPU: the curve renderer drew nothing there. Icons are now drawn with the renderer that draws everywhere and smoothed by multisampling, so they are both shown and smooth.
