@@ -1,4 +1,5 @@
--- Simurvan: gaps, animations and the shell's surfaces (system layer).
+-- Simurvan: gaps, borders, the compositor's behaviour, animations and the
+-- shell's surfaces (system layer).
 --
 -- Colors, borders and rounding come from the theme file
 -- (~/.config/hypr/simurvan-theme.lua, `simurvan theme render hyprland`),
@@ -10,20 +11,55 @@ hl.config({
         gaps_out = 14,
         layout = "dwindle",
         resize_on_border = true,
+        -- ADR 0273: a square 2 px border is hard to catch; the grab reaches
+        -- 8 px outside it, and the pointer shows it can resize there.
+        extend_border_grab_area = 8,
+        hover_icon_on_border = true,
+        -- ADR 0273: no tearing; async page flips fail on Intel i915 with
+        -- fullscreen VRR and freeze a fullscreen game.
+        allow_tearing = false,
     },
     decoration = {
         active_opacity = 1.0,
         inactive_opacity = 1.0,
         blur = { enabled = false },
+        -- ADR 0273: no window casts a shadow (the theme file says the same).
+        shadow = { enabled = false },
     },
     -- ADR 0135 (audit UI-6): none with appearance.reduced_motion (bin/session).
     animations = { enabled = os.getenv("SIMURVAN_REDUCED_MOTION") ~= "1" },
-    dwindle = { preserve_split = true },
+    -- ADR 0273: a new window always opens right of, or below, the focused
+    -- one, never by where the pointer happens to be.
+    dwindle = { preserve_split = true, force_split = 2 },
+    -- ADR 0273: the scratch workspace hides when the workspace changes.
+    binds = { hide_special_on_workspace_change = true },
+    cursor = {
+        -- ADR 0273: the pointer gets out of the way while typing.
+        hide_on_key_press = true,
+        -- ADR 0273: the cursor theme comes from XCURSOR_THEME (env.lua);
+        -- pushing it into GSettings at start wakes gvfsd and dconf over
+        -- D-Bus before the first frame, for nothing.
+        sync_gsettings_theme = false,
+    },
+    render = {
+        -- ADR 0273: an HDR screen stays in SDR when a window goes
+        -- fullscreen; switching by itself washed out SDR content.
+        cm_auto_hdr = 0,
+    },
     misc = {
         disable_splash_rendering = true,
         mouse_move_enables_dpms = true,
         key_press_enables_dpms = true,
         focus_on_activate = true,
+        -- ADR 0273: the Display panel says the scale; no notice of
+        -- Hyprland's own on top.
+        disable_scale_notification = true,
+        -- ADR 0273: no VRR; fullscreen VRR blanked some Intel and AMD
+        -- screens on every fullscreen toggle.
+        vrr = 0,
+        -- ADR 0273: "not responding" only after three missed pings, not
+        -- for one busy moment of an app.
+        anr_missed_pings = 3,
         -- ADR 0157 (audit RX-UI-1): a lock screen that died (a crash, the
         -- OOM killer) leaves the session locked; a new hyprlock may take
         -- it over (SUPER+CTRL+L works while locked, the idle lock again).

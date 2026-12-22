@@ -421,6 +421,8 @@ jobs:
       # ADR 0242: what the GPU asks of the desktop (the cursor on VMware's
       # and VirtualBox's GPUs; no effects where Hyprland draws on the CPU).
       - run: bash tests/gpu_lua_test.sh
+      # ADR 0273: no window shadow; the compositor's calm, quick settings.
+      - run: bash tests/hypr_look_test.sh
       # The login screen (ADR 0014) in headless sway: loads without QML
       # errors and draws; the picture is kept as an artifact.
       - name: Login screen in a headless compositor

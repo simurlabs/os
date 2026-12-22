@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (No glow, and a calm, quick compositor; ADR 0273)
+
+- No window has a pale glow around its border any more: no window casts a shadow, in any theme.
+- The compositor avoids a fullscreen freeze on Intel graphics and screen blanking with VRR, keeps HDR screens in SDR for fullscreen, starts without waking extra services, makes window borders easier to grab, opens new windows to the right or below, and hides the pointer while typing.
+- Tests: `tests/hypr_look_test.sh`, the theme crate's tests.
+
 ### Fixed (The Display icon and the Simurgh show again; ADR 0267)
 
 - After the smooth-icons update some bar icons (Display, the Simurgh) were blank on an Intel GPU: the curve renderer drew nothing there. Icons are now drawn with the renderer that draws everywhere and smoothed by multisampling, so they are both shown and smooth.
