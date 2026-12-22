@@ -3,7 +3,7 @@
 - Status: proposed (2026-12-22)
 - Date: 2026-12-22
 - Builds on: ADR 0008 (rollback by subvolume swap), ADR 0009 (the update journal), ADR 0094 (a rollback cut off anywhere still boots), ADR 0095 (an update journal belongs to the root that wrote it)
-- Amended: 2026-12-22 (one carry record per kept root, audit A3); 2026-12-22 (package files never inside a data unit, audit A4)
+- Amended: 2026-12-22 (one carry record per kept root, audit A3); 2026-12-22 (package files never inside a data unit, audit A4); 2026-12-22 (stand-ins with no data to come removed, kept copies carried, audits A1 and A2)
 - Changes: `simurvan rollback` (a carry record before the swap, what it says about data, `--bring-back`), the undo of a failed update (a snapper filter of data), a new boot and shutdown service `simurvan-appdata.service`, `simurvan doctor` (`app-data`), the end-to-end test
 
 ## Context
@@ -311,3 +311,37 @@ still a plain directory: the whole directory was the unit.
   subvolume and the exchange of a subvolume with a plain directory rest
   on coreutils' and btrfs's documented behaviour, as the stand-in models
   them.
+
+## Amendment (2026-12-22, audits A1 and A2): no stand-in left with no data to come; what a carry kept is data
+
+A1: a snapshot holds an empty, read-only stand-in where a unit was its own
+subvolume. The carry removed a stand-in only when the kept root had data
+for that unit, so a unit the replaced root no longer had (its app removed
+it, or the person dropped it to make it again) left the stand-in in the
+restored root for good: the app could not write there, and settle said
+"its data is in a kept root" at every boot with no record and nothing in
+the report.
+
+- After a carry that replaces (the shutdown carry, or the restored
+  root's first boot), every stand-in of a unit the kept root does not
+  have is removed (`rmdir`, the only call that may touch one; a rename or
+  exchange of one aborts the filesystem's transaction).
+- At boot, settle removes a stand-in when no carry record waits and none
+  is unreadable (a record closed, or a root from before carries), and
+  says so; while a record waits, the stand-in stays and is named as
+  before, since its data comes with that carry.
+
+A2: the unit walk skipped every name holding `.simurvan-`, so what a
+`--bring-back` kept for the person (`.NAME.simurvan-kept-<id>`) was never
+a unit: not carried by the next rollback, not a subvolume, not in the undo
+filter. It left the running system for the next kept root with nothing
+saying so. Only the names this module makes for its own work
+(`-new`, `-plain`, `-carry`, `-carry-<id>`) are skipped now; a kept copy
+is a unit like any other.
+
+- Tests: the audit's two cases (a dropped unit's stand-in after a
+  rollback; a kept copy surviving a second rollback), settle removing a
+  stand-in only once no record waits, and which names are the module's
+  own. Not checked on a real btrfs filesystem: the stand-in's inode
+  number and `rmdir` being the only way to remove it rest on btrfs's
+  documented behaviour, as the stand-in models them.

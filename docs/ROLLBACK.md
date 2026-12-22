@@ -225,7 +225,10 @@ the rule names no app, so it covers every app. Package files there, and
   root has its own record (`/.snapshots/.simurvan-carry.d/<id>`), so
   doctor names every one whose data waits; `--bring-back` waits until a
   rollback's restart, and a rollback puts a bring-back not yet done back
-  on hold (it says so). The last move's report is
+  on hold (it says so). A kept copy is data like any other place, so a
+  later rollback moves it too. A snapshot's empty stand-in for a place no
+  kept root has data for is removed at the move or at boot, so the app
+  can make its data there again. The last move's report is
   `/var/lib/simurvan/appdata/last-carry`.
 
 Design: [ADR 0260](adr/0260-app-data-survives-rollback-and-undo.md).
