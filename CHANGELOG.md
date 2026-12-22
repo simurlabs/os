@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (Two CI checks that failed on a busy runner)
+
+- The menu speed check's live p95 of 20 opens was the slowest open, not the 19th: one open in twenty that waited on the shared runner failed CI (main after #306, #314 and #318: the Wi-Fi panel at 108 ms against 75). It is now the nearest rank, so a real regression on every open still fails it.
+- `simurvan-status`'s RC-12 tests waited 5 s to see a stopped process end; on a loaded runner that end was seen later. They now wait up to 30 s, still under the 60 s the process would live unstopped, and say the process's state when they fail.
+- Tests: `tests/menu_perf_test.sh` (the p95 rank), `simurvan-status` `exec::tests`.
+
 ### Added (Automatic power profiles; ADR 0261)
 
 - On a laptop the power profile now follows the power: performance on the charger, balanced on battery, power saver at 20 percent or less (until 23, so it never flips back and forth at the line). It changes only when you plug in, unplug or the battery crosses low, so a mode you pick in Battery holds until then, and the panel says so quietly under the modes.

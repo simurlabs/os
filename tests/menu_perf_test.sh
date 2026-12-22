@@ -257,6 +257,10 @@ else
     ok "node to time the search" 1
 fi
 
+# The live p95 is the nearest rank (the 19th of 20 opens), never the
+# slowest: the slowest is the one open the shared runner kept waiting.
+check "the live p95 of 20 opens is the 19th, not the slowest" bash -c 'grep "^p95 = opens\\[" "$1" | grep -qF "math.ceil("' _ "$0"
+
 # ---- 3. The menu itself, in a headless compositor
 if [[ ${MENU_PERF_LIVE:-0} == 1 ]]; then
     BIN=${1:?MENU_PERF_LIVE needs the simurvan binary}
@@ -323,7 +327,7 @@ if [[ ${MENU_PERF_LIVE:-0} == 1 ]]; then
     grim -o HEADLESS-1 "$work/last.png" 2>/dev/null || true
     for name in menu panel; do
         live=$(python3 - "$work/opens-$name" "$before" "$after" "$BASE" "${MENU_PERF_RECORD:-0}" "$name" <<'PY'
-import json, sys
+import json, math, sys
 opens = sorted(int(x) for x in open(sys.argv[1]).read().split() if x.lstrip("-").isdigit())
 before, after = int(sys.argv[2]), int(sys.argv[3])
 base_path, record, name = sys.argv[4], sys.argv[5], sys.argv[6]
@@ -333,7 +337,9 @@ try:
 except Exception:
     base = {}
 p50 = opens[len(opens) // 2] if opens else -1
-p95 = opens[min(len(opens) - 1, int(len(opens) * 0.95))] if opens else -1
+# The nearest rank: the 19th of 20, not the slowest. int(n * 0.95) was the
+# 20th, the one open in twenty that waited on the shared runner.
+p95 = opens[max(0, math.ceil(len(opens) * 0.95) - 1)] if opens else -1
 grow = (after - before) / 1024
 if record == "1" and opens:
     base[key + "_p50_ms_software"] = p50

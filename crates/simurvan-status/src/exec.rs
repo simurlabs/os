@@ -256,12 +256,19 @@ mod tests {
         // The call returns once the output's last reader is gone, which the
         // killed process closes before the kernel makes it a zombie; its
         // end is seen a moment later (audit RX-CL-19).
+        // On a loaded runner the end can take seconds to be seen; 30 s is
+        // still well under the 60 the process would live unstopped, so a
+        // call that never stops it still fails here.
         let pid = pid_in(&pid_file);
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + Duration::from_secs(30);
         while alive(pid) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(!alive(pid), "RC-12: the process left behind was stopped");
+        assert!(
+            !alive(pid),
+            "RC-12: the process left behind was stopped ({})",
+            std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default()
+        );
     }
 
     /// A timeout stopped the helper but not what it had started, which
@@ -275,13 +282,15 @@ mod tests {
         assert!(matches!(got, Some(Err(Error::Timeout { .. }))), "{got:?}");
         let pid = pid_in(&pid_file);
         // SIGKILL is delivered at once, the end is seen a moment later.
-        let deadline = Instant::now() + Duration::from_secs(5);
+        // 30 s, as above: under the 60 an unstopped process lives.
+        let deadline = Instant::now() + Duration::from_secs(30);
         while alive(pid) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(
             !alive(pid),
-            "RC-12: a timeout stopped the helper's own children too"
+            "RC-12: a timeout stopped the helper's own children too ({})",
+            std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default()
         );
     }
 
