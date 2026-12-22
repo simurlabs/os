@@ -10,9 +10,9 @@ versioning: [SemVer](https://semver.org).
 - After the smooth-icons update some bar icons (Display, the Simurgh) were blank on an Intel GPU: the curve renderer drew nothing there. Icons are now drawn with the renderer that draws everywhere and smoothed by multisampling, so they are both shown and smooth.
 - Tests: `tests/shell_icons_smooth_test.sh`, `tests/shell_icons_draw_test.sh`.
 
-### Changed (The Wi-Fi icon says its band; ADR 0268)
+### Changed (The Wi-Fi icon is a fan; ADR 0268)
 
-- The bar's Wi-Fi icon is a filled fan lit as far as the signal reaches, with the band the radio is on (2.4, 5 or 6) small beside it while connected.
+- The bar's Wi-Fi icon is a filled fan lit as far as the signal reaches. Off or disconnected it is the same fan, empty inside, with a line across it.
 - Tests: `tests/shell_wifi_test.sh`.
 
 ### Fixed (Two CI checks that failed on a busy runner)

@@ -99,21 +99,18 @@ ok("0211: the groups are headed Saved and In range", '"Saved"' in page and '"In 
 ok("0211: an open network says so", '"Open"' in row)
 
 n = len(fails)
-# ADR 0268: the bar's Wi-Fi icon is a filled fan with the band beside it.
+# ADR 0268: the bar's Wi-Fi icon is a fan, the same shape in every state.
 icon = rd("shell/components/WifiIcon.qml")
 status = rd("shell/services/Status.qml")
 bar = rd("shell/bar/Bar.qml")
 ok("ADR 0268: the icon is a fan, faint whole, lit as far as the signal reaches",
    "function fan(r)" in icon and "readonly property var radii: [0, 7, 11.75, 16.5]" in icon and "root.fan(root.radii[3])" in icon and "root.radii[Math.max(1, Math.min(3, root.level))]" in icon)
-ok("ADR 0268: the band is said beside it, small and raised, only when known and connected",
-   'property string band: ""' in icon and 'readonly property bool showBand: !off && band !== ""' in icon and "text: root.band" in icon)
-ok("ADR 0268: the bar gives the icon the band", "band: Status.wifiBand" in bar and "Status.wifiBand + \" GHz\"" in bar)
-ok("ADR 0268: the band comes from the panel's reading, else `simurvan net link`, on a change and every 2 minutes",
-   "Net.link && Net.link.band ? Net.link.band : root.linkBand" in status and 'command: ["simurvan", "net", "link"]' in status
-   and "interval: 120000" in status and "onWifiSsidChanged" in status and "!Net.watching" in status)
-ok("ADR 0268: only a band the link names is shown", "/^([0-9.]+) GHz$/" in status)
-ok("ADR 0268: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0268-the-wifi-icon-says-its-band.md"))
-   and "0268-the-wifi-icon-says-its-band.md" in rd("docs/adr/README.md"))
+ok("ADR 0268: off, the same fan, its outline alone, with one line across it",
+   'fillColor: root.off ? "transparent" : root.faint' in icon and "strokeColor: root.off ? root.color : root.faint" in icon
+   and 'strokeColor: root.off ? root.color : "transparent"' in icon and 'PathSvg { path: "M4 3L20 21" }' in icon and "wifi-off" not in icon)
+ok("ADR 0268: nothing else on it (no band)", "band" not in icon and "wifiBand" not in status and "band:" not in bar)
+ok("ADR 0268: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0268-the-wifi-icon-is-a-fan.md"))
+   and "0268-the-wifi-icon-is-a-fan.md" in rd("docs/adr/README.md"))
 
 print(f"shell wifi: {passed[0]} passed, {n} failed")
 sys.exit(1 if fails else 0)
