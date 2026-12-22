@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The Bluetooth icon says its state; ADR 0272)
+
+- The bar's Bluetooth icon shows a dot on each side when a device is connected, waves while searching, and a line across when off. The number beside it is gone.
+- Tests: `tests/shell_bluetooth_test.sh`.
+
 ### Fixed (The Display icon and the Simurgh show again; ADR 0267)
 
 - After the smooth-icons update some bar icons (Display, the Simurgh) were blank on an Intel GPU: the curve renderer drew nothing there. Icons are now drawn with the renderer that draws everywhere and smoothed by multisampling, so they are both shown and smooth.

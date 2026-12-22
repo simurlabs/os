@@ -4,8 +4,8 @@ import qs.services
 import qs.components
 
 // The bar's Bluetooth cell (ADR 0187): loaded by Bar.qml a moment after the
-// bar is up. Hidden on a machine with no adapter; the number of connected
-// devices beside the icon while any is.
+// bar is up. Hidden on a machine with no adapter. The icon says the state
+// (ADR 0272): connected, searching, on or off; no number beside it.
 BarCell {
     id: root
     readonly property var adapter: Bluetooth.defaultAdapter
@@ -17,20 +17,13 @@ BarCell {
     visible: shown
     page: "bluetooth"
     letter: "B"
-    label: "Bluetooth, " + (!on ? "off" : connected > 0 ? connected + " connected" : "on")
-    Icon {
+    label: "Bluetooth, " + (!on ? "off" : connected > 0 ? connected + " connected" : adapter.discovering ? "searching" : "on")
+    BluetoothIcon {
         anchors.verticalCenter: parent.verticalCenter
-        name: root.on ? "bluetooth" : "bluetooth-off"
-        size: 16
-        color: root.ink
-    }
-    Label {
-        anchors.verticalCenter: parent.verticalCenter
-        visible: root.connected > 0
-        text: root.connected
-        font.family: Theme.font
-        font.features: { "tnum": 1 }
-        font.pixelSize: 12
+        on: root.on
+        connected: root.connected > 0
+        searching: root.on && root.adapter.discovering
+        size: 20
         color: root.ink
     }
 }
