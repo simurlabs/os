@@ -665,6 +665,11 @@ pub fn appdata(when: &str) -> ExitCode {
                 for u in &s.nested {
                     say!("  /{u} stays inside the root: it holds btrfs subvolumes of its own");
                 }
+                for u in &s.cleared {
+                    say!(
+                        "  /{u}: a snapshot's empty stand-in no data waits for was removed; the app makes its data there again"
+                    );
+                }
                 for (u, why) in &s.left {
                     tell!("  /{u} stays inside the root, not kept out of rollbacks: {why}");
                 }

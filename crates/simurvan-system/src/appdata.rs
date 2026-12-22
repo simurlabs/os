@@ -71,9 +71,14 @@ pub const DATA_ROOTS: [&str; 4] = ["var/lib", "var/opt", "var/spool", "srv"];
 /// System state under a data root that no package lists but that belongs
 /// to the package versions beside it: rolled back with them.
 pub const SYSTEM_STATE: [&str; 3] = ["var/lib/pacman", "var/lib/simurvan", "var/lib/dkms"];
-/// The infix of every name this module makes beside a unit; such a name is
-/// never a unit itself.
+/// The infix of every name this module makes beside a unit. One made for
+/// its own work is never a unit ([`ours`]); one it kept for the person
+/// ([`KEPT`]) is.
 const OURS: &str = ".simurvan-";
+/// What follows [`OURS`] in the name of what a carry kept for the person in
+/// a unit's place (`.NAME.simurvan-kept-<id>`): their data, a unit like any
+/// other, so a later rollback carries it too.
+const KEPT: &str = "kept-";
 /// The snapper filter that keeps every unit out of `undochange`.
 pub const FILTER: &str = "/etc/snapper/filters/simurvan-data.txt";
 /// The carry records, in `@snapshots`: one file per kept root whose data
@@ -154,7 +159,7 @@ fn walk(
     let mut names: Vec<String> = entries
         .filter_map(Result::ok)
         .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| !n.contains(OURS) && !n.contains('\n'))
+        .filter(|n| !ours(n) && !n.contains('\n'))
         .collect();
     names.sort();
     for name in names {
@@ -175,6 +180,14 @@ fn walk(
             walk(root, &rel, owned, mounts, out);
         }
     }
+}
+
+/// Whether `name` is one this module makes beside a unit for its own work
+/// (`.NAME.simurvan-new`, `-plain`, `-carry-<id>`): never a unit. What a
+/// carry kept for the person ([`KEPT`]) is not.
+fn ours(name: &str) -> bool {
+    name.rsplit_once(OURS)
+        .is_some_and(|(_, what)| !what.strip_prefix(KEPT).is_some_and(valid_id))
 }
 
 /// Whether a package lists `rel` or a path below it: then `rel` is system
@@ -465,6 +478,9 @@ pub struct Settled {
     /// Units that could not become subvolumes, and subvolumes that could
     /// not go back into the root, with why.
     pub left: Vec<(String, String)>,
+    /// A snapshot's empty stand-ins for a subvolume no kept root still has
+    /// data for, removed: the app makes its data there again.
+    pub cleared: Vec<String>,
 }
 
 /// The name of the plain copy a subvolume a package took over becomes
@@ -624,6 +640,21 @@ fn return_taken_over<E: Exec>(
     Ok(kept_vol)
 }
 
+/// What [`settle`] did with one unit.
+enum Step {
+    Converted,
+    Nested,
+    Cleared,
+}
+
+/// Remove a snapshot's empty stand-in for a subvolume at `path`: it holds
+/// nothing, and only `rmdir` may remove it (renaming or exchanging one
+/// aborts the filesystem's transaction).
+fn drop_stand_in(path: &Path) -> Result<(), Error> {
+    crate::fail_point("appdata:placeholder")?;
+    std::fs::remove_dir(path).map_err(crate::io_err(path))
+}
+
 /// Make every directory unit of the running root its own subvolume. Run at
 /// boot before any service starts (`simurvan-appdata.service`), so nothing
 /// writes the unit while it is copied. Each unit: a subvolume beside it
@@ -656,6 +687,7 @@ pub fn settle<E: Exec>(m: &Machine<E>) -> Result<Settled, Error> {
     let at = |rel: &str| format!("{}/{rel}", layout::ROOT_SUBVOL);
     let mut done = Settled::default();
     let kept_vol = return_taken_over(m, &owned, &mounts, &mut done)?;
+    let waiting = pending(m).map_or(true, |w| !w.records.is_empty() || !w.unreadable.is_empty());
     let mut vols = subvolumes(m, &m.root)?;
     for u in units(&m.root, &owned, &mounts) {
         // Inside a subvolume that could not go back: it would nest there.
@@ -684,12 +716,16 @@ pub fn settle<E: Exec>(m: &Machine<E>) -> Result<Settled, Error> {
             }
             let inner = format!("{}/", at(&u));
             if vols.iter().any(|v| v.starts_with(&inner)) {
-                return Ok(Some(false));
+                return Ok(Some(Step::Nested));
             }
             if placeholder(m, &unit) {
-                return Err(Error::Invalid(
-                    "its data is in a kept root, not here (`simurvan doctor`)".into(),
-                ));
+                if waiting {
+                    return Err(Error::Invalid(
+                        "its data is in a kept root, not here (`simurvan doctor`)".into(),
+                    ));
+                }
+                drop_stand_in(&unit)?;
+                return Ok(Some(Step::Cleared));
             }
             crate::fail_point("appdata:create")?;
             copy_into_subvolume(m, &unit, &tmp)?;
@@ -700,14 +736,15 @@ pub fn settle<E: Exec>(m: &Machine<E>) -> Result<Settled, Error> {
             )?;
             crate::fail_point("appdata:remove-old")?;
             remove(m, &tmp, false)?;
-            Ok::<_, Error>(Some(true))
+            Ok::<_, Error>(Some(Step::Converted))
         })();
         match step {
-            Ok(Some(true)) => {
+            Ok(Some(Step::Converted)) => {
                 vols.insert(at(&u));
                 done.converted.push(u);
             }
-            Ok(Some(false)) => done.nested.push(u),
+            Ok(Some(Step::Nested)) => done.nested.push(u),
+            Ok(Some(Step::Cleared)) => done.cleared.push(u),
             Ok(None) => {}
             Err(e) => done.left.push((u, e.to_string())),
         }
@@ -1234,11 +1271,26 @@ fn carry_mounted<E: Exec>(
         kept_as: c.kept(),
         ..Carried::default()
     };
-    for u in units(&from, &owned, &mount_points(m)) {
-        match carry_one(m, c, (&from, &from_name), &to, &u, &vols) {
-            Ok(true) => out.moved.push(u),
+    let mounts = mount_points(m);
+    let from_units = units(&from, &owned, &mounts);
+    for u in &from_units {
+        match carry_one(m, c, (&from, &from_name), &to, u, &vols) {
+            Ok(true) => out.moved.push(u.clone()),
             Ok(false) => {}
-            Err(e) => out.left.push((u, e.to_string())),
+            Err(e) => out.left.push((u.clone(), e.to_string())),
+        }
+    }
+    if replace {
+        // The snapshot's stand-ins for subvolumes the kept root no longer
+        // has: no data comes for them.
+        for u in units(&to, &owned, &mounts) {
+            let p = to.join(&u);
+            if !from_units.contains(&u)
+                && placeholder(m, &p)
+                && let Err(e) = drop_stand_in(&p)
+            {
+                out.left.push((u, e.to_string()));
+            }
         }
     }
     // What the restored root held in a unit's place: a copy of the
@@ -1343,15 +1395,13 @@ fn carry_one<E: Exec>(
 fn clear_place<E: Exec>(m: &Machine<E>, c: &mut Carry, to: &Path, u: &str) -> Result<(), Error> {
     let dst = to.join(u);
     if std::fs::symlink_metadata(&dst).is_ok() && placeholder(m, &dst) {
-        // The snapshot's stand-in for the subvolume being moved: it holds
-        // nothing, and only `rmdir` may remove it.
-        crate::fail_point("appdata:placeholder")?;
-        std::fs::remove_dir(&dst).map_err(crate::io_err(&dst))?;
+        // The snapshot's stand-in for the subvolume being moved.
+        drop_stand_in(&dst)?;
     }
     if std::fs::symlink_metadata(&dst).is_err() {
         return Ok(());
     }
-    let aside = beside(u, &format!("kept-{}", c.id));
+    let aside = beside(u, &format!("{KEPT}{}", c.id));
     if std::fs::symlink_metadata(to.join(&aside)).is_ok() {
         return Err(Error::Invalid(format!(
             "the restored system has both /{u} and /{aside}"
@@ -3301,5 +3351,146 @@ mod tests {
         );
         assert!(!got.contains("other"), "{got}");
         assert_eq!(refusal(&[], &mounts, said), None);
+    }
+
+    /// A unit that is a subvolume in the snapshot but no longer exists in
+    /// the root being replaced (its app removed it, or the person dropped
+    /// it to make it again) leaves no read-only stand-in in the restored
+    /// root: nothing could write there, and no data comes for it.
+    #[test]
+    fn a_stand_in_with_no_data_to_come_is_not_left_behind() {
+        let w = world();
+        assert!(settle(&w.at("@", B0)).is_ok());
+        assert!(is_vol(&w.root("@/var/lib/postgres/data")));
+        w.snapshot(5);
+        // The cluster is dropped after the snapshot (`rm -rf` removes an
+        // emptied subvolume as root).
+        assert!(std::fs::remove_dir_all(w.root("@/var/lib/postgres/data")).is_ok());
+        w.rollback(5);
+        let got = one(carry(&w.at(&format!("@.broken-{ID}"), B0), When::Shutdown));
+        assert!(got.is_ok(), "{got:?}");
+        // The restored root's first boot.
+        let m = w.at("@", B1);
+        *m.exec.boots.borrow_mut() = format!("-1 {B0}\n 0 {B1}\n");
+        let _ = one(carry(&m, When::Boot));
+        let settled = settle(&m).expect("settled");
+        let data = w.root("@/var/lib/postgres/data");
+        assert!(
+            !is_placeholder(&data),
+            "the restored root keeps a read-only stand-in at /var/lib/postgres/data with no data coming: postgres cannot create its cluster there; settle says {:?}; record waiting: {}; report: {:?}",
+            settled.left,
+            !no_record(&w.root("@")),
+            read(&w.root("@").join(REPORT.trim_start_matches('/')))
+        );
+    }
+
+    /// What `--bring-back` kept beside a unit for the person
+    /// (`.NAME.simurvan-kept-<id>`) is their data, a unit like any other:
+    /// the next rollback carries it into the restored root too.
+    #[test]
+    fn what_bring_back_kept_beside_a_unit_survives_the_next_rollback() {
+        let w = world();
+        w.snapshot(5);
+        written_after(&w);
+        w.rollback(5);
+        put(&w.root("@/var/lib/postgres/data/base/1"), "rows since");
+        let m = w.at("@", B1);
+        *m.exec.boots.borrow_mut() = String::new();
+        assert!(ask(&m, None).is_ok());
+        let got = one(carry(&m, When::Boot)).ok().flatten().expect("carried");
+        let aside = format!("var/lib/postgres/.data.simurvan-kept-{ID}");
+        assert_eq!(got.aside.len(), 1, "{got:?}");
+        assert_eq!(read(&w.root("@").join(&aside).join("base/1")), "rows since");
+        // Later the person rolls back again, to snapshot 5 (rollback.rs's
+        // steps, with a new id), and the machine shuts down.
+        let r2 = w.at("@", B1);
+        assert!(begin(&r2, ID2, 5).is_ok());
+        let fs = Fs {
+            top: w.top.clone(),
+            boots: RefCell::default(),
+        };
+        let copy = w.root(&format!("@.rollback-{ID2}"));
+        assert!(
+            fs.run(
+                "btrfs",
+                &[
+                    "subvolume",
+                    "snapshot",
+                    &s(&w.root("@snapshots/5/snapshot")),
+                    &s(&copy)
+                ]
+            )
+            .is_ok()
+        );
+        put(&copy.join("var/lib/simurvan/rollback-of"), ID2);
+        assert!(
+            fs.run(
+                "mv",
+                &[
+                    "--exchange",
+                    "--no-target-directory",
+                    &s(&copy),
+                    &s(&w.root("@"))
+                ]
+            )
+            .is_ok()
+        );
+        assert!(std::fs::rename(&copy, w.root(&format!("@.broken-{ID2}"))).is_ok());
+        assert!(std::fs::remove_file(w.root("@/var/lib/simurvan/rollback-of")).is_ok());
+        let got = one(carry(&w.at(&format!("@.broken-{ID2}"), B1), When::Shutdown));
+        let got = got.ok().flatten().expect("carried");
+        assert_eq!(
+            read(&w.root("@").join(&aside).join("base/1")),
+            "rows since",
+            "the kept-beside data is only in @.broken-{ID2} now; carry moved {:?}, left {:?}",
+            got.moved,
+            got.left
+        );
+    }
+
+    /// A snapshot's stand-in no waiting record has data for (its record
+    /// was closed, or the root is from before carries) is removed by
+    /// settle and said; while a record waits, it stays: its data comes.
+    #[test]
+    fn settle_removes_a_stand_in_only_when_no_record_waits() {
+        let w = world();
+        assert!(settle(&w.at("@", B0)).is_ok());
+        w.snapshot(5);
+        w.rollback(5);
+        let m = w.at("@", B1);
+        let data = w.root("@/var/lib/postgres/data");
+        assert!(is_placeholder(&data));
+        let settled = settle(&m).expect("settled");
+        assert!(settled.cleared.is_empty(), "{settled:?}");
+        assert_eq!(settled.left.len(), 1, "{settled:?}");
+        assert!(is_placeholder(&data), "its data comes with the carry");
+        forget(&m, ID);
+        let settled = settle(&m).expect("settled");
+        assert_eq!(settled.cleared, ["var/lib/postgres/data"], "{settled:?}");
+        assert!(settled.left.is_empty(), "{settled:?}");
+        assert!(std::fs::symlink_metadata(&data).is_err());
+    }
+
+    /// Only what this module makes for its own work is skipped; what a
+    /// carry kept for the person is a unit.
+    #[test]
+    fn only_working_names_are_ours() {
+        for name in [
+            ".data.simurvan-new",
+            ".data.simurvan-plain",
+            ".data.simurvan-carry",
+            ".data.simurvan-carry-20261222T000000Z",
+            ".data.simurvan-kept-20261222T000000Z.simurvan-new",
+            ".data.simurvan-kept-",
+        ] {
+            assert!(ours(name), "{name}");
+        }
+        for name in [
+            "data",
+            ".data.simurvan-kept-20261222T000000Z",
+            ".x.simurvan-kept-1.simurvan-kept-2",
+        ] {
+            assert!(!ours(name), "{name}");
+        }
     }
 }
