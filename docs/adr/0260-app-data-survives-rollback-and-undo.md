@@ -119,8 +119,10 @@ databases: principled, efficient, and transparent.
    server refusing a newer data directory is told plainly instead of
    finding it silently replaced by an older copy.
 6. **Transparency.** `simurvan rollback` says how many data places move
-   and when; the undo says the data was kept; the service prints what it
-   moved, set aside or left to the console; the last carry's report is
+   and when; the undo says the data was kept; the service writes what it
+   moved or set aside to the journal, and what it left or could not do to
+   the console too (it runs at every boot, which goes from the firmware's
+   logo straight to the login screen, ADR 0180); the last carry's report is
    `/var/lib/simurvan/appdata/last-carry`; `simurvan doctor`'s `app-data`
    row warns while a kept root holds data that was not carried, with the
    one command that brings it in. Nothing deletes `@.broken-<id>` on its

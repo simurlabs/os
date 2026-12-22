@@ -554,6 +554,15 @@ for f in "$U"/*.service "$U"/*.timer; do
     check "unit ${f##*/} reads as a unit" unit_ok "$f"
 done
 
+# ADR 0260 within ADR 0180 (from the firmware's logo straight to the login
+# screen, no text between): simurvan-appdata.service runs at every boot,
+# so what it did goes to the journal only; what went wrong (stderr) is
+# also on the console.
+D=$U/simurvan-appdata.service
+check "the app-data unit's routine lines stay off the boot screen" grep -qx 'StandardOutput=journal' "$D"
+check "... its problems are on the console too" grep -qx 'StandardError=journal+console' "$D"
+check "... which is where the command says them" grep -qF 'tell!("error: app and service data places: {e}");' "$ROOT/crates/simurvan-cli/src/sys_cmds.rs"
+
 # ---- SH-M3: apps-online (Chromium, ADR 0028) shares the update's lock
 # with hardware-later at the same boot: another update holding it is
 # waited for (bounded), never taken for "no network, next boot".

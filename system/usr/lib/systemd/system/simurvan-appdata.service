@@ -13,6 +13,10 @@
 # stop: nothing writes the data while it is copied or moved. After
 # local-fs.target, so it starts once every filesystem is mounted and stops
 # before they are unmounted.
+#
+# It runs at every boot, and the boot goes from the firmware's logo
+# straight to the login screen (ADR 0180): what it did (stdout) goes to the
+# journal only, what went wrong (stderr) to the console too.
 
 [Unit]
 Description=Simurvan: keep app and service data out of rollbacks
@@ -27,7 +31,7 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/bin/simurvan rollback --data-at boot
 ExecStop=/usr/bin/simurvan rollback --data-at shutdown
-StandardOutput=journal+console
+StandardOutput=journal
 StandardError=journal+console
 TimeoutStartSec=1h
 TimeoutStopSec=1h
