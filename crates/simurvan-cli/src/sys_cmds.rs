@@ -594,6 +594,35 @@ pub fn bring_back(kept: &str) -> ExitCode {
     }
 }
 
+/// What one kept root's carry did: moves to the journal, what stays or
+/// may not open to the console too.
+fn say_carried(c: &appdata::Carried) {
+    say!(
+        "App and service data from {}: {} moved into the restored system.",
+        c.kept_as,
+        c.moved.len()
+    );
+    for (u, a) in &c.aside {
+        say!("  /{u}: what this system wrote there is kept as {a}");
+    }
+    for (u, why) in &c.left {
+        tell!(
+            "  /{u} stays in {} ({why}); `sudo simurvan rollback --bring-back {}` tries again at the next boot",
+            c.kept_as,
+            c.kept_as
+        );
+    }
+    for n in &c.newer {
+        tell!(
+            "  /{} was last written by {} {}; this system has {}",
+            n.unit,
+            n.package,
+            n.wrote,
+            n.restored.as_deref().unwrap_or("none")
+        );
+    }
+}
+
 /// `simurvan rollback --data-at boot|shutdown`, run by
 /// simurvan-appdata.service (ADR 0260): carry a rollback's data, then (at
 /// boot) make every data place its own subvolume.
@@ -610,36 +639,13 @@ pub fn appdata(when: &str) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let mut code = ExitCode::SUCCESS;
-    match appdata::carry(&m, at) {
-        Ok(Some(c)) => {
-            say!(
-                "App and service data from {}: {} moved into the restored system.",
-                c.kept_as,
-                c.moved.len()
-            );
-            for (u, a) in &c.aside {
-                say!("  /{u}: what this system wrote there is kept as {a}");
+    for got in appdata::carry(&m, at) {
+        match got {
+            Ok(c) => say_carried(&c),
+            Err(e) => {
+                tell!("error: app and service data was not moved: {e}");
+                code = ExitCode::from(EXIT_FAILED);
             }
-            for (u, why) in &c.left {
-                tell!(
-                    "  /{u} stays in {} ({why}); `sudo simurvan rollback --bring-back` tries again at the next boot",
-                    c.kept_as
-                );
-            }
-            for n in &c.newer {
-                tell!(
-                    "  /{} was last written by {} {}; this system has {}",
-                    n.unit,
-                    n.package,
-                    n.wrote,
-                    n.restored.as_deref().unwrap_or("none")
-                );
-            }
-        }
-        Ok(None) => {}
-        Err(e) => {
-            tell!("error: app and service data was not moved: {e}");
-            code = ExitCode::from(EXIT_FAILED);
         }
     }
     if at == appdata::When::Boot {

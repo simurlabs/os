@@ -3,6 +3,7 @@
 - Status: proposed (2026-12-22)
 - Date: 2026-12-22
 - Builds on: ADR 0008 (rollback by subvolume swap), ADR 0009 (the update journal), ADR 0094 (a rollback cut off anywhere still boots), ADR 0095 (an update journal belongs to the root that wrote it)
+- Amended: 2026-12-22 (one carry record per kept root, audit A3)
 - Changes: `simurvan rollback` (a carry record before the swap, what it says about data, `--bring-back`), the undo of a failed update (a snapper filter of data), a new boot and shutdown service `simurvan-appdata.service`, `simurvan doctor` (`app-data`), the end-to-end test
 
 ## Context
@@ -74,8 +75,9 @@ databases: principled, efficient, and transparent.
    nothing is copied. Package files are still put back whole from the pre
    snapshot (`pkgfiles`), which never touches a path no package lists.
 4. **A rollback carries the data to the restored root.** Before its swap,
-   `simurvan rollback` writes a carry record (`/.snapshots/.simurvan-carry`,
-   in `@snapshots`, which no rollback replaces) with its id and the
+   `simurvan rollback` writes a carry record (`/.snapshots/.simurvan-carry.d/<id>`,
+   one per kept root, in `@snapshots`, which no rollback replaces; see the
+   amendment) with its id and the
    `boot_id`. The data units move from the kept root into `@` while the
    machine shuts down: the same service's stop runs after every ordinary
    service has stopped (they are ordered after `sysinit.target`, the
@@ -173,3 +175,51 @@ databases: principled, efficient, and transparent.
   trees (every cut-off point of the conversion and the carry) and in the
   aarch64 VM end-to-end test (app data written during an undone update and
   after a rolled-back snapshot is kept, and becomes a subvolume).
+
+## Amendment (2026-12-22, audit A3): one carry record per kept root
+
+The first version kept one carry record, `/.snapshots/.simurvan-carry`.
+Two paths replaced it while it still waited: `--bring-back @.broken-<older>`
+run after a rollback and before its restart (the shutdown carry was then
+off, the next boot carried the older root, and the newest data stayed in
+`@.broken-<id>` with no record; doctor passed), and a second rollback
+while an earlier one's data still waited (its kept root was no longer
+recorded). Both lost track of data silently.
+
+- **One record per kept root**, `/.snapshots/.simurvan-carry.d/<id>`
+  (`<id>` the rollback's, a UTC stamp). `begin` and `--bring-back` write
+  only their own kept root's record; nothing replaces another's. A record
+  is removed only when its kept root holds no data unit (or its rollback
+  was taken back). A record found at the first version's place is moved
+  into the directory (one rename) the first time root reads the records;
+  one that cannot be parsed moves as `v1` and is said as unreadable.
+- **Carry** looks at every record, oldest rollback first, and moves each
+  whose time it is by the rules above (the rollback's own at its
+  shutdown or first boot; one asked for at the next boot). One kept root
+  failing does not stop the next. Oldest first, so when several are asked
+  for at once the newest data ends in place and the rest is kept beside
+  it. The report has one part per kept root carried in that boot (a
+  `boot=` line; an earlier boot's report is replaced).
+- **`--bring-back` is refused while a rollback waits for its restart**
+  (ADR 0100's mark): that rollback's data moves as the machine shuts
+  down, and a bring-back asked for now would put older data on top of it
+  at the next boot. Without a name it takes the newest kept root whose
+  data waits.
+- **A rollback puts a bring-back asked for and not yet done back on
+  hold** (the record stays, no longer asked for), and says so with the
+  command: at the next boot it would put that older kept root's data in
+  place of what the rollback carries. It never refuses the rollback,
+  which may be how the person gets a working system back.
+- **Doctor** names every kept root whose data waits, each with its
+  `sudo simurvan rollback --bring-back @.broken-<id>` line, then those
+  asked for, then the one moving at this shutdown; an unreadable record is
+  named by its path.
+- Cut-off safe and idempotent as before: each record is written with one
+  rename, and each step of a carry is recorded in its own record before it
+  is taken.
+- Tests: the audit's case (a bring-back before a rollback's restart is
+  refused and the newest data lands), a bring-back keeping every other
+  record, a rollback keeping an earlier one's waiting record, a rollback
+  putting a bring-back on hold, the first version's record taken in, the
+  report keeping every kept root of one boot, and doctor naming every
+  waiting kept root.
