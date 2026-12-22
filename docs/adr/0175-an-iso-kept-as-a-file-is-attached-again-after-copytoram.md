@@ -126,3 +126,31 @@ record, never for what the record named.
   `/run/simurvan/medium-device` has the file on its third line, that
   `simurvan-installer --has-image` exits 0, and that the installer says the
   stick is intact and signed by Simurvan's release key.
+
+## Amendment (2026-12-22): the medium check keeps its mount while the installer looks at the medium
+
+With the medium found again after copytoram, a run from a Ventoy stick
+reported the medium damaged: "simurvan/image/shared.list cannot be read
+(No such file or directory)". The check (`simurvan-medium-check.service`,
+`PrivateMounts=yes`) and the installer (the live system's mount
+namespace) both mount the medium at `/run/simurvan/medium-mnt`, a
+directory of the one `/run` both namespaces share. Each `Mounted` dropped
+by the installer (`image::on_medium`, `image::present` and the install's
+own looks) unmounted its mount and then removed that directory. In the
+installer's namespace it was then an empty directory, so the rmdir
+succeeded, and the kernel's rmdir lazily detaches every mount on a
+removed directory in every other namespace (Linux 3.18, "vfs: Lazily
+remove mounts on unlinked files and directories"). The check's mount went
+with it: the file it had open read to its end, and the next file it opened
+was not there. This hit every boot where the check had to mount the medium
+itself (copytoram let it go), not only an ISO kept as a file; a CD-ROM
+boot and the layered live root (ADR 0089) keep archiso's mount and never
+reach it.
+
+Decision: dropping our own mount only unmounts it; `/run/simurvan/medium-mnt`
+stays, empty, until the live system shuts down. Removing it gained
+nothing and took the medium from whoever else stood on it. Unit tests in
+`medium.rs` prove it with a stand-in for the kernel's rule (they fail on
+the code before this amendment). Not checked: a real USB boot with
+copytoram. Left for later: a mountpoint of the check's own, so the two
+namespaces never share one directory.
