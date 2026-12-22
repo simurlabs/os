@@ -5,6 +5,16 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (The Display icon and the Simurgh show again; ADR 0267)
+
+- After the smooth-icons update some bar icons (Display, the Simurgh) were blank on an Intel GPU: the curve renderer drew nothing there. Icons are now drawn with the renderer that draws everywhere and smoothed by multisampling, so they are both shown and smooth.
+- Tests: `tests/shell_icons_smooth_test.sh`, `tests/shell_icons_draw_test.sh`.
+
+### Changed (The Wi-Fi icon says its band; ADR 0268)
+
+- The bar's Wi-Fi icon is a filled fan lit as far as the signal reaches, with the band the radio is on (2.4, 5 or 6) small beside it while connected.
+- Tests: `tests/shell_wifi_test.sh`.
+
 ### Fixed (Two CI checks that failed on a busy runner)
 
 - The menu speed check's live p95 of 20 opens was the slowest open, not the 19th: one open in twenty that waited on the shared runner failed CI (main after #306, #314 and #318: the Wi-Fi panel at 108 ms against 75). It is now the nearest rank, so a real regression on every open still fails it.

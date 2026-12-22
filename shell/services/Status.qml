@@ -42,6 +42,40 @@ Singleton {
     property string wifiBusy: ""     // SSID being connected, or ""
     property string wifiError: ""
 
+    // The band the Wi-Fi radio is on ("2.4", "5", "6"; ADR 0268), for the
+    // bar's icon: from the Wi-Fi panel's own reading while it is open,
+    // else `simurvan net link` when the network changes and every 2
+    // minutes while connected (a roam can move it), never more often.
+    property string linkBand: ""
+    readonly property string wifiBand: {
+        if (!wifi || !wifi.enabled || !wifi.ssid) return "";
+        const b = Net.link && Net.link.band ? Net.link.band : root.linkBand;
+        const m = /^([0-9.]+) GHz$/.exec(b || "");
+        return m ? m[1] : "";
+    }
+    readonly property string wifiSsid: wifi && wifi.enabled && wifi.ssid ? wifi.ssid : ""
+    onWifiSsidChanged: {
+        root.linkBand = "";
+        if (root.wifiSsid !== "") bandLater.restart();
+    }
+    // A moment after connecting, when the link has its address and band.
+    Timer { id: bandLater; interval: 3000; onTriggered: bandProc.running = true }
+    Timer { interval: 120000; repeat: true; running: root.wifiSsid !== "" && !Net.watching; onTriggered: bandProc.running = true }
+    Process {
+        id: bandProc
+        command: ["simurvan", "net", "link"]
+        stdout: StdioCollector {
+            onStreamFinished: {
+                try {
+                    const l = JSON.parse(text);
+                    root.linkBand = l && l.band ? l.band : "";
+                } catch (e) {
+                    root.linkBand = "";
+                }
+            }
+        }
+    }
+
     readonly property int wifiLevel: {
         if (!wifi || !wifi.enabled || !wifi.ssid) return 0;
         const s = wifi.signal || 0;

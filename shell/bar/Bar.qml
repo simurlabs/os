@@ -693,11 +693,13 @@ PanelWindow {
                 readonly property bool off: Status.wifi !== null && (!Status.wifi.enabled || !Status.wifi.ssid)
                 page: "wifi"
                 screenName: win.screenName
-                label: "Wi-Fi, " + (off || !Status.wifi ? "not connected" : Status.wifi.ssid)
+                label: "Wi-Fi, " + (off || !Status.wifi ? "not connected" : Status.wifi.ssid + (Status.wifiBand !== "" ? ", " + Status.wifiBand + " GHz" : ""))
                 WifiIcon {
                     anchors.verticalCenter: parent.verticalCenter
                     off: cell6.off
                     level: Status.wifiLevel
+                    band: Status.wifiBand
+                    font: Theme.font
                     color: cell6.ink
                 }
                 Label {
