@@ -195,9 +195,10 @@ fn holds_owned(owned: &BTreeSet<String>, rel: &str) -> bool {
 /// subvolume of their own (`is_vol`, by their path relative to `root`): a
 /// unit that a package took over after it became one. Below a data root
 /// only (one that is itself a subvolume is how the machine was laid out),
-/// never [`SYSTEM_STATE`] and never at or around a mount; the deepest
-/// first, so one inside another is a plain directory before the outer one
-/// is copied.
+/// never [`SYSTEM_STATE`] and never at or below a mount point (not in
+/// `@`); one with a mount further down is named too ([`mount_inside`]
+/// says so). The deepest first, so one inside another is a plain
+/// directory before the outer one is copied.
 fn taken_over(
     root: &Path,
     owned: &BTreeSet<String>,
@@ -220,13 +221,27 @@ fn taken_over(
         .filter(|p| {
             !SYSTEM_STATE.iter().any(|st| within(p, st))
                 && !mounted_on(mounts, p)
-                && !mounts.iter().any(|mp| within(mp, p))
                 && std::fs::symlink_metadata(root.join(p)).is_ok_and(|md| md.is_dir())
                 && is_vol(p)
         })
         .collect();
     out.sort_by_key(|p| std::cmp::Reverse(p.matches('/').count()));
     out
+}
+
+/// A mount point below `rel`, if there is one: a copy would not hold what
+/// is mounted there, so such a subvolume cannot go back into the root.
+fn mount_inside<'a>(mounts: &'a [String], rel: &str) -> Option<&'a String> {
+    mounts
+        .iter()
+        .find(|mp| mp.as_str() != rel && within(mp, rel))
+}
+
+/// Why a subvolume [`taken_over`] names with a mount below it stays.
+fn mounted_inside(mp: &str) -> String {
+    format!(
+        "a package lists files in it, but /{mp} is mounted inside it, so it cannot become part of the system and its package files are in no snapshot; mount that elsewhere"
+    )
 }
 
 /// The objectid of a btrfs subvolume's root directory
@@ -261,19 +276,38 @@ pub fn refuse_update<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     let Ok(db) = read_db(&m.root) else {
         return Ok(());
     };
-    let found = taken_over(&m.root, &owned(&[&db]), &mount_points(m), |rel| {
+    let mounts = mount_points(m);
+    let found = taken_over(&m.root, &owned(&[&db]), &mounts, |rel| {
         subvolume_root(&m.root.join(rel))
     });
-    if found.is_empty() {
+    let (stuck, waiting): (Vec<&String>, Vec<&String>) = found
+        .iter()
+        .partition(|p| mount_inside(&mounts, p).is_some());
+    let mut why: Vec<String> = stuck
+        .iter()
+        .filter_map(|p| {
+            Some(format!(
+                "/{p}: {}",
+                mounted_inside(mount_inside(&mounts, p)?)
+            ))
+        })
+        .collect();
+    if !waiting.is_empty() {
+        why.push(format!(
+            "{}: they go back into the system at the next start; restart, then update",
+            waiting
+                .iter()
+                .map(|p| format!("/{p}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    if why.is_empty() {
         return Ok(());
     }
     Err(Error::Busy(format!(
-        "package files are inside app data's own subvolume at {}, which no snapshot holds (ADR 0260), so this update could not be undone. They go back into the system at the next start: restart, then update",
-        found
-            .iter()
-            .map(|p| format!("/{p}"))
-            .collect::<Vec<_>>()
-            .join(", ")
+        "package files are inside app data's own subvolume, which no snapshot holds (ADR 0260), so this update could not be undone. {}",
+        why.join(". ")
     )))
 }
 
@@ -439,15 +473,21 @@ fn nested_in(vols: &BTreeSet<String>, at: &str) -> Vec<String> {
 }
 
 /// Turn the subvolume at `u`, which a package took over, back into a plain
-/// directory of the root: a plain directory beside it
-/// (`.NAME.simurvan-plain`), a reflinked copy that stays in this subvolume
-/// (`cp -x`: a subvolume nested in it is copied as an empty directory),
-/// synced, then one `renameat2(RENAME_EXCHANGE)` makes the copy the unit;
-/// [`finish_return`] moves the nested subvolumes over and deletes the old
-/// one. A cut-off is finished from what is on disk: a leftover that is
-/// not a subvolume is an unfinished copy (the unit is still the
-/// subvolume), and is made again; one that is a subvolume is the old one
-/// after the exchange, finished by [`finish_return`].
+/// directory of the root. A plain directory beside it
+/// (`.NAME.simurvan-plain`) gets a reflinked copy that stays in this
+/// subvolume (`cp -x`: a subvolume nested in it is copied as an empty
+/// directory), synced; each nested subvolume then moves into its place in
+/// the copy (one rename, replacing that empty directory: a subvolume may
+/// move across subvolumes); one `renameat2(RENAME_EXCHANGE)` makes the
+/// copy the unit, and the old subvolume, which holds only what was copied,
+/// is deleted. Until the exchange, a failure gives every moved subvolume
+/// back to `u`, so the unit is whole whenever a service could start: as it
+/// was, or as the plain directory with everything in it.
+///
+/// A cut-off is finished from what is on disk: a leftover that is not a
+/// subvolume is an unfinished copy, whose nested subvolumes go back to
+/// `u` ([`give_back`]) before it is made again; one that is a subvolume is
+/// the old unit after the exchange, and is deleted ([`settle`]).
 fn return_to_root<E: Exec>(m: &Machine<E>, u: &str, vols: &BTreeSet<String>) -> Result<(), Error> {
     let at = |rel: &str| format!("{}/{rel}", layout::ROOT_SUBVOL);
     let tmp_rel = beside(u, PLAIN);
@@ -458,9 +498,12 @@ fn return_to_root<E: Exec>(m: &Machine<E>, u: &str, vols: &BTreeSet<String>) -> 
                 "both it and /{tmp_rel} are subvolumes; keep the one with your data and delete the other"
             )));
         }
+        give_back(m, u, &nested_in(vols, &at(&tmp_rel)))?;
         crate::fail_point("appdata:return-leftover")?;
         remove(m, &tmp, false)?;
     }
+    // What `u` holds now, the subvolumes just given back included.
+    let vols = &subvolumes(m, &m.root)?;
     crate::fail_point("appdata:return-create")?;
     std::fs::create_dir(&tmp).map_err(crate::io_err(&tmp))?;
     if nocow(m, &unit) {
@@ -469,36 +512,57 @@ fn return_to_root<E: Exec>(m: &Machine<E>, u: &str, vols: &BTreeSet<String>) -> 
     m.exec
         .output("cp", &["-aTx", "--reflink=auto", &s(&unit), &s(&tmp)])?;
     m.exec.output("sync", &[])?;
-    crate::fail_point("appdata:return-exchange")?;
-    m.exec.output(
-        "mv",
-        &["--exchange", "--no-target-directory", &s(&unit), &s(&tmp)],
-    )?;
-    finish_return(m, u, &nested_in(vols, &at(u)))
+    let nested = nested_in(vols, &at(u));
+    let mut moved: Vec<String> = Vec::new();
+    let into_copy = (|| {
+        for n in &nested {
+            let (src, dst) = (unit.join(n), tmp.join(n));
+            if std::fs::symlink_metadata(&dst).is_ok() {
+                crate::fail_point("appdata:return-empty")?;
+                std::fs::remove_dir(&dst).map_err(crate::io_err(&dst))?;
+            }
+            crate::fail_point("appdata:return-move")?;
+            std::fs::rename(&src, &dst).map_err(crate::io_err(&src))?;
+            moved.push(n.clone());
+        }
+        crate::fail_point("appdata:return-exchange")?;
+        m.exec
+            .output(
+                "mv",
+                &["--exchange", "--no-target-directory", &s(&unit), &s(&tmp)],
+            )
+            .map(drop)
+    })();
+    if let Err(e) = into_copy {
+        return match give_back(m, u, &moved) {
+            Ok(()) => Err(e),
+            Err(back) => Err(Error::Invalid(format!("{e}; and then {back}"))),
+        };
+    }
+    crate::fail_point("appdata:return-remove")?;
+    remove(m, &tmp, true)
 }
 
-/// The second half of [`return_to_root`]: the old subvolume, now
-/// `.NAME.simurvan-plain` beside the plain `u`, gives each subvolume nested
-/// in it (`nested`, relative to it) back to the same place in `u` (one
-/// rename each: a subvolume may move across subvolumes; the empty
-/// directory the copy made there goes first), then is deleted. Deleting
-/// it fails while it still holds one, so nothing is lost on the way.
-fn finish_return<E: Exec>(m: &Machine<E>, u: &str, nested: &[String]) -> Result<(), Error> {
-    let (unit, old) = (m.root.join(u), m.root.join(beside(u, PLAIN)));
-    for n in nested {
-        let (src, dst) = (old.join(n), unit.join(n));
+/// Move each subvolume in `nested` (relative to the plain copy
+/// `.NAME.simurvan-plain` of `u`) back to its place in `u`, the subvolume
+/// it came from, which lacks it since the move.
+fn give_back<E: Exec>(m: &Machine<E>, u: &str, nested: &[String]) -> Result<(), Error> {
+    let (unit, tmp) = (m.root.join(u), m.root.join(beside(u, PLAIN)));
+    for n in nested.iter().rev() {
+        let (src, dst) = (tmp.join(n), unit.join(n));
         if std::fs::symlink_metadata(&src).is_err() {
             continue;
         }
-        if std::fs::symlink_metadata(&dst).is_ok() {
-            crate::fail_point("appdata:return-empty")?;
-            std::fs::remove_dir(&dst).map_err(crate::io_err(&dst))?;
-        }
-        crate::fail_point("appdata:return-move")?;
-        std::fs::rename(&src, &dst).map_err(crate::io_err(&src))?;
+        crate::fail_point("appdata:return-give-back")?;
+        std::fs::rename(&src, &dst).map_err(|e| {
+            Error::Invalid(format!(
+                "its subvolume {} could not go back ({e}); it is in {} now",
+                dst.display(),
+                src.display()
+            ))
+        })?;
     }
-    crate::fail_point("appdata:return-remove")?;
-    remove(m, &old, true)
+    Ok(())
 }
 
 /// Make every directory unit of the running root its own subvolume. Run at
@@ -546,8 +610,12 @@ pub fn settle<E: Exec>(m: &Machine<E>) -> Result<Settled, Error> {
         .filter(|u| DATA_ROOTS.iter().any(|t| within(u, t)))
         .collect();
     for u in olds {
-        let nested = nested_in(&vols, &at(&beside(&u, PLAIN)));
-        match finish_return(m, &u, &nested) {
+        // It holds only what was copied: its nested subvolumes moved
+        // before the exchange (btrfs refuses to delete one that still
+        // holds one).
+        let step = crate::fail_point("appdata:return-remove")
+            .and_then(|()| remove(m, &m.root.join(beside(&u, PLAIN)), true));
+        match step {
             Ok(()) => done.returned.push(u),
             Err(e) => done.left.push((u, e.to_string())),
         }
@@ -555,6 +623,11 @@ pub fn settle<E: Exec>(m: &Machine<E>) -> Result<Settled, Error> {
     }
     let mut kept_vol = Vec::new();
     for u in taken_over(&m.root, &owned, &mounts, |rel| vols.contains(&at(rel))) {
+        if let Some(mp) = mount_inside(&mounts, &u) {
+            done.left.push((u.clone(), mounted_inside(mp)));
+            kept_vol.push(u);
+            continue;
+        }
         match return_to_root(m, &u, &vols) {
             Ok(()) => done.returned.push(u),
             Err(e) => {
@@ -3099,5 +3172,61 @@ mod tests {
             at += 1;
         }
         assert!(at > 10, "{at}");
+    }
+
+    #[test]
+    fn a_return_that_fails_before_its_exchange_leaves_the_unit_whole() {
+        use std::os::unix::fs::MetadataExt;
+        let w = world();
+        let r = w.root("@");
+        removed_with_data_left(&w);
+        let ino = with_a_nested_unit(&w);
+        installed_again(&w, "1-1", "v1");
+        failpoint::arm("appdata:return-exchange");
+        let got = settle(&w.at("@", B0));
+        failpoint::disarm_all();
+        assert!(
+            got.as_ref().is_ok_and(|s| s.returned.is_empty()
+                && s.left.len() == 1
+                && s.left[0].0 == "var/lib/shipped"),
+            "{got:?}"
+        );
+        let shipped = r.join("var/lib/shipped");
+        assert!(is_vol(&shipped), "the unit as it was");
+        assert!(is_vol(&shipped.join("vm")), "its subvolume given back");
+        assert_eq!(
+            std::fs::metadata(shipped.join("vm/disk.img")).map_or(0, |m| m.ino()),
+            ino
+        );
+        assert_eq!(read(&shipped.join("cache/x")), "cached");
+        assert!(
+            !is_vol(&shipped.join("cache")),
+            "no unit made inside a subvolume that stayed"
+        );
+        // The next boot finishes it.
+        assert!(settle(&w.at("@", B0)).is_ok_and(|s| s.left.is_empty()));
+        returned_as_expected(&w, ino, 0);
+    }
+
+    #[test]
+    fn a_taken_over_subvolume_with_a_mount_inside_stays_and_says_so() {
+        let w = world();
+        let r = w.root("@");
+        removed_with_data_left(&w);
+        installed_again(&w, "1-1", "v1");
+        assert!(std::fs::create_dir_all(r.join("var/lib/shipped/media")).is_ok());
+        put(
+            &r.join("proc/self/mountinfo"),
+            "36 1 0:30 /@ / rw shared:1 - btrfs /dev/vda2 rw,subvol=/@\n38 36 0:30 /@snapshots /.snapshots rw shared:3 - btrfs /dev/vda2 rw,subvol=/@snapshots\n40 36 0:30 /@log /var/log rw - btrfs /dev/vda2 rw,subvol=/@log\n41 36 0:40 / /var/lib/shipped/media rw - ext4 /dev/vdb1 rw\n",
+        );
+        let got = settle(&w.at("@", B0));
+        assert!(
+            got.as_ref()
+                .is_ok_and(|s| s.left.iter().any(|(u, why)| u == "var/lib/shipped"
+                    && why.contains("/var/lib/shipped/media is mounted inside it"))),
+            "{got:?}"
+        );
+        assert!(is_vol(&r.join("var/lib/shipped")));
+        assert!(!is_vol(&r.join("var/lib/shipped/cache")));
     }
 }

@@ -257,19 +257,24 @@ still a plain directory: the whole directory was the unit.
   before any service and before units are made (`settle`): a plain
   directory beside it (`.NAME.simurvan-plain`), a reflinked copy that
   stays in that subvolume (`cp -aTx`: a subvolume nested in it is copied
-  as an empty directory), synced, then one `renameat2(RENAME_EXCHANGE)`.
-  Each subvolume nested in the old one then moves to the same place in
-  the new directory (one rename, replacing the empty directory the copy
-  made), and the old subvolume is deleted, which btrfs refuses while it
-  still holds one, so nothing can be lost on the way. Then the
-  directory's own data entries become units like any other. Deepest
-  first, so one inside another is plain before the outer one is copied.
-  At boot, because no service writes there then; while services run, a
-  copy could miss what they write. Cut-off safe from what is on disk:
-  a `.NAME.simurvan-plain` that is not a subvolume is an unfinished copy
-  (the unit is untouched) and is made again; one that is a subvolume is
-  the old unit after the exchange, finished by moving its nested
-  subvolumes and deleting it. Running it again changes nothing.
+  as an empty directory), synced; each nested subvolume then moves into
+  its place in the copy (one rename, replacing that empty directory), and
+  one `renameat2(RENAME_EXCHANGE)` makes the copy the unit. The old
+  subvolume, which now holds only what was copied, is deleted (btrfs
+  refuses while it still holds a subvolume, so nothing can be lost on the
+  way). A failure before the exchange gives every moved subvolume back,
+  so the unit is whole whenever a service could start: as it was, or as
+  the plain directory with everything in it. Then the directory's own
+  data entries become units like any other, and none is made inside a
+  subvolume that could not go back. Deepest first, so one inside another
+  is plain before the outer one is copied. At boot, because no service
+  writes there then; while services run, a copy could miss what they
+  write. Cut-off safe from what is on disk: a `.NAME.simurvan-plain` that
+  is not a subvolume is an unfinished copy (its nested subvolumes go back
+  first, then it is made again); one that is a subvolume is the old unit
+  after the exchange and is deleted. Running it again changes nothing.
+  One with something mounted inside it cannot go back (a copy would not
+  hold the mount's place): it stays, said at boot and by the update.
   - *Options weighed:* splitting the subvolume in place (moving the
     package's paths out and leaving the data in) is not possible on
     btrfs, which renames only a subvolume's root across subvolumes, so
@@ -283,7 +288,8 @@ still a plain directory: the whole directory was the unit.
   it looks for a subvolume at a path that is system state (by the
   subvolume root's own inode number on a device other than its
   parent's; no program runs), and stops with the places and "restart,
-  then update". The pre snapshot must hold every file an undo puts back.
+  then update", or, for one with a mount inside, which mount to move.
+  The pre snapshot must hold every file an undo puts back.
 - **An undo never skips a missing package file without a word.** After
   putting back everything it can, `pkgfiles::restore` fails when the pre
   snapshot lacks a file of a package being put back because the nearest
@@ -295,7 +301,9 @@ still a plain directory: the whole directory was the unit.
   holding a listed path is not a unit, a taken-over unit with a data
   directory and a nested subvolume goes back into `@` (the nested one
   moved, not copied) and the next run changes nothing, the same cut off
-  at every step and finished by the next run, an update waiting while a
+  at every step and finished by the next run, a return failing before its
+  exchange leaving the unit whole with no unit made inside it, one with a
+  mount inside staying and saying so, an update waiting while a
   subvolume holds package files, the files a snapshot lacks named by the
   undo instead of skipped, and the restore failing after putting back the
   rest. Not checked on a real btrfs filesystem: `cp -x` at a nested
