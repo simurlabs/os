@@ -38,8 +38,9 @@ makes many adapters (the AX201 among them) time out.
    trusted, so it reconnects later without asking again. A service asked
    for by a device already paired is allowed; an unpaired one asks.
 3. **The shell keeps it running from its start** (`BtAgent`), so a phone
-   can start pairing while no panel is open, and starts it again 3 s
-   after it stops. A question opens the Bluetooth panel at a card that
+   can start pairing while no panel is open, and starts it again after it stops: 3 s, then twice as long
+   after each stop before it was ready, up to 5 minutes, so a machine
+   with no system bus (a container, CI) does not start it every 3 s. A question opens the Bluetooth panel at a card that
    shows the code large, in two groups of three as a phone does, with
    Pair and Cancel (Enter, Esc); a PIN or code is typed in the card; a
    code to type on a keyboard is shown until it pairs.

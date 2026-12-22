@@ -75,9 +75,17 @@ Singleton {
             again.start();
         }
     }
+    // Started again after 3 s, then twice as long after each stop that
+    // came before it was ready, up to 5 minutes: a machine with no system
+    // bus (a container, a test run) must not start it every 3 s forever.
+    property int wait: 3000
+    onReadyChanged: if (root.ready) root.wait = 3000
     Timer {
         id: again
-        interval: 3000
-        onTriggered: proc.running = true
+        interval: root.wait
+        onTriggered: {
+            proc.running = true;
+            root.wait = Math.min(root.wait * 2, 300000);
+        }
     }
 }
