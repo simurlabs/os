@@ -308,3 +308,23 @@ ADR 0010 fallback. `sudo simurvan boot migrate` moves one to Limine;
   turned into a systemd-boot one with no Limine; a move whose trial panics
   and is undone by itself; a move kept; `--back`; six boots through the
   real chain on OVMF, doctor at each step.
+
+## Amendment (2026-12-22): what proves a boot through the new binary
+
+- Decision 7 promotes the new binary to the removable copy only after a
+  boot through it. Limine 12.11 sets `LoaderInfo` (`Limine 12.11.1`) but
+  not `LoaderImageIdentifier`, and the boot check took `LoaderInfo`
+  naming the installed package's upstream version as that proof. A
+  rebuild of one upstream version (12.11.1-1 to 12.11.1-2) reports the
+  same string as the previous binary, so a boot through the removable
+  copy passed as one through the new binary, and the untried binary
+  replaced the only known-good one (audit L1).
+- The proof is now `LoaderImageIdentifier` naming `\EFI\simurvan\`, or a
+  `LoaderInfo` brand that the binary at `/EFI/simurvan` carries and the
+  removable copy does not (each binary carries its brand as
+  `L"Limine <version>"`, UTF-16LE). When both copies carry it, `LoaderInfo`
+  proves nothing: `simurvan/limine-pending` stays and the removable copy
+  keeps the previous binary until the next upstream version, or a loader
+  that names its image, proves a boot.
+- Tested: `limine::tests::audit_l1_a_boot_through_the_old_copy_of_the_same_version_promotes_nothing`.
+  Not checked on real firmware.
