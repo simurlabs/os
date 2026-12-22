@@ -3,13 +3,17 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Networking
+import "Traffic.js" as Traffic
 
-// The network in use, for the Wi-Fi panel (ADR 0197). Nothing runs while
-// the panel is closed. While it is open: the link (address, DNS, band)
-// every 5 s through `simurvan net link`; the byte counters every second
-// straight from /sys (no process), kept as 40 s of speed; a ping of the
-// gateway and of 1.1.1.1 every 10 s. A speed test and the QR code only
-// when asked.
+// The network in use, for the Wi-Fi panel (ADR 0197). While the panel is
+// open: the link (address, DNS, band) every 5 s through `simurvan net
+// link`; a ping of the gateway and of 1.1.1.1 every 10 s. A speed test and
+// the QR code only when asked. The traffic (ADR 0271) is read all the time
+// Wi-Fi is connected, open panel or not, so the graph is the last 40 s as
+// they were, never started over when the panel opens: the byte counters
+// once a second straight from /sys (two small file reads, no process),
+// each speed the bytes over the real time between two reads.
 Singleton {
     id: root
 
@@ -30,8 +34,8 @@ Singleton {
     // Bytes a second, newest last, 40 readings.
     property var downHistory: []
     property var upHistory: []
-    readonly property real down: downHistory.length ? downHistory[downHistory.length - 1] : 0
-    readonly property real up: upHistory.length ? upHistory[upHistory.length - 1] : 0
+    readonly property real down: Traffic.latest(downHistory)
+    readonly property real up: Traffic.latest(upHistory)
     property real lastRx: -1
     property real lastTx: -1
 
@@ -79,12 +83,27 @@ Singleton {
         dnsLater.restart();
     }
 
+    // The connected Wi-Fi interface, from NetworkManager, else the link.
+    // The Wi-Fi interface to read (Traffic.pickDevice): a connected one
+    // NetworkManager knows, none when it knows only disconnected ones.
+    readonly property var wifiDevices: Networking.devices.values.filter(d => d.type === DeviceType.Wifi).map(d => ({
+                name: d.name,
+                connected: d.connected
+            }))
+    readonly property string device: Traffic.pickDevice(wifiDevices, link && link.device ? link.device : "")
+    // A new interface, or none: the graph starts over, not before.
+    onDeviceChanged: clearTraffic()
+    function clearTraffic() {
+        downHistory = [];
+        upHistory = [];
+        lastRx = -1;
+        lastTx = -1;
+    }
+    property real lastRxAt: 0
+    property real lastTxAt: 0
+
     onWatchingChanged: {
         if (watching) {
-            downHistory = [];
-            upHistory = [];
-            lastRx = -1;
-            lastTx = -1;
             refresh();
             if (presets.length === 0)
                 presetProc.running = true;
@@ -101,7 +120,7 @@ Singleton {
     }
     Timer {
         interval: 1000
-        running: root.watching && root.link !== null
+        running: root.device !== ""
         repeat: true
         triggeredOnStart: true
         onTriggered: {
@@ -126,33 +145,30 @@ Singleton {
         onTriggered: dnsProc.running = true
     }
 
+    // One reading of a counter (Traffic.js, ADR 0271).
     function sample(file, which) {
-        const v = Number(file.text().trim());
-        if (isNaN(v))
-            return;
-        const last = which === "rx" ? root.lastRx : root.lastTx;
-        if (last >= 0) {
-            const h = (which === "rx" ? root.downHistory : root.upHistory).slice(-39);
-            h.push(Math.max(0, v - last));
-            if (which === "rx")
-                root.downHistory = h;
-            else
-                root.upHistory = h;
+        const now = Date.now();
+        if (which === "rx") {
+            const c = Traffic.step({ history: root.downHistory, last: root.lastRx, at: root.lastRxAt }, file.text(), now);
+            root.downHistory = c.history;
+            root.lastRx = c.last;
+            root.lastRxAt = c.at;
+        } else {
+            const c = Traffic.step({ history: root.upHistory, last: root.lastTx, at: root.lastTxAt }, file.text(), now);
+            root.upHistory = c.history;
+            root.lastTx = c.last;
+            root.lastTxAt = c.at;
         }
-        if (which === "rx")
-            root.lastRx = v;
-        else
-            root.lastTx = v;
     }
     FileView {
         id: rxFile
-        path: root.link ? "/sys/class/net/" + root.link.device + "/statistics/rx_bytes" : ""
+        path: root.device !== "" ? "/sys/class/net/" + root.device + "/statistics/rx_bytes" : ""
         printErrors: false
         onLoaded: root.sample(rxFile, "rx")
     }
     FileView {
         id: txFile
-        path: root.link ? "/sys/class/net/" + root.link.device + "/statistics/tx_bytes" : ""
+        path: root.device !== "" ? "/sys/class/net/" + root.device + "/statistics/tx_bytes" : ""
         printErrors: false
         onLoaded: root.sample(txFile, "tx")
     }

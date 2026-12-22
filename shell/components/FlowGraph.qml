@@ -31,10 +31,12 @@ Item {
             ctx.reset();
             const w = width, h = height, n = root.points;
             const d = root.down.slice(-n), u = root.up.slice(-n);
-            const peak = Math.max(1, ...d, ...u);
+            // A null is a second nobody measured (ADR 0271): the line breaks
+            // there rather than join across it.
+            const nums = d.concat(u).filter(v => v !== null && v !== undefined);
+            const peak = Math.max(1, ...nums);
             const step = w / (n - 1);
             const y = v => h - 2 - (h - 6) * v / peak;
-            const x = i => w - (d.length - 1 - i) * step;
             // the floor
             ctx.strokeStyle = Theme.border;
             ctx.lineWidth = 1;
@@ -42,27 +44,44 @@ Item {
             ctx.moveTo(0, h - 0.5);
             ctx.lineTo(w, h - 0.5);
             ctx.stroke();
-            if (d.length > 1) {
+            // Runs of measured points, as [first index, last index].
+            function runs(a) {
+                const out = [];
+                let start = -1;
+                for (let i = 0; i <= a.length; i++) {
+                    const ok = i < a.length && a[i] !== null && a[i] !== undefined;
+                    if (ok && start < 0)
+                        start = i;
+                    if (!ok && start >= 0) {
+                        if (i - 1 > start)
+                            out.push([start, i - 1]);
+                        start = -1;
+                    }
+                }
+                return out;
+            }
+            const xd = i => w - (d.length - 1 - i) * step;
+            for (const [a0, a1] of runs(d)) {
                 ctx.beginPath();
-                ctx.moveTo(x(0), h);
-                for (let i = 0; i < d.length; i++)
-                    ctx.lineTo(x(i), y(d[i]));
-                ctx.lineTo(w, h);
+                ctx.moveTo(xd(a0), h);
+                for (let i = a0; i <= a1; i++)
+                    ctx.lineTo(xd(i), y(d[i]));
+                ctx.lineTo(xd(a1), h);
                 ctx.closePath();
                 ctx.fillStyle = Qt.rgba(root.downColor.r, root.downColor.g, root.downColor.b, 0.22);
                 ctx.fill();
                 ctx.beginPath();
-                for (let i = 0; i < d.length; i++)
-                    i === 0 ? ctx.moveTo(x(i), y(d[i])) : ctx.lineTo(x(i), y(d[i]));
+                for (let i = a0; i <= a1; i++)
+                    i === a0 ? ctx.moveTo(xd(i), y(d[i])) : ctx.lineTo(xd(i), y(d[i]));
                 ctx.strokeStyle = root.downColor;
                 ctx.lineWidth = 1.5;
                 ctx.stroke();
             }
-            if (u.length > 1) {
-                const xu = i => w - (u.length - 1 - i) * step;
+            const xu = i => w - (u.length - 1 - i) * step;
+            for (const [a0, a1] of runs(u)) {
                 ctx.beginPath();
-                for (let i = 0; i < u.length; i++)
-                    i === 0 ? ctx.moveTo(xu(i), y(u[i])) : ctx.lineTo(xu(i), y(u[i]));
+                for (let i = a0; i <= a1; i++)
+                    i === a0 ? ctx.moveTo(xu(i), y(u[i])) : ctx.lineTo(xu(i), y(u[i]));
                 ctx.strokeStyle = root.upColor;
                 ctx.lineWidth = 1.5;
                 ctx.stroke();

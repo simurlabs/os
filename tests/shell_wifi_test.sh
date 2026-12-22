@@ -6,8 +6,9 @@
 #    panel offers exists there;
 #  - S runs a speed test, Q shows the join code, D goes to DNS, 1-9 connect,
 #    and never while a field takes the text;
-#  - nothing runs while the panel is closed; the counters are read from
-#    /sys, not by starting a process every second;
+#  - nothing runs while the panel is closed but the byte counters (ADR
+#    0271), read from /sys while Wi-Fi is connected, not by starting a
+#    process every second;
 #  - the Wi-Fi password reaches qrencode on stdin, never a command line;
 #  - every `simurvan net` call the shell makes exists in the CLI;
 #  - qrencode is installed.
@@ -57,7 +58,9 @@ for key, call in [("S", "Net.runSpeed()"), ("Q", "Net.showQr()"), ("D", "dns.for
 ok("1-9 connect, not while typing", "Qt.Key_1" in page and "!root.typing" in page)
 ok("typing in the DNS field counts as typing", "dnsField.input.activeFocus" in page)
 
-ok("nothing runs while the panel is closed", all(f"running: root.watching" in t for t in re.findall(r'Timer \{[^}]*\}', net) if "interval: 600" not in t))
+ok("nothing runs while the panel is closed but the byte counters (ADR 0271)",
+   all(("running: root.watching" in t) or ('running: root.device !== ""' in t and "rxFile.reload()" in t) for t in re.findall(r'Timer \{[^}]*\}', net) if "interval: 600" not in t)
+   and sum('running: root.device !== ""' in t for t in re.findall(r'Timer \{[^}]*\}', net)) == 1)
 ok("the panel starts and stops watching", "Net.watching = true" in page and "Net.watching = false" in page)
 ok("the byte counters come from /sys, not a process", "/statistics/rx_bytes" in net and "FileView" in net)
 ok("arrows through the presets set only where they stop", "dnsLater.restart()" in net and "interval: 600" in net)
