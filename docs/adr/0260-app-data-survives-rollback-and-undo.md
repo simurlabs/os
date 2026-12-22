@@ -196,12 +196,17 @@ recorded). Both lost track of data silently.
 - **Carry** looks at every record, oldest rollback first, and moves each
   whose time it is by the rules above (the rollback's own at its
   shutdown or first boot; one asked for at the next boot). One kept root
-  failing does not stop the next. Oldest first, so when several are asked
+  failing does not stop the next, and each has its own temporary copy
+  name (`.NAME.simurvan-carry-<id>`), so a later one never takes an
+  earlier one's copy for its own; a copy placed later than planned sets
+  aside what took its place since. Oldest first, so when several are asked
   for at once the newest data ends in place and the rest is kept beside
   it. The report has one part per kept root carried in that boot (a
   `boot=` line; an earlier boot's report is replaced).
 - **`--bring-back` is refused while a rollback waits for its restart**
-  (ADR 0100's mark): that rollback's data moves as the machine shuts
+  (ADR 0100's mark), and while an update or rollback holds the update
+  lock (a rollback holds it from its record to that mark, so a bring-back
+  cannot slip in between): that rollback's data moves as the machine shuts
   down, and a bring-back asked for now would put older data on top of it
   at the next boot. Without a name it takes the newest kept root whose
   data waits.
@@ -220,6 +225,9 @@ recorded). Both lost track of data silently.
 - Tests: the audit's case (a bring-back before a rollback's restart is
   refused and the newest data lands), a bring-back keeping every other
   record, a rollback keeping an earlier one's waiting record, a rollback
-  putting a bring-back on hold, the first version's record taken in, the
+  putting a bring-back on hold, a bring-back refused while a rollback
+  runs, two kept roots carried in one boot (newest in place; one failing
+  neither stops the other nor loses its copy), the first version's record
+  taken in (also one that is not text), the
   report keeping every kept root of one boot, and doctor naming every
   waiting kept root.
