@@ -71,6 +71,22 @@ ok("ADR 0213: a switch by the title mutes all sound", "Toggle {" in page and 'la
 ok("ADR 0213: monitors are not microphones", '.endsWith(".monitor")' in page)
 ok("key hints are as tall as their lines", "flow.implicitHeight + 14" in hints and "anchors.bottom: parent.bottom" not in hints)
 
+# ADR 0269: the sound icon is lit by the volume, as the Wi-Fi fan.
+sicon = rd("shell/components/SoundIcon.qml")
+bar = rd("shell/bar/Bar.qml")
+osd = rd("shell/bar/Osd.qml")
+ok("ADR 0269: none, one, two or three waves as the volume rises",
+   "readonly property int waves: muted || volume <= 0 ? 0 : volume < 0.34 ? 1 : volume < 0.67 ? 2 : 3" in sicon
+   and all(f"root.waves >= {n} ? root.color : root.faint" in sicon for n in (1, 2, 3)))
+ok("ADR 0269: muted, the same speaker, its outline alone, no waves, one line across",
+   'fillColor: root.muted ? "transparent" : root.color' in sicon and sicon.count('strokeColor: root.muted ? "transparent"') == 3
+   and 'PathSvg { path: "M4 3L20 21" }' in sicon)
+ok("ADR 0269: the bar and the OSD draw it from the real volume",
+   "SoundIcon { anchors.verticalCenter: parent.verticalCenter; volume: win.sink && win.sink.audio ? win.sink.audio.volume : 0; muted: cell5.muted" in bar
+   and 'visible: win.kind === "sound"' in osd and "volume: win.vol" in osd)
+ok("ADR 0269: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0269-the-sound-icon-follows-the-volume.md"))
+   and "0269-the-sound-icon-follows-the-volume.md" in rd("docs/adr/README.md"))
+
 n = len(fails)
 print(f"shell sound: {passed[0]} passed, {n} failed")
 sys.exit(1 if fails else 0)

@@ -10,6 +10,11 @@ versioning: [SemVer](https://semver.org).
 - After the smooth-icons update some bar icons (Display, the Simurgh) were blank on an Intel GPU: the curve renderer drew nothing there. Icons are now drawn with the renderer that draws everywhere and smoothed by multisampling, so they are both shown and smooth.
 - Tests: `tests/shell_icons_smooth_test.sh`, `tests/shell_icons_draw_test.sh`.
 
+### Changed (The sound icon follows the volume; ADR 0269)
+
+- The bar's sound icon and the volume OSD show the level: a filled speaker whose waves light one by one as the volume rises. Muted, it is the same speaker, empty inside, with a line across it.
+- Tests: `tests/shell_sound_test.sh`.
+
 ### Changed (The Wi-Fi icon is a fan; ADR 0268)
 
 - The bar's Wi-Fi icon is a filled fan lit as far as the signal reaches. Off or disconnected it is the same fan, empty inside, with a line across it.

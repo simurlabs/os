@@ -98,7 +98,6 @@ ok("0211: saved networks come first, the one in use at the top (WifiRows.rows, r
 ok("0211: the groups are headed Saved and In range", '"Saved"' in page and '"In range"' in page and "property string heading" in row)
 ok("0211: an open network says so", '"Open"' in row)
 
-n = len(fails)
 # ADR 0268: the bar's Wi-Fi icon is a fan, the same shape in every state.
 icon = rd("shell/components/WifiIcon.qml")
 status = rd("shell/services/Status.qml")
@@ -112,6 +111,7 @@ ok("ADR 0268: nothing else on it (no band)", "band" not in icon and "wifiBand" n
 ok("ADR 0268: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0268-the-wifi-icon-is-a-fan.md"))
    and "0268-the-wifi-icon-is-a-fan.md" in rd("docs/adr/README.md"))
 
+n = len(fails)
 print(f"shell wifi: {passed[0]} passed, {n} failed")
 sys.exit(1 if fails else 0)
 PY

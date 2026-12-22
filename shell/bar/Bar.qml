@@ -659,7 +659,7 @@ PanelWindow {
                 page: "sound"
                 screenName: win.screenName
                 label: "Sound, " + (muted ? "muted" : Math.round((win.sink && win.sink.audio ? win.sink.audio.volume : 0) * 100) + " percent")
-                Icon { anchors.verticalCenter: parent.verticalCenter; name: cell5.muted ? "volume-x" : "volume"; size: 16; color: cell5.ink }
+                SoundIcon { anchors.verticalCenter: parent.verticalCenter; volume: win.sink && win.sink.audio ? win.sink.audio.volume : 0; muted: cell5.muted; size: 20; color: cell5.ink }
                 Label {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: win.full && !cell5.muted
