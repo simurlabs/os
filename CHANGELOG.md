@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The Bluetooth icon says its state; ADR 0272)
+
+- The bar's Bluetooth icon shows a dot on each side when a device is connected, waves while searching, and a line across when off. The number beside it is gone.
+- Tests: `tests/shell_bluetooth_test.sh`.
+
 ### Fixed (The Wi-Fi graph keeps its history; ADR 0271)
 
 - The Wi-Fi panel's traffic graph no longer starts over each time the panel opens: it is the last 40 seconds as they were. Each speed is measured over the real time between two readings, so a late reading or a machine that slept no longer draws a false spike.
