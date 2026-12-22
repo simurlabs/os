@@ -15,8 +15,10 @@
 //! versions beside them ([`SYSTEM_STATE`]: pacman's own database, simurvan's
 //! records, DKMS's built modules). Everything else there is data. A *data
 //! unit* is the topmost such path: an entry of a data root, or of a
-//! package-owned directory below one, that no package lists
-//! (`/var/lib/docker`, `/var/lib/postgres/data`). The rule names no app, so
+//! package-owned directory below one, that no package lists and that holds
+//! nothing a package lists (`/var/lib/docker`, `/var/lib/postgres/data`).
+//! A directory that holds a path a package lists is system state like that
+//! path, so package files are never inside a unit. The rule names no app, so
 //! it covers apps that do not exist yet; pacman's database is the truth of
 //! ownership, as it is for `pacman -Qo`. Paths mounted from elsewhere are
 //! not in `@` and are left alone.
@@ -28,6 +30,14 @@
 //! subvolume can be renamed into another subvolume in one step
 //! (`btrfs_rename` allows a subvolume root to move across subvolumes), so
 //! moving it to a restored root is O(1) whatever its size.
+//!
+//! **A unit a package takes over.** When a package later lists a path at
+//! or inside a unit that is already a subvolume (its package was removed
+//! and its data stayed, then it was installed again), that subvolume holds
+//! package files that no root snapshot holds. [`settle`] turns it back
+//! into a plain directory of `@` at the next boot, before its units are
+//! made again, and until then [`refuse_update`] stops an update before its
+//! pre snapshot, which would not hold those files.
 //!
 //! **Undo.** Before `snapper undochange`, [`write_filter`] lists every unit
 //! of the live root and of the pre snapshot in the snapper filter
@@ -153,7 +163,7 @@ fn walk(
             continue;
         }
         let is_dir = || std::fs::symlink_metadata(root.join(&rel)).is_ok_and(|md| md.is_dir());
-        if owned.contains(&rel) {
+        if holds_owned(owned, &rel) {
             if is_dir() {
                 walk(root, &rel, owned, mounts, out);
             }
@@ -165,6 +175,152 @@ fn walk(
             walk(root, &rel, owned, mounts, out);
         }
     }
+}
+
+/// Whether a package lists `rel` or a path below it: then `rel` is system
+/// state, not data.
+fn holds_owned(owned: &BTreeSet<String>, rel: &str) -> bool {
+    let below = format!("{rel}/");
+    owned.contains(rel)
+        || owned
+            .range::<str, _>((
+                std::ops::Bound::Included(below.as_str()),
+                std::ops::Bound::Unbounded,
+            ))
+            .next()
+            .is_some_and(|o| o.starts_with(&below))
+}
+
+/// The paths of the root at `root` that are system state and yet a
+/// subvolume of their own (`is_vol`, by their path relative to `root`): a
+/// unit that a package took over after it became one. Below a data root
+/// only (one that is itself a subvolume is how the machine was laid out),
+/// never [`SYSTEM_STATE`] and never at or below a mount point (not in
+/// `@`); one with a mount further down is named too ([`mount_inside`]
+/// says so). The deepest first, so one inside another is a plain
+/// directory before the outer one is copied.
+fn taken_over(
+    root: &Path,
+    owned: &BTreeSet<String>,
+    mounts: &[String],
+    is_vol: impl Fn(&str) -> bool,
+) -> Vec<String> {
+    let mut paths = BTreeSet::new();
+    for o in owned {
+        let Some(top) = DATA_ROOTS.iter().find(|t| within(o, t)) else {
+            continue;
+        };
+        let mut p = o.as_str();
+        while p.len() > top.len() {
+            paths.insert(p.to_owned());
+            p = p.rsplit_once('/').map_or(*top, |(d, _)| d);
+        }
+    }
+    let mut out: Vec<String> = paths
+        .into_iter()
+        .filter(|p| {
+            !SYSTEM_STATE.iter().any(|st| within(p, st))
+                && !mounted_on(mounts, p)
+                && std::fs::symlink_metadata(root.join(p)).is_ok_and(|md| md.is_dir())
+                && is_vol(p)
+        })
+        .collect();
+    out.sort_by_key(|p| std::cmp::Reverse(p.matches('/').count()));
+    out
+}
+
+/// A mount point below `rel`, if there is one: a copy would not hold what
+/// is mounted there, so such a subvolume cannot go back into the root.
+fn mount_inside<'a>(mounts: &'a [String], rel: &str) -> Option<&'a String> {
+    mounts
+        .iter()
+        .find(|mp| mp.as_str() != rel && within(mp, rel))
+}
+
+/// Why a subvolume [`taken_over`] names with a mount below it stays.
+fn mounted_inside(mp: &str) -> String {
+    format!(
+        "a package lists files in it, but /{mp} is mounted inside it, so it cannot become part of the system and its package files are in no snapshot; mount that elsewhere, then restart"
+    )
+}
+
+/// The objectid of a btrfs subvolume's root directory
+/// (`BTRFS_FIRST_FREE_OBJECTID`): every subvolume's root has it, no other
+/// directory of a subvolume does.
+const SUBVOL_ROOT_INO: u64 = 256;
+
+/// Whether `path` is the root of a btrfs subvolume, read from its own
+/// metadata (no program runs): that inode number, on a device other than
+/// its parent's (each subvolume has its own).
+fn subvolume_root(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let (Ok(md), Some(parent)) = (std::fs::symlink_metadata(path), path.parent()) else {
+        return false;
+    };
+    md.is_dir()
+        && md.ino() == SUBVOL_ROOT_INO
+        && std::fs::symlink_metadata(parent).is_ok_and(|pm| pm.dev() != md.dev())
+}
+
+/// Refuse an update while a subvolume of the running root holds what a
+/// package lists ([`taken_over`]): its pre snapshot would not hold those
+/// files, so an undo could not put them back. [`settle`] turns each into
+/// a plain directory of `@` at the next boot, before any service starts;
+/// it is not done here because services write there now.
+///
+/// # Errors
+///
+/// [`Error::Busy`] naming those places, with the restart that clears it.
+pub fn refuse_update<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    // No database, no package files to keep: the update says so itself.
+    let Ok(db) = read_db(&m.root) else {
+        return Ok(());
+    };
+    let mounts = mount_points(m);
+    let found = taken_over(&m.root, &owned(&[&db]), &mounts, |rel| {
+        subvolume_root(&m.root.join(rel))
+    });
+    let said = std::fs::read_to_string(m.path(NOT_RETURNED)).unwrap_or_default();
+    match refusal(&found, &mounts, &said) {
+        Some(why) => Err(Error::Busy(why)),
+        None => Ok(()),
+    }
+}
+
+/// What [`refuse_update`] says for the subvolumes `found`: each that the
+/// next boot cannot return with why (a mount inside it, or what the last
+/// boot wrote in [`NOT_RETURNED`], `said`), the rest with the restart that
+/// returns them.
+fn refusal(found: &[String], mounts: &[String], said: &str) -> Option<String> {
+    let said_for = |p: &str| {
+        said.lines()
+            .find_map(|l| l.strip_prefix(p)?.strip_prefix('\t').map(str::to_owned))
+    };
+    let stuck_why = |p: &str| {
+        mount_inside(mounts, p)
+            .map(|mp| mounted_inside(mp))
+            .or_else(|| said_for(p))
+    };
+    let mut why: Vec<String> = Vec::new();
+    let mut waiting: Vec<String> = Vec::new();
+    for p in found {
+        match stuck_why(p) {
+            Some(w) => why.push(format!("/{p}: {w}")),
+            None => waiting.push(format!("/{p}")),
+        }
+    }
+    if !waiting.is_empty() {
+        why.push(format!(
+            "{}: they go back into the system at the next start; restart, then update",
+            waiting.join(", ")
+        ));
+    }
+    (!why.is_empty()).then(|| {
+        format!(
+            "package files are inside app data's own subvolume, which no snapshot holds (ADR 0260), so this update could not be undone. {}",
+            why.join(". ")
+        )
+    })
 }
 
 /// `rel` as an `fnmatch` pattern that matches only itself.
@@ -302,8 +458,170 @@ pub struct Settled {
     /// btrfs's own driver), left as they are: a copy would make them plain
     /// directories.
     pub nested: Vec<String>,
-    /// Units that could not become subvolumes, with why.
+    /// Subvolumes a package lists files or directories in, now plain
+    /// directories of the root again ([`taken_over`]): their data entries
+    /// are units of their own.
+    pub returned: Vec<String>,
+    /// Units that could not become subvolumes, and subvolumes that could
+    /// not go back into the root, with why.
     pub left: Vec<(String, String)>,
+}
+
+/// The name of the plain copy a subvolume a package took over becomes
+/// (`.NAME.simurvan-plain`), and of that subvolume after the exchange.
+const PLAIN: &str = "plain";
+
+/// The topmost subvolumes in `vols` below `at` (a path from the top level),
+/// relative to it.
+fn nested_in(vols: &BTreeSet<String>, at: &str) -> Vec<String> {
+    let inner = format!("{at}/");
+    let mut out: Vec<String> = Vec::new();
+    for v in vols.iter().filter_map(|v| v.strip_prefix(&inner)) {
+        if !out.iter().any(|o| within(v, o)) {
+            out.push(v.to_owned());
+        }
+    }
+    out
+}
+
+/// Turn the subvolume at `u`, which a package took over, back into a plain
+/// directory of the root: a plain directory beside it
+/// (`.NAME.simurvan-plain`) gets a reflinked copy (`cp -x`, so it never
+/// reaches past this subvolume), synced, then one
+/// `renameat2(RENAME_EXCHANGE)` makes the copy the unit and the old
+/// subvolume is deleted. The unit is whole at every moment: the subvolume
+/// as it was until the exchange, the copy from it on. One that holds
+/// subvolumes of its own stays as it is: they would have to move one by
+/// one, and a failure between two moves would leave it with part of its
+/// data.
+///
+/// A cut-off is finished from what is on disk: a leftover that is not a
+/// subvolume is an unfinished copy, and is made again; one that is a
+/// subvolume is the old unit after the exchange, and is deleted
+/// ([`settle`]).
+fn return_to_root<E: Exec>(m: &Machine<E>, u: &str, vols: &BTreeSet<String>) -> Result<(), Error> {
+    let at = |rel: &str| format!("{}/{rel}", layout::ROOT_SUBVOL);
+    let tmp_rel = beside(u, PLAIN);
+    let (unit, tmp) = (m.root.join(u), m.root.join(&tmp_rel));
+    let nested = nested_in(vols, &at(u));
+    if !nested.is_empty() {
+        return Err(Error::Invalid(format!(
+            "a package lists files in it, but it holds btrfs subvolumes of its own ({}), so it cannot become part of the system and its package files are in no snapshot; move those out of it, then restart",
+            nested
+                .iter()
+                .map(|n| format!("/{u}/{n}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )));
+    }
+    if std::fs::symlink_metadata(&tmp).is_ok() {
+        if vols.contains(&at(&tmp_rel)) {
+            return Err(Error::Invalid(format!(
+                "both it and /{tmp_rel} are subvolumes; keep the one with your data and delete the other"
+            )));
+        }
+        crate::fail_point("appdata:return-leftover")?;
+        remove(m, &tmp, false)?;
+    }
+    crate::fail_point("appdata:return-create")?;
+    std::fs::create_dir(&tmp).map_err(crate::io_err(&tmp))?;
+    if nocow(m, &unit) {
+        m.exec.output("chattr", &["+C", &s(&tmp)])?;
+    }
+    m.exec
+        .output("cp", &["-aTx", "--reflink=auto", &s(&unit), &s(&tmp)])?;
+    m.exec.output("sync", &[])?;
+    crate::fail_point("appdata:return-exchange")?;
+    m.exec.output(
+        "mv",
+        &["--exchange", "--no-target-directory", &s(&unit), &s(&tmp)],
+    )?;
+    crate::fail_point("appdata:return-remove")?;
+    remove(m, &tmp, true)
+}
+
+/// Where [`settle`] says which subvolumes a package took over stay as they
+/// are, and why: one `PATH<TAB>WHY` line each, for [`refuse_update`].
+/// Rewritten at every boot; gone when there are none.
+pub const NOT_RETURNED: &str = "/var/lib/simurvan/appdata/not-returned";
+
+fn save_not_returned<E: Exec>(m: &Machine<E>, left: &[(String, String)]) -> Result<(), Error> {
+    let p = m.path(NOT_RETURNED);
+    if left.is_empty() {
+        return match std::fs::remove_file(&p) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(crate::io_err(&p)(e)),
+            _ => Ok(()),
+        };
+    }
+    let text = left.iter().fold(String::new(), |mut t, (u, why)| {
+        let _ = writeln!(t, "{u}\t{}", why.replace(['\t', '\n'], " "));
+        t
+    });
+    if let Some(dir) = p.parent() {
+        std::fs::create_dir_all(dir).map_err(crate::io_err(dir))?;
+    }
+    crate::write_atomic(&p, text.as_bytes())
+}
+
+/// [`settle`]'s first part: every subvolume a package took over goes back
+/// into the root ([`return_to_root`]), and one cut off after its exchange
+/// is finished. Returns those that stay subvolumes, said in `done.left`
+/// and in [`NOT_RETURNED`].
+fn return_taken_over<E: Exec>(
+    m: &Machine<E>,
+    owned: &BTreeSet<String>,
+    mounts: &[String],
+    done: &mut Settled,
+) -> Result<Vec<String>, Error> {
+    let mut vols = subvolumes(m, &m.root)?;
+    let at = |rel: &str| format!("{}/{rel}", layout::ROOT_SUBVOL);
+    // A return cut off after its exchange: the old subvolume beside.
+    let suffix = format!("{OURS}{PLAIN}");
+    let olds: Vec<String> = vols
+        .iter()
+        .filter_map(|v| v.strip_prefix(&at("")))
+        .filter_map(|rel| {
+            let (dir, name) = rel.rsplit_once('/')?;
+            let unit = name.strip_prefix('.')?.strip_suffix(&suffix)?;
+            Some(format!("{dir}/{unit}"))
+        })
+        .filter(|u| DATA_ROOTS.iter().any(|t| within(u, t)))
+        .collect();
+    for u in olds {
+        // It holds only what was copied (one holding subvolumes is never
+        // copied; btrfs refuses to delete one that does).
+        let step = crate::fail_point("appdata:return-remove")
+            .and_then(|()| remove(m, &m.root.join(beside(&u, PLAIN)), true));
+        match step {
+            Ok(()) => done.returned.push(u),
+            Err(e) => done.left.push((u, e.to_string())),
+        }
+        vols = subvolumes(m, &m.root)?;
+    }
+    let mut kept_vol = Vec::new();
+    let mut not_returned = Vec::new();
+    for u in taken_over(&m.root, owned, mounts, |rel| vols.contains(&at(rel))) {
+        let step = match mount_inside(mounts, &u) {
+            Some(mp) => Err(Error::Invalid(mounted_inside(mp))),
+            None => return_to_root(m, &u, &vols),
+        };
+        match step {
+            Ok(()) => done.returned.push(u),
+            Err(e) => {
+                not_returned.push((u.clone(), e.to_string()));
+                kept_vol.push(u);
+            }
+        }
+        vols = subvolumes(m, &m.root)?;
+    }
+    if let Err(e) = save_not_returned(m, &not_returned) {
+        done.left.push((
+            NOT_RETURNED.trim_start_matches('/').to_owned(),
+            e.to_string(),
+        ));
+    }
+    done.left.extend(not_returned);
+    Ok(kept_vol)
 }
 
 /// Make every directory unit of the running root its own subvolume. Run at
@@ -318,6 +636,11 @@ pub struct Settled {
 /// store on btrfs's own driver) is left as it is: a copy would make them
 /// plain directories.
 ///
+/// First, a subvolume a package took over ([`taken_over`]) goes back into
+/// the root ([`return_to_root`]), so the package's files are in root
+/// snapshots again; its data entries then become units of their own like
+/// any other.
+///
 /// # Errors
 ///
 /// Fails when the root is not simurvan's btrfs layout or its subvolumes
@@ -328,16 +651,31 @@ pub fn settle<E: Exec>(m: &Machine<E>) -> Result<Settled, Error> {
     }
     layout::check_to_finish(m)?;
     let db = read_db(&m.root)?;
-    let mut vols = subvolumes(m, &m.root)?;
+    let owned = owned(&[&db]);
+    let mounts = mount_points(m);
     let at = |rel: &str| format!("{}/{rel}", layout::ROOT_SUBVOL);
     let mut done = Settled::default();
-    for u in units(&m.root, &owned(&[&db]), &mount_points(m)) {
+    let kept_vol = return_taken_over(m, &owned, &mounts, &mut done)?;
+    let mut vols = subvolumes(m, &m.root)?;
+    for u in units(&m.root, &owned, &mounts) {
+        // Inside a subvolume that could not go back: it would nest there.
+        if kept_vol.iter().any(|k| within(&u, k)) {
+            continue;
+        }
         let tmp_rel = beside(&u, "new");
         let (unit, tmp) = (m.root.join(&u), m.root.join(&tmp_rel));
         let step = (|| {
             if std::fs::symlink_metadata(&tmp).is_ok() {
                 crate::fail_point("appdata:leftover")?;
                 remove(m, &tmp, vols.remove(&at(&tmp_rel)))?;
+            }
+            // A return's unfinished copy, left when no package lists
+            // anything here any more (the subvolume stayed the unit).
+            let plain = m.root.join(beside(&u, PLAIN));
+            if std::fs::symlink_metadata(&plain).is_ok() && !vols.contains(&at(&beside(&u, PLAIN)))
+            {
+                crate::fail_point("appdata:leftover")?;
+                remove(m, &plain, false)?;
             }
             if vols.contains(&at(&u))
                 || !std::fs::symlink_metadata(&unit).is_ok_and(|md| md.is_dir())
@@ -1309,6 +1647,22 @@ mod tests {
     }
 
     fn copy(from: &Path, to: &Path, snapshot: bool) -> std::io::Result<()> {
+        copy_as(from, to, if snapshot { Cp::Snapshot } else { Cp::Plain })
+    }
+
+    /// How a copy treats the subvolumes below its source.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Cp {
+        /// `cp -a`: as plain directories, with their contents.
+        Plain,
+        /// A snapshot: each as btrfs's stand-in.
+        Snapshot,
+        /// `cp -ax`: each as an empty plain directory (another device).
+        OneFs,
+    }
+
+    fn copy_as(from: &Path, to: &Path, how: Cp) -> std::io::Result<()> {
+        let snapshot = how == Cp::Snapshot;
         let md = std::fs::symlink_metadata(from)?;
         if md.file_type().is_symlink() {
             return std::os::unix::fs::symlink(std::fs::read_link(from)?, to);
@@ -1327,8 +1681,10 @@ mod tests {
                 use std::os::unix::fs::PermissionsExt;
                 std::fs::create_dir(&dst)?;
                 std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(PLACEHOLDER_MODE))?;
+            } else if how == Cp::OneFs && is_vol(&src) {
+                std::fs::create_dir(&dst)?;
             } else {
-                copy(&src, &dst, snapshot)?;
+                copy_as(&src, &dst, how)?;
             }
         }
         Ok(())
@@ -1420,6 +1776,11 @@ mod tests {
                 }
                 ("cp", ["-aT", "--reflink=auto", src, dst]) => {
                     copy(Path::new(src), Path::new(dst), false)
+                        .map_err(io)
+                        .map(|()| String::new())
+                }
+                ("cp", ["-aTx", "--reflink=auto", src, dst]) => {
+                    copy_as(Path::new(src), Path::new(dst), Cp::OneFs)
                         .map_err(io)
                         .map(|()| String::new())
                 }
@@ -2595,5 +2956,350 @@ mod tests {
         let aside = format!("var/lib/postgres/.data.simurvan-kept-{ID}/base/1");
         assert_eq!(read(&r.join(aside)), "rows 3");
         assert!(!r.join(beside(unit, "carry")).exists());
+    }
+
+    /// `pacman -R shipped` while /var/lib/shipped holds data, then a boot:
+    /// the directory is a unit and becomes a subvolume.
+    fn removed_with_data_left(w: &World) {
+        let r = w.root("@");
+        put(&r.join("var/lib/shipped/state"), "data");
+        put(&r.join("var/lib/shipped/cache/x"), "cached");
+        let _ = std::fs::remove_dir_all(r.join("var/lib/pacman/local/shipped-1-1"));
+        let _ = std::fs::remove_file(r.join("var/lib/shipped/defaults.conf"));
+        assert!(settle(&w.at("@", B0)).is_ok());
+        assert!(is_vol(&r.join("var/lib/shipped")));
+    }
+
+    /// `pacman -S shipped` again: its file lands inside that subvolume.
+    fn installed_again(w: &World, ver: &str, text: &str) {
+        let r = w.root("@");
+        let _ = std::fs::remove_dir_all(r.join("var/lib/pacman/local/shipped-1-1"));
+        add_pkg(
+            &r,
+            "shipped",
+            ver,
+            &[
+                "var/",
+                "var/lib/",
+                "var/lib/shipped/",
+                "var/lib/shipped/defaults.conf",
+            ],
+        );
+        put(&r.join("var/lib/shipped/defaults.conf"), text);
+    }
+
+    /// The undo of a failed update back to snapshot 5 (`write_filter`,
+    /// snapper's `undochange`, then pkgfiles' plan copied back); what the
+    /// files the snapshot cannot give back are.
+    fn undo_to_5(w: &World) -> Vec<String> {
+        let r = w.root("@");
+        let post_db = read_db(&r).unwrap_or_default();
+        let m = w.at("@", B0);
+        let pre = w.root("@snapshots/5/snapshot");
+        assert!(write_filter(&m, &pre, &post_db).is_ok());
+        undochange(&pre, &r);
+        let pre_db = read_db(&pre).unwrap_or_default();
+        let names = crate::pkgfiles::changed(&pre_db, &post_db);
+        let (copy_back, _) = crate::pkgfiles::plan(&pre, &pre_db, &post_db, &names);
+        for rel in &copy_back {
+            put(&r.join(rel), &read(&pre.join(rel)));
+        }
+        crate::pkgfiles::out_of_snapshot(&pre, &pre_db, &names, is_placeholder)
+    }
+
+    // AUDIT A4: a package-owned directory that was data while its package
+    // was removed (pacman -R leaves a directory that still holds data)
+    // becomes a subvolume at the next boot; once the package is installed
+    // again its files live inside that subvolume, which no root snapshot
+    // holds. A failed update of it is then not undone: the package
+    // database goes back, its file does not.
+    #[test]
+    fn audit_a4_package_files_inside_a_settled_unit_go_back_with_an_undo() {
+        let w = world();
+        let r = w.root("@");
+        removed_with_data_left(&w);
+        installed_again(&w, "1-1", "v1");
+        assert!(settle(&w.at("@", B0)).is_ok());
+        // An update of it, which fails and is undone.
+        w.snapshot(5);
+        installed_again(&w, "2-1", "v2");
+        let lost = undo_to_5(&w);
+        assert!(
+            r.join("var/lib/pacman/local/shipped-1-1").is_dir(),
+            "the database went back"
+        );
+        assert_eq!(
+            read(&r.join("var/lib/shipped/defaults.conf")),
+            "v1",
+            "shipped 1-1 is installed again by the database, but its file is still 2-1's"
+        );
+        assert_eq!(lost, Vec::<String>::new());
+        // What the service wrote stays as the update window left it.
+        assert_eq!(read(&r.join("var/lib/shipped/state")), "data");
+        assert_eq!(read(&r.join("var/lib/shipped/cache/x")), "cached");
+    }
+
+    #[test]
+    fn a_directory_holding_a_path_a_package_lists_is_not_a_unit() {
+        let w = world();
+        let r = w.root("@");
+        add_pkg(&r, "deep", "1-1", &["var/lib/tool/share/rules.conf"]);
+        put(&r.join("var/lib/tool/share/rules.conf"), "rules");
+        put(&r.join("var/lib/tool/runs/1"), "run");
+        put(&r.join("var/lib/tool/share/local"), "mine");
+        let u = rel_units(&r);
+        assert!(!u.contains(&"var/lib/tool".to_owned()), "{u:?}");
+        assert!(u.contains(&"var/lib/tool/runs".to_owned()), "{u:?}");
+        assert!(u.contains(&"var/lib/tool/share/local".to_owned()), "{u:?}");
+        assert!(settle(&w.at("@", B0)).is_ok());
+        assert!(!is_vol(&r.join("var/lib/tool")));
+        assert!(is_vol(&r.join("var/lib/tool/runs")));
+        w.snapshot(5);
+        assert_eq!(
+            read(&w.root("@snapshots/5/snapshot/var/lib/tool/share/rules.conf")),
+            "rules"
+        );
+    }
+
+    #[test]
+    fn package_files_a_snapshot_lacks_are_named_not_skipped() {
+        let w = world();
+        removed_with_data_left(&w);
+        installed_again(&w, "1-1", "v1");
+        // No boot between the install and the update's snapshot.
+        w.snapshot(5);
+        installed_again(&w, "2-1", "v2");
+        assert_eq!(undo_to_5(&w), ["var/lib/shipped/defaults.conf"]);
+    }
+
+    #[test]
+    fn an_update_waits_while_package_files_are_in_a_subvolume() {
+        let w = world();
+        let r = w.root("@");
+        removed_with_data_left(&w);
+        installed_again(&w, "1-1", "v1");
+        let found = |r: &Path| {
+            let db = read_db(r).unwrap_or_default();
+            let vols: Vec<String> = {
+                let mut v = Vec::new();
+                vols_under(r, r, &mut v);
+                v
+            };
+            taken_over(
+                r,
+                &owned(&[&db]),
+                &["var/log".into(), ".snapshots".into()],
+                |rel| vols.iter().any(|v| v == rel),
+            )
+        };
+        assert_eq!(found(&r), ["var/lib/shipped"]);
+        // The stand-in's subvolumes are plain directories to the kernel.
+        assert!(refuse_update(&w.at("@", B0)).is_ok());
+        assert!(!subvolume_root(&r.join("var/lib/shipped")));
+        assert!(settle(&w.at("@", B0)).is_ok());
+        assert_eq!(found(&r), Vec::<String>::new());
+    }
+
+    /// A unit made inside the taken-over subvolume (by an earlier version
+    /// of settle), holding a file whose inode shows whether it moved or
+    /// was copied.
+    fn with_a_nested_unit(w: &World) -> u64 {
+        use std::os::unix::fs::MetadataExt;
+        let r = w.root("@");
+        let fs = Fs {
+            top: w.top.clone(),
+            boots: RefCell::default(),
+        };
+        let v = r.join("var/lib/shipped/vm");
+        assert!(fs.run("btrfs", &["subvolume", "create", &s(&v)]).is_ok());
+        put(&v.join("disk.img"), "disk");
+        std::fs::metadata(v.join("disk.img")).map_or(0, |m| m.ino())
+    }
+
+    fn returned_as_expected(w: &World, at: usize) {
+        let r = w.root("@");
+        let shipped = r.join("var/lib/shipped");
+        assert!(!is_vol(&shipped), "cut at {at}: back in the root");
+        assert_eq!(read(&shipped.join("defaults.conf")), "v1", "cut at {at}");
+        assert_eq!(read(&shipped.join("state")), "data", "cut at {at}");
+        assert!(is_vol(&shipped.join("cache")), "cut at {at}: its own unit");
+        assert_eq!(read(&shipped.join("cache/x")), "cached", "cut at {at}");
+        let leftovers: Vec<String> = std::fs::read_dir(r.join("var/lib"))
+            .map(|d| {
+                d.filter_map(Result::ok)
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .filter(|n| n.contains(OURS))
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(leftovers, Vec::<String>::new(), "cut at {at}");
+        assert!(!r.join(NOT_RETURNED.trim_start_matches('/')).exists());
+        w.snapshot(9);
+        assert_eq!(
+            read(&w.root("@snapshots/9/snapshot/var/lib/shipped/defaults.conf")),
+            "v1",
+            "cut at {at}: the package's file is in root snapshots again"
+        );
+        assert!(std::fs::remove_dir_all(w.root("@snapshots/9")).is_ok());
+    }
+
+    #[test]
+    fn a_subvolume_a_package_took_over_goes_back_into_the_root() {
+        let w = world();
+        removed_with_data_left(&w);
+        installed_again(&w, "1-1", "v1");
+        let got = settle(&w.at("@", B0));
+        assert!(
+            got.as_ref()
+                .is_ok_and(|s| s.returned == ["var/lib/shipped"] && s.left.is_empty()),
+            "{got:?}"
+        );
+        returned_as_expected(&w, 0);
+        assert_eq!(settle(&w.at("@", B0)).ok(), Some(Settled::default()));
+    }
+
+    #[test]
+    fn the_return_to_the_root_is_cut_off_safe_and_idempotent() {
+        quiet();
+        let mut at = 1;
+        loop {
+            let w = world();
+            removed_with_data_left(&w);
+            installed_again(&w, "1-1", "v1");
+            if !killed_at(at, || settle(&w.at("@", B0))) {
+                break;
+            }
+            // The next boot finishes it.
+            let again = settle(&w.at("@", B0));
+            assert!(
+                again.as_ref().is_ok_and(|s| s.left.is_empty()),
+                "cut at {at}: {again:?}"
+            );
+            returned_as_expected(&w, at);
+            assert_eq!(
+                settle(&w.at("@", B0)).ok(),
+                Some(Settled::default()),
+                "cut at {at}"
+            );
+            at += 1;
+        }
+        assert!(at > 10, "{at}");
+    }
+
+    #[test]
+    fn a_return_that_fails_before_its_exchange_leaves_the_unit_whole() {
+        let w = world();
+        let r = w.root("@");
+        removed_with_data_left(&w);
+        installed_again(&w, "1-1", "v1");
+        failpoint::arm("appdata:return-exchange");
+        let got = settle(&w.at("@", B0));
+        failpoint::disarm_all();
+        assert!(
+            got.as_ref().is_ok_and(|s| s.returned.is_empty()
+                && s.left.len() == 1
+                && s.left[0].0 == "var/lib/shipped"),
+            "{got:?}"
+        );
+        let shipped = r.join("var/lib/shipped");
+        assert!(is_vol(&shipped), "the unit as it was");
+        assert_eq!(read(&shipped.join("cache/x")), "cached");
+        assert_eq!(read(&shipped.join("defaults.conf")), "v1");
+        assert!(
+            !is_vol(&shipped.join("cache")),
+            "no unit made inside a subvolume that stayed"
+        );
+        // The next boot finishes it.
+        assert!(settle(&w.at("@", B0)).is_ok_and(|s| s.left.is_empty()));
+        returned_as_expected(&w, 0);
+    }
+
+    #[test]
+    fn a_taken_over_subvolume_holding_subvolumes_stays_and_says_so() {
+        use std::os::unix::fs::MetadataExt;
+        let w = world();
+        let r = w.root("@");
+        removed_with_data_left(&w);
+        let ino = with_a_nested_unit(&w);
+        installed_again(&w, "1-1", "v1");
+        let got = settle(&w.at("@", B0));
+        let why = "it holds btrfs subvolumes of its own (/var/lib/shipped/vm)";
+        assert!(
+            got.as_ref().is_ok_and(|s| s.returned.is_empty()
+                && s.left
+                    .iter()
+                    .any(|(u, w)| u == "var/lib/shipped" && w.contains(why))),
+            "{got:?}"
+        );
+        let shipped = r.join("var/lib/shipped");
+        assert!(is_vol(&shipped) && is_vol(&shipped.join("vm")));
+        assert_eq!(
+            std::fs::metadata(shipped.join("vm/disk.img")).map_or(0, |m| m.ino()),
+            ino,
+            "untouched"
+        );
+        assert!(!is_vol(&shipped.join("cache")), "no unit made inside it");
+        // The update names it, with what to do, not "restart".
+        let said = read(&r.join(NOT_RETURNED.trim_start_matches('/')));
+        assert!(
+            said.starts_with("var/lib/shipped\t") && said.contains(why),
+            "{said}"
+        );
+        // Moved out, the next boot returns it.
+        assert!(std::fs::rename(shipped.join("vm"), r.join("var/lib/vm")).is_ok());
+        assert!(settle(&w.at("@", B0)).is_ok_and(|s| s.left.is_empty()));
+        returned_as_expected(&w, 0);
+    }
+
+    #[test]
+    fn a_taken_over_subvolume_with_a_mount_inside_stays_and_says_so() {
+        let w = world();
+        let r = w.root("@");
+        removed_with_data_left(&w);
+        installed_again(&w, "1-1", "v1");
+        assert!(std::fs::create_dir_all(r.join("var/lib/shipped/media")).is_ok());
+        put(
+            &r.join("proc/self/mountinfo"),
+            "36 1 0:30 /@ / rw shared:1 - btrfs /dev/vda2 rw,subvol=/@\n38 36 0:30 /@snapshots /.snapshots rw shared:3 - btrfs /dev/vda2 rw,subvol=/@snapshots\n40 36 0:30 /@log /var/log rw - btrfs /dev/vda2 rw,subvol=/@log\n41 36 0:40 / /var/lib/shipped/media rw - ext4 /dev/vdb1 rw\n",
+        );
+        let got = settle(&w.at("@", B0));
+        assert!(
+            got.as_ref()
+                .is_ok_and(|s| s.left.iter().any(|(u, why)| u == "var/lib/shipped"
+                    && why.contains("/var/lib/shipped/media is mounted inside it"))),
+            "{got:?}"
+        );
+        assert!(is_vol(&r.join("var/lib/shipped")));
+        assert!(!is_vol(&r.join("var/lib/shipped/cache")));
+    }
+
+    #[test]
+    fn the_update_says_what_clears_each_place_it_waits_for() {
+        let found = [
+            "var/lib/a".to_owned(),
+            "var/lib/b".to_owned(),
+            "var/lib/c".to_owned(),
+        ];
+        let said = "var/lib/b\tit holds btrfs subvolumes of its own (/var/lib/b/vm); move those out of it, then restart\nvar/lib/bb\tother\n";
+        let mounts = ["var/lib/c/media".to_owned()];
+        let got = refusal(&found, &mounts, said).unwrap_or_default();
+        assert!(
+            got.contains("/var/lib/b: it holds btrfs subvolumes of its own (/var/lib/b/vm)"),
+            "{got}"
+        );
+        assert!(
+            got.contains(
+                "/var/lib/c: a package lists files in it, but /var/lib/c/media is mounted inside it"
+            ),
+            "{got}"
+        );
+        assert!(
+            got.contains(
+                "/var/lib/a: they go back into the system at the next start; restart, then update"
+            ),
+            "{got}"
+        );
+        assert!(!got.contains("other"), "{got}");
+        assert_eq!(refusal(&[], &mounts, said), None);
     }
 }

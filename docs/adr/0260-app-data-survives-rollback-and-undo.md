@@ -3,7 +3,7 @@
 - Status: proposed (2026-12-22)
 - Date: 2026-12-22
 - Builds on: ADR 0008 (rollback by subvolume swap), ADR 0009 (the update journal), ADR 0094 (a rollback cut off anywhere still boots), ADR 0095 (an update journal belongs to the root that wrote it)
-- Amended: 2026-12-22 (one carry record per kept root, audit A3)
+- Amended: 2026-12-22 (one carry record per kept root, audit A3); 2026-12-22 (package files never inside a data unit, audit A4)
 - Changes: `simurvan rollback` (a carry record before the swap, what it says about data, `--bring-back`), the undo of a failed update (a snapper filter of data), a new boot and shutdown service `simurvan-appdata.service`, `simurvan doctor` (`app-data`), the end-to-end test
 
 ## Context
@@ -235,3 +235,79 @@ recorded). Both lost track of data silently.
   its copy), the
   report keeping every kept root of one boot, and doctor naming every
   waiting kept root.
+
+## Amendment (2026-12-22, audit A4): package files are never inside a data unit
+
+A unit stayed a subvolume for good once it was one. When its package was
+removed while the directory still held data (`pacman -R` leaves such a
+directory, and nothing lists it, so it became a unit and a subvolume at
+the next boot) and the package was installed again, its files landed
+inside that subvolume. No root snapshot holds a nested subvolume, so an
+undone update of the package put its database back and left its files as
+the update wrote them, and `pkgfiles`' plan skipped the missing files
+without a word; a rollback left them behind the snapshot's stand-in. The
+same held for a package that starts listing a path inside a unit that is
+still a plain directory: the whole directory was the unit.
+
+- **The rule, sharpened.** A directory that holds a path a package lists
+  is system state like that path, whether or not it is listed itself.
+  A unit is the topmost path that no package lists *and* that holds
+  nothing a package lists, so package files are never inside one.
+- **A unit a package took over goes back into `@`** at the next boot,
+  before any service and before units are made (`settle`): a plain
+  directory beside it (`.NAME.simurvan-plain`), a reflinked copy
+  (`cp -aTx`, so it never reaches past that subvolume), synced, then one
+  `renameat2(RENAME_EXCHANGE)` makes the copy the unit, and the old
+  subvolume is deleted. The unit is whole at every moment a service could
+  start: the subvolume as it was until the exchange, the copy from it on.
+  Then the directory's own data entries become units like any other;
+  none is made inside a subvolume that could not go back. Deepest first,
+  so one inside another is plain before the outer one is copied. At
+  boot, because no service writes there then; while services run, a copy
+  could miss what they write. Cut-off safe from what is on disk: a
+  `.NAME.simurvan-plain` that is not a subvolume is an unfinished copy
+  and is made again; one that is a subvolume is the old unit after the
+  exchange and is deleted. Running it again changes nothing.
+  One that holds subvolumes of its own, or has something mounted inside
+  it, stays as it is: its nested subvolumes would have to move one by
+  one, and a failure between two moves would leave services a unit with
+  part of its data; a copy would not hold a mount's place. The boot says
+  why on the console and in `/var/lib/simurvan/appdata/not-returned`.
+  - *Options weighed:* splitting the subvolume in place (moving the
+    package's paths out and leaving the data in) is not possible on
+    btrfs, which renames only a subvolume's root across subvolumes, so
+    each data entry needs a copy either way; snapshotting nested data
+    subvolumes with the root would bring data back into rollbacks.
+    Copying once into a plain directory and letting the usual step make
+    the units again costs a second reflinked copy of that data, once,
+    for a rare event, and reuses the step every boot already runs and
+    the tests already cover.
+- **Until that boot, `simurvan update` waits**: before its pre snapshot
+  it looks for a subvolume at a path that is system state (by the
+  subvolume root's own inode number on a device other than its
+  parent's; no program runs), and stops with the places and "restart,
+  then update", or, for one the boot could not return, its reason (a
+  mount inside it, or what the boot wrote).
+  The pre snapshot must hold every file an undo puts back.
+- **An undo never skips a missing package file without a word.** After
+  putting back everything it can, `pkgfiles::restore` fails when the pre
+  snapshot lacks a file of a package being put back because the nearest
+  directory above it is btrfs's stand-in for a nested subvolume, naming
+  the files; a file simply deleted by hand (its directory is there) is
+  still skipped, as before.
+- Tests: the audit's case (a package removed with data left, installed
+  again, a boot, then an undone update puts its file back), a directory
+  holding a listed path is not a unit, a taken-over unit with a data
+  directory and a nested subvolume goes back into `@` (the nested one
+  moved, not copied) and the next run changes nothing, the same cut off
+  at every step and finished by the next run, a return failing before its
+  exchange leaving the unit whole with no unit made inside it, one
+  holding subvolumes and one with a mount inside staying and saying so
+  (and returned once that is cleared), the update naming what clears each
+  place, an update waiting while a
+  subvolume holds package files, the files a snapshot lacks named by the
+  undo instead of skipped, and the restore failing after putting back the
+  rest. Not checked on a real btrfs filesystem: `cp -x` at a nested
+  subvolume and the exchange of a subvolume with a plain directory rest
+  on coreutils' and btrfs's documented behaviour, as the stand-in models
+  them.

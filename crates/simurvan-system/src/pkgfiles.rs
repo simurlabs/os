@@ -106,6 +106,50 @@ pub fn plan(pre_root: &Path, pre: &Db, post: &Db, names: &[String]) -> (Vec<Stri
     (restore.into_iter().collect(), delete)
 }
 
+/// The files of the packages in `names` (`pre`'s versions) that the pre
+/// snapshot at `pre_root` does not hold because they were in a subvolume
+/// nested in the root: where that subvolume was, the snapshot has only
+/// btrfs's empty stand-in (`stand_in`). [`plan`] cannot put them back. A
+/// listed file that is simply gone (deleted by hand) is not one of them:
+/// the directory it was in is there.
+pub fn out_of_snapshot(
+    pre_root: &Path,
+    pre: &Db,
+    names: &[String],
+    stand_in: impl Fn(&Path) -> bool,
+) -> Vec<String> {
+    let mut out = BTreeSet::new();
+    for n in names {
+        for f in pre.get(n).map(|p| p.1.as_slice()).unwrap_or_default() {
+            if f.ends_with('/') || std::fs::symlink_metadata(pre_root.join(f)).is_ok() {
+                continue;
+            }
+            let nearest = Path::new(f)
+                .ancestors()
+                .skip(1)
+                .filter(|a| !a.as_os_str().is_empty())
+                .map(|a| pre_root.join(a))
+                .find(|a| std::fs::symlink_metadata(a).is_ok());
+            if nearest.is_some_and(|a| stand_in(&a)) {
+                out.insert(f.clone());
+            }
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// The inode number of btrfs's stand-in for a nested subvolume in a
+/// snapshot (`BTRFS_EMPTY_SUBVOL_DIR_OBJECTID`).
+const STAND_IN_INO: u64 = 2;
+
+/// Whether `path` is such a stand-in: an empty directory with that inode
+/// number.
+fn stand_in(path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::symlink_metadata(path).is_ok_and(|md| md.is_dir() && md.ino() == STAND_IN_INO)
+        && std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_none())
+}
+
 /// The database after the update, saved by the undo before `snapper
 /// undochange` puts the old one back (audit SY-3). It lives beside the
 /// update journal, in the directory snapper's filter hides from every
@@ -186,8 +230,20 @@ const CHUNK: usize = 400;
 ///
 /// # Errors
 ///
-/// Fails when a database cannot be read, `cp` fails, or a file cannot be removed.
+/// Fails when a database cannot be read, `cp` fails, or a file cannot be
+/// removed; and, after putting back everything else, when the snapshot
+/// does not hold a file of those packages because it was in a subvolume
+/// nested in the root ([`out_of_snapshot`]): never skipped without a word.
 pub fn restore<E: Exec>(m: &Machine<E>, pre: u32, post_db: &Db) -> Result<(usize, usize), Error> {
+    restore_with(m, pre, post_db, stand_in)
+}
+
+fn restore_with<E: Exec>(
+    m: &Machine<E>,
+    pre: u32,
+    post_db: &Db,
+    stand_in: impl Fn(&Path) -> bool,
+) -> Result<(usize, usize), Error> {
     let pre_root = m.path(&format!("/.snapshots/{pre}/snapshot"));
     let pre_db = read_db(&pre_root)?;
     let names = changed(&pre_db, post_db);
@@ -223,6 +279,19 @@ pub fn restore<E: Exec>(m: &Machine<E>, pre: u32, post_db: &Db) -> Result<(usize
             }
             _ => {}
         }
+    }
+    let lost = out_of_snapshot(&pre_root, &pre_db, &names, stand_in);
+    if !lost.is_empty() {
+        return Err(Error::Invalid(format!(
+            "snapshot {pre} does not hold {} file(s) of the packages being put back (/{}{}): they were inside app data's own subvolume, which no snapshot holds (ADR 0260). The package database is back at snapshot {pre}'s versions while those files are not; reinstall those packages (`sudo pacman -S` with their names) to make them whole",
+            lost.len(),
+            lost.iter()
+                .take(5)
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(", /"),
+            if lost.len() > 5 { ", …" } else { "" }
+        )));
     }
     Ok((copy.len(), delete.len()))
 }
@@ -301,5 +370,72 @@ pub(crate) mod tests {
         let (copy, delete) = plan(&pre_root, &pre, &post, &names);
         assert_eq!(copy, ["usr/bin/gone", "usr/bin/qs", "usr/lib/old.so"]);
         assert_eq!(delete, ["usr/bin/fresh", "usr/lib/new.so"]);
+    }
+
+    #[test]
+    fn files_a_snapshot_lacks_behind_a_stand_in_are_named() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let pre_root = t.path().join("pre");
+        add_pkg(
+            &pre_root,
+            "shipped",
+            "1-1",
+            &[
+                "var/lib/shipped/",
+                "var/lib/shipped/defaults.conf",
+                "var/lib/shipped/sub/more.conf",
+                "etc/shipped.conf",
+            ],
+        );
+        // The subvolume's stand-in; /etc/shipped.conf deleted by hand.
+        assert!(std::fs::create_dir_all(pre_root.join("var/lib/shipped")).is_ok());
+        assert!(std::fs::create_dir_all(pre_root.join("etc")).is_ok());
+        let pre = read_db(&pre_root).unwrap_or_default();
+        let stand_in = |p: &Path| p.ends_with("var/lib/shipped");
+        assert_eq!(
+            out_of_snapshot(&pre_root, &pre, &["shipped".into()], stand_in),
+            [
+                "var/lib/shipped/defaults.conf",
+                "var/lib/shipped/sub/more.conf"
+            ]
+        );
+        assert_eq!(
+            out_of_snapshot(&pre_root, &pre, &["shipped".into()], |_| false),
+            Vec::<String>::new()
+        );
+        assert!(!super::stand_in(&pre_root.join("var/lib/shipped")));
+    }
+
+    #[test]
+    fn a_restore_fails_loudly_after_putting_back_what_it_can() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let live = t.path().join("live");
+        let pre_root = live.join(".snapshots/5/snapshot");
+        for (root, ver) in [(&pre_root, "1-1"), (&live, "2-1")] {
+            add_pkg(
+                root,
+                "shipped",
+                ver,
+                &[
+                    "usr/bin/shipped",
+                    "var/lib/shipped/",
+                    "var/lib/shipped/defaults.conf",
+                ],
+            );
+        }
+        file(&pre_root, "usr/bin/shipped", "1");
+        assert!(std::fs::create_dir_all(pre_root.join("var/lib/shipped")).is_ok());
+        let post = read_db(&live).unwrap_or_default();
+        let m = Machine {
+            root: live.clone(),
+            exec: crate::fake::Script::default().any_out("env -C", ""),
+            arch: crate::Arch::X86_64,
+        };
+        let got = restore_with(&m, 5, &post, |p: &Path| p.ends_with("var/lib/shipped"));
+        assert!(m.exec.done(), "the rest was put back first");
+        assert!(
+            matches!(&got, Err(Error::Invalid(e)) if e.contains("/var/lib/shipped/defaults.conf") && e.contains("ADR 0260")),
+            "{got:?}"
+        );
     }
 }

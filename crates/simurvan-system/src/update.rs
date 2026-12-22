@@ -234,6 +234,10 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
     }
     check_space(m)?;
     check_boot(m)?;
+    // Package files inside app data's own subvolume (a unit a package took
+    // over since the last boot) are in no snapshot: the pre snapshot must
+    // hold every file an undo puts back (ADR 0260).
+    crate::appdata::refuse_update(m)?;
     // The databases before anything is changed: a repository that cannot
     // be reached, or is half way through publishing (database and signature
     // from different moments), stops the update here, with nothing to undo.
