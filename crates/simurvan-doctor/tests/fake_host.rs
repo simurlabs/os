@@ -334,3 +334,12 @@ fn app_data_left_in_a_kept_root_is_said_with_the_command_that_brings_it_in() {
     assert_eq!(c.status, Status::Warn, "{c}");
     assert!(c.summary.contains("@.broken-x"), "{c}");
 }
+
+#[test]
+fn an_unreadable_app_data_record_is_said() {
+    let (t, host) = healthy();
+    write(t.path(), ".snapshots/.simurvan-carry", "version=9\n");
+    let c = app_data(&host);
+    assert_eq!(c.status, Status::Warn, "{c}");
+    assert!(c.summary.contains("cannot be read"), "{c}");
+}

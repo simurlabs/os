@@ -521,7 +521,26 @@ fn check_app_data(host: &Host) -> CheckResult {
     use simurvan_system::appdata;
     const BRING: &str = "sudo simurvan rollback --bring-back, then restart: it moves in before any service starts, and what this system wrote in the same places is kept beside them";
     let m = host.machine();
-    if let Ok(Some(c)) = appdata::pending(&m) {
+    let pending = match appdata::pending(&m) {
+        Ok(p) => p,
+        // `/.snapshots` is root's: `sudo simurvan doctor` reads it.
+        Err(simurvan_system::Error::Io { source, .. })
+            if source.kind() == std::io::ErrorKind::PermissionDenied =>
+        {
+            None
+        }
+        Err(e) => {
+            return warn(
+                "app-data",
+                format!("the record of a rollback's app data cannot be read: {e}"),
+                format!(
+                    "check `sudo simurvan rollback --list` and the kept roots, then remove {} and run `sudo simurvan rollback --bring-back @.broken-<id>`",
+                    appdata::CARRY
+                ),
+            );
+        }
+    };
+    if let Some(c) = pending {
         if !c.asked && appdata::this_boot(&m) == c.boot {
             return pass(
                 "app-data",
@@ -550,7 +569,15 @@ fn check_app_data(host: &Host) -> CheckResult {
             BRING,
         );
     }
-    let report = appdata::read_report(&m);
+    app_data_report(&m, BRING)
+}
+
+/// The `app-data` row from the last carry's report (readable by everyone).
+fn app_data_report<E: simurvan_system::Exec>(
+    m: &simurvan_system::Machine<E>,
+    bring: &str,
+) -> CheckResult {
+    let report = simurvan_system::appdata::read_report(m);
     let lines = |key: &str| -> Vec<String> {
         report
             .iter()
@@ -564,7 +591,7 @@ fn check_app_data(host: &Host) -> CheckResult {
         return warn(
             "app-data",
             format!("{} data places are still only in {from}", left.len()),
-            BRING,
+            bring,
         )
         .with_details(left);
     }

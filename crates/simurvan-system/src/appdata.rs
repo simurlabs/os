@@ -39,8 +39,10 @@
 //! move from the kept root (`@.broken-<id>`) to the restored `@` while the
 //! machine shuts down, after every service has stopped
 //! (`simurvan-appdata.service` is ordered before `sysinit.target`, so it
-//! stops after them), or, after a power cut, at the restored root's first
-//! boot before any service. Any later moment would replace data the
+//! stops after them; `simurvan rollback` starts it when the update that
+//! brought it has not been booted yet), or, after a power cut, at the
+//! restored root's first boot before any service (and at the boot after
+//! one whose early carry was itself cut off). Any later moment would replace data the
 //! restored system already wrote, so then nothing moves on its own: doctor
 //! says so and `simurvan rollback --bring-back` moves them at the next boot,
 //! keeping what the restored system wrote beside each one.
@@ -97,7 +99,8 @@ fn within(a: &str, b: &str) -> bool {
 /// The data units of the root at `root`, relative to it, sorted: see the
 /// module. `owned` is what the packages list; `mounts` the mount points
 /// (what is mounted on a path, or on a path above it, is not in `@`; a
-/// path with a mount further down is not one unit).
+/// directory with a mount further down is not one unit, its entries
+/// beside the mount are).
 #[must_use]
 pub fn units(root: &Path, owned: &BTreeSet<String>, mounts: &[String]) -> Vec<String> {
     let mut out = Vec::new();
@@ -137,12 +140,17 @@ fn walk(
         if SYSTEM_STATE.contains(&rel.as_str()) || mounted_on(mounts, &rel) {
             continue;
         }
+        let is_dir = || std::fs::symlink_metadata(root.join(&rel)).is_ok_and(|md| md.is_dir());
         if owned.contains(&rel) {
-            if std::fs::symlink_metadata(root.join(&rel)).is_ok_and(|md| md.is_dir()) {
+            if is_dir() {
                 walk(root, &rel, owned, mounts, out);
             }
         } else if !mounts.iter().any(|mp| within(mp, &rel)) {
             out.push(rel);
+        } else if is_dir() {
+            // Something is mounted further down: what is beside it is
+            // still in `@`, each entry its own unit.
+            walk(root, &rel, owned, mounts, out);
         }
     }
 }
@@ -209,6 +217,24 @@ fn subvolumes<E: Exec>(m: &Machine<E>, at: &Path) -> Result<BTreeSet<String>, Er
         .lines()
         .filter_map(|l| l.split_once(" path ").map(|(_, p)| p.to_owned()))
         .collect())
+}
+
+/// The inode number btrfs gives the empty directory a snapshot shows where
+/// its subvolume held a nested one (`BTRFS_EMPTY_SUBVOL_DIR_OBJECTID`). It
+/// stands for a subvolume that lives elsewhere: btrfs refuses to rename it
+/// (`btrfs_rename`: `-ENOTEMPTY`), and an exchange with it aborts the
+/// transaction (`btrfs_rename_exchange` takes it for an inode of its own),
+/// which leaves the filesystem read-only. Only `rmdir` may touch it
+/// (`btrfs_unlink_subvol`).
+const PLACEHOLDER_INO: &str = "2";
+
+/// Whether `path` is such a placeholder: an empty directory with that
+/// inode number.
+fn placeholder<E: Exec>(m: &Machine<E>, path: &Path) -> bool {
+    std::fs::read_dir(path).is_ok_and(|mut d| d.next().is_none())
+        && m.exec
+            .output("stat", &["-c", "%i", "--", &s(path)])
+            .is_ok_and(|o| o.trim() == PLACEHOLDER_INO)
 }
 
 /// `rel`'s sibling named for this module's `what` (`.name.simurvan-new`).
@@ -306,6 +332,11 @@ pub fn settle<E: Exec>(m: &Machine<E>) -> Result<Settled, Error> {
             if vols.iter().any(|v| v.starts_with(&inner)) {
                 return Ok(Some(false));
             }
+            if placeholder(m, &unit) {
+                return Err(Error::Invalid(
+                    "its data is in a kept root, not here (`simurvan doctor`)".into(),
+                ));
+            }
             crate::fail_point("appdata:create")?;
             copy_into_subvolume(m, &unit, &tmp)?;
             crate::fail_point("appdata:exchange")?;
@@ -347,6 +378,9 @@ pub struct Carry {
     pub done: Vec<String>,
     /// Units whose place in the restored root was set aside, and where.
     pub aside: Vec<(String, String)>,
+    /// The boot whose early carry began and did not end: cut off before
+    /// any service started, so the next boot may finish it.
+    pub begun: String,
 }
 
 impl Carry {
@@ -360,11 +394,12 @@ impl Carry {
     }
     fn render(&self) -> String {
         let mut s = format!(
-            "version={VERSION}\nid={}\nnumber={}\nboot={}\nasked={}\n",
+            "version={VERSION}\nid={}\nnumber={}\nboot={}\nasked={}\nbegun={}\n",
             self.id,
             self.number,
             self.boot,
-            u8::from(self.asked)
+            u8::from(self.asked),
+            self.begun
         );
         for d in &self.done {
             let _ = writeln!(s, "done={d}");
@@ -392,6 +427,7 @@ impl Carry {
             number: one("number")?.parse().ok()?,
             boot: one("boot").unwrap_or_default(),
             asked: one("asked").as_deref() == Some("1"),
+            begun: one("begun").unwrap_or_default(),
             done: all("done"),
             aside: all("aside")
                 .into_iter()
@@ -447,6 +483,7 @@ pub fn begin<E: Exec>(m: &Machine<E>, id: &str, number: u32) -> Result<(), Error
             asked: false,
             done: Vec::new(),
             aside: Vec::new(),
+            begun: String::new(),
         },
     )
 }
@@ -490,6 +527,7 @@ pub fn ask<E: Exec>(m: &Machine<E>, kept: Option<&str>) -> Result<String, Error>
                 asked: true,
                 done: Vec::new(),
                 aside: Vec::new(),
+                begun: String::new(),
             }
         }
         (None, None) => {
@@ -501,6 +539,29 @@ pub fn ask<E: Exec>(m: &Machine<E>, kept: Option<&str>) -> Result<String, Error>
     c.asked = true;
     save(m, &c)?;
     Ok(c.kept())
+}
+
+/// Whether this is early boot, before `sysinit.target` is reached: no
+/// ordinary service has started. Started at any other time (by
+/// [`arm_shutdown`]), `simurvan-appdata.service` does nothing at start.
+#[must_use]
+pub fn at_early_boot<E: Exec>(m: &Machine<E>) -> bool {
+    m.exec
+        .output("systemctl", &["is-active", "--quiet", "sysinit.target"])
+        .is_err()
+}
+
+/// Make sure `simurvan-appdata.service` is active in this boot, so its stop
+/// carries a rollback's data at shutdown: on the boot the update that
+/// brought it was installed in, it was enabled but not started.
+///
+/// # Errors
+///
+/// Fails when systemd cannot start it.
+pub fn arm_shutdown<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    m.exec
+        .output("systemctl", &["start", "simurvan-appdata.service"])
+        .map(drop)
 }
 
 /// When [`carry`] runs.
@@ -581,13 +642,24 @@ pub fn carry<E: Exec>(m: &Machine<E>, when: When) -> Result<Option<Carried>, Err
     let now = this_boot(m);
     let replace = match when {
         When::Shutdown => !c.asked && same_boot(&c.boot, &now),
+        // The restored root's first boot, or the boot after one whose
+        // early carry was cut off: no service has run on it yet.
         When::Boot => {
-            !c.asked && !same_boot(&c.boot, &now) && same_boot(&c.boot, &previous_boot(m))
+            let before = previous_boot(m);
+            !c.asked
+                && !same_boot(&c.boot, &now)
+                && (same_boot(&c.boot, &before) || same_boot(&c.begun, &before))
         }
     };
     let asked_now = c.asked && when == When::Boot;
     if !replace && !asked_now {
         return Ok(None);
+    }
+    if when == When::Boot {
+        // Cut off from here, the next boot finishes it; ended (done or
+        // not), services start, and nothing moves on its own after.
+        c.begun.clone_from(&now);
+        save(m, &c)?;
     }
     let device = root_device(m)?;
     let top_dir = m.path(crate::rollback::TOP);
@@ -606,6 +678,14 @@ pub fn carry<E: Exec>(m: &Machine<E>, when: When) -> Result<Option<Carried>, Err
     let result = carry_mounted(m, &mut c, &top_dir, replace);
     let _ = m.exec.output("sync", &[]);
     let _ = m.exec.output("umount", &[crate::rollback::TOP]);
+    if when == When::Boot && !matches!(&result, Ok(Some(done)) if done.left.is_empty()) {
+        // Still there: services start now, so the next boot may not
+        // replace what they write.
+        if let Ok(Some(mut left)) = pending(m) {
+            left.begun.clear();
+            save(m, &left)?;
+        }
+    }
     result
 }
 
@@ -686,8 +766,18 @@ fn carry_one<E: Exec>(
     let Ok(meta) = std::fs::symlink_metadata(&src) else {
         return Ok(false);
     };
+    let tmp = to.join(beside(u, "carry"));
     if c.done.iter().any(|d| d == u) {
-        // The copy is in place; the old one goes.
+        // The copy is whole: into place, if it is not yet; then the old
+        // one goes.
+        if std::fs::symlink_metadata(&tmp).is_ok() {
+            std::fs::rename(&tmp, &dst).map_err(crate::io_err(&tmp))?;
+        } else if std::fs::symlink_metadata(&dst).is_err() {
+            return Err(Error::Invalid(format!(
+                "its copy is gone from the restored system; it stays in {from_name}"
+            )));
+        }
+        crate::fail_point("appdata:remove-carried")?;
         remove(m, &src, false)?;
         return Ok(true);
     }
@@ -698,6 +788,12 @@ fn carry_one<E: Exec>(
             "it holds btrfs subvolumes of its own, which a copy would make plain directories"
                 .into(),
         ));
+    }
+    if std::fs::symlink_metadata(&dst).is_ok() && placeholder(m, &dst) {
+        // The snapshot's stand-in for the subvolume being moved: it holds
+        // nothing, and only `rmdir` may remove it.
+        crate::fail_point("appdata:placeholder")?;
+        std::fs::remove_dir(&dst).map_err(crate::io_err(&dst))?;
     }
     if std::fs::symlink_metadata(&dst).is_ok() {
         let aside = beside(u, &format!("kept-{}", c.id));
@@ -719,7 +815,6 @@ fn carry_one<E: Exec>(
         std::fs::rename(&src, &dst).map_err(crate::io_err(&src))?;
         return Ok(true);
     }
-    let tmp = to.join(beside(u, "carry"));
     if std::fs::symlink_metadata(&tmp).is_ok() {
         remove(m, &tmp, meta.is_dir())?;
     }
@@ -731,9 +826,12 @@ fn carry_one<E: Exec>(
             .output("cp", &["-a", "--reflink=auto", &s(&src), &s(&tmp)])?;
         m.exec.output("sync", &[])?;
     }
-    std::fs::rename(&tmp, &dst).map_err(crate::io_err(&tmp))?;
+    // Whole and on disk: recorded before it goes into place, so a cut-off
+    // from here is finished from the record (above).
     c.done.push(u.to_owned());
     save(m, c)?;
+    crate::fail_point("appdata:place")?;
+    std::fs::rename(&tmp, &dst).map_err(crate::io_err(&tmp))?;
     crate::fail_point("appdata:remove-carried")?;
     remove(m, &src, false)?;
     Ok(true)
@@ -997,6 +1095,20 @@ mod tests {
 
     /// Copy `from` into `to` as `cp -a` would: subvolumes below become
     /// plain directories (`plain`), or empty ones as a snapshot leaves them.
+    /// The mode that marks a placeholder in the stand-in btrfs (btrfs marks
+    /// it by its inode number, which a test's files cannot have); it moves
+    /// with the directory, as the real one does.
+    const PLACEHOLDER_MODE: u32 = 0o1555;
+
+    /// A placeholder btrfs would show: a snapshot's empty stand-in for a
+    /// nested subvolume.
+    fn is_placeholder(p: &Path) -> bool {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::symlink_metadata(p)
+            .is_ok_and(|m| m.is_dir() && m.permissions().mode() & 0o7777 == PLACEHOLDER_MODE)
+            && std::fs::read_dir(p).is_ok_and(|mut d| d.next().is_none())
+    }
+
     fn copy(from: &Path, to: &Path, snapshot: bool) -> std::io::Result<()> {
         let md = std::fs::symlink_metadata(from)?;
         if md.file_type().is_symlink() {
@@ -1012,8 +1124,10 @@ mod tests {
                 continue;
             }
             let (src, dst) = (e.path(), to.join(e.file_name()));
-            if snapshot && is_vol(&src) {
+            if snapshot && (is_vol(&src) || is_placeholder(&src)) {
+                use std::os::unix::fs::PermissionsExt;
                 std::fs::create_dir(&dst)?;
+                std::fs::set_permissions(&dst, std::fs::Permissions::from_mode(PLACEHOLDER_MODE))?;
             } else {
                 copy(&src, &dst, snapshot)?;
             }
@@ -1078,6 +1192,11 @@ mod tests {
                     std::fs::write(Path::new(dst).join(SUBVOL), "").map_err(io)?;
                     Ok(String::new())
                 }
+                ("stat", ["-c", "%i", "--", p]) => Ok(if is_placeholder(Path::new(p)) {
+                    "2\n".into()
+                } else {
+                    "1000\n".into()
+                }),
                 ("btrfs", ["subvolume", "delete", p]) => {
                     let p = Path::new(p);
                     if !is_vol(p) || nested(p) {
@@ -1091,6 +1210,10 @@ mod tests {
                         .map(|()| String::new())
                 }
                 ("mv", ["--exchange", "--no-target-directory", a, b]) => {
+                    assert!(
+                        !is_placeholder(Path::new(a)) && !is_placeholder(Path::new(b)),
+                        "an exchange with a snapshot's placeholder aborts btrfs's transaction: the filesystem goes read-only"
+                    );
                     let t = PathBuf::from(format!("{a}.x"));
                     std::fs::rename(a, &t).map_err(io)?;
                     std::fs::rename(b, a).map_err(io)?;
@@ -1342,6 +1465,21 @@ mod tests {
         let db = read_db(&r).unwrap_or_default();
         let got = units(&r, &owned(&[&db]), &["var/lib/docker".into(), "srv".into()]);
         assert_eq!(got, ["var/lib/postgres/data", "var/spool/mail"]);
+        // A mount further down an app's directory: what is beside it is
+        // still data in `@`.
+        let got = units(&r, &owned(&[&db]), &["var/lib/docker/overlay2".into()]);
+        assert_eq!(got, ["srv/www", "var/lib/postgres/data", "var/spool/mail"]);
+        put(&r.join("var/lib/docker/volumes/v/x"), "volume");
+        let got = units(&r, &owned(&[&db]), &["var/lib/docker/overlay2".into()]);
+        assert!(
+            got.contains(&"var/lib/docker/volumes".to_owned()),
+            "{got:?}"
+        );
+        assert!(
+            !got.iter()
+                .any(|u| u == "var/lib/docker" || u.starts_with("var/lib/docker/overlay2")),
+            "{got:?}"
+        );
     }
 
     #[test]
@@ -1721,6 +1859,165 @@ mod tests {
             }
             assert!(at > 5, "{at}");
         }
+    }
+
+    #[test]
+    fn a_snapshot_s_placeholders_are_never_exchanged_or_set_aside() {
+        // A snapshot taken after the data became subvolumes holds an empty
+        // stand-in for each; a rollback to it must remove each stand-in,
+        // never rename or exchange it (btrfs refuses the one, and the
+        // other aborts its transaction: the filesystem goes read-only).
+        let w = world();
+        assert!(settle(&w.at("@", B0)).is_ok());
+        w.snapshot(5);
+        written_after(&w);
+        w.rollback(5);
+        let r = w.root("@");
+        let data = r.join("var/lib/postgres/data");
+        assert!(is_placeholder(&data));
+        // A boot of the restored root before the data came: left alone.
+        let m = w.at("@", B1);
+        *m.exec.boots.borrow_mut() = String::new();
+        let got = settle(&m).expect("settled");
+        assert_eq!(got.converted, Vec::<String>::new());
+        assert_eq!(got.left.len(), 1, "{got:?}");
+        // --bring-back: the stand-in holds nothing to keep beside.
+        assert!(ask(&m, None).is_ok());
+        let got = carry(&m, When::Boot).ok().flatten().expect("carried");
+        assert!(got.aside.is_empty() && got.left.is_empty(), "{got:?}");
+        assert!(is_vol(&data));
+        assert_eq!(read(&data.join("base/1")), "rows 2");
+        assert_eq!(settle(&m).ok(), Some(Settled::default()));
+    }
+
+    #[test]
+    fn a_first_boot_carry_cut_off_is_finished_at_the_boot_after() {
+        quiet();
+        let mut at = 1;
+        loop {
+            let w = world();
+            w.snapshot(5);
+            written_after(&w);
+            w.rollback(5);
+            // No shutdown carry (the power went); the first boot's is cut.
+            if !killed_at(at, || carry(&w.at("@", B1), When::Boot)) {
+                break;
+            }
+            let m = w.at("@", "33333333-3333-3333-3333-333333333333");
+            *m.exec.boots.borrow_mut() = format!("-2 {B0}\n-1 {B1}\n 0 x\n");
+            let noted = pending(&m)
+                .ok()
+                .flatten()
+                .is_none_or(|c| same_boot(&c.begun, B1));
+            if !noted {
+                // Cut before the first boot noted its carry (only the
+                // journal was read): nothing tells that no service ran,
+                // so nothing moves on its own, nothing is lost, and
+                // `--bring-back` brings it in.
+                assert_eq!(carry(&m, When::Boot).ok().flatten(), None, "cut at {at}");
+                let kept = w.root(&format!("@.broken-{ID}"));
+                assert_eq!(read(&kept.join("var/lib/postgres/data/base/1")), "rows 2");
+                assert!(ask(&m, None).is_ok());
+            }
+            let got = carry(&m, When::Boot);
+            assert!(
+                got.as_ref()
+                    .is_ok_and(|c| c.as_ref().is_none_or(|c| c.left.is_empty())),
+                "cut at {at}: {got:?}"
+            );
+            let r = w.root("@");
+            assert_eq!(
+                read(&r.join("var/lib/postgres/data/base/1")),
+                "rows 2",
+                "cut at {at}"
+            );
+            assert_eq!(read(&r.join("var/lib/newapp/state")), "new", "cut at {at}");
+            assert!(
+                !r.join(".snapshots/.simurvan-carry").exists(),
+                "cut at {at}"
+            );
+            if noted {
+                restored_as_expected(&w);
+            }
+            at += 1;
+        }
+        assert!(at > 5, "{at}");
+    }
+
+    #[test]
+    fn a_first_boot_carry_that_failed_is_not_retried_once_services_ran() {
+        let w = world();
+        w.snapshot(5);
+        written_after(&w);
+        w.rollback(5);
+        failpoint::arm("appdata:carry-copy");
+        let got = carry(&w.at("@", B1), When::Boot)
+            .ok()
+            .flatten()
+            .expect("ran");
+        failpoint::disarm_all();
+        assert_eq!(got.left.len(), 1, "{got:?}");
+        let c = pending(&w.at("@", B1)).ok().flatten().expect("record kept");
+        assert_eq!(c.begun, "");
+        let m = w.at("@", "33333333-3333-3333-3333-333333333333");
+        *m.exec.boots.borrow_mut() = format!("-1 {B1}\n 0 x\n");
+        assert_eq!(carry(&m, When::Boot).ok().flatten(), None);
+    }
+
+    #[test]
+    fn a_bring_back_cut_off_anywhere_is_finished_at_the_next_boot() {
+        quiet();
+        let mut at = 1;
+        loop {
+            let w = world();
+            w.snapshot(5);
+            written_after(&w);
+            w.rollback(5);
+            put(&w.root("@/var/lib/postgres/data/base/1"), "rows since");
+            let m = w.at("@", B1);
+            assert!(ask(&m, None).is_ok());
+            if !killed_at(at, || carry(&m, When::Boot)) {
+                break;
+            }
+            let got = carry(&w.at("@", B1), When::Boot);
+            assert!(
+                got.as_ref()
+                    .is_ok_and(|c| c.as_ref().is_none_or(|c| c.left.is_empty())),
+                "cut at {at}: {got:?}"
+            );
+            let r = w.root("@");
+            assert_eq!(
+                read(&r.join("var/lib/postgres/data/base/1")),
+                "rows 2",
+                "cut at {at}"
+            );
+            let aside = format!("var/lib/postgres/.data.simurvan-kept-{ID}/base/1");
+            assert_eq!(read(&r.join(aside)), "rows since", "cut at {at}");
+            assert_eq!(read(&r.join("var/lib/newapp/state")), "new", "cut at {at}");
+            assert!(
+                !r.join(".snapshots/.simurvan-carry").exists(),
+                "cut at {at}"
+            );
+            at += 1;
+        }
+        assert!(at > 5, "{at}");
+    }
+
+    #[test]
+    fn started_after_boot_the_service_only_arms_its_stop() {
+        use crate::fake::Script;
+        let t = tempfile::tempdir().expect("temp dir");
+        let at = |s: Script| Machine {
+            root: t.path().to_owned(),
+            exec: s,
+            arch: crate::Arch::X86_64,
+        };
+        let m = at(Script::default().out("systemctl is-active --quiet sysinit.target", ""));
+        assert!(!at_early_boot(&m));
+        let m = at(Script::default().fail("systemctl is-active --quiet sysinit.target", ""));
+        assert!(at_early_boot(&m));
+        let m = at(Script::default().out("systemctl start simurvan-appdata.service", ""));
+        assert!(arm_shutdown(&m).is_ok() && m.exec.done());
     }
 
     #[test]

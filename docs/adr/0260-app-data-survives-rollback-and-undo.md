@@ -39,7 +39,9 @@ databases: principled, efficient, and transparent.
    below one (`/var/lib/docker`, `/var/lib/postgres/data`, `/srv/www`).
    pacman's database is the truth of ownership, as for `pacman -Qo`; the
    rule names no app, so it covers apps that do not exist yet. Paths
-   mounted from elsewhere are not in `@` and are left alone. System state
+   mounted from elsewhere are not in `@` and are left alone; a directory
+   with a mount further down is not one unit, each of its entries beside
+   the mount is. System state
    (`/usr`, `/etc`, `/boot`'s kernel copy, package files anywhere, the
    three records) goes back with a rollback and an undo as before.
 2. **Each data unit is its own subvolume nested in `@`.**
@@ -77,16 +79,30 @@ databases: principled, efficient, and transparent.
    `boot_id`. The data units move from the kept root into `@` while the
    machine shuts down: the same service's stop runs after every ordinary
    service has stopped (they are ordered after `sysinit.target`, the
-   service before it), so nothing writes them. A subvolume moves by one
+   service before it), so nothing writes them. On the boot the update
+   that brought the service was installed in, it is enabled but not
+   running, so `simurvan rollback` starts it (its start does nothing
+   outside early boot: `sysinit.target` is already active) and its stop
+   runs at this shutdown. A subvolume moves by one
    rename across subvolumes (`btrfs_rename` allows a subvolume root to),
    O(1) whatever its size; a unit not yet a subvolume (made since the
-   boot) is reflinked into a new subvolume. The restored root's copy of a
-   unit (snapshot N's, still in snapshot N) is set aside first and removed
-   once the unit is in place. Each step is recorded before it is taken, so
+   boot) is reflinked into a new subvolume. In a snapshot taken after the
+   units became subvolumes, each unit is btrfs's empty stand-in for a
+   nested subvolume (inode 2, `BTRFS_EMPTY_SUBVOL_DIR_OBJECTID`): btrfs
+   refuses to rename it, and an exchange with it aborts the transaction
+   and leaves the filesystem read-only, so it is only ever removed with
+   `rmdir` (`btrfs_unlink_subvol`), never set aside, exchanged or made a
+   subvolume. Until its data comes, nothing can write into it, so a
+   service cannot start a second copy of its data beside the real one.
+   A copy of the unit from an older snapshot is set aside first and
+   removed once the unit is in place (snapshot N still has it). Each step is recorded before it is taken, so
    a cut-off is finished by the next run. After a power cut before the
    shutdown, the restored root's first boot does it before any service,
    when `journalctl --list-boots` says the boot before it was the
-   rollback's. At any later moment the restored system may have written in
+   rollback's; the record notes that boot before it moves anything, so
+   when that early carry is itself cut off (no service ran either) the
+   boot after finishes it. An early carry that ends with a place left
+   clears the note, since services start next. At any later moment the restored system may have written in
    those places, so nothing moves on its own; `simurvan doctor` says so,
    and `sudo simurvan rollback --bring-back` moves them at the next boot,
    keeping what the restored system wrote beside each one as

@@ -533,6 +533,11 @@ pub fn rollback(number: Option<u32>, list: bool, factory: bool, json: bool) -> E
             for line in data_preview(&appdata::preview(&m, done.number)) {
                 say!("{line}");
             }
+            if let Err(e) = appdata::arm_shutdown(&m) {
+                tell!(
+                    "warning: the move of app and service data at shutdown could not be set up ({e}); after the restart, `sudo simurvan rollback --bring-back` moves it"
+                );
+            }
             say!("Reboot now: `systemctl reboot`.");
             ExitCode::SUCCESS
         }
@@ -599,6 +604,11 @@ pub fn appdata(when: &str) -> ExitCode {
     } else {
         appdata::When::Boot
     };
+    // Started after boot (to arm its stop): nothing to do at start, as
+    // services are running.
+    if at == appdata::When::Boot && !appdata::at_early_boot(&m) {
+        return ExitCode::SUCCESS;
+    }
     let mut code = ExitCode::SUCCESS;
     match appdata::carry(&m, at) {
         Ok(Some(c)) => {
