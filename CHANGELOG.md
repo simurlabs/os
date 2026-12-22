@@ -11,6 +11,11 @@ versioning: [SemVer](https://semver.org).
 - `simurvan-status`'s RC-12 tests waited 5 s to see a stopped process end; on a loaded runner that end was seen later. They now wait up to 30 s, still under the 60 s the process would live unstopped, and say the process's state when they fail.
 - Tests: `tests/menu_perf_test.sh` (the p95 rank), `simurvan-status` `exec::tests`.
 
+### Fixed (Icons are smooth; ADR 0262)
+
+- The shell's icons (the bar, panels, menu, OSD and the bar's Simurgh) were drawn with no antialiasing on a GPU, so their edges looked stair-stepped, most at fractional scales. They are now drawn with Qt's curve renderer, smooth at every scale; under a software scene graph they keep the default renderer, which already antialiases there.
+- Tests: `tests/shell_icons_smooth_test.sh` (every Shape's renderer) and `tests/shell_icons_draw_test.sh` (the real icons drawn on their first frame on Mesa's GL and the software scene graph: none blank, all smooth).
+
 ### Added (Automatic power profiles; ADR 0261)
 
 - On a laptop the power profile now follows the power: performance on the charger, balanced on battery, power saver at 20 percent or less (until 23, so it never flips back and forth at the line). It changes only when you plug in, unplug or the battery crosses low, so a mode you pick in Battery holds until then, and the panel says so quietly under the modes.
