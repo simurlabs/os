@@ -10,6 +10,37 @@ versioning: [SemVer](https://semver.org).
 - The Wi-Fi panel's traffic graph no longer starts over each time the panel opens: it is the last 40 seconds as they were. Each speed is measured over the real time between two readings, so a late reading or a machine that slept no longer draws a false spike.
 - Tests: `tests/shell_logic_test.sh`.
 
+### Fixed (The Display icon and the Simurgh show again; ADR 0267)
+
+- After the smooth-icons update some bar icons (Display, the Simurgh) were blank on an Intel GPU: the curve renderer drew nothing there. Icons are now drawn with the renderer that draws everywhere and smoothed by multisampling, so they are both shown and smooth.
+- Tests: `tests/shell_icons_smooth_test.sh`, `tests/shell_icons_draw_test.sh`.
+
+### Changed (The battery icon is the charge; ADR 0270)
+
+- The bar's battery fills to the exact charge. On the charger a bolt sits inside it, and it turns green while charging; plugging in or out shows at once.
+- Tests: `tests/shell_battery_test.sh`.
+
+### Changed (The sound icon follows the volume; ADR 0269)
+
+- The bar's sound icon and the volume OSD show the level: a filled speaker whose waves light one by one as the volume rises. Muted, it is the same speaker, empty inside, with a cross in front of it.
+- Tests: `tests/shell_sound_test.sh`.
+
+### Changed (The Wi-Fi icon is a fan; ADR 0268)
+
+- The bar's Wi-Fi icon is a filled fan lit as far as the signal reaches. Off or disconnected it is the same fan, empty inside, with a line across it.
+- Tests: `tests/shell_wifi_test.sh`.
+
+### Fixed (Bluetooth pairs with phones and other devices; ADR 0264)
+
+- Pairing a phone, and most other devices, always failed: BlueZ pairs only through an agent that answers its questions (is this the code the phone shows? what PIN?), and Simurvan had none. `simurvan bluetooth agent` is now that agent, run by the shell from its start. A phone's code opens the Bluetooth panel with Pair and Cancel; a PIN or code is typed there; a device you say yes to is trusted. The panel stops looking for devices before it pairs, which some adapters need, and says on the row when a pairing fails.
+- A pairing question keeps the keyboard (Enter pairs, a PIN types into its field) and closes the Simurvan menu if it was open.
+- Tests: `crates/simurvan-cli/tests/bt_agent.rs` (the agent against a stand-in BlueZ on a private bus: yes, no and no answer), `tests/shell_bluetooth_test.sh`, `tests/shell_logic_test.sh`.
+
+### Fixed (Bluetooth and the system tray show on the bar; ADR 0263)
+
+- Bluetooth was never on the bar, and neither was the system tray: both are loaded a moment after the bar, and their slot took its width from the cell's visibility, which reads hidden while the slot is hidden, so neither ever appeared. Each now says whether it has something to show (an adapter; an app in the tray) and the bar sizes it by that.
+- Tests: `tests/shell_bar_late_cells_test.sh` (the files, and the bar's own Loader lines run under Qt).
+
 ### Changed (The live speed check warns on pull requests; ADR 0265)
 
 - CI's live speed check of the menu and the panels no longer blocks a pull request: there a result over its limit is a warning. On main it still fails the run, so packages still wait on it. Every other check still blocks.

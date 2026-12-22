@@ -201,6 +201,25 @@ Singleton {
         onTriggered: watch.running = true
     }
 
+    // On the charger (ADR 0270): UPower's own power-source reading when
+    // its daemon answers, else the battery's state. A laptop drawing more
+    // than its charger gives reads "discharging" while plugged in.
+    readonly property bool plugged: {
+        const d = UPower.displayDevice;
+        if (d !== null && d.ready && d.isPresent)
+            return !UPower.onBattery;
+        return battery !== null && battery.state !== "discharging" && battery.state !== "unknown";
+    }
+
+    // The charger plugged in or out shows at once (ADR 0270), not at the
+    // next 2 s read: UPower says so on D-Bus, and one status read follows.
+    Connections {
+        target: UPower
+        function onOnBatteryChanged() {
+            once.running = true;
+        }
+    }
+
     Process {
         id: once
         command: ["simurvan", "status"]

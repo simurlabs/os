@@ -90,17 +90,26 @@ bg, fg = 0x1A, 0xE8
 fails = 0
 for cell in range(12):
     x0 = 6 + cell * 32
-    ink = partial = 0
+    # Smooth is judged on the edge (ADR 0268: a filled icon has a solid
+    # inside): of the ink pixels that touch the background, at least a
+    # third are partial; drawn with no antialiasing, none are. Partial
+    # pixels inside the ink are not counted.
+    ink = partial = edge = 0
+    def lit(x, y):
+        return 0 <= x < w and 0 <= y < h and rows[y][x] > bg + 12
     for y in range(6, 26):
         for x in range(x0, min(x0 + 20, w)):
             v = rows[y][x]
             if v > bg + 12:
                 ink += 1
-                if v < fg - 24:
-                    partial += 1
-    smooth = ink and partial / ink >= 0.25
+                if not all(lit(x + dx, y + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                    edge += 1
+                    # Only a partial pixel on the edge is antialiasing.
+                    if v < fg - 24:
+                        partial += 1
+    smooth = edge and partial / edge >= 0.33
     ok = ink >= 12 and smooth
-    print(("ok   " if ok else "FAIL ") + f"{mode} cell {cell + 1}: ink {ink} px, partial {partial} px")
+    print(("ok   " if ok else "FAIL ") + f"{mode} cell {cell + 1}: ink {ink} px, edge {edge} px, partial on the edge {partial} px")
     fails += not ok
 sys.exit(1 if fails else 0)
 PY

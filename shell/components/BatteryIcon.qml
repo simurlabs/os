@@ -1,54 +1,78 @@
 import QtQuick
-import "Icons.js" as Icons
+import QtQuick.Shapes
 
-// Battery drawn to scale: the inner bar is the charge. A bolt sits beside
-// it while charging. Same 1.75 stroke as the line icons.
+// The battery (ADR 0270), as the Wi-Fi fan and the speaker (ADR 0268,
+// 0269): the body outlined, its inside faint and filled from the left to
+// the exact charge. Plugged in, a bolt sits in the middle, cut out of the
+// charge where they meet, so it reads on any level; while charging the
+// charge and the bolt take `boltColor`. Low is the cell's colour (the
+// bar's danger ink).
+// Smooth as every icon (ADR 0267).
 Item {
     id: root
     property real percent: 100
+    // Charging now.
     property bool charging: false
+    // On the charger, charging or not (full, or held by a charge limit).
+    property bool plugged: charging
     property color color: "transparent"
     property color boltColor: color
     property real size: 20
 
     readonly property real u: size / 24
+    readonly property real level: Math.max(0, Math.min(100, percent)) / 100
+    // The inside on the 26 x 24 grid, and how far the charge reaches.
+    readonly property real ix: 3.75
+    readonly property real iy: 7.75
+    readonly property real iw: 15.75
+    readonly property real ih: 8.5
+    // Exactly the charge: every percent moves it, 1% included.
+    readonly property real fillW: iw * level
+    readonly property string bolt: "M13.4 6.6L7.9 13H11.3L10.1 17.4L15.6 11H12.2Z"
+    readonly property color faint: Qt.rgba(color.r, color.g, color.b, 0.22)
 
-    implicitWidth: 26 * u + (charging ? 14 * u : 0)
+    function rect(x, y, w, h) {
+        return "M" + x.toFixed(2) + " " + y.toFixed(2) + "H" + (x + w).toFixed(2) + "V" + (y + h).toFixed(2) + "H" + x.toFixed(2) + "Z";
+    }
+
+    implicitWidth: 26 * u
     implicitHeight: size
+    layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
+    layer.samples: 4
+    layer.smooth: true
 
-    Rectangle {
-        id: body
-        x: 1.5 * root.u
-        y: 6.5 * root.u
-        width: 18 * root.u
-        height: 11 * root.u
-        radius: 2.5 * root.u
-        color: "transparent"
-        border.color: root.color
-        border.width: 1.75 * root.u
-    }
-    Rectangle {
-        x: 21.4 * root.u
-        y: 10.25 * root.u
-        width: 1.9 * root.u
-        height: 3.5 * root.u
-        radius: 0.9 * root.u
-        color: root.color
-    }
-    Rectangle {
-        x: body.x + 3 * root.u
-        y: body.y + 3 * root.u
-        width: Math.max(1.5 * root.u, 12 * root.u * Math.max(0, Math.min(100, root.percent)) / 100)
-        height: 5 * root.u
-        radius: 1 * root.u
-        color: root.color
-    }
-    Icon {
-        visible: root.charging
-        x: 24 * root.u
-        y: 5 * root.u
-        name: "zap"
-        size: 14 * root.u
-        color: root.boltColor
+    Shape {
+        width: 26
+        height: 24
+        scale: root.u
+        transformOrigin: Item.TopLeft
+        preferredRendererType: Shape.GeometryRenderer
+        // The body and its terminal.
+        ShapePath {
+            strokeColor: root.color
+            strokeWidth: 1.75
+            joinStyle: ShapePath.RoundJoin
+            fillColor: "transparent"
+            PathSvg { path: "M4 5.5H19.25Q21.25 5.5 21.25 7.5V16.5Q21.25 18.5 19.25 18.5H4Q2 18.5 2 16.5V7.5Q2 5.5 4 5.5Z" }
+        }
+        ShapePath {
+            strokeWidth: -1
+            fillColor: root.color
+            PathSvg { path: "M22.5 10H23.25Q24.25 10 24.25 11V13Q24.25 14 23.25 14H22.5Z" }
+        }
+        // The empty part, faint.
+        ShapePath {
+            strokeWidth: -1
+            fillColor: root.faint
+            PathSvg { path: root.fillW < root.iw ? root.rect(root.ix + root.fillW, root.iy, root.iw - root.fillW, root.ih) : "M0 0Z" }
+        }
+        // The charge, with the bolt cut out where they meet and solid
+        // where it is over the empty part; while charging, in boltColor.
+        ShapePath {
+            strokeWidth: -1
+            fillColor: root.charging ? root.boltColor : root.color
+            fillRule: ShapePath.OddEvenFill
+            PathSvg { path: (root.fillW > 0 ? root.rect(root.ix, root.iy, root.fillW, root.ih) : "") + (root.plugged ? root.bolt : "") + (root.fillW > 0 || root.plugged ? "" : "M0 0Z") }
+        }
     }
 }

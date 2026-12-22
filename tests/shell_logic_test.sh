@@ -534,6 +534,11 @@ ok("0212: the sink is the device by its address", isSound({ "api.bluez5.address"
 ok("0212: or by its name when the sink has no address", isSound({}, "Sony", "AA", "Sony") && !isSound(null, "Speakers", "AA", "Sony") && !isSound({}, "", "AA", ""));
 ok("0212: seconds left count down to 0", secondsLeft(0, 0, 30000) === 30 && secondsLeft(0, 2500, 30000) === 28 && secondsLeft(0, 31000, 30000) === 0);
 ok("0212: devices without a name are counted in words", unnamedNote(0) === "" && unnamedNote(1) === "and 1 device without a name" && unnamedNote(3) === "and 3 devices without a name");
+ok("0264: the question says who and what", askTitle({ ask: "confirm", name: "Pixel 8" }) === "Pair with Pixel 8?" && askTitle({ ask: "authorize", name: "Pixel 8" }) === "Pixel 8 wants to pair" && askTitle({ show: "passkey", name: "K380" }) === "Type this code on K380" && askTitle({ ask: "pin", name: "" }) === "PIN for A device" && askTitle(null) === "");
+ok("0264: the code is checked against the device", askNote({ ask: "confirm", name: "Pixel 8" }) === "Pair only if Pixel 8 shows the same code." && askNote({ show: "pin" }) === "Then press Enter on it.");
+ok("0264: the code as a phone shows it", spacedCode("004242") === "004 242" && spacedCode("1234") === "1234" && spacedCode(undefined) === "");
+ok("0264: only a PIN or code is typed", asksText({ ask: "pin" }) && asksText({ ask: "passkey" }) && !asksText({ ask: "confirm" }) && !asksText(null));
+ok("0264: what is typed is checked", typedOk({ ask: "passkey" }, "012345") && !typedOk({ ask: "passkey" }, "1234567") && !typedOk({ ask: "passkey" }, "12a") && typedOk({ ask: "pin" }, "0000") && !typedOk({ ask: "pin" }, "") && !typedOk({ ask: "pin" }, "12345678901234567"));
 ')
 check "ADR 0212: the Bluetooth page reads its words from Bt.js" grep -qF 'import "../../services/Bt.js" as Bt' "$ROOT/shell/panels/pages/BluetoothPage.qml"
 

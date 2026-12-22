@@ -1,6 +1,6 @@
 # ADR 0262: Icons are drawn smooth
 
-- Status: proposed (2026-12-22)
+- Status: superseded by ADR 0267 (2026-12-23)
 - Date: 2026-12-22
 - Amends: ADR 0187 (the default renderer for every Shape), ADR 0239 (the bar's Simurgh)
 - Changes: `shell/components/Icon.qml`, `WifiIcon.qml`, `SimurghMark.qml`; new `tests/shell_icons_smooth_test.sh`

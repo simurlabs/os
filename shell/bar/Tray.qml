@@ -13,7 +13,9 @@ Row {
     id: root
     property var barWindow: null
     height: parent ? parent.height : 34
-    visible: SystemTray.items.values.length > 0
+    // Bar.qml's Loader sizes the tray by this (ADR 0263).
+    readonly property bool shown: SystemTray.items.values.length > 0
+    visible: shown
 
     Repeater {
         model: SystemTray.items

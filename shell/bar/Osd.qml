@@ -98,6 +98,16 @@ PanelWindow {
             name: win.icon
             size: 20
             color: win.alert ? Theme.danger : Theme.accent
+            // Sound draws its own icon, lit by the volume (ADR 0269).
+            opacity: win.kind === "sound" ? 0 : 1
+        }
+        SoundIcon {
+            anchors.fill: ic
+            visible: win.kind === "sound"
+            volume: win.vol
+            muted: win.muted || win.vol === 0
+            size: 20
+            color: win.alert ? Theme.danger : Theme.accent
         }
         Label {
             anchors.left: ic.right

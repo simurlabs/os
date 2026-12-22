@@ -600,10 +600,12 @@ PanelWindow {
             Sep { visible: win.full }
 
             // The system tray: apps that live in the background. Loaded a
-            // moment after the bar, like Bluetooth (it asks D-Bus).
+            // moment after the bar, like Bluetooth (it asks D-Bus). Sized by
+            // the cell's own `shown`, never its `visible`, which reads false
+            // inside a hidden Loader and kept it hidden forever (ADR 0263).
             Loader {
                 height: parent.height
-                width: item && item.visible ? item.implicitWidth : 0
+                width: item && item.shown ? item.implicitWidth : 0
                 visible: width > 0
                 active: bluetoothLater.done
                 asynchronous: true
@@ -659,7 +661,7 @@ PanelWindow {
                 page: "sound"
                 screenName: win.screenName
                 label: "Sound, " + (muted ? "muted" : Math.round((win.sink && win.sink.audio ? win.sink.audio.volume : 0) * 100) + " percent")
-                Icon { anchors.verticalCenter: parent.verticalCenter; name: cell5.muted ? "volume-x" : "volume"; size: 16; color: cell5.ink }
+                SoundIcon { anchors.verticalCenter: parent.verticalCenter; volume: win.sink && win.sink.audio ? win.sink.audio.volume : 0; muted: cell5.muted; size: 20; color: cell5.ink }
                 Label {
                     anchors.verticalCenter: parent.verticalCenter
                     visible: win.full && !cell5.muted
@@ -674,9 +676,10 @@ PanelWindow {
             // Bluetooth: Quickshell's Bluetooth is asked a moment after the
             // bar is up, never while the shell loads (a missing BlueZ must
             // not hold the first frame, as with power profiles: ADR 0036).
+            // Sized by the cell's `shown` (ADR 0263), like the tray.
             Loader {
                 height: parent.height
-                width: item && item.visible ? item.implicitWidth : 0
+                width: item && item.shown ? item.implicitWidth : 0
                 visible: width > 0
                 active: bluetoothLater.done
                 asynchronous: true
@@ -710,7 +713,8 @@ PanelWindow {
                 }
             }
 
-            // Battery: the level, red when low.
+            // Battery: the charge to scale, red when low, a bolt on the
+            // charger, green while charging (ADR 0270).
             BarCell {
                 id: cell7
                 letter: "P"
@@ -724,6 +728,7 @@ PanelWindow {
                     anchors.verticalCenter: parent.verticalCenter
                     percent: Status.battery ? Status.battery.percent : 0
                     charging: cell7.charging
+                    plugged: Status.plugged
                     color: cell7.ink
                     boltColor: cell7.alert ? Theme.danger : Theme.success
                 }

@@ -14,7 +14,7 @@
 set -uo pipefail
 ROOT=${SHELL_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 python3 - "$ROOT" <<'PY'
-import os, sys
+import os, re, sys
 root = sys.argv[1]
 def rd(p):
     try:
@@ -63,6 +63,49 @@ ok("not trusted is said", "Not trusted" in page)
 ok("the keyboard follows a device between groups", "root.chosen = device.address" in page and "function refind()" in page and "onActiveFocusItemChanged" in page)
 ok("looking stops when the panel closes", "Component.onDestruction: if (adapter && adapter.discovering) adapter.discovering = false" in page)
 ok("key hints name every key", all(k in page for k in ['"Trust"', '["Del", "Forget"]', '"Look"', '"Show"']))
+
+# ADR 0264: pairing goes through Simurvan's own agent, and the person.
+agent = rd("shell/services/BtAgent.qml")
+shellqml = rd("shell/shell.qml")
+cli = rd("crates/simurvan-cli/src/main.rs")
+rs = rd("crates/simurvan-cli/src/bt_agent.rs")
+ok("ADR 0264: the shell runs the pairing agent", '["simurvan", "bluetooth", "agent"]' in agent and "stdinEnabled: true" in agent and "SplitParser" in agent)
+ok("ADR 0264: the agent runs from the shell's start, not only with the panel", "BtAgent.ready;" in shellqml)
+ok("ADR 0264: the agent is started again when it stops, waiting longer each time up to 5 minutes", "onExited:" in agent and "proc.running = true" in agent and "root.wait = Math.min(root.wait * 2, 300000)" in agent and "interval: root.wait" in agent)
+ok("ADR 0264: a question opens the Bluetooth panel", 'Ui.open("bluetooth")' in agent)
+ok("ADR 0264: answers go back as `<id> yes [value]` or `<id> no`", '" yes"' in agent and '" no"' in agent and "proc.write(" in agent)
+ok("ADR 0264: BlueZ's cancel takes the question away", "m.cancel === 0 || root.question.id === m.cancel" in agent)
+ok("ADR 0264: `simurvan bluetooth agent` exists", "Bluetooth(BluetoothCmd)" in cli and "bt_agent::run()" in cli)
+ok("ADR 0264: it registers as BlueZ's default agent that shows and takes codes",
+   '"RegisterAgent"' in rs and '"RequestDefaultAgent"' in rs and 'CAPABILITY: &str = "KeyboardDisplay"' in rs)
+ok("ADR 0264: it answers every question BlueZ asks",
+   all(f in rs for f in ["fn request_pin_code", "fn display_pin_code", "fn request_passkey", "fn display_passkey",
+                          "fn request_confirmation", "fn request_authorization", "fn authorize_service", "fn cancel", "fn release"]))
+ok("ADR 0264: it registers again after bluetoothd restarts", "receive_name_owner_changed_with_args" in rs)
+ok("ADR 0264: the panel shows the code and asks Pair or Cancel",
+   "BtAgent.question !== null" in page and "Bt.spacedCode(" in page and 'text: ask.q && (ask.q.ask === "service") ? "Allow" : "Pair"' in page and "BtAgent.answer(false)" in page)
+ok("ADR 0264: a PIN or code is typed in the panel", "Bt.asksText(" in page and "Bt.typedOk(q, typed.text)" in page)
+ok("ADR 0264: looking stops before pairing", page.find("root.stopLooking();\n            d.trusted = true;") > 0)
+ok("ADR 0264: a failed pairing is said on its row", "function onPairingChanged()" in page and "Couldn't pair" in page)
+ok("ADR 0264: Enter on Cancel cancels: the buttons never hand Enter to the question", "Keys.forwardTo: [ask]" not in page and page.count("Keys.onEscapePressed: ask.no()") == 2)
+ok("ADR 0264: the device is kept before the answer takes the question away",
+   0 < page.find("if (q.address) root.pairing = q.address;") < page.find("BtAgent.answer(true,"))
+ok("ADR 0264: a pairing question stops looking, and opening the panel for one does not start it",
+   "a.discovering = false;" in agent and "if (!root.on || BtAgent.question !== null) return;" in page and "if (q !== null) {\n                root.stopLooking();" in page)
+ok("ADR 0264: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0264-bluetooth-pairs-through-the-person.md"))
+   and "0264-bluetooth-pairs-through-the-person.md" in rd("docs/adr/README.md"))
+
+# Greptile on #321: a pairing question keeps the keys, and the menu gives
+# way to it.
+bpage = rd("shell/panels/pages/BluetoothPage.qml")
+bagent = rd("shell/services/BtAgent.qml")
+ok("the page's first stop is the question while one is asked, else the switch",
+   "property Item first: ask.visible ? ask.target : radio" in bpage)
+ok("the question's stop: the field, else Pair, else Done for a code only shown",
+   "readonly property Item target: Bt.asksText(q) ? typed.input : q && q.show ? cancelButton : pairButton" in bpage
+   and "id: cancelButton" in bpage and "ask.target.forceActiveFocus()" in bpage)
+ok("a pairing question closes the menu before it opens the page",
+   re.search(r"root\.question = m;\s*(//[^\n]*\n\s*)*Ui\.launcherOpen = false;\s*Ui\.open\(\"bluetooth\"\);", bagent) is not None)
 
 print(f"shell bluetooth: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
