@@ -179,10 +179,11 @@ FocusScope {
             visible: row.net && row.net.active && row.net.known && hover.hovered && !row.busy && !row.armed
             name: "x"
             label: "Forget " + (row.net ? row.net.ssid : "")
-            implicitWidth: 24
-            implicitHeight: 24
+            // Saman (2026-12-24): as large as the lock beside it.
+            implicitWidth: 15
+            implicitHeight: 15
             radius: width / 2
-            size: 12
+            size: 9
             color: Qt.alpha(Theme.text, 0.10)
             onClicked: Status.forget(row.net.ssid)
         }
