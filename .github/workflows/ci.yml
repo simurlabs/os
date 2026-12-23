@@ -118,8 +118,6 @@ jobs:
       - run: bash tests/shell_hci_test.sh
       # ADR 0201: the Battery panel.
       - run: bash tests/shell_battery_test.sh
-      # ADR 0274: one width for every panel.
-      - run: bash tests/shell_panel_size_test.sh
       # ADR 0203: the Display panel.
       - run: bash tests/shell_display_test.sh
       - run: bash tests/shell_keyboard_test.sh
@@ -464,6 +462,10 @@ jobs:
       # panel over, warm tips (qmltestrunner, offscreen, software renderer).
       - name: The bar's cells (qmltestrunner)
         run: pacman -S --noconfirm --needed qt6-declarative && bash tests/bar_cell_test.sh
+      # ADR 0274: one width for every panel; the card scrolls the least to
+      # the focused row (qmltestrunner, offscreen, software renderer).
+      - name: One panel width and its scrolling (qmltestrunner)
+        run: pacman -S --noconfirm --needed qt6-declarative && bash tests/shell_panel_size_test.sh
       # ADR 0257: the About room: the logo drawn at the screen's pixels and
       # as sharp as the vector allows at 1x, 1.5x and 2x, every row from
       # the machine, missing rows hidden, copy, keys, right to left

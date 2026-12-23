@@ -160,35 +160,22 @@ PanelWindow {
 
                 // The page scrolls when it is longer than the card; the
                 // focused row is kept in view (reveal).
-                Flickable {
+                PanelFrame {
                     id: frame
                     anchors.fill: parent
-                    contentWidth: width
                     contentHeight: page.height
-                    interactive: contentHeight > height + 1
-                    boundsBehavior: Flickable.StopAtBounds
-                    flickableDirection: Flickable.VerticalFlick
-                    clip: false
 
-                    function reveal(item) {
-                        if (!item || !interactive || !scope.isAncestorOf(item)) return;
-                        const r = item.mapToItem(page, 0, 0, item.width, item.height);
-                        if (r.y < contentY) contentY = Math.max(0, r.y - 8);
-                        else if (r.y + r.height > contentY + height)
-                            contentY = Math.min(contentHeight - height, r.y + r.height - height + 8);
+                    Loader {
+                        id: page
+                        width: frame.width
+                        height: item ? item.implicitHeight : 0
+                        focus: true
+                        source: win.open ? Qt.resolvedUrl("pages/" + Ui.page.charAt(0).toUpperCase() + Ui.page.slice(1) + "Page.qml") : ""
+                        onLoaded: Qt.callLater(() => {
+                            frame.reset();
+                            if (item && item.first) item.first.forceActiveFocus();
+                        })
                     }
-
-                Loader {
-                    id: page
-                    width: frame.width
-                    height: item ? item.implicitHeight : 0
-                    focus: true
-                    source: win.open ? Qt.resolvedUrl("pages/" + Ui.page.charAt(0).toUpperCase() + Ui.page.slice(1) + "Page.qml") : ""
-                    onLoaded: Qt.callLater(() => {
-                        frame.contentY = 0;
-                        if (item && item.first) item.first.forceActiveFocus();
-                    })
-                }
                 }
                 readonly property Item focused: scope.Window.activeFocusItem
                 onFocusedChanged: frame.reveal(focused)
