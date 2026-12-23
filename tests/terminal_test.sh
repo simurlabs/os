@@ -53,10 +53,14 @@ def session(keys, wait=1.2):
         os.chdir(home)
         os.execve("/bin/bash", ["bash", "--noprofile", "--rcfile", init, "-i"], env)
     out = b""
-    def drain(t):
+    def drain(t, until=None):
+        # Read for t seconds, or (with until) only until the screen shows
+        # what the step waits for: a slow runner never cuts a step short.
         nonlocal out
         end = time.time() + t
         while time.time() < end:
+            if until is not None and re.search(until, plain(out.decode("utf-8", "replace"))):
+                return
             r, _, _ = select.select([fd], [], [], 0.05)
             if r:
                 try:
@@ -68,9 +72,9 @@ def session(keys, wait=1.2):
         if callable(k):
             k()
             continue
-        k, t = k if isinstance(k, tuple) else (k, 0.45)
+        k, t, until = (k + (None,))[:3] if isinstance(k, tuple) else (k, 0.45, None)
         os.write(fd, k.encode())
-        drain(t)
+        drain(t, until)
     os.write(fd, b"exit\r")
     drain(0.5)
     try:
@@ -127,7 +131,9 @@ os.remove(foot_theme)
 out = session(["cd '$(touch PWNED)'\r", "true\r"])
 ok("a folder's name is shown, never run", not os.path.exists(os.path.join(home, "PWNED"))
    and not os.path.exists(os.path.join(bad, "PWNED")) and "$(touch PWNED)" in plain(out))
-out = session([("sleep 5\r", 5.6)])
+# Wait for the next prompt (up to 30 s), not a fixed 5.6 s: on a busy
+# runner the prompt came back late and the line was not drawn yet.
+out = session([("sleep 5\r", 30, r"~  5s ›")])
 ok("how long a command took shows past five seconds", re.search(r"~  5s ›", plain(out)) is not None, plain(out)[-120:])
 out = session(["echo a\r", "echo b\r"])
 ok("no time shown for quick commands", not re.search(r"\d+s ›", plain(out)))
