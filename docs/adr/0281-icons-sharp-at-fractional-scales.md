@@ -17,11 +17,15 @@ softening on top of the multisampled edge.
 
 ## Decision
 
-Each Shape's layer is one texel for each screen pixel
-(`layer.textureSize` from `Screen.devicePixelRatio`) and is read as it
-is (`layer.smooth: false`); the icon's own size is rounded to whole
-screen pixels. The edge keeps its 4x multisampled smoothing; nothing
-resamples it again. At a whole scale (1 or 2) nothing changes.
+Each Shape's layer is one texel for each pixel of its window
+(`layer.textureSize` from the window's own ratio, `QsWindow`'s
+`devicePixelRatio`, 1.25; not `Screen.devicePixelRatio`, which can say
+2 for a window drawn at 1.25), and the icon's own size is rounded to
+whole window pixels. Shown at its own size the layer is read texel for
+texel (`layer.smooth` off); while a parent scales it (a press, the
+bar's shrink) it is smoothed, so no row or column is skipped as it
+moves. The edge keeps its 4x multisampled smoothing. At a whole scale
+(1 or 2) nothing changes.
 
 ## Consequences
 

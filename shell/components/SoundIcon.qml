@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Window
+import Quickshell
 import QtQuick.Shapes
 
 // Sound (ADR 0269), as the Wi-Fi fan (ADR 0268): a filled speaker and
@@ -20,9 +20,20 @@ Item {
     layer.samples: 4
     // ADR 0281: one texel for each pixel of the screen, read as it is (a
     // smoothed layer went soft at a fractional scale such as 1.25).
-    readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+    // The window's own ratio (1.25), not the screen's whole number above
+    // it (Screen.devicePixelRatio can say 2 for a window drawn at 1.25).
+    readonly property real dpr: root.QsWindow.window && root.QsWindow.window.devicePixelRatio > 0 ? root.QsWindow.window.devicePixelRatio : 1
+    // Shown at its own size, the layer is read texel for texel; scaled by
+    // a parent (a press, the bar's shrink) it is smoothed, so no row or
+    // column is skipped while it moves.
+    readonly property real sceneScale: {
+        let s = root.scale;
+        for (let p = root.parent; p; p = p.parent)
+            s *= p.scale;
+        return s;
+    }
     layer.textureSize: Qt.size(Math.round(width * dpr), Math.round(height * dpr))
-    layer.smooth: false
+    layer.smooth: Math.abs(root.sceneScale - 1) > 0.001
 
     // How many waves the volume lights.
     readonly property int waves: muted || volume <= 0 ? 0 : volume < 0.34 ? 1 : volume < 0.67 ? 2 : 3
