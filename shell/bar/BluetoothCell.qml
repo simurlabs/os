@@ -22,7 +22,8 @@ BarCell {
         on: root.on
         connected: root.connected > 0
         searching: root.on && root.adapter.discovering
-        size: 20
+        size: Theme.barIcon
+        fit: true
         color: root.ink
     }
 }

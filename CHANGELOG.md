@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The bar's icons, one size; ADR 0284)
+
+- Every icon at the bar's end is the same size: Wi-Fi, sound, Bluetooth and the battery are a little smaller and now match the other icons exactly, the Bluetooth rune no taller than Wi-Fi and sound beside it; every icon cell is the same width.
+- Tests: `tests/shell_bar_icons_test.sh`.
+
 ### Changed (A theme is a folder, grown from a few seeds; ADR 0283)
 
 - A theme is now a folder: `colors.toml`, its pictures in `wallpapers/` (the first is its own), an optional `preview.png`, and an optional `override/` for btop, bat, GTK, Zed and Qt files. Your own go in `~/.config/simurvan/themes/<name>/`; a single `<name>.toml` from before still works. `simurvan theme new` makes a folder.

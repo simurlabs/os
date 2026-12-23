@@ -629,6 +629,10 @@ jobs:
       # (ADR 0262).
       - name: Icons draw, smooth, on the GPU and in software
         run: bash tests/shell_icons_draw_test.sh
+      # Every icon at the bar's end one size and one ink box, read from
+      # the files and measured drawn (ADR 0284).
+      - name: The bar's icons, one size
+        run: bash tests/shell_bar_icons_test.sh
       # The bar's late cells (Bluetooth, the tray) get their width, run
       # under Qt (ADR 0263).
       - name: The bar's late cells show

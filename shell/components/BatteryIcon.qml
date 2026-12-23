@@ -18,6 +18,17 @@ Item {
     property color color: "transparent"
     property color boltColor: color
     property real size: 20
+    // In the bar (ADR 0284): drawn as large as fits one box, stroke
+    // included: as wide as a line icon (2 to 22 on the 24 grid with its
+    // stroke: 21.75) and as tall as the fitted speaker (16.75), the
+    // status icons' row. Wide glyphs fill its width, a tall one (the
+    // Bluetooth rune) its height, so none stands taller than the row.
+    // Centred in a square of `size`; the strokes keep their width on
+    // screen. Elsewhere it is drawn as it is.
+    property bool fit: false
+    // Its ink on its grid, stroke included.
+    readonly property rect ink: Qt.rect(1.13, 4.63, 23.12, 14.75)
+    readonly property real k: fit ? Math.min(21.75 / ink.width, 16.75 / ink.height) : 1
 
     readonly property real u: size / 24
     readonly property real level: Math.max(0, Math.min(100, percent)) / 100
@@ -35,7 +46,7 @@ Item {
         return "M" + x.toFixed(2) + " " + y.toFixed(2) + "H" + (x + w).toFixed(2) + "V" + (y + h).toFixed(2) + "H" + x.toFixed(2) + "Z";
     }
 
-    implicitWidth: 26 * u
+    implicitWidth: fit ? size : 26 * u
     implicitHeight: size
     layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
     layer.samples: 4
@@ -44,13 +55,15 @@ Item {
     Shape {
         width: 26
         height: 24
-        scale: root.u
+        scale: root.u * root.k
         transformOrigin: Item.TopLeft
+        x: root.fit ? (root.implicitWidth - root.ink.width * scale) / 2 - root.ink.x * scale : 0
+        y: root.fit ? (root.implicitHeight - root.ink.height * scale) / 2 - root.ink.y * scale : 0
         preferredRendererType: Shape.GeometryRenderer
         // The body and its terminal.
         ShapePath {
             strokeColor: root.color
-            strokeWidth: 1.75
+            strokeWidth: 1.75 / root.k
             joinStyle: ShapePath.RoundJoin
             fillColor: "transparent"
             PathSvg { path: "M4 5.5H19.25Q21.25 5.5 21.25 7.5V16.5Q21.25 18.5 19.25 18.5H4Q2 18.5 2 16.5V7.5Q2 5.5 4 5.5Z" }
