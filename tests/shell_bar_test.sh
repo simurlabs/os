@@ -132,27 +132,35 @@ ok("0190: no layout switch on SUPER+Space", "win_space_toggle" not in kp)
 
 # The bar on the top or the bottom (ADR 0191): dragged, by key or the
 # menu, kept across restarts; what opens from it opens on its side.
-ok("0191: the bar follows its edge", "anchors.bottom: !Ui.barOnTop" in bar and "anchors.top: Ui.barOnTop" in bar)
-ok("0191: a drag of the bar moves it, with a ghost where it lands",
-   "Ui.setBarEdge(target)" in bar and 'namespace: "simurvan-bar-ghost"' in bar and "mask: Region {}" in bar)
+ok("0191, 0282: the bar follows its edge, any of the four", 'anchors.top: Ui.barEdge !== "bottom"' in bar and 'anchors.left: Ui.barEdge !== "right"' in bar and "implicitWidth: vertical ? thickness : 0" in bar)
+ok("0191, 0282: a drag of the bar moves it, with a ghost on the edge nearest the pointer",
+   "Ui.setBarEdge(target)" in bar and 'namespace: "simurvan-bar-ghost"' in bar and "BarOrder.edgeAt(" in bar)
+# ADR 0282: some compositors stop sending the pointer to the bar once it
+# leaves it while a button is held; the ghost follows it itself and ends the
+# drag on the release it sees, the first move with the button up, or a click.
+ok("0282: the ghost takes the pointer and finishes the drag itself",
+   "hoverEnabled: true" in bar.split('namespace: "simurvan-bar-ghost"')[1].split("// ----")[0]
+   and "!(m.buttons & Qt.LeftButton)" in bar and "barDrag.commit()" in bar and "Keys.onEscapePressed: barDrag.cancel()" in bar
+   and "mask: Region {}" not in bar.split('namespace: "simurvan-bar-ghost"')[1].split("// ----")[0])
 ok("0191: the edge is kept in the state folder", "/simurvan/bar.json" in ui and "barStore.setText(" in ui)
 for n in ("components/BarTip.qml", "bar/TrayMenu.qml"):
-    ok("0191: " + n + " opens on the bar's side", "Ui.barOnTop ? Edges.Bottom : Edges.Top" in open(os.path.join(shell, n)).read())
-ok("0191: panels open on the bar's side", "y: Ui.barOnTop ? barHeight + 8" in open(os.path.join(shell, "panels/Panel.qml")).read())
+    ok("0191, 0282: " + n + " opens toward the desktop from any edge", "anchor.edges: Ui.barInward" in open(os.path.join(shell, n)).read())
+pq = open(os.path.join(shell, "panels/Panel.qml")).read()
+ok("0191, 0282: panels open on the bar's side, beside it on a side", "Ui.barOnTop ? barHeight + 8" in pq and 'Ui.barEdge === "left" ? barHeight + 8 : w - width - barHeight - 8' in pq)
 
 # A calm bar (ADR 0192): at rest only what matters now, bar mode
 # unfolds the rest; the open panel's cell gets a growing saffron thread.
 ok("0192: bar mode unfolds the bar", "readonly property bool full: Ui.barMode" in bar)
 ok("0192: switches show at rest only when on", "visible: win.full || Status.nightLight" in bar and "visible: win.full || Toggles.keepAwake" in bar)
 ok("0192: the display cell is always there and opens the display panel",
-   'name: "monitor"' in bar and 'letter: "D"\n                page: "display"' in bar)
+   'name: "monitor"' in bar and 'letter: "D"\n            page: "display"' in bar)
 dp = open(os.path.join(shell, "panels/pages/DisplayPage.qml")).read()
 ok("0192, 0275: the Display panel holds the screens' scale and tries a layout; resolution and rate are the system's", '"monitors", "try"' in dp and "stepScale" in dp and "stepRate" not in dp)
 ok("0192: no separate Monitors panel or key",
    '"monitor"' not in ui.split("pages:")[1].split("\n")[0] and "toggle monitor" not in open(keys_lua).read() and "panel:monitor" not in open(os.path.join(shell, "services/Menu.qml")).read())
 cell = open(os.path.join(shell, "components/BarCell.qml")).read()
 face = open(os.path.join(shell, "components/CellFace.qml")).read()
-ok("0192, 0256: the lit cell's thread grows from its middle, on the render thread", "CellFace {" in cell and "open: root.lit" in cell and "ScaleAnimator { id: grow; target: threadLine" in face and "width: root.width" in face and "threaded: root.page !== \"\"" in cell)
+ok("0192, 0256: the lit cell's thread grows from its middle, on the render thread", "CellFace {" in cell and "open: root.lit" in cell and "ScaleAnimator { id: grow; target: threadLine" in face and "width: Ui.barVertical ? 2 : root.width" in face and "threaded: root.page !== \"\"" in cell)
 
 # The Simurgh launcher and a 34 px bar (ADR 0239).
 ok("0239: the launcher is the Simurgh in the theme's accent, still named Launcher for a screen reader",
@@ -175,7 +183,7 @@ for base, _, files in os.walk(shell):
                 falls += [(n, v) for v in re.findall(r"parent \? parent\.height : (\d+)", t)]
 ok("0239: every fallback for the bar's height is 34 (" + ", ".join(f"{n} {v}" for n, v in falls if v != "34") + ")",
    len(falls) >= 6 and all(v == "34" for _, v in falls))
-ok("0239: the OSD keeps 16 px clear of the bar, whatever its height", "(Layers.bar.height || 34) + 16" in open(os.path.join(shell, "bar/Osd.qml")).read())
+ok("0239: the OSD keeps 16 px clear of the bar, whatever its height", "Ui.barThickness + 16" in open(os.path.join(shell, "bar/Osd.qml")).read())
 
 # The OSD (ADR 0193): sound, microphone, brightness, layout; on the
 # screen in use, on the bar's side, taking no input, quiet at start.

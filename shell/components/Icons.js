@@ -6,6 +6,8 @@
 
 var P = {
     "arrow-up": "M5 12l7-7 7 7M12 19V5",
+    "arrow-left": "M12 19l-7-7 7-7M19 12H5",
+    "arrow-right": "M12 5l7 7-7 7M5 12h14",
     "arrow-down": "M12 5v14M19 12l-7 7-7-7",
     "play": "M6 3L20 12L6 21L6 3Z",
     "pause": "M14 4H18V20H14ZM6 4H10V20H6Z",

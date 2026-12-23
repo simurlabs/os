@@ -36,8 +36,14 @@ late = [l for l in loaders if 'source: "BluetoothCell.qml"' in l or 'source: "Tr
 ok("Bluetooth and the tray are loaded late", len(late) == 2)
 for l in late:
     name = re.search(r'source: "(\w+)\.qml"', l).group(1)
-    ok(name + ": sized by the cell's `shown`", "width: item && item.shown ? item.implicitWidth : 0" in l)
-ok("no Loader in the bar is sized by its item's `visible`", "item.visible" not in bar)
+    ok(name + ": shown by the cell's `shown`", "visible: item !== null && item.shown" in l)
+# ADR 0282: every cell sits in a slot that is never hidden itself, so a
+# cell's `visible` reads its own wish; the slot takes the cell's size only
+# while it shows, and nothing where it is hidden.
+slot = bar.split("id: slot")[1].split("DragHandler")[0]
+ok("0282: a cell's slot is never hidden itself", "\n                visible:" not in slot)
+ok("0282: the slot is sized by whether its cell shows", "readonly property bool shown: item !== null && item.visible" in slot
+   and "width: shown ? item.implicitWidth : 0" in slot and "height: shown ? item.implicitHeight : 0" in slot)
 for f in ["shell/bar/BluetoothCell.qml", "shell/bar/Tray.qml"]:
     t = rd(f)
     ok(f + " says whether it has anything to show", re.search(r"readonly property bool shown:", t) is not None and "visible: shown" in t)
@@ -50,14 +56,16 @@ ok("the record is written and indexed",
 if not qml:
     print("skip: no Qt qml runtime for the run")
 elif late:
-    w = re.search(r"\n(\s*width: .*)", late[0]).group(1).strip()
     v = re.search(r"\n(\s*visible: .*)", late[0]).group(1).strip()
     with tempfile.TemporaryDirectory() as d:
         open(os.path.join(d, "Cell.qml"), "w").write(
             "import QtQuick\nItem { readonly property bool shown: true; visible: shown; implicitWidth: 40; implicitHeight: 20 }\n")
+        open(os.path.join(d, "Late.qml"), "w").write(
+            "import QtQuick\nLoader { %s; source: \"Cell.qml\" }\n" % v)
         open(os.path.join(d, "run.qml"), "w").write(
-            "import QtQuick\nItem {\n Row {\n  Loader { id: l; height: 20; %s; %s; source: \"Cell.qml\" }\n }\n"
-            " Timer { interval: 50; running: true; onTriggered: { console.log(\"late-cell \" + l.width + \" \" + l.visible); Qt.quit(); } }\n}\n" % (w, v))
+            "import QtQuick\nItem {\n Loader { id: l; readonly property bool shown: item !== null && item.visible;"
+            " width: shown ? item.implicitWidth : 0; height: shown ? item.implicitHeight : 0; source: \"Late.qml\" }\n"
+            " Timer { interval: 50; running: true; onTriggered: { console.log(\"late-cell \" + l.width + \" \" + l.shown); Qt.quit(); } }\n}\n")
         env = dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_FORCE_STDERR_LOGGING="1")
         try:
             out = subprocess.run([qml, os.path.join(d, "run.qml")], capture_output=True, text=True, timeout=30, env=env)

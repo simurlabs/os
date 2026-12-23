@@ -15,13 +15,14 @@ PopupWindow {
 
     anchor.window: barWindow
     anchor.item: anchorItem
-    anchor.edges: Ui.barOnTop ? Edges.Bottom : Edges.Top
-    anchor.gravity: Ui.barOnTop ? Edges.Bottom : Edges.Top
+    anchor.edges: Ui.barInward
+    anchor.gravity: Ui.barInward
     // Room around the card for its shadow (ADR 0247): the window is that
     // much larger on every side and that much further, so the card itself
     // sits where it always did, 8 px from the bar.
     readonly property int room: 28
-    anchor.margins.top: Ui.barOnTop ? 8 - room : -8 + room
+    anchor.margins.top: Ui.barGapY(8 - room)
+    anchor.margins.left: Ui.barGapX(8 - room)
     implicitWidth: 240 + room * 2
     implicitHeight: list.implicitHeight + 12 + room * 2
     color: "transparent"

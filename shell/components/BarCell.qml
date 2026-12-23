@@ -1,8 +1,9 @@
 import QtQuick
 import qs.services
 
-// One cell of the bar (ADR 0187): square, the bar's full height, a row of
-// icons and text. `page` is the panel it opens; while that panel is open
+// One cell of the bar (ADR 0187): square, the bar's full thickness, a row
+// of icons and text along a bar on the top or the bottom, a column of them
+// on a bar on a side (ADR 0282). `page` is the panel it opens; while that panel is open
 // the cell is lit and the panel stands over it, because the cell tells Ui
 // where its middle is and how wide it is. How it answers the pointer, a
 // press, the keys and its open panel is CellFace (ADR 0256). `label`
@@ -15,7 +16,10 @@ Item {
     property bool lit: page !== "" && Ui.page === page && (Ui.panelScreen === "" || screenName === "" || Ui.panelScreen === screenName)
     property bool alert: false
     property real horizontalPadding: 12
+    // Above and below the content on a bar on a side (ADR 0282).
+    property real verticalPadding: 9
     property real spacing: 8
+    readonly property bool vertical: Ui.barVertical
     // Under a pointer that hovers (a mouse or a touchpad; a finger never
     // leaves a cell lit), while the cell is shown; or forced for a preview
     // (SIMURVAN_DEBUG_HOVER=<the cell's letter>; Ui reads it once).
@@ -41,8 +45,8 @@ Item {
     // Never animated (ADR 0256): bar mode unfolds in one frame, and nothing
     // a hover, a press or an open panel does changes a cell's size.
     // Whole pixels, so cells side by side meet without a seam at any scale.
-    implicitWidth: Math.ceil(row.implicitWidth + horizontalPadding * 2 + (badged ? 20 : 0))
-    implicitHeight: parent ? parent.height : 34
+    implicitWidth: vertical ? Ui.barThickness : Math.ceil(row.implicitWidth + horizontalPadding * 2 + (badged ? 20 : 0))
+    implicitHeight: vertical ? Math.ceil(row.implicitHeight + verticalPadding * 2 + (badged ? 20 : 0)) : Ui.barThickness
     width: implicitWidth
     height: implicitHeight
 
@@ -61,12 +65,16 @@ Item {
     function secondary() {
         if (root.page !== "") Ui.toggle(root.page);
     }
+    // Its middle along the bar: x on the top or the bottom, y on a side.
     function report() {
         if (root.page === "" || root.screenName === "" || !root.visible) return;
-        const p = root.mapToItem(null, root.width / 2, 0);
-        Ui.setAnchor(root.page, root.screenName, Math.round(p.x));
+        const p = root.mapToItem(null, root.width / 2, root.height / 2);
+        Ui.setAnchor(root.page, root.screenName, Math.round(root.vertical ? p.y : p.x));
     }
     onXChanged: Qt.callLater(report)
+    onYChanged: Qt.callLater(report)
+    onHeightChanged: Qt.callLater(report)
+    onVerticalChanged: Qt.callLater(report)
     onWidthChanged: Qt.callLater(report)
     onVisibleChanged: Qt.callLater(report)
     Component.onCompleted: Qt.callLater(report)
@@ -81,17 +89,25 @@ Item {
         threaded: root.page !== ""
         press: row
     }
-    Row {
+    // A row along the bar, a column across a bar on a side; each piece is
+    // centred across the bar by the grid, so none anchors itself.
+    Grid {
         id: row
         anchors.centerIn: parent
-        anchors.horizontalCenterOffset: root.badged ? 10 : 0
-        spacing: root.spacing
+        anchors.horizontalCenterOffset: root.badged && !root.vertical ? 10 : 0
+        anchors.verticalCenterOffset: root.badged && root.vertical ? 10 : 0
+        rows: root.vertical ? -1 : 1
+        columns: root.vertical ? 1 : -1
+        rowSpacing: Math.round(root.spacing * 0.75)
+        columnSpacing: root.spacing
+        horizontalItemAlignment: Grid.AlignHCenter
+        verticalItemAlignment: Grid.AlignVCenter
     }
-    // Its letter, in the top-left corner, while bar mode is on.
+    // Its letter, at its start (left, or top on a side), while bar mode is on.
     Rectangle {
         visible: root.badged
-        x: 8
-        anchors.verticalCenter: parent.verticalCenter
+        x: root.vertical ? Math.round((parent.width - width) / 2) : 8
+        y: root.vertical ? 6 : Math.round((parent.height - height) / 2)
         width: 16; height: 16
         color: root.selected ? Theme.accent : Theme.base
         border.color: Theme.accent
