@@ -147,7 +147,7 @@ ok("0192: switches show at rest only when on", "visible: win.full || Status.nigh
 ok("0192: the display cell is always there and opens the display panel",
    'name: "monitor"' in bar and 'letter: "D"\n                page: "display"' in bar)
 dp = open(os.path.join(shell, "panels/pages/DisplayPage.qml")).read()
-ok("0192: the Display panel holds the screens' resolution, rate and scale", '"monitors", "try"' in dp and "stepRate" in dp and "stepScale" in dp)
+ok("0192, 0275: the Display panel holds the screens' scale and tries a layout; resolution and rate are the system's", '"monitors", "try"' in dp and "stepScale" in dp and "stepRate" not in dp)
 ok("0192: no separate Monitors panel or key",
    '"monitor"' not in ui.split("pages:")[1].split("\n")[0] and "toggle monitor" not in open(keys_lua).read() and "panel:monitor" not in open(os.path.join(shell, "services/Menu.qml")).read())
 cell = open(os.path.join(shell, "components/BarCell.qml")).read()
