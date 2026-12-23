@@ -18,9 +18,11 @@ import "../../services/Display.js" as Display
 // another, gliding to its place on the render thread.
 // Under the drawing: brightness and night light, then the chosen screen's
 // own settings: on or off (never the last one), main screen, a copy of
-// another, resolution, refresh rate, text size, rotation and variable
-// refresh where the screen takes it. Changes on every screen gather into
-// one layout, tried together for 15 seconds (`simurvan monitors try
+// another, text size, rotation and variable refresh where the screen
+// takes it. Each screen runs at its own (native) resolution and the
+// fastest rate it offers there (`simurvan monitors apply`, ADR 0275); the
+// line under its name says both, and nothing here changes them. Changes
+// on every screen gather into one layout, tried together for 15 seconds (`simurvan monitors try
 // --layout`, ADR 0189): Enter keeps it, Esc puts it back, and it goes back
 // by itself otherwise.
 FocusScope {
@@ -58,17 +60,6 @@ FocusScope {
     property bool identifying: false
 
     // The chosen screen's choices.
-    readonly property var sizes: {
-        if (!cur)
-            return [];
-        const out = [];
-        for (const m of cur.modes) {
-            const k = m.width + "x" + m.height;
-            if (out.indexOf(k) < 0)
-                out.push(k);
-        }
-        return out;
-    }
     readonly property string size: d ? d.w + "x" + d.h : ""
     readonly property var rates: cur ? cur.modes.filter(m => m.width + "x" + m.height === size) : []
     readonly property var mode: d ? (rates.find(m => Math.abs(m.refresh - d.refresh) < 0.01) || rates[0] || null) : null
@@ -121,32 +112,6 @@ FocusScope {
         root.main = root.nowMain;
     }
 
-    // Stepping keeps the other choices whole: a new size takes its fastest
-    // rate and a scale it shows sharp.
-    function stepSize(by) {
-        const i = root.sizes.indexOf(root.size) + by;
-        if (i < 0 || i >= root.sizes.length)
-            return;
-        const k = root.sizes[i].split("x");
-        const r = root.cur.modes.filter(m => m.width + "x" + m.height === root.sizes[i]);
-        edit(x => {
-            x.w = Number(k[0]);
-            x.h = Number(k[1]);
-            if (r.length) {
-                x.refresh = r[0].refresh;
-                if (r[0].scales.indexOf(x.step) < 0)
-                    x.step = r[0].scales.indexOf(120) >= 0 ? 120 : r[0].scales[0];
-            }
-        }, root.at);
-    }
-    function stepRate(by) {
-        const i = root.rates.indexOf(root.mode) + by;
-        if (i >= 0 && i < root.rates.length)
-            setRate(root.rates[i].refresh);
-    }
-    function setRate(v) {
-        edit(x => x.refresh = v, root.at);
-    }
     function stepScale(by) {
         const i = root.scales.indexOf(root.d.step) + by;
         if (i >= 0 && i < root.scales.length)
@@ -416,10 +381,6 @@ FocusScope {
             h.push(["←→", "Brightness"]);
         else if (nightRow.activeFocus)
             h.push(["Enter", Status.nightLight ? "Turn off" : "Turn on"]);
-        else if (sizeRow.activeFocus)
-            h.push(["←→", "Resolution"]);
-        else if (rateRow.activeFocus)
-            h.push(["←→", "Rate"]);
         else if (scaleRow.activeFocus)
             h.push(["←→", "Text size"]);
         else if (turnRow.activeFocus)
@@ -852,30 +813,6 @@ FocusScope {
                 onPicked: v => root.setMirror(v)
             }
 
-            ChoiceRow {
-                id: sizeRow
-                Layout.fillWidth: true
-                visible: root.d !== null && root.d.enabled
-                title: "Resolution"
-                note: root.sizes.indexOf(root.size) === 0 ? "Native" : ""
-                options: root.sizes.map(k => [k, root.sizeText(k)])
-                chosen: root.size
-                inUse: root.cur ? root.cur.width + "x" + root.cur.height : ""
-                onPicked: v => {
-                    root.stepSize(root.sizes.indexOf(v) - root.sizes.indexOf(root.size));
-                }
-            }
-            ChoiceRow {
-                id: rateRow
-                Layout.fillWidth: true
-                visible: root.d !== null && root.d.enabled
-                title: "Refresh rate"
-                note: root.mode ? Display.rateWord(root.mode.refresh) : ""
-                options: root.rates.map(m => [String(m.refresh), Math.round(m.refresh) + " Hz"])
-                chosen: root.mode ? String(root.mode.refresh) : ""
-                inUse: root.cur && root.size === root.cur.width + "x" + root.cur.height ? String(root.cur.refresh) : ""
-                onPicked: v => root.setRate(Number(v))
-            }
             ChoiceRow {
                 id: scaleRow
                 Layout.fillWidth: true

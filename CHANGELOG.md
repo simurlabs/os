@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Each screen at its fastest rate; ADR 0275)
+
+- Every screen now runs at its native resolution and the fastest refresh rate it offers there, by itself: a 144 Hz laptop panel no longer stays at 60 Hz. A screen with your own rule in `~/.config/simurvan/monitors.lua` is left as you set it.
+- The Display panel no longer has Resolution and Refresh rate rows; the line under the screen's name says both.
+- Tests: `machine.rs` unit tests, `tests/shell_display_test.sh`.
+
 ### Changed (The Bluetooth icon says its state; ADR 0272)
 
 - The bar's Bluetooth icon shows a dot on each side when a device is connected, waves while searching, and a line across when off. The number beside it is gone.

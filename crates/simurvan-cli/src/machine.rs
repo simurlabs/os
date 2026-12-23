@@ -885,14 +885,46 @@ pub fn plan<'a>(
     out
 }
 
-/// One screen's new rule: its scale (in 1/120 steps) and its place in the
-/// layout, in logical pixels.
+/// One screen's new rule: its scale (in 1/120 steps), its refresh rate in
+/// Hz and its place in the layout, in logical pixels.
 #[derive(Debug)]
 pub struct Change<'a> {
     pub monitor: &'a HyprMonitor,
     pub step: u32,
+    pub refresh: f64,
     pub x: i32,
     pub y: i32,
+}
+
+/// The fastest refresh rate the screen offers at the resolution it shows
+/// now, when it is faster than the rate it runs at (ADR 0275). Hyprland
+/// starts a screen at the mode its EDID prefers, which on many fast
+/// laptop panels and monitors is 60 Hz though 120, 144 or 165 Hz is
+/// offered at the same resolution. The resolution itself is never
+/// changed: the preferred one is the screen's native one, and a "highest
+/// resolution" can be a 4096-wide mode at 24 Hz on a television. A rate
+/// less than half a hertz faster is the same rate written another way.
+/// One pass over the modes, no allocation.
+pub fn faster_rate(m: &HyprMonitor) -> Option<f64> {
+    let mut best = m.refresh_rate;
+    for mode in &m.available_modes {
+        let Some((size, rate)) = mode.split_once('@') else {
+            continue;
+        };
+        let Some((w, h)) = size.split_once('x') else {
+            continue;
+        };
+        if w.parse::<u32>().ok() != Some(m.width) || h.parse::<u32>().ok() != Some(m.height) {
+            continue;
+        }
+        if let Ok(hz) = rate.trim_end_matches("Hz").parse::<f64>()
+            && hz.is_finite()
+            && hz > best
+        {
+            best = hz;
+        }
+    }
+    (best > m.refresh_rate + 0.5).then_some(best)
 }
 
 /// A screen's size in logical pixels at scale `scale` (Hyprland divides
@@ -981,7 +1013,8 @@ pub fn arrange<'a>(
             .find(|(p, _)| std::ptr::eq(*p, *m))
             .map(|(_, s)| *s);
         let moved = place[i] != (m.x, m.y);
-        if step.is_none() && !moved {
+        let faster = if movable(i) { faster_rate(m) } else { None };
+        if step.is_none() && !moved && faster.is_none() {
             continue;
         }
         #[allow(
@@ -993,6 +1026,7 @@ pub fn arrange<'a>(
         out.push(Change {
             monitor: m,
             step: step.unwrap_or(current),
+            refresh: faster.unwrap_or(m.refresh_rate),
             x: place[i].0,
             y: place[i].1,
         });
@@ -1006,17 +1040,18 @@ fn overlaps(a: i32, al: i32, b: i32, bl: i32) -> bool {
 }
 
 /// The `hyprctl eval` argument that sets one screen's scale and place. The
-/// mode is the one the screen has now (audit RC-21): the scale was
-/// computed for this mode, and a mode chosen after the config was read
-/// (with hyprctl, or a display tool) stays as it is. The place is
+/// resolution is the one the screen has now (audit RC-21): the scale was
+/// computed for it, and a resolution chosen after the config was read
+/// stays as it is. The rate is the fastest at that resolution
+/// ([`faster_rate`], ADR 0275). The place is
 /// [`arrange`]'s. A rotated screen keeps its rotation (audit RX-CL-9): a
 /// rule without `transform` would turn it back.
 pub fn eval_rule(c: &Change) -> String {
     let m = c.monitor;
     let step = c.step;
     let mut mode = format!("{}x{}", m.width, m.height);
-    if m.refresh_rate > 0.0 {
-        let mut hz = format!("{:.3}", m.refresh_rate);
+    if c.refresh > 0.0 {
+        let mut hz = format!("{:.3}", c.refresh);
         while hz.ends_with('0') {
             hz.pop();
         }
@@ -1073,7 +1108,14 @@ pub fn apply(dry_run: bool, user: &[String]) -> ExitCode {
         let rule = eval_rule(&c);
         // The plan is what a dry run gives.
         let m = c.monitor;
-        let line = format!("{}: scale {} at {}x{}\n", m.name, show(c.step), c.x, c.y);
+        let line = format!(
+            "{}: scale {} at {}x{}, {:.0} Hz\n",
+            m.name,
+            show(c.step),
+            c.x,
+            c.y,
+            c.refresh
+        );
         if let Err(c) = crate::emit_or_say(dry_run, &line) {
             return c;
         }
@@ -1691,6 +1733,7 @@ mod tests {
         let c = Change {
             monitor: p[0].0,
             step: 180,
+            refresh: 0.0,
             x: 0,
             y: 0,
         };
@@ -1718,6 +1761,53 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let p = plan(m, &t.path().join("sys"), user);
         arrange(m, &p, user).iter().map(eval_rule).collect()
+    }
+
+    /// A 15.6" 1080p laptop panel whose EDID prefers 60 Hz though it
+    /// offers 144 Hz, with a lower resolution offered faster still.
+    fn fast_panel(at: f64) -> Vec<HyprMonitor> {
+        serde_json::from_str(&format!(
+            r#"[{{"id":0,"name":"eDP-1","description":"AUO 0x82ED","width":1920,"height":1080,"refreshRate":{at},"x":0,"y":0,"physicalWidth":344,"physicalHeight":194,"scale":1.00,"disabled":false,
+              "availableModes":["1920x1080@144.00Hz","1920x1080@60.01Hz","1920x1080@48.00Hz","1280x720@165.00Hz"]}}]"#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_screen_runs_at_its_fastest_rate_at_its_own_resolution() {
+        // ADR 0275: the rate goes up, the resolution never changes, and
+        // a faster rate at another resolution is not taken.
+        let m = fast_panel(60.01);
+        assert_eq!(faster_rate(&m[0]), Some(144.0));
+        let r = rules(&m, &[]);
+        assert_eq!(r.len(), 1, "{r:?}");
+        assert!(r[0].contains("mode = \"1920x1080@144\""), "{r:?}");
+        // Already at its fastest: no rule, nothing reapplied.
+        let m = fast_panel(144.0);
+        assert_eq!(faster_rate(&m[0]), None);
+        assert_eq!(rules(&m, &[]), Vec::<String>::new());
+        // The same rate written another way is not a change.
+        let m = fast_panel(143.9);
+        assert_eq!(faster_rate(&m[0]), None);
+    }
+
+    #[test]
+    fn the_users_own_rule_keeps_its_rate() {
+        let m = fast_panel(60.01);
+        assert_eq!(rules(&m, &["eDP-1".into()]), Vec::<String>::new());
+        assert_eq!(rules(&m, &["desc:AUO".into()]), Vec::<String>::new());
+    }
+
+    #[test]
+    fn modes_that_do_not_parse_are_passed_over() {
+        let mut m = fast_panel(60.0);
+        m[0].available_modes = vec![
+            "garbage".into(),
+            "1920x1080@fastHz".into(),
+            "1920x@90Hz".into(),
+            "1920x1080@NaNHz".into(),
+        ];
+        assert_eq!(faster_rate(&m[0]), None);
     }
 
     #[test]
