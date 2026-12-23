@@ -568,6 +568,9 @@ const ga = groupApps([
   { key: "mpv", name: "mpv", icon: "", media: "", muted: false }]);
 ok("0293: two Chromium tabs are one Chromium", ga.length === 3 && ga[0].key === "chromium" && ga[0].members.join() === "0,2,3" && ga[0].medias.join() === "YouTube,Meet" && ga[0].icon === "chromium" && !ga[0].muted);
 ok("0293: apps that sound first, the muted after", ga.map(g => g.key).join() === "chromium,mpv,spotify" && ga[2].muted && groupApps([]).length === 0 && groupApps(null).length === 0);
+const odd = groupApps([{ key: "constructor", name: "Constructor", muted: false }, { key: "__proto__", name: "Proto", muted: false }, { key: "constructor", name: "Constructor", media: "x", muted: false }, { key: "tostring", name: "toString", muted: true }]);
+ok("0293 (#347 review): names like constructor and __proto__ group like any other", odd.length === 3 && odd[0].key === "constructor" && odd[0].members.join() === "0,2" && odd[1].key === "__proto__" && odd[1].members.join() === "1" && odd[2].key === "tostring");
+ok("0293 (#347 review): what plays, read live, once each", uniqueTexts(["YouTube", "", null, undefined, " Meet ", "YouTube"]).join() === "YouTube,Meet" && uniqueTexts(null).length === 0);
 ok("0293: what plays, once, and how many more", appDetail(["YouTube", "Meet"]) === "YouTube +1" && appDetail(["Bahar"]) === "Bahar" && appDetail([]) === "" && appDetail(null) === "");
 ok("0293: the level of an app is its loudest stream", groupLevel([0.4, 1.2, 0.9]) === 1.2 && groupLevel([]) === 0);
 ok("0293: the glow rises at once, falls softly, and only shows the level with reduced motion", pulseStep(0.2, 0.7, false) === 0.7 && Math.abs(pulseStep(1, 0, false) - 0.82) < 1e-9 && pulseStep(0.01, 0, false) === 0 && pulseStep(1, 0.3, true) === 0.3 && pulseStep(0, 3, false) === 1);

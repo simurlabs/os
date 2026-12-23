@@ -35,14 +35,35 @@ opens, and the panel showed a row for each. He approved the proposal at
    settles when it is quiet, and the knob's halo breathes with it; a
    glance says which app is making the sound. With reduced motion the
    glow only shows the level, with no fall (`Sound.pulseStep`).
-6. **A muted app steps back**: drawn quieter and moved after the apps that
-   sound. The row keeps the keyboard when muting moves it (the row is
-   followed by what it is, not where it was).
+6. **A muted app steps back**: drawn quieter at once, and moved after the
+   apps that sound when the panel next opens or the apps change (Review).
+   A row keeps the keyboard when it moves (it is followed by what it is,
+   not where it was).
 7. The summary a screen reader hears counts apps, not streams.
+8. **The wave is the microphone test's alone** (Saman, 23:08). The wave
+   under the level no longer shows the output (which is no longer
+   measured); it opens there only while the microphone is tested and
+   closes after. T starts the test from anywhere in the panel (not only on
+   the microphone's row), T again stops it, and it ends by itself after
+   ten seconds; your voice draws the last two seconds every 50 ms, flat
+   while the microphone is muted. The microphone's row no longer repeats
+   it as cells.
+
+## Review (#347)
+
+- **A row is never made again under the hand.** Grouping reads each
+  stream's mute once, when the apps change (one starts or stops) or the
+  panel opens, and is not bound to it; so muting, unmuting or dragging a
+  muted app's slider keeps its row (and its drag). A muted app moves after
+  the others the next time the panel opens or the apps change.
+- **What an app plays is read live** on its row, so a new song or tab
+  title shows at once.
+- **Any app name groups**: the grouping has no inherited keys, so an app
+  called Constructor or `__proto__` is one row like any other.
 
 ## Consequences
 
-- One peak monitor per stream of each app, only while the panel is open
+- The output's own peak monitor is gone. One peak monitor per stream of each app, only while the panel is open
   and the app is not muted; nothing runs when the panel is closed. No
   speed claim is made.
 - Tests: `tests/shell_sound_test.sh`, `tests/shell_logic_test.sh`

@@ -109,7 +109,9 @@ function appKey(props, fallback) {
 // items' indexes), muted (every stream muted) }. Apps that sound come
 // first, muted ones after; within each, the order they started in.
 function groupApps(items) {
-    const byKey = {}, order = [];
+    // #347 review: no inherited keys, so an app called Constructor or
+    // __proto__ is grouped like any other.
+    const byKey = Object.create(null), order = [];
     (items || []).forEach((it, i) => {
         const k = it.key || "";
         if (!(k in byKey)) {
@@ -127,6 +129,17 @@ function groupApps(items) {
     });
     const all = order.map(k => byKey[k]);
     return all.filter(g => !g.muted).concat(all.filter(g => g.muted));
+}
+
+// Texts once each, in order, without the empty ones.
+function uniqueTexts(list) {
+    const out = [];
+    for (const t of list || []) {
+        const m = String(t === undefined || t === null ? "" : t).trim();
+        if (m !== "" && out.indexOf(m) < 0)
+            out.push(m);
+    }
+    return out;
 }
 
 // The quiet words after an app's name: what plays, and how many more.

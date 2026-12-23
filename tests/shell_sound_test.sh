@@ -65,17 +65,20 @@ ok("devices only when there is a choice", "visible: root.sinks.length > 1" in pa
 snd = rd("shell/services/Sound.js")
 # changed (ADR 0288): the level is the answer, large; where it plays is the pill in use.
 ok("ADR 0288: the level, large; no title from the bar; no summary line", "40 * Appearance.textScale" in page and "Math.round(root.sink.audio.volume * 100)" in page and "visible: showBack" in page and "22 * Appearance.textScale" not in page)
-ok("ADR 0288: the sound as a live wave, only while the panel is open", "Sound.pushWave(root.wave" in page and "Sound.waveLevel(outPeak.peak)" in page and "running: root.visible && root.sink !== null" in page and "interval: 50" in page and "arcTo(" in page)
-ok("ADR 0288 (#344 review): choosing another output starts the wave afresh", "onSinkChanged: root.wave = []" in page)
-ok("ADR 0288: the wave lies flat while muted", "off ? 0 : lv[i]" in page and "property bool off: hero.muted" in page)
+# changed (ADR 0293): the wave is the microphone test's alone; the output is not measured.
+ok("ADR 0293: the wave is your voice while the microphone is tested", "Sound.pushWave(root.wave" in page and "Sound.waveLevel(micPeak.peak)" in page and "running: root.visible && root.micTest" in page and "interval: 50" in page and "arcTo(" in page and "outPeak" not in page)
+ok("ADR 0293: a new test, or another microphone, starts the wave afresh", "onSourceChanged: root.wave = []" in page and "if (root.micTest) { root.wave = []; micTestEnd.restart(); }" in page)
+ok("ADR 0288: the wave lies flat while muted", "off ? 0 : lv[i]" in page and "property bool off: root.source !== null && root.source.audio !== null && root.source.audio.muted" in page)
+ok("ADR 0293: the wave opens under the level only while testing, and closes after", "implicitHeight: root.micTest ? 44 : 0" in page and "Behavior on implicitHeight" in page and "visible: implicitHeight > 0" in page and "onHeightChanged: requestPaint()" in page)
 ok("ADR 0288: no key hints row; the keys still work", "KeyHints" not in page and "root.testMic()" in page)
 ok("ADR 0213: under it the level and the apps, or Muted", "Sound.summary(root.sink.audio.volume, root.sink.audio.muted, root.appGroups.length)" in page and "Muted. M turns it back on." in snd)
 ok("ADR 0213: who listens to the microphone is said", "PwNodeLinkTracker" in page and "Sound.micUsers(" in page and "Microphone in use by" in snd)
 ok("ADR 0213: devices are chips: Plays on, Listens with", "component DeviceChips" in page and '"Plays on"' in page and '"Listens with"' in page and "Pipewire.preferredDefaultAudioSink = n" in page and "Pipewire.preferredDefaultAudioSource = n" in page)
 ok("ADR 0213: Left and Right walk the chips", "next.parent === chip.parent" in page)
-# changed (ADR 0288): the output's level is the wave; the microphone's test keeps its cells.
-ok("ADR 0213: the microphone test shows its live level", "PwNodePeakMonitor { id: outPeak" in page and "peak: kind === \"mic\" && root.micTest ? micPeak.peak : -1" in page and "property real peak: -1" in col and "Sound.peakCells(root.peak, 12)" in col)
-ok("ADR 0213: the microphone is measured only while testing", "enabled: root.micTest && root.source !== null" in page and "interval: 10000" in page and "Qt.Key_T && vrow.kind === \"mic\"" in page and '"Say something"' in page)
+# changed (ADR 0293): the test's level is the wave; no cells on the row.
+ok("ADR 0213: the microphone test shows its live level", "PwNodePeakMonitor { id: micPeak" in page and "micPeak.peak : -1" not in page and "property real peak: -1" in col and "Sound.peakCells(root.peak, 12)" in col)
+# changed (ADR 0293): T tests from anywhere in the panel.
+ok("ADR 0213: the microphone is measured only while testing", "enabled: root.micTest && root.source !== null" in page and "interval: 10000" in page and "event.key === Qt.Key_T && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))" in page and "vrow.kind === \"mic\") { root.testMic()" not in page and '"Say something"' in page)
 ok("ADR 0213: an app shows its own icon and what it plays", "AppMark {" in col and '"application.icon-name"' in page and '"media.name"' in page)
 # changed (ADR 0288): the switch sits by the level.
 ok("ADR 0213: a switch by the level mutes all sound", "Toggle {" in page and 'label: "Sound"' in page and "on: !hero.muted" in page and "readonly property bool muted: root.sink !== null && root.sink.audio !== null && root.sink.audio.muted" in page and "root.sink.audio.muted = !root.sink.audio.muted" in page)
@@ -101,10 +104,14 @@ ok("ADR 0269: the record is written and indexed", os.path.exists(os.path.join(ro
    and "0269-the-sound-icon-follows-the-volume.md" in rd("docs/adr/README.md"))
 
 # ADR 0293: the apps, each once, alive.
-ok("ADR 0293: every stream of one program is one app", "Sound.groupApps(root.apps.map(" in page and "key: Sound.appKey(p, a.name)" in page and "nodes: g.members.map(i => root.apps[i])" in page and "root.apps.length" not in page.replace("root.apps.map(", ""))
+ok("ADR 0293: every stream of one app is one row", "Sound.groupApps(list.map(" in page and "key: Sound.appKey(p, a.name)" in page and "nodes: g.members.map(i => list[i])" in page and "root.apps.length" not in page)
 ok("ADR 0293: one slider sets and mutes all its streams", "value: kind === \"app\" ? Sound.groupLevel(nodes.map(" in page and "readonly property bool allMuted: nodes.every(n => !n.audio || n.audio.muted)" in page and "for (const n of nodes) if (n.audio) n.audio.muted = m;" in page)
 ok("ADR 0293: what it plays said once, the rest as +N", "Sound.appDetail(g.medias)" in page)
 ok("ADR 0293: a hairline parts the apps from the devices", "Hairline {" in page and "visible: vrow.index === root.devicesShown && vrow.index > 0" in page and "? 22 :" in page)
+ok("ADR 0293 (#347 review): rows are made again only when the apps change or the panel opens, never under a drag",
+   "property var appGroups: []" in page and "function regroup()" in page and "onAppsChanged: root.regroup()" in page and "onVisibleChanged: if (root.visible) root.regroup()" in page
+   and "readonly property var appGroups" not in page)
+ok("ADR 0293 (#347 review): what an app plays is read live", "Sound.appDetail(Sound.uniqueTexts(nodes.map(n => (n.properties || {})[\"media.name\"])))" in page)
 ok("ADR 0293: a muted app steps back, and keeps the keyboard when it moves", 'opacity: kind === "app" && muted ? 0.55 : 1' in page and "root.atKey = key" in page and "item.key === root.atKey" in page and '"app:" + g.key' in page)
 ok("ADR 0293: each app's own sound as a glow, measured only while open", "PwNodePeakMonitor { id: mon; node: modelData; enabled: root.visible && !vrow.allMuted }" in page and 'running: vrow.kind === "app" && root.visible' in page and "Sound.pulseStep(vrow.pulse" in page and "Theme.reducedMotion" in page)
 ok("ADR 0293: the glow swells round the level, the knob's halo breathes", "property real pulse: 0" in col and "id: glow" in col and "height: 6 + 8 * root.pulse" in col and "width: knob.width + (root.selected || knobMouse.pressed ? 12 : 6) + 6 * root.pulse" in col and "visible: root.pulse > 0.01 && !root.muted" in col)

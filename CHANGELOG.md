@@ -8,6 +8,7 @@ versioning: [SemVer](https://semver.org).
 ### Changed (The Sound panel: the apps, each once, alive; ADR 0293)
 
 - An app shows once in the Sound panel however many sounds it plays (two Chromium tabs are one Chromium), with one slider that sets and mutes them all and what it plays said once ("YouTube +1"). A hairline parts the apps from the devices; each app's own sound is a soft live glow under its slider; a muted app steps back.
+- The wave under the level is now the microphone test's alone: press T anywhere in the Sound panel and your voice draws it for ten seconds.
 - Tests: `tests/shell_sound_test.sh`, `tests/shell_logic_test.sh`.
 
 ### Changed (The Battery history, exact and readable; ADR 0292)
