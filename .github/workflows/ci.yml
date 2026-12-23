@@ -116,6 +116,8 @@ jobs:
       - run: bash tests/shell_bluetooth_test.sh
       # ADR 0200: how panels answer a person.
       - run: bash tests/shell_hci_test.sh
+      # ADR 0295: every panel opens on its own icon.
+      - run: bash tests/shell_panel_icons_test.sh
       # ADR 0201: the Battery panel.
       - run: bash tests/shell_battery_test.sh
       # ADR 0203: the Display panel.

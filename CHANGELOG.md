@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Every panel opens on its own icon; ADR 0295)
+
+- Sound, Battery, Wi-Fi, Bluetooth and Display open on the bar's own icon for them, large, in the text's colour, showing what the bar shows (the volume's waves, the charge, the signal, connected); Display now leads with the brightness in large type.
+- Tests: `tests/shell_panel_icons_test.sh`.
+
 ### Changed (The Sound panel: the apps, each once, alive; ADR 0293)
 
 - An app shows once in the Sound panel however many sounds it plays (two Chromium tabs are one Chromium), with one slider that sets and mutes them all and what it plays said once ("YouTube +1"). A hairline parts the apps from the devices; each app's own sound is a soft live glow under its slider; a muted app steps back.
