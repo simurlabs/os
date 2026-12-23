@@ -603,6 +603,8 @@ ok("0254: no vrr sent for a screen that takes none", !("vrr" in JSON.parse(layou
 ok("0254: states in a few words", stateLine(s0, Object.assign(draftOf(s0), { enabled: false }), [s0, s1], [draftOf(s0), draftOf(s1)]) === "Off" && stateLine(Object.assign({}, s0, { disabled: true }), Object.assign(draftOf(s0), { enabled: false }), [s0, s1], [draftOf(s0), draftOf(s1)]) === "Off while the lid is closed" && stateLine(s0, Object.assign(draftOf(s0), { mirror: "DP-1" }), [s0, Object.assign({}, s1, { title: "Dell" })], [draftOf(s0), draftOf(s1)]) === "Copy of Dell");
 ok("0254: a change across screens said once", pendingLine([s0, s1], [Object.assign(draftOf(s0), { refresh: 60 }), Object.assign(draftOf(s1), { step: 120 })], "DP-1", 0) === "120 Hz to 60 Hz, 1 other screen changes" && pendingLine([s0, s1], [draftOf(s0), draftOf(s1)], "eDP-1", 1) === "Built-in becomes the main screen");
 ok("0254: variable refresh in words", vrrWord(0) === "Off" && vrrWord(1) === "On" && vrrWord(2) === "Full screen only");
+const pa = { parent: null }, pb = { parent: pa }, pc = { parent: pb };
+ok("0287 (#341 review): an item is inside its container, or is it", isInside(pc, pa) && isInside(pa, pa) && !isInside(pa, pc) && !isInside(null, pa));
 ok("0287: text sizes in whole and quarter steps, and the one in use", niceScales([120, 150, 160, 180, 192, 200, 240, 288], [192]).join() === "120,150,180,192,240" && niceScales([120, 160], [160]).join() === "120,160" && niceScales(null, []).length === 0);
 ')
 check "ADR 0214: the Display page reads its words from Display.js" grep -qF 'import "../../services/Display.js" as Display' "$ROOT/shell/panels/pages/DisplayPage.qml"
