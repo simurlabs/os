@@ -343,3 +343,35 @@ function curveY(segs, x) {
     }
     return bz(s[1], s[3], s[5], s[7], (lo + hi) / 2);
 }
+
+// ---- ADR 0296: the battery at a glance.
+
+// How much of the battery was used on battery over the history: the sum
+// of every fall between two readings where neither was on power, in
+// percent, rounded. points: historyPoints (y 0..1).
+function usedOnBattery(points) {
+    let used = 0;
+    const p = points || [];
+    for (let i = 1; i < p.length; i++) {
+        if (p[i].charging || p[i - 1].charging)
+            continue;
+        const d = p[i - 1].y - p[i].y;
+        if (d > 0)
+            used += d;
+    }
+    return Math.round(used * 100);
+}
+
+// Watts in the fewest true digits: "11.4 W", "0.8 W", "26 W".
+function wattsWords(w) {
+    if (!(w > 0))
+        return "";
+    return (w < 20 ? w.toFixed(1) : String(Math.round(w))) + " W";
+}
+
+// What the battery holds when full, in watt-hours: "49.2 Wh", "74 Wh".
+function whWords(wh) {
+    if (!(wh > 0))
+        return "";
+    return (wh < 100 && Math.abs(wh - Math.round(wh)) >= 0.05 ? wh.toFixed(1) : String(Math.round(wh))) + " Wh";
+}

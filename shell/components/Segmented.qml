@@ -9,6 +9,10 @@ Rectangle {
     property var options: []      // [{ id, label, icon }]
     property string current: ""
     property string label: ""
+    // Saman (2026-12-24): each option its own button, side by side with a
+    // gap, no well behind them; the chosen one filled with the accent.
+    property bool apart: false
+    readonly property real gap: apart ? 8 : 0
     signal chosen(string id)
 
     Accessible.role: Accessible.List
@@ -21,8 +25,8 @@ Rectangle {
     // ADR 0286: a well with a hairline; the chosen option a bright pill
     // that glides to the next choice. Chosen by the keyboard: a quiet warm
     // fill, no ring (ADR 0200 rule 3, ADR 0202).
-    color: activeFocus ? Theme.accentSoft : Qt.alpha(Theme.raised, 0.75)
-    border.width: 1
+    color: apart ? "transparent" : (activeFocus ? Theme.accentSoft : Qt.alpha(Theme.raised, 0.75))
+    border.width: apart ? 0 : 1
     border.color: Qt.alpha(Theme.border, 0.9)
     Behavior on color {
         ColorAnimation {
@@ -58,7 +62,7 @@ Rectangle {
         id: pill
         readonly property real cell: (root.width - 8) / Math.max(1, root.options.length)
         readonly property int at: root.index()
-        visible: at >= 0
+        visible: at >= 0 && !root.apart
         x: 4 + (root.LayoutMirroring.enabled ? root.options.length - 1 - at : at) * cell
         y: 4
         width: cell
@@ -85,14 +89,30 @@ Rectangle {
 
     Row {
         anchors.fill: parent
-        anchors.margins: 4
+        anchors.margins: root.apart ? 0 : 4
+        spacing: root.gap
         Repeater {
             model: root.options
             Item {
+                id: opt
                 required property var modelData
                 readonly property bool chosen: modelData.id === root.current
-                width: (root.width - 8) / root.options.length
+                width: (parent.width - root.gap * (root.options.length - 1)) / root.options.length
                 height: parent.height
+                // Apart: the button itself.
+                Rectangle {
+                    visible: root.apart
+                    anchors.fill: parent
+                    radius: Theme.radiusSmall
+                    color: opt.chosen ? Theme.accent : (root.activeFocus ? Theme.accentSoft : Qt.alpha(Theme.raised, hover.containsMouse ? 1 : 0.75))
+                    border.width: opt.chosen ? 0 : 1
+                    border.color: Qt.alpha(Theme.border, 0.9)
+                    Behavior on color {
+                        ColorAnimation {
+                            duration: Theme.motion / 2
+                        }
+                    }
+                }
                 Accessible.role: Accessible.RadioButton
                 Accessible.name: modelData.label
                 Accessible.checkable: true
