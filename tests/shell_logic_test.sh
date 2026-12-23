@@ -511,6 +511,7 @@ const r = rows([n("Far", false, false), n("Office", true, false), n("Home", true
 ok("wifi rows: the one in use is a row, the first (1 focuses it, Delete twice forgets it)", r.length === 5 && r[0].ssid === "Home");
 ok("wifi rows: then the other saved ones, then the rest, each in its order", r.map(x => x.ssid).join(",") === "Home,Office,Lab,Far,Cafe");
 ok("wifi rows: the one in use is in the Saved group even when not marked saved", saved(n("X", false, true)) && !saved(n("Y", false, false)) && rows([n("Y", false, false), n("X", false, true)])[0].ssid === "X");
+ok("0279: each row, its fan follows its signal as on the bar", levelOf(90) === 3 && levelOf(67) === 3 && levelOf(66) === 2 && levelOf(34) === 2 && levelOf(33) === 1 && levelOf(0) === 1 && levelOf(undefined) === 1);
 ok("wifi rows: no list is no rows", rows(undefined).length === 0 && rows([]).length === 0);
 ')
 check "wifi rows: the Wi-Fi page lists its rows from WifiRows.js, the Saved heading by saved()" bash -c 'grep -qF "import \"../../services/WifiRows.js\" as WifiRows" "$1" && grep -qF "WifiRows.rows(Status.networks)" "$1" && grep -qF "model: root.listed" "$1" && grep -qF "WifiRows.saved(modelData) ? \"Saved\"" "$1" && ! grep -qF "filter(n => !n.active)" "$1"' _ "$ROOT/shell/panels/pages/WifiPage.qml"

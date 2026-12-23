@@ -21,3 +21,10 @@ function rows(networks) {
     return all.filter(n => n.active)
         .concat(all.filter(n => !n.active && saved(n)), all.filter(n => !saved(n)));
 }
+
+// The fan's level from a signal in percent, as the bar's icon draws it
+// (Status.wifiLevel): 1 weak, 2 fair, 3 strong.
+function levelOf(signal) {
+    const s = signal || 0;
+    return s >= 67 ? 3 : s >= 34 ? 2 : 1;
+}

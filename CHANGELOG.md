@@ -10,6 +10,11 @@ versioning: [SemVer](https://semver.org).
 - The Battery panel's charge limit is now three choices: stop at the limit, 100% once, or always 100%. "100% once" charges fully one time and puts the limit back by itself after that full charge, even across a restart.
 - Tests: `tests/shell_logic_test.sh`, `tests/shell_battery_test.sh`.
 
+### Changed (Wi-Fi rows show the fan; ADR 0279)
+
+- Each network in the Wi-Fi panel now shows the same Wi-Fi fan as the bar, filled to that network's signal, instead of stepped bars.
+- Tests: `tests/shell_logic_test.sh`, `tests/shell_wifi_test.sh`.
+
 ### Changed (No glow, and a calm, quick compositor; ADR 0273)
 
 - No window has a pale glow around its border any more: no window casts a shadow, in any theme.

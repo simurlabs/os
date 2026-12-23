@@ -286,15 +286,14 @@ FocusScope {
                 interval: 1800
                 onTriggered: summary.said = ""
             }
-            SignalBars {
+            WifiIcon {
                 id: sumBars
                 anchors.right: parent.right
                 anchors.verticalCenter: sumName.verticalCenter
                 visible: root.activeNet !== null
-                signal: root.activeNet ? root.activeNet.signal : 0
-                barWidth: 5
-                tall: 22
-                spacing: 3
+                size: 26
+                level: WifiRows.levelOf(root.activeNet ? root.activeNet.signal : 0)
+                color: Theme.accent
             }
             Label {
                 id: sumName

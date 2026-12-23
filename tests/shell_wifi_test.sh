@@ -45,6 +45,11 @@ for what, needle in [("ping", "Net.internetPing"), ("loss", "p.loss"), ("speed d
     ok(f"the network in use shows its {what}", needle in page)
 
 presets = re.findall(r'\(\s*"([a-z0-9]+)",\s*"[^"]+",\s*&\[', rs)
+rowq = rd("shell/components/WifiRow.qml")
+statusq = rd("shell/services/Status.qml")
+ok("ADR 0279: each network shows the bar's Wi-Fi fan at its own signal, no stepped bars", "WifiIcon {" in rowq and "level: WifiRows.levelOf(row.net ? row.net.signal : 0)" in rowq and "SignalBars" not in rowq and "SignalBars" not in page and not os.path.exists(os.path.join(root, "shell/components/SignalBars.qml")))
+ok("ADR 0279: the network in use shows the same fan, larger", "level: WifiRows.levelOf(root.activeNet ? root.activeNet.signal : 0)" in page)
+ok("ADR 0279: the rows' levels are the bar's", "return s >= 67 ? 3 : s >= 34 ? 2 : 1;" in statusq)
 ok("the backend has the Cloudflare, Google, Quad9 and AdGuard presets",
    all(p in presets for p in ["cloudflare", "google", "quad9", "adguard"]))
 ok("the panel takes its presets from the backend, not a list of its own",
