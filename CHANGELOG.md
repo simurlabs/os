@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The battery at a glance; ADR 0296)
+
+- The Battery panel shows the charge as a slim bar under the percent (green on power, red when low, a notch at the limit; the only bar), a history that stands clear on a solid floor, and four readings in one row: what it draws, its size in Wh, what the last 24 hours used on battery, and its health. The charge choices and the power mode are separate buttons.
+- Tests: `tests/shell_battery_test.sh`, `tests/shell_logic_test.sh`.
+
 ### Changed (Every panel opens on its own icon; ADR 0295)
 
 - Sound, Battery, Wi-Fi, Bluetooth and Display open on the bar's own icon for them, large, in the text's colour, showing what the bar shows (the volume's waves, the charge, the signal, connected); Display now leads with the brightness in large type.
