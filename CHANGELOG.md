@@ -5,6 +5,16 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (A theme is a folder, grown from a few seeds; ADR 0283)
+
+- A theme is now a folder: `colors.toml`, its pictures in `wallpapers/` (the first is its own), an optional `preview.png`, and an optional `override/` for btop, bat, GTK, Zed and Qt files. Your own go in `~/.config/simurvan/themes/<name>/`; a single `<name>.toml` from before still works. `simurvan theme new` makes a folder.
+- A theme can be three colours and a mode: `[seed]` with `base`, `text`, `accent` (and `second`, `danger` if you like) grows every other colour and the terminal's sixteen, each made just light or dark enough to read. Any colour you write in `[colors]` or `[terminal]` is kept as written.
+- A theme's name, words and picture names are plain words only; a theme with anything that could change an app's config (a quote, `$`, a line break) is not read, and an `override/` file for an app that can run something is refused, saying why. This closes the lock screen picture injection found in review.
+- The ten built-in themes moved into folders and look exactly as before; their pictures are installed where they always were.
+- `simurvan theme check <folder>` checks a theme folder where it is; `theme list --json` gives a theme's `preview`.
+- `docs/THEMES.md` is rewritten: a theme in five minutes with seeds, the folder, contrast, and how to send one in.
+- Tests: `crates/simurvan-theme/tests/golden.rs` (every built-in theme renders all 19 files byte for byte as before), `tests/seeds.rs`, the theme crate's unit tests, `crates/simurvan-cli/tests/cli.rs`, `tests/package_test.sh`, `tests/shell_themes_test.sh`.
+
 ### Fixed (Sharp text at fractional scales; ADR 0280)
 
 - Text in X11 apps is no longer blurry on a screen scaled by 1.25 or another fraction: they now draw at the screen's own pixels.

@@ -4,7 +4,6 @@ name = "sunrise"
 display_name = "Sunrise"
 description = "Sea-teal, honey"
 variant = "dark"
-wallpaper = "sunrise.jpg"
 
 [colors]
 base        = "#0F1C20"

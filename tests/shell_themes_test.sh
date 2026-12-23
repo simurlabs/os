@@ -111,7 +111,7 @@ ok("the window border chosen rides along while trying", "shape.window_border = n
 ok("the themes come from `simurvan theme list --json`", '["simurvan", "theme", "list", "--json"]' in svc and "fn theme_list_json()" in main)
 ok("no list of themes is written in QML", not re.search(r'id: "(night|porcelain|sunset)"', room + apv + svc))
 ok("every built-in theme has a few words for the room",
-   all(re.search(r'^description = "[^"]+"$', rd("themes/" + f), re.M) for f in os.listdir(os.path.join(root, "themes")) if f.endswith(".toml")))
+   all(re.search(r'^description = "[^"]+"$', rd("themes/" + f + "/colors.toml"), re.M) for f in os.listdir(os.path.join(root, "themes"))))
 ok("a card is drawn in its theme's colours, never the shell's", "root.c.base" in card and "root.c.accent" in card and "Theme.base" not in card)
 
 # The look and the motion.
@@ -128,7 +128,7 @@ ok("the room marks your own themes and says how to start one", "win.current.own 
 guide = rd("docs/THEMES.md")
 ok("docs/THEMES.md shows how to make, check and send a theme",
    "simurvan theme new" in guide and "simurvan theme check" in guide and "~/.config/simurvan/themes" in guide
-   and "themes/<name>.toml" in guide and "BUILTIN" in guide and "THEMES" in guide)
+   and "themes/<name>/colors.toml" in guide and "[seed]" in guide and "BUILTIN" in guide and "THEMES" in guide)
 ok("the CLI starts, finds and checks your own themes", "fn theme_new(" in main and "simurvan_theme::find(name)" in main and "fn theme_check(only: Option<&str>)" in main)
 
 # Greptile on #301: an own theme edited since it was tried is rendered

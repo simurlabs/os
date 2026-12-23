@@ -136,8 +136,12 @@ fn header(theme: &Theme, target: Target) -> String {
     )
 }
 
-/// Render `theme` for `target`.
+/// Render `theme` for `target`: the file its folder's `override/` gives
+/// for a data-only app (ADR 0283), as it is; else made from its colours.
 pub fn render(theme: &Theme, target: Target) -> String {
+    if let Some(text) = theme.override_for(target) {
+        return text.to_owned();
+    }
     match target {
         Target::Hyprland => hyprland(theme),
         Target::Foot => foot(theme),

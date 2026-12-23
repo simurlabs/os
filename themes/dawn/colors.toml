@@ -4,7 +4,6 @@ name = "dawn"
 display_name = "Dawn"
 description = "Light, pearl dawn"
 variant = "light"
-wallpaper = "dawn.jpg"
 
 [colors]
 base        = "#FBF7F3"
