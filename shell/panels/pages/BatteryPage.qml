@@ -8,14 +8,10 @@ import qs.services
 import qs.components
 import "../../services/Battery.js" as Battery
 
-// Battery (ADR 0201, ADR 0215), plain and calm (ADR 0200). The answer
-// first: how long, in words, and under it the percent, the clock time it
-// lasts until or fills by, and the power flowing; low is said with what to
-// do. Then the charge, the last day (ADR 0277) as a graph with the time on
-// power shaded, the power mode with one line on what it does, Automatic
-// (ADR 0261: the mode follows the charger and the battery) as a switch,
-// stopping the charge at 80 percent as a switch (where the battery allows
-// it), and health as a word, whose numbers open with Enter.
+// Battery (ADR 0201, ADR 0286): only what a person needs, nothing more.
+// The percent, large, and beside it how long and until when; the last
+// day as one quiet curve; the power mode; how far it charges. Health is
+// said only when the battery is worn. Every word earns its place.
 FocusScope {
     id: root
     property Item first: Status.powerProfile !== null ? profile : limitRow
@@ -39,17 +35,28 @@ FocusScope {
     // The answer, in words (shell/services/Battery.js). The clock moves on
     // once a minute so "until about" stays true.
     property real now: Date.now()
-    Timer { interval: 60000; running: true; repeat: true; onTriggered: root.now = Date.now() }
-    readonly property var state: ({ percent: root.percent, charging: root.charging, full: root.full, plugged: root.plugged,
-        minutes: root.minutes, watts: root.watts, limit: root.limitOn ? root.limitEnd : 0 })
+    Timer {
+        interval: 60000
+        running: true
+        repeat: true
+        onTriggered: root.now = Date.now()
+    }
+    readonly property var state: ({
+            percent: root.percent,
+            charging: root.charging,
+            full: root.full,
+            plugged: root.plugged,
+            minutes: root.minutes,
+            watts: root.watts,
+            limit: root.limitOn ? root.limitEnd : 0
+        })
     readonly property string headline: Battery.headline(root.state)
-    readonly property string subline: Battery.subline(root.state, root.now)
+    readonly property string clock: Battery.clockLine(root.state, root.now)
     readonly property string warning: Battery.warning(root.percent, root.charging, root.plugged)
 
-    // The last 24 hours (ADR 0277): a whole day shows the charge, the
-    // night on the charger and the day on battery in one look. From
-    // UPower's own history (read when the panel
-    // opens and every five minutes while it is open).
+    // The last 24 hours (ADR 0277, ADR 0286): the charge as one curve,
+    // from UPower's own history, read when the panel opens and every five
+    // minutes while it is open.
     readonly property int hours: 24
     property var history: []
     Process {
@@ -67,69 +74,95 @@ FocusScope {
         }
     }
     function readPast() {
-        if (root.packPath === "" || readHistory.running) return;
-        readHistory.command = ["busctl", "--system", "--json=short", "call", "org.freedesktop.UPower", root.packPath,
-            "org.freedesktop.UPower.Device", "GetHistory", "suu", "charge", String(root.hours * 3600), "144"];
+        if (root.packPath === "" || readHistory.running)
+            return;
+        readHistory.command = ["busctl", "--system", "--json=short", "call", "org.freedesktop.UPower", root.packPath, "org.freedesktop.UPower.Device", "GetHistory", "suu", "charge", String(root.hours * 3600), "144"];
         readHistory.running = true;
     }
-    Timer { interval: 300000; running: true; repeat: true; onTriggered: root.readPast() }
+    Timer {
+        interval: 300000
+        running: true
+        repeat: true
+        onTriggered: root.readPast()
+    }
 
-    // What UPower knows beyond Quickshell: cycles and the charge limit.
+    // What UPower knows beyond Quickshell: the charge limit.
     // Read once when the panel opens and after each change; written through
     // UPower, which asks polkit, never by writing /sys directly.
     readonly property string packPath: pack && pack.nativePath !== "" ? "/org/freedesktop/UPower/devices/battery_" + pack.nativePath : ""
-    property int cycles: -1
     property bool limitSupported: false
     property bool limitOn: false
     property int limitEnd: 80
-    property bool details: false
 
     Process {
         id: readExtra
         command: []
         stdout: StdioCollector {
             onStreamFinished: {
-                const v = text.trim().split("\n").map(l => { try { return JSON.parse(l).data; } catch (e) { return null; } });
-                if (v.length < 4) return;
-                root.cycles = v[0] !== null && v[0] > 0 ? v[0] : -1;
-                root.limitSupported = v[1] === true;
-                root.limitOn = v[2] === true;
-                if (v[3] > 0 && v[3] <= 100) root.limitEnd = v[3];
+                const v = text.trim().split("\n").map(l => {
+                    try {
+                        return JSON.parse(l).data;
+                    } catch (e) {
+                        return null;
+                    }
+                });
+                if (v.length < 3)
+                    return;
+                root.limitSupported = v[0] === true;
+                root.limitOn = v[1] === true;
+                if (v[2] > 0 && v[2] <= 100)
+                    root.limitEnd = v[2];
             }
         }
     }
     // The command is made when the path is known: a binding can start the
     // process before the pack is found.
     function readMore() {
-        if (root.packPath === "" || readExtra.running) return;
-        readExtra.command = ["busctl", "--system", "--json=short", "get-property", "org.freedesktop.UPower", root.packPath,
-            "org.freedesktop.UPower.Device", "ChargeCycles", "ChargeThresholdSupported", "ChargeThresholdEnabled", "ChargeEndThreshold"];
+        if (root.packPath === "" || readExtra.running)
+            return;
+        readExtra.command = ["busctl", "--system", "--json=short", "get-property", "org.freedesktop.UPower", root.packPath, "org.freedesktop.UPower.Device", "ChargeThresholdSupported", "ChargeThresholdEnabled", "ChargeEndThreshold"];
         readExtra.running = true;
     }
-    onPackPathChanged: { readMore(); readPast(); }
-    Component.onCompleted: { readMore(); readPast(); }
+    onPackPathChanged: {
+        readMore();
+        readPast();
+    }
+    Component.onCompleted: {
+        readMore();
+        readPast();
+    }
 
     // The limit's three ways (ADR 0278), through ChargeOnce, which also
     // puts the limit back after "100% once" while the panel is closed.
     readonly property string limitMode: Battery.limitMode(root.limitOn, ChargeOnce.active)
     property string limitWords: ""
-    Timer { id: limitWordsTimer; interval: 2400; onTriggered: root.limitWords = "" }
+    Timer {
+        id: limitWordsTimer
+        interval: 2400
+        onTriggered: root.limitWords = ""
+    }
     Connections {
         target: ChargeOnce
         function onDone(ok, mode) {
-            if (ok) root.limitOn = mode === "limit";
+            if (ok)
+                root.limitOn = mode === "limit";
             root.limitWords = ok ? Battery.limitSaid(mode, root.limitEnd) : "Not allowed";
             limitWordsTimer.restart();
             root.readMore();
         }
     }
     function chooseLimit(mode) {
-        if (mode !== root.limitMode) ChargeOnce.choose(mode);
+        if (mode !== root.limitMode)
+            ChargeOnce.choose(mode);
     }
     // A change refused (polkit said no, or the firmware): said in red on
     // its row for a moment.
     property Item refused: null
-    Timer { id: refusal; interval: 2400; onTriggered: root.refused = null }
+    Timer {
+        id: refusal
+        interval: 2400
+        onTriggered: root.refused = null
+    }
     function refuse(row) {
         root.refused = row;
         refusal.restart();
@@ -141,13 +174,16 @@ FocusScope {
     readonly property bool held: Battery.held(root.auto, Status.powerProfile)
     property bool autoBusy: false
     function toggleAuto() {
-        if (root.autoBusy || root.auto === null) return;
+        if (root.autoBusy || root.auto === null)
+            return;
         root.autoBusy = true;
         const on = !root.auto.on;
         Status.setPowerAuto(on, ok => {
             root.autoBusy = false;
-            if (ok) autoRow.say(on ? "Follows the power" : "You choose the mode");
-            else root.refuse(autoRow);
+            if (ok)
+                autoRow.say(on ? "Follows the power" : "You choose the mode");
+            else
+                root.refuse(autoRow);
         });
     }
 
@@ -158,31 +194,31 @@ FocusScope {
         target: root.Window
         function onActiveFocusItemChanged() {
             const f = root.Window.activeFocusItem;
-            if (f === profile || f === autoRow || f === limitRow || f === healthRow) root.last = f;
-            else if (f === null || f === root) Qt.callLater(() => {
-                const t = root.last && root.last.visible ? root.last : root.first;
-                if (t && (root.Window.activeFocusItem === null || root.Window.activeFocusItem === root)) t.forceActiveFocus();
-            });
+            if (f === profile || f === autoRow || f === limitRow)
+                root.last = f;
+            else if (f === null || f === root)
+                Qt.callLater(() => {
+                    const t = root.last && root.last.visible ? root.last : root.first;
+                    if (t && (root.Window.activeFocusItem === null || root.Window.activeFocusItem === root))
+                        t.forceActiveFocus();
+                });
         }
-    }
-
-    // The keys the chosen row takes.
-    readonly property var hints: {
-        const h = [];
-        if (profile.activeFocus) h.push(["←→", "Mode"]);
-        else if (autoRow.activeFocus) h.push(["Enter", root.auto && root.auto.on ? "Choose by hand" : "Follow the power"]);
-        else if (limitRow.activeFocus) h.push(["←→", "Charging"]);
-        else if (healthRow.activeFocus) h.push(["Enter", root.details ? "Fewer details" : "Details"]);
-        h.push(["↑↓", "Choose"], ["Esc", Ui.parentPage !== "" ? "Back" : "Close"]);
-        return h;
     }
 
     ColumnLayout {
         id: col
         width: parent.width
-        spacing: 4
+        spacing: 0
 
-        PageHeader { Layout.fillWidth: true; Layout.bottomMargin: 6; title: "Battery"; onBack: Ui.back() }
+        // The title only when there is a way back (opened from another
+        // page); from the bar, the percent is the title.
+        PageHeader {
+            Layout.fillWidth: true
+            Layout.bottomMargin: 4
+            visible: showBack
+            title: "Battery"
+            onBack: Ui.back()
+        }
 
         // No battery: a desktop on a cable, a virtual machine.
         Label {
@@ -193,168 +229,259 @@ FocusScope {
             color: Theme.subtext
         }
 
-        // The answer first: how long, in words; the percent, the clock time
-        // and the power under it; low said with what to do.
-        Column {
-            Layout.fillWidth: true
-            visible: root.has
-            spacing: 2
-            Label {
-                width: parent.width
-                text: root.headline
-                elide: Text.ElideRight
-                font.pixelSize: Math.round(26 * Appearance.textScale)
-                font.weight: Font.DemiBold
-                font.features: { "tnum": 1 }
-                color: root.low ? Theme.danger : Theme.text
-            }
-            Label {
-                width: parent.width
-                text: root.subline
-                small: true
-                font.features: { "tnum": 1 }
-                color: root.charging ? Theme.success : Theme.muted
-            }
-            Label {
-                width: parent.width
-                visible: root.warning !== ""
-                text: root.warning
-                small: true
-                color: Theme.danger
-            }
-        }
-        // One clear bar, as the sound bars; a mark where the charge stops.
+        // The answer: the percent, large; how long and until when beside it.
         Item {
+            id: hero
             Layout.fillWidth: true
-            Layout.topMargin: 10
-            Layout.bottomMargin: 4
             visible: root.has
-            implicitHeight: 8
-            Accessible.role: Accessible.ProgressBar
-            Accessible.name: "Battery " + root.percent + " percent"
-            Rectangle { anchors.fill: parent; color: Theme.border }
-            Rectangle {
-                width: parent.width * root.percent / 100
-                height: parent.height
-                color: root.level
-                Behavior on width { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
+            implicitHeight: big.implicitHeight
+            Accessible.role: Accessible.StaticText
+            Accessible.name: root.percent + " percent. " + root.headline + (root.clock !== "" ? ". " + root.clock : "")
+            Row {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 3
+                Label {
+                    id: big
+                    text: root.percent
+                    font.pixelSize: Math.round(40 * Appearance.textScale)
+                    font.weight: Font.DemiBold
+                    font.features: {
+                        "tnum": 1
+                    }
+                    color: root.low ? Theme.danger : Theme.text
+                }
+                Label {
+                    anchors.baseline: big.baseline
+                    text: "%"
+                    font.pixelSize: Math.round(18 * Appearance.textScale)
+                    font.weight: Font.DemiBold
+                    color: root.low ? Theme.danger : (root.charging ? Theme.success : Theme.accent)
+                }
+                Icon {
+                    anchors.verticalCenter: big.verticalCenter
+                    visible: root.charging
+                    name: "zap"
+                    size: 16
+                    color: Theme.success
+                }
             }
-            Rectangle {
-                visible: root.limitOn
-                x: parent.width * root.limitEnd / 100 - 1
-                y: -3
-                width: 2
-                height: parent.height + 6
-                color: Theme.muted
+            Column {
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+                Label {
+                    anchors.right: parent.right
+                    text: root.warning !== "" ? root.warning : root.headline
+                    strong: true
+                    font.features: {
+                        "tnum": 1
+                    }
+                    color: root.warning !== "" ? Theme.danger : (root.charging ? Theme.success : Theme.text)
+                }
+                Label {
+                    anchors.right: parent.right
+                    visible: text !== ""
+                    text: root.warning !== "" ? root.headline : root.clock
+                    small: true
+                    font.features: {
+                        "tnum": 1
+                    }
+                    color: Theme.muted
+                }
             }
         }
 
-        // The last day: the charge as a line, the time on power
-        // shaded, and the stop mark when the limit is on.
+        // The last day as one smooth curve ending at now: the charge on
+        // battery in the accent, on power in green, each over a soft wash
+        // that fades to nothing; where charging stops, a faint dashed line;
+        // now, a dot with a soft halo. No axes, no words. Before UPower has
+        // a history, one slim bar.
         Item {
             id: past
             Layout.fillWidth: true
-            Layout.topMargin: 8
-            Layout.bottomMargin: 10
-            visible: root.has && root.history.length > 1
-            implicitHeight: 70
+            Layout.topMargin: 16
+            visible: root.has
+            readonly property var pts: Battery.soften(Battery.withNow(root.history, root.percent, root.charging || root.plugged), 3)
+            implicitHeight: pts.length > 1 ? 72 : 4
             Accessible.role: Accessible.Graphic
-            Accessible.name: "Battery charge over the last " + root.hours + " hours"
+            Accessible.name: "Battery " + root.percent + " percent; charge over the last " + root.hours + " hours"
+            Rectangle {
+                anchors.fill: parent
+                visible: past.pts.length <= 1
+                radius: Math.min(height / 2, Theme.radiusSmall)
+                color: Theme.border
+                Rectangle {
+                    width: parent.width * root.percent / 100
+                    height: parent.height
+                    radius: Math.min(height / 2, Theme.radiusSmall)
+                    color: root.low ? Theme.danger : (root.charging ? Theme.success : Theme.accent)
+                    Behavior on width {
+                        NumberAnimation {
+                            duration: Theme.motion
+                            easing.type: Easing.OutCubic
+                        }
+                    }
+                }
+                Rectangle {
+                    visible: root.limitOn
+                    x: Math.round(parent.width * root.limitEnd / 100) - 1
+                    y: -3
+                    width: 2
+                    height: parent.height + 6
+                    radius: Math.min(width / 2, Theme.radiusSmall)
+                    color: Theme.muted
+                    opacity: 0.7
+                }
+            }
             Canvas {
                 id: graph
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                height: 52
-                property var pts: root.history
+                anchors.fill: parent
+                visible: past.pts.length > 1
+                antialiasing: true
+                property var pts: past.pts
                 property bool limit: root.limitOn
+                property color line: root.low ? Theme.danger : Theme.accent
+                property color power: Theme.success
                 onPtsChanged: requestPaint()
                 onLimitChanged: requestPaint()
                 onWidthChanged: requestPaint()
+                onLineChanged: requestPaint()
                 onPaint: {
                     const c = getContext("2d");
                     c.reset();
-                    const w = width, h = height, p = pts;
-                    if (!p || p.length < 2) return;
-                    // On power: soft green stretches behind the line.
-                    c.fillStyle = Qt.alpha(Theme.success, 0.12);
-                    for (const sp of Battery.chargingSpans(p)) c.fillRect(sp[0] * w, 0, Math.max(1, (sp[1] - sp[0]) * w), h);
-                    // Quarter lines.
-                    c.strokeStyle = Qt.alpha(Theme.border, 0.8);
-                    c.lineWidth = 1;
-                    for (const q of [0.5]) { c.beginPath(); c.moveTo(0, h * q); c.lineTo(w, h * q); c.stroke(); }
+                    const p = pts;
+                    if (!p || p.length < 2)
+                        return;
+                    // Room for the dot's halo at the right and the top.
+                    const r = 8, w = width - r, top = r, h = height - top;
+                    const X = x => x * w, Y = y => top + (1 - y) * (h - 1);
+                    const segs = Battery.smoothSegments(p);
+                    const curve = () => {
+                        c.moveTo(X(segs[0][0]), Y(segs[0][1]));
+                        for (const s of segs)
+                            c.bezierCurveTo(X(s[2]), Y(s[3]), X(s[4]), Y(s[5]), X(s[6]), Y(s[7]));
+                    };
+                    const area = () => {
+                        c.beginPath();
+                        curve();
+                        c.lineTo(X(1), height);
+                        c.lineTo(X(p[0].x), height);
+                        c.closePath();
+                    };
+                    const wash = col => {
+                        const g = c.createLinearGradient(0, top, 0, height);
+                        g.addColorStop(0, Qt.alpha(col, 0.42));
+                        g.addColorStop(0.6, Qt.alpha(col, 0.10));
+                        g.addColorStop(1, Qt.alpha(col, 0));
+                        return g;
+                    };
+                    const spans = Battery.chargingSpans(p);
+                    const clipSpans = () => {
+                        c.beginPath();
+                        for (const sp of spans)
+                            c.rect(X(sp[0]), 0, Math.max(1, X(sp[1]) - X(sp[0])), height);
+                        c.clip();
+                    };
+                    // The wash under the curve, green where it was on power.
+                    area();
+                    c.fillStyle = wash(line);
+                    c.fill();
+                    if (spans.length > 0) {
+                        c.save();
+                        clipSpans();
+                        area();
+                        c.fillStyle = wash(power);
+                        c.fill();
+                        c.restore();
+                    }
                     if (limit) {
-                        c.setLineDash([3, 3]);
-                        c.strokeStyle = Theme.muted;
-                        c.beginPath(); c.moveTo(0, h * (1 - root.limitEnd / 100)); c.lineTo(w, h * (1 - root.limitEnd / 100)); c.stroke();
+                        const ly = Math.round(Y(root.limitEnd / 100)) + 0.5;
+                        c.setLineDash([2, 4]);
+                        c.strokeStyle = Qt.alpha(Theme.muted, 0.45);
+                        c.lineWidth = 1;
+                        c.beginPath();
+                        c.moveTo(0, ly);
+                        c.lineTo(w, ly);
+                        c.stroke();
                         c.setLineDash([]);
                     }
-                    // The area under the charge, then the line.
+                    // The curve: older hours fade back, now is brightest;
+                    // under it a soft glow; on power, the same in green.
+                    const ink = col => {
+                        const g = c.createLinearGradient(0, 0, w, 0);
+                        g.addColorStop(0, Qt.alpha(col, 0.45));
+                        g.addColorStop(0.7, Qt.alpha(col, 0.9));
+                        g.addColorStop(1, col);
+                        return g;
+                    };
+                    const stroke = col => {
+                        c.lineWidth = 6;
+                        c.strokeStyle = Qt.alpha(col, 0.14);
+                        c.beginPath();
+                        curve();
+                        c.stroke();
+                        c.lineWidth = 2.25;
+                        c.strokeStyle = ink(col);
+                        c.beginPath();
+                        curve();
+                        c.stroke();
+                    };
+                    c.lineJoin = "round";
+                    c.lineCap = "round";
+                    stroke(line);
+                    if (spans.length > 0) {
+                        c.save();
+                        clipSpans();
+                        stroke(power);
+                        c.restore();
+                    }
+                    // Now: a dot in a soft halo, ringed by the panel's colour.
+                    const e = p[p.length - 1], ex = X(e.x), ey = Y(e.y);
+                    const now = root.charging ? power : line;
                     c.beginPath();
-                    c.moveTo(p[0].x * w, h);
-                    for (const q of p) c.lineTo(q.x * w, h - q.y * (h - 2));
-                    c.lineTo(p[p.length - 1].x * w, h);
-                    c.closePath();
-                    c.fillStyle = Qt.alpha(Theme.accent, 0.14);
+                    c.arc(ex, ey, 7.5, 0, Math.PI * 2);
+                    c.fillStyle = Qt.alpha(now, 0.18);
                     c.fill();
                     c.beginPath();
-                    for (let i = 0; i < p.length; i++) {
-                        const x = p[i].x * w, y = h - p[i].y * (h - 2);
-                        if (i === 0) c.moveTo(x, y); else c.lineTo(x, y);
-                    }
-                    c.strokeStyle = Theme.accent;
-                    c.lineWidth = 1.5;
-                    c.stroke();
+                    c.arc(ex, ey, 4.5, 0, Math.PI * 2);
+                    c.fillStyle = Theme.surface;
+                    c.fill();
+                    c.beginPath();
+                    c.arc(ex, ey, 3, 0, Math.PI * 2);
+                    c.fillStyle = now;
+                    c.fill();
                 }
             }
-            Label { anchors.left: parent.left; anchors.bottom: parent.bottom; text: root.hours + " hours ago"; small: true; color: Theme.muted }
-            Label {
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottom: parent.bottom
-                text: "■ on power"
-                small: true
-                color: Theme.success
-                opacity: 0.8
-                visible: Battery.chargingSpans(root.history).length > 0
-            }
-            Label { anchors.right: parent.right; anchors.bottom: parent.bottom; text: "now"; small: true; color: Theme.muted }
         }
 
-        // Power mode: three choices, Left and Right.
+        // Power mode: a few short choices, Left and Right.
         Segmented {
             id: profile
             Layout.fillWidth: true
-            Layout.bottomMargin: 4
+            Layout.topMargin: 18
             visible: Status.powerProfile !== null
             label: "Power mode"
-            options: Format.profiles.filter(p => p.id !== "performance" || Status.hasPerformance)
+            options: Battery.modeOptions(Status.hasPerformance)
             current: Status.powerProfile || ""
+            Accessible.description: Battery.modeLine(Status.powerProfile || "", root.held)
             onChosen: id => Status.setProfile(id)
-        }
-        // What the chosen mode does, in one line.
-        Label {
-            Layout.fillWidth: true
-            Layout.bottomMargin: 6
-            visible: Status.powerProfile !== null
-            text: Battery.modeLine(Status.powerProfile || "", root.held)
-            small: true
-            color: Theme.muted
         }
 
         PanelRow {
             id: autoRow
             Layout.fillWidth: true
+            Layout.topMargin: 4
             visible: root.auto !== null
             icon: "battery-charging"
             title: "Automatic"
-            detail: "Follows the charger"
+            detail: root.held ? "Paused until the power changes" : ""
             Accessible.description: "Performance on the charger, balanced on battery, power saver at 20% or less. " + (root.auto && root.auto.on ? "On" : "Off")
             value: root.refused === autoRow ? "Not allowed" : ""
             valueColor: Theme.danger
             Toggle {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                // Out of the way of a refusal and of what just happened.
                 visible: root.refused !== autoRow && autoRow.said === ""
                 label: "Automatic power mode"
                 activeFocusOnTab: false
@@ -366,14 +493,15 @@ FocusScope {
             onActivated: root.toggleAuto()
         }
 
-        // Charging: stop at the limit, 100% once, or always 100% (ADR 0278).
+        // How far it charges (ADR 0278): to the limit, 100% once, or 100%;
+        // a change, or a refusal, is said in its place for a moment.
         Segmented {
             id: limitRow
             Layout.fillWidth: true
-            Layout.topMargin: 6
+            Layout.topMargin: 8
             visible: root.limitSupported
-            label: "Charging"
-            options: Battery.limitOptions(root.limitEnd)
+            label: "Charge up to"
+            options: Battery.chargeOptions(root.limitEnd)
             current: root.limitMode
             // ChargeOnce's own state: a restore the watcher runs while the
             // panel is open, or a change from before it opened, holds it too.
@@ -382,55 +510,32 @@ FocusScope {
         }
         Label {
             Layout.fillWidth: true
-            visible: root.limitSupported
-            text: root.limitWords !== "" ? root.limitWords : (root.limitMode === "once" ? "Back to " + root.limitEnd + "% after the next full charge." : root.limitMode === "limit" ? "Keeps the battery healthy longer." : "Every charge goes to 100%.")
+            Layout.topMargin: 6
+            visible: root.limitWords !== ""
+            text: root.limitWords
             small: true
             color: root.limitWords === "Not allowed" ? Theme.danger : Theme.subtext
-            wrapMode: Text.Wrap
         }
 
-        PanelRow {
-            id: healthRow
+        // Health, only when it matters.
+        Row {
             Layout.fillWidth: true
-            visible: root.pack !== null && root.pack.healthSupported
-            icon: "heart"
-            title: "Health"
-            detail: root.cycles > 0 ? root.cycles + " cycles" : ""
-            value: root.pack ? Battery.healthWord(root.pack.healthPercentage) + " · " + Math.round(root.pack.healthPercentage) + "%" : ""
-            valueColor: root.pack && root.pack.healthPercentage < 70 ? Theme.warning : (selected ? Theme.accent : Theme.subtext)
-            onActivated: root.details = !root.details
-        }
-
-        // Details, only when asked for.
-        GridLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 26
-            Layout.topMargin: 2
-            visible: root.details && root.pack !== null
-            columns: 2
-            columnSpacing: 12
-            rowSpacing: 4
-            Repeater {
-                model: root.pack ? [
-                    ["Holds", root.pack.energyCapacity.toFixed(1) + " Wh" + (root.pack.healthPercentage > 0 ? " of " + (root.pack.energyCapacity * 100 / root.pack.healthPercentage).toFixed(1) + " Wh new" : " now")],
-                    ["Power", root.watts.toFixed(1) + " W " + (root.charging ? "in" : "out")],
-                    ["Model", root.pack.model || "Unknown"]
-                ] : []
-                delegate: Item {
-                    required property var modelData
-                    Layout.columnSpan: 2
-                    Layout.fillWidth: true
-                    implicitHeight: 18
-                    Label { text: modelData[0]; small: true; color: Theme.muted }
-                    Label { anchors.right: parent.right; text: modelData[1]; small: true; color: Theme.subtext; font.features: { "tnum": 1 } }
-                }
+            Layout.topMargin: 14
+            visible: worn.text !== ""
+            spacing: 8
+            Icon {
+                anchors.verticalCenter: parent.verticalCenter
+                name: "heart"
+                size: 14
+                color: Theme.warning
             }
-        }
-
-        KeyHints {
-            Layout.fillWidth: true
-            Layout.topMargin: 10
-            hints: root.hints
+            Label {
+                id: worn
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.pack && root.pack.healthSupported ? Battery.wornLine(root.pack.healthPercentage) : ""
+                small: true
+                color: Theme.warning
+            }
         }
     }
 }

@@ -617,9 +617,9 @@ ok("0215: time left", headline(base) === "3h 34m left" && headline(Object.assign
 ok("0215: charging", headline(Object.assign({}, base, { charging: true, plugged: true, minutes: 52 })) === "Full in 52m" && headline(Object.assign({}, base, { charging: true, plugged: true, minutes: 0 })) === "Charging");
 ok("0215: with the limit", headline(Object.assign({}, base, { charging: true, plugged: true, minutes: 20, limit: 80 })) === "Stops at 80%" && headline(Object.assign({}, base, { percent: 80, plugged: true, minutes: 0, limit: 80 })) === "Held at 80%");
 ok("0215: full", headline(Object.assign({}, base, { full: true, plugged: true, percent: 100 })) === "Fully charged" && headline(Object.assign({}, base, { plugged: true, minutes: 0 })) === "Plugged in");
-ok("0215: subline", subline(base, at) === "76% · until about 01:34 · 8.4 W out" && subline(Object.assign({}, base, { charging: true, plugged: true, minutes: 52, watts: 31.2 }), at) === "76% · full at about 22:52 · 31.2 W in" && subline(Object.assign({}, base, { minutes: 0, watts: 0 }), at) === "76%");
-ok("0215: low", warning(12, false, false) === "Plug in soon." && warning(4, false, false).indexOf("Plug in now") === 0 && warning(12, true, true) === "" && warning(40, false, false) === "");
-ok("0215: health word", healthWord(91) === "Good" && healthWord(65) === "Worn" && healthWord(50) === "Replace soon" && healthWord(0) === "");
+ok("0286: only the clock under how long", clockLine(base, at) === "Until 01:34" && clockLine(Object.assign({}, base, { charging: true, plugged: true, minutes: 52 }), at) === "Full at 22:52" && clockLine(Object.assign({}, base, { charging: true, plugged: true, minutes: 52, limit: 80 }), at) === "80% at 22:52" && clockLine(Object.assign({}, base, { minutes: 0 }), at) === "" && clockLine(Object.assign({}, base, { plugged: true }), at) === "" && clockLine(Object.assign({}, base, { full: true }), at) === "" && typeof subline === "undefined");
+ok("0215: low", warning(12, false, false) === "Plug in soon" && warning(4, false, false) === "Plug in now" && warning(12, true, true) === "" && warning(40, false, false) === "");
+ok("0286: health said only when worn", wornLine(91) === "" && wornLine(80) === "" && wornLine(0) === "" && wornLine(65) === "Battery worn · holds 65% of new" && wornLine(50.4) === "Battery needs replacing · holds 50% of new" && typeof healthWord === "undefined");
 ok("0215: mode lines", modeLine("power-saver") !== "" && modeLine("balanced") !== "" && modeLine("performance") !== "" && modeLine("x") === "");
 ok("0261: a held pick", modeLine("performance", true) === "Held until you plug in, unplug or run low." && modeLine("performance", false) === modeLine("performance"));
 const auto = { on: true, target: "balanced" };
@@ -628,7 +628,16 @@ const pts = historyPoints([[1000, 76, 2], [700, 90, 2], [400, 100, 4], [100, 50,
 ok("0215: history points", pts.length === 4 && pts[0].x === 0 && pts[3].x === 1 && pts[3].y === 0.76 && pts[0].charging && !pts[3].charging);
 const sp = chargingSpans(pts);
 ok("0215: time on power", sp.length === 1 && sp[0][0] === 0 && Math.abs(sp[0][1] - 0.6666) < 0.001 && chargingSpans([]).length === 0);
-ok("0278: the limit, three ways", limitMode(true, false) === "limit" && limitMode(true, true) === "limit" && limitMode(false, true) === "once" && limitMode(false, false) === "full" && limitOptions(80).map(o => o.id).join() === "limit,once,full" && limitOptions(80)[0].label === "Stop at 80%");
+ok("0278: the limit, three ways", limitMode(true, false) === "limit" && limitMode(true, true) === "limit" && limitMode(false, true) === "once" && limitMode(false, false) === "full" && chargeOptions(80).map(o => o.id).join() === "limit,once,full" && chargeOptions(80).map(o => o.label).join() === "80%,100% once,100%" && typeof limitOptions === "undefined");
+ok("0286: the modes, short; performance only where the hardware has it", modeOptions(true).map(o => o.label).join() === "Saver,Balanced,Performance" && modeOptions(false).map(o => o.id).join() === "power-saver,balanced");
+const day = [{ x: 0, y: 0.5, charging: false }, { x: 0.5, y: 0.8, charging: true }, { x: 0.9995, y: 0.79, charging: false }];
+const wn = withNow(day, 76, false);
+ok("0286: the curve ends at the charge shown", wn.length === 3 && wn[2].x === 1 && wn[2].y === 0.76 && wn[1].y === 0.8 && withNow([], 76, false).length === 0);
+const flat = [0, 0.25, 0.5, 0.75, 1].map(x => ({ x: x, y: x < 0.5 ? 0.4 : 0.8, charging: false }));
+const segs = smoothSegments(flat);
+ok("0286: the curve never overshoots", segs.length === 4 && segs.every(s => [s[1], s[3], s[5], s[7]].every(v => v >= 0.4 - 1e-9 && v <= 0.8 + 1e-9)) && segs[3][3] === 0.8 && segs[3][5] === 0.8 && smoothSegments(flat.slice(0, 1)).length === 0);
+const sf = soften(flat, 1);
+ok("0286: softened readings keep their ends", sf[0].y === 0.4 && sf[4].y === 0.8 && Math.abs(sf[2].y - (0.4 + 0.8 + 0.8) / 3) < 1e-9 && soften(flat, 0) === flat);
 ok("0278: once is over at the next full charge", onceDone(4, 80) && onceDone(1, 99) && !onceDone(1, 98) && !onceDone(2, 60));
 ok("0278: what each choice says", limitSaid("limit", 80) === "Stops at 80%" && limitSaid("once", 80) === "Charges to 100% once" && limitSaid("full", 80) === "Charges to 100%" && limitSaid("x", 80) === "");
 ')

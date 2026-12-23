@@ -32,41 +32,15 @@ function headline(s) {
     return s.minutes > 0 ? duration(s.minutes) + " left" : "On battery";
 }
 
-// The line under it: the percent, the clock time it lasts until or fills
-// by, and the power flowing.
-function subline(s, nowMs) {
-    const out = [s.percent + "%"];
-    if (s.minutes > 0 && !s.full) {
-        if (s.charging)
-            out.push((s.limit > 0 ? "there" : "full") + " at about " + clockAfter(nowMs, s.minutes));
-        else if (!s.plugged)
-            out.push("until about " + clockAfter(nowMs, s.minutes));
-    }
-    if (s.watts >= 0.1)
-        out.push(s.watts.toFixed(1) + " W " + (s.charging ? "in" : "out"));
-    return out.join(" · ");
-}
-
 // Low enough to say so, and what to do.
 function warning(percent, charging, plugged) {
     if (charging || plugged)
         return "";
     if (percent <= 5)
-        return "Plug in now. The computer sleeps soon.";
+        return "Plug in now";
     if (percent <= 15)
-        return "Plug in soon.";
+        return "Plug in soon";
     return "";
-}
-
-// Health as a word, with the share of the new capacity.
-function healthWord(pct) {
-    if (pct <= 0)
-        return "";
-    if (pct >= 80)
-        return "Good";
-    if (pct >= 60)
-        return "Worn";
-    return "Replace soon";
 }
 
 // What each power mode does, in one honest line; a pick held against the
@@ -132,14 +106,6 @@ function limitMode(limitOn, once) {
     if (limitOn) return "limit";
     return once ? "once" : "full";
 }
-// The choices, as the panel's three buttons show them.
-function limitOptions(end) {
-    return [
-        { id: "limit", label: "Stop at " + end + "%", icon: "shield" },
-        { id: "once", label: "100% once", icon: "zap" },
-        { id: "full", label: "Always 100%", icon: "battery-charging" }
-    ];
-}
 // "Once" is over the next time the battery is full (UPower state 4, or
 // 99 % and more): the limit comes back then, so a laptop never stays at
 // 100 % on the charger for days. Unplugged before that, it waits for the
@@ -150,4 +116,101 @@ function onceDone(state, percent) {
 // What the row says after a choice.
 function limitSaid(mode, end) {
     return ({ limit: "Stops at " + end + "%", once: "Charges to 100% once", full: "Charges to 100%" })[mode] || "";
+}
+
+// ADR 0286: the hero's second line, only the clock time: when the battery
+// runs out, or when charging reaches full (or the limit). Nothing when
+// there is no honest estimate.
+function clockLine(s, nowMs) {
+    if (s.minutes <= 0 || s.full)
+        return "";
+    if (s.charging)
+        return (s.limit > 0 ? s.limit + "% at " : "Full at ") + clockAfter(nowMs, s.minutes);
+    if (!s.plugged)
+        return "Until " + clockAfter(nowMs, s.minutes);
+    return "";
+}
+
+// ADR 0286: health is said only when it matters: worn or worse.
+function wornLine(pct) {
+    if (pct <= 0 || pct >= 80)
+        return "";
+    return (pct >= 60 ? "Battery worn" : "Battery needs replacing") + " · holds " + Math.round(pct) + "% of new";
+}
+
+// ADR 0286: the charge choices in the fewest words.
+function chargeOptions(end) {
+    return [
+        { id: "limit", label: end + "%", icon: "shield" },
+        { id: "once", label: "100% once", icon: "zap" },
+        { id: "full", label: "100%", icon: "battery-charging" }
+    ];
+}
+
+// ADR 0286: the power modes, short.
+function modeOptions(hasPerformance) {
+    const all = [
+        { id: "power-saver", label: "Saver", icon: "leaf" },
+        { id: "balanced", label: "Balanced", icon: "gauge" },
+        { id: "performance", label: "Performance", icon: "rocket" }
+    ];
+    return all.filter(p => p.id !== "performance" || hasPerformance);
+}
+
+// ADR 0286: the curve always ends at the charge shown above it: the
+// history's newest reading can be minutes old, so now is added (or
+// replaces a reading at the same place).
+function withNow(points, percent, charging) {
+    const out = (points || []).filter(q => q.x < 0.999);
+    if (out.length === 0)
+        return [];
+    out.push({ x: 1, y: Math.max(0, Math.min(100, percent)) / 100, charging: charging });
+    return out;
+}
+
+// ADR 0286: a smooth curve through the points that never overshoots
+// (monotone cubic, Fritsch and Carlson): a charge that stays at 80% draws
+// flat, never a bump above it. Each segment as [x0, y0, c1x, c1y, c2x,
+// c2y, x1, y1] on the points' own 0..1 scale.
+function smoothSegments(points) {
+    const n = points.length;
+    if (n < 2)
+        return [];
+    const dx = [], m = [];
+    for (let i = 0; i < n - 1; i++) {
+        dx.push(Math.max(1e-6, points[i + 1].x - points[i].x));
+        m.push((points[i + 1].y - points[i].y) / dx[i]);
+    }
+    const tan = [m[0]];
+    for (let i = 1; i < n - 1; i++)
+        tan.push(m[i - 1] * m[i] <= 0 ? 0 : (3 * (dx[i - 1] + dx[i])) / ((2 * dx[i] + dx[i - 1]) / m[i - 1] + (dx[i] + 2 * dx[i - 1]) / m[i]));
+    tan.push(m[n - 2]);
+    const out = [];
+    for (let i = 0; i < n - 1; i++) {
+        const a = points[i], b = points[i + 1], h = dx[i] / 3;
+        out.push([a.x, a.y, a.x + h, a.y + tan[i] * h, b.x - h, b.y - tan[i + 1] * h, b.x, b.y]);
+    }
+    return out;
+}
+
+// ADR 0286: readings softened over their neighbours (a centred average of
+// `k` on each side) so the curve flows, its ends kept exactly: the first
+// reading and now.
+function soften(points, k) {
+    const n = points.length;
+    if (n < 3 || k < 1)
+        return points;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+        if (i === 0 || i === n - 1) {
+            out.push(points[i]);
+            continue;
+        }
+        const r = Math.min(k, i, n - 1 - i);
+        let s = 0;
+        for (let j = i - r; j <= i + r; j++)
+            s += points[j].y;
+        out.push({ x: points[i].x, y: s / (2 * r + 1), charging: points[i].charging });
+    }
+    return out;
 }
