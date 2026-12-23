@@ -257,5 +257,4 @@ Template: copy [0000-template.md](0000-template.md).
 | [0278](0278-charging-three-ways.md) | Charging three ways: stop at the limit, 100% once (the limit comes back by itself at the next full charge, watched by ChargeOnce from UPower's signals), or always 100% (Saman's ask) | proposed (2026-12-23) |
 | [0279](0279-wifi-rows-show-the-fan.md) | Each network in the Wi-Fi panel shows the bar's fan at its own signal; the stepped bars are gone | proposed (2026-12-23) |
 | [0280](0280-sharp-text-at-fractional-scales.md) | Sharp text at fractional scales: X11 apps at the screen's pixels (force_zero_scaling), grayscale smoothing with light hinting for every font | proposed (2026-12-23) |
-| [0281](0281-icons-sharp-at-fractional-scales.md) | Icons sharp at fractional scales: each icon layer is the screen's pixels, read without smoothing, and sized in whole pixels | proposed (2026-12-23) |
 | [0282](0282-the-bar-on-any-edge-its-cells-in-any-order.md) | The bar on any edge (left and right too), dragged there on any compositor; every cell moved by dragging it, the others making room | proposed (2026-12-23) |
