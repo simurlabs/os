@@ -1611,26 +1611,63 @@ fn theme_new(name: &str, from: &str, title: Option<&str>) -> ExitCode {
         eprintln!("error: {}: {e}", path.display());
         return ExitCode::from(EXIT_FAILED);
     }
-    // An own theme's pictures come along, renamed for nothing: they keep
-    // their order and their names.
-    if base.dir.is_some() && !base.pictures.is_empty() {
-        let pics = folder.join("wallpapers");
-        for p in &base.pictures {
-            let from = Path::new(p);
-            let copied = std::fs::create_dir_all(&pics).and_then(|()| {
-                std::fs::copy(from, pics.join(from.file_name().unwrap_or_default()))
-            });
-            if let Err(e) = copied {
-                eprintln!("warning: {p} was not copied: {e}");
-            }
-        }
-    }
+    copy_own_files(&base, &folder);
     match emit(&format!(
         "{}\nChange its colours, then `simurvan theme check {name}`; it is in the Themes room (SUPER+SHIFT+T) now.\n",
         path.display()
     )) {
         Ok(()) => ExitCode::SUCCESS,
         Err(code) => code,
+    }
+}
+
+/// What else an own theme holds comes along with its colours (ADR 0283,
+/// Greptile on #337): its pictures, in their order and with their names; a
+/// picture its file names beside it; and its checked `override/` files.
+/// A file that cannot be copied is said and left out.
+fn copy_own_files(base: &simurvan_theme::Theme, folder: &Path) {
+    let Some(dir) = &base.dir else {
+        return;
+    };
+    let copy = |from: &Path, to: &Path| {
+        let done = to
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::copy(from, to));
+        if let Err(e) = done {
+            eprintln!("warning: {} was not copied: {e}", from.display());
+        }
+    };
+    for p in &base.pictures {
+        let from = Path::new(p);
+        copy(
+            from,
+            &folder
+                .join("wallpapers")
+                .join(from.file_name().unwrap_or_default()),
+        );
+    }
+    if base.pictures.is_empty()
+        && let Some(w) = &base.wallpaper
+    {
+        let beside = dir.join(w);
+        if beside.is_file() {
+            copy(&beside, &folder.join(w));
+        }
+    }
+    for (target, text) in &base.overrides {
+        let Some((_, file)) = simurvan_theme::OVERRIDABLE
+            .iter()
+            .find(|(t, _)| t == target)
+        else {
+            continue;
+        };
+        let to = folder.join("override").join(file);
+        let done = std::fs::create_dir_all(folder.join("override"))
+            .and_then(|()| std::fs::write(&to, text));
+        if let Err(e) = done {
+            eprintln!("warning: {} was not written: {e}", to.display());
+        }
     }
 }
 
@@ -1680,12 +1717,7 @@ fn own_theme_text(
         .iter()
         .find(|(n, _)| *n == base.name)
         .map(|(_, s)| (*s).to_owned())
-        .or_else(|| {
-            let d = base.dir.as_ref()?;
-            std::fs::read_to_string(d.join(simurvan_theme::COLORS_FILE))
-                .or_else(|_| std::fs::read_to_string(d.join(format!("{}.toml", base.name))))
-                .ok()
-        })
+        .or_else(|| std::fs::read_to_string(base.source.as_ref()?).ok())
         .ok_or_else(|| format!("cannot read theme {}'s file", base.name))?;
     let shown = shown_name(name, title);
     let quote = toml_quote;

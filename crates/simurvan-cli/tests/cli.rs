@@ -1508,3 +1508,72 @@ fn an_override_that_could_run_is_refused() {
         "theme[main_bg]=\"#000000\"\n"
     );
 }
+
+/// Greptile on #337: `theme new --from` copies the theme it names, from the
+/// file it was read from, with the picture beside it and its overrides.
+#[test]
+fn theme_new_from_an_own_theme_copies_its_file_picture_and_overrides() {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path();
+    assert_eq!(
+        code(&simurvan_in(
+            config,
+            &["theme", "new", "seed-of", "--from", "night"]
+        )),
+        0
+    );
+    let night =
+        std::fs::read_to_string(config.join("simurvan/themes/seed-of/colors.toml")).unwrap();
+    let themes = config.join("simurvan/themes");
+    // A single-file theme `mine` with a picture beside it, and a
+    // single-file theme named `colors` whose file is colors.toml.
+    let mine = night
+        .replace("name = \"seed-of\"", "name = \"mine\"")
+        .replace(
+            "variant = \"dark\"",
+            "variant = \"dark\"\nwallpaper = \"mine.jpg\"",
+        );
+    std::fs::write(themes.join("mine.toml"), &mine).unwrap();
+    std::fs::write(themes.join("mine.jpg"), b"jpeg").unwrap();
+    let colors = night
+        .replace("name = \"seed-of\"", "name = \"colors\"")
+        .replace("#14171D", "#101010");
+    std::fs::write(themes.join("colors.toml"), colors).unwrap();
+    let o = simurvan_in(config, &["theme", "new", "copy", "--from", "mine"]);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let copied = std::fs::read_to_string(themes.join("copy/colors.toml")).unwrap();
+    assert!(
+        copied.contains("\"#14171D\""),
+        "copied mine, not colors: {copied}"
+    );
+    assert!(themes.join("copy/mine.jpg").is_file());
+    let o = simurvan_in(config, &["theme", "list", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let copy = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "copy")
+        .unwrap()
+        .clone();
+    assert_eq!(
+        copy["wallpaper"],
+        themes.join("copy/mine.jpg").display().to_string()
+    );
+
+    // A folder theme's override comes along.
+    let over = themes.join("seed-of/override");
+    std::fs::create_dir_all(&over).unwrap();
+    std::fs::write(over.join("btop.theme"), "theme[main_bg]=\"#000000\"\n").unwrap();
+    assert_eq!(
+        code(&simurvan_in(
+            config,
+            &["theme", "new", "again", "--from", "seed-of"]
+        )),
+        0
+    );
+    assert_eq!(
+        std::fs::read_to_string(themes.join("again/override/btop.theme")).unwrap(),
+        "theme[main_bg]=\"#000000\"\n"
+    );
+}

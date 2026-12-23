@@ -255,6 +255,10 @@ pub struct Theme {
     /// text for one data-only app; rendered as they are.
     #[serde(skip)]
     pub overrides: Vec<(Target, String)>,
+    /// The file a person's own theme was read from: its folder's
+    /// `colors.toml`, or its single `<name>.toml`.
+    #[serde(skip)]
+    pub source: Option<PathBuf>,
 }
 
 /// A theme's file as it is written: any role may be missing when `[seed]`
@@ -344,6 +348,7 @@ impl TryFrom<RawTheme> for Theme {
             pictures: Vec::new(),
             preview: None,
             overrides: Vec::new(),
+            source: None,
         };
         if t.seed.is_some() {
             settle(&mut t, &r.colors, ansi_given);
@@ -922,6 +927,7 @@ impl Theme {
         }
         t.overrides = read_overrides(folder)?;
         t.dir = Some(PathBuf::from(shown));
+        t.source = Some(file);
         Ok(t)
     }
 }
@@ -952,6 +958,7 @@ pub fn own_in(dir: &Path, name: &str) -> Option<Result<Theme, ThemeError>> {
             });
         }
         t.dir = Some(dir.to_path_buf());
+        t.source = Some(path.clone());
         Ok(t)
     }))
 }
