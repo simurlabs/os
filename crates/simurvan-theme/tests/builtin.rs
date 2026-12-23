@@ -79,42 +79,41 @@ fn jpeg_size(bytes: &[u8]) -> Option<(u16, u16)> {
 
 #[test]
 fn every_theme_picture_is_shipped_at_4k_and_every_shipped_picture_is_a_themes() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../wallpapers");
-    let mut named = Vec::new();
-    for (name, src) in BUILTIN {
-        let theme = Theme::from_toml_str(src).expect("parses");
-        let Some(file) = theme.wallpaper else {
-            continue;
-        };
-        let bytes =
-            std::fs::read(dir.join(&file)).unwrap_or_else(|e| panic!("{name}: {file}: {e}"));
-        assert_eq!(
-            jpeg_size(&bytes),
-            Some((3840, 2160)),
-            "{name}: {file} must be a 3840x2160 JPEG"
-        );
-        named.push(file);
+    // ADR 0283: a built-in theme's pictures are in its folder.
+    let themes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes");
+    let mut with = Vec::new();
+    for (name, files) in simurvan_theme::BUILTIN_PICTURES {
+        for file in files {
+            let path = themes.join(name).join("wallpapers").join(file);
+            let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{name}: {file}: {e}"));
+            assert_eq!(
+                jpeg_size(&bytes),
+                Some((3840, 2160)),
+                "{name}: {file} must be a 3840x2160 JPEG"
+            );
+        }
+        if !files.is_empty() {
+            with.push(name);
+        }
+        let theme = builtin(name).expect("exists").expect("parses");
+        assert_eq!(theme.pictures.len(), files.len(), "{name}");
     }
     for new in [
         "soar", "calm", "sunrise", "lagoon", "valley", "dawn", "sunset",
     ] {
-        assert!(
-            named.contains(&format!("{new}.jpg")),
-            "{new} has its picture"
-        );
+        assert!(with.contains(&new), "{new} has its picture");
     }
-    for entry in std::fs::read_dir(&dir).expect("wallpapers/") {
-        let file = entry
-            .expect("entry")
-            .file_name()
-            .to_string_lossy()
-            .into_owned();
-        assert!(named.contains(&file), "{file} is no theme's picture");
-    }
+    assert!(
+        !std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../wallpapers")
+            .exists(),
+        "pictures live in their theme's folder (ADR 0283)"
+    );
 }
 
 #[test]
-fn a_wallpaper_that_is_not_a_plain_jpg_name_is_caught() {
+fn a_wallpaper_that_is_not_a_plain_jpg_name_is_refused() {
+    // ADR 0283: refused when the theme is read, not only by the check.
     for bad in [
         "../etc/passwd.jpg",
         "/usr/share/x.jpg",
@@ -127,14 +126,8 @@ fn a_wallpaper_that_is_not_a_plain_jpg_name_is_caught() {
             "variant = \"light\"",
             &format!("variant = \"light\"\nwallpaper = \"{bad}\""),
         );
-        let theme = Theme::from_toml_str(&src).expect("parses");
-        assert!(
-            theme
-                .check()
-                .iter()
-                .any(|i| i.message.contains("wallpaper")),
-            "{bad:?}"
-        );
+        let e = Theme::from_toml_str(&src).expect_err(bad).to_string();
+        assert!(e.contains("wallpaper"), "{bad:?}: {e}");
     }
     let src = porcelain_src().replace(
         "variant = \"light\"",

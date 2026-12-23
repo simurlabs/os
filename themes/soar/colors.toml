@@ -4,7 +4,6 @@ name = "soar"
 display_name = "Soar"
 description = "Dusk, gold"
 variant = "dark"
-wallpaper = "soar.jpg"
 
 [colors]
 base        = "#17152A"

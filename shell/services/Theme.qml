@@ -59,7 +59,7 @@ Singleton {
     readonly property int radiusInner: 12
     readonly property int radiusSmall: 8
 
-    // The bar's icons at its end (ADR 0283): one size for all of them,
+    // The bar's icons at its end (ADR 0284): one size for all of them,
     // each drawn to the same ink box, so none stands out. 16 is whole
     // pixels at scales 1, 1.25, 1.5 and 2.
     readonly property int barIcon: 16

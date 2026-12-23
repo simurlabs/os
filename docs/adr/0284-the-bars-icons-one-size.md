@@ -1,4 +1,4 @@
-# ADR 0283: The bar's icons, one size
+# ADR 0284: The bar's icons, one size
 
 - Status: proposed (2026-12-23)
 - Date: 2026-12-23

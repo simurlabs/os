@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Window
 
 // The bar's end icons (BarIconsSheet.qml) in a window, grabbed on the
-// first frame for tests/shell_bar_icons_test.sh (ADR 0283).
+// first frame for tests/shell_bar_icons_test.sh (ADR 0284).
 Window {
     id: win
     width: sheet.width

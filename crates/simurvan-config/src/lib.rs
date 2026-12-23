@@ -471,6 +471,15 @@ mod tests {
         let uid = std::fs::metadata(&path).expect("meta").uid();
         assert!(matches!(load_owned(&path, uid), Ok(Some(_))));
         assert!(load_owned(&path, uid + 1).is_err());
+        // ADR 0283: a theme folder counts the same, the file gone.
+        let folder_text = std::fs::read_to_string(themes.join("mine.toml")).expect("read");
+        std::fs::remove_file(themes.join("mine.toml")).expect("rm");
+        assert!(load_str(text, &path).is_err());
+        std::fs::create_dir(themes.join("mine")).expect("dir");
+        std::fs::write(themes.join("mine/colors.toml"), folder_text).expect("write");
+        assert!(load_str(text, &path).is_ok());
+        assert!(matches!(load_owned(&path, uid), Ok(Some(_))));
+        assert!(load_owned(&path, uid + 1).is_err());
     }
 
     /// ADR 0231: a system.toml written with a theme's earlier name loads,

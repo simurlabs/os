@@ -258,4 +258,5 @@ Template: copy [0000-template.md](0000-template.md).
 | [0279](0279-wifi-rows-show-the-fan.md) | Each network in the Wi-Fi panel shows the bar's fan at its own signal; the stepped bars are gone | proposed (2026-12-23) |
 | [0280](0280-sharp-text-at-fractional-scales.md) | Sharp text at fractional scales: X11 apps at the screen's pixels (force_zero_scaling), grayscale smoothing with light hinting for every font | proposed (2026-12-23) |
 | [0282](0282-the-bar-on-any-edge-its-cells-in-any-order.md) | The bar on any edge (left and right too), dragged there on any compositor; every cell moved by dragging it, the others making room | proposed (2026-12-23) |
-| [0283](0283-the-bars-icons-one-size.md) | Every icon at the bar's end one size (Theme.barIcon, 16) and one ink box: the shell's own icons fitted to the line icons' 2 to 22 | proposed (2026-12-23) |
+| [0283](0283-a-theme-is-a-folder-grown-from-a-few-seeds.md) | A theme is a folder (`colors.toml`, `wallpapers/`, `preview.png`, a data-only `override/`), and may be grown from a few seeds in OKLCH, lightness moved only until it reads; every string it gives is data | proposed (2026-12-23) |
+| [0284](0284-the-bars-icons-one-size.md) | Every icon at the bar's end one size (Theme.barIcon, 16) and one ink box (a line icon's width, the speaker's height) for the shell's own icons | proposed (2026-12-23) |

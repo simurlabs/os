@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The bar's end icons are one size (ADR 0283): Saman, 2026-12-23, "all of
+# The bar's end icons are one size (ADR 0284): Saman, 2026-12-23, "all of
 # them exactly the same size and in step". The shell's own icons (Wi-Fi,
 # sound, Bluetooth, battery) were drawn at 20 and the line icons at 16, the
 # battery wider than its cell's square.
@@ -46,8 +46,8 @@ for f in ["WifiIcon", "SoundIcon", "BluetoothIcon", "BatteryIcon"]:
        and re.search(r"strokeWidth: \d+(\.\d+)? \n", t) is None and "/ root.k" in t)
 ok("a fitted battery is square", "implicitWidth: fit ? size : 26 * u" in rd("shell/components/BatteryIcon.qml"))
 ok("the record is written and indexed",
-   os.path.exists(os.path.join(root, "docs/adr/0283-the-bars-icons-one-size.md"))
-   and "0283-the-bars-icons-one-size.md" in rd("docs/adr/README.md"))
+   os.path.exists(os.path.join(root, "docs/adr/0284-the-bars-icons-one-size.md"))
+   and "0284-the-bars-icons-one-size.md" in rd("docs/adr/README.md"))
 sys.exit(1 if fails else 0)
 PY
 
@@ -142,7 +142,7 @@ for i, name in enumerate(names):
     centred = abs(cx - (s - 0.5)) <= 1.5 and abs(cy - (s - 0.5)) <= 1.5
     print(("ok   " if centred else "FAIL ") + f"{name}: {lw} x {lh} px, centre {cx:.1f}, {cy:.1f}")
     fails += not centred
-# The shell's own icons fill one box (ADR 0283): as wide as the display
+# The shell's own icons fill one box (ADR 0284): as wide as the display
 # icon, the widest line icon, and as tall as the fitted speaker, the row's
 # height; each touches it on one side and none stands out of it.
 bw, bh = size["monitor"][0], size["sound"][1]

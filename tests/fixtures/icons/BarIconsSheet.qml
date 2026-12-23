@@ -1,7 +1,7 @@
 import QtQuick
 import "../../../shell/components" as C
 
-// Every icon the bar's end shows (ADR 0283), as Bar.qml draws them (`fit`
+// Every icon the bar's end shows (ADR 0284), as Bar.qml draws them (`fit`
 // on the shell's own icons), at `s`: each in a cell of 2 s, on one row.
 // tests/shell_bar_icons_test.sh measures each one's ink.
 Rectangle {

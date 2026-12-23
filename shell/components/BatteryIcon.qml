@@ -18,7 +18,7 @@ Item {
     property color color: "transparent"
     property color boltColor: color
     property real size: 20
-    // In the bar (ADR 0283): drawn as large as fits one box, stroke
+    // In the bar (ADR 0284): drawn as large as fits one box, stroke
     // included: as wide as a line icon (2 to 22 on the 24 grid with its
     // stroke: 21.75) and as tall as the fitted speaker (16.75), the
     // status icons' row. Wide glyphs fill its width, a tall one (the

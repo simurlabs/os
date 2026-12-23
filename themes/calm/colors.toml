@@ -4,7 +4,6 @@ name = "calm"
 display_name = "Calm"
 description = "Quiet dusk, apricot"
 variant = "dark"
-wallpaper = "calm.jpg"
 
 [colors]
 base        = "#181A26"

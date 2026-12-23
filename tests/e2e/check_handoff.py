@@ -183,7 +183,7 @@ def _default_theme_file():
         for line in f:
             if line.startswith("theme") and "=" in line:
                 theme = line.split("=", 1)[1].split("#")[0].strip().strip('"')
-                return os.path.join(ROOT, "themes", f"{theme}.toml")
+                return os.path.join(ROOT, "themes", theme, "colors.toml")
     return None
 
 
@@ -199,8 +199,14 @@ def desktop_picture():
         return env == "1"
     if os.environ.get("HANDOFF_DESKTOP_BASE"):
         return False
+    # ADR 0283: a theme's picture is the first in its folder's wallpapers/,
+    # else one its colors.toml names.
     try:
-        with open(_default_theme_file(), encoding="utf-8") as f:
+        colors = _default_theme_file()
+        pictures = os.path.join(os.path.dirname(colors), "wallpapers")
+        if os.path.isdir(pictures) and any(n.endswith(".jpg") for n in os.listdir(pictures)):
+            return True
+        with open(colors, encoding="utf-8") as f:
             return any(re.match(r'\s*wallpaper\s*=\s*"[^"]+"', line) for line in f)
     except (OSError, TypeError):
         return False
@@ -218,7 +224,7 @@ def desktop_base():
                 if line.startswith("theme") and "=" in line:
                     theme = line.split("=", 1)[1].split("#")[0].strip().strip('"')
                     break
-        with open(os.path.join(ROOT, "themes", f"{theme}.toml"), encoding="utf-8") as f:
+        with open(os.path.join(ROOT, "themes", theme, "colors.toml"), encoding="utf-8") as f:
             for line in f:
                 found = re.match(r'\s*base\s*=\s*"(#[0-9A-Fa-f]{6})"', line)
                 if found:

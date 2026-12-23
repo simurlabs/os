@@ -4,7 +4,6 @@ name = "lagoon"
 display_name = "Lagoon"
 description = "Lagoon, sun gold"
 variant = "dark"
-wallpaper = "lagoon.jpg"
 
 [colors]
 base        = "#0C1A1D"
