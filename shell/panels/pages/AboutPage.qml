@@ -33,6 +33,8 @@ FocusScope {
     property real screenHeight: root.Window.window ? root.Window.window.height : (Screen.height > 0 ? Screen.height : 1080)
     readonly property int side: Math.round(Math.max(560, Math.min(720, root.screenHeight - (Layers.bar.height || 34) - 48)))
     readonly property int preferredWidth: root.side
+    // A sheet keeps its own size (ADR 0274).
+    readonly property bool sheet: true
     readonly property var a: System.about
     readonly property var glance: AboutText.glance(root.a)
     readonly property var groups: AboutText.groups(root.a)

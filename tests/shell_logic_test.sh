@@ -830,5 +830,57 @@ ok("defaults: and without words, the fallback", errorWords("  ", "The choice cou
 check "ADR 0259: Default apps reads its calls through DefaultsList.js" grep -qF 'import "DefaultsList.js" as DefaultsList' "$ROOT/shell/services/Defaults.qml"
 check "ADR 0218: the Time zone page reads its search from TimeZones.js" grep -qF 'import "../../services/TimeZones.js" as Zones' "$ROOT/shell/panels/pages/TimePage.qml"
 
+
+# ---- ADR 0271: the Wi-Fi graph, real speeds, kept while the panel is shut
+T=$ROOT/shell/services/Traffic.js
+tally < <(js "$T" '
+let c = empty();
+c = step(c, "1000", 10000);
+ok("0271: the first reading draws nothing", c.history.length === 0 && c.last === 1000);
+c = step(c, "3000", 11000);
+ok("0271: bytes over one second", c.history.length === 1 && c.history[0] === 2000);
+c = step(c, "6000", 12500);
+ok("0271: over the real time between reads, not one tick", c.history[1] === 2000);
+const s = step(c, "999999", 20500);
+ok("0271: a gap over 3 s is a null for each second missed, no speed, and starts over",
+   s.history.length === 9 && s.history.slice(2).every(v => v === null) && s.last === 999999 && s.at === 20500);
+const s2 = step(s, "1000999", 21500);
+ok("0271: after the gap the next reading draws again", s2.history.length === 10 && s2.history[9] === 1000);
+const slept = step(c, "999999", 12500 + 120000);
+ok("0271: after a sleep longer than the window nothing before it is left", slept.history.length === 40 && slept.history.every(v => v === null));
+const W = (name, connected) => ({ name, connected });
+ok("0271: the connected Wi-Fi interface NetworkManager knows", pickDevice([W("wlan0", true)], "") === "wlan0");
+ok("0271: a second adapter connected while the first is not", pickDevice([W("wlan0", false), W("wlan1", true)], "wlan1") === "wlan1" && pickDevice([W("wlan0", false), W("wlan1", true)], "") === "wlan1");
+ok("0271: of two connected, the one the link names", pickDevice([W("wlan0", true), W("wlan1", true)], "wlan1") === "wlan1" && pickDevice([W("wlan0", true), W("wlan1", true)], "") === "wlan0");
+ok("0271: known but none connected is none, whatever the link once said", pickDevice([W("wlan0", false)], "wlan0") === "");
+ok("0271: the interface the link names only where NetworkManager knows no Wi-Fi device", pickDevice([], "wlan0") === "wlan0" && pickDevice([], "") === "");
+ok("0271: the newest speed is 0 when the newest second was not measured", latest(slept.history) === 0 && latest(s2.history) === 1000 && latest([]) === 0);
+const r = step(c, "10", 13500);
+ok("0271: a counter that went back is one null, the interval nobody measured, and starts over",
+   r.history.length === 3 && r.history[2] === null && r.last === 10);
+const r2 = step(r, "2010", 14500);
+ok("0271: after a reset the next reading draws again, after the break", r2.history.length === 4 && r2.history[3] === 2000 && r2.history[2] === null);
+const q = step(c, "7000", 12550);
+ok("0271: a reading too soon draws nothing", q.history.length === 2);
+ok("0271: an empty or broken reading changes nothing", step(c, "", 13500) === c && step(c, "x", 13500) === c);
+let k = empty();
+for (let i = 0; i < 60; i++) k = step(k, String(i * 100), 1000 * i);
+ok("0271: the last 40 readings", k.history.length === 40 && k.history.every(v => v === 100));
+const before = c.history.slice();
+step(c, "9000", 13500);
+ok("0271: the input is not changed", JSON.stringify(c.history) === JSON.stringify(before));
+')
+N=$ROOT/shell/services/Net.qml
+check "ADR 0271: the traffic is read while Wi-Fi is connected, panel open or not" grep -qF 'running: root.device !== ""' "$N"
+check "ADR 0271: opening the panel does not start the graph over" bash -c '! sed -n "/onWatchingChanged/,/^    }/p" "$1" | grep -q "downHistory = \[\]"' _ "$N"
+check "ADR 0271: only a new interface starts it over" grep -qF 'onDeviceChanged: clearTraffic()' "$N"
+check "ADR 0271: each reading goes through Traffic.step" grep -qF 'Traffic.step({ history: root.downHistory, last: root.lastRx, at: root.lastRxAt }, file.text(), now)' "$N"
+check "ADR 0271: the shell reads it from the start" grep -qF '        Net.device;' "$ROOT/shell/shell.qml"
+check "ADR 0271: the interface is Traffic.pickDevice over the Wi-Fi devices" grep -qF 'readonly property string device: Traffic.pickDevice(wifiDevices, link && link.device ? link.device : "")' "$N"
+check "ADR 0271: every Wi-Fi device NetworkManager knows" grep -qF 'Networking.devices.values.filter(d => d.type === DeviceType.Wifi)' "$N"
+check "ADR 0271: the graph breaks at a second nobody measured" grep -qF 'const nums = d.concat(u).filter(v => v !== null && v !== undefined);' "$ROOT/shell/components/FlowGraph.qml"
+check "ADR 0271: the rates read the newest measured speed" grep -qF 'readonly property real down: Traffic.latest(downHistory)' "$N"
+check "ADR 0271: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0271-the-wifi-graph-keeps-its-history.md" ]] && grep -qF "0271-the-wifi-graph-keeps-its-history.md" "$1/docs/adr/README.md"' _ "$ROOT"
+
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))

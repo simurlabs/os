@@ -11,6 +11,21 @@ versioning: [SemVer](https://semver.org).
 - The compositor avoids a fullscreen freeze on Intel graphics and screen blanking with VRR, keeps HDR screens in SDR for fullscreen, starts without waking extra services, makes window borders easier to grab, opens new windows to the right or below, and hides the pointer while typing.
 - Tests: `tests/hypr_look_test.sh`, the theme crate's tests.
 
+### Changed (One width for every panel; ADR 0274)
+
+- Every panel opened from the bar is now the same width, 440 px, so moving from one cell to the next no longer makes the card jump. A long page scrolls inside the card and keeps the chosen row in view. Calendar, the keys list, About and New project keep their own size.
+- Tests: `tests/shell_panel_size_test.sh`.
+
+### Changed (The Bluetooth icon says its state; ADR 0272)
+
+- The bar's Bluetooth icon shows a dot on each side when a device is connected, waves while searching, and a line across when off. The number beside it is gone.
+- Tests: `tests/shell_bluetooth_test.sh`.
+
+### Fixed (The Wi-Fi graph keeps its history; ADR 0271)
+
+- The Wi-Fi panel's traffic graph no longer starts over each time the panel opens: it is the last 40 seconds as they were. Each speed is measured over the real time between two readings, so a late reading or a machine that slept no longer draws a false spike.
+- Tests: `tests/shell_logic_test.sh`.
+
 ### Fixed (The Display icon and the Simurgh show again; ADR 0267)
 
 - After the smooth-icons update some bar icons (Display, the Simurgh) were blank on an Intel GPU: the curve renderer drew nothing there. Icons are now drawn with the renderer that draws everywhere and smoothed by multisampling, so they are both shown and smooth.

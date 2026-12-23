@@ -107,6 +107,21 @@ ok("the question's stop: the field, else Pair, else Done for a code only shown",
 ok("a pairing question closes the menu before it opens the page",
    re.search(r"root\.question = m;\s*(//[^\n]*\n\s*)*Ui\.launcherOpen = false;\s*Ui\.open\(\"bluetooth\"\);", bagent) is not None)
 
+# ADR 0272: the Bluetooth icon says the state, with no number.
+bicon = rd("shell/components/BluetoothIcon.qml")
+bcell = rd("shell/bar/BluetoothCell.qml")
+ok("ADR 0272: one mode from the state: off, connected, searching, on",
+   'readonly property string mode: !on ? "off" : connected ? "connected" : searching ? "searching" : "on"' in bicon)
+ok("ADR 0272: connected, a dot on each side; searching, waves; off, faint with a line across",
+   'fillColor: root.mode === "connected" ? root.color : "transparent"' in bicon
+   and 'strokeColor: root.mode === "searching" ? root.color : "transparent"' in bicon
+   and 'strokeColor: root.mode === "off" ? root.faint : root.color' in bicon and 'PathSvg { path: "M4 3L20 21" }' in bicon)
+ok("ADR 0272: the bar's cell draws it from the adapter and the devices, with no number",
+   "BluetoothIcon {" in bcell and "connected: root.connected > 0" in bcell and "searching: root.on && root.adapter.discovering" in bcell
+   and "text: root.connected" not in bcell and "Label {" not in bcell)
+ok("ADR 0272: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0272-the-bluetooth-icon-says-its-state.md"))
+   and "0272-the-bluetooth-icon-says-its-state.md" in rd("docs/adr/README.md"))
+
 print(f"shell bluetooth: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
 PY
