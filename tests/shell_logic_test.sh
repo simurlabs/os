@@ -945,6 +945,7 @@ check "0282: the menu moves the bar to any edge and puts the icons back" bash -c
 check "0282: a moved cell tells its panel where it is now" bash -c 'grep -qF "onFinished: slot.report()" "$1" && grep -qF "if (c) Qt.callLater(c.report);" "$1"' _ "$B"
 check "0282: cells move in bar mode too, where the cells shown only then are" bash -c '! grep -qF "enabled: !win.keyed && !barDrag.active" "$1" && grep -qF "enabled: !barDrag.active" "$1"' _ "$B"
 check "0282: a bar with more than fits scrolls with the wheel" bash -c 'grep -qF "enabled: win.overflow > 0" "$1" && grep -qF "BarOrder.layout(order, sizes" "$1"' _ "$B"
+check "0282: a trial order while carrying a cell never moves the scroll" bash -c '[[ $(grep -c "places(Ui.barOrder, true)" "$1") == 1 && $(grep -cE "places\((rest|next)\)" "$1") == 2 ]] && grep -qF "if (real) {" "$1"' _ "$B"
 check "0282: cells slide on the render thread" bash -c 'grep -qF "XAnimator { id: slideX; target: slot" "$1" && ! grep -qE "NumberAnimation|Behavior on" "$1"' _ "$B"
 check "ADR 0282: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0282-the-bar-on-any-edge-its-cells-in-any-order.md" ]] && grep -qF "0282-the-bar-on-any-edge-its-cells-in-any-order.md" "$1/docs/adr/README.md"' _ "$ROOT"
 

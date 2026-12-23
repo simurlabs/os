@@ -484,17 +484,20 @@ PanelWindow {
     }
 
     // Each shown cell's start and size along the bar for an order
-    // (BarOrder.layout); how far they run past the bar is kept for the
-    // wheel.
-    function places(order) {
+    // (BarOrder.layout). Only the bar's own order (`real`) sets how far
+    // the cells run past the bar and clamps the wheel's scroll; a trial
+    // order while a cell is carried reads them and changes nothing.
+    function places(order, real) {
         const sizes = {};
         for (const id in slots) {
             const s = slots[id];
             if (s && s.shown) sizes[id] = win.vertical ? s.height : s.width;
         }
         const r = BarOrder.layout(order, sizes, win.vertical ? bar.height : bar.width, win.scroll);
-        win.overflow = r.overflow;
-        if (win.scroll > r.overflow) win.scroll = r.overflow;
+        if (real) {
+            win.overflow = r.overflow;
+            if (win.scroll > r.overflow) win.scroll = r.overflow;
+        }
         return r.places;
     }
     function apply(at, except) {
@@ -506,7 +509,7 @@ PanelWindow {
     function relayout() { Qt.callLater(win.layoutNow); }
     function layoutNow() {
         if (cellDrag.cell !== "") return;
-        apply(places(Ui.barOrder), "");
+        apply(places(Ui.barOrder, true), "");
     }
     Connections {
         target: Ui
