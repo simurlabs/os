@@ -594,16 +594,18 @@ panel_wifi() {
         in_session 30 simurvan net link && jq -e 'type == "object" and length > 0' "$PANELS_DIR/out" >/dev/null &&
             pok "the link the panel's readout and verdict are made from (simurvan net link): $(jq -c . "$PANELS_DIR/out" | head -c 300)" ||
             pbad "simurvan net link" "$(out) $(err)"
-        # Forget by the panel's keys (ADR 0297): Delete twice in the panel forgets the network in use
-        # (it is the answer at the top, not a row; the first Delete shows
-        # its ✕ red, the second calls Status.forget). Keys only once the
-        # page's own scan (Status.scan on open) has ended.
+        # Forget by the panel's keys: 1 focuses the row in use (the first
+        # under Saved, WifiRows.rows), Delete twice forgets it (WifiRow:
+        # armed, then Status.forget). Keys only once the page's own scan
+        # (Status.scan on open) has ended: a scan makes the rows again, and
+        # a row made again is not armed.
         if panel_open wifi; then
             sleep 1
             wait_until 30 wifi_scan_done
+            keys "1" 1
             keys "{del}" 0.5
             keys "{del}" 1
-            wait_until 20 forgotten && pok "Delete twice in the panel forgot it: not saved, not connected" ||
+            wait_until 20 forgotten && pok "1 then Delete twice in the panel forgot it: not saved, not connected" ||
                 pbad "forget by the panel's keys" "saved: $(saved && echo yes || echo no); connection '$(wifi_conn)'"
             panel_close >/dev/null
         fi

@@ -8,8 +8,8 @@ versioning: [SemVer](https://semver.org).
 ### Changed (The Wi-Fi panel at a glance; ADR 0297)
 
 - The Wi-Fi panel says how good the line is in plain words under the network's name, then shows four readings in one row of tiles (signal, delay, down, up); the tools are one-line buttons, and DNS shows the service in use.
-- The network in use is no longer listed a second time. Point at it to show a round ✕ that forgets it; from the keys, Delete twice.
-- Tests: `tests/shell_wifi_test.sh`, `tests/shell_logic_test.sh`, `tests/panels_e2e_test.sh`.
+- Point at the network in use under Saved to show a round ✕ in place of its check; a click forgets it.
+- Tests: `tests/shell_wifi_test.sh`.
 
 ### Changed (The battery at a glance; ADR 0296)
 

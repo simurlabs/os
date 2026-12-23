@@ -3,7 +3,7 @@
 - Status: proposed (2026-12-24)
 - Date: 2026-12-24
 - Builds on: ADR 0197, 0204, 0211, 0289, 0294 (the Wi-Fi panel), ADR 0295 (the panel's own icon), ADR 0296 (the battery at a glance)
-- Changes files: `shell/panels/pages/WifiPage.qml`, `shell/components/ToolTile.qml`; tests `tests/shell_wifi_test.sh`, `tests/shell_logic_test.sh`, `tests/panels_e2e_test.sh`, `tests/e2e/panels-guest.sh`
+- Changes files: `shell/panels/pages/WifiPage.qml`, `shell/components/ToolTile.qml`, `shell/components/WifiRow.qml`; tests `tests/shell_wifi_test.sh`
 
 ## Context
 
@@ -13,8 +13,8 @@ panel as it stood the tools' words were small, the network in use was
 shown twice (the answer at the top and the first row under Saved), and
 the delay and the rates sat as small text beside a pill. Of the proposal
 he asked to drop a signal bar under the answer (it said the same as the
-Signal tile), to forget the network in use from a ✕ that shows when it
-is pointed at, and for that ✕ to be round.
+Signal tile), to keep the network in use as its row under Saved, and to
+forget it from a round ✕ that shows when that row is pointed at.
 
 ## Decision
 
@@ -28,17 +28,13 @@ is pointed at, and for that ✕ to be round.
    one word. A tool that holds something shows it in place of its name
    (DNS shows the service in use, Speed its last result); otherwise its
    name (Speed, Share, Details). The keys (S, Q, D, I) work as before.
-4. **The network in use is not a row again.** The list shows the other
-   saved networks, then the rest; 1 to 9 count from the first of those.
-5. **Forgetting the network in use**: pointing at the answer shows a
-   round ✕ before the switch, and a click on it forgets the network.
-   From the keys, Delete shows the ✕ red and a second Delete within
-   three seconds forgets it, as a row's Delete does.
+4. **Forgetting the network in use**: it stays the first row under
+   Saved. Pointing at that row shows a round ✕ in place of its check,
+   and a click on it forgets the network. From the keys, 1 and then
+   Delete twice, as before.
 
 ## Consequences
 
 - The panel reads top to bottom: the answer, the numbers, the tools, the
-  other networks.
+  networks.
 - No new data source: the readings are the ones the panel already read.
-- The e2e guest forgets the network by Delete twice on the panel instead
-  of 1 and then Delete twice.

@@ -524,7 +524,7 @@ ok("0294: without a Wi-Fi device the list stands", withLive(L, null).map(x => x.
 const twin = withLive([n("Same", true, false), n("Same", false, false)], { enabled: true, ssid: "Same", signal: 50 });
 ok("0294: one row only is in use when two share a name", twin.filter(x => x.active).length === 1);
 ')
-check "wifi rows: the Wi-Fi page lists its rows from WifiRows.js, the Saved heading by saved()" bash -c 'grep -qF "import \"../../services/WifiRows.js\" as WifiRows" "$1" && grep -qF "WifiRows.rows(root.nets)" "$1" && grep -qF "model: root.others" "$1" && grep -qF "WifiRows.saved(modelData) ? \"Saved\"" "$1" && grep -qF "root.listed.filter(n => !n.active)" "$1"' _ "$ROOT/shell/panels/pages/WifiPage.qml"
+check "wifi rows: the Wi-Fi page lists its rows from WifiRows.js, the Saved heading by saved()" bash -c 'grep -qF "import \"../../services/WifiRows.js\" as WifiRows" "$1" && grep -qF "WifiRows.rows(root.nets)" "$1" && grep -qF "model: root.listed" "$1" && grep -qF "WifiRows.saved(modelData) ? \"Saved\"" "$1" && ! grep -qF "filter(n => !n.active)" "$1"' _ "$ROOT/shell/panels/pages/WifiPage.qml"
 check "wifi rows: the row in use wears a check and still forgets on Delete twice (ADR 0289)" bash -c 'grep -qF "visible: row.net && row.net.active && !row.armed" "$1" && grep -qF "Status.forget(net.ssid)" "$1"' _ "$ROOT/shell/components/WifiRow.qml"
 
 # ---- ADR 0212: what the Bluetooth panel says

@@ -25,8 +25,8 @@ import "../../services/Traffic.js" as Traffic
 // Details, the keys work as before.
 // ADR 0297 (Saman, 2026-12-24): calm, as Battery. Under the name the
 // verdict in plain words; then four readings in one row of equal tiles
-// (signal, delay, down, up); the tools as one-line buttons; the list
-// without the network in use, which Details forgets.
+// (signal, delay, down, up); the tools as one-line buttons; pointing at
+// the row in use shows a round ✕ that forgets it.
 FocusScope {
     id: root
     property Item first: Ui.wifiTarget !== "" ? (hidden ? ssidField.input : (Ui.wifiEnterprise ? userField.input : passField.input)) : radio
@@ -53,10 +53,7 @@ FocusScope {
     // The network in use, then the other saved ones, then the rest, each
     // by strength (ADR 0211). The one in use is a row so it can be forgotten.
     readonly property var listed: WifiRows.rows(root.nets)
-    // ADR 0297: the network in use is the answer above, not a row again;
-    // hovering it shows the ✕ that forgets it.
-    readonly property var others: root.listed.filter(n => !n.active)
-    readonly property int savedCount: root.others.filter(n => WifiRows.saved(n)).length
+    readonly property int savedCount: root.listed.filter(n => WifiRows.saved(n)).length
     readonly property var quality: Quality.verdict(Net.internetPing, root.activeNet ? root.activeNet.signal : undefined)
     readonly property color qualityColor: ({
             great: Theme.success,
@@ -120,16 +117,6 @@ FocusScope {
                 const next = vis[vis.indexOf(f) + by];
                 if (next)
                     next.forceActiveFocus();
-            }
-            event.accepted = true;
-        } else if (event.key === Qt.Key_Delete && !root.typing && summary.canForget) {
-            // ADR 0297: the network in use has no row; Delete twice
-            // forgets it, as a row's Delete.
-            if (summary.armed)
-                summary.forget();
-            else {
-                summary.armed = true;
-                armTimer.restart();
             }
             event.accepted = true;
         } else if (event.key === Qt.Key_Escape && root.drawer !== "") {
@@ -280,39 +267,6 @@ FocusScope {
                 interval: 1800
                 onTriggered: summary.said = ""
             }
-            // ADR 0297 (Saman, 2026-12-24): pointing at the network in use
-            // shows a ✕ before the switch; a click forgets it. From the
-            // keys, Delete shows it red and a second Delete forgets it.
-            HoverHandler {
-                id: summaryHover
-            }
-            property bool armed: false
-            readonly property bool canForget: root.activeNet !== null && WifiRows.saved(root.activeNet)
-            function forget() {
-                summary.armed = false;
-                Status.forget(root.activeNet.ssid);
-            }
-            Timer {
-                id: armTimer
-                interval: 3000
-                onTriggered: summary.armed = false
-            }
-            IconButton {
-                id: forgetX
-                anchors.right: radio.left
-                anchors.rightMargin: 8
-                anchors.verticalCenter: sumName.verticalCenter
-                visible: summary.canForget && (summaryHover.hovered || summary.armed)
-                name: "x"
-                label: summary.armed ? "Delete again to forget " + root.activeNet.ssid : "Forget " + (root.activeNet ? root.activeNet.ssid : "")
-                radius: width / 2
-                // Saman (2026-12-24): a round ✕, its circle always shown.
-                implicitWidth: 26
-                implicitHeight: 26
-                size: 13
-                color: summary.armed ? Qt.alpha(Theme.danger, 0.22) : Qt.alpha(Theme.text, 0.10)
-                onClicked: summary.forget()
-            }
             // The switch beside the network (Space).
             Toggle {
                 id: radio
@@ -341,7 +295,7 @@ FocusScope {
                 anchors.left: glyph.right
                 anchors.leftMargin: 12
                 anchors.verticalCenter: glyph.verticalCenter
-                anchors.right: forgetX.visible ? forgetX.left : radio.left
+                anchors.right: radio.left
                 anchors.rightMargin: 12
                 elide: Text.ElideRight
                 text: Status.wifi !== null && !Status.wifi.enabled ? "Wi-Fi is off" : root.activeNet ? root.activeNet.ssid : "Not connected"
@@ -765,7 +719,7 @@ FocusScope {
             spacing: 0
             Repeater {
                 id: rows
-                model: root.others
+                model: root.listed
                 WifiRow {
                     required property var modelData
                     required property int index
