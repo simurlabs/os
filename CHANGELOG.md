@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Each screen at its fastest rate; ADR 0275)
+
+- Every screen now runs at its native resolution and the fastest refresh rate it offers there, by itself: a 144 Hz laptop panel no longer stays at 60 Hz. A screen with your own rule in `~/.config/simurvan/monitors.lua` is left as you set it.
+- The Display panel no longer has Resolution and Refresh rate rows; the line under the screen's name says both.
+- Tests: `machine.rs` unit tests, `tests/shell_display_test.sh`.
+
 ### Changed (One width for every panel; ADR 0274)
 
 - Every panel opened from the bar is now the same width, 440 px, so moving from one cell to the next no longer makes the card jump. A long page scrolls inside the card and keeps the chosen row in view. Calendar, the keys list, About and New project keep their own size.
