@@ -82,7 +82,6 @@ FocusScope {
     property bool limitSupported: false
     property bool limitOn: false
     property int limitEnd: 80
-    property bool limitBusy: false
     property bool details: false
 
     Process {
@@ -118,7 +117,6 @@ FocusScope {
     Connections {
         target: ChargeOnce
         function onDone(ok, mode) {
-            root.limitBusy = false;
             if (ok) root.limitOn = mode === "limit";
             root.limitWords = ok ? Battery.limitSaid(mode, root.limitEnd) : "Not allowed";
             limitWordsTimer.restart();
@@ -126,8 +124,7 @@ FocusScope {
         }
     }
     function chooseLimit(mode) {
-        if (mode === root.limitMode || root.limitBusy) return;
-        if (ChargeOnce.choose(mode)) root.limitBusy = true;
+        if (mode !== root.limitMode) ChargeOnce.choose(mode);
     }
     // A change refused (polkit said no, or the firmware): said in red on
     // its row for a moment.
@@ -378,7 +375,9 @@ FocusScope {
             label: "Charging"
             options: Battery.limitOptions(root.limitEnd)
             current: root.limitMode
-            enabled: !root.limitBusy
+            // ChargeOnce's own state: a restore the watcher runs while the
+            // panel is open, or a change from before it opened, holds it too.
+            enabled: !ChargeOnce.busy
             onChosen: id => root.chooseLimit(id)
         }
         Label {

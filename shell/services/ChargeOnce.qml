@@ -25,7 +25,14 @@ Singleton {
     readonly property string packPath: pack && pack.nativePath !== "" ? "/org/freedesktop/UPower/devices/battery_" + pack.nativePath : ""
     readonly property bool over: active && dev !== null && dev.ready
         && Battery.onceDone(dev.state === UPowerDeviceState.FullyCharged ? 4 : 0, Math.round(dev.percentage * 100))
-    onOverChanged: if (over) choose("limit")
+    // The restore runs as soon as it can: when the battery fills, and also
+    // when the battery's path or a running change is what held it back
+    // (a full battery at the shell's start). A restore UPower refused is
+    // not retried in a loop; the next mark or start tries again.
+    property bool gaveUp: false
+    readonly property bool restoreDue: over && packPath !== "" && !busy && !gaveUp
+    onRestoreDueChanged: if (restoreDue) choose("limit", true)
+    onActiveChanged: gaveUp = false
 
     FileView {
         id: mark
@@ -37,12 +44,14 @@ Singleton {
 
     // One step at a time: the threshold through UPower, then the mark.
     property string want: ""
+    property bool auto: false
     Process {
         id: threshold
         command: []
         onExited: code => {
             if (code !== 0) {
                 root.busy = false;
+                if (root.auto) root.gaveUp = true;
                 root.done(false, root.want);
                 return;
             }
@@ -56,16 +65,38 @@ Singleton {
         id: markProc
         command: []
         onExited: code => {
-            root.busy = false;
-            if (code === 0) root.active = root.want === "once";
-            root.done(code === 0, root.want);
+            if (code === 0) {
+                root.busy = false;
+                root.active = root.want === "once";
+                root.done(true, root.want);
+            } else if (root.want === "once") {
+                // No mark, nothing would put the limit back: undo the
+                // threshold, so a refused "once" never means charging
+                // to 100 % for good.
+                undo.running = true;
+            } else {
+                // The limit or always 100 % took, but the mark stayed:
+                // it is still there, and the watcher still acts on it.
+                root.busy = false;
+                root.done(false, root.want);
+            }
         }
     }
-    // mode: "limit", "once" or "full".
-    function choose(mode) {
+    Process {
+        id: undo
+        command: ["busctl", "--system", "call", "org.freedesktop.UPower", root.packPath,
+            "org.freedesktop.UPower.Device", "EnableChargeThreshold", "b", "true"]
+        onExited: {
+            root.busy = false;
+            root.done(false, "once");
+        }
+    }
+    // mode: "limit", "once" or "full"; auto for the watcher's own restore.
+    function choose(mode, auto) {
         if (root.busy || root.packPath === "" || ["limit", "once", "full"].indexOf(mode) < 0) return false;
         root.busy = true;
         root.want = mode;
+        root.auto = auto === true;
         threshold.command = ["busctl", "--system", "call", "org.freedesktop.UPower", root.packPath,
             "org.freedesktop.UPower.Device", "EnableChargeThreshold", "b", mode === "limit" ? "true" : "false"];
         threshold.running = true;
