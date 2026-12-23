@@ -472,7 +472,10 @@ FocusScope {
         readonly property bool sound: root.plays(device)
         readonly property color ringColor: card.lowBattery ? Theme.warning : Theme.accent
         implicitHeight: 64
+        // Review of #344: the well sits under Feel (z -1), so the running
+        // line still shows while BlueZ works on a chosen card.
         Rectangle {
+            z: -2
             anchors.fill: parent
             radius: Theme.radiusInner
             color: card.selected ? Theme.accentSoft : Qt.alpha(Theme.raised, 0.75)

@@ -55,6 +55,8 @@ ok("V makes this computer visible", "Qt.Key_V" in page and "adapter.discoverable
 # changed (ADR 0212): hidden is the quiet default and goes unsaid
 ok("this computer's name shows when visible", "Others can find" in page and "root.adapter.discoverable" in page)
 # changed (ADR 0290): one card to a row, so a name never shortens.
+card = page.split("component DeviceCard")[1].split("component DeviceRow")[0]
+ok("ADR 0290 (#344 review): the busy line shows on a chosen card: the well sits under Feel", "z: -2" in card and "Feel {" in card and card.index("z: -2") < card.index("Theme.accentSoft"))
 ok("ADR 0290: connected devices are cards, one to a row", "component DeviceCard" in page and "columns: 1" in page and "model: root.on ? root.connected : []" in page)
 ok("ADR 0290: a low battery shows in amber on its own card; no line repeats it", "card.lowBattery ? Theme.warning" in page and "summaryNote" not in page)
 ok("ADR 0290: the headline, large, with the switch beside it; no title from the bar", "26 * Appearance.textScale" in page and "anchors.right: radio.left" in page and "visible: showBack" in page)
