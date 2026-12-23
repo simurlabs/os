@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Shapes
 import "Icons.js" as Icons
 
@@ -14,15 +15,22 @@ Item {
     // (ADR 0217).
     property real weight: 1.75
 
-    implicitWidth: size
-    implicitHeight: size
+    // Whole screen pixels at any scale (ADR 0281).
+    implicitWidth: Math.round(size * dpr) / dpr
+    implicitHeight: Math.round(size * dpr) / dpr
     // Smooth edges (ADR 0267): on the GPU the icon is drawn into its own
     // small layer with 4x multisampling, at the screen's pixels; the curve
     // renderer (ADR 0262) left some icons blank on a real Intel GPU. Under
     // a software scene graph QPainter already antialiases: no layer.
     layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
     layer.samples: 4
-    layer.smooth: true
+    // ADR 0281: one texel for each pixel of the screen, read as it is. At a
+    // fractional scale (1.25) a smoothed layer was resampled across pixel
+    // edges and the icon came out soft; the size is snapped to whole
+    // screen pixels and the texture read without smoothing.
+    readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+    layer.textureSize: Qt.size(Math.round(width * dpr), Math.round(height * dpr))
+    layer.smooth: false
 
     Shape {
         width: 24

@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Shapes
 
 // The battery (ADR 0270), as the Wi-Fi fan and the speaker (ADR 0268,
@@ -35,11 +36,15 @@ Item {
         return "M" + x.toFixed(2) + " " + y.toFixed(2) + "H" + (x + w).toFixed(2) + "V" + (y + h).toFixed(2) + "H" + x.toFixed(2) + "Z";
     }
 
-    implicitWidth: 26 * u
-    implicitHeight: size
+    implicitWidth: Math.round(26 * u * dpr) / dpr
+    implicitHeight: Math.round(size * dpr) / dpr
     layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
     layer.samples: 4
-    layer.smooth: true
+    // ADR 0281: one texel for each pixel of the screen, read as it is (a
+    // smoothed layer went soft at a fractional scale such as 1.25).
+    readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+    layer.textureSize: Qt.size(Math.round(width * dpr), Math.round(height * dpr))
+    layer.smooth: false
 
     Shape {
         width: 26

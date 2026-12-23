@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Shapes
 
 // Wi-Fi as a fan (ADR 0268), its point at the bottom: the whole fan faint
@@ -12,11 +13,18 @@ Item {
     property color color: "transparent"
     property real size: 20
 
-    implicitWidth: size
-    implicitHeight: size
+    // Whole screen pixels at any scale (ADR 0281).
+    implicitWidth: Math.round(size * dpr) / dpr
+    implicitHeight: Math.round(size * dpr) / dpr
     layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
     layer.samples: 4
-    layer.smooth: true
+    // ADR 0281: one texel for each pixel of the screen, read as it is. At a
+    // fractional scale (1.25) a smoothed layer was resampled across pixel
+    // edges and the icon came out soft; the size is snapped to whole
+    // screen pixels and the texture read without smoothing.
+    readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+    layer.textureSize: Qt.size(Math.round(width * dpr), Math.round(height * dpr))
+    layer.smooth: false
 
     // The fan of radius r on the 24-unit grid, its point at the bottom.
     function fan(r) {

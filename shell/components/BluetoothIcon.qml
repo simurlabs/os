@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Shapes
 
 // Bluetooth (ADR 0272), in the bar's icon language (ADR 0268, 0269): one
@@ -19,11 +20,15 @@ Item {
     readonly property string mode: !on ? "off" : connected ? "connected" : searching ? "searching" : "on"
     readonly property color faint: Qt.rgba(color.r, color.g, color.b, 0.45)
 
-    implicitWidth: size
-    implicitHeight: size
+    implicitWidth: Math.round(size * dpr) / dpr
+    implicitHeight: Math.round(size * dpr) / dpr
     layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
     layer.samples: 4
-    layer.smooth: true
+    // ADR 0281: one texel for each pixel of the screen, read as it is (a
+    // smoothed layer went soft at a fractional scale such as 1.25).
+    readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+    layer.textureSize: Qt.size(Math.round(width * dpr), Math.round(height * dpr))
+    layer.smooth: false
 
     Shape {
         width: 24

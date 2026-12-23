@@ -20,7 +20,13 @@ def ok(name, cond):
         fails.append(name)
 
 GUARD = "preferredRendererType: Shape.GeometryRenderer"
-LAYER = ["layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software", "layer.samples: 4", "layer.smooth: true"]
+LAYER = ["layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software", "layer.samples: 4"]
+# ADR 0281: the layer is one texel per screen pixel, read without smoothing,
+# and the icon's size is whole screen pixels, so a fractional scale (1.25)
+# does not resample it soft.
+SHARP = ["readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1",
+         "layer.textureSize: Qt.size(Math.round(width * dpr), Math.round(height * dpr))",
+         "layer.smooth: false"]
 # A Shape with no edge to smooth: a soft radial light fading to nothing.
 NO_EDGE = {"shell/components/Light.qml"}
 
@@ -44,6 +50,7 @@ for rel, n in sorted(shapes.items()):
         continue
     ok(rel + ": every Shape takes the geometry renderer", text.count(GUARD) == n)
     ok(rel + ": drawn into a 4x multisampled layer on the GPU, none in software", all(l in text for l in LAYER))
+    ok(rel + ": ADR 0281: the layer is the screen's pixels, unsmoothed, sized in whole pixels", all(l in text for l in SHARP) and "layer.smooth: true" not in text and re.search(r"implicitHeight: Math\.round\([^\n]*\* dpr\) / dpr", text) is not None)
 for rel in shapes:
     text = open(os.path.join(root, rel)).read()
     ok(rel + ": never the curve renderer (it left icons blank on a real GPU)", "CurveRenderer" not in text)

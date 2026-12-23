@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Window
 import QtQuick.Shapes
 
 // Sound (ADR 0269), as the Wi-Fi fan (ADR 0268): a filled speaker and
@@ -13,11 +14,15 @@ Item {
     property color color: "transparent"
     property real size: 20
 
-    implicitWidth: size
-    implicitHeight: size
+    implicitWidth: Math.round(size * dpr) / dpr
+    implicitHeight: Math.round(size * dpr) / dpr
     layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
     layer.samples: 4
-    layer.smooth: true
+    // ADR 0281: one texel for each pixel of the screen, read as it is (a
+    // smoothed layer went soft at a fractional scale such as 1.25).
+    readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+    layer.textureSize: Qt.size(Math.round(width * dpr), Math.round(height * dpr))
+    layer.smooth: false
 
     // How many waves the volume lights.
     readonly property int waves: muted || volume <= 0 ? 0 : volume < 0.34 ? 1 : volume < 0.67 ? 2 : 3
