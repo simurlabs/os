@@ -29,7 +29,9 @@ FocusScope {
         armed = false
     Accessible.role: Accessible.Button
     Accessible.name: net ? net.ssid : ""
-    Accessible.description: net ? (net.signal + " percent, " + (net.known ? "saved" : Format.security(net))) : ""
+    // Review of #343: the check says "in use" to the eye; say it aloud too,
+    // and what is happening when the row is busy or about to forget.
+    Accessible.description: net ? ((row.armed ? "Delete again to forget, " : row.busy ? "Connecting, " : net.active ? "In use, " : "") + net.signal + " percent, " + (net.known ? "saved" : Format.security(net))) : ""
 
     function connect() {
         if (!net || net.active)
@@ -110,7 +112,7 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             size: 18
             level: WifiRows.levelOf(row.net ? row.net.signal : 0)
-            color: row.selected ? Theme.accent : Theme.text
+            color: row.selected || (row.net && row.net.active) ? Theme.accent : Theme.text
         }
         Label {
             anchors.left: bars.right
@@ -120,27 +122,38 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             elide: Text.ElideRight
             text: row.net ? row.net.ssid : ""
+            font.weight: row.net && row.net.active ? Font.DemiBold : Font.Normal
             color: row.selected || (row.net && row.net.known) ? Theme.text : Theme.subtext
         }
         Label {
             id: tail
-            anchors.right: lock.visible ? lock.left : parent.right
+            anchors.right: lock.visible ? lock.left : inUse.visible ? inUse.left : parent.right
             anchors.rightMargin: lock.visible ? 8 : 0
             anchors.verticalCenter: parent.verticalCenter
-            // The heading says Saved; the one in use says so, an open
-            // network says it is open.
-            text: row.armed ? "Delete again to forget" : row.busy ? "Connecting…" : row.net && row.net.active ? "In use" : row.net && !row.net.known && row.net.security === "open" ? "Open" : ""
+            // ADR 0289: words only for what is happening (joining, about to
+            // forget); the one in use wears a check, a lock says secured.
+            text: row.armed ? "Delete again to forget" : row.busy ? "Connecting…" : ""
             small: true
             color: row.armed ? Theme.danger : row.busy ? Theme.accent : (row.selected ? Theme.subtext : Theme.muted)
         }
         Icon {
             id: lock
-            anchors.right: parent.right
+            anchors.right: inUse.visible ? inUse.left : parent.right
+            anchors.rightMargin: inUse.visible ? 10 : 0
             anchors.verticalCenter: parent.verticalCenter
-            visible: row.net && row.net.security !== "open" && !row.armed
+            visible: row.net && row.net.security !== "open" && !row.armed && !row.busy
             name: "lock"
             size: 13
             color: Theme.muted
+        }
+        Icon {
+            id: inUse
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            visible: row.net && row.net.active && !row.armed && !row.busy
+            name: "check"
+            size: 15
+            color: Theme.accent
         }
         MouseArea {
             anchors.fill: parent

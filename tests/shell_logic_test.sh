@@ -515,7 +515,7 @@ ok("0279: each row, its fan follows its signal as on the bar", levelOf(90) === 3
 ok("wifi rows: no list is no rows", rows(undefined).length === 0 && rows([]).length === 0);
 ')
 check "wifi rows: the Wi-Fi page lists its rows from WifiRows.js, the Saved heading by saved()" bash -c 'grep -qF "import \"../../services/WifiRows.js\" as WifiRows" "$1" && grep -qF "WifiRows.rows(Status.networks)" "$1" && grep -qF "model: root.listed" "$1" && grep -qF "WifiRows.saved(modelData) ? \"Saved\"" "$1" && ! grep -qF "filter(n => !n.active)" "$1"' _ "$ROOT/shell/panels/pages/WifiPage.qml"
-check "wifi rows: the row in use says In use and still forgets on Delete twice" bash -c 'grep -qF "row.net && row.net.active ? \"In use\"" "$1" && grep -qF "Status.forget(net.ssid)" "$1"' _ "$ROOT/shell/components/WifiRow.qml"
+check "wifi rows: the row in use wears a check and still forgets on Delete twice (ADR 0289)" bash -c 'grep -qF "visible: row.net && row.net.active && !row.armed" "$1" && grep -qF "Status.forget(net.ssid)" "$1"' _ "$ROOT/shell/components/WifiRow.qml"
 
 # ---- ADR 0212: what the Bluetooth panel says
 B=$ROOT/shell/services/Bt.js
@@ -899,7 +899,7 @@ check "ADR 0271: each reading goes through Traffic.step" grep -qF 'Traffic.step(
 check "ADR 0271: the shell reads it from the start" grep -qF '        Net.device;' "$ROOT/shell/shell.qml"
 check "ADR 0271: the interface is Traffic.pickDevice over the Wi-Fi devices" grep -qF 'readonly property string device: Traffic.pickDevice(wifiDevices, link && link.device ? link.device : "")' "$N"
 check "ADR 0271: every Wi-Fi device NetworkManager knows" grep -qF 'Networking.devices.values.filter(d => d.type === DeviceType.Wifi)' "$N"
-check "ADR 0271: the graph breaks at a second nobody measured" grep -qF 'const nums = d.concat(u).filter(v => v !== null && v !== undefined);' "$ROOT/shell/components/FlowGraph.qml"
+# ADR 0289: the Wi-Fi graph is gone; the readings still skip a second nobody measured (Traffic.js).
 check "ADR 0271: the rates read the newest measured speed" grep -qF 'readonly property real down: Traffic.latest(downHistory)' "$N"
 check "ADR 0271: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0271-the-wifi-graph-keeps-its-history.md" ]] && grep -qF "0271-the-wifi-graph-keeps-its-history.md" "$1/docs/adr/README.md"' _ "$ROOT"
 

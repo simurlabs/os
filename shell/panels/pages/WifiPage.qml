@@ -16,6 +16,12 @@ import "../../services/WifiRows.js" as WifiRows
 // connects, Delete twice forgets a saved one, the one in use too. A
 // password or a work or school sign-in (ADR 0187) is asked right here. R
 // looks again. Ctrl+H shows a password.
+// ADR 0289: only what a person needs, and alive. The network in use,
+// large, with the switch beside it and one pill saying how good it is;
+// the traffic as two smooth live curves; the tools as tiles; the networks
+// with a check on the one in use. No title from the bar, no line of
+// numbers, no key hints: the numbers stay for a screen reader and in
+// Details, the keys work as before.
 FocusScope {
     id: root
     property Item first: Ui.wifiTarget !== "" ? (hidden ? ssidField.input : (Ui.wifiEnterprise ? userField.input : passField.input)) : radio
@@ -223,59 +229,27 @@ FocusScope {
     }
     readonly property int dnsAt: Math.max(0, root.dnsOptions.findIndex(o => o.id === root.dnsNow))
 
-    // The keys the chosen row takes, named for what they do.
-    readonly property var hints: {
-        if (root.typing)
-            return [["Enter", "Connect"], ["Esc", "Cancel"]];
-        const h = [];
-        const f = root.Window.activeFocusItem;
-        if (f && f.net) {
-            if (!f.net.active)
-                h.push(["Enter", "Connect"]);
-            if (f.net.known)
-                h.push(["Del", "Forget"]);
-        } else if (speedRow.activeFocus)
-            h.push(["Enter", "Measure"]);
-        else if (shareRow.activeFocus)
-            h.push(["Enter", root.showQr ? "Hide code" : "Show code"]);
-        else if (detailsRow.activeFocus)
-            h.push(["Enter", root.showDetails ? "Hide details" : "Details"]);
-        else if (dns.activeFocus)
-            h.push(root.drawer === "dns" ? ["←→", "Change"] : ["Enter", "Choose"]);
-        else if (radio.activeFocus)
-            h.push(["Space", Status.wifi && Status.wifi.enabled ? "Turn off" : "Turn on"]);
-        if (root.tiles.indexOf(f) >= 0 && !(f === dns && root.drawer === "dns"))
-            h.push(["←→", "Tools"]);
-        if (Status.wifi && Status.wifi.enabled)
-            h.push(...(f && f.net ? [] : [["1–9", "Connect"]]), ["R", "Look again"]);
-        h.push(["Esc", Ui.parentPage !== "" ? "Back" : "Close"]);
-        return h;
-    }
 
     ColumnLayout {
         id: col
         width: parent.width
         spacing: 4
 
+        // The title only when there is a way back (ADR 0286).
         PageHeader {
             Layout.fillWidth: true
             Layout.bottomMargin: 6
+            visible: showBack
             title: "Wi-Fi"
             onBack: Ui.back()
-            Toggle {
-                id: radio
-                label: "Wi-Fi"
-                on: Status.wifi !== null && Status.wifi.enabled
-                onToggled: Status.setWifi(!on)
-            }
         }
 
         // The answer first: the network in use, and in words how good it is.
         Item {
             id: summary
             Layout.fillWidth: true
-            visible: Status.wifi !== null && Status.wifi.enabled
-            implicitHeight: sumName.implicitHeight + (verdict.visible ? verdict.implicitHeight + 4 : 0) + sumLine.implicitHeight + 4
+            visible: Status.wifi !== null
+            implicitHeight: sumName.implicitHeight + (verdict.visible ? verdict.height + 8 : 0) + (sumLine.visible ? sumLine.implicitHeight + 4 : 0) + 2
             property string said: ""
             function say(t) {
                 said = t;
@@ -286,50 +260,97 @@ FocusScope {
                 interval: 1800
                 onTriggered: summary.said = ""
             }
-            WifiIcon {
-                id: sumBars
+            // The switch beside the network (Space).
+            Toggle {
+                id: radio
                 anchors.right: parent.right
                 anchors.verticalCenter: sumName.verticalCenter
-                visible: root.activeNet !== null
-                size: 26
-                level: WifiRows.levelOf(root.activeNet ? root.activeNet.signal : 0)
-                color: Theme.accent
+                label: "Wi-Fi"
+                on: Status.wifi !== null && Status.wifi.enabled
+                onToggled: Status.setWifi(!on)
             }
             Label {
                 id: sumName
                 anchors.left: parent.left
-                anchors.right: sumBars.left
+                anchors.right: radio.left
                 anchors.rightMargin: 12
-                text: root.activeNet ? root.activeNet.ssid : "Not connected"
-                font.pixelSize: Math.round(24 * Appearance.textScale)
+                elide: Text.ElideRight
+                text: Status.wifi !== null && !Status.wifi.enabled ? "Wi-Fi is off" : root.activeNet ? root.activeNet.ssid : "Not connected"
+                font.pixelSize: Math.round(26 * Appearance.textScale)
                 font.weight: Font.DemiBold
                 color: root.activeNet ? Theme.text : Theme.subtext
             }
-            // The verdict: a coloured square, a word, what it means.
-            Row {
+            // The verdict: one pill in its colour, a word and the delay;
+            // what it means is for a screen reader.
+            Rectangle {
                 id: verdict
                 anchors.top: sumName.bottom
-                anchors.topMargin: 4
+                anchors.topMargin: 8
                 anchors.left: parent.left
-                spacing: 8
                 visible: root.activeNet !== null && Status.wifiError === "" && summary.said === "" && Status.wifiBusy === ""
+                width: verdictRow.implicitWidth + 20
+                height: 26
+                radius: Math.min(height / 2, Theme.radiusSmall + 6)
+                color: Qt.alpha(root.qualityColor, 0.14)
+                border.width: 1
+                border.color: Qt.alpha(root.qualityColor, 0.35)
                 Accessible.role: Accessible.StaticText
                 Accessible.name: root.quality.word + ". " + root.quality.note
-                Rectangle {
-                    width: 8
-                    height: 8
-                    anchors.verticalCenter: parent.verticalCenter
-                    color: root.qualityColor
+                Row {
+                    id: verdictRow
+                    anchors.centerIn: parent
+                    spacing: 7
+                    Rectangle {
+                        width: 7
+                        height: 7
+                        radius: width / 2
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: root.qualityColor
+                    }
+                    Label {
+                        text: root.quality.word
+                        small: true
+                        strong: true
+                        color: root.qualityColor
+                    }
+                    Label {
+                        readonly property var p: Net.internetPing
+                        visible: text !== ""
+                        text: p && p.avg_ms !== null && p.avg_ms !== undefined ? Math.round(p.avg_ms) + " ms" : ""
+                        small: true
+                        font.features: {
+                            "tnum": 1
+                        }
+                        color: Theme.subtext
+                    }
                 }
-                Label {
-                    text: root.quality.word
-                    strong: true
-                    color: root.qualityColor
-                }
-                Label {
-                    visible: root.quality.note !== ""
-                    text: root.quality.note
-                    color: Theme.subtext
+            }
+            // The live rates beside the pill, in place of a graph.
+            Row {
+                anchors.right: parent.right
+                anchors.verticalCenter: verdict.verticalCenter
+                visible: verdict.visible
+                spacing: 14
+                Repeater {
+                    model: [["↓", Net.rate(Net.down), Theme.accent], ["↑", Net.rate(Net.up), Theme.turquoise]]
+                    Row {
+                        required property var modelData
+                        spacing: 5
+                        Label {
+                            text: parent.modelData[0]
+                            small: true
+                            strong: true
+                            color: parent.modelData[2]
+                        }
+                        Label {
+                            text: parent.modelData[1]
+                            small: true
+                            font.features: {
+                                "tnum": 1
+                            }
+                            color: Theme.subtext
+                        }
+                    }
                 }
             }
             Label {
@@ -338,8 +359,10 @@ FocusScope {
                 anchors.topMargin: verdict.visible ? 4 : 2
                 anchors.left: parent.left
                 anchors.right: parent.right
-                readonly property var p: Net.internetPing
-                text: Status.wifiError !== "" ? Status.wifiError : summary.said !== "" ? "✓ " + summary.said : Status.wifiBusy !== "" ? "Connecting to " + Status.wifiBusy + "…" : !root.activeNet ? "Pick a network: 1 to 9" : [p && p.avg_ms !== null ? Math.round(p.avg_ms) + " ms" : "", Net.link && Net.link.band ? Net.link.band : "", Net.link && Net.link.rate_mbps ? Net.link.rate_mbps + " Mbit/s" : "", Format.security(root.activeNet)].filter(x => x).join(" · ")
+                // Only when there is something to say: a problem, what just
+                // happened, a join under way, or that nothing is joined.
+                visible: text !== ""
+                text: Status.wifi !== null && !Status.wifi.enabled ? "" : Status.wifiError !== "" ? Status.wifiError : summary.said !== "" ? "✓ " + summary.said : Status.wifiBusy !== "" ? "Connecting to " + Status.wifiBusy + "…" : !root.activeNet ? "Pick a network" : ""
                 small: true
                 wrapMode: Text.Wrap
                 elide: Text.ElideNone
@@ -352,23 +375,12 @@ FocusScope {
             }
         }
 
-        // Live traffic, down and up, as one picture.
-        FlowGraph {
-            Layout.fillWidth: true
-            Layout.topMargin: 12
-            Layout.bottomMargin: 8
-            visible: root.activeNet !== null && Status.wifi !== null && Status.wifi.enabled
-            down: Net.downHistory
-            up: Net.upHistory
-            downText: Net.rate(Net.down)
-            upText: Net.rate(Net.up)
-        }
 
         // The tools, one tile each; Left and Right walk them.
         Row {
             id: toolRow
             Layout.fillWidth: true
-            Layout.topMargin: 4
+            Layout.topMargin: 16
             visible: Net.link !== null
             spacing: 8
             readonly property int shown: Net.qrAvailable ? 4 : 3
@@ -419,7 +431,7 @@ FocusScope {
                 title: "Details"
                 key: "I"
                 open: root.showDetails
-                value: Net.link && Net.link.ip ? Net.link.ip : "No address"
+                value: root.showDetails ? "Hide" : "Show"
                 onActivated: root.toggleDrawer("details")
             }
         }
@@ -540,7 +552,7 @@ FocusScope {
             visible: root.showDetails && Net.link !== null
             readonly property var p: Net.internetPing
             Repeater {
-                model: Net.link && root.showDetails ? [["Address", Net.link.ip ? Net.link.ip : "None"], ["Gateway", Net.link.gateway ? Net.link.gateway + (Net.gatewayPing && Net.gatewayPing.avg_ms !== null ? "  " + Math.round(Net.gatewayPing.avg_ms) + " ms" : "") : "None"], ["DNS server", Net.link.dns.length ? Net.link.dns[0] : "None"], ["Loss", details.p ? Math.round(details.p.loss) + "%" + (details.p.jitter_ms !== null ? "  ±" + Math.round(details.p.jitter_ms) + " ms" : "") : "…"], ["Channel", Net.link.channel ? String(Net.link.channel) : "None"], ["Used", Net.link.rx_bytes !== null ? "↓ " + Net.bytes(Net.link.rx_bytes) + "  ↑ " + Net.bytes(Net.link.tx_bytes) : "None"]] : []
+                model: Net.link && root.showDetails ? [["Address", Net.link.ip ? Net.link.ip : "None"], ["Gateway", Net.link.gateway ? Net.link.gateway + (Net.gatewayPing && Net.gatewayPing.avg_ms !== null ? "  " + Math.round(Net.gatewayPing.avg_ms) + " ms" : "") : "None"], ["DNS server", Net.link.dns.length ? Net.link.dns[0] : "None"], ["Loss", details.p ? Math.round(details.p.loss) + "%" + (details.p.jitter_ms !== null ? "  ±" + Math.round(details.p.jitter_ms) + " ms" : "") : "…"], ["Band", Net.link.band ? Net.link.band + (Net.link.rate_mbps ? "  " + Net.link.rate_mbps + " Mbit/s" : "") : "None"], ["Channel", Net.link.channel ? String(Net.link.channel) : "None"], ["Used", Net.link.rx_bytes !== null ? "↓ " + Net.bytes(Net.link.rx_bytes) + "  ↑ " + Net.bytes(Net.link.tx_bytes) : "None"]] : []
                 Column {
                     required property var modelData
                     Layout.fillWidth: true
@@ -663,7 +675,7 @@ FocusScope {
                     net: modelData
                     number: index + 1
                     heading: index === 0 ? (WifiRows.saved(modelData) ? "Saved" : "In range") : index === root.savedCount ? "In range" : ""
-                    headingNote: index === 0 ? (Status.scanning ? "Looking…" : root.listed.length + " near") : ""
+                    headingNote: index === 0 && Status.scanning ? "Looking…" : ""
                     onAsked: ssid => root.asked = ssid
                     onActiveFocusChanged: if (activeFocus)
                         root.chosen = modelData.ssid
@@ -683,7 +695,7 @@ FocusScope {
         Label {
             Layout.fillWidth: true
             visible: Status.wifi !== null && !Status.wifi.enabled
-            text: "Wi-Fi is off. Space turns it on."
+            text: "Space turns it on."
             color: Theme.subtext
         }
         Label {
@@ -691,12 +703,6 @@ FocusScope {
             visible: Status.wifi === null
             text: "No Wi-Fi device found."
             color: Theme.subtext
-        }
-
-        KeyHints {
-            Layout.fillWidth: true
-            Layout.topMargin: 10
-            hints: root.hints
         }
     }
 }
