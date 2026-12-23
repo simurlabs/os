@@ -11,7 +11,6 @@ import "../../services/TimeZones.js" as Zones
 FocusScope {
     id: root
     property Item first: field
-    readonly property int preferredWidth: 440
     implicitHeight: col.implicitHeight
     property int current: 0
     readonly property var found: Zones.search(System.zones, field.text, 6, System.timezone)

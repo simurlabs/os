@@ -24,6 +24,8 @@ FocusScope {
     property Item first: folderField.input
     implicitHeight: col.implicitHeight
     readonly property int preferredWidth: 640
+    // A sheet keeps its own size (ADR 0274).
+    readonly property bool sheet: true
     readonly property string home: Quickshell.env("HOME") || ""
 
     property var found: []
