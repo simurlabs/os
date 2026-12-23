@@ -162,6 +162,10 @@ ok("ADR 0297, 0298: a Wi-Fi row under the pointer wears the shell's glass, its s
 ok("ADR 0297: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0297-the-wifi-panel-at-a-glance.md"))
    and "0297-the-wifi-panel-at-a-glance.md" in rd("docs/adr/README.md"))
 
+# #352 review: nothing runs beneath or out of anything.
+tt = rd("shell/components/ToolTile.qml")
+ok("#352: a compact tool's value stays inside its button, shortened with an ellipsis", "width: Math.min(implicitWidth, root.width - 16)" in tt and "elide: Text.ElideRight" in tt)
+ok("#352: a network's name never runs beneath the ✕", "forgetX.visible ? forgetX.left" in wrow0297.split("id: tail")[1].split("text:")[0])
 n = len(fails)
 print(f"shell wifi: {passed[0]} passed, {n} failed")
 sys.exit(1 if fails else 0)
