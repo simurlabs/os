@@ -16,8 +16,11 @@ what it draws; and the four readings in one row, evenly spaced.
 ## Decision
 
 1. **The charge as a slim bar** under the answer (6 px, full width), filled
-   to the percent: the accent on battery, green on power or full, red when
-   low; a fine notch where charging stops when a limit is set.
+   to the percent: the accent on battery, green whenever on power (also
+   when charging has stopped at the limit), red when low; a fine notch
+   where charging stops when a limit is set. It is the only bar: before
+   UPower has a history, the history is hidden rather than drawn as a
+   second bar (#350 review).
 2. **Four readings in one row of equal tiles**, 8 px apart (the buttons'
    gap), each a small icon, the value and a quiet word, centred:
    - Drawing / Charging: UPower's rate, in watts (`wattsWords`).
@@ -31,7 +34,10 @@ what it draws; and the four readings in one row, evenly spaced.
    options, 8 px between them, each its own rounded button with a
    hairline, the chosen one filled with the accent. Used for the charge
    choices and the power mode.
-4. A plain `battery` glyph joins `Icons.js` for the Size tile.
+4. **The history stands on a floor** (Saman, 2026-12-24): the wash under
+   the curve is clear all the way down (55 % to 22 % of its colour, never
+   fading to nothing) and ends on one solid line at 0 %.
+5. A plain `battery` glyph joins `Icons.js` for the Size tile.
 
 ## Consequences
 

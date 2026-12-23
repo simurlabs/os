@@ -59,7 +59,8 @@ ok("ADR 0286: a smooth curve that never overshoots, ending at the charge shown",
 ok("ADR 0286: green on power, a fading wash, a glow, a dot at now", "Battery.chargingSpans(p)" in page and "c.clip()" in page and "createLinearGradient" in page and "c.arc(ex, ey" in page and "Qt.alpha(col, 0.14)" in page)
 # changed (ADR 0292): faint lines at 25/50/75 and the hours under the curve; still no legend.
 ok("ADR 0286: no legend on the curve", '"■ on power"' not in page and '" hours ago"' not in page)
-ok("ADR 0286: before a history, one slim bar that eases, marked where charging stops", "visible: past.pts.length <= 1" in page and "Behavior on width" in page and "visible: root.limitOn" in page and "root.limitEnd / 100" in page)
+# changed (ADR 0296): the slim bar is now always under the answer; before a history the history is hidden.
+ok("ADR 0286: one slim bar that eases, marked where charging stops", "Behavior on width" in page and "visible: root.limitOn && root.limitEnd > 0 && root.limitEnd < 100" in page and "root.limitEnd / 100" in page)
 ok("ADR 0286: buttons: a hairline well and a gliding pill in the accent", "id: pill" in seg and "Behavior on x" in seg and "Gradient.Horizontal" in seg and "Theme.base" in seg and "hoverEnabled: true" in seg)
 ok("ADR 0286: the pill follows right to left", "root.LayoutMirroring.enabled ? root.options.length - 1 - at : at" in seg)
 once = rd("shell/services/ChargeOnce.qml")
@@ -141,7 +142,7 @@ ok("ADR 0292: the record is written and indexed", os.path.exists(os.path.join(ro
 
 # ADR 0296: the battery at a glance.
 ok("0296: a slim charge bar under the answer, coloured by state, with the limit's notch",
-   "color: root.low ? Theme.danger : (root.charging || root.full ? Theme.success : Theme.accent)" in page
+   "color: root.low ? Theme.danger : (root.charging || root.full || root.plugged ? Theme.success : Theme.accent)" in page
    and "visible: root.limitOn && root.limitEnd > 0 && root.limitEnd < 100" in page)
 ok("0296: four readings in one row of equal tiles, each left out when not given",
    'root.watts > 0.05 ? ["zap"' in page and 'root.pack && root.pack.energyCapacity > 0 ? ["battery"' in page
@@ -150,6 +151,11 @@ ok("0296: four readings in one row of equal tiles, each left out when not given"
    and "width: (glance.width - glance.spacing * (glance.items.length - 1)) / glance.items.length" in page)
 ok("0296: the charge choices and the power mode are separate buttons",
    "property bool apart: false" in seg and "visible: at >= 0 && !root.apart" in seg and page.count("apart: true") == 2)
+ok("0296 (#350 review): one charge bar: the history is hidden, not a second bar, before UPower has one",
+   "visible: root.has && pts.length > 1" in page and "visible: past.pts.length <= 1" not in page)
+ok("0296: the history's wash stays clear to a solid floor at 0 %",
+   "g.addColorStop(1, Qt.alpha(col, 0.22));" in page and "Qt.alpha(col, 0));" not in page
+   and "c.lineTo(X(1), floor);" in page and "// The floor the wash stands on: 0 %, one solid line." in page)
 ok("0296: the record is written and indexed",
    os.path.exists(os.path.join(root, "docs/adr/0296-the-battery-at-a-glance.md")) and "0296-the-battery-at-a-glance.md" in rd("docs/adr/README.md"))
 print(f"shell battery: {passed[0]} passed, {len(fails)} failed")

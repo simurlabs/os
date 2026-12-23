@@ -334,7 +334,9 @@ FocusScope {
                 height: parent.height
                 width: Math.max(height, parent.width * Math.max(0, Math.min(100, root.percent)) / 100)
                 radius: height / 2
-                color: root.low ? Theme.danger : (root.charging || root.full ? Theme.success : Theme.accent)
+                // #350 review: green whenever on power, also when charging
+                // has stopped at the limit.
+                color: root.low ? Theme.danger : (root.charging || root.full || root.plugged ? Theme.success : Theme.accent)
                 Behavior on width {
                     NumberAnimation {
                         duration: Theme.motion * 3
@@ -486,12 +488,14 @@ FocusScope {
         // wash that fades to nothing; faint lines at 25, 50 and 75 %; the
         // hours under it. Pointed at (mouse, drag, or the arrow keys), a
         // fine line and a dot mark the nearest reading and the line above
-        // says it exactly. Before UPower has a history, one slim bar.
+        // says it exactly. Before UPower has a history, nothing (the charge bar above).
         Item {
             id: past
             Layout.fillWidth: true
             Layout.topMargin: pastHead.visible ? 10 : 16
-            visible: root.has
+            // #350 review: before UPower has a history the charge bar under
+            // the answer says it; no second bar here.
+            visible: root.has && pts.length > 1
             readonly property var pts: Battery.withNow(root.history, root.percent, root.charging || root.plugged, root.readAt > 0 ? Math.max(root.readAt, Math.floor(root.now / 1000)) : Math.floor(root.now / 1000))
             // The reading pointed at, or -1.
             property int at: -1
@@ -535,34 +539,6 @@ FocusScope {
                 event.accepted = true;
             }
 
-            Rectangle {
-                anchors.fill: parent
-                visible: past.pts.length <= 1
-                radius: Math.min(height / 2, Theme.radiusSmall)
-                color: Theme.border
-                Rectangle {
-                    width: parent.width * root.percent / 100
-                    height: parent.height
-                    radius: Math.min(height / 2, Theme.radiusSmall)
-                    color: root.low ? Theme.danger : (root.charging ? Theme.success : Theme.accent)
-                    Behavior on width {
-                        NumberAnimation {
-                            duration: Theme.motion
-                            easing.type: Easing.OutCubic
-                        }
-                    }
-                }
-                Rectangle {
-                    visible: root.limitOn
-                    x: Math.round(parent.width * root.limitEnd / 100) - 1
-                    y: -3
-                    width: 2
-                    height: parent.height + 6
-                    radius: Math.min(width / 2, Theme.radiusSmall)
-                    color: Theme.muted
-                    opacity: 0.7
-                }
-            }
             Canvas {
                 id: graph
                 anchors.left: parent.left
@@ -640,18 +616,20 @@ FocusScope {
                         for (const s of segs)
                             c.bezierCurveTo(X(s[2]), Y(s[3]), X(s[4]), Y(s[5]), X(s[6]), Y(s[7]));
                     };
+                    const floor = a.bottom;
                     const area = () => {
                         c.beginPath();
                         curve();
-                        c.lineTo(X(1), height);
-                        c.lineTo(X(p[0].x), height);
+                        c.lineTo(X(1), floor);
+                        c.lineTo(X(p[0].x), floor);
                         c.closePath();
                     };
                     const wash = col => {
-                        const g = c.createLinearGradient(0, top, 0, height);
-                        g.addColorStop(0, Qt.alpha(col, 0.42));
-                        g.addColorStop(0.6, Qt.alpha(col, 0.10));
-                        g.addColorStop(1, Qt.alpha(col, 0));
+                        const g = c.createLinearGradient(0, top, 0, floor);
+                        // Saman (2026-12-24): a full wash that stays clear
+                        // to the floor, never fading away.
+                        g.addColorStop(0, Qt.alpha(col, 0.55));
+                        g.addColorStop(1, Qt.alpha(col, 0.22));
                         return g;
                     };
                     const spans = Battery.chargingSpans(p);
@@ -673,6 +651,13 @@ FocusScope {
                         c.fill();
                         c.restore();
                     }
+                    // The floor the wash stands on: 0 %, one solid line.
+                    c.beginPath();
+                    c.moveTo(0, Math.round(floor) + 0.5);
+                    c.lineTo(w, Math.round(floor) + 0.5);
+                    c.lineWidth = 1.5;
+                    c.strokeStyle = Qt.alpha(Theme.muted, 0.7);
+                    c.stroke();
                     if (limit) {
                         const ly = Math.round(Y(root.limitEnd / 100)) + 0.5;
                         c.setLineDash([2, 4]);

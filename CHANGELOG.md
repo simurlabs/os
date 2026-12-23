@@ -7,7 +7,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Changed (The battery at a glance; ADR 0296)
 
-- The Battery panel shows the charge as a slim bar under the percent (green while charging, red when low, a notch at the limit) and four readings in one row: what it draws, its size in Wh, what the last 24 hours used on battery, and its health. The charge choices and the power mode are separate buttons.
+- The Battery panel shows the charge as a slim bar under the percent (green on power, red when low, a notch at the limit; the only bar), a history that stands clear on a solid floor, and four readings in one row: what it draws, its size in Wh, what the last 24 hours used on battery, and its health. The charge choices and the power mode are separate buttons.
 - Tests: `tests/shell_battery_test.sh`, `tests/shell_logic_test.sh`.
 
 ### Changed (Every panel opens on its own icon; ADR 0295)
