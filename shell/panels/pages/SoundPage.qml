@@ -45,6 +45,9 @@ FocusScope {
     // only while the panel is open.
     readonly property int waveBars: 40
     property var wave: []
+    // Review of #344: a new output starts from a flat wave, so the picture
+    // never shows the last device's sound.
+    onSinkChanged: root.wave = []
     Timer {
         interval: 50
         repeat: true
