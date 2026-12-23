@@ -373,6 +373,8 @@ for f in /usr/lib/systemd/system/simurvan-update-recover.service \
     /usr/share/simurvan/wallpapers/soar.jpg /usr/share/simurvan/wallpapers/calm.jpg /usr/share/simurvan/wallpapers/sunrise.jpg \
     /usr/share/simurvan/wallpapers/lagoon.jpg /usr/share/simurvan/wallpapers/valley.jpg /usr/share/simurvan/wallpapers/dawn.jpg \
     /usr/share/simurvan/wallpapers/sunset.jpg \
+    /usr/share/simurvan/themes/night/colors.toml /usr/share/simurvan/themes/sunset/colors.toml \
+    /usr/share/simurvan/themes/porcelain/colors.toml /usr/share/simurvan/themes/valley/colors.toml \
     /usr/share/simurvan/skel/hypr/hyprland.lua /usr/share/simurvan/skel/simurvan/keys.lua \
     /usr/share/simurvan/boot/limine.png /usr/share/simurvan/boot/plymouth/simurvan.script \
     /usr/share/plymouth/themes/simurvan/simurvan.script \

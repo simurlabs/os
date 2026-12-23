@@ -72,9 +72,23 @@ for t in night porcelain lapis soar calm sunrise lagoon valley dawn sunset; do
         "$BIN" theme render "${a%%:*}" --theme "$t" --output "$share/themes/apps/$t/${a#*:}"
     done
 done
-# The themes' pictures (ADR 0231), named by their themes' files.
-for f in "$ROOT"/wallpapers/*.jpg; do
-    install -Dm644 -- "$f" "$share/wallpapers/${f##*/}"
+# Each theme's folder (ADR 0283): its colors.toml (and preview.png, when
+# it has one) in /usr/share/simurvan/themes/<name>/; its pictures,
+# themes/<name>/wallpapers/<n>-<stem>.jpg, where they have always been,
+# /usr/share/simurvan/wallpapers/<stem>.jpg, which is the path theme.json
+# gives the shell and the lock screen (ADR 0231).
+for d in "$ROOT"/themes/*/; do
+    t=${d%/}
+    t=${t##*/}
+    install -Dm644 -- "$d/colors.toml" "$share/themes/$t/colors.toml"
+    if [[ -f $d/preview.png ]]; then
+        install -Dm644 -- "$d/preview.png" "$share/themes/$t/preview.png"
+    fi
+    for f in "$d"wallpapers/*.jpg; do
+        [[ -e $f ]] || continue
+        b=${f##*/}
+        install -Dm644 -- "$f" "$share/wallpapers/${b#*-}"
+    done
 done
 install -Dm644 -- "$ROOT/docs/KEYBINDINGS.md" "$DEST/usr/share/doc/simurvan/KEYBINDINGS.md"
 install -Dm644 -- "$ROOT/docs/EDITOR.md" "$DEST/usr/share/doc/simurvan/EDITOR.md"

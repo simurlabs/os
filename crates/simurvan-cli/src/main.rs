@@ -788,8 +788,9 @@ enum ThemeCmd {
         /// A theme's name, or a theme file's path; without it, every theme.
         theme: Option<String>,
     },
-    /// Start a theme of your own (ADR 0252): a copy of another theme in
-    /// ~/.config/simurvan/themes/<name>.toml, named and ready to change.
+    /// Start a theme of your own (ADR 0252, 0283): a copy of another theme
+    /// in ~/.config/simurvan/themes/<name>/colors.toml, named and ready to
+    /// change.
     /// It shows in the Themes room (SUPER+SHIFT+T) at once.
     New {
         /// Its name: lowercase letters, digits and dashes, such as
@@ -1442,6 +1443,7 @@ fn theme_card(t: &simurvan_theme::Theme) -> serde_json::Value {
             simurvan_theme::Variant::Light => "light",
         },
         "wallpaper": t.wallpaper_path(),
+        "preview": t.preview,
         "colors": {
             "base": hex(c.base),
             "surface": hex(c.surface),
@@ -1466,8 +1468,8 @@ fn theme_check(only: Option<&str>) -> ExitCode {
         let is_file = Path::new(&name)
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("toml"));
-        let t = if is_file || name.contains('/') {
-            match theme_from_file(Path::new(&name)) {
+        let t = if is_file || name.contains('/') || Path::new(&name).is_dir() {
+            match theme_from_path(Path::new(&name)) {
                 Ok(t) => t,
                 Err(code) => return code,
             }
@@ -1502,9 +1504,33 @@ fn theme_check(only: Option<&str>) -> ExitCode {
     }
 }
 
-/// A theme file read as it is, wherever it is: the file a pull request
-/// adds to themes/, or one of a person's own (ADR 0252).
-fn theme_from_file(path: &Path) -> Result<simurvan_theme::Theme, ExitCode> {
+/// A theme read as it is, wherever it is (ADR 0252, 0283): a theme's
+/// folder (the folder a pull request adds to themes/), its `colors.toml`
+/// (read with its folder), or a single file of one's own from before.
+fn theme_from_path(path: &Path) -> Result<simurvan_theme::Theme, ExitCode> {
+    let in_folder = path
+        .file_name()
+        .is_some_and(|f| f == simurvan_theme::COLORS_FILE);
+    let folder = if path.is_dir() {
+        Some(path.to_path_buf())
+    } else if in_folder {
+        path.parent().map(|p| {
+            if p.as_os_str().is_empty() {
+                PathBuf::from(".")
+            } else {
+                p.to_path_buf()
+            }
+        })
+    } else {
+        None
+    };
+    if let Some(folder) = folder {
+        let folder = folder.canonicalize().unwrap_or(folder);
+        return simurvan_theme::Theme::from_folder(&folder).map_err(|e| {
+            eprintln!("error: {e}");
+            ExitCode::from(EXIT_FAILED)
+        });
+    }
     let text = std::fs::read_to_string(path).map_err(|e| {
         eprintln!("error: {}: {e}", path.display());
         ExitCode::from(EXIT_USAGE)
@@ -1515,14 +1541,22 @@ fn theme_from_file(path: &Path) -> Result<simurvan_theme::Theme, ExitCode> {
     })
 }
 
-/// `simurvan theme new` (ADR 0252): another theme's file, named for the
-/// new one, written once in the person's own folder; never over a file
-/// that is there.
+/// `simurvan theme new` (ADR 0252, 0283): another theme's `colors.toml`,
+/// named for the new one, written once as `<name>/colors.toml` in the
+/// person's own folder; never over a theme that is there. A built-in
+/// theme's picture comes along by name; an own theme's pictures are copied.
 fn theme_new(name: &str, from: &str, title: Option<&str>) -> ExitCode {
     if !simurvan_theme::own_name_ok(name) {
         eprintln!(
             "error: `{name}` cannot be a theme's name: a lowercase letter, then lowercase letters, digits or dashes (at most 32), and not a built-in theme's name"
         );
+        return ExitCode::from(EXIT_USAGE);
+    }
+    if let Some(words) = title
+        && let Err(why) =
+            simurvan_theme::safe::words_ok(words, simurvan_theme::safe::MAX_DISPLAY_NAME)
+    {
+        eprintln!("error: --title {why}");
         return ExitCode::from(EXIT_USAGE);
     }
     let Some(dir) = simurvan_theme::own_dir() else {
@@ -1540,9 +1574,32 @@ fn theme_new(name: &str, from: &str, title: Option<&str>) -> ExitCode {
             return ExitCode::from(EXIT_FAILED);
         }
     };
-    let path = dir.join(format!("{name}.toml"));
+    let folder = dir.join(name);
+    let path = folder.join(simurvan_theme::COLORS_FILE);
+    let there = |p: &Path| std::fs::symlink_metadata(p).is_ok();
+    let old = dir.join(format!("{name}.toml"));
+    if there(&folder) || there(&old) {
+        let shown = if there(&folder) { &folder } else { &old };
+        eprintln!(
+            "error: {} is there already; change it, or choose another name",
+            shown.display()
+        );
+        return ExitCode::from(EXIT_USAGE);
+    }
     if let Err(e) = std::fs::create_dir_all(&dir) {
         eprintln!("error: {}: {e}", dir.display());
+        return ExitCode::from(EXIT_FAILED);
+    }
+    // Made once: a folder made by another at the same moment is theirs.
+    if let Err(e) = std::fs::create_dir(&folder) {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            eprintln!(
+                "error: {} is there already; change it, or choose another name",
+                folder.display()
+            );
+            return ExitCode::from(EXIT_USAGE);
+        }
+        eprintln!("error: {}: {e}", folder.display());
         return ExitCode::from(EXIT_FAILED);
     }
     let file = std::fs::OpenOptions::new()
@@ -1551,15 +1608,22 @@ fn theme_new(name: &str, from: &str, title: Option<&str>) -> ExitCode {
         .open(&path);
     let written = file.and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()));
     if let Err(e) = written {
-        if e.kind() == std::io::ErrorKind::AlreadyExists {
-            eprintln!(
-                "error: {} is there already; change it, or choose another name",
-                path.display()
-            );
-            return ExitCode::from(EXIT_USAGE);
-        }
         eprintln!("error: {}: {e}", path.display());
         return ExitCode::from(EXIT_FAILED);
+    }
+    // An own theme's pictures come along, renamed for nothing: they keep
+    // their order and their names.
+    if base.dir.is_some() && !base.pictures.is_empty() {
+        let pics = folder.join("wallpapers");
+        for p in &base.pictures {
+            let from = Path::new(p);
+            let copied = std::fs::create_dir_all(&pics).and_then(|()| {
+                std::fs::copy(from, pics.join(from.file_name().unwrap_or_default()))
+            });
+            if let Err(e) = copied {
+                eprintln!("warning: {p} was not copied: {e}");
+            }
+        }
     }
     match emit(&format!(
         "{}\nChange its colours, then `simurvan theme check {name}`; it is in the Themes room (SUPER+SHIFT+T) now.\n",
@@ -1568,6 +1632,39 @@ fn theme_new(name: &str, from: &str, title: Option<&str>) -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(code) => code,
     }
+}
+
+/// A theme's name as shown: the words given, else its name's words, each
+/// with a capital ("forest-night" is "Forest Night").
+fn shown_name(name: &str, title: Option<&str>) -> String {
+    title.map_or_else(
+        || {
+            name.split('-')
+                .map(|w| {
+                    let mut c = w.chars();
+                    c.next()
+                        .map(|f| f.to_ascii_uppercase().to_string() + c.as_str())
+                        .unwrap_or_default()
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        },
+        str::to_owned,
+    )
+}
+
+/// A TOML basic string of `v`, its control characters left out.
+fn toml_quote(v: &str) -> String {
+    let inner: String = v
+        .chars()
+        .filter(|c| !c.is_control())
+        .flat_map(|c| match c {
+            '"' => vec!['\\', '"'],
+            '\\' => vec!['\\', '\\'],
+            c => vec![c],
+        })
+        .collect();
+    format!("\"{inner}\"")
 }
 
 /// The text of a new theme of one's own: the base theme's own file with
@@ -1585,36 +1682,21 @@ fn own_theme_text(
         .map(|(_, s)| (*s).to_owned())
         .or_else(|| {
             let d = base.dir.as_ref()?;
-            std::fs::read_to_string(d.join(format!("{}.toml", base.name))).ok()
+            std::fs::read_to_string(d.join(simurvan_theme::COLORS_FILE))
+                .or_else(|_| std::fs::read_to_string(d.join(format!("{}.toml", base.name))))
+                .ok()
         })
         .ok_or_else(|| format!("cannot read theme {}'s file", base.name))?;
-    let shown = title.map_or_else(
-        || {
-            name.split('-')
-                .map(|w| {
-                    let mut c = w.chars();
-                    c.next()
-                        .map(|f| f.to_ascii_uppercase().to_string() + c.as_str())
-                        .unwrap_or_default()
-                })
-                .collect::<Vec<_>>()
-                .join(" ")
-        },
-        str::to_owned,
-    );
-    let quote = |v: &str| {
-        let inner: String = v
-            .chars()
-            .filter(|c| !c.is_control())
-            .flat_map(|c| match c {
-                '"' => vec!['\\', '"'],
-                '\\' => vec!['\\', '\\'],
-                c => vec![c],
-            })
-            .collect();
-        format!("\"{inner}\"")
-    };
+    let shown = shown_name(name, title);
+    let quote = toml_quote;
     let words = quote(&format!("My own, from {}", base.display_name));
+    // A built-in theme's picture comes along by its name among the
+    // installed pictures (ADR 0283), as its folder is not copied.
+    let picture = (base.dir.is_none() && base.wallpaper.is_none())
+        .then(|| base.pictures.first())
+        .flatten()
+        .and_then(|p| p.rsplit('/').next())
+        .map(str::to_owned);
     let mut described = false;
     let mut out = format!(
         "# {shown}: your own theme (ADR 0252), started from {}.\n# Each colour is a role, not a place: docs/THEMES.md says what each one\n# colours and the contrast it needs. `simurvan theme check {name}` checks it.\n",
@@ -1645,6 +1727,13 @@ fn own_theme_text(
                 let _ = writeln!(out, "description = {words}");
                 described = true;
             }
+            "variant" => {
+                out.push_str(line);
+                out.push('\n');
+                if let Some(p) = &picture {
+                    let _ = writeln!(out, "wallpaper = {}", quote(p));
+                }
+            }
             _ => {
                 out.push_str(line);
                 out.push('\n');
@@ -1665,6 +1754,10 @@ fn own_theme_text(
         &format!("My own, from {}", base.display_name),
     )
     .map_err(|e| e.to_string())?;
+    let plain = match &picture {
+        Some(p) => simurvan_theme::with_key(&plain, "wallpaper", p).map_err(|e| e.to_string())?,
+        None => plain,
+    };
     if names_it(&plain) {
         Ok(plain)
     } else {

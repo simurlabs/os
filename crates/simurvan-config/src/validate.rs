@@ -81,11 +81,20 @@ impl OwnThemes<'_> {
                         let dir = d.join("themes");
                         let own =
                             |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.uid() == uid);
-                        let file = dir.join(format!("{name}.toml"));
-                        own(&dir)
-                            && std::fs::symlink_metadata(&dir).is_ok_and(|m| m.is_dir())
-                            && std::fs::symlink_metadata(&file)
+                        let is_dir_of_uid = |p: &Path| {
+                            own(p) && std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
+                        };
+                        let is_file_of_uid = |p: &Path| {
+                            std::fs::symlink_metadata(p)
                                 .is_ok_and(|m| m.is_file() && m.uid() == uid)
+                        };
+                        // A theme folder (ADR 0283), or a single file from
+                        // before (ADR 0252), the owner's either way.
+                        let folder = dir.join(name);
+                        is_dir_of_uid(&dir)
+                            && ((is_dir_of_uid(&folder)
+                                && is_file_of_uid(&folder.join(simurvan_theme::COLORS_FILE)))
+                                || is_file_of_uid(&dir.join(format!("{name}.toml"))))
                     })
             }
         }

@@ -1,9 +1,11 @@
 //! Theme model and accessibility checks.
 //!
-//! A theme is a small TOML file of semantic color tokens and shape values.
+//! A theme is a folder (ADR 0283): `colors.toml` of semantic color tokens
+//! and shape values, its pictures in `wallpapers/`, and nothing that runs.
 //! Components never use raw colors; they use tokens (`text`, `accent`, ...),
-//! so every theme works everywhere. [`Theme::check`] enforces that every text
-//! token reaches WCAG AA contrast on every background token.
+//! so every theme works everywhere. A theme may give only a few seeds and
+//! have the rest grown from them ([`seed`]). [`Theme::check`] enforces that
+//! every text token reaches WCAG AA contrast on every background token.
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -13,20 +15,51 @@ use std::str::FromStr;
 pub mod apps;
 pub mod nvim;
 pub mod render;
+pub mod safe;
+pub mod seed;
 
-/// Themes shipped with Simurvan, embedded at build time.
+use render::Target;
+
+/// Themes shipped with Simurvan, embedded at build time: each one's
+/// `themes/<name>/colors.toml`.
 pub const BUILTIN: [(&str, &str); 10] = [
-    ("calm", include_str!("../../../themes/calm.toml")),
-    ("valley", include_str!("../../../themes/valley.toml")),
-    ("porcelain", include_str!("../../../themes/porcelain.toml")),
-    ("sunrise", include_str!("../../../themes/sunrise.toml")),
-    ("lapis", include_str!("../../../themes/lapis.toml")),
-    ("soar", include_str!("../../../themes/soar.toml")),
-    ("dawn", include_str!("../../../themes/dawn.toml")),
-    ("night", include_str!("../../../themes/night.toml")),
-    ("sunset", include_str!("../../../themes/sunset.toml")),
-    ("lagoon", include_str!("../../../themes/lagoon.toml")),
+    ("calm", include_str!("../../../themes/calm/colors.toml")),
+    ("valley", include_str!("../../../themes/valley/colors.toml")),
+    (
+        "porcelain",
+        include_str!("../../../themes/porcelain/colors.toml"),
+    ),
+    (
+        "sunrise",
+        include_str!("../../../themes/sunrise/colors.toml"),
+    ),
+    ("lapis", include_str!("../../../themes/lapis/colors.toml")),
+    ("soar", include_str!("../../../themes/soar/colors.toml")),
+    ("dawn", include_str!("../../../themes/dawn/colors.toml")),
+    ("night", include_str!("../../../themes/night/colors.toml")),
+    ("sunset", include_str!("../../../themes/sunset/colors.toml")),
+    ("lagoon", include_str!("../../../themes/lagoon/colors.toml")),
 ];
+
+/// The pictures in each built-in theme's `wallpapers/`, in their order
+/// (ADR 0283); a test holds this to the folders. The package installs each
+/// as `/usr/share/simurvan/wallpapers/<stem>.jpg`, where they have always
+/// been, so the path the shell and the lock screen are given is the same.
+pub const BUILTIN_PICTURES: [(&str, &[&str]); 10] = [
+    ("calm", &["1-calm.jpg"]),
+    ("valley", &["1-valley.jpg"]),
+    ("porcelain", &[]),
+    ("sunrise", &["1-sunrise.jpg"]),
+    ("lapis", &[]),
+    ("soar", &["1-soar.jpg"]),
+    ("dawn", &["1-dawn.jpg"]),
+    ("night", &[]),
+    ("sunset", &["1-sunset.jpg"]),
+    ("lagoon", &["1-lagoon.jpg"]),
+];
+
+/// The file every theme folder holds (ADR 0283).
+pub const COLORS_FILE: &str = "colors.toml";
 
 /// WCAG 2.x AA minimum for normal text.
 pub const MIN_TEXT_CONTRAST: f64 = 4.5;
@@ -147,6 +180,21 @@ pub struct Shape {
     pub window_border: u8,
 }
 
+impl Default for Shape {
+    /// Simurvan's shape: square, a 1 px hairline, a deep shadow, as every
+    /// built-in dark theme has it; a theme may leave `[shape]` out.
+    fn default() -> Self {
+        Self {
+            radius_window: 0,
+            radius_control: 0,
+            border_width: 1,
+            shadow: Shadow::Deep,
+            window_rounding: DEFAULT_WINDOW_ROUNDING,
+            window_border: DEFAULT_WINDOW_BORDER,
+        }
+    }
+}
+
 /// Application windows are square by default (ADR 0185).
 pub const DEFAULT_WINDOW_ROUNDING: u8 = 0;
 /// Application windows carry a 2 px border by default (ADR 0185).
@@ -171,7 +219,7 @@ pub struct Terminal {
 pub const ANSI_TEXT_INDEXES: [usize; 13] = [1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 13, 14];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "RawTheme")]
 pub struct Theme {
     pub name: String,
     pub display_name: String,
@@ -180,18 +228,267 @@ pub struct Theme {
     /// in the Themes room: "Ember dusk, coral".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
-    /// The theme's own picture (ADR 0231): a file name in
-    /// `/usr/share/simurvan/wallpapers`, shown on the desktop when the
-    /// person chose none. A theme without one shows its base colour.
+    /// A picture named in the theme's file (ADR 0231, 0252): a plain
+    /// `.jpg` name beside the file, else among the pictures Simurvan
+    /// installs. Used when the theme's folder has no `wallpapers/`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wallpaper: Option<String>,
     pub colors: Colors,
     pub shape: Shape,
     pub terminal: Terminal,
-    /// The folder a person's own theme was read from (ADR 0252); `None`
-    /// for a built-in theme. Its picture is looked for there first.
+    /// The seeds the theme grew from, when it has them (ADR 0283).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<seed::Seed>,
+    /// Where a person's own theme was read from (ADR 0252, 0283): its
+    /// folder, or the folder holding its single file; `None` for a
+    /// built-in theme. A picture it names is looked for there first.
     #[serde(skip)]
     pub dir: Option<PathBuf>,
+    /// The theme's pictures as full paths, its own first (ADR 0283): its
+    /// folder's `wallpapers/` in order.
+    #[serde(skip)]
+    pub pictures: Vec<String>,
+    /// The folder's `preview.png`, a full path, when it has one.
+    #[serde(skip)]
+    pub preview: Option<String>,
+    /// Files from the folder's `override/` (ADR 0283), each the whole
+    /// text for one data-only app; rendered as they are.
+    #[serde(skip)]
+    pub overrides: Vec<(Target, String)>,
+}
+
+/// A theme's file as it is written: any role may be missing when `[seed]`
+/// is there to grow it (ADR 0283).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawTheme {
+    name: String,
+    display_name: String,
+    #[serde(default)]
+    variant: Option<Variant>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    wallpaper: Option<String>,
+    #[serde(default)]
+    seed: Option<seed::Seed>,
+    #[serde(default)]
+    colors: seed::PartialColors,
+    #[serde(default)]
+    shape: Option<Shape>,
+    #[serde(default)]
+    terminal: Option<Terminal>,
+}
+
+impl TryFrom<RawTheme> for Theme {
+    type Error = String;
+
+    fn try_from(r: RawTheme) -> Result<Self, String> {
+        // Every string is data (ADR 0283): refused here, before anything
+        // can render it, whatever command reads the theme.
+        if !safe::name_ok(&r.name) {
+            return Err(format!(
+                "name `{}` must be a lowercase letter, then lowercase letters, digits or dashes (at most 32)",
+                r.name.escape_debug()
+            ));
+        }
+        safe::words_ok(&r.display_name, safe::MAX_DISPLAY_NAME)
+            .map_err(|why| format!("display_name {why}"))?;
+        if let Some(d) = &r.description {
+            safe::words_ok(d, safe::MAX_DESCRIPTION).map_err(|why| format!("description {why}"))?;
+        }
+        if let Some(w) = &r.wallpaper
+            && !safe::wallpaper_key_ok(w)
+        {
+            return Err(format!(
+                "wallpaper `{}` must be a plain .jpg file name, beside the theme's file or in {WALLPAPER_DIR}",
+                w.escape_debug()
+            ));
+        }
+        let ansi_given = r.terminal.is_some();
+        let (variant, colors, terminal) = if let Some(s) = &r.seed {
+            if r.variant.is_some_and(|v| v != s.mode) {
+                return Err("variant and [seed] mode differ; keep one".into());
+            }
+            let colors = seed::colors(s, &r.colors);
+            let terminal = r
+                .terminal
+                .unwrap_or_else(|| seed::terminal(&colors, s.mode));
+            (s.mode, colors, terminal)
+        } else {
+            let colors = r.colors.complete().ok_or_else(|| {
+                format!(
+                    "[colors] is missing {}; give every role, or a [seed] to grow them from (docs/THEMES.md)",
+                    r.colors.missing().join(", ")
+                )
+            })?;
+            let variant = r
+                .variant
+                .ok_or("missing `variant` (dark or light), or a [seed] with its mode")?;
+            let terminal = r
+                .terminal
+                .ok_or("missing [terminal] ansi, or a [seed] to grow it from")?;
+            (variant, colors, terminal)
+        };
+        let mut t = Self {
+            name: r.name,
+            display_name: r.display_name,
+            variant,
+            description: r.description,
+            wallpaper: r.wallpaper,
+            colors,
+            shape: r.shape.unwrap_or_default(),
+            terminal,
+            seed: r.seed,
+            dir: None,
+            pictures: Vec::new(),
+            preview: None,
+            overrides: Vec::new(),
+        };
+        if t.seed.is_some() {
+            settle(&mut t, &r.colors, ansi_given);
+        }
+        Ok(t)
+    }
+}
+
+/// Every pair `simurvan theme check` holds to 4.5:1, as (words, ground).
+fn contrast_pairs(t: &Theme) -> Vec<(Rgb, Rgb)> {
+    let c = &t.colors;
+    let grounds = [c.base, c.surface, c.raised];
+    let words = [
+        c.text,
+        c.subtext,
+        c.muted,
+        c.accent,
+        c.turquoise,
+        c.success,
+        c.warning,
+        c.danger,
+    ];
+    let mut out: Vec<(Rgb, Rgb)> = Vec::new();
+    for g in grounds {
+        out.extend(words.iter().map(|w| (*w, g)));
+        out.extend(
+            ANSI_TEXT_INDEXES
+                .iter()
+                .filter_map(|&i| t.terminal.ansi.get(i))
+                .map(|a| (*a, g)),
+        );
+    }
+    out.push((c.text, c.accent_soft));
+    out.extend(crate::nvim::pairs(t).into_iter().map(|(_, f, b)| (f, b)));
+    out.extend(crate::apps::pairs(t).into_iter().map(|(_, f, b)| (f, b)));
+    out
+}
+
+/// One colour a theme grown from seeds may still move (ADR 0283).
+#[derive(Clone, Copy, PartialEq)]
+enum Slot {
+    Role(usize),
+    Ansi(usize),
+}
+
+fn roles_mut(c: &mut Colors) -> [&mut Rgb; 13] {
+    [
+        &mut c.base,
+        &mut c.surface,
+        &mut c.raised,
+        &mut c.border,
+        &mut c.text,
+        &mut c.subtext,
+        &mut c.muted,
+        &mut c.accent,
+        &mut c.accent_soft,
+        &mut c.turquoise,
+        &mut c.success,
+        &mut c.warning,
+        &mut c.danger,
+    ]
+}
+
+/// A theme grown from seeds, settled (ADR 0283): every pair the check
+/// holds it to that still does not read has the grown colour in it (the
+/// words, else the ground) moved a step in lightness, away from the other,
+/// until none is left or nothing more can move. First the roles, with the
+/// terminal grown again from them each step; then the terminal's own.
+/// A colour written in `[colors]` or `[terminal]`, and the base, never move.
+fn settle(t: &mut Theme, given: &seed::PartialColors, ansi_given: bool) {
+    let fixed = [
+        true,
+        given.surface.is_some(),
+        given.raised.is_some(),
+        given.border.is_some(),
+        given.text.is_some(),
+        given.subtext.is_some(),
+        given.muted.is_some(),
+        given.accent.is_some(),
+        given.accent_soft.is_some(),
+        given.turquoise.is_some(),
+        given.success.is_some(),
+        given.warning.is_some(),
+        given.danger.is_some(),
+    ];
+    // Only roles read as words or as a fill under words move: never the
+    // surfaces the whole theme is stepped from.
+    let role_slots: Vec<Slot> = (4..13).filter(|&i| !fixed[i]).map(Slot::Role).collect();
+    let ansi_slots: Vec<Slot> = if ansi_given {
+        Vec::new()
+    } else {
+        ANSI_TEXT_INDEXES.iter().map(|&i| Slot::Ansi(i)).collect()
+    };
+    let mode = t.variant;
+    for slots in [role_slots, ansi_slots] {
+        for _ in 0..120 {
+            let get = |t: &mut Theme, s: Slot| match s {
+                Slot::Role(i) => *roles_mut(&mut t.colors)[i],
+                Slot::Ansi(i) => t.terminal.ansi[i],
+            };
+            let failing: Vec<(Rgb, Rgb)> = contrast_pairs(t)
+                .into_iter()
+                .filter(|(f, b)| f.contrast(*b) < MIN_TEXT_CONTRAST)
+                .collect();
+            let mut plan: Vec<(Slot, bool)> = Vec::new();
+            for (f, b) in failing {
+                let lighter = f.luminance() >= b.luminance();
+                let pick = slots
+                    .iter()
+                    .find(|s| get(t, **s) == f)
+                    .map(|s| (*s, lighter))
+                    .or_else(|| {
+                        slots
+                            .iter()
+                            .find(|s| get(t, **s) == b)
+                            .map(|s| (*s, !lighter))
+                    });
+                if let Some(p) = pick
+                    && !plan.iter().any(|(s, _)| *s == p.0)
+                {
+                    plan.push(p);
+                }
+            }
+            let mut moved = false;
+            for (s, lighter) in plan {
+                let now = get(t, s);
+                let mut l = seed::to_oklch(now);
+                l.l = (l.l + if lighter { 0.01 } else { -0.01 }).clamp(0.0, 1.0);
+                let next = seed::from_oklch(l);
+                if next != now {
+                    moved = true;
+                    match s {
+                        Slot::Role(i) => *roles_mut(&mut t.colors)[i] = next,
+                        Slot::Ansi(i) => t.terminal.ansi[i] = next,
+                    }
+                }
+            }
+            if !ansi_given && matches!(slots.first(), Some(Slot::Role(_))) {
+                t.terminal = seed::terminal(&t.colors, mode);
+            }
+            if !moved {
+                break;
+            }
+        }
+    }
 }
 
 /// Where the themes' pictures are installed.
@@ -291,22 +588,18 @@ impl Theme {
                 message: format!("{}: variant does not match its colors", self.name),
             });
         }
-        if let Some(w) = &self.wallpaper {
-            let plain = !w.is_empty()
-                && std::path::Path::new(w)
-                    .extension()
-                    .is_some_and(|e| e == "jpg")
-                && w.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
-                && !w.starts_with('.');
-            if !plain {
-                out.push(Issue {
-                    message: format!(
-                        "{}: wallpaper `{w}` must be a plain .jpg file name, beside the theme's file or in {WALLPAPER_DIR}",
-                        self.name
-                    ),
-                });
-            }
+        // A picture whose path cannot be written into a config as it is
+        // is not shown (ADR 0283); say so rather than leave it unexplained.
+        if let Some(p) = self.picture_path()
+            && !safe::path_ok(&p)
+        {
+            out.push(Issue {
+                message: format!(
+                    "{}: picture {} has characters that cannot be written safely into the lock screen's config (only letters, digits and / . _ - +), so it is not shown",
+                    self.name,
+                    p.escape_debug()
+                ),
+            });
         }
         // The editor's own pairs (ADR 0235): every highlight group that
         // draws text, on the background it is drawn on.
@@ -343,10 +636,21 @@ pub fn canonical(name: &str) -> &str {
 /// Load a built-in theme by name (an earlier name too).
 pub fn builtin(name: &str) -> Option<Result<Theme, ThemeError>> {
     let name = canonical(name);
-    BUILTIN
-        .iter()
-        .find(|(n, _)| *n == name)
-        .map(|(_, src)| Theme::from_toml_str(src))
+    BUILTIN.iter().find(|(n, _)| *n == name).map(|(n, src)| {
+        let mut t = Theme::from_toml_str(src)?;
+        t.pictures = BUILTIN_PICTURES
+            .iter()
+            .find(|(b, _)| b == n)
+            .map(|(_, files)| {
+                files
+                    .iter()
+                    .filter_map(|f| safe::picture_file(f))
+                    .map(|(_, stem)| format!("{WALLPAPER_DIR}/{stem}.jpg"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(t)
+    })
 }
 
 /// The folder of a person's own themes (ADR 0252):
@@ -365,6 +669,20 @@ pub fn own_dir_from(xdg: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathB
         .filter(|p| p.is_absolute())
         .or_else(|| home.filter(|p| p.is_absolute()).map(|h| h.join(".config")))?;
     Some(config.join("simurvan").join("themes"))
+}
+
+/// A theme's text with one more top-level string key (ADR 0283), written
+/// from its parsed table; its comments are not kept.
+///
+/// # Errors
+/// The text is not TOML, or the result cannot be written.
+pub fn with_key(src: &str, key: &str, value: &str) -> Result<String, ThemeError> {
+    let mut t: toml::Table = toml::from_str(src).map_err(|e| ThemeError::Parse(Box::new(e)))?;
+    t.insert(key.to_owned(), toml::Value::String(value.to_owned()));
+    toml::to_string(&t).map_err(|e| ThemeError::Read {
+        path: COLORS_FILE.into(),
+        why: e.to_string(),
+    })
 }
 
 /// A theme's text with a new name, name as shown and words (ADR 0252),
@@ -388,23 +706,18 @@ pub fn retitled(src: &str, name: &str, shown: &str, words: &str) -> Result<Strin
     })
 }
 
-/// A name a person's own theme may have (ADR 0252): a lowercase letter,
-/// then lowercase letters, digits or dashes, at most 32, and no built-in
-/// theme's name (an earlier one included).
+/// A name a person's own theme may have (ADR 0252): a theme's name
+/// ([`safe::name_ok`]) that is no built-in theme's name, an earlier one
+/// included.
 pub fn own_name_ok(name: &str) -> bool {
-    let mut chars = name.chars();
-    chars.next().is_some_and(|c| c.is_ascii_lowercase())
-        && name.len() <= 32
-        && name
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-        && !name.ends_with('-')
+    safe::name_ok(name)
         && !BUILTIN.iter().any(|(n, _)| *n == name)
         && !RENAMED.iter().any(|(old, _)| *old == name)
 }
 
-/// The names of a person's own themes in `dir`, sorted: every
-/// `<name>.toml` whose name may be one (ADR 0252).
+/// The names of a person's own themes in `dir`, sorted (ADR 0252, 0283):
+/// every folder `<name>/` holding `colors.toml`, and every single file
+/// `<name>.toml` from before, whose name may be one.
 pub fn own_names_in(dir: &Path) -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -413,6 +726,10 @@ pub fn own_names_in(dir: &Path) -> Vec<String> {
         .filter_map(Result::ok)
         .filter_map(|e| {
             let p = e.path();
+            if p.join(COLORS_FILE).is_file() {
+                let n = p.file_name()?.to_str()?.to_owned();
+                return own_name_ok(&n).then_some(n);
+            }
             if p.extension()? != "toml" || !p.is_file() {
                 return None;
             }
@@ -421,30 +738,212 @@ pub fn own_names_in(dir: &Path) -> Vec<String> {
         })
         .collect();
     names.sort();
+    names.dedup();
     names
 }
 
-/// A person's own theme from `dir` by name (ADR 0252), `None` when it has
-/// no file there. The file names itself: its `name` is the file's.
+/// The most a theme's `colors.toml` or an override file may weigh.
+const MAX_FILE: u64 = 512 * 1024;
+
+fn read_small(path: &Path) -> Result<String, ThemeError> {
+    let shown = || path.display().to_string();
+    let meta = std::fs::symlink_metadata(path).map_err(|e| ThemeError::Read {
+        path: shown(),
+        why: e.to_string(),
+    })?;
+    if !meta.is_file() {
+        return Err(ThemeError::Read {
+            path: shown(),
+            why: "is not a regular file".into(),
+        });
+    }
+    if meta.len() > MAX_FILE {
+        return Err(ThemeError::Read {
+            path: shown(),
+            why: format!("is {} bytes, at most {MAX_FILE}", meta.len()),
+        });
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| ThemeError::Read {
+        path: shown(),
+        why: e.to_string(),
+    })?;
+    if text.contains('\0') {
+        return Err(ThemeError::Read {
+            path: shown(),
+            why: "holds a NUL byte".into(),
+        });
+    }
+    Ok(text)
+}
+
+/// The apps whose whole file a theme's `override/` may give (ADR 0283),
+/// by the file's name there: data only, files those apps read as colours
+/// and nothing else.
+pub const OVERRIDABLE: [(Target, &str); 6] = [
+    (Target::Btop, "btop.theme"),
+    (Target::Bat, "bat.tmTheme"),
+    (Target::Gtk4, "gtk4.css"),
+    (Target::Gtk3, "gtk3.css"),
+    (Target::Zed, "zed.json"),
+    (Target::Qt, "qt.conf"),
+];
+
+/// Why a theme may not give an app's file in `override/` (ADR 0283): the
+/// app's config can run something, or is the shell's own.
+pub fn not_overridable(t: Target) -> Option<&'static str> {
+    Some(match t {
+        Target::Hyprland => "Hyprland's config is Lua, which runs",
+        Target::Nvim => "Neovim's colour scheme is Lua, which runs",
+        Target::Hyprlock => "hyprlock's config can run commands",
+        Target::Foot => "foot's config can name a program to run",
+        Target::Fuzzel => "fuzzel's config can name a program to run",
+        Target::Mako => "mako's config can run a command on a click",
+        Target::Quickshell => "the shell's colours are only ever written by simurvan",
+        Target::Fzf => "fzf's options can bind keys to commands",
+        Target::Lazygit => "LazyGit's config can define commands to run",
+        Target::Lazydocker => "lazydocker's config can define commands to run",
+        Target::Mpv => "mpv's config can load scripts and run commands",
+        Target::Imv => "imv's config can bind keys to commands",
+        Target::Qutebrowser => "qutebrowser's config is Python, which runs",
+        Target::Btop | Target::Bat | Target::Gtk4 | Target::Gtk3 | Target::Zed | Target::Qt => {
+            return None;
+        }
+    })
+}
+
+/// The files of a theme folder's `override/` (ADR 0283), each checked:
+/// a regular file, named for a data-only app, small, text.
+///
+/// # Errors
+/// A file that may not be there, saying why.
+pub fn read_overrides(folder: &Path) -> Result<Vec<(Target, String)>, ThemeError> {
+    let dir = folder.join("override");
+    let Ok(meta) = std::fs::symlink_metadata(&dir) else {
+        return Ok(Vec::new());
+    };
+    let refuse = |p: &Path, why: String| ThemeError::Read {
+        path: p.display().to_string(),
+        why,
+    };
+    if !meta.is_dir() {
+        return Err(refuse(&dir, "must be a folder".into()));
+    }
+    let mut out = Vec::new();
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .map_err(|e| refuse(&dir, e.to_string()))?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .collect();
+    entries.sort();
+    for p in entries {
+        let file = p
+            .file_name()
+            .and_then(|f| f.to_str())
+            .unwrap_or_default()
+            .to_owned();
+        if let Some((t, _)) = OVERRIDABLE.iter().find(|(_, f)| *f == file) {
+            out.push((*t, read_small(&p)?));
+            continue;
+        }
+        let stem = file.split('.').next().unwrap_or_default();
+        let why = Target::from_name(stem)
+            .and_then(not_overridable)
+            .map_or_else(
+                || {
+                    format!(
+                        "is not a file a theme can give; override/ takes only {}",
+                        OVERRIDABLE.map(|(_, f)| f).join(", ")
+                    )
+                },
+                |why| format!("refused: {why}; a theme carries data only"),
+            );
+        return Err(refuse(&p, why));
+    }
+    Ok(out)
+}
+
+/// The pictures of a theme folder's `wallpapers/` as full paths, in their
+/// order (ADR 0283): `<n>-<stem>.jpg`, regular files.
+///
+/// # Errors
+/// A file there that is not one.
+pub fn read_pictures(folder: &Path) -> Result<Vec<String>, ThemeError> {
+    let dir = folder.join("wallpapers");
+    let Ok(rd) = std::fs::read_dir(&dir) else {
+        return Ok(Vec::new());
+    };
+    let mut found = Vec::new();
+    for e in rd.filter_map(Result::ok) {
+        let p = e.path();
+        let file = e.file_name().to_string_lossy().into_owned();
+        let regular = std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file());
+        match safe::picture_file(&file) {
+            Some((n, _)) if regular => found.push((n, file, p.display().to_string())),
+            _ => {
+                return Err(ThemeError::Read {
+                    path: p.display().to_string(),
+                    why: "a picture is a regular file named <n>-<name>.jpg, such as 1-forest.jpg (lowercase letters, digits and dashes)".into(),
+                });
+            }
+        }
+    }
+    found.sort();
+    Ok(found.into_iter().map(|(_, _, p)| p).collect())
+}
+
+impl Theme {
+    /// A theme folder (ADR 0283): `colors.toml`, its pictures, its
+    /// `preview.png` and its `override/`. The folder's name is the
+    /// theme's: the `name` in `colors.toml` must be it.
+    ///
+    /// # Errors
+    /// The folder cannot be read, or anything in it is not as it must be.
+    pub fn from_folder(folder: &Path) -> Result<Self, ThemeError> {
+        let shown = folder.display().to_string();
+        let stem = folder
+            .file_name()
+            .and_then(|f| f.to_str())
+            .unwrap_or_default()
+            .to_owned();
+        let file = folder.join(COLORS_FILE);
+        let text = read_small(&file)?;
+        let mut t = Self::from_toml_str(&text)?;
+        if t.name != stem {
+            return Err(ThemeError::Name {
+                path: file.display().to_string(),
+                name: t.name,
+                stem,
+            });
+        }
+        t.pictures = read_pictures(folder)?;
+        let preview = folder.join("preview.png");
+        if std::fs::symlink_metadata(&preview).is_ok_and(|m| m.is_file()) {
+            t.preview = Some(preview.display().to_string());
+        }
+        t.overrides = read_overrides(folder)?;
+        t.dir = Some(PathBuf::from(shown));
+        Ok(t)
+    }
+}
+
+/// A person's own theme from `dir` by name (ADR 0252, 0283), `None` when
+/// it has neither a folder nor a single file there. A folder comes before
+/// a file of the same name.
 pub fn own_in(dir: &Path, name: &str) -> Option<Result<Theme, ThemeError>> {
     if !own_name_ok(name) {
         return None;
+    }
+    let folder = dir.join(name);
+    if folder.join(COLORS_FILE).is_file() {
+        return Some(Theme::from_folder(&folder));
     }
     let path = dir.join(format!("{name}.toml"));
     if !path.is_file() {
         return None;
     }
     let shown = path.display().to_string();
-    let text = match std::fs::read_to_string(&path) {
-        Ok(t) => t,
-        Err(e) => {
-            return Some(Err(ThemeError::Read {
-                path: shown,
-                why: e.to_string(),
-            }));
-        }
-    };
-    Some(Theme::from_toml_str(&text).and_then(|mut t| {
+    Some(read_small(&path).and_then(|text| {
+        let mut t = Theme::from_toml_str(&text)?;
         if t.name != name {
             return Err(ThemeError::Name {
                 path: shown,
@@ -464,10 +963,14 @@ pub fn find(name: &str) -> Option<Result<Theme, ThemeError>> {
 }
 
 impl Theme {
-    /// The theme's picture as a full path (ADR 0231, 0252): a person's own
-    /// theme's picture beside its file when it is there, else the
-    /// installed pictures' folder (so their theme can wear one of ours).
-    pub fn wallpaper_path(&self) -> Option<String> {
+    /// The theme's picture as a full path, before it is checked: its
+    /// folder's first picture (ADR 0283); else the one its file names,
+    /// beside it when it is there, else among the installed pictures
+    /// (ADR 0231, 0252).
+    pub fn picture_path(&self) -> Option<String> {
+        if let Some(first) = self.pictures.first() {
+            return Some(first.clone());
+        }
         let w = self.wallpaper.as_deref()?;
         if let Some(dir) = &self.dir {
             let beside = dir.join(w);
@@ -476,6 +979,21 @@ impl Theme {
             }
         }
         Some(format!("{WALLPAPER_DIR}/{w}"))
+    }
+
+    /// The theme's picture as the shell and the lock screen are given it:
+    /// [`Self::picture_path`] when it can be written into a config as it
+    /// is ([`safe::path_ok`]), else none (the base colour).
+    pub fn wallpaper_path(&self) -> Option<String> {
+        self.picture_path().filter(|p| safe::path_ok(p))
+    }
+
+    /// The whole text an override gives for `target` (ADR 0283), if any.
+    pub fn override_for(&self, target: Target) -> Option<&str> {
+        self.overrides
+            .iter()
+            .find(|(t, _)| *t == target)
+            .map(|(_, s)| s.as_str())
     }
 }
 
@@ -495,7 +1013,9 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         for (name, text) in files {
-            std::fs::write(dir.join(name), text).unwrap();
+            let p = dir.join(name);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, text).unwrap();
         }
         dir
     }
@@ -601,29 +1121,249 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    // ADR 0252: a pull request adds a file to themes/; it must be listed.
+    // ADR 0283: a theme is a folder; its pictures are its wallpapers/ in
+    // order, the first its own; a single file from before still reads.
     #[test]
-    fn every_theme_file_in_the_repository_is_built_in() {
+    fn an_own_theme_is_a_folder_and_its_first_picture_is_its_own() {
+        let src = BUILTIN.iter().find(|(n, _)| *n == "night").unwrap().1;
+        let dir = own_dir_with(&[
+            ("forest/colors.toml", &renamed(src, "forest")),
+            ("forest/wallpapers/2-mist.jpg", "jpeg"),
+            ("forest/wallpapers/10-late.jpg", "jpeg"),
+            ("forest/wallpapers/1-forest.jpg", "jpeg"),
+            ("forest/preview.png", "png"),
+            ("old.toml", &renamed(src, "old")),
+            ("both/colors.toml", &renamed(src, "both")),
+            ("both.toml", &renamed(src, "other")),
+            ("misnamed/colors.toml", &renamed(src, "elsewhere")),
+            ("empty/notes.txt", "no colours"),
+        ]);
+        assert_eq!(own_names_in(&dir), ["both", "forest", "misnamed", "old"]);
+        let t = own_in(&dir, "forest").unwrap().unwrap();
+        let pics: Vec<String> = ["1-forest.jpg", "2-mist.jpg", "10-late.jpg"]
+            .iter()
+            .map(|f| dir.join("forest/wallpapers").join(f).display().to_string())
+            .collect();
+        assert_eq!(t.pictures, pics);
+        assert_eq!(t.wallpaper_path().as_deref(), Some(pics[0].as_str()));
+        assert_eq!(
+            t.preview,
+            Some(dir.join("forest/preview.png").display().to_string())
+        );
+        assert_eq!(t.dir, Some(dir.join("forest")));
+        let old = own_in(&dir, "old").unwrap().unwrap();
+        assert_eq!(old.dir.as_deref(), Some(dir.as_path()));
+        // The folder comes before a file of the same name.
+        assert_eq!(own_in(&dir, "both").unwrap().unwrap().name, "both");
+        assert!(matches!(
+            own_in(&dir, "misnamed"),
+            Some(Err(ThemeError::Name { .. }))
+        ));
+        assert!(own_in(&dir, "empty").is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_picture_not_named_as_a_picture_is_refused() {
+        let src = BUILTIN.iter().find(|(n, _)| *n == "night").unwrap().1;
+        for bad in [
+            "forest.jpg",
+            "1-Forest.jpg",
+            "1-a b.jpg",
+            "1-x.png",
+            "x-1.jpg",
+        ] {
+            let dir = own_dir_with(&[
+                ("forest/colors.toml", &renamed(src, "forest")),
+                (&format!("forest/wallpapers/{bad}"), "jpeg"),
+            ]);
+            let e = own_in(&dir, "forest").unwrap().unwrap_err().to_string();
+            assert!(e.contains("<n>-<name>.jpg"), "{bad}: {e}");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+
+    // ADR 0283: override/ gives whole files for data-only apps; anything
+    // that can run is refused, and says why.
+    #[test]
+    fn override_takes_data_only_files_and_refuses_the_rest() {
+        let src = BUILTIN.iter().find(|(n, _)| *n == "night").unwrap().1;
+        let dir = own_dir_with(&[
+            ("forest/colors.toml", &renamed(src, "forest")),
+            ("forest/override/btop.theme", "theme[main_bg]=\"#000000\"\n"),
+            ("forest/override/bat.tmTheme", "<plist/>\n"),
+        ]);
+        let t = own_in(&dir, "forest").unwrap().unwrap();
+        assert_eq!(
+            crate::render::render(&t, Target::Btop),
+            "theme[main_bg]=\"#000000\"\n"
+        );
+        assert_eq!(crate::render::render(&t, Target::Bat), "<plist/>\n");
+        let night = builtin("night").unwrap().unwrap();
+        assert_eq!(
+            crate::render::render(&t, Target::Foot).replace("forest", "night"),
+            crate::render::render(&night, Target::Foot)
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+        for (bad, says) in [
+            ("hyprland.lua", "Lua, which runs"),
+            ("hyprlock.conf", "run commands"),
+            ("nvim.lua", "Lua, which runs"),
+            ("qutebrowser.py", "Python"),
+            ("mpv.conf", "scripts"),
+            ("fzf", "bind keys"),
+            ("notes.txt", "override/ takes only"),
+        ] {
+            let dir = own_dir_with(&[
+                ("forest/colors.toml", &renamed(src, "forest")),
+                (&format!("forest/override/{bad}"), "x"),
+            ]);
+            let e = own_in(&dir, "forest").unwrap().unwrap_err().to_string();
+            assert!(e.contains(says) && e.contains(bad), "{bad}: {e}");
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        for t in Target::ALL {
+            let data = OVERRIDABLE.iter().any(|(o, _)| *o == t);
+            assert_eq!(not_overridable(t).is_none(), data, "{}", t.name());
+        }
+    }
+
+    #[test]
+    fn an_override_that_is_a_link_or_holds_nul_is_refused() {
+        let src = BUILTIN.iter().find(|(n, _)| *n == "night").unwrap().1;
+        let dir = own_dir_with(&[
+            ("forest/colors.toml", &renamed(src, "forest")),
+            ("forest/override/btop.theme", "a\0b"),
+        ]);
+        assert!(own_in(&dir, "forest").unwrap().is_err());
+        std::fs::remove_file(dir.join("forest/override/btop.theme")).unwrap();
+        std::os::unix::fs::symlink("/etc/passwd", dir.join("forest/override/btop.theme")).unwrap();
+        assert!(own_in(&dir, "forest").unwrap().is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // ADR 0283: every string a theme gives is refused before any renderer
+    // sees it, so a hostile one never reaches the lock screen's config.
+    #[test]
+    fn a_theme_with_hostile_strings_is_not_read() {
+        let src = BUILTIN.iter().find(|(n, _)| *n == "night").unwrap().1;
+        let lines = [
+            (
+                r#"display_name = "Night""#,
+                r#"display_name = "N\"]] os.execute(\"x\")""#,
+            ),
+            (r#"display_name = "Night""#, r#"display_name = "a\nb""#),
+            (
+                r#"description = "Night, saffron""#,
+                r#"description = "$simurvan_base""#,
+            ),
+            (
+                r#"description = "Night, saffron""#,
+                r#"description = "a <b> & c""#,
+            ),
+            (
+                r#"variant = "dark""#,
+                "variant = \"dark\"\nwallpaper = \"x.jpg\\npath = /etc/shadow\"",
+            ),
+            (
+                r#"variant = "dark""#,
+                "variant = \"dark\"\nwallpaper = \"../../etc/x.jpg\"",
+            ),
+            (r#"name = "night""#, r#"name = "night\n$x""#),
+        ];
+        for (from, to) in lines {
+            let bad = src.replace(from, to);
+            assert_ne!(bad, src, "{to}");
+            assert!(Theme::from_toml_str(&bad).is_err(), "{to}");
+        }
+    }
+
+    // ADR 0283: a picture whose full path could break a config is not
+    // given to the shell or the lock screen, and the check says why.
+    #[test]
+    fn a_picture_path_with_config_syntax_is_not_shown() {
+        let mut t = builtin("night").unwrap().unwrap();
+        t.pictures = vec!["/home/a b/$x\n/1-x.jpg".into()];
+        assert_eq!(t.wallpaper_path(), None);
+        assert!(crate::render::render(&t, Target::Hyprlock).contains("$simurvan_wallpaper = \n"));
+        assert!(
+            t.check()
+                .iter()
+                .any(|i| i.message.contains("cannot be written safely"))
+        );
+    }
+
+    // ADR 0252, 0283: a pull request adds a folder to themes/; it must be
+    // listed, with its pictures, and hold nothing else.
+    #[test]
+    fn every_theme_folder_in_the_repository_is_built_in() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes");
-        let mut files: Vec<String> = std::fs::read_dir(&dir)
+        let mut folders: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
             .filter_map(Result::ok)
-            .filter_map(|e| {
-                let p = e.path();
-                (p.extension()? == "toml").then(|| p.file_stem()?.to_str().map(str::to_owned))?
+            .map(|e| {
+                assert!(
+                    e.path().is_dir(),
+                    "{}: themes/ holds folders only",
+                    e.path().display()
+                );
+                e.file_name().to_string_lossy().into_owned()
             })
             .collect();
-        files.sort();
+        folders.sort();
         let mut built: Vec<String> = BUILTIN.iter().map(|(n, _)| (*n).to_owned()).collect();
         built.sort();
         assert_eq!(
-            files, built,
-            "add each themes/<name>.toml to BUILTIN (docs/THEMES.md)"
+            folders, built,
+            "add each themes/<name>/ to BUILTIN and BUILTIN_PICTURES (docs/THEMES.md)"
         );
-        for (n, src) in BUILTIN {
-            let t = Theme::from_toml_str(src).unwrap();
-            assert_eq!(t.name, n, "themes/{n}.toml names itself {}", t.name);
+        let mut stems = Vec::new();
+        for (n, files) in BUILTIN_PICTURES {
+            let folder = dir.join(n);
+            let t = Theme::from_folder(&folder).unwrap_or_else(|e| panic!("{n}: {e}"));
+            let on_disk: Vec<String> = t
+                .pictures
+                .iter()
+                .map(|p| p.rsplit('/').next().unwrap().to_owned())
+                .collect();
+            assert_eq!(
+                on_disk, files,
+                "themes/{n}/wallpapers/ and BUILTIN_PICTURES"
+            );
+            assert!(
+                t.overrides.is_empty(),
+                "{n}: a built-in theme renders every file itself"
+            );
+            assert_eq!(t.colors, builtin(n).unwrap().unwrap().colors);
+            // Every colour written out, so a built-in theme never changes
+            // when the way seeds grow does (ADR 0283).
+            let src = BUILTIN.iter().find(|(b, _)| *b == n).unwrap().1;
+            let raw: toml::Table = toml::from_str(src).unwrap();
+            let colors = raw.get("colors").and_then(toml::Value::as_table);
+            assert_eq!(colors.map(toml::Table::len), Some(13), "{n}: all 13 roles");
+            assert!(
+                raw.get("terminal").and_then(|t| t.get("ansi")).is_some(),
+                "{n}: its 16 terminal colours"
+            );
+            for e in std::fs::read_dir(&folder).unwrap().filter_map(Result::ok) {
+                let f = e.file_name().to_string_lossy().into_owned();
+                assert!(
+                    ["colors.toml", "wallpapers", "preview.png"].contains(&f.as_str()),
+                    "themes/{n}/{f} is not part of a theme"
+                );
+            }
+            for f in files {
+                let (_, stem) = safe::picture_file(f).unwrap();
+                assert!(!stems.contains(&stem), "{stem}.jpg is two themes' picture");
+                stems.push(stem);
+            }
         }
+        assert!(
+            BUILTIN
+                .iter()
+                .zip(BUILTIN_PICTURES)
+                .all(|((a, _), (b, _))| *a == b)
+        );
     }
 
     #[test]
