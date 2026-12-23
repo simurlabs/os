@@ -25,7 +25,6 @@ FocusScope {
     readonly property bool showQr: drawer === "share"
     property string eap: "peap"
     property bool hidden: false
-    readonly property int preferredWidth: 480
     property bool customDns: false
     Component.onCompleted: {
         Status.scan(true);

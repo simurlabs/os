@@ -40,6 +40,10 @@ Singleton {
         root.launcherOpen = true;
     }
 
+    // Every panel's one width and its height limit (ADR 0274); a sheet
+    // keeps its own size.
+    readonly property int panelWidth: 440
+    readonly property int panelMaxHeight: 600
     readonly property var pages: ["wifi", "bluetooth", "sound", "display", "battery", "calendar", "power", "keys", "project", "keyboard", "media", "notifications", "updates", "about", "time", "firmware"]
 
     // ADR 0187: where each panel opens. The bar's cell for a page says

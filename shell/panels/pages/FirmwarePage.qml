@@ -11,7 +11,6 @@ import qs.components
 FocusScope {
     id: root
     property Item first: consentRow.visible ? consentRow : (checkRow.visible ? checkRow : null)
-    readonly property int preferredWidth: 480
     implicitHeight: col.implicitHeight
     readonly property var s: Firmware.st
     // The device whose update asks once more ("" when none).
