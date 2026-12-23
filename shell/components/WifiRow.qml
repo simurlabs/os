@@ -29,7 +29,9 @@ FocusScope {
         armed = false
     Accessible.role: Accessible.Button
     Accessible.name: net ? net.ssid : ""
-    Accessible.description: net ? (net.signal + " percent, " + (net.known ? "saved" : Format.security(net))) : ""
+    // Review of #343: the check says "in use" to the eye; say it aloud too,
+    // and what is happening when the row is busy or about to forget.
+    Accessible.description: net ? ((row.armed ? "Delete again to forget, " : row.busy ? "Connecting, " : net.active ? "In use, " : "") + net.signal + " percent, " + (net.known ? "saved" : Format.security(net))) : ""
 
     function connect() {
         if (!net || net.active)

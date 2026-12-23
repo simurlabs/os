@@ -332,6 +332,20 @@ FocusScope {
                             GradientStop { position: 1; color: Qt.lighter(Theme.accent, 1.22) }
                         }
                     }
+                    // Review of #342: the pill in use hides the focus fill, so
+                    // the keyboard's place is a ring just outside it, drawn
+                    // above everything, in the accent.
+                    Rectangle {
+                        id: focusRing
+                        anchors.fill: parent
+                        anchors.margins: -3
+                        z: 2
+                        visible: chip.selected && chip.inUse
+                        radius: Theme.radiusSmall + 3
+                        color: "transparent"
+                        border.color: Theme.accent
+                        border.width: 2
+                    }
                     HoverHandler { id: hov }
                     Icon {
                         id: cic

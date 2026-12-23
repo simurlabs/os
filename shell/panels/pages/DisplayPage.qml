@@ -33,6 +33,27 @@ import "../../services/Display.js" as Display
 FocusScope {
     id: root
     property Item first: root.many ? map : (bright.visible ? bright : nightRow)
+    // Review of #341: the chosen screen's name and numbers, always there
+    // for a screen reader on the page itself, whether or not a line shows.
+    Accessible.role: Accessible.Pane
+    Accessible.name: "Display"
+    Accessible.description: root.cur ? Display.screenTitle(root.cur) + ". " + Display.summary(root.cur.width, root.cur.height, root.cur.refresh, root.cur.scale, root.cur.transform || 0) : ""
+    // Review of #341: the screens arrive after the panel first places the
+    // keyboard. With two or more, the map is the first stop: take it there
+    // once, unless the person has already moved on from where it landed.
+    property bool placedOnMap: false
+    function placeOnMap() {
+        // Only for the first list: a screen plugged in later never takes
+        // the keyboard from where the person is.
+        if (root.placedOnMap)
+            return;
+        root.placedOnMap = true;
+        if (!root.many)
+            return;
+        const f = root.Window.activeFocusItem;
+        if (f === null || f === root || f === bright || f === nightRow || Display.isInside(f, bright) || Display.isInside(f, nightRow))
+            map.forceActiveFocus();
+    }
     // As tall as its rows, up to the room the screen leaves above or under
     // the bar; past that the rows scroll, and the chosen one is kept in
     // view.
@@ -249,6 +270,7 @@ FocusScope {
                 root.loading = false;
                 root.screens = got;
                 root.drafts = got.map(s => Display.draftOf(s));
+                Qt.callLater(root.placeOnMap);
                 root.main = root.nowMain;
                 if (!got.find(x => x.name === root.chosenScreen)) {
                     const f = got.find(x => x.focused && !x.disabled) || got.find(x => !x.disabled) || got[0];
@@ -405,7 +427,8 @@ FocusScope {
                 implicitHeight: sumCol.implicitHeight
                 visible: root.cur !== null && (summary.said !== "" || root.changed || (root.d !== null && !Display.shows(root.d)))
                 Accessible.role: Accessible.StaticText
-                Accessible.name: root.cur ? Display.screenTitle(root.cur) + ". " + Display.summary(root.cur.width, root.cur.height, root.cur.refresh, root.cur.scale, root.cur.transform || 0) : ""
+                // What the line says; the screen's numbers are on the page.
+                Accessible.name: sumText.text
                 property string said: ""
                 function say(t) {
                     said = t;
@@ -421,6 +444,7 @@ FocusScope {
                     width: parent.width
                     spacing: 2
                     Label {
+                        id: sumText
                         width: parent.width
                         text: summary.said !== "" ? "✓ " + summary.said : !root.cur ? "" : root.pending !== "" ? root.pending + (root.trying ? ". Enter keeps it, Esc puts it back." : ". Enter tries it.") : root.d && !Display.shows(root.d) ? Display.stateLine(root.cur, root.d, root.screens, root.drafts) : Display.summary(root.cur.width, root.cur.height, root.cur.refresh, root.cur.scale, root.cur.transform || 0)
                         small: true

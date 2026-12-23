@@ -51,6 +51,8 @@ ok("ADR 0286: no key hints row; the keys still work", "KeyHints" not in page and
 ok("ADR 0215: history from UPower", '"GetHistory", "suu", "charge"' in page and "Battery.historyPoints(" in page and "Canvas {" in page)
 ok("ADR 0277: the last 24 hours, one point each ten minutes", "readonly property int hours: 24" in page and 'String(root.hours * 3600), "144"]' in page)
 ok("ADR 0215: the history is read on opening and every five minutes", "interval: 300000" in page and "readPast();" in page)
+ok("ADR 0286 (#340 review): the dot ends in the curve's own colour, room kept below", "const now = e.charging ? power : line;" in page and "Battery.plotArea(width, height, r)" in page)
+ok("ADR 0286 (#340 review): a screen reader hears the warning too", 'Accessible.name: root.percent + " percent. " + (root.warning !== ""' in page)
 ok("ADR 0286: a smooth curve that never overshoots, ending at the charge shown", "Battery.smoothSegments(p)" in page and "bezierCurveTo" in page and "Battery.soften(Battery.withNow(root.history, root.percent" in page)
 ok("ADR 0286: green on power, a fading wash, a glow, a dot at now", "Battery.chargingSpans(p)" in page and "c.clip()" in page and "createLinearGradient" in page and "c.arc(ex, ey" in page and "Qt.alpha(col, 0.14)" in page)
 ok("ADR 0286: no axes, no words on the curve", '"■ on power"' not in page and '" hours ago"' not in page)

@@ -606,6 +606,8 @@ ok("0254: no vrr sent for a screen that takes none", !("vrr" in JSON.parse(layou
 ok("0254: states in a few words", stateLine(s0, Object.assign(draftOf(s0), { enabled: false }), [s0, s1], [draftOf(s0), draftOf(s1)]) === "Off" && stateLine(Object.assign({}, s0, { disabled: true }), Object.assign(draftOf(s0), { enabled: false }), [s0, s1], [draftOf(s0), draftOf(s1)]) === "Off while the lid is closed" && stateLine(s0, Object.assign(draftOf(s0), { mirror: "DP-1" }), [s0, Object.assign({}, s1, { title: "Dell" })], [draftOf(s0), draftOf(s1)]) === "Copy of Dell");
 ok("0254: a change across screens said once", pendingLine([s0, s1], [Object.assign(draftOf(s0), { refresh: 60 }), Object.assign(draftOf(s1), { step: 120 })], "DP-1", 0) === "120 Hz to 60 Hz, 1 other screen changes" && pendingLine([s0, s1], [draftOf(s0), draftOf(s1)], "eDP-1", 1) === "Built-in becomes the main screen");
 ok("0254: variable refresh in words", vrrWord(0) === "Off" && vrrWord(1) === "On" && vrrWord(2) === "Full screen only");
+const pa = { parent: null }, pb = { parent: pa }, pc = { parent: pb };
+ok("0287 (#341 review): an item is inside its container, or is it", isInside(pc, pa) && isInside(pa, pa) && !isInside(pa, pc) && !isInside(null, pa));
 ok("0287: text sizes in whole and quarter steps, and the one in use", niceScales([120, 150, 160, 180, 192, 200, 240, 288], [192]).join() === "120,150,180,192,240" && niceScales([120, 160], [160]).join() === "120,160" && niceScales(null, []).length === 0);
 ')
 check "ADR 0214: the Display page reads its words from Display.js" grep -qF 'import "../../services/Display.js" as Display' "$ROOT/shell/panels/pages/DisplayPage.qml"
@@ -636,6 +638,8 @@ ok("0278: the limit, three ways", limitMode(true, false) === "limit" && limitMod
 ok("0286: the modes, short; performance only where the hardware has it", modeOptions(true).map(o => o.label).join() === "Saver,Balanced,Performance" && modeOptions(false).map(o => o.id).join() === "power-saver,balanced");
 const day = [{ x: 0, y: 0.5, charging: false }, { x: 0.5, y: 0.8, charging: true }, { x: 0.9995, y: 0.79, charging: false }];
 const wn = withNow(day, 76, false);
+const pa = plotArea(300, 72, 8), yAt = y => pa.top + (1 - y) * (pa.bottom - pa.top);
+ok("0286 (#340 review): the dot and its halo stay whole at 0% and 100%", pa.w === 292 && yAt(0) + 7.5 <= 72 && yAt(1) - 7.5 >= 0 && plotArea(10, 4, 8).bottom >= plotArea(10, 4, 8).top);
 ok("0286: the curve ends at the charge shown", wn.length === 3 && wn[2].x === 1 && wn[2].y === 0.76 && wn[1].y === 0.8 && withNow([], 76, false).length === 0);
 const flat = [0, 0.25, 0.5, 0.75, 1].map(x => ({ x: x, y: x < 0.5 ? 0.4 : 0.8, charging: false }));
 const segs = smoothSegments(flat);
