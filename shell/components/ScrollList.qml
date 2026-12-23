@@ -10,6 +10,9 @@ Flickable {
     // Rows the page pins over the column's top (Appearance's live picture);
     // a focused row is revealed below them, never behind them.
     property real topInset: 0
+    // ADR 0297: room each side for a row's hover edge, which stands 8 px
+    // out from its content; the page pulls the list out by as much.
+    property real bleed: 0
     implicitHeight: Math.min(col.implicitHeight, maxHeight)
     contentHeight: col.implicitHeight
     clip: true
@@ -17,7 +20,8 @@ Flickable {
 
     Column {
         id: col
-        width: root.width
+        x: root.bleed
+        width: root.width - 2 * root.bleed
         spacing: 4
     }
 

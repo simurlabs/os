@@ -8,7 +8,7 @@ versioning: [SemVer](https://semver.org).
 ### Changed (The Wi-Fi panel at a glance; ADR 0297)
 
 - The Wi-Fi panel says how good the line is in plain words under the network's name, then shows four readings in one row of tiles (signal, delay, down, up); the tools are one-line buttons, and DNS shows the service in use.
-- Point at the network in use under Saved to show a round ✕ in place of its check; a click forgets it. A row under the pointer shows a soft white line along its foot.
+- Point at the network in use under Saved to show a round ✕ in place of its check; a click forgets it. A row under the pointer wears a very soft fill and a soft edge.
 - Tests: `tests/shell_wifi_test.sh`.
 
 ### Changed (The battery at a glance; ADR 0296)

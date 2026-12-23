@@ -33,9 +33,10 @@ forget it from a round ✕ that shows when that row is pointed at.
    and a click on it forgets the network. From the keys, 1 and then
    Delete twice, as before. The ✕ wears a soft white ring when the
    pointer is on it.
-5. **A soft line under the pointer**: a Wi-Fi row under the pointer
-   wears, besides its faint fill, a 1 px soft white line along its foot
-   (`Feel.ring`, only where a row asks for it).
+5. **A very soft glass under the pointer**: a Wi-Fi row under the
+   pointer is filled with the text's colour at 8 % and edged with it at
+   25 %, 1 px, rounded like the fill (`Feel.ring`, only where a row asks
+   for it); chosen or armed rows keep their own fill.
 
 ## Consequences
 

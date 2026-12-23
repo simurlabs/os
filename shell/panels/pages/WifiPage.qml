@@ -714,6 +714,10 @@ FocusScope {
         }
         ScrollList {
             Layout.fillWidth: true
+            // ADR 0297: the rows' soft hover edge is not cut at the sides.
+            Layout.leftMargin: -8
+            Layout.rightMargin: -8
+            bleed: 8
             maxHeight: 6 * 40 + 56
             visible: Status.wifi !== null && Status.wifi.enabled
             spacing: 0

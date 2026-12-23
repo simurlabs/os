@@ -158,7 +158,7 @@ ok("ADR 0297: the tools are one-line buttons; a tool holding something shows it 
 wrow0297 = rd("shell/components/WifiRow.qml")
 ok("ADR 0297: the network in use stays the first row under Saved; no ✕ at the top", "model: root.listed" in page and "summaryHover" not in page and "Qt.Key_Delete" not in page)
 ok("ADR 0297: pointing at the saved row in use shows a round ✕ in place of its check; a click forgets it", "id: hover" in wrow0297 and "visible: row.net && row.net.active && row.net.known && hover.hovered && !row.busy && !row.armed" in wrow0297 and "radius: width / 2" in wrow0297 and "implicitWidth: 15" in wrow0297 and "border.width: xHover.hovered ? 1 : 0" in wrow0297 and "onClicked: Status.forget(row.net.ssid)" in wrow0297 and "!forgetX.visible" in wrow0297)
-ok("ADR 0297: a Wi-Fi row under the pointer wears a soft white line along its foot", "ring: true" in wrow0297 and "visible: root.ring && root.hovered && !root.armed && !root.busy" in rd("shell/components/Feel.qml") and "color: Qt.alpha(Theme.text, 0.30)" in rd("shell/components/Feel.qml"))
+ok("ADR 0297: a Wi-Fi row under the pointer wears a very soft fill and edge", "ring: true" in wrow0297 and "root.hovered && root.ring ? Qt.alpha(Theme.text, 0.08)" in rd("shell/components/Feel.qml") and "border.color: Qt.alpha(Theme.text, 0.25)" in rd("shell/components/Feel.qml") and "bleed: 8" in page and "x: root.bleed" in rd("shell/components/ScrollList.qml"))
 ok("ADR 0297: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0297-the-wifi-panel-at-a-glance.md"))
    and "0297-the-wifi-panel-at-a-glance.md" in rd("docs/adr/README.md"))
 
