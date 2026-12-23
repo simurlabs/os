@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (A mouse looks like a mouse; ADR 0276)
+
+- In the Bluetooth panel a mouse is drawn with its two buttons, so it no longer looks like a phone.
+- Tests: `tests/shell_bluetooth_test.sh`.
+
 ### Changed (The battery graph shows the day; ADR 0277)
 
 - The Battery panel's graph now shows the last 24 hours instead of six, so the time on the charger and on battery read at a glance.
