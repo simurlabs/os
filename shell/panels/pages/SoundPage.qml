@@ -45,6 +45,9 @@ FocusScope {
     // only while the panel is open.
     readonly property int waveBars: 40
     property var wave: []
+    // Review of #344: a new output starts from a flat wave, so the picture
+    // never shows the last device's sound.
+    onSinkChanged: root.wave = []
     Timer {
         interval: 50
         repeat: true
@@ -215,6 +218,12 @@ FocusScope {
             color: Theme.warning
         }
 
+        // ADR 0290: a hairline between the panel's parts.
+        Hairline {
+            Layout.topMargin: 12
+            Layout.bottomMargin: 6
+            visible: hero.visible
+        }
         // Where to play, and to listen: chips, only when there is a choice.
         DeviceChips {
             Layout.fillWidth: true

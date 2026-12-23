@@ -710,6 +710,12 @@ FocusScope {
                 implicitHeight: 6
             }
 
+            // ADR 0290: a hairline between the panel's parts.
+            Hairline {
+                Layout.topMargin: 2
+                Layout.bottomMargin: 6
+                visible: root.many
+            }
             // Brightness, where the screen lets the computer set it.
             VolumeRow {
                 id: bright
@@ -747,6 +753,11 @@ FocusScope {
                 }
             }
 
+            Hairline {
+                Layout.topMargin: 8
+                Layout.bottomMargin: 4
+                visible: root.cur !== null
+            }
             // The chosen screen's own settings.
             SectionTitle {
                 Layout.fillWidth: true

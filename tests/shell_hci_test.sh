@@ -40,13 +40,15 @@ ok("Feel draws no edge at a row's start", not re.search(r"anchors\.left:\s*paren
 ok("Feel eases with Theme.motion", "Theme.motion" in feel and "reducedMotion" in feel)
 ok("Bluetooth rows use Feel", "Feel {" in bt and "busy: row.busy" in bt and "armed: row.armed" in bt)
 ok("Sound rows use Feel", "Feel {" in vol)
-ok("Bluetooth hints follow the chosen row", "hints: root.hints" in bt and '"Disconnect"' in bt and '"Pair"' in bt and '"Distrust"' in bt)
+# changed (ADR 0290): no key hints row; the keys still work.
+ok("Bluetooth keys still work with no hints row", "KeyHints" not in bt and "d.disconnect()" in bt and "d.pair()" in bt)
 ok("Bluetooth says what just happened", "function flashFor" in bt and '"✓ " + root.flashText' in bt and "Instantiator" in bt)
 ok("Forget asks for a second Delete", "k.armed = true" in bt and "Delete again to forget" in bt)
 ok("An empty Nearby says what to do", "Press S to look for devices." in bt)
 btjs = rd("shell/services/Bt.js")  # ADR 0212: the words live in Bt.js
-ok("Bluetooth opens with its answer", "Bt.headline(root.on, root.connected.length)" in bt and '" connected"' in btjs and "Nothing connected" in btjs and "22 * Appearance.textScale" in bt)
-ok("Battery cells ease, never jump", "Bt.cells(card.device.battery, 10)" in bt and "Behavior on color" in bt)
+ok("Bluetooth opens with its answer", "Bt.headline(root.on, root.connected.length)" in bt and '" connected"' in btjs and "Nothing connected" in btjs and "26 * Appearance.textScale" in bt)
+# changed (ADR 0290): the battery is a ring, redrawn when it changes.
+ok("Battery ring redraws when it changes", "onShareChanged: requestPaint()" in bt)
 # changed (ADR 0246): the level follows the hand in the same frame; nothing eases behind the pointer
 ok("Volume bars and knob follow the hand, never lag", "Behavior on width" not in vol and "Behavior on x" not in vol and "radius: width / 2" in vol)
 ok("Sound keeps the keyboard when rows are made again", "onActiveFocusItemChanged" in snd and "f === null || f === root" in snd)

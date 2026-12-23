@@ -64,6 +64,7 @@ snd = rd("shell/services/Sound.js")
 # changed (ADR 0288): the level is the answer, large; where it plays is the pill in use.
 ok("ADR 0288: the level, large; no title from the bar; no summary line", "40 * Appearance.textScale" in page and "Math.round(root.sink.audio.volume * 100)" in page and "visible: showBack" in page and "22 * Appearance.textScale" not in page)
 ok("ADR 0288: the sound as a live wave, only while the panel is open", "Sound.pushWave(root.wave" in page and "Sound.waveLevel(outPeak.peak)" in page and "running: root.visible && root.sink !== null" in page and "interval: 50" in page and "arcTo(" in page)
+ok("ADR 0288 (#344 review): choosing another output starts the wave afresh", "onSinkChanged: root.wave = []" in page)
 ok("ADR 0288: the wave lies flat while muted", "off ? 0 : lv[i]" in page and "property bool off: hero.muted" in page)
 ok("ADR 0288: no key hints row; the keys still work", "KeyHints" not in page and "root.testMic()" in page)
 ok("ADR 0213: under it the level and the apps, or Muted", "Sound.summary(root.sink.audio.volume, root.sink.audio.muted, root.apps.length)" in page and "Muted. M turns it back on." in snd)

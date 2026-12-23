@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The Bluetooth panel, and hairlines in every panel; ADR 0290)
+
+- The Bluetooth panel shows each connected device as a card with its battery as a ring round its icon and the percent large; saved and nearby devices as plain rows. No title, no "Not trusted", no countdown, no hints.
+- Fine hairlines that fade at their ends now part the Battery, Display, Sound, Wi-Fi and Bluetooth panels.
+- Tests: `tests/shell_bluetooth_test.sh`, `tests/shell_hci_test.sh`.
+
 ### Changed (The Wi-Fi panel, only what is needed; ADR 0289)
 
 - The Wi-Fi panel shows the network large with its switch, one pill for how good it is with the delay and the live rates beside it, quiet tool tiles and the networks with a check on the one in use; no graph, no line of numbers, no hints. Band and link rate moved into Details.
