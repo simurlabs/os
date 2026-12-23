@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (A mouse looks like a mouse; ADR 0276)
+
+- In the Bluetooth panel a mouse is drawn with its two buttons, so it no longer looks like a phone.
+- Tests: `tests/shell_bluetooth_test.sh`.
+
 ### Changed (The Bluetooth icon says its state; ADR 0272)
 
 - The bar's Bluetooth icon shows a dot on each side when a device is connected, waves while searching, and a line across when off. The number beside it is gone.
