@@ -27,7 +27,6 @@ import "../../services/Display.js" as Display
 // by itself otherwise.
 FocusScope {
     id: root
-    readonly property int preferredWidth: 560
     property Item first: map
     // As tall as its rows, up to the room the screen leaves above or under
     // the bar; past that the rows scroll, and the chosen one is kept in

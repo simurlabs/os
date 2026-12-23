@@ -104,8 +104,16 @@ PanelWindow {
         // never off the screen; the keys panel (no cell) in the middle.
         readonly property int barHeight: win.barHeight
         readonly property real anchorX: Ui.anchorFor(Ui.page, win.modelData ? win.modelData.name : "")
-        width: page.item && page.item.preferredWidth ? page.item.preferredWidth : (Layers.panels.width || 400)
-        height: Math.min(page.item ? page.item.implicitHeight + 36 : 200, win.height - barHeight - 48)
+        // One width for every panel (ADR 0274), so moving from cell to cell
+        // never makes the card jump sideways and every page reads on the
+        // same column; the height follows the page up to one shared limit,
+        // past which the page scrolls inside the card. Only a sheet (a page
+        // with `sheet: true`: calendar, keys, about, new project) keeps its
+        // own size.
+        readonly property bool sheet: page.item ? page.item.sheet === true : false
+        readonly property int space: win.height - barHeight - 48
+        width: sheet ? page.item.preferredWidth : Ui.panelWidth
+        height: Math.min(page.item ? page.item.implicitHeight + 36 : 200, sheet ? space : Math.min(Ui.panelMaxHeight, space))
         x: {
             const w = win.width;
             const want = anchorX < 0 ? (w - width) / 2 : anchorX - width / 2;
@@ -150,16 +158,27 @@ PanelWindow {
                     event.accepted = true;
                 }
 
-                Loader {
-                    id: page
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    focus: true
-                    source: win.open ? Qt.resolvedUrl("pages/" + Ui.page.charAt(0).toUpperCase() + Ui.page.slice(1) + "Page.qml") : ""
-                    onLoaded: Qt.callLater(() => {
-                        if (item && item.first) item.first.forceActiveFocus();
-                    })
+                // The page scrolls when it is longer than the card; the
+                // focused row is kept in view (reveal).
+                PanelFrame {
+                    id: frame
+                    anchors.fill: parent
+                    contentHeight: page.height
+
+                    Loader {
+                        id: page
+                        width: frame.width
+                        height: item ? item.implicitHeight : 0
+                        focus: true
+                        source: win.open ? Qt.resolvedUrl("pages/" + Ui.page.charAt(0).toUpperCase() + Ui.page.slice(1) + "Page.qml") : ""
+                        onLoaded: Qt.callLater(() => {
+                            frame.reset();
+                            if (item && item.first) item.first.forceActiveFocus();
+                        })
+                    }
                 }
+                readonly property Item focused: scope.Window.activeFocusItem
+                onFocusedChanged: frame.reveal(focused)
             }
         }
     }

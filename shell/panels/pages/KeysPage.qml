@@ -21,6 +21,8 @@ FocusScope {
     property Item first: filter.input
     implicitHeight: col.implicitHeight
     readonly property int preferredWidth: 780
+    // A sheet keeps its own size (ADR 0274).
+    readonly property bool sheet: true
 
     // "" is All; else a key group's id (actions.json key_groups).
     property string group: ""
