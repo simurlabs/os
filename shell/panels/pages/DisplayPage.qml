@@ -25,9 +25,35 @@ import "../../services/Display.js" as Display
 // on every screen gather into one layout, tried together for 15 seconds (`simurvan monitors try
 // --layout`, ADR 0189): Enter keeps it, Esc puts it back, and it goes back
 // by itself otherwise.
+// ADR 0287: only what a person needs. From the bar there is no title
+// and no line of numbers: the screens (when there are two or more),
+// brightness, night light, then the chosen screen's own choices; the
+// numbers behind them stay for a screen reader. Choices are the panels'
+// pills (ADR 0286).
 FocusScope {
     id: root
-    property Item first: map
+    property Item first: root.many ? map : (bright.visible ? bright : nightRow)
+    // Review of #341: the chosen screen's name and numbers, always there
+    // for a screen reader on the page itself, whether or not a line shows.
+    Accessible.role: Accessible.Pane
+    Accessible.name: "Display"
+    Accessible.description: root.cur ? Display.screenTitle(root.cur) + ". " + Display.summary(root.cur.width, root.cur.height, root.cur.refresh, root.cur.scale, root.cur.transform || 0) : ""
+    // Review of #341: the screens arrive after the panel first places the
+    // keyboard. With two or more, the map is the first stop: take it there
+    // once, unless the person has already moved on from where it landed.
+    property bool placedOnMap: false
+    function placeOnMap() {
+        // Only for the first list: a screen plugged in later never takes
+        // the keyboard from where the person is.
+        if (root.placedOnMap)
+            return;
+        root.placedOnMap = true;
+        if (!root.many)
+            return;
+        const f = root.Window.activeFocusItem;
+        if (f === null || f === root || f === bright || f === nightRow || Display.isInside(f, bright) || Display.isInside(f, nightRow))
+            map.forceActiveFocus();
+    }
     // As tall as its rows, up to the room the screen leaves above or under
     // the bar; past that the rows scroll, and the chosen one is kept in
     // view.
@@ -244,6 +270,7 @@ FocusScope {
                 root.loading = false;
                 root.screens = got;
                 root.drafts = got.map(s => Display.draftOf(s));
+                Qt.callLater(root.placeOnMap);
                 root.main = root.nowMain;
                 if (!got.find(x => x.name === root.chosenScreen)) {
                     const f = got.find(x => x.focused && !x.disabled) || got.find(x => !x.disabled) || got[0];
@@ -368,30 +395,6 @@ FocusScope {
         return false;
     }
 
-    // The keys the chosen row takes.
-    readonly property var hints: {
-        if (root.trying)
-            return [["Enter", "Keep"], ["Esc", "Put back"]];
-        const h = [];
-        if (map.activeFocus) {
-            if (root.many)
-                h.push(["←→", "Screen"], ["⇧ arrows", "Move"], ["M", "Main"], ["I", "Identify"]);
-        } else if (bright.activeFocus)
-            h.push(["←→", "Brightness"]);
-        else if (nightRow.activeFocus)
-            h.push(["Enter", Status.nightLight ? "Turn off" : "Turn on"]);
-        else if (scaleRow.activeFocus)
-            h.push(["←→", "Text size"]);
-        else if (turnRow.activeFocus)
-            h.push(["←→", "Rotation"]);
-        if (root.changed)
-            h.push(["Enter", "Try it"], ["⌫", "Undo"]);
-        else
-            h.push(["↑↓", "Choose"]);
-        h.push(["Esc", Ui.parentPage !== "" ? "Back" : "Close"]);
-        return h;
-    }
-
     Flickable {
         id: flick
         anchors.fill: parent
@@ -406,21 +409,13 @@ FocusScope {
             width: flick.width
             spacing: 4
 
+            // The title only when there is a way back (ADR 0286).
             PageHeader {
                 Layout.fillWidth: true
                 Layout.bottomMargin: 2
+                visible: showBack
                 title: "Display"
                 onBack: Ui.back()
-                // Each screen shows its number for a moment (I).
-                Button {
-                    visible: root.many
-                    text: "Identify"
-                    icon: "eye"
-                    label: "Show each screen's number on it"
-                    implicitHeight: 30
-                    activeFocusOnTab: false
-                    onClicked: root.identify()
-                }
             }
 
             // The answer first: this screen, as it is now, or what a change
@@ -428,8 +423,12 @@ FocusScope {
             Item {
                 id: summary
                 Layout.fillWidth: true
+                Layout.bottomMargin: 4
                 implicitHeight: sumCol.implicitHeight
-                visible: root.cur !== null
+                visible: root.cur !== null && (summary.said !== "" || root.changed || (root.d !== null && !Display.shows(root.d)))
+                Accessible.role: Accessible.StaticText
+                // What the line says; the screen's numbers are on the page.
+                Accessible.name: sumText.text
                 property string said: ""
                 function say(t) {
                     said = t;
@@ -445,14 +444,7 @@ FocusScope {
                     width: parent.width
                     spacing: 2
                     Label {
-                        width: parent.width
-                        text: Display.screenTitle(root.cur)
-                        elide: Text.ElideRight
-                        font.pixelSize: Math.round(22 * Appearance.textScale)
-                        font.weight: Font.DemiBold
-                        color: Theme.text
-                    }
-                    Label {
+                        id: sumText
                         width: parent.width
                         text: summary.said !== "" ? "✓ " + summary.said : !root.cur ? "" : root.pending !== "" ? root.pending + (root.trying ? ". Enter keeps it, Esc puts it back." : ". Enter tries it.") : root.d && !Display.shows(root.d) ? Display.stateLine(root.cur, root.d, root.screens, root.drafts) : Display.summary(root.cur.width, root.cur.height, root.cur.refresh, root.cur.scale, root.cur.transform || 0)
                         small: true
@@ -482,10 +474,10 @@ FocusScope {
             Item {
                 id: map
                 Layout.fillWidth: true
-                Layout.topMargin: 8
-                // Always there, so it takes the keyboard when the panel
-                // opens, before the screens are read; empty until then.
-                implicitHeight: root.screens.length > 0 ? stage.height + (tray.visible ? tray.implicitHeight + 10 : 0) : 0
+                Layout.topMargin: 4
+                // Only with two or more screens: one screen needs no map.
+                visible: root.many
+                implicitHeight: root.many ? stage.height + (tray.visible ? tray.implicitHeight + 10 : 0) : 0
                 activeFocusOnTab: true
                 // Left is left on every desk: the drawing is never mirrored.
                 LayoutMirroring.enabled: false
@@ -522,7 +514,7 @@ FocusScope {
                 readonly property var b: held || live
                 readonly property real k: Math.min((stage.width - 56) / b.w, (stage.height - 64) / b.h)
                 readonly property real ox: (stage.width - b.w * k) / 2 - b.x * k
-                readonly property real oy: (stage.height - 22 - b.h * k) / 2 - b.y * k
+                readonly property real oy: (stage.height - b.h * k) / 2 - b.y * k
                 // Where a dragged screen will land, drawn as an outline.
                 property var ghost: null
                 property int ghostOf: -1
@@ -532,7 +524,7 @@ FocusScope {
                 Rectangle {
                     id: stage
                     width: parent.width
-                    height: root.many ? 232 : 184
+                    height: 196
                     radius: Theme.radiusInner
                     color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, Theme.dark ? 0.045 : 0.04)
                     border.width: map.activeFocus ? Theme.borderWidth : 0
@@ -563,14 +555,14 @@ FocusScope {
                         ScreenTile {}
                     }
 
-                    Label {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: 8
-                        visible: root.many && !root.trying && !root.changed
-                        text: "Drag a screen to move it"
-                        small: true
-                        color: Theme.muted
+                    // Each screen shows its number for a moment (I).
+                    IconButton {
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.margins: 6
+                        name: "eye"
+                        label: "Show each screen's number on it"
+                        onClicked: root.identify()
                     }
                 }
 
@@ -632,14 +624,13 @@ FocusScope {
                 }
             }
 
-            // Try, keep, put back: always this tall, so nothing under it moves
-            // when a change starts or ends.
+            // Try, keep, put back: only while a change waits or is tried.
             Item {
                 id: strip
                 Layout.fillWidth: true
                 Layout.topMargin: 8
                 implicitHeight: 40
-                visible: root.screens.length > 0
+                visible: root.screens.length > 0 && (root.trying || root.applying || root.changed)
                 // The time left, as a line that empties on the render thread.
                 Item {
                     id: track
@@ -683,7 +674,7 @@ FocusScope {
                     anchors.verticalCenter: parent.verticalCenter
                     anchors.verticalCenterOffset: -2
                     width: parent.width - buttons.width - 12
-                    text: root.trying ? "Keep this? It goes back in " + root.secondsLeft + " s" : root.applying ? "Trying…" : root.changed ? "Nothing changes until you try it" : root.many ? root.shownCount + " of " + root.screens.length + " screens on · main: " + root.wordOf(root.screens.findIndex(s => s.name === root.nowMain)) : "One screen"
+                    text: root.trying ? "Keep this? It goes back in " + root.secondsLeft + " s" : root.applying ? "Trying…" : "Nothing changes until you try it"
                     font.features: {
                         "tnum": 1
                     }
@@ -735,7 +726,6 @@ FocusScope {
                 Layout.fillWidth: true
                 icon: "moon"
                 title: "Night light"
-                detail: "Warm colours"
                 value: ""
                 // A switch, like every on and off in the panels.
                 Toggle {
@@ -763,7 +753,6 @@ FocusScope {
                 Layout.topMargin: 6
                 visible: root.many && root.cur !== null
                 text: root.cur ? (root.numbers[root.cur.name] || "") + "  " + Display.screenTitle(root.cur) : ""
-                note: root.cur ? root.cur.name : ""
             }
 
             PanelRow {
@@ -790,7 +779,6 @@ FocusScope {
                 visible: root.many && root.d !== null && Display.shows(root.d)
                 icon: "home"
                 title: "Main screen"
-                detail: root.d && root.main === root.d.name ? "Workspace 1 opens here" : "M makes it main"
                 Toggle {
                     anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
@@ -817,8 +805,7 @@ FocusScope {
                 Layout.fillWidth: true
                 visible: root.d !== null && Display.shows(root.d)
                 title: "Text size"
-                note: root.mode && root.d ? "space of " + root.workspace(root.mode, root.d.step) : ""
-                options: root.scales.map(x => [String(x), root.scaleText(x)])
+                options: Display.niceScales(root.scales, [root.cur ? root.cur.scale : 0, root.d ? root.d.step : 0]).map(x => [String(x), root.scaleText(x)])
                 chosen: root.d ? String(root.d.step) : ""
                 inUse: root.cur ? String(root.cur.scale) : ""
                 onPicked: v => root.setScale(Number(v))
@@ -837,9 +824,8 @@ FocusScope {
             ChoiceRow {
                 id: vrrRow
                 Layout.fillWidth: true
-                visible: root.cur !== null && root.cur.vrr_capable && root.d !== null && root.d.enabled
+                visible: root.cur !== null && root.cur.vrr_capable === true && root.d !== null && root.d.enabled
                 title: "Variable refresh"
-                note: "games and video"
                 options: [0, 1, 2].map(v => [String(v), Display.vrrWord(v)])
                 chosen: root.d ? String(root.d.vrr) : ""
                 inUse: root.cur ? String(root.cur.vrr || 0) : ""
@@ -854,12 +840,6 @@ FocusScope {
                 color: Theme.subtext
                 wrapMode: Text.WordWrap
                 elide: Text.ElideNone
-            }
-
-            KeyHints {
-                Layout.fillWidth: true
-                Layout.topMargin: 6
-                hints: root.hints
             }
         }
     }
@@ -1145,8 +1125,8 @@ FocusScope {
             }
             Label {
                 width: parent.width
-                visible: tile.height > 78 && (tile.width > 150 || tile.copies.length > 0)
-                text: tile.copies.length > 0 ? "Also on " + tile.copies.join(", ") : tile.dd ? Display.sizeText(tile.dd.w, tile.dd.h) + " · " + Math.round(tile.dd.refresh) + " Hz · " + Display.scaleText(tile.dd.step) : ""
+                visible: tile.height > 78 && tile.copies.length > 0
+                text: tile.copies.length > 0 ? "Also on " + tile.copies.join(", ") : ""
                 small: true
                 font.features: {
                     "tnum": 1
@@ -1235,8 +1215,8 @@ FocusScope {
             id: headCol
             anchors.left: parent.left
             anchors.top: parent.top
-            anchors.topMargin: 10
-            width: 142
+            anchors.topMargin: 12
+            width: 112
             spacing: 1
             Label {
                 id: head
@@ -1262,7 +1242,7 @@ FocusScope {
             anchors.leftMargin: 8
             anchors.right: parent.right
             anchors.top: parent.top
-            anchors.topMargin: 7
+            anchors.topMargin: 6
             spacing: 6
             Repeater {
                 model: cr.options
@@ -1270,12 +1250,30 @@ FocusScope {
                     required property var modelData
                     readonly property bool isChosen: modelData[0] === cr.chosen
                     readonly property bool isInUse: modelData[0] === cr.inUse
-                    width: cl.implicitWidth + 20
-                    height: 28
+                    // ADR 0287: the one in use is the accent pill (ADR 0286);
+                    // one chosen to try wears the accent's edge on a quiet
+                    // fill; the rest a hairline that brightens under the
+                    // pointer.
+                    readonly property bool pill: isChosen && isInUse
+                    width: cl.implicitWidth + 24
+                    height: 30
                     radius: Theme.radiusSmall
-                    color: isChosen && cr.chosen !== cr.inUse ? Theme.accentSoft : isChosen && cr.selected ? Theme.raised : chipHover.hovered ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.6) : "transparent"
-                    border.color: isInUse ? Theme.accent : isChosen ? Theme.subtext : Theme.border
-                    border.width: Theme.borderWidth
+                    color: pill ? Theme.accent : isChosen ? Theme.accentSoft : chipHover.hovered ? Qt.alpha(Theme.raised, 0.9) : Qt.alpha(Theme.raised, 0.45)
+                    gradient: pill ? pillFill : null
+                    border.color: pill ? "transparent" : isChosen ? Theme.accent : isInUse ? Qt.alpha(Theme.accent, 0.55) : Qt.alpha(Theme.border, 0.9)
+                    border.width: 1
+                    Gradient {
+                        id: pillFill
+                        orientation: Gradient.Horizontal
+                        GradientStop {
+                            position: 0
+                            color: Theme.accent
+                        }
+                        GradientStop {
+                            position: 1
+                            color: Qt.lighter(Theme.accent, 1.22)
+                        }
+                    }
                     scale: chipMouse.pressed ? 0.96 : 1
                     Behavior on color {
                         ColorAnimation {
@@ -1299,7 +1297,8 @@ FocusScope {
                         font.features: {
                             "tnum": 1
                         }
-                        color: parent.isChosen ? (cr.chosen !== cr.inUse ? Theme.accent : Theme.text) : Theme.subtext
+                        strong: parent.isChosen
+                        color: parent.pill ? Theme.base : parent.isChosen ? Theme.accent : chipHover.hovered ? Theme.text : Theme.subtext
                     }
                     MouseArea {
                         id: chipMouse

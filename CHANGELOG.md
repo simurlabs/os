@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The Display panel, only what is needed; ADR 0287)
+
+- The Display panel shows only what you need: the screens (when you have two or more), brightness, night light and the chosen screen's choices; no title, no line of numbers, no hints.
+- Text size offers whole and quarter steps, plus the size in use. Sliders wear the accent.
+- Tests: `tests/shell_display_test.sh`, `tests/shell_hci_test.sh`, `tests/shell_logic_test.sh`.
+
 ### Changed (The Battery panel, only what is needed; ADR 0286)
 
 - The Battery panel shows only what you need: the percent, how long it lasts and until when, the last day as one smooth curve (green while on power), the power mode and how far it charges. Health shows only when the battery is worn.
