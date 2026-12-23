@@ -1,5 +1,5 @@
 import QtQuick
-import Quickshell
+import QtQuick.Window
 import QtQuick.Shapes
 
 // Sound (ADR 0269), as the Wi-Fi fan (ADR 0268): a filled speaker and
@@ -22,7 +22,11 @@ Item {
     // smoothed layer went soft at a fractional scale such as 1.25).
     // The window's own ratio (1.25), not the screen's whole number above
     // it (Screen.devicePixelRatio can say 2 for a window drawn at 1.25).
-    readonly property real dpr: root.QsWindow.window && root.QsWindow.window.devicePixelRatio > 0 ? root.QsWindow.window.devicePixelRatio : 1
+    Loader {
+        id: windowRatio
+        source: "WindowRatio.qml"
+    }
+    readonly property real dpr: windowRatio.item && windowRatio.item.ratio > 0 ? windowRatio.item.ratio : (Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1)
     // Shown at its own size, the layer is read texel for texel; scaled by
     // a parent (a press, the bar's shrink) it is smoothed, so no row or
     // column is skipped while it moves.

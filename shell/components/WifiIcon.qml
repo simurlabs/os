@@ -1,5 +1,5 @@
 import QtQuick
-import Quickshell
+import QtQuick.Window
 import QtQuick.Shapes
 
 // Wi-Fi as a fan (ADR 0268), its point at the bottom: the whole fan faint
@@ -24,7 +24,11 @@ Item {
     // screen pixels and the texture read without smoothing.
     // The window's own ratio (1.25), not the screen's whole number above
     // it (Screen.devicePixelRatio can say 2 for a window drawn at 1.25).
-    readonly property real dpr: root.QsWindow.window && root.QsWindow.window.devicePixelRatio > 0 ? root.QsWindow.window.devicePixelRatio : 1
+    Loader {
+        id: windowRatio
+        source: "WindowRatio.qml"
+    }
+    readonly property real dpr: windowRatio.item && windowRatio.item.ratio > 0 ? windowRatio.item.ratio : (Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1)
     // Shown at its own size, the layer is read texel for texel; scaled by
     // a parent (a press, the bar's shrink) it is smoothed, so no row or
     // column is skipped while it moves.

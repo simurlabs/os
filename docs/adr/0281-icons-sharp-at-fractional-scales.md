@@ -3,7 +3,7 @@
 - Status: proposed (2026-12-23)
 - Date: 2026-12-23
 - Amends: ADR 0267 (icons drawn into a 4x multisampled layer)
-- Changes: `shell/components/Icon.qml`, `WifiIcon.qml`, `BatteryIcon.qml`, `BluetoothIcon.qml`, `SoundIcon.qml`, `SimurghMark.qml`; `tests/shell_icons_smooth_test.sh`
+- Changes: new `shell/components/WindowRatio.qml`; `shell/components/Icon.qml`, `WifiIcon.qml`, `BatteryIcon.qml`, `BluetoothIcon.qml`, `SoundIcon.qml`, `SimurghMark.qml`; `tests/shell_icons_smooth_test.sh`
 
 ## Context
 
@@ -19,7 +19,8 @@ softening on top of the multisampled edge.
 
 Each Shape's layer is one texel for each pixel of its window
 (`layer.textureSize` from the window's own ratio, `QsWindow`'s
-`devicePixelRatio`, 1.25; not `Screen.devicePixelRatio`, which can say
+`devicePixelRatio`, 1.25, read in the small `WindowRatio.qml` the
+icons load by name so they stay plain Qt Quick for the draw test; not `Screen.devicePixelRatio`, which can say
 2 for a window drawn at 1.25), and the icon's own size is rounded to
 whole window pixels. Shown at its own size the layer is read texel for
 texel (`layer.smooth` off); while a parent scales it (a press, the
