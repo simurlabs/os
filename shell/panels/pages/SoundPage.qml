@@ -49,21 +49,29 @@ FocusScope {
     function testMic() {
         if (!root.micTest && (root.source === null || !root.source.audio)) return;
         root.micTest = !root.micTest;
-        if (root.micTest) { root.wave = []; micTestEnd.restart(); } else micTestEnd.stop();
+        if (root.micTest) { root.wave = []; root.raw = []; micTestEnd.restart(); } else micTestEnd.stop();
     }
     // ADR 0293 (Saman, 23:08): the wave is the microphone test's alone.
     // The output is no longer measured; T, anywhere in the panel, starts
     // the test, and your voice draws the last two seconds as a wave, every
     // 50 ms, for ten seconds (T again stops it).
+    // Saman (23:15): the test opens down under the microphone's own row,
+    // and says what it hears: nothing yet, good, or too loud.
     readonly property int waveBars: 40
     property var wave: []
-    onSourceChanged: root.wave = []
+    property var raw: []
+    onSourceChanged: { root.wave = []; root.raw = []; }
     Timer {
         interval: 50
         repeat: true
         running: root.visible && root.micTest
-        onTriggered: root.wave = Sound.pushWave(root.wave, root.source && root.source.audio && root.source.audio.muted ? 0 : Sound.waveLevel(micPeak.peak), root.waveBars)
+        onTriggered: {
+            const off = root.source && root.source.audio && root.source.audio.muted;
+            root.wave = Sound.pushWave(root.wave, off ? 0 : Sound.waveLevel(micPeak.peak), root.waveBars);
+            root.raw = Sound.pushWave(root.raw, off ? 0 : micPeak.peak, root.waveBars);
+        }
     }
+    readonly property string micSaid: Sound.micVerdict(root.raw, root.source !== null && root.source.audio !== null && root.source.audio.muted)
     Keys.onPressed: event => {
         if (event.key === Qt.Key_T && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) { root.testMic(); event.accepted = true; }
     }
@@ -196,49 +204,6 @@ FocusScope {
             }
         }
 
-        // ADR 0293: your voice while the microphone is tested (T): the last
-        // seconds as a wave of soft bars, mirrored about the middle, older
-        // bars fading back; flat while the microphone is muted. It opens
-        // under the level and closes again when the test ends.
-        Canvas {
-            id: waveCanvas
-            Layout.fillWidth: true
-            Layout.topMargin: root.micTest ? 6 : 0
-            visible: implicitHeight > 0
-            implicitHeight: root.micTest ? 44 : 0
-            Behavior on implicitHeight { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
-            Accessible.role: Accessible.Indicator
-            Accessible.name: "Microphone test"
-            property var levels: root.wave
-            property bool off: root.source !== null && root.source.audio !== null && root.source.audio.muted
-            onLevelsChanged: requestPaint()
-            onWidthChanged: requestPaint()
-            onHeightChanged: requestPaint()
-            onPaint: {
-                const c = getContext("2d");
-                c.reset();
-                const n = root.waveBars, gap = 3, bw = Math.max(1, (width - gap * (n - 1)) / n), mid = height / 2;
-                const lv = levels.length === n ? levels : Sound.pushWave(levels, 0, n);
-                const g = c.createLinearGradient(0, 0, width, 0);
-                g.addColorStop(0, Qt.alpha(off ? Theme.muted : Theme.accent, 0.18));
-                g.addColorStop(0.75, Qt.alpha(off ? Theme.muted : Theme.accent, 0.75));
-                g.addColorStop(1, off ? Theme.muted : Qt.lighter(Theme.accent, 1.22));
-                c.fillStyle = g;
-                for (let i = 0; i < n; i++) {
-                    const h = Math.max(bw, (off ? 0 : lv[i]) * (height - 2));
-                    const x = i * (bw + gap), y = mid - h / 2, r = Math.min(bw / 2, h / 2);
-                    c.beginPath();
-                    c.moveTo(x + r, y);
-                    c.arcTo(x + bw, y, x + bw, y + h, r);
-                    c.arcTo(x + bw, y + h, x, y + h, r);
-                    c.arcTo(x, y + h, x, y, r);
-                    c.arcTo(x, y, x + bw, y, r);
-                    c.closePath();
-                    c.fill();
-                }
-            }
-        }
-
         // Who listens to the microphone, said plainly.
         Label {
             Layout.fillWidth: true
@@ -298,8 +263,12 @@ FocusScope {
                 icon: modelData[2]
                 max: modelData[3]
                 // What an app plays is read live, so a new song shows at once.
-                detail: kind === "mic" && root.micTest ? "Say something" : (kind === "app" ? Sound.appDetail(Sound.uniqueTexts(nodes.map(n => (n.properties || {})["media.name"]))) : modelData[4])
+                detail: kind === "mic" && root.micTest ? root.micSaid : (kind === "app" ? Sound.appDetail(Sound.uniqueTexts(nodes.map(n => (n.properties || {})["media.name"]))) : modelData[4])
                 app: modelData[5]
+                // The test's wave, under the microphone's own slider.
+                wave: kind === "mic" && root.micTest ? root.wave : null
+                waveOff: kind === "mic" && node.audio !== null && node.audio.muted
+                detailColor: kind === "mic" && root.micTest ? (root.micSaid === "Too loud" ? Theme.warning : root.micSaid === "Sounds good" ? Theme.success : Theme.muted) : Theme.muted
                 value: kind === "app" ? Sound.groupLevel(nodes.map(n => n.audio ? n.audio.volume : 0)) * 100 : (node.audio ? node.audio.volume * 100 : 0)
                 muted: kind === "app" ? allMuted : (node.audio ? node.audio.muted : false)
                 // A muted app steps back.

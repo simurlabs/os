@@ -170,3 +170,21 @@ function pulseStep(prev, level, reduced) {
     const fall = (prev || 0) * 0.82;
     return l > fall ? l : (fall < 0.01 ? 0 : fall);
 }
+
+// ADR 0293: what the microphone test says, from its raw peaks (0..1) over
+// the last two seconds: "Microphone is muted"; "Say something" until a
+// voice reaches -40 dB; "Too loud" when a peak reaches the top (-1 dB,
+// where it clips); else "Sounds good".
+function micVerdict(peaks, muted) {
+    if (muted)
+        return "Microphone is muted";
+    let top = 0;
+    for (const p of peaks || [])
+        if (p > top)
+            top = p;
+    if (top >= 0.891)
+        return "Too loud";
+    if (top >= 0.01)
+        return "Sounds good";
+    return "Say something";
+}

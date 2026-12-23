@@ -66,10 +66,12 @@ snd = rd("shell/services/Sound.js")
 # changed (ADR 0288): the level is the answer, large; where it plays is the pill in use.
 ok("ADR 0288: the level, large; no title from the bar; no summary line", "40 * Appearance.textScale" in page and "Math.round(root.sink.audio.volume * 100)" in page and "visible: showBack" in page and "22 * Appearance.textScale" not in page)
 # changed (ADR 0293): the wave is the microphone test's alone; the output is not measured.
-ok("ADR 0293: the wave is your voice while the microphone is tested", "Sound.pushWave(root.wave" in page and "Sound.waveLevel(micPeak.peak)" in page and "running: root.visible && root.micTest" in page and "interval: 50" in page and "arcTo(" in page and "outPeak" not in page)
-ok("ADR 0293: a new test, or another microphone, starts the wave afresh", "onSourceChanged: root.wave = []" in page and "if (root.micTest) { root.wave = []; micTestEnd.restart(); }" in page)
-ok("ADR 0288: the wave lies flat while muted", "off ? 0 : lv[i]" in page and "property bool off: root.source !== null && root.source.audio !== null && root.source.audio.muted" in page)
-ok("ADR 0293: the wave opens under the level only while testing, and closes after", "implicitHeight: root.micTest ? 44 : 0" in page and "Behavior on implicitHeight" in page and "visible: implicitHeight > 0" in page and "onHeightChanged: requestPaint()" in page)
+ok("ADR 0293: the wave is your voice while the microphone is tested", "Sound.pushWave(root.wave" in page and "Sound.waveLevel(micPeak.peak)" in page and "running: root.visible && root.micTest" in page and "interval: 50" in page and "arcTo(" in col and "outPeak" not in page and "id: waveCanvas" not in page)
+ok("ADR 0293: a new test, or another microphone, starts the wave afresh", "onSourceChanged: { root.wave = []; root.raw = []; }" in page and "if (root.micTest) { root.wave = []; root.raw = []; micTestEnd.restart(); }" in page)
+ok("ADR 0288: the wave lies flat while muted", "off ? 0 : lv[i]" in col and "property bool off: root.waveOff" in col and 'waveOff: kind === "mic" && node.audio !== null && node.audio.muted' in page)
+# changed (Saman, 23:15): the test opens down under the microphone's own row.
+ok("ADR 0293: the test opens down under the microphone's slider, only while testing", 'wave: kind === "mic" && root.micTest ? root.wave : null' in page and "implicitHeight: 52 + (waveOpen ? 46 : 0)" in col and "Behavior on implicitHeight" in col and "anchors.top: track.bottom" in col and "anchors.topMargin: 40" in col and "readonly property bool waveOpen: wave !== null" in col)
+ok("ADR 0293: the test says what it hears: nothing yet, good, too loud, or muted", "detail: kind === \"mic\" && root.micTest ? root.micSaid" in page and "Sound.micVerdict(root.raw" in page and 'root.micSaid === "Too loud" ? Theme.warning : root.micSaid === "Sounds good" ? Theme.success' in page and "color: root.detailColor" in col and 'Accessible.name: "Microphone test"' in col)
 ok("ADR 0288: no key hints row; the keys still work", "KeyHints" not in page and "root.testMic()" in page)
 ok("ADR 0213: under it the level and the apps, or Muted", "Sound.summary(root.sink.audio.volume, root.sink.audio.muted, root.appGroups.length)" in page and "Muted. M turns it back on." in snd)
 ok("ADR 0213: who listens to the microphone is said", "PwNodeLinkTracker" in page and "Sound.micUsers(" in page and "Microphone in use by" in snd)
@@ -78,7 +80,7 @@ ok("ADR 0213: Left and Right walk the chips", "next.parent === chip.parent" in p
 # changed (ADR 0293): the test's level is the wave; no cells on the row.
 ok("ADR 0213: the microphone test shows its live level", "PwNodePeakMonitor { id: micPeak" in page and "micPeak.peak : -1" not in page and "property real peak: -1" in col and "Sound.peakCells(root.peak, 12)" in col)
 # changed (ADR 0293): T tests from anywhere in the panel.
-ok("ADR 0213: the microphone is measured only while testing", "enabled: root.micTest && root.source !== null" in page and "interval: 10000" in page and "event.key === Qt.Key_T && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))" in page and "vrow.kind === \"mic\") { root.testMic()" not in page and '"Say something"' in page)
+ok("ADR 0213: the microphone is measured only while testing", "enabled: root.micTest && root.source !== null" in page and "interval: 10000" in page and "event.key === Qt.Key_T && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))" in page and "vrow.kind === \"mic\") { root.testMic()" not in page and '"Say something"' in snd)
 ok("ADR 0213: an app shows its own icon and what it plays", "AppMark {" in col and '"application.icon-name"' in page and '"media.name"' in page)
 # changed (ADR 0288): the switch sits by the level.
 ok("ADR 0213: a switch by the level mutes all sound", "Toggle {" in page and 'label: "Sound"' in page and "on: !hero.muted" in page and "readonly property bool muted: root.sink !== null && root.sink.audio !== null && root.sink.audio.muted" in page and "root.sink.audio.muted = !root.sink.audio.muted" in page)

@@ -40,14 +40,17 @@ opens, and the panel showed a row for each. He approved the proposal at
    A row keeps the keyboard when it moves (it is followed by what it is,
    not where it was).
 7. The summary a screen reader hears counts apps, not streams.
-8. **The wave is the microphone test's alone** (Saman, 23:08). The wave
-   under the level no longer shows the output (which is no longer
-   measured); it opens there only while the microphone is tested and
-   closes after. T starts the test from anywhere in the panel (not only on
-   the microphone's row), T again stops it, and it ends by itself after
-   ten seconds; your voice draws the last two seconds every 50 ms, flat
-   while the microphone is muted. The microphone's row no longer repeats
-   it as cells.
+8. **The wave is the microphone test's alone** (Saman, 23:08 and 23:15).
+   Nothing under the level shows the output any more (it is no longer
+   measured). T, anywhere in the panel, starts the test (T again stops it;
+   it ends by itself after ten seconds): the microphone's own row opens
+   down and, under its slider, your voice draws the last two seconds as a
+   wave every 50 ms, flat while the microphone is muted. Beside its name the
+   row says what it hears (`Sound.micVerdict`, from the raw peaks of those
+   two seconds): "Say something" until a voice reaches -40 dB, "Sounds
+   good" in green, "Too loud" in amber when a peak reaches -1 dB where it
+   would clip, or "Microphone is muted". The row no longer repeats it as
+   cells.
 
 ## Review (#347)
 

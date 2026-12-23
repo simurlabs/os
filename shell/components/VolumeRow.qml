@@ -22,11 +22,17 @@ FocusScope {
     property var app: null          // { app, icon } for AppMark, or null
     property real peak: -1          // live level 0..1; below 0 hides it
     property real pulse: 0          // ADR 0293: an app's live sound, 0..1, as a glow
+    property var wave: null         // ADR 0293: levels 0..1, oldest first, drawn under the slider; null hides it
+    property bool waveOff: false    // the wave lies flat (the microphone is muted)
+    property color detailColor: Theme.muted
+    readonly property bool waveOpen: wave !== null
     readonly property bool selected: activeFocus
     signal moved(real value)
     signal muteToggled
 
-    implicitHeight: 52
+    // ADR 0293: the microphone test opens down under the row's own slider.
+    implicitHeight: 52 + (waveOpen ? 46 : 0)
+    Behavior on implicitHeight { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
     activeFocusOnTab: true
     Accessible.role: Accessible.Slider
     Accessible.name: title
@@ -91,7 +97,7 @@ FocusScope {
         elide: Text.ElideRight
         text: root.detail
         small: true
-        color: Theme.muted
+        color: root.detailColor
     }
     // The live level: twelve cells, lit from the left.
     Row {
@@ -126,8 +132,8 @@ FocusScope {
         id: track
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: 6
+        anchors.top: parent.top
+        anchors.topMargin: 40
         height: 6
         readonly property real full: width / root.max
         // ADR 0246: a rounded track and a round knob that follow the hand
@@ -205,6 +211,52 @@ FocusScope {
             anchors.bottomMargin: -8
             onPressed: mouse => { root.forceActiveFocus(); root.set(mouse.x / track.full); }
             onPositionChanged: mouse => { if (pressed) root.set(mouse.x / track.full); }
+        }
+    }
+
+    // ADR 0293: the microphone test's wave: the last two seconds of the
+    // voice as soft bars mirrored about the middle, older bars fading back,
+    // drawn under the slider; flat while the microphone is muted.
+    Canvas {
+        id: waveCanvas
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.top: track.bottom
+        anchors.topMargin: 12
+        height: 32
+        visible: root.waveOpen
+        opacity: root.waveOpen ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.motion } }
+        Accessible.role: Accessible.Indicator
+        Accessible.name: "Microphone test"
+        Accessible.description: root.detail
+        property var levels: root.wave || []
+        property bool off: root.waveOff
+        onLevelsChanged: requestPaint()
+        onOffChanged: requestPaint()
+        onWidthChanged: requestPaint()
+        onPaint: {
+            const c = getContext("2d");
+            c.reset();
+            const n = 40, gap = 3, bw = Math.max(1, (width - gap * (n - 1)) / n), mid = height / 2;
+            const lv = levels.length === n ? levels : Sound.pushWave(levels, 0, n);
+            const g = c.createLinearGradient(0, 0, width, 0);
+            g.addColorStop(0, Qt.alpha(off ? Theme.muted : Theme.accent, 0.18));
+            g.addColorStop(0.75, Qt.alpha(off ? Theme.muted : Theme.accent, 0.75));
+            g.addColorStop(1, off ? Theme.muted : Qt.lighter(Theme.accent, 1.22));
+            c.fillStyle = g;
+            for (let i = 0; i < n; i++) {
+                const h = Math.max(bw, (off ? 0 : lv[i]) * (height - 2));
+                const x = i * (bw + gap), y = mid - h / 2, r = Math.min(bw / 2, h / 2);
+                c.beginPath();
+                c.moveTo(x + r, y);
+                c.arcTo(x + bw, y, x + bw, y + h, r);
+                c.arcTo(x + bw, y + h, x, y + h, r);
+                c.arcTo(x, y + h, x, y, r);
+                c.arcTo(x, y, x + bw, y, r);
+                c.closePath();
+                c.fill();
+            }
         }
     }
 }
