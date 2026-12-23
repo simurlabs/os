@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Digits that roll; ADR 0300)
+
+- When a reading changes, its changed digits roll to the new value like an odometer: up when the number grew, down when it fell. The battery's big percent and the Battery and Wi-Fi reading tiles do this; with reduced motion the new value is simply there.
+- Tests: `tests/shell_rolling_test.sh`.
+
 ### Changed (One glass that glides; ADR 0299)
 
 - In every list (Wi-Fi, Bluetooth, notifications, the keyboard layouts), one glass now glides to the row under the pointer instead of each row lighting up on its own. It is there at once the first time, glides between rows, and stands still with reduced motion.

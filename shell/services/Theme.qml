@@ -95,6 +95,8 @@ Singleton {
     readonly property int glassOut: reducedMotion ? 0 : 240
     // ADR 0299: the list's glass glides to the next row in this.
     readonly property int glide: reducedMotion ? 0 : 180
+    // ADR 0300: a changed digit rolls to its new value in this.
+    readonly property int roll: reducedMotion ? 0 : 240
 
     // The Themes room (ADR 0251) tries a theme on: the whole shell wears
     // it until it is kept or put back. The theme in use waits in `worn`;

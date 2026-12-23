@@ -387,7 +387,7 @@ FocusScope {
                             size: 15
                             color: Theme.muted
                         }
-                        Label {
+                        RollingText {
                             anchors.horizontalCenter: parent.horizontalCenter
                             text: modelData[1]
                             font.pixelSize: Math.round(15 * Appearance.textScale)
