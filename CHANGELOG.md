@@ -11,6 +11,11 @@ versioning: [SemVer](https://semver.org).
 - The compositor avoids a fullscreen freeze on Intel graphics and screen blanking with VRR, keeps HDR screens in SDR for fullscreen, starts without waking extra services, makes window borders easier to grab, opens new windows to the right or below, and hides the pointer while typing.
 - Tests: `tests/hypr_look_test.sh`, the theme crate's tests.
 
+### Changed (A mouse looks like a mouse; ADR 0276)
+
+- In the Bluetooth panel a mouse is drawn with its two buttons, so it no longer looks like a phone.
+- Tests: `tests/shell_bluetooth_test.sh`.
+
 ### Changed (The battery graph shows the day; ADR 0277)
 
 - The Battery panel's graph now shows the last 24 hours instead of six, so the time on the charger and on battery read at a glance.
