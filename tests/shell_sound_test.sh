@@ -54,6 +54,7 @@ ok("1 to 9 and 0 jump", "Qt.Key_1 && k <= Qt.Key_9" in col and "Qt.Key_0) { set(
 ok("M mutes", "Qt.Key_M) { root.muteToggled()" in col)
 # changed (ADR 0213): the device in use is a chip with the accent edge
 # changed (ADR 0288): the device in use is the panels' accent pill.
+ok("ADR 0288 (#342 review): the keyboard shows on the device in use too: a ring outside the pill", "id: focusRing" in page and "visible: chip.selected && chip.inUse" in page and "anchors.margins: -3" in page)
 ok("ADR 0288: the device in use is the accent pill", "visible: chip.inUse" in page and "Gradient.Horizontal" in page and "color: chip.inUse ? Theme.base" in page)
 ok("moving a muted column unmutes it", "node.audio.muted = false; node.audio.volume = v / 100" in page)
 ok("the column last chosen keeps the keyboard", "onItemAdded" in page and "root.at = index" in page and "!root.focusInside()" in page)

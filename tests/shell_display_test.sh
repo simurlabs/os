@@ -40,7 +40,10 @@ ok("the old embedded page is gone", not os.path.exists(os.path.join(root, "shell
 # text size and space under it, or what a change waiting will change
 # changed (ADR 0287): only what a person needs: no large line and no
 # numbers from the bar; they stay for a screen reader.
-ok("ADR 0287: no title, no line of numbers; the numbers stay for a screen reader", "22 * Appearance.textScale" not in page and "visible: showBack" in page and "Accessible.name: root.cur ? Display.screenTitle(root.cur)" in page)
+ok("ADR 0287: no title, no line of numbers; the numbers stay for a screen reader", "22 * Appearance.textScale" not in page and "visible: showBack" in page and "Accessible.description: root.cur ? Display.screenTitle(root.cur)" in page)
+# Review of #341: the numbers live on the page, always there, not on a line that hides.
+ok("ADR 0287 (#341 review): the screen's numbers are on the page for a screen reader, not on a line that hides", "Accessible.role: Accessible.Pane" in page and "Accessible.name: sumText.text" in page and page.index("Accessible.description: root.cur") < page.index("id: summary"))
+ok("ADR 0287 (#341 review): the first list of screens takes the keyboard to the map, once", "Qt.callLater(root.placeOnMap)" in page and "if (root.placedOnMap)" in page and "map.forceActiveFocus()" in page.split("function placeOnMap()")[1].split("\n    }")[0])
 ok("ADR 0287: what is said shows only while there is something to say", 'visible: root.cur !== null && (summary.said !== "" || root.changed' in page)
 ok("ADR 0287: no hint under the map, no count of screens, no key hints", '"Drag a screen to move it"' not in page and '" screens on · main: "' not in page and "KeyHints" not in page and "hints:" not in page)
 ok("ADR 0287: the map only with two or more screens; Identify an eye on it", "visible: root.many" in page and 'name: "eye"' in page and "onClicked: root.identify()" in page)
