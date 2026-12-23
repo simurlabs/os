@@ -23,7 +23,8 @@ Rectangle {
 
     implicitWidth: 28
     implicitHeight: 28
-    color: mouse.containsMouse && enabled ? Theme.raised : "transparent"
+    // ADR 0298: the shell's glass under the pointer.
+    color: mouse.containsMouse && enabled ? (mouse.pressed ? Theme.glassPressed : Theme.glassHover) : "transparent"
     opacity: enabled ? 1 : 0.35
     Accessible.role: Accessible.Button
     Accessible.name: label

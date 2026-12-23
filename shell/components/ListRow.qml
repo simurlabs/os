@@ -25,7 +25,7 @@ Rectangle {
 
     implicitHeight: 44
     radius: Theme.radiusSmall
-    color: current ? Theme.accentSoft : (mouse.containsMouse ? Theme.raised : "transparent")
+    color: current ? Theme.accentSoft : (mouse.containsMouse ? (mouse.pressed ? Theme.glassPressed : Theme.glassHover) : "transparent")
     activeFocusOnTab: true
 
     Keys.onPressed: event => {

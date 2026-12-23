@@ -22,7 +22,7 @@ Item {
             width: 28
             height: 28
             radius: Theme.radiusSmall
-            color: backMouse.containsMouse ? Theme.raised : "transparent"
+            color: backMouse.containsMouse ? Theme.glassHover : "transparent"
             // For a screen reader (audit UI-6).
             Accessible.role: Accessible.Button
             Accessible.name: "Back"

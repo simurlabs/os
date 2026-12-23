@@ -104,9 +104,9 @@ Rectangle {
                     visible: root.apart
                     anchors.fill: parent
                     radius: Theme.radiusSmall
-                    color: opt.chosen ? Theme.accent : (root.activeFocus ? Theme.accentSoft : Qt.alpha(Theme.raised, hover.containsMouse ? 1 : 0.75))
+                    color: opt.chosen ? Theme.accent : (root.activeFocus ? Theme.accentSoft : hover.containsMouse ? Qt.tint(Qt.alpha(Theme.raised, 0.75), Theme.glassHover) : Qt.alpha(Theme.raised, 0.75))
                     border.width: opt.chosen ? 0 : 1
-                    border.color: Qt.alpha(Theme.border, 0.9)
+                    border.color: hover.containsMouse ? Theme.glassEdge : Qt.alpha(Theme.border, 0.9)
                     Behavior on color {
                         ColorAnimation {
                             duration: Theme.motion / 2

@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The shell answers in glass; ADR 0298)
+
+- Every row, tile, button, tab and segment answers the pointer the same way: a soft glass tinted by the theme's text with a faint edge, a little deeper when pressed. Rows are also lit from above and glow softly where the pointer is. The keyboard's place is the accent's glass, so it never looks like the pointer's.
+- Tests: `tests/shell_glass_test.sh`.
+
 ### Changed (The Wi-Fi panel at a glance; ADR 0297)
 
 - The Wi-Fi panel says how good the line is in plain words under the network's name, then shows four readings in one row of tiles (signal, delay, down, up); the tools are one-line buttons, and DNS shows the service in use.

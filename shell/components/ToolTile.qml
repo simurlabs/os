@@ -39,8 +39,8 @@ FocusScope {
         radius: Theme.radiusInner
         // ADR 0289: a quiet well with a hairline, as the panels' pills;
         // the chosen one and the one whose view is open take the accent.
-        color: root.open ? Qt.alpha(Theme.accent, 0.12) : hover.hovered && !root.selected ? Qt.lighter(Theme.raised, Theme.dark ? 1.12 : 0.97) : Qt.alpha(Theme.raised, 0.75)
-        border.color: root.selected || root.open ? Theme.accent : Qt.alpha(Theme.border, 0.9)
+        color: root.open ? Qt.alpha(Theme.accent, 0.12) : root.selected ? Theme.cursorFill : hover.hovered && tap.pressed ? Qt.tint(Qt.alpha(Theme.raised, 0.75), Theme.glassPressed) : hover.hovered ? Qt.tint(Qt.alpha(Theme.raised, 0.75), Theme.glassHover) : Qt.alpha(Theme.raised, 0.75)
+        border.color: root.selected || root.open ? Theme.accent : hover.hovered ? Theme.glassEdge : Qt.alpha(Theme.border, 0.9)
         border.width: root.selected || root.open ? 1.5 : 1
         scale: tap.pressed ? 0.97 : 1
         transformOrigin: Item.Center

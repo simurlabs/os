@@ -37,7 +37,7 @@ ok("Feel exists", feel != "")
 ok("Feel has chosen, pointer, busy and armed states", all(w in feel for w in ["property bool selected", "HoverHandler", "property bool busy", "property bool armed"]))
 ok("Feel's busy line runs along the foot", "anchors.bottom: parent.bottom" in feel and "loops: Animation.Infinite" in feel)
 ok("Feel draws no edge at a row's start", not re.search(r"anchors\.left:\s*parent\.left[^}]*width:\s*[1-4]\b", feel, re.S))
-ok("Feel eases with Theme.motion", "Theme.motion" in feel and "reducedMotion" in feel)
+ok("Feel eases with the shell's glass motion, none when reduced (ADR 0298)", "Theme.glassIn" in feel and "Theme.glassOut" in feel and "Theme.reducedMotion" in feel)
 ok("Bluetooth rows use Feel", "Feel {" in bt and "busy: row.busy" in bt and "armed: row.armed" in bt)
 ok("Sound rows use Feel", "Feel {" in vol)
 # changed (ADR 0290): no key hints row; the keys still work.

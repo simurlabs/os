@@ -33,7 +33,7 @@ Item {
         height: root.well
         radius: Theme.radiusInner + 4
         anchors.horizontalCenter: parent.horizontalCenter
-        color: root.selected ? Theme.accentSoft : hover.hovered ? Qt.lighter(Theme.raised, Theme.dark ? 1.18 : 0.96) : Theme.raised
+        color: root.selected ? Theme.accentSoft : hover.hovered ? Qt.tint(Theme.raised, Theme.glassHover) : Theme.raised
         border.width: root.ring ? 2 : 0
         border.color: Theme.accent
         scale: press.pressed ? 0.94 : 1

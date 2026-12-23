@@ -15,7 +15,7 @@ Rectangle {
     // ADR 0246: a filled, softly rounded button with no line around it,
     // a tone lighter under the pointer, dipping the moment it is pressed.
     radius: Theme.radiusSmall
-    color: primary ? Theme.accent : (danger ? Theme.dangerSoft : (mouse.containsMouse ? Qt.lighter(Theme.raised, Theme.dark ? 1.18 : 0.96) : Theme.raised))
+    color: primary ? Theme.accent : (danger ? Theme.dangerSoft : (mouse.containsMouse ? Qt.tint(Theme.raised, mouse.pressed ? Theme.glassPressed : Theme.glassHover) : Theme.raised))
     scale: mouse.pressed ? 0.97 : 1
     activeFocusOnTab: true
     // For a screen reader (audit UI-6): its words, or `label` when the

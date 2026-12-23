@@ -33,7 +33,7 @@ Item {
         radius: Theme.radiusInner
         anchors.horizontalCenter: parent.horizontalCenter
         y: 2
-        color: root.active ? Theme.accent : press.pressed || hover.hovered ? Theme.raised : "transparent"
+        color: root.active ? Theme.accent : press.pressed ? Theme.glassPressed : hover.hovered ? Theme.glassHover : "transparent"
         scale: press.pressed ? 0.94 : 1
         Behavior on color {
             ColorAnimation {

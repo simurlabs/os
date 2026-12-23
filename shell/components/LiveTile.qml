@@ -24,7 +24,7 @@ Rectangle {
     implicitWidth: 172
     implicitHeight: 112
     radius: Theme.radiusInner + 4
-    color: hover.hovered || (root.selected && !root.ring) ? Qt.lighter(Theme.raised, Theme.dark ? 1.12 : 0.97) : Theme.raised
+    color: hover.hovered || (root.selected && !root.ring) ? Qt.tint(Theme.raised, Theme.glassHover) : Theme.raised
     border.width: root.ring ? 2 : 0
     border.color: Theme.accent
     scale: press.pressed ? 0.97 : 1
