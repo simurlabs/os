@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The Wi-Fi panel, only what is needed; ADR 0289)
+
+- The Wi-Fi panel shows the network large with its switch, one pill for how good it is with the delay and the live rates beside it, quiet tool tiles and the networks with a check on the one in use; no graph, no line of numbers, no hints. Band and link rate moved into Details.
+- Tests: `tests/shell_wifi_test.sh`, `tests/shell_hci_test.sh`, `tests/shell_logic_test.sh`.
+
 ### Changed (The Sound panel, only what is needed; ADR 0288)
 
 - The Sound panel shows the level large with the mute switch beside it, the sound itself as a live wave of the last two seconds, the devices as pills and one slider per sound; no title, summary line or hints.

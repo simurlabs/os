@@ -34,9 +34,11 @@ FocusScope {
     Rectangle {
         anchors.fill: parent
         radius: Theme.radiusInner
-        color: hover.hovered && !root.selected ? Qt.lighter(Theme.raised, Theme.dark ? 1.12 : 0.97) : Theme.raised
-        border.color: Theme.accent
-        border.width: root.selected || root.open ? 2 : 0
+        // ADR 0289: a quiet well with a hairline, as the panels' pills;
+        // the chosen one and the one whose view is open take the accent.
+        color: root.open ? Qt.alpha(Theme.accent, 0.12) : hover.hovered && !root.selected ? Qt.lighter(Theme.raised, Theme.dark ? 1.12 : 0.97) : Qt.alpha(Theme.raised, 0.75)
+        border.color: root.selected || root.open ? Theme.accent : Qt.alpha(Theme.border, 0.9)
+        border.width: root.selected || root.open ? 1.5 : 1
         scale: tap.pressed ? 0.97 : 1
         transformOrigin: Item.Center
         Behavior on color {
