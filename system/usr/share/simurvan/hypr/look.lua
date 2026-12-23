@@ -41,6 +41,12 @@ hl.config({
         -- D-Bus before the first frame, for nothing.
         sync_gsettings_theme = false,
     },
+    xwayland = {
+        -- ADR 0280: an X11 app draws at the screen's own pixels instead of
+        -- being stretched by a fractional scale (1.25 on a 15.6" 1080p
+        -- laptop), which left its text blurry. Wayland apps are untouched.
+        force_zero_scaling = true,
+    },
     render = {
         -- ADR 0273: an HDR screen stays in SDR when a window goes
         -- fullscreen; switching by itself washed out SDR content.

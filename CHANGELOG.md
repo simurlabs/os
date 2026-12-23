@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (Sharp text at fractional scales; ADR 0280)
+
+- Text in X11 apps is no longer blurry on a screen scaled by 1.25 or another fraction: they now draw at the screen's own pixels.
+- Every font is smoothed in grayscale with light hinting, so text has no colour fringes at any scale.
+- Tests: `tests/fonts_sharp_test.sh`.
+
 ### Changed (Charging three ways; ADR 0278)
 
 - The Battery panel's charge limit is now three choices: stop at the limit, 100% once, or always 100%. "100% once" charges fully one time and puts the limit back by itself after that full charge, even across a restart.
