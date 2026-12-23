@@ -389,7 +389,7 @@ FocusScope {
                         width: 184
                         height: 42
                         radius: Theme.radiusSmall
-                        color: on ? Theme.raised : tabMouse.containsMouse ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.5) : "transparent"
+                        color: on ? Theme.raised : tabMouse.containsMouse ? Theme.glassHover : "transparent"
                         Behavior on color {
                             ColorAnimation {
                                 duration: Theme.motion / 2
@@ -540,7 +540,7 @@ FocusScope {
                                 readonly property Item button: action
                                 readonly property bool graphical: r.kind === "pkg" ? r.pkg.app : r.kind === "mine" ? r.mine.app : true
                                 radius: Theme.radiusSmall
-                                color: row.chosen ? Theme.raised : faceMouse.containsMouse ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.5) : "transparent"
+                                color: row.chosen ? Theme.raised : faceMouse.containsMouse ? Theme.glassHover : "transparent"
                                 Behavior on color {
                                     ColorAnimation {
                                         duration: Theme.motion / 2

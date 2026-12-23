@@ -52,6 +52,15 @@ for f, must in [("ToolTile", "Theme.glassHover"), ("Button", "Theme.glassHover")
     ok(f + " keeps no hover of its own (a tone lighter or plain raised)", "Qt.lighter(Theme.raised" not in t and not re.search(r"(containsMouse|hovered)\s*\?\s*Theme\.raised\b", t))
 for f in ["ToolTile", "Button", "IconButton", "ListRow", "MenuTab"]:
     ok(f + " deepens while pressed", "Theme.glassPressed" in rd("shell/components/" + f + ".qml"))
+# Pages and the launcher too: no hover of their own anywhere in the shell.
+own = []
+for d, _, files in os.walk(os.path.join(root, "shell")):
+    for f in files:
+        if f.endswith(".qml"):
+            t = open(os.path.join(d, f)).read()
+            if re.search(r"(containsMouse|hovered)\s*\?\s*(Theme\.raised\b|Qt\.lighter\(Theme\.raised|Qt\.rgba\(Theme\.raised)", t):
+                own.append(os.path.relpath(os.path.join(d, f), root))
+ok("no page or view keeps a hover of its own (" + ", ".join(own) + ")" if own else "no page or view keeps a hover of its own", not own)
 ok("ToolTile: the keys' cursor is the accent's glass", "root.selected ? Theme.cursorFill" in rd("shell/components/ToolTile.qml"))
 
 ok("ADR 0298: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0298-the-shell-answers-in-glass.md"))
