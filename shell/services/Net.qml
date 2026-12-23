@@ -57,7 +57,18 @@ Singleton {
         return Math.round(n / 1e3) + " kB";
     }
 
+    // #348 review: every reading remembers the network it was started on;
+    // one that ends after the network changed is dropped, never shown
+    // under the new network's name.
+    property string linkFor: ""
+    property string speedFor: ""
+    property bool linkAgain: false
     function refresh() {
+        if (linkProc.running) {
+            root.linkAgain = true;
+            return;
+        }
+        root.linkFor = root.ssid;
         linkProc.running = true;
     }
     function runSpeed() {
@@ -65,6 +76,7 @@ Singleton {
             return;
         root.speedError = "";
         root.speedRunning = true;
+        root.speedFor = root.ssid;
         speedProc.running = true;
     }
     function showQr() {
@@ -156,15 +168,27 @@ Singleton {
     function pingNow() {
         if (root.ssid === "")
             return;
-        if (root.link && root.link.gateway && !gwPing.running) {
-            root.gwPingFor = root.ssid;
-            gwPing.running = true;
-        }
-        if (!netPing.running) {
+        if (root.link && root.link.gateway)
+            root.pingGateway();
+        // #348 review: a ping still running for another network does not
+        // swallow this one: it runs again as soon as that one ends.
+        if (netPing.running) {
+            root.netPingAgain = true;
+        } else {
             root.netPingFor = root.ssid;
             netPing.running = true;
         }
     }
+    property bool gwPingAgain: false
+    function pingGateway() {
+        if (gwPing.running) {
+            root.gwPingAgain = true;
+            return;
+        }
+        root.gwPingFor = root.ssid;
+        gwPing.running = true;
+    }
+    property bool netPingAgain: false
     // The network each ping was started on: a ping that ends after the
     // network changed says nothing about the new one.
     property string gwPingFor: ""
@@ -232,19 +256,23 @@ Singleton {
         command: ["simurvan", "net", "link"]
         stdout: StdioCollector {
             onStreamFinished: {
+                if (root.linkFor !== root.ssid)
+                    return;
                 // ADR 0294: a failed read keeps the last link.
                 try {
                     root.link = JSON.parse(text);
                 } catch (e) {}
-                if (root.link && root.link.gateway && root.gatewayPing === null && !gwPing.running) {
-                    root.gwPingFor = root.ssid;
-                    gwPing.running = true;
-                }
+                if (root.link && root.link.gateway && root.gatewayPing === null)
+                    root.pingGateway();
                 if (root.dnsApplied) {
                     root.dnsApplied = false;
                     root.pendingDns = "";
                 }
             }
+        }
+        onExited: if (root.linkAgain) {
+            root.linkAgain = false;
+            root.refresh();
         }
     }
     Process {
@@ -272,6 +300,10 @@ Singleton {
                 } catch (e) {}
             }
         }
+        onExited: if (root.gwPingAgain) {
+            root.gwPingAgain = false;
+            root.pingGateway();
+        }
     }
     Process {
         id: netPing
@@ -284,6 +316,10 @@ Singleton {
                     root.internetPing = JSON.parse(text);
                 } catch (e) {}
             }
+        }
+        onExited: if (root.netPingAgain) {
+            root.netPingAgain = false;
+            root.pingNow();
         }
     }
     Process {
@@ -302,13 +338,16 @@ Singleton {
         command: ["simurvan", "net", "speed"]
         stdout: StdioCollector {
             onStreamFinished: {
+                if (root.speedFor !== root.ssid)
+                    return;
                 try {
                     root.speed = JSON.parse(text);
                 } catch (e) {}
             }
         }
         stderr: StdioCollector {
-            onStreamFinished: root.speedError = text.trim().replace(/^error: /, "")
+            onStreamFinished: if (root.speedFor === root.ssid)
+                root.speedError = text.trim().replace(/^error: /, "")
         }
         onExited: root.speedRunning = false
     }

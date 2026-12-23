@@ -8,7 +8,7 @@ versioning: [SemVer](https://semver.org).
 ### Fixed (The Wi-Fi panel opens on what is true; ADR 0294)
 
 - Connected, the Wi-Fi panel no longer opens empty for a moment ("Not connected", no tools) before it fills: the network in use comes live from NetworkManager, the list is read before the panel opens, the tools stand from the first frame, and the link and delay are read as soon as the network changes. Numbers from the last network are dropped at once.
-- The speed test is real on slow and fast lines: a short probe, then a transfer sized to the line, counted only while bytes move (it no longer fails under about 13 Mbit/s); while it runs the tile shows the live rate. The delay is measured every 5 s while the panel is open.
+- The speed test is real on slow and fast lines: an estimate that starts small and grows, then a transfer sized to the line, counted only while bytes move (it no longer fails on a slow line); while it runs the tile shows the live rate. The delay is measured every 5 s while the panel is open.
 - Tests: `tests/shell_wifi_test.sh`, `tests/shell_logic_test.sh`, `cargo test -p simurvan-status`.
 
 ### Changed (The Sound panel: the apps, each once, alive; ADR 0293)

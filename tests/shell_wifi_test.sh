@@ -141,6 +141,11 @@ ok("ADR 0294: the DNS tile does not guess before the link and presets are read",
 ok("ADR 0294: a failed link read keeps the last link", "root.link = JSON.parse(text);\n                } catch (e) {}" in net)
 ok("ADR 0294: while measuring, the line's real rate; after, the answer in true digits", "Traffic.liveSpeed(Net.down, Net.up)" in page and "Traffic.speedWords(Net.speed.down_mbps, Net.speed.up_mbps)" in page and '"Measuring…"' not in page)
 ok("ADR 0294: the speed test probes, then measures only while bytes move", "fn transfer_rate" in rs and "fn sized_for" in rs and "%{time_starttransfer}" in rs and "%{time_pretransfer}" in rs and "bytes=25000000" not in rs)
+wrow = rd("shell/components/WifiRow.qml")
+ok("#348 review: a link or speed read that ends after the network changed is dropped", "root.linkFor = root.ssid;" in net and "if (root.linkFor !== root.ssid)" in net and "root.speedFor = root.ssid;" in net and "if (root.speedFor !== root.ssid)" in net and "onStreamFinished: if (root.speedFor === root.ssid)" in net)
+ok("#348 review: a ping or link read asked for while one runs runs right after it", "root.netPingAgain = true;" in net and "root.gwPingAgain = true;" in net and "root.linkAgain = true;" in net and net.count("onExited: if (root.") >= 3)
+ok("#348 review: no lock on a row whose security is not read yet", "visible: row.net && !!row.net.security && row.net.security !== \"open\" && !row.armed && !row.busy" in wrow)
+ok("#348 review: the estimate starts small and grows, so a slow line is measured", "fn estimate(" in rs and "estimate(|n| download(host, n), 100_000, 10_000_000)" in rs and "estimate(|n| upload(host, n), 50_000, 5_000_000)" in rs and "fn a_slow_line_is_measured_not_failed" in rs)
 ok("ADR 0294: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0294-the-wifi-panel-opens-on-what-is-true.md"))
    and "0294-the-wifi-panel-opens-on-what-is-true.md" in rd("docs/adr/README.md"))
 

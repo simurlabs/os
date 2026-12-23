@@ -54,9 +54,9 @@ Why it happened:
    a ping that ends after the network changed is not shown. While the
    panel is open the delay is measured every 5 s (was 10 s) and at once on
    opening. A failed link read keeps the last link.
-5. **A real speed test.** Each way in two steps: a short transfer (1 MB
-   down, 0.5 MB up) to see roughly how fast the line is, then one sized for
-   about six seconds down and five up (1 to 100 MB down, 0.5 to 25 MB up),
+5. **A real speed test.** Each way in two steps: an estimate of how fast
+   the line is (Review), then one transfer sized for about six seconds
+   down and five up,
    so a slow line is measured whole and never cut off, and a fast one long
    enough to leave its slow start. Its rate counts only the time bytes
    move (`curl`'s start-of-transfer to its end), not the lookup, the
@@ -70,12 +70,30 @@ Why it happened:
    downloads, up while it uploads; after, the answer in true digits:
    "↓93 ↑42", one decimal under 10 ("↓4.2 ↑0.8").
 
+## Review (#348)
+
+- **No reading from another network.** Each link read, ping and speed
+  test remembers the network it started on; a result that ends after the
+  network changed is dropped (a late link read no longer brings back the
+  old address, DNS, or a ping of the old gateway).
+- **Nothing is swallowed.** A ping or link read asked for while one runs
+  (for instance the last network's) runs again as soon as it ends, so the
+  new network is measured even with the panel closed.
+- **A slow line is measured, not failed.** The estimate starts small
+  (100 kB down, 50 kB up: 8 s at 0.1 Mbit/s, inside the 15 s limit) and
+  grows tenfold while a transfer moves in under half a second (to 10 MB
+  and 5 MB); the measured transfer is then sized from it (100 kB to
+  100 MB down, 50 kB to 25 MB up).
+- **No lock where security is not known**: the live row added before the
+  list claims no security; the lock shows only where the list says the
+  network is secured.
+
 ## Consequences
 
 - With Wi-Fi connected, one `simurvan net link` and one ping at start and
   on each change of network while the panel is closed; nothing repeats.
 - The speed test moves about as much data as the line carries in eleven
-  seconds plus 1.5 MB, at most 126.5 MB; no speed claim is made.
+  seconds plus its estimate, at most 141.65 MB; no speed claim is made.
 - Tests: `tests/shell_wifi_test.sh`, `tests/shell_logic_test.sh`
   (`withLive`, `mbit`, `speedWords`, `liveSpeed`), `cargo test -p
   simurvan-status` (`transfer_rate`, `sized_for`, the four transfers).
