@@ -281,9 +281,11 @@ FocusScope {
                 anchors.left: parent.left
                 anchors.top: parent.top
                 size: 44
-                off: root.activeNet === null
-                level: root.activeNet ? WifiRows.levelOf(root.activeNet.signal) : 0
-                color: root.activeNet ? Theme.text : Theme.subtext
+                // #349 review: the same live state as the bar's icon.
+                readonly property bool none: Status.wifi === null || !Status.wifi.enabled || !Status.wifi.ssid
+                off: none
+                level: none ? 0 : Status.wifiLevel
+                color: none ? Theme.subtext : Theme.text
             }
             Label {
                 id: sumName

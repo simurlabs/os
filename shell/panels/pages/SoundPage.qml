@@ -183,8 +183,10 @@ FocusScope {
                 anchors.verticalCenter: parent.verticalCenter
                 size: 44
                 volume: root.sink && root.sink.audio ? root.sink.audio.volume : 0
-                muted: hero.muted
-                color: hero.muted ? Theme.muted : Theme.text
+                // #349 review: silent at zero, as the bar draws it; the
+                // switch still says only whether it is muted.
+                muted: hero.muted || volume === 0
+                color: muted ? Theme.muted : Theme.text
             }
             Row {
                 anchors.left: badge.right
