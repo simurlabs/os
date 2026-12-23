@@ -109,6 +109,7 @@ ok("0211: saved networks come first, the one in use at the top (WifiRows.rows, r
    and ".concat(all.filter(n => !n.active && saved(n)), all.filter(n => !saved(n)))" in rows)
 ok("0211: the groups are headed Saved and In range", '"Saved"' in page and '"In range"' in page and "property string heading" in row)
 # changed (ADR 0289): no lock says open; the one in use wears a check.
+ok("ADR 0289 (#343 review): a screen reader hears which network is in use", 'net.active ? "In use, " : ""' in row and 'row.busy ? "Connecting, "' in row)
 ok("ADR 0289: an open network has no lock; the one in use a check", 'row.net.security !== "open"' in row and 'name: "check"' in row and '"Open"' not in row and '"In use"' not in row)
 
 # ADR 0268: the bar's Wi-Fi icon is a fan, the same shape in every state.
