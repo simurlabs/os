@@ -144,6 +144,7 @@ ok("ADR 0294: the speed test probes, then measures only while bytes move", "fn t
 wrow = rd("shell/components/WifiRow.qml")
 ok("#348 review: a link or speed read that ends after the network changed is dropped", "root.linkFor = root.ssid;" in net and "if (root.linkFor !== root.ssid)" in net and "root.speedFor = root.ssid;" in net and "if (root.speedFor !== root.ssid)" in net and "onStreamFinished: if (root.speedFor === root.ssid)" in net)
 ok("#348 review: a ping or link read asked for while one runs runs right after it", "root.netPingAgain = true;" in net and "root.gwPingAgain = true;" in net and "root.linkAgain = true;" in net and net.count("onExited: if (root.") >= 3)
+ok("#348 review: the router is pinged only at its own address, never a stand-in", "if (!(root.link && root.link.gateway)) {\n            root.gwPingAgain = false;\n            return;\n        }" in net)
 ok("#348 review: no lock on a row whose security is not read yet", "visible: row.net && !!row.net.security && row.net.security !== \"open\" && !row.armed && !row.busy" in wrow)
 ok("#348 review: the estimate starts small and grows, so a slow line is measured", "fn estimate(" in rs and "estimate(|n| download(host, n), 100_000, 10_000_000)" in rs and "estimate(|n| upload(host, n), 50_000, 5_000_000)" in rs and "fn a_slow_line_is_measured_not_failed" in rs)
 ok("ADR 0294: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0294-the-wifi-panel-opens-on-what-is-true.md"))

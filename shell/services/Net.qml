@@ -181,6 +181,12 @@ Singleton {
     }
     property bool gwPingAgain: false
     function pingGateway() {
+        // #348 review: only a gateway this network has: never a stand-in
+        // address under the router's name.
+        if (!(root.link && root.link.gateway)) {
+            root.gwPingAgain = false;
+            return;
+        }
         if (gwPing.running) {
             root.gwPingAgain = true;
             return;

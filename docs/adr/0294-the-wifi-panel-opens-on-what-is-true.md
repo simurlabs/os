@@ -78,7 +78,9 @@ Why it happened:
   old address, DNS, or a ping of the old gateway).
 - **Nothing is swallowed.** A ping or link read asked for while one runs
   (for instance the last network's) runs again as soon as it ends, so the
-  new network is measured even with the panel closed.
+  new network is measured even with the panel closed. The router is
+  pinged only once this network's gateway is read, never at a stand-in
+  address.
 - **A slow line is measured, not failed.** The estimate starts small
   (100 kB down, 50 kB up: 8 s at 0.1 Mbit/s, inside the 15 s limit) and
   grows tenfold while a transfer moves in under half a second (to 10 MB
