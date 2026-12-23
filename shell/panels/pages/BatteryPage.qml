@@ -54,21 +54,31 @@ FocusScope {
     readonly property string clock: Battery.clockLine(root.state, root.now)
     readonly property string warning: Battery.warning(root.percent, root.charging, root.plugged)
 
-    // The last 24 hours (ADR 0277, ADR 0286): the charge as one curve,
-    // from UPower's own history, read when the panel opens and every five
-    // minutes while it is open.
-    readonly property int hours: 24
-    property var history: []
+    // The last 24 hours (ADR 0277, ADR 0286): UPower's own history, read
+    // when the panel opens and every five minutes while it is open. ADR
+    // 0292: the view shows the last 6 or 24 hours of that one read, so the
+    // range switch answers at once.
+    readonly property int span: 24
+    property int hours: 24
+    property var rows: []
+    property real readAt: 0
+    readonly property var history: Battery.historyPoints(root.rows, root.readAt - root.hours * 3600, root.readAt)
+    // #346 review: any reading in the whole read, so the range switch
+    // stays when the range chosen has none.
+    readonly property bool anyPast: Battery.historyPoints(root.rows, root.readAt - root.span * 3600, root.readAt).length > 0
+    // #346 review: the readout's clock is the live one (moves each
+    // minute), so "Yesterday" is right just after midnight too.
+    readonly property real nowS: Math.floor(root.now / 1000)
     Process {
         id: readHistory
         command: []
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
-                    const end = Math.floor(Date.now() / 1000);
-                    root.history = Battery.historyPoints(JSON.parse(text).data[0], end - root.hours * 3600, end);
+                    root.rows = JSON.parse(text).data[0];
+                    root.readAt = Math.floor(Date.now() / 1000);
                 } catch (e) {
-                    root.history = [];
+                    root.rows = [];
                 }
             }
         }
@@ -76,7 +86,7 @@ FocusScope {
     function readPast() {
         if (root.packPath === "" || readHistory.running)
             return;
-        readHistory.command = ["busctl", "--system", "--json=short", "call", "org.freedesktop.UPower", root.packPath, "org.freedesktop.UPower.Device", "GetHistory", "suu", "charge", String(root.hours * 3600), "144"];
+        readHistory.command = ["busctl", "--system", "--json=short", "call", "org.freedesktop.UPower", root.packPath, "org.freedesktop.UPower.Device", "GetHistory", "suu", "charge", String(root.span * 3600), "144"];
         readHistory.running = true;
     }
     Timer {
@@ -194,7 +204,7 @@ FocusScope {
         target: root.Window
         function onActiveFocusItemChanged() {
             const f = root.Window.activeFocusItem;
-            if (f === profile || f === autoRow || f === limitRow)
+            if (f === profile || f === autoRow || f === limitRow || f === past || f === range)
                 root.last = f;
             else if (f === null || f === root)
                 Qt.callLater(() => {
@@ -293,20 +303,127 @@ FocusScope {
             }
         }
 
-        // The last day as one smooth curve ending at now: the charge on
-        // battery in the accent, on power in green, each over a soft wash
-        // that fades to nothing; where charging stops, a faint dashed line;
-        // now, a dot with a soft halo. No axes, no words. Before UPower has
-        // a history, one slim bar.
+        // ADR 0292: a hairline sets the history apart from the answer.
+        Hairline {
+            Layout.topMargin: 16
+            visible: root.has && root.anyPast
+        }
+
+        // ADR 0292: over the curve, the range in quiet words and the range
+        // switch; while the curve is pointed at, the exact reading there:
+        // when, the percent, and whether it was on power.
+        Item {
+            id: pastHead
+            Layout.fillWidth: true
+            Layout.topMargin: 12
+            visible: root.has && root.anyPast
+            implicitHeight: range.implicitHeight
+            readonly property var at: past.at >= 0 ? past.pts[past.at] : null
+            // #346 review: right to left, the switch and the words trade
+            // places, as the curve does.
+            LayoutMirroring.enabled: past.rtl
+            LayoutMirroring.childrenInherit: true
+            Row {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 6
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: pastHead.at ? Battery.whenWords(pastHead.at.t, root.nowS) : Battery.rangeWords(root.hours, past.pts.length < 2)
+                    small: true
+                    strong: pastHead.at !== null
+                    color: pastHead.at ? Theme.text : Theme.muted
+                    font.features: {
+                        "tnum": 1
+                    }
+                }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: pastHead.at !== null
+                    text: pastHead.at ? Math.round(pastHead.at.y * 100) + "%" : ""
+                    small: true
+                    strong: true
+                    color: pastHead.at && pastHead.at.charging ? Theme.success : Theme.accent
+                    font.features: {
+                        "tnum": 1
+                    }
+                }
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: pastHead.at !== null && pastHead.at.charging
+                    text: "On power"
+                    small: true
+                    color: Theme.muted
+                }
+            }
+            Segmented {
+                id: range
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                width: 96
+                implicitHeight: 28
+                label: "History range"
+                options: Battery.rangeOptions()
+                current: String(root.hours)
+                onChosen: id => root.hours = Number(id)
+            }
+        }
+
+        // ADR 0292 (builds on ADR 0286): the charge as one smooth curve
+        // through UPower's own readings, ending at now: on battery in the
+        // accent, on power in green with a small bolt, each over a soft
+        // wash that fades to nothing; faint lines at 25, 50 and 75 %; the
+        // hours under it. Pointed at (mouse, drag, or the arrow keys), a
+        // fine line and a dot mark the nearest reading and the line above
+        // says it exactly. Before UPower has a history, one slim bar.
         Item {
             id: past
             Layout.fillWidth: true
-            Layout.topMargin: 16
+            Layout.topMargin: pastHead.visible ? 10 : 16
             visible: root.has
-            readonly property var pts: Battery.soften(Battery.withNow(root.history, root.percent, root.charging || root.plugged), 3)
-            implicitHeight: pts.length > 1 ? 72 : 4
+            readonly property var pts: Battery.withNow(root.history, root.percent, root.charging || root.plugged, root.readAt > 0 ? Math.max(root.readAt, Math.floor(root.now / 1000)) : Math.floor(root.now / 1000))
+            // The reading pointed at, or -1.
+            property int at: -1
+            // #346 review: in a right-to-left session (SIMURVAN_RTL=1) time
+            // runs from right to left: now at the left edge, and the curve,
+            // the hours, the pointer and the keys all follow.
+            readonly property bool rtl: Ui.rightToLeft
+            implicitHeight: pts.length > 1 ? 124 : 4
+            activeFocusOnTab: pts.length > 1
             Accessible.role: Accessible.Graphic
-            Accessible.name: "Battery " + root.percent + " percent; charge over the last " + root.hours + " hours"
+            Accessible.focusable: true
+            Accessible.name: "Battery history, last " + root.hours + " hours"
+            Accessible.description: past.at >= 0 ? Battery.readingLine(past.pts[past.at], root.nowS) : "Battery " + root.percent + " percent now. Use the arrow keys to read the charge at any time."
+            onPtsChanged: if (at >= pts.length)
+                at = pts.length - 1
+            onActiveFocusChanged: at = activeFocus ? pts.length - 1 : (area.containsMouse ? at : -1)
+            function pointAt(px) {
+                const a = Battery.plotArea(width, height - 18, 8);
+                at = Battery.nearest(pts, Battery.shareAt(px, width, a.w, rtl));
+            }
+            // Left and Right walk the readings one by one (mirrored right
+            // to left, ADR 0255); Home and End jump to the first and now;
+            // Escape lets go.
+            Keys.onPressed: event => {
+                const n = pts.length, back = event.key === (past.rtl ? Qt.Key_Right : Qt.Key_Left), fwd = event.key === (past.rtl ? Qt.Key_Left : Qt.Key_Right);
+                if (n < 2)
+                    return;
+                const i = at < 0 ? n - 1 : at;
+                if (back || event.key === Qt.Key_H)
+                    at = Math.max(0, i - 1);
+                else if (fwd || event.key === Qt.Key_L)
+                    at = Math.min(n - 1, i + 1);
+                else if (event.key === Qt.Key_Home)
+                    at = 0;
+                else if (event.key === Qt.Key_End)
+                    at = n - 1;
+                else if (event.key === Qt.Key_Escape && at >= 0)
+                    at = -1;
+                else
+                    return;
+                event.accepted = true;
+            }
+
             Rectangle {
                 anchors.fill: parent
                 visible: past.pts.length <= 1
@@ -337,27 +454,75 @@ FocusScope {
             }
             Canvas {
                 id: graph
-                anchors.fill: parent
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: parent.height - 18
                 visible: past.pts.length > 1
                 antialiasing: true
                 property var pts: past.pts
+                property int at: past.at
+                property bool rtl: past.rtl
+                onRtlChanged: requestPaint()
                 property bool limit: root.limitOn
                 property color line: root.low ? Theme.danger : Theme.accent
                 property color power: Theme.success
                 onPtsChanged: requestPaint()
+                onAtChanged: requestPaint()
                 onLimitChanged: requestPaint()
                 onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
                 onLineChanged: requestPaint()
+                // A new range fades in; nothing moves with reduced motion.
+                Connections {
+                    target: root
+                    function onHoursChanged() {
+                        if (!Theme.reducedMotion) {
+                            graph.opacity = 0;
+                            fadeIn.restart();
+                        }
+                    }
+                }
+                NumberAnimation {
+                    id: fadeIn
+                    target: graph
+                    property: "opacity"
+                    to: 1
+                    duration: Theme.motionSlow
+                    easing.type: Easing.OutCubic
+                }
                 onPaint: {
                     const c = getContext("2d");
                     c.reset();
                     const p = pts;
                     if (!p || p.length < 2)
                         return;
+                    // Right to left, the whole drawing is mirrored: now
+                    // and its room at the left (Battery.pixelAt is the same
+                    // map for the hours and the pointer).
+                    if (rtl) {
+                        c.translate(width, 0);
+                        c.scale(-1, 1);
+                    }
                     // Room for the dot's halo at the right, the top and the
                     // bottom, so it is whole at 100% and at 0%.
                     const r = 8, a = Battery.plotArea(width, height, r), w = a.w, top = a.top;
                     const X = x => x * w, Y = y => top + (1 - y) * (a.bottom - top);
+                    // ADR 0292: faint lines at 25, 50 and 75 %, under all.
+                    c.lineWidth = 1;
+                    c.strokeStyle = Qt.alpha(Theme.muted, Theme.dark ? 0.42 : 0.4);
+                    c.setLineDash([1, 3]);
+                    for (const q of [0.25, 0.5, 0.75]) {
+                        // The charge limit's own line stands alone.
+                        if (limit && Math.abs(q - root.limitEnd / 100) < 0.06)
+                            continue;
+                        const gy = Math.round(Y(q)) + 0.5;
+                        c.beginPath();
+                        c.moveTo(0, gy);
+                        c.lineTo(w, gy);
+                        c.stroke();
+                    }
+                    c.setLineDash([]);
                     const segs = Battery.smoothSegments(p);
                     const curve = () => {
                         c.moveTo(X(segs[0][0]), Y(segs[0][1]));
@@ -438,24 +603,107 @@ FocusScope {
                         stroke(power);
                         c.restore();
                     }
+                    // ADR 0292: a small bolt on each stretch on power, just
+                    // above the line (under it when the line is near the top).
+                    for (const bx of Battery.boltSpots(spans, 32 / Math.max(1, w))) {
+                        const cy = Y(Battery.curveY(segs, bx)), up = cy - 9 >= 6;
+                        c.save();
+                        c.translate(X(bx) - 4.5, up ? cy - 17 : cy + 6);
+                        c.scale(0.45, 0.45);
+                        c.beginPath();
+                        c.moveTo(13, 2);
+                        c.lineTo(3, 14);
+                        c.lineTo(12, 14);
+                        c.lineTo(11, 22);
+                        c.lineTo(21, 10);
+                        c.lineTo(12, 10);
+                        c.closePath();
+                        c.fillStyle = power;
+                        c.fill();
+                        c.restore();
+                    }
+                    const dot = (dx, dy, col) => {
+                        c.beginPath();
+                        c.arc(dx, dy, 7.5, 0, Math.PI * 2);
+                        c.fillStyle = Qt.alpha(col, 0.18);
+                        c.fill();
+                        c.beginPath();
+                        c.arc(dx, dy, 4.5, 0, Math.PI * 2);
+                        c.fillStyle = Theme.surface;
+                        c.fill();
+                        c.beginPath();
+                        c.arc(dx, dy, 3, 0, Math.PI * 2);
+                        c.fillStyle = col;
+                        c.fill();
+                    };
                     // Now: a dot in a soft halo, ringed by the panel's colour.
                     const e = p[p.length - 1], ex = X(e.x), ey = Y(e.y);
                     // The dot takes the colour the curve ends in: both read
                     // the last point (on power while charging or plugged in).
                     const now = e.charging ? power : line;
-                    c.beginPath();
-                    c.arc(ex, ey, 7.5, 0, Math.PI * 2);
-                    c.fillStyle = Qt.alpha(now, 0.18);
-                    c.fill();
-                    c.beginPath();
-                    c.arc(ex, ey, 4.5, 0, Math.PI * 2);
-                    c.fillStyle = Theme.surface;
-                    c.fill();
-                    c.beginPath();
-                    c.arc(ex, ey, 3, 0, Math.PI * 2);
-                    c.fillStyle = now;
-                    c.fill();
+                    // ADR 0292: the reading pointed at: a fine line down
+                    // to the hours and a dot on the curve; now quiets.
+                    if (at >= 0 && at < p.length) {
+                        const q = p[at], qx = Math.round(X(q.x)) + 0.5, qc = q.charging ? power : line;
+                        c.strokeStyle = Qt.alpha(Theme.text, 0.28);
+                        c.lineWidth = 1;
+                        c.beginPath();
+                        c.moveTo(qx, 0);
+                        c.lineTo(qx, height);
+                        c.stroke();
+                        if (at !== p.length - 1) {
+                            c.beginPath();
+                            c.arc(ex, ey, 3, 0, Math.PI * 2);
+                            c.fillStyle = Qt.alpha(now, 0.55);
+                            c.fill();
+                        }
+                        dot(X(q.x), Y(q.y), qc);
+                    } else
+                        dot(ex, ey, now);
                 }
+            }
+            // The hours under the curve, and "Now" at its end.
+            Item {
+                id: hoursRow
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 14
+                visible: past.pts.length > 1
+                readonly property real w: Battery.plotArea(width, graph.height, 8).w
+                Repeater {
+                    model: past.pts.length > 1 ? Battery.hourTicks(root.readAt - root.hours * 3600, root.readAt, root.hours) : []
+                    Label {
+                        required property var modelData
+                        x: Math.round(Battery.pixelAt(modelData.x, hoursRow.width, hoursRow.w, past.rtl) - width / 2)
+                        anchors.bottom: parent.bottom
+                        text: modelData.label
+                        font.pixelSize: Math.round(10 * Appearance.textScale)
+                        font.features: {
+                            "tnum": 1
+                        }
+                        color: Theme.muted
+                    }
+                }
+                Label {
+                    x: past.rtl ? 0 : parent.width - width
+                    anchors.bottom: parent.bottom
+                    text: "Now"
+                    font.pixelSize: Math.round(10 * Appearance.textScale)
+                    color: Theme.subtext
+                }
+            }
+            MouseArea {
+                id: area
+                anchors.fill: graph
+                enabled: past.pts.length > 1
+                hoverEnabled: true
+                preventStealing: true
+                cursorShape: Qt.CrossCursor
+                onPositionChanged: mouse => past.pointAt(mouse.x)
+                onPressed: mouse => past.pointAt(mouse.x)
+                onExited: if (!past.activeFocus)
+                    past.at = -1
             }
         }
 

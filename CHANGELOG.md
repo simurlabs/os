@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The Battery history, exact and readable; ADR 0292)
+
+- The Battery history now stands apart under a hairline, with faint lines at 25, 50 and 75 %, the hours under it and "Now" at its end; stretches on power are green with a small bolt. Point at it with the mouse, drag, or Tab and the arrow keys to read the exact time and percent of any reading. A 6h / 24h switch sits over it. The curve now runs through UPower's own readings.
+- Tests: `tests/shell_battery_test.sh`, `tests/shell_logic_test.sh`.
+
 ### Fixed (Power mode missing; ADR 0291)
 
 - The Battery panel shows Power mode again: `python-gobject` is installed so `powerprofilesctl` runs. Test: `tests/baseline_test.sh`.
