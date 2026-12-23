@@ -182,10 +182,17 @@ PanelWindow {
                         height: item ? item.implicitHeight : 0
                         focus: true
                         source: win.open ? Qt.resolvedUrl("pages/" + Ui.page.charAt(0).toUpperCase() + Ui.page.slice(1) + "Page.qml") : ""
-                        onLoaded: Qt.callLater(() => {
-                            frame.reset();
-                            if (item && item.first) item.first.forceActiveFocus();
-                        })
+                        // ADR 0301: the page arrives in layers.
+                        onLoaded: {
+                            arrival.play(item);
+                            Qt.callLater(() => {
+                                frame.reset();
+                                if (item && item.first) item.first.forceActiveFocus();
+                            });
+                        }
+                    }
+                    Arrival {
+                        id: arrival
                     }
                 }
                 readonly property Item focused: scope.Window.activeFocusItem

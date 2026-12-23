@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (A page arrives in layers; ADR 0301)
+
+- When a panel opens, its parts arrive in order: the answer first, then the readings, the tools and the list, each rising a little as it fades in. It is all over within 150 ms, and with reduced motion the page is simply there.
+- Tests: `tests/shell_arrival_test.sh`.
+
 ### Changed (Digits that roll; ADR 0300)
 
 - When a reading changes, its changed digits roll to the new value like an odometer: up when the number grew, down when it fell. The battery's big percent and the Battery and Wi-Fi reading tiles do this; with reduced motion the new value is simply there.

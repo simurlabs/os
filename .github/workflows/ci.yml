@@ -124,6 +124,8 @@ jobs:
       - run: bash tests/shell_glide_test.sh
       # ADR 0300: digits that roll.
       - run: bash tests/shell_rolling_test.sh
+      # ADR 0301: a page arrives in layers.
+      - run: bash tests/shell_arrival_test.sh
       # ADR 0201: the Battery panel.
       - run: bash tests/shell_battery_test.sh
       # ADR 0203: the Display panel.
