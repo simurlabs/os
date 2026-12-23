@@ -127,7 +127,10 @@ fn accents_of_every_hue_grow_a_theme_that_passes() {
         "#E06C75", "#E5A04B", "#D8C356", "#98C379", "#4FB89A", "#56B6C2", "#5A8DEE", "#7B6CF0",
         "#B07CE8", "#E070C0", "#9AA0A6", "#C8553D",
     ];
-    for (base, text, mode) in [("#1B1D23", "#E6E1D6", "dark"), ("#F7F4EE", "#24262E", "light")] {
+    for (base, text, mode) in [
+        ("#1B1D23", "#E6E1D6", "dark"),
+        ("#F7F4EE", "#24262E", "light"),
+    ] {
         for accent in accents {
             let t = Theme::from_toml_str(&seeded(base, text, accent, mode, "")).unwrap();
             assert!(issues(&t).is_empty(), "{mode} {accent}: {:#?}", issues(&t));
