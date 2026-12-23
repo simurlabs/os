@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The Battery panel, only what is needed; ADR 0286)
+
+- The Battery panel shows only what you need: the percent, how long it lasts and until when, the last day as one smooth curve (green while on power), the power mode and how far it charges. Health shows only when the battery is worn.
+- Choices across the panels are a pill that glides to what you pick.
+- Tests: `tests/shell_battery_test.sh`, `tests/shell_logic_test.sh`.
+
 ### Changed (The bar's icons, one size; ADR 0284)
 
 - Every icon at the bar's end is the same size: Wi-Fi, sound, Bluetooth and the battery are a little smaller and now match the other icons exactly, the Bluetooth rune no taller than Wi-Fi and sound beside it; every icon cell is the same width.
