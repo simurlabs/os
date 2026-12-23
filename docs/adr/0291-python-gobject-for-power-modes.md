@@ -2,7 +2,7 @@
 
 - Status: proposed (2026-12-23)
 - Date: 2026-12-23
-- Changes: `installer/packages/base.txt`; `tests/baseline_test.sh`
+- Changes: `crates/simurvan-system/src/baseline.rs` (BASE_TOOLS); `tests/baseline_test.sh`
 
 ## Context
 
@@ -15,8 +15,8 @@ needs GObject; Arch does not pull python-gobject in with the daemon.
 
 ## Decision
 
-Install `python-gobject` in the base set beside `power-profiles-daemon`.
-A test holds it there.
+Install `python-gobject` with every system, in `BASE_TOOLS` (not base.txt:
+the aarch64 copy does not carry it yet, ADR 0224). A test holds it there.
 
 ## Consequences
 

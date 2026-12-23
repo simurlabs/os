@@ -181,7 +181,7 @@ check "  … the power profiles unit is ordered after no unit of the daemon's" "
 # ADR 0291: powerprofilesctl imports gi (GObject); without python-gobject it
 # fails, `simurvan status` reads no power mode and the Battery panel hides it.
 ok "powerprofilesctl's GObject is installed with the daemon (ADR 0291)" \
-    grep -qx 'python-gobject' "$ROOT_DIR/installer/packages/base.txt"
+    grep -qxF '    "python-gobject",' "$ROOT_DIR/crates/simurvan-system/src/baseline.rs"
 
 printf 'baseline: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))
