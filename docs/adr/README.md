@@ -265,3 +265,4 @@ Template: copy [0000-template.md](0000-template.md).
 | [0288](0288-the-sound-panel-only-what-is-needed.md) | The Sound panel: the level large with the mute switch, the sound as a live wave of the last 2 s, devices as pills, no title, summary or hints | proposed (2026-12-23) |
 | [0289](0289-the-wifi-panel-only-what-is-needed.md) | The Wi-Fi panel: the network large with its switch, one quality pill with the delay and live rates, no graph, no line of numbers, a check on the network in use | proposed (2026-12-23) |
 | [0290](0290-the-bluetooth-panel-and-hairlines.md) | The Bluetooth panel: headline with its switch, one card per device with a battery ring, no "Not trusted", no hints; fading hairlines part every panel | proposed (2026-12-23) |
+| [0291](0291-python-gobject-for-power-modes.md) | Install python-gobject so powerprofilesctl runs and the Battery panel shows Power mode | proposed (2026-12-23) |

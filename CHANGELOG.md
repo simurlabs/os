@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (Power mode missing; ADR 0291)
+
+- The Battery panel shows Power mode again: `python-gobject` is installed so `powerprofilesctl` runs. Test: `tests/baseline_test.sh`.
+
 ### Changed (The Bluetooth panel, and hairlines in every panel; ADR 0290)
 
 - The Bluetooth panel shows each connected device as a card with its battery as a ring round its icon and the percent large; saved and nearby devices as plain rows. No title, no "Not trusted", no countdown, no hints.

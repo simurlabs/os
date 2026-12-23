@@ -37,6 +37,9 @@ libnotify
 brightnessctl
 playerctl
 power-profiles-daemon
+# powerprofilesctl is Python and needs GObject; without it `simurvan
+# status` reads no power mode and the Battery panel hides Power mode (ADR 0291).
+python-gobject
 # Battery for the shell's status (Quickshell.Services.UPower).
 upower
 # fwupd (firmware updates, ADR 0221) is in BASE_TOOLS
