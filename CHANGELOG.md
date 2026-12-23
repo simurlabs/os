@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (No glow, and a calm, quick compositor; ADR 0273)
+
+- No window has a pale glow around its border any more: no window casts a shadow, in any theme.
+- The compositor avoids a fullscreen freeze on Intel graphics and screen blanking with VRR, keeps HDR screens in SDR for fullscreen, starts without waking extra services, makes window borders easier to grab, opens new windows to the right or below, and hides the pointer while typing.
+- Tests: `tests/hypr_look_test.sh`, the theme crate's tests.
+
 ### Changed (A mouse looks like a mouse; ADR 0276)
 
 - In the Bluetooth panel a mouse is drawn with its two buttons, so it no longer looks like a phone.

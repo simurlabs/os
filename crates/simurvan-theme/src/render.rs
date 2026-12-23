@@ -405,11 +405,6 @@ pub const COMPOSITOR_NIGHT: &str = "1A1D24";
 
 fn hyprland(t: &Theme) -> String {
     let c = &t.colors;
-    let (shadow_on, range, alpha) = match t.shape.shadow {
-        Shadow::None => (false, 0, "00"),
-        Shadow::Soft => (true, 24, "26"),
-        Shadow::Deep => (true, 32, "66"),
-    };
     let mut s = header(t, Target::Hyprland);
     let _ = write!(
         s,
@@ -424,12 +419,10 @@ hl.config({{
     }},
     decoration = {{
         rounding = {radius},
-        shadow = {{
-            enabled = {shadow_on},
-            range = {range},
-            render_power = 3,
-            color = \"rgba({ink}{alpha})\",
-        }},
+        -- No window casts a shadow (ADR 0273): in a dark theme it was a
+        -- glow of the theme's light ink around every window's border. The
+        -- theme's shadow is the shell's own (its panels), not windows'.
+        shadow = {{ enabled = false }},
     }},
     misc = {{
         background_color = \"rgb({night})\",
@@ -442,7 +435,6 @@ hl.config({{
         accent = c.accent.hex(),
         inactive = c.border.hex(),
         radius = t.shape.window_rounding,
-        ink = c.text.hex(),
         night = COMPOSITOR_NIGHT,
     );
     s
@@ -522,6 +514,22 @@ mod tests {
             .iter()
             .map(|(n, _)| builtin(n).expect("exists").expect("parses"))
             .collect()
+    }
+
+    /// ADR 0273: no window casts a shadow, in any built-in theme, whatever
+    /// its shell shadow: in a dark theme it was a glow around every border.
+    #[test]
+    fn no_window_casts_a_shadow() {
+        for th in all() {
+            let hypr = render(&th, Target::Hyprland);
+            assert!(
+                hypr.contains("shadow = { enabled = false },"),
+                "{}: {hypr}",
+                th.name
+            );
+            assert!(!hypr.contains("render_power"), "{}", th.name);
+            assert!(!hypr.contains("enabled = true"), "{}", th.name);
+        }
     }
 
     #[test]
