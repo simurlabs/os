@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (Sharp text at fractional scales; ADR 0280)
+
+- Text in X11 apps is no longer blurry on a screen scaled by 1.25 or another fraction: they now draw at the screen's own pixels.
+- Every font is smoothed in grayscale with light hinting, so text has no colour fringes at any scale.
+- Tests: `tests/fonts_sharp_test.sh`.
+
 ### Changed (Wi-Fi rows show the fan; ADR 0279)
 
 - Each network in the Wi-Fi panel now shows the same Wi-Fi fan as the bar, filled to that network's signal, instead of stepped bars.
