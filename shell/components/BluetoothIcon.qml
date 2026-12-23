@@ -23,8 +23,12 @@ Item {
     // Centred in a square of `size`; the strokes keep their width on
     // screen. Elsewhere it is drawn as it is.
     property bool fit: false
-    // Its ink on its grid, stroke included.
-    readonly property rect ink: Qt.rect(6.13, 0.15, 11.75, 23.7)
+    // Its ink on its grid, stroke included, in every state: the rune's
+    // height (its sharp ends reach past the round caps: 23.7 measured
+    // drawn), and as wide as the searching waves on the right (to 24.2),
+    // taken on both sides of the rune's middle (12), so the rune stays
+    // put when a state adds the dots or the waves.
+    readonly property rect ink: Qt.rect(-0.2, 0.15, 24.4, 23.7)
     readonly property real k: fit ? Math.min(21.75 / ink.width, 16.75 / ink.height) : 1
 
     readonly property string mode: !on ? "off" : connected ? "connected" : searching ? "searching" : "on"

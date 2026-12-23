@@ -33,7 +33,10 @@ stops short of the right), while every line icon keeps to 2 to 22.
    battery) fills its width; a tall one, the Bluetooth rune, fills its
    height. Fitted to the longer side alone, the rune stood a third taller
    than the fan and the speaker beside it and read as the biggest icon
-   on the bar (Saman). Each is centred in a square of `size`, and its
+   on the bar (Saman). An icon's `ink` covers every state it draws: the
+   rune's box reaches as far as the searching waves on the right and as
+   far on the left, so the rune never moves when the dots or the waves
+   come. Each is centred in a square of `size`, and its
    strokes are divided by the same factor, so they keep their width on
    screen. The battery is then square like the rest. Elsewhere (the
    Wi-Fi list, the volume OSD) the icons are drawn as before: `fit` is

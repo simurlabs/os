@@ -28,6 +28,8 @@ Rectangle {
         Item { width: sheet.s * 2; height: sheet.s * 2; C.SoundIcon { anchors.centerIn: parent; fit: true; muted: true; size: sheet.s; color: sheet.ink } }
         Item { width: sheet.s * 2; height: sheet.s * 2; C.BluetoothIcon { anchors.centerIn: parent; fit: true; on: true; size: sheet.s; color: sheet.ink } }
         Item { width: sheet.s * 2; height: sheet.s * 2; C.BluetoothIcon { anchors.centerIn: parent; fit: true; connected: true; size: sheet.s; color: sheet.ink } }
+        Item { width: sheet.s * 2; height: sheet.s * 2; C.BluetoothIcon { anchors.centerIn: parent; fit: true; searching: true; size: sheet.s; color: sheet.ink } }
+        Item { width: sheet.s * 2; height: sheet.s * 2; C.BluetoothIcon { anchors.centerIn: parent; fit: true; on: false; size: sheet.s; color: sheet.ink } }
         Item { width: sheet.s * 2; height: sheet.s * 2; C.BatteryIcon { anchors.centerIn: parent; fit: true; percent: 100; size: sheet.s; color: sheet.ink } }
         Item { width: sheet.s * 2; height: sheet.s * 2; C.BatteryIcon { anchors.centerIn: parent; fit: true; percent: 40; charging: true; size: sheet.s; color: sheet.ink } }
     }

@@ -118,13 +118,14 @@ def png(path):
     return w, h, rows
 w, h, rows = png(sys.argv[1])
 names = ["monitor", "bell", "bell-off", "moon", "coffee", "mic", "camera", "video", "play", "download",
-         "Wi-Fi", "Wi-Fi off", "sound", "sound muted", "Bluetooth", "Bluetooth connected", "battery", "battery charging"]
+         "Wi-Fi", "Wi-Fi off", "sound", "sound muted", "Bluetooth", "Bluetooth connected",
+         "Bluetooth searching", "Bluetooth off", "battery", "battery charging"]
 s, fails = 32, 0
 cell = 2 * s
 if w < cell * len(names):
     print(f"FAIL: the sheet is {w} px wide, not {cell * len(names)}")
     sys.exit(1)
-size = {}
+size, left = {}, {}
 for i, name in enumerate(names):
     xs, ys = [], []
     for y in range(cell):
@@ -139,7 +140,13 @@ for i, name in enumerate(names):
     lw, lh = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
     cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
     size[name] = (lw, lh)
-    centred = abs(cx - (s - 0.5)) <= 1.5 and abs(cy - (s - 0.5)) <= 1.5
+    left[name] = min(xs)
+    if name == "Bluetooth searching":
+        # The waves are on the right alone: the rune stays where it is
+        # in the other states, its left edge and its middle across.
+        centred = abs(min(xs) - left.get("Bluetooth", -9)) <= 1 and abs(cy - (s - 0.5)) <= 1.5
+    else:
+        centred = abs(cx - (s - 0.5)) <= 1.5 and abs(cy - (s - 0.5)) <= 1.5
     print(("ok   " if centred else "FAIL ") + f"{name}: {lw} x {lh} px, centre {cx:.1f}, {cy:.1f}")
     fails += not centred
 # The shell's own icons fill one box (ADR 0284): as wide as the display
