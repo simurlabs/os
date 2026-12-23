@@ -141,7 +141,10 @@ FocusScope {
             anchors.right: inUse.visible ? inUse.left : parent.right
             anchors.rightMargin: inUse.visible ? 10 : 0
             anchors.verticalCenter: parent.verticalCenter
-            visible: row.net && row.net.security !== "open" && !row.armed && !row.busy
+            // #348 review: a lock only where the network is known to be
+            // secured; a row whose security is not read yet (the live
+            // network before the list, ADR 0294) claims nothing.
+            visible: row.net && !!row.net.security && row.net.security !== "open" && !row.armed && !row.busy
             name: "lock"
             size: 13
             color: Theme.muted

@@ -57,7 +57,18 @@ Singleton {
         return Math.round(n / 1e3) + " kB";
     }
 
+    // #348 review: every reading remembers the network it was started on;
+    // one that ends after the network changed is dropped, never shown
+    // under the new network's name.
+    property string linkFor: ""
+    property string speedFor: ""
+    property bool linkAgain: false
     function refresh() {
+        if (linkProc.running) {
+            root.linkAgain = true;
+            return;
+        }
+        root.linkFor = root.ssid;
         linkProc.running = true;
     }
     function runSpeed() {
@@ -65,6 +76,7 @@ Singleton {
             return;
         root.speedError = "";
         root.speedRunning = true;
+        root.speedFor = root.ssid;
         speedProc.running = true;
     }
     function showQr() {
@@ -105,12 +117,88 @@ Singleton {
     onWatchingChanged: {
         if (watching) {
             refresh();
+            pingNow();
             if (presets.length === 0)
                 presetProc.running = true;
         } else {
             qr = null;
         }
     }
+
+    // ADR 0294: the network in use (Status.wifiSsid: live from
+    // NetworkManager, else the last list). The link and
+    // a ping are read as soon as it changes (and at start), open panel or
+    // not, so the panel opens on what is true now; what was measured on
+    // another network is dropped at once, never shown for this one.
+    readonly property string ssid: Status.wifiSsid
+    // The network the numbers were measured on. Dropped only when another
+    // network is in use: a moment without a word (NetworkManager still
+    // loading, a blink) and back to the same network keeps them.
+    property string measuredFor: ""
+    onSsidChanged: {
+        if (root.ssid === "" || root.ssid === root.measuredFor)
+            return;
+        root.measuredFor = root.ssid;
+        root.link = null;
+        root.gatewayPing = null;
+        root.internetPing = null;
+        root.speed = null;
+        root.speedError = "";
+        connectSettle.restart();
+    }
+    // NetworkManager says connected a moment before the address is set.
+    Timer {
+        id: connectSettle
+        interval: 1500
+        onTriggered: {
+            root.refresh();
+            root.pingNow();
+        }
+    }
+    Component.onCompleted: {
+        // The DNS presets never change: read once, so the panel names the
+        // DNS in use from its first frame.
+        presetProc.running = true;
+        if (root.ssid !== "") {
+            root.measuredFor = root.ssid;
+            refresh();
+            pingNow();
+        }
+    }
+    function pingNow() {
+        if (root.ssid === "")
+            return;
+        if (root.link && root.link.gateway)
+            root.pingGateway();
+        // #348 review: a ping still running for another network does not
+        // swallow this one: it runs again as soon as that one ends.
+        if (netPing.running) {
+            root.netPingAgain = true;
+        } else {
+            root.netPingFor = root.ssid;
+            netPing.running = true;
+        }
+    }
+    property bool gwPingAgain: false
+    function pingGateway() {
+        // #348 review: only a gateway this network has: never a stand-in
+        // address under the router's name.
+        if (!(root.link && root.link.gateway)) {
+            root.gwPingAgain = false;
+            return;
+        }
+        if (gwPing.running) {
+            root.gwPingAgain = true;
+            return;
+        }
+        root.gwPingFor = root.ssid;
+        gwPing.running = true;
+    }
+    property bool netPingAgain: false
+    // The network each ping was started on: a ping that ends after the
+    // network changed says nothing about the new one.
+    property string gwPingFor: ""
+    property string netPingFor: ""
 
     Timer {
         interval: 5000
@@ -128,16 +216,12 @@ Singleton {
             txFile.reload();
         }
     }
+    // While the panel is open, the delay is measured every 5 s.
     Timer {
-        interval: 10000
-        running: root.watching && root.link !== null
+        interval: 5000
+        running: root.watching && root.ssid !== ""
         repeat: true
-        triggeredOnStart: true
-        onTriggered: {
-            if (root.link && root.link.gateway)
-                gwPing.running = true;
-            netPing.running = true;
-        }
+        onTriggered: root.pingNow()
     }
     Timer {
         id: dnsLater
@@ -178,16 +262,23 @@ Singleton {
         command: ["simurvan", "net", "link"]
         stdout: StdioCollector {
             onStreamFinished: {
+                if (root.linkFor !== root.ssid)
+                    return;
+                // ADR 0294: a failed read keeps the last link.
                 try {
                     root.link = JSON.parse(text);
-                } catch (e) {
-                    root.link = null;
-                }
+                } catch (e) {}
+                if (root.link && root.link.gateway && root.gatewayPing === null)
+                    root.pingGateway();
                 if (root.dnsApplied) {
                     root.dnsApplied = false;
                     root.pendingDns = "";
                 }
             }
+        }
+        onExited: if (root.linkAgain) {
+            root.linkAgain = false;
+            root.refresh();
         }
     }
     Process {
@@ -208,10 +299,16 @@ Singleton {
         command: ["simurvan", "net", "ping", root.link && root.link.gateway ? root.link.gateway : "127.0.0.1"]
         stdout: StdioCollector {
             onStreamFinished: {
+                if (root.gwPingFor !== root.ssid)
+                    return;
                 try {
                     root.gatewayPing = JSON.parse(text);
                 } catch (e) {}
             }
+        }
+        onExited: if (root.gwPingAgain) {
+            root.gwPingAgain = false;
+            root.pingGateway();
         }
     }
     Process {
@@ -219,10 +316,16 @@ Singleton {
         command: ["simurvan", "net", "ping", "1.1.1.1"]
         stdout: StdioCollector {
             onStreamFinished: {
+                if (root.netPingFor !== root.ssid)
+                    return;
                 try {
                     root.internetPing = JSON.parse(text);
                 } catch (e) {}
             }
+        }
+        onExited: if (root.netPingAgain) {
+            root.netPingAgain = false;
+            root.pingNow();
         }
     }
     Process {
@@ -241,13 +344,16 @@ Singleton {
         command: ["simurvan", "net", "speed"]
         stdout: StdioCollector {
             onStreamFinished: {
+                if (root.speedFor !== root.ssid)
+                    return;
                 try {
                     root.speed = JSON.parse(text);
                 } catch (e) {}
             }
         }
         stderr: StdioCollector {
-            onStreamFinished: root.speedError = text.trim().replace(/^error: /, "")
+            onStreamFinished: if (root.speedFor === root.ssid)
+                root.speedError = text.trim().replace(/^error: /, "")
         }
         onExited: root.speedRunning = false
     }

@@ -70,8 +70,10 @@ for key, call in [("S", "Net.runSpeed()"), ("Q", "Net.showQr()"), ("D", "dns.for
 ok("1-9 connect, not while typing", "Qt.Key_1" in page and "!root.typing" in page)
 ok("typing in the DNS field counts as typing", "dnsField.input.activeFocus" in page)
 
-ok("nothing runs while the panel is closed but the byte counters (ADR 0271)",
-   all(("running: root.watching" in t) or ('running: root.device !== ""' in t and "rxFile.reload()" in t) for t in re.findall(r'Timer \{[^}]*\}', net) if "interval: 600" not in t)
+# changed (ADR 0294): besides, one link read and one ping when the network in use changes (a one-shot timer).
+ok("nothing repeats while the panel is closed but the byte counters (ADR 0271)",
+   all(("running: root.watching" in t) or ('running: root.device !== ""' in t and "rxFile.reload()" in t) for t in re.findall(r'Timer \{[^}]*\}', net) if "interval: 600" not in t and "id: connectSettle" not in t)
+   and "repeat" not in re.search(r'Timer \{\s*id: connectSettle[^}]*\}', net).group(0)
    and sum('running: root.device !== ""' in t for t in re.findall(r'Timer \{[^}]*\}', net)) == 1)
 ok("the panel starts and stops watching", "Net.watching = true" in page and "Net.watching = false" in page)
 ok("the byte counters come from /sys, not a process", "/statistics/rx_bytes" in net and "FileView" in net)
@@ -89,8 +91,8 @@ ok("every `simurvan net` call the shell makes exists", bool(calls) and calls <= 
 ok("qrencode is installed", '"qrencode"' in rd("crates/simurvan-system/src/baseline.rs").split("pub const BASE_TOOLS")[1].split("];")[0])
 ok("qrencode is not an aarch64 root until the lock carries it", "qrencode" not in base)
 ok("the shell knows whether qrencode is there", "property bool qrAvailable" in net and "command -v qrencode" in net)
-ok("Share shows only where qrencode is", re.search(r'id: shareRow[^}]*visible: Net\.link !== null && Net\.qrAvailable', page, re.S) is not None)
-ok("Q makes no code without qrencode", "event.key === Qt.Key_Q && !root.typing && Net.link && Net.qrAvailable" in page)
+ok("Share shows only where qrencode is", re.search(r'id: shareRow[^}]*visible: root\.activeNet !== null && Net\.qrAvailable', page, re.S) is not None)
+ok("Q makes no code without qrencode", "event.key === Qt.Key_Q && !root.typing && root.activeNet !== null && Net.qrAvailable" in page)
 
 # ADR 0211: the answer in words, one graph, tools as tiles, Saved first.
 tile = rd("shell/components/ToolTile.qml")
@@ -105,7 +107,7 @@ ok("0211: Left and Right walk the tiles, not while typing", "root.tiles.indexOf(
 ok("0211: DNS choices are chips, from the backend", "id: dnsChips" in page and "model: root.dnsOptions" in page)
 rows = rd("shell/services/WifiRows.js")
 ok("0211: saved networks come first, the one in use at the top (WifiRows.rows, run in shell_logic_test.sh)",
-   "WifiRows.rows(Status.networks)" in page and "all.filter(n => n.active)" in rows
+   "WifiRows.rows(root.nets)" in page and "all.filter(n => n.active)" in rows
    and ".concat(all.filter(n => !n.active && saved(n)), all.filter(n => !saved(n)))" in rows)
 ok("0211: the groups are headed Saved and In range", '"Saved"' in page and '"In range"' in page and "property string heading" in row)
 # changed (ADR 0289): no lock says open; the one in use wears a check.
@@ -124,6 +126,29 @@ ok("ADR 0268: off, the same fan, its outline alone, with one line across it",
 ok("ADR 0268: nothing else on it (no band)", "band" not in icon and "wifiBand" not in status and "band:" not in bar)
 ok("ADR 0268: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0268-the-wifi-icon-is-a-fan.md"))
    and "0268-the-wifi-icon-is-a-fan.md" in rd("docs/adr/README.md"))
+
+# ADR 0294: the panel opens on what is true, at once.
+status = rd("shell/services/Status.qml")
+traffic = rd("shell/services/Traffic.js")
+ok("ADR 0294: the network in use is NetworkManager's live word, not the last scan", "readonly property var nets: WifiRows.withLive(Status.networks, Status.liveWifi)" in page and "root.nets.find(n => n.active)" in page and "WifiRows.rows(root.nets)" in page and "Status.networks.find(" not in page)
+ok("ADR 0294: the list is read before the panel opens and when the network changes", "Component.onCompleted: scan(false)" in status and "onLiveSsidChanged: scan(false)" in status and 'readonly property string liveSsid: liveWifi !== null && liveWifi.ssid ? liveWifi.ssid : ""' in status)
+ok("ADR 0294: a scan asked for while one runs runs after it; a failed read keeps the list", "root.scanAgain = true;" in status and "root.scan(again);" in status and "catch (e) {}" in status and "catch (e) { root.networks = []; }" not in status)
+ok("ADR 0294: the tools stand from the first frame when connected", page.count("visible: root.activeNet !== null") >= 2 and "visible: Net.link !== null\n" not in page and "!root.typing && Net.link" not in page)
+ok("ADR 0294: link and ping read when the network changes and at start, the old network's numbers dropped", "readonly property string ssid: Status.wifiSsid" in net and "readonly property string wifiSsid: {" in status and "if (liveSsid !== \"\") return liveSsid;" in status and "onSsidChanged: {" in net and "if (root.ssid === \"\" || root.ssid === root.measuredFor)" in net and "root.internetPing = null;" in net and "connectSettle.restart();" in net and "presetProc.running = true;\n        if (root.ssid !== \"\") {" in net)
+ok("ADR 0294: a ping that ends after the network changed is not shown", "if (root.netPingFor !== root.ssid)" in net and "if (root.gwPingFor !== root.ssid)" in net and "root.netPingFor = root.ssid;" in net)
+ok("ADR 0294: the delay every 5 s while open, at once on opening", "interval: 5000\n        running: root.watching && root.ssid !== \"\"" in net and "pingNow();" in net)
+ok("ADR 0294: the DNS tile does not guess before the link and presets are read", '(Net.link === null && Net.pendingDns === "" && !root.customDns) || root.dnsOptions.findIndex(o => o.id === root.dnsNow) < 0 ? "…"' in page)
+ok("ADR 0294: a failed link read keeps the last link", "root.link = JSON.parse(text);\n                } catch (e) {}" in net)
+ok("ADR 0294: while measuring, the line's real rate; after, the answer in true digits", "Traffic.liveSpeed(Net.down, Net.up)" in page and "Traffic.speedWords(Net.speed.down_mbps, Net.speed.up_mbps)" in page and '"Measuring…"' not in page)
+ok("ADR 0294: the speed test probes, then measures only while bytes move", "fn transfer_rate" in rs and "fn sized_for" in rs and "%{time_starttransfer}" in rs and "%{time_pretransfer}" in rs and "bytes=25000000" not in rs)
+wrow = rd("shell/components/WifiRow.qml")
+ok("#348 review: a link or speed read that ends after the network changed is dropped", "root.linkFor = root.ssid;" in net and "if (root.linkFor !== root.ssid)" in net and "root.speedFor = root.ssid;" in net and "if (root.speedFor !== root.ssid)" in net and "onStreamFinished: if (root.speedFor === root.ssid)" in net)
+ok("#348 review: a ping or link read asked for while one runs runs right after it", "root.netPingAgain = true;" in net and "root.gwPingAgain = true;" in net and "root.linkAgain = true;" in net and net.count("onExited: if (root.") >= 3)
+ok("#348 review: the router is pinged only at its own address, never a stand-in", "if (!(root.link && root.link.gateway)) {\n            root.gwPingAgain = false;\n            return;\n        }" in net)
+ok("#348 review: no lock on a row whose security is not read yet", "visible: row.net && !!row.net.security && row.net.security !== \"open\" && !row.armed && !row.busy" in wrow)
+ok("#348 review: the estimate starts small and grows, so a slow line is measured", "fn estimate(" in rs and "estimate(|n| download(host, n), 100_000, 10_000_000)" in rs and "estimate(|n| upload(host, n), 50_000, 5_000_000)" in rs and "fn a_slow_line_is_measured_not_failed" in rs)
+ok("ADR 0294: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0294-the-wifi-panel-opens-on-what-is-true.md"))
+   and "0294-the-wifi-panel-opens-on-what-is-true.md" in rd("docs/adr/README.md"))
 
 n = len(fails)
 print(f"shell wifi: {passed[0]} passed, {n} failed")

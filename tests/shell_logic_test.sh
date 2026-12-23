@@ -513,8 +513,18 @@ ok("wifi rows: then the other saved ones, then the rest, each in its order", r.m
 ok("wifi rows: the one in use is in the Saved group even when not marked saved", saved(n("X", false, true)) && !saved(n("Y", false, false)) && rows([n("Y", false, false), n("X", false, true)])[0].ssid === "X");
 ok("0279: each row, its fan follows its signal as on the bar", levelOf(90) === 3 && levelOf(67) === 3 && levelOf(66) === 2 && levelOf(34) === 2 && levelOf(33) === 1 && levelOf(0) === 1 && levelOf(undefined) === 1);
 ok("wifi rows: no list is no rows", rows(undefined).length === 0 && rows([]).length === 0);
+const L = [n("Office", true, false), n("Home", true, true), n("Cafe", false, false)];
+const wl = withLive(L, { enabled: true, ssid: "Office", signal: 81 });
+ok("0294: the network in use is the live one, with its live signal", wl.filter(x => x.active).map(x => x.ssid).join() === "Office" && wl[0].signal === 81 && !wl[1].active && L[1].active);
+const wa = withLive([], { enabled: true, ssid: "Home", signal: 70 });
+ok("0294: before the list is read, the live network is a saved row on its own", wa.length === 1 && wa[0].ssid === "Home" && wa[0].active && wa[0].known && wa[0].signal === 70 && rows(wa)[0].ssid === "Home");
+ok("0294: Wi-Fi off, no row is in use", withLive(L, { enabled: false, ssid: null, signal: null }).every(x => !x.active));
+ok("0294: a live word naming no network never unmarks the list (not read yet is not Not connected)", withLive(L, { enabled: true, ssid: null, signal: null }).map(x => x.active).join() === "false,true,false");
+ok("0294: without a Wi-Fi device the list stands", withLive(L, null).map(x => x.active).join() === "false,true,false" && withLive(null, null).length === 0);
+const twin = withLive([n("Same", true, false), n("Same", false, false)], { enabled: true, ssid: "Same", signal: 50 });
+ok("0294: one row only is in use when two share a name", twin.filter(x => x.active).length === 1);
 ')
-check "wifi rows: the Wi-Fi page lists its rows from WifiRows.js, the Saved heading by saved()" bash -c 'grep -qF "import \"../../services/WifiRows.js\" as WifiRows" "$1" && grep -qF "WifiRows.rows(Status.networks)" "$1" && grep -qF "model: root.listed" "$1" && grep -qF "WifiRows.saved(modelData) ? \"Saved\"" "$1" && ! grep -qF "filter(n => !n.active)" "$1"' _ "$ROOT/shell/panels/pages/WifiPage.qml"
+check "wifi rows: the Wi-Fi page lists its rows from WifiRows.js, the Saved heading by saved()" bash -c 'grep -qF "import \"../../services/WifiRows.js\" as WifiRows" "$1" && grep -qF "WifiRows.rows(root.nets)" "$1" && grep -qF "model: root.listed" "$1" && grep -qF "WifiRows.saved(modelData) ? \"Saved\"" "$1" && ! grep -qF "filter(n => !n.active)" "$1"' _ "$ROOT/shell/panels/pages/WifiPage.qml"
 check "wifi rows: the row in use wears a check and still forgets on Delete twice (ADR 0289)" bash -c 'grep -qF "visible: row.net && row.net.active && !row.armed" "$1" && grep -qF "Status.forget(net.ssid)" "$1"' _ "$ROOT/shell/components/WifiRow.qml"
 
 # ---- ADR 0212: what the Bluetooth panel says
@@ -888,6 +898,8 @@ T=$ROOT/shell/services/Traffic.js
 tally < <(js "$T" '
 let c = empty();
 c = step(c, "1000", 10000);
+ok("0294: the speed in true digits", mbit(93.4) === "93" && mbit(4.24) === "4.2" && mbit(0) === "0" && mbit(undefined) === "0" && speedWords(93.4, 41.6) === "↓93 ↑42" && speedWords(4.2, 0.8) === "↓4.2 ↑0.8");
+ok("0294: while measuring, the way the bytes move now", liveSpeed(5e6, 1e5) === "↓40" && liveSpeed(1e5, 2.5e6) === "↑20" && liveSpeed(0, 0) === "↓0" && liveSpeed(undefined, undefined) === "↓0");
 ok("0271: the first reading draws nothing", c.history.length === 0 && c.last === 1000);
 c = step(c, "3000", 11000);
 ok("0271: bytes over one second", c.history.length === 1 && c.history[0] === 2000);

@@ -73,3 +73,23 @@ function pickDevice(devices, linkDevice) {
         return "";
     return linkDevice || "";
 }
+
+// ---- ADR 0294: the speed test in the fewest true digits.
+
+// Megabits a second as a tile says them: one decimal under 10, whole above.
+function mbit(v) {
+    if (!(v > 0))
+        return "0";
+    return v < 10 ? v.toFixed(1) : String(Math.round(v));
+}
+// The test's answer: "↓93 ↑41" (Mbit/s).
+function speedWords(downMbps, upMbps) {
+    return "↓" + mbit(downMbps) + " ↑" + mbit(upMbps);
+}
+// While the test runs, the rate the line moves right now, from the same
+// byte counters as the panel's rates: down while it downloads, up while it
+// uploads (whichever is moving more).
+function liveSpeed(downBps, upBps) {
+    const d = (downBps || 0) * 8 / 1e6, u = (upBps || 0) * 8 / 1e6;
+    return u > d ? "↑" + mbit(u) : "↓" + mbit(d);
+}
