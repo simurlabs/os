@@ -178,5 +178,10 @@ ok "  … the automatic power profiles among them (ADR 0261)" grep -qx 'enable s
 check "  … the power profiles unit is ordered after no unit of the daemon's" "" \
     "$(grep -E '^After=.*power-profiles-daemon' "$ROOT_DIR/system/usr/lib/systemd/system/simurvan-power-auto.service")"
 
+# ADR 0291: powerprofilesctl imports gi (GObject); without python-gobject it
+# fails, `simurvan status` reads no power mode and the Battery panel hides it.
+ok "powerprofilesctl's GObject is installed with the daemon (ADR 0291)" \
+    grep -qxF '    "python-gobject",' "$ROOT_DIR/crates/simurvan-system/src/baseline.rs"
+
 printf 'baseline: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))
