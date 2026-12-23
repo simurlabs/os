@@ -168,6 +168,15 @@ function withNow(points, percent, charging) {
     return out;
 }
 
+// Greptile on #340: where the graph draws, leaving r pixels clear on
+// every side the dot can reach (right, top and bottom), so the dot and its
+// halo are whole at 100% and at 0% alike. Returns { w, top, bottom }; a
+// share y in 0..1 sits at top + (1 - y) * (bottom - top).
+function plotArea(width, height, r) {
+    const top = r, bottom = Math.max(top, height - r);
+    return { w: Math.max(0, width - r), top: top, bottom: bottom };
+}
+
 // ADR 0286: a smooth curve through the points that never overshoots
 // (monotone cubic, Fritsch and Carlson): a charge that stays at 80% draws
 // flat, never a bump above it. Each segment as [x0, y0, c1x, c1y, c2x,

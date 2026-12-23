@@ -236,7 +236,8 @@ FocusScope {
             visible: root.has
             implicitHeight: big.implicitHeight
             Accessible.role: Accessible.StaticText
-            Accessible.name: root.percent + " percent. " + root.headline + (root.clock !== "" ? ". " + root.clock : "")
+            // The same urgent advice the eye reads ("Plug in now").
+            Accessible.name: root.percent + " percent. " + (root.warning !== "" ? root.warning + ". " : "") + root.headline + (root.clock !== "" ? ". " + root.clock : "")
             Row {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
@@ -353,9 +354,10 @@ FocusScope {
                     const p = pts;
                     if (!p || p.length < 2)
                         return;
-                    // Room for the dot's halo at the right and the top.
-                    const r = 8, w = width - r, top = r, h = height - top;
-                    const X = x => x * w, Y = y => top + (1 - y) * (h - 1);
+                    // Room for the dot's halo at the right, the top and the
+                    // bottom, so it is whole at 100% and at 0%.
+                    const r = 8, a = Battery.plotArea(width, height, r), w = a.w, top = a.top;
+                    const X = x => x * w, Y = y => top + (1 - y) * (a.bottom - top);
                     const segs = Battery.smoothSegments(p);
                     const curve = () => {
                         c.moveTo(X(segs[0][0]), Y(segs[0][1]));
@@ -438,7 +440,9 @@ FocusScope {
                     }
                     // Now: a dot in a soft halo, ringed by the panel's colour.
                     const e = p[p.length - 1], ex = X(e.x), ey = Y(e.y);
-                    const now = root.charging ? power : line;
+                    // The dot takes the colour the curve ends in: both read
+                    // the last point (on power while charging or plugged in).
+                    const now = e.charging ? power : line;
                     c.beginPath();
                     c.arc(ex, ey, 7.5, 0, Math.PI * 2);
                     c.fillStyle = Qt.alpha(now, 0.18);

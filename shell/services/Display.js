@@ -451,6 +451,15 @@ function pendingLine(screens, drafts, main, at) {
     return line.charAt(0).toUpperCase() + line.slice(1);
 }
 
+// Review of #341: whether item sits inside (or is) container, by its
+// parents; for the panel's first keyboard stop.
+function isInside(item, container) {
+    for (let p = item; p; p = p.parent)
+        if (p === container)
+            return true;
+    return false;
+}
+
 // ADR 0287: the text sizes worth offering: whole and quarter steps (1×,
 // 1.25×, 1.5×, 1.75×, 2× ...; a step is 1/120, so a quarter is 30), and
 // the ones in use or chosen, so a screen never loses the size it has. In
