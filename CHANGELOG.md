@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Wi-Fi rows show the fan; ADR 0279)
+
+- Each network in the Wi-Fi panel now shows the same Wi-Fi fan as the bar, filled to that network's signal, instead of stepped bars.
+- Tests: `tests/shell_logic_test.sh`, `tests/shell_wifi_test.sh`.
+
 ### Changed (No glow, and a calm, quick compositor; ADR 0273)
 
 - No window has a pale glow around its border any more: no window casts a shadow, in any theme.

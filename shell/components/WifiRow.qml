@@ -1,5 +1,6 @@
 import QtQuick
 import qs.services
+import "../services/WifiRows.js" as WifiRows
 
 // One Wi-Fi network (ADR 0204): its number (1 to 9 join from anywhere on
 // the page), its signal, its name and one quiet word. It answers like every
@@ -101,12 +102,14 @@ FocusScope {
             font.features: { "tnum": 1 }
             color: row.selected ? Theme.accent : Theme.muted
         }
-        SignalBars {
+        // The bar's own Wi-Fi fan, filled to the network's signal (ADR 0279).
+        WifiIcon {
             id: bars
             anchors.left: num.right
             anchors.leftMargin: num.visible ? 6 : 0
             anchors.verticalCenter: parent.verticalCenter
-            signal: row.net ? row.net.signal : 0
+            size: 18
+            level: WifiRows.levelOf(row.net ? row.net.signal : 0)
             color: row.selected ? Theme.accent : Theme.text
         }
         Label {
