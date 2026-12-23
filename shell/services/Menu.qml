@@ -115,6 +115,9 @@ Singleton {
         else if (kind === "shell" && name === "barmode") Ui.toggleBarMode();
         else if (kind === "shell" && name === "bartop") Ui.setBarEdge("top");
         else if (kind === "shell" && name === "barbottom") Ui.setBarEdge("bottom");
+        else if (kind === "shell" && name === "barleft") Ui.setBarEdge("left");
+        else if (kind === "shell" && name === "barright") Ui.setBarEdge("right");
+        else if (kind === "shell" && name === "barorder") Ui.resetBarOrder();
         else if (kind === "shell" && name === "earlier") { Ui.open("updates"); Updates.loadSnapshots(); }
         else if (kind === "sys") System.run(name);
         else if (kind === "toggle") {

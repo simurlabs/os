@@ -1,0 +1,111 @@
+.pragma library
+
+// The bar's cells in order (ADR 0282): three zones, the start (left, or the
+// top of a bar on a side), the centre and the end, each a list of cell ids.
+// Plain functions, so tests/shell_logic_test.sh runs them without
+// Quickshell.
+
+// The order the bar ships with: what you work in at the start, the time in
+// the middle, the machine at the end.
+const defaults = {
+    start: ["launcher", "workspaces", "project", "window", "focus"],
+    center: ["clock"],
+    end: ["media", "notifications", "dnd", "night", "awake", "mic", "shot", "record", "tray", "keyboard", "display", "sound", "bluetooth", "wifi", "battery", "updates"]
+};
+const zones = ["start", "center", "end"];
+
+function copy(order) {
+    return { start: order.start.slice(), center: order.center.slice(), end: order.end.slice() };
+}
+
+// A saved order made whole: ids the bar does not know are dropped, each id
+// is kept once (its first place), and an id the save does not name (a
+// cell added by an update) goes to its own zone, before the cell it
+// follows in the defaults, or at the zone's end.
+function normalize(saved, base) {
+    const d = base || defaults;
+    const known = [].concat(d.start, d.center, d.end);
+    const out = { start: [], center: [], end: [] };
+    const seen = {};
+    for (const z of zones) {
+        const list = saved && Array.isArray(saved[z]) ? saved[z] : [];
+        for (const id of list) {
+            if (typeof id !== "string" || known.indexOf(id) < 0 || seen[id]) continue;
+            seen[id] = true;
+            out[z].push(id);
+        }
+    }
+    for (const z of zones) {
+        d[z].forEach((id, i) => {
+            if (seen[id]) return;
+            seen[id] = true;
+            // Before the next default neighbour already placed in this zone.
+            let at = out[z].length;
+            for (let j = i + 1; j < d[z].length; j++) {
+                const k = out[z].indexOf(d[z][j]);
+                if (k >= 0) { at = k; break; }
+            }
+            out[z].splice(at, 0, id);
+        });
+    }
+    return out;
+}
+
+// The zone an id is in, or "".
+function zoneOf(order, id) {
+    for (const z of zones) if (order[z].indexOf(id) >= 0) return z;
+    return "";
+}
+
+// `id` moved into `zone`, before `beforeId` ("" for the zone's end). The
+// order given is not changed; a move onto itself gives an equal order.
+function move(order, id, zone, beforeId) {
+    if (zones.indexOf(zone) < 0 || zoneOf(order, id) === "" || id === beforeId) return copy(order);
+    const out = copy(order);
+    for (const z of zones) {
+        const i = out[z].indexOf(id);
+        if (i >= 0) out[z].splice(i, 1);
+    }
+    const at = beforeId ? out[zone].indexOf(beforeId) : -1;
+    out[zone].splice(at < 0 ? out[zone].length : at, 0, id);
+    return out;
+}
+
+function same(a, b) {
+    return zones.every(z => a[z].length === b[z].length && a[z].every((id, i) => b[z][i] === id));
+}
+
+// Where a dragged cell would land. `cells` are the cells shown, each
+// { id, zone, start, end } along the bar (x on a bar along an edge's
+// length, y on a side), in order; `empty` gives an empty zone's place
+// ({ start: 120, center: 800, end: 1500 }). The dragged cell itself is
+// left out by the caller. Gives { zone, before } (before "" for the end of
+// the zone) for the slot nearest to `pos`.
+function slotAt(cells, empty, pos) {
+    let best = null;
+    const take = (zone, before, at) => {
+        const d = Math.abs(pos - at);
+        if (!best || d < best.d) best = { zone: zone, before: before, d: d };
+    };
+    for (const z of zones) {
+        const own = cells.filter(c => c.zone === z);
+        if (own.length === 0) {
+            if (empty && empty[z] !== undefined) take(z, "", empty[z]);
+            continue;
+        }
+        own.forEach(c => take(z, c.id, c.start));
+        take(z, "", own[own.length - 1].end);
+    }
+    return best ? { zone: best.zone, before: best.before } : null;
+}
+
+// The screen edge nearest to a point on a w x h screen: where a dragged
+// bar lands. A tie goes to the bottom, then the top: a bar along a long
+// edge is the usual one.
+const edges = ["bottom", "top", "left", "right"];
+function edgeAt(x, y, w, h) {
+    const d = { bottom: h - y, top: y, left: x, right: w - x };
+    let best = "bottom";
+    for (const e of edges) if (d[e] < d[best]) best = e;
+    return best;
+}

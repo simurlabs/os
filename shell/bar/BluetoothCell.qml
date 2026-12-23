@@ -19,7 +19,6 @@ BarCell {
     letter: "B"
     label: "Bluetooth, " + (!on ? "off" : connected > 0 ? connected + " connected" : adapter.discovering ? "searching" : "on")
     BluetoothIcon {
-        anchors.verticalCenter: parent.verticalCenter
         on: root.on
         connected: root.connected > 0
         searching: root.on && root.adapter.discovering

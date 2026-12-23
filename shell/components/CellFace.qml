@@ -114,10 +114,12 @@ Item {
     }
     Rectangle {
         id: threadLine
-        x: 0
-        y: Ui.barOnTop ? root.height - height : 0
-        width: root.width
-        height: 2
+        // On the bar's edge toward the desktop, wherever the bar sits
+        // (ADR 0282): its length along the bar.
+        x: Ui.barEdge === "left" ? root.width - width : 0
+        y: Ui.barEdge === "top" ? root.height - height : 0
+        width: Ui.barVertical ? 2 : root.width
+        height: Ui.barVertical ? root.height : 2
         opacity: 0
         antialiasing: false
         color: Theme.accent

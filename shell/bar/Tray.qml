@@ -8,11 +8,13 @@ import qs.components
 // The system tray (ADR 0187): one square per app that lives in the
 // background. Click: the app's own action. Right click (or an app that only
 // has a menu): its menu, drawn by the shell in the shell's look, never a
-// foreign menu.
-Row {
+// foreign menu. A row along a bar on the top or the bottom, a column on a
+// side (ADR 0282).
+Grid {
     id: root
     property var barWindow: null
-    height: parent ? parent.height : 34
+    rows: Ui.barVertical ? -1 : 1
+    columns: Ui.barVertical ? 1 : -1
     // Bar.qml's Loader sizes the tray by this (ADR 0263).
     readonly property bool shown: SystemTray.items.values.length > 0
     visible: shown
@@ -22,8 +24,8 @@ Row {
         Item {
             id: cell
             required property var modelData
-            width: 34
-            height: root.height
+            width: Ui.barThickness
+            height: Ui.barThickness
             Accessible.role: Accessible.Button
             Accessible.name: modelData.tooltipTitle || modelData.title || modelData.id
             // Answers like every bar cell (ADR 0256); open while its menu is.

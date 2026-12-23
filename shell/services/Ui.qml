@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "BarOrder.js" as BarOrder
 
 // Which panel is open. One panel at a time; the rail's switcher is separate
 // so SUPER+P works while a panel is closed.
@@ -84,17 +85,44 @@ Singleton {
     // its letter. SUPER+X; Esc, SUPER+X again or a click elsewhere ends it.
     property bool barMode: false
 
-    // Where the bar sits (ADR 0191): "bottom" or "top". Dragged there with
-    // the mouse, Shift+↑/↓ in bar mode, or the menu; kept across restarts.
+    // Where the bar sits (ADR 0191, 0282): "bottom", "top", "left" or
+    // "right". Dragged there with the mouse, Shift+arrows in bar mode, or
+    // the menu; kept across restarts with the order of its cells.
     property string barEdge: "bottom"
     readonly property bool barOnTop: barEdge === "top"
+    readonly property bool barVertical: barEdge === "left" || barEdge === "right"
+    // How thick the bar is: its height along the top or the bottom, its
+    // width on a side.
+    readonly property int barThickness: Layers.bar.height || 34
+    // A popup from a bar cell (a tip, a tray menu) opens toward the
+    // desktop: this edge of the cell, and that way.
+    readonly property int barInward: barEdge === "top" ? Edges.Bottom : barEdge === "left" ? Edges.Right : barEdge === "right" ? Edges.Left : Edges.Top
+    // The popup's offset from the cell by `gap` toward the desktop.
+    function barGapX(gap) { return barEdge === "left" ? gap : barEdge === "right" ? -gap : 0; }
+    function barGapY(gap) { return barEdge === "top" ? gap : barEdge === "bottom" ? -gap : 0; }
+    // The bar's cells in three zones (ADR 0282, BarOrder.js), moved by
+    // dragging a cell along the bar.
+    property var barOrder: BarOrder.normalize(null)
     readonly property string barStateFile: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/simurvan/bar.json"
-    function setBarEdge(edge) {
-        if (edge !== "top" && edge !== "bottom") return;
-        if (root.barEdge === edge) return;
-        root.barEdge = edge;
+    function saveBar() {
         Quickshell.execDetached(["mkdir", "-p", root.barStateFile.replace(/\/[^\/]*$/, "")]);
-        barStore.setText(JSON.stringify({ edge: edge }) + "\n");
+        barStore.setText(JSON.stringify({ edge: root.barEdge, order: root.barOrder }) + "\n");
+    }
+    function setBarEdge(edge) {
+        if (BarOrder.edges.indexOf(edge) < 0 || root.barEdge === edge) return;
+        root.barEdge = edge;
+        root.saveBar();
+    }
+    // A cell moved into a zone, before another cell ("" for the end).
+    function moveBarCell(id, zone, beforeId) {
+        const next = BarOrder.move(root.barOrder, id, zone, beforeId);
+        if (BarOrder.same(next, root.barOrder)) return;
+        root.barOrder = next;
+        root.saveBar();
+    }
+    function resetBarOrder() {
+        root.barOrder = BarOrder.normalize(null);
+        root.saveBar();
     }
     FileView {
         id: barStore
@@ -104,7 +132,8 @@ Singleton {
         onLoaded: {
             try {
                 const o = JSON.parse(text());
-                if (o && (o.edge === "top" || o.edge === "bottom")) root.barEdge = o.edge;
+                if (o && BarOrder.edges.indexOf(o.edge) >= 0) root.barEdge = o.edge;
+                if (o && o.order) root.barOrder = BarOrder.normalize(o.order);
             } catch (e) {}
         }
     }

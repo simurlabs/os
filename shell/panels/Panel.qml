@@ -42,9 +42,10 @@ PanelWindow {
         height: win.height
         Region {
             intersection: Intersection.Subtract
-            y: Ui.barOnTop ? 0 : win.height - win.barHeight
-            width: win.width
-            height: win.barHeight
+            x: Ui.barEdge === "right" ? win.width - win.barHeight : 0
+            y: Ui.barEdge === "bottom" ? win.height - win.barHeight : 0
+            width: Ui.barVertical ? win.barHeight : win.width
+            height: Ui.barVertical ? win.height : win.barHeight
         }
     }
     WlrLayershell.namespace: "simurvan-panel"
@@ -98,7 +99,7 @@ PanelWindow {
     Surface {
         id: card
         visible: win.open
-        transformOrigin: Ui.barOnTop ? Item.Top : Item.Bottom
+        transformOrigin: Ui.barEdge === "top" ? Item.Top : Ui.barEdge === "left" ? Item.Left : Ui.barEdge === "right" ? Item.Right : Item.Bottom
         // The panels section (ADR 0028 layers).
         // ADR 0187: over the bar's cell that opens it, square to the bar,
         // never off the screen; the keys panel (no cell) in the middle.
@@ -111,16 +112,26 @@ PanelWindow {
         // with `sheet: true`: calendar, keys, about, new project) keeps its
         // own size.
         readonly property bool sheet: page.item ? page.item.sheet === true : false
-        readonly property int space: win.height - barHeight - 48
+        // On a bar on a side (ADR 0282) the card stands beside its cell,
+        // centred on it along the bar, as it stands over it on the top or
+        // the bottom.
+        readonly property bool side: Ui.barVertical
+        readonly property int space: side ? win.height - 48 : win.height - barHeight - 48
         width: sheet ? page.item.preferredWidth : Ui.panelWidth
         height: Math.min(page.item ? page.item.implicitHeight + 36 : 200, sheet ? space : Math.min(Ui.panelMaxHeight, space))
         x: {
             const w = win.width;
+            if (side) return Ui.barEdge === "left" ? barHeight + 8 : w - width - barHeight - 8;
             const want = anchorX < 0 ? (w - width) / 2 : anchorX - width / 2;
             return Math.round(Math.max(8, Math.min(want, w - width - 8)));
         }
         // Square to the bar, on whichever edge it sits (ADR 0191).
-        y: Ui.barOnTop ? barHeight + 8 : parent.height - height - barHeight - 8
+        y: {
+            if (!side) return Ui.barOnTop ? barHeight + 8 : parent.height - height - barHeight - 8;
+            const h = parent.height;
+            const want = anchorX < 0 ? (h - height) / 2 : anchorX - height / 2;
+            return Math.round(Math.max(8, Math.min(want, h - height - 8)));
+        }
 
         // Swallow clicks so they do not close the panel.
         MouseArea { anchors.fill: parent }
