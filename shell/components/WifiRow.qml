@@ -128,8 +128,9 @@ FocusScope {
         }
         Label {
             id: tail
-            anchors.right: lock.visible ? lock.left : inUse.visible ? inUse.left : parent.right
-            anchors.rightMargin: lock.visible ? 8 : 0
+            anchors.right: lock.visible ? lock.left : forgetX.visible ? forgetX.left : inUse.visible ? inUse.left : parent.right
+            // #352 review: a name never runs beneath the lock, the ✕ or the check.
+            anchors.rightMargin: lock.visible || forgetX.visible ? 8 : 0
             anchors.verticalCenter: parent.verticalCenter
             // ADR 0289: words only for what is happening (joining, about to
             // forget); the one in use wears a check, a lock says secured.
