@@ -24,6 +24,8 @@ FocusScope {
     // on each side, so the page is as tall as it is wide.
     readonly property int largest: 820
     readonly property int preferredWidth: Math.max(560, Math.min(largest, Screen.height > 0 ? Screen.height - 120 : largest))
+    // A sheet keeps its own size (ADR 0274).
+    readonly property bool sheet: true
     // The words around the month grow with the square, so the header and
     // the weekdays keep the same weight beside the days (ADR 0216).
     readonly property real k: preferredWidth / 600

@@ -10,6 +10,11 @@ versioning: [SemVer](https://semver.org).
 - The Battery panel's graph now shows the last 24 hours instead of six, so the time on the charger and on battery read at a glance.
 - Tests: `tests/shell_battery_test.sh`.
 
+### Changed (One width for every panel; ADR 0274)
+
+- Every panel opened from the bar is now the same width, 440 px, so moving from one cell to the next no longer makes the card jump. A long page scrolls inside the card and keeps the chosen row in view. Calendar, the keys list, About and New project keep their own size.
+- Tests: `tests/shell_panel_size_test.sh`.
+
 ### Changed (The Bluetooth icon says its state; ADR 0272)
 
 - The bar's Bluetooth icon shows a dot on each side when a device is connected, waves while searching, and a line across when off. The number beside it is gone.

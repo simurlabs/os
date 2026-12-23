@@ -27,7 +27,6 @@ import "../../services/Notify.js" as Notify
 FocusScope {
     id: root
     property Item first: dndRow
-    readonly property int preferredWidth: 440
     implicitHeight: col.implicitHeight
     readonly property var groups: Notify.groups(Notifications.rows)
     // Apps opened past their first three.
