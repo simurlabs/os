@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The battery graph shows the day; ADR 0277)
+
+- The Battery panel's graph now shows the last 24 hours instead of six, so the time on the charger and on battery read at a glance.
+- Tests: `tests/shell_battery_test.sh`.
+
 ### Changed (The Bluetooth icon says its state; ADR 0272)
 
 - The bar's Bluetooth icon shows a dot on each side when a device is connected, waves while searching, and a line across when off. The number beside it is gone.
