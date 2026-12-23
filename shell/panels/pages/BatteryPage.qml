@@ -11,7 +11,7 @@ import "../../services/Battery.js" as Battery
 // Battery (ADR 0201, ADR 0215), plain and calm (ADR 0200). The answer
 // first: how long, in words, and under it the percent, the clock time it
 // lasts until or fills by, and the power flowing; low is said with what to
-// do. Then the charge, the last six hours as a graph with the time on
+// do. Then the charge, the last day (ADR 0277) as a graph with the time on
 // power shaded, the power mode with one line on what it does, Automatic
 // (ADR 0261: the mode follows the charger and the battery) as a switch,
 // stopping the charge at 80 percent as a switch (where the battery allows
@@ -46,9 +46,11 @@ FocusScope {
     readonly property string subline: Battery.subline(root.state, root.now)
     readonly property string warning: Battery.warning(root.percent, root.charging, root.plugged)
 
-    // The last six hours, from UPower's own history (read when the panel
+    // The last 24 hours (ADR 0277): a whole day shows the charge, the
+    // night on the charger and the day on battery in one look. From
+    // UPower's own history (read when the panel
     // opens and every five minutes while it is open).
-    readonly property int hours: 6
+    readonly property int hours: 24
     property var history: []
     Process {
         id: readHistory
@@ -67,7 +69,7 @@ FocusScope {
     function readPast() {
         if (root.packPath === "" || readHistory.running) return;
         readHistory.command = ["busctl", "--system", "--json=short", "call", "org.freedesktop.UPower", root.packPath,
-            "org.freedesktop.UPower.Device", "GetHistory", "suu", "charge", String(root.hours * 3600), "120"];
+            "org.freedesktop.UPower.Device", "GetHistory", "suu", "charge", String(root.hours * 3600), "144"];
         readHistory.running = true;
     }
     Timer { interval: 300000; running: true; repeat: true; onTriggered: root.readPast() }
@@ -253,7 +255,7 @@ FocusScope {
             }
         }
 
-        // The last six hours: the charge as a line, the time on power
+        // The last day: the charge as a line, the time on power
         // shaded, and the stop mark when the limit is on.
         Item {
             id: past
