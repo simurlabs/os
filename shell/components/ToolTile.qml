@@ -54,10 +54,14 @@ FocusScope {
         id: hover
     }
     Row {
+        id: compactRow
         visible: root.compact
         anchors.centerIn: parent
+        // #352 review: the row stays inside its button at any text size.
+        width: Math.min(implicitWidth, root.width - 16)
         spacing: 7
         Icon {
+            id: compactIcon
             anchors.verticalCenter: parent.verticalCenter
             name: root.icon
             size: 16
@@ -67,6 +71,8 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             // What it holds now says more than its name, when it holds one.
             text: root.value !== "" ? root.value : root.title
+            width: Math.min(implicitWidth, compactRow.width - compactIcon.width - compactRow.spacing)
+            elide: Text.ElideRight
             strong: true
             font.features: {
                 "tnum": 1
