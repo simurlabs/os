@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (One glass that glides; ADR 0299)
+
+- In every list (Wi-Fi, Bluetooth, notifications, the keyboard layouts), one glass now glides to the row under the pointer instead of each row lighting up on its own. It is there at once the first time, glides between rows, and stands still with reduced motion.
+- Tests: `tests/shell_glide_test.sh`.
+
 ### Changed (The shell answers in glass; ADR 0298)
 
 - Every row, tile, button, tab and segment answers the pointer the same way: a soft glass tinted by the theme's text with a faint edge, a little deeper when pressed. Rows are also lit from above and glow softly where the pointer is. The keyboard's place is the accent's glass, so it never looks like the pointer's.

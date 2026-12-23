@@ -21,7 +21,23 @@ Item {
     // Kept for rows that set it (ADR 0297); every row wears the glass now.
     property bool ring: true
     readonly property bool hovered: hover.hovered
-    readonly property bool lit: hovered && !armed
+    // ADR 0299: in a list that glides, the list's one glass answers the
+    // pointer; this row only tells it where to go.
+    readonly property Item list: {
+        for (let p = parent; p; p = p.parent)
+            if (p.glideTo !== undefined)
+                return p.glide ? p : null;
+        return null;
+    }
+    onHoveredChanged: if (list) {
+        if (hovered)
+            list.glideTo(root);
+        else
+            list.glideAway(root);
+    }
+    // Where the pointer is on the row, for the list's glass to light.
+    readonly property point pointer: hover.point.position
+    readonly property bool lit: hovered && !armed && !list
     anchors.fill: parent
     anchors.leftMargin: -8
     anchors.rightMargin: -8
@@ -41,7 +57,7 @@ Item {
         anchors.fill: parent
         // Softly rounded inside the square panel (ADR 0246).
         radius: Theme.radiusSmall
-        color: root.armed ? Theme.dangerSoft : root.selected ? Theme.cursorFill : root.lit && press.pressed ? Theme.glassPressed : root.lit ? Theme.glassHover : "transparent"
+        color: root.armed ? Theme.dangerSoft : root.selected ? Theme.cursorFill : root.list && root.hovered && press.pressed ? Theme.glassHover : root.lit && press.pressed ? Theme.glassPressed : root.lit ? Theme.glassHover : "transparent"
         border.width: root.armed ? 0 : 1
         border.color: root.selected ? Theme.cursorEdge : root.lit ? Theme.glassEdge : "transparent"
         Behavior on color {
@@ -101,7 +117,7 @@ Item {
         // centred on the pointer; built only for the row under the
         // pointer, so a list of rows costs nothing at rest.
         Loader {
-            active: root.hovered && !Theme.reducedMotion
+            active: root.lit && !Theme.reducedMotion
             sourceComponent: Light {
                 tint: Theme.text
                 size: 180

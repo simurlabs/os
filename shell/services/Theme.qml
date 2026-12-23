@@ -93,6 +93,8 @@ Singleton {
     // Arriving is quick, leaving is soft (ADR 0298).
     readonly property int glassIn: reducedMotion ? 0 : 90
     readonly property int glassOut: reducedMotion ? 0 : 240
+    // ADR 0299: the list's glass glides to the next row in this.
+    readonly property int glide: reducedMotion ? 0 : 180
 
     // The Themes room (ADR 0251) tries a theme on: the whole shell wears
     // it until it is kept or put back. The theme in use waits in `worn`;
