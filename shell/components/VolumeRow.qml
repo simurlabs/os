@@ -132,11 +132,18 @@ FocusScope {
         // ADR 0246: a rounded track and a round knob that follow the hand
         // in the same frame (no easing behind the pointer).
         Rectangle { anchors.fill: parent; radius: height / 2; color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14) }
+        // ADR 0287: the level in the accent, a gentle gradient as the
+        // panels' pills (ADR 0286); muted, quiet.
         Rectangle {
             width: track.full * Math.min(root.muted ? 0 : root.value, 100)
             height: parent.height
             radius: height / 2
-            color: root.ink
+            color: root.muted ? Theme.muted : Theme.accent
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: root.muted ? Theme.muted : Theme.accent }
+                GradientStop { position: 1; color: root.muted ? Theme.muted : Qt.lighter(Theme.accent, 1.22) }
+            }
         }
         Rectangle {
             visible: !root.muted && root.value > 100
@@ -156,6 +163,15 @@ FocusScope {
             color: Theme.muted
         }
         // The knob: where the level stands, round (ADR 0246).
+        // A soft halo under the knob while it is chosen or held.
+        Rectangle {
+            visible: !root.muted && (root.selected || knobMouse.pressed)
+            anchors.centerIn: knob
+            width: knob.width + 12
+            height: width
+            radius: width / 2
+            color: Qt.alpha(Theme.accent, 0.18)
+        }
         Rectangle {
             id: knob
             readonly property real at: track.full * (root.muted ? 0 : Math.min(root.value, root.max))
@@ -164,11 +180,12 @@ FocusScope {
             width: root.selected ? 18 : 16
             height: width
             radius: width / 2
-            color: root.muted ? Theme.muted : (root.value > 100 ? Theme.warning : root.ink)
+            color: root.muted ? Theme.muted : (root.value > 100 ? Theme.warning : Qt.lighter(Theme.accent, 1.22))
             border.color: Theme.surface
-            border.width: 2
+            border.width: 3
         }
         MouseArea {
+            id: knobMouse
             anchors.fill: parent
             anchors.topMargin: -10
             anchors.bottomMargin: -8

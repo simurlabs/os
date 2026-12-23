@@ -450,3 +450,11 @@ function pendingLine(screens, drafts, main, at) {
     const line = parts.join(", ");
     return line.charAt(0).toUpperCase() + line.slice(1);
 }
+
+// ADR 0287: the text sizes worth offering: whole and quarter steps (1×,
+// 1.25×, 1.5×, 1.75×, 2× ...; a step is 1/120, so a quarter is 30), and
+// the ones in use or chosen, so a screen never loses the size it has. In
+// their order.
+function niceScales(steps, keep) {
+    return (steps || []).filter(x => x % 30 === 0 || (keep || []).indexOf(x) >= 0);
+}

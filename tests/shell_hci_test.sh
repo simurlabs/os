@@ -85,10 +85,12 @@ ok("a choice is chosen by a fill, not a ring in the frame", "FocusRing" not in s
 # ADR 0203: Display follows ADR 0200.
 dsp = rd("shell/panels/pages/DisplayPage.qml")
 # changed (ADR 0214): the large line is the screen's name, 22 px like Sound
-ok("Display opens with one large summary line", "id: summary" in dsp and "22 * Appearance.textScale" in dsp)
+# changed (ADR 0287): no large line; what is said shows only while there is something to say.
+ok("Display says only what there is to say", "id: summary" in dsp and "22 * Appearance.textScale" not in dsp)
 ok("Display says what happened on the summary", 'summary.say("Kept")' in dsp and 'summary.say("Put back")' in dsp)
 # changed (ADR 0214): Enter tries a change (A still does)
-ok("Display keys follow the chosen row", "hints: root.hints" in dsp and '["Enter", "Try it"]' in dsp)
+# changed (ADR 0287): no key hints row; the keys still work.
+ok("Display keys still work with no hints row", "KeyHints" not in dsp and "root.makeMain();" in dsp and "root.apply();" in dsp)
 ok("Display keeps the keyboard", "onActiveFocusItemChanged" in dsp and "KeyNavigation" not in dsp)
 # changed (ADR 0214): the rows show every choice as a chip instead of arrows
 ok("Display rows show their choices, Left and Right move them", "component ChoiceRow" in dsp and "Qt.Key_Left || k === Qt.Key_H" in dsp)
