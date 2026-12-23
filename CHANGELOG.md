@@ -5,11 +5,6 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
-### Fixed (Icons sharp at fractional scales; ADR 0281)
-
-- The bar's and panels' icons are no longer soft on a screen scaled by 1.25 or another fraction.
-- Tests: `tests/shell_icons_smooth_test.sh`.
-
 ### Fixed (Sharp text at fractional scales; ADR 0280)
 
 - Text in X11 apps is no longer blurry on a screen scaled by 1.25 or another fraction: they now draw at the screen's own pixels.

@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Window
 import QtQuick.Shapes
 
 // The battery (ADR 0270), as the Wi-Fi fan and the speaker (ADR 0268,
@@ -36,30 +35,11 @@ Item {
         return "M" + x.toFixed(2) + " " + y.toFixed(2) + "H" + (x + w).toFixed(2) + "V" + (y + h).toFixed(2) + "H" + x.toFixed(2) + "Z";
     }
 
-    implicitWidth: Math.round(26 * u * dpr) / dpr
-    implicitHeight: Math.round(size * dpr) / dpr
+    implicitWidth: 26 * u
+    implicitHeight: size
     layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
     layer.samples: 4
-    // ADR 0281: one texel for each pixel of the screen, read as it is (a
-    // smoothed layer went soft at a fractional scale such as 1.25).
-    // The window's own ratio (1.25), not the screen's whole number above
-    // it (Screen.devicePixelRatio can say 2 for a window drawn at 1.25).
-    Loader {
-        id: windowRatio
-        source: "WindowRatio.qml"
-    }
-    readonly property real dpr: windowRatio.item && windowRatio.item.ratio > 0 ? windowRatio.item.ratio : (Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1)
-    // Shown at its own size, the layer is read texel for texel; scaled by
-    // a parent (a press, the bar's shrink) it is smoothed, so no row or
-    // column is skipped while it moves.
-    readonly property real sceneScale: {
-        let s = root.scale;
-        for (let p = root.parent; p; p = p.parent)
-            s *= p.scale;
-        return s;
-    }
-    layer.textureSize: Qt.size(Math.round(width * dpr), Math.round(height * dpr))
-    layer.smooth: Math.abs(root.sceneScale - 1) > 0.001
+    layer.smooth: true
 
     Shape {
         width: 26
