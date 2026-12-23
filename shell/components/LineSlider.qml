@@ -50,7 +50,10 @@ Item {
             width: parent.width
             height: 4
             radius: height / 2
-            color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14)
+            // ADR 0302: the groove is the shell's glass.
+            color: Theme.glassHover
+            border.width: 1
+            border.color: Theme.glassEdge
         }
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter

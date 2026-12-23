@@ -126,6 +126,8 @@ jobs:
       - run: bash tests/shell_rolling_test.sh
       # ADR 0301: a page arrives in layers.
       - run: bash tests/shell_arrival_test.sh
+      # ADR 0302: glass sliders.
+      - run: bash tests/shell_sliders_test.sh
       # ADR 0201: the Battery panel.
       - run: bash tests/shell_battery_test.sh
       # ADR 0203: the Display panel.

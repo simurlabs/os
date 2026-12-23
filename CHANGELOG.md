@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Glass sliders; ADR 0302)
+
+- Slider grooves are the shell's glass. While you drag a sound slider, its value shows just above the knob, and on a boosted output the slider holds at 100% for a moment so full is easy to find.
+- Tests: `tests/shell_sliders_test.sh`.
+
 ### Changed (A page arrives in layers; ADR 0301)
 
 - When a panel opens, its parts arrive in order: the answer first, then the readings, the tools and the list, each rising a little as it fades in. It is all over within 150 ms, and with reduced motion the page is simply there.
