@@ -41,6 +41,8 @@ ok("Feel: a 1 px edge that never relayouts (always 1, coloured by state)", "bord
 ok("Feel: lit from above by a fine line fading to the ends", "color: Theme.glassSheen" in feel and "orientation: Gradient.Horizontal" in feel)
 ok("Feel: a still light under the pointer, the shell's own Light, clipped to the row", "Light {" in feel and "period: 0" in feel and "drift: 0" in feel
    and "cx: hover.point.position.x" in feel and "clip: true" in feel and "!Theme.reducedMotion" in feel)
+ok("Feel: the light is built only for the row under the pointer", "active: root.hovered && !Theme.reducedMotion" in feel and "sourceComponent: Light {" in feel)
+ok("Feel: fades by render-thread animators, never script per frame", "NumberAnimation" not in feel and feel.count("OpacityAnimator") >= 2)
 ok("Feel: quick in, soft out", "root.lit || root.selected ? Theme.glassIn : Theme.glassOut" in feel)
 ok("Feel: busy and armed answers kept", "color: Theme.accent" in feel and "Theme.dangerSoft" in feel)
 

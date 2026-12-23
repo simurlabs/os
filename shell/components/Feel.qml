@@ -80,7 +80,7 @@ Item {
             }
         }
         Behavior on opacity {
-            NumberAnimation {
+            OpacityAnimator {
                 duration: root.lit ? Theme.glassIn : Theme.glassOut
             }
         }
@@ -93,20 +93,24 @@ Item {
         clip: true
         opacity: root.lit && !root.selected && !Theme.reducedMotion ? 1 : 0
         Behavior on opacity {
-            NumberAnimation {
+            OpacityAnimator {
                 duration: root.lit ? Theme.glassIn : Theme.glassOut
             }
         }
         // ADR 0298: the shell's own radial light (Light.qml), still,
-        // centred on the pointer.
-        Light {
-            tint: Theme.text
-            size: 180
-            strength: 0.10
-            drift: 0
-            period: 0
-            cx: hover.point.position.x - 1
-            cy: hover.point.position.y - 1
+        // centred on the pointer; built only for the row under the
+        // pointer, so a list of rows costs nothing at rest.
+        Loader {
+            active: root.hovered && !Theme.reducedMotion
+            sourceComponent: Light {
+                tint: Theme.text
+                size: 180
+                strength: 0.10
+                drift: 0
+                period: 0
+                cx: hover.point.position.x - 1
+                cy: hover.point.position.y - 1
+            }
         }
     }
 
@@ -119,7 +123,7 @@ Item {
         height: 2
         color: Theme.accent
         x: 0
-        NumberAnimation on x {
+        XAnimator on x {
             running: root.busy && !Theme.reducedMotion
             loops: Animation.Infinite
             from: -run.width

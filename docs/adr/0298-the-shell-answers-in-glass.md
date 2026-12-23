@@ -40,7 +40,8 @@ One language, in `Theme` tokens, spoken by every component:
 
 - One place (`Theme`) sets how the whole shell answers; a component asks
   for `glassHover`, `glassEdge`, `glassPressed`, `cursorFill`, `cursorEdge`.
-- The light and the sheen draw only on the row under the pointer; nothing
-  is drawn at rest.
+- The light is built only for the row under the pointer (a `Loader`), and
+  every fade in `Feel`, the busy line included, is a render-thread animator,
+  never script per frame: a list of rows costs nothing at rest.
 - `tests/shell_glass_test.sh` fails if a component brings back a hover of
   its own.
