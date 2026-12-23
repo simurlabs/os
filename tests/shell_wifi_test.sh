@@ -157,7 +157,7 @@ ok("ADR 0297: no rates beside the verdict, no signal bar", "The live rates besid
 ok("ADR 0297: the tools are one-line buttons; a tool holding something shows it in place of its name", page.count("compact: true") == 4 and "property bool compact: false" in tile and "text: root.value !== \"\" ? root.value : root.title" in tile and "implicitHeight: compact ? 42 : 66" in tile and '"Show code"' not in page and ': "Measure"' not in page)
 wrow0297 = rd("shell/components/WifiRow.qml")
 ok("ADR 0297: the network in use stays the first row under Saved; no ✕ at the top", "model: root.listed" in page and "summaryHover" not in page and "Qt.Key_Delete" not in page)
-ok("ADR 0297: pointing at the saved row in use shows a round ✕ in place of its check; a click forgets it", "id: hover" in wrow0297 and "visible: row.net && row.net.active && row.net.known && hover.hovered && !row.busy && !row.armed" in wrow0297 and "radius: width / 2" in wrow0297 and "implicitWidth: 15" in wrow0297 and "onClicked: Status.forget(row.net.ssid)" in wrow0297 and "!forgetX.visible" in wrow0297)
+ok("ADR 0297: pointing at the saved row in use shows a round ✕ in place of its check; a click forgets it", "id: hover" in wrow0297 and "visible: row.net && row.net.active && row.net.known && hover.hovered && !row.busy && !row.armed" in wrow0297 and "radius: width / 2" in wrow0297 and "implicitWidth: 15" in wrow0297 and "border.width: xHover.hovered ? 1 : 0" in wrow0297 and "onClicked: Status.forget(row.net.ssid)" in wrow0297 and "!forgetX.visible" in wrow0297)
 ok("ADR 0297: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0297-the-wifi-panel-at-a-glance.md"))
    and "0297-the-wifi-panel-at-a-glance.md" in rd("docs/adr/README.md"))
 

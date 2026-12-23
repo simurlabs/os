@@ -185,6 +185,12 @@ FocusScope {
             radius: width / 2
             size: 9
             color: Qt.alpha(Theme.text, 0.10)
+            // Saman (2026-12-24): pointed at, a soft white ring.
+            border.width: xHover.hovered ? 1 : 0
+            border.color: Qt.alpha(Theme.text, 0.45)
+            HoverHandler {
+                id: xHover
+            }
             onClicked: Status.forget(row.net.ssid)
         }
     }
