@@ -89,7 +89,11 @@ PanelWindow {
         Keys.onPressed: event => {
             const all = win.cells();
             const k = event.key;
-            const arrows = { [Qt.Key_Up]: "top", [Qt.Key_Down]: "bottom", [Qt.Key_Left]: "left", [Qt.Key_Right]: "right" };
+            const arrows = {};
+            arrows[Qt.Key_Up] = "top";
+            arrows[Qt.Key_Down] = "bottom";
+            arrows[Qt.Key_Left] = "left";
+            arrows[Qt.Key_Right] = "right";
             if (k === Qt.Key_Escape || (k === Qt.Key_X && (event.modifiers & Qt.MetaModifier))) {
                 Ui.barMode = false;
             } else if (arrows[k] !== undefined && (event.modifiers & Qt.ShiftModifier)) {
@@ -291,6 +295,14 @@ PanelWindow {
             // finishes the drag.
         }
 
+        WheelHandler {
+            enabled: win.overflow > 0
+            onWheel: event => {
+                win.scroll = Math.max(0, Math.min(win.overflow, win.scroll - event.angleDelta.y / 2));
+                win.relayout();
+            }
+        }
+
         // The hairline on the desktop's side: the bar's one edge.
         Rectangle {
             x: Ui.barEdge === "left" ? parent.width - width : 0
@@ -319,17 +331,39 @@ PanelWindow {
                 // never takes a click meant for another.
                 width: shown ? item.implicitWidth : 0
                 height: shown ? item.implicitHeight : 0
-                readonly property bool lifted: win.cellDrag.id === cellId
+                readonly property bool lifted: win.cellDrag.cell === cellId
                 z: lifted ? 10 : 0
                 opacity: lifted ? 0.92 : 1
-                // Whole pixels; slides only while cells are being moved.
+                // Its place along the bar, in whole pixels. While cells are
+                // moved it slides there on the render thread (ADR 0256);
+                // otherwise it is simply there.
                 property real place: 0
-                x: win.vertical ? 0 : place
-                y: win.vertical ? place : 0
-                Behavior on place {
-                    enabled: win.sliding && !slot.lifted
-                    NumberAnimation { duration: Theme.reducedMotion ? 0 : Theme.motion; easing.type: Theme.curve }
+                function moveTo(p, slide) {
+                    place = p;
+                    slideX.stop();
+                    slideY.stop();
+                    const along = win.vertical ? slideY : slideX;
+                    if (win.vertical) x = 0;
+                    else y = 0;
+                    const now = win.vertical ? y : x;
+                    if (slide && !Theme.reducedMotion && now !== p) {
+                        along.from = now;
+                        along.to = p;
+                        along.start();
+                    } else {
+                        if (win.vertical) y = p;
+                        else x = p;
+                        report();
+                    }
                 }
+                // The cell's panel opens over (or beside) where the cell
+                // is now: it is told whenever the slot comes to rest.
+                function report() {
+                    const c = item && item.report !== undefined ? item : (item && item.item && item.item.report !== undefined ? item.item : null);
+                    if (c) Qt.callLater(c.report);
+                }
+                XAnimator { id: slideX; target: slot; duration: Theme.motion; easing.type: Theme.curve; onFinished: slot.report() }
+                YAnimator { id: slideY; target: slot; duration: Theme.motion; easing.type: Theme.curve; onFinished: slot.report() }
                 onShownChanged: win.relayout()
                 onWidthChanged: win.relayout()
                 onHeightChanged: win.relayout()
@@ -352,7 +386,9 @@ PanelWindow {
                 DragHandler {
                     id: mover
                     target: null
-                    enabled: !win.keyed && !barDrag.active
+                    // In bar mode too, where the cells shown only then
+                    // can be moved.
+                    enabled: !barDrag.active
                     xAxis.enabled: !win.vertical
                     yAxis.enabled: win.vertical
                     cursorShape: Qt.ClosedHandCursor
@@ -366,7 +402,7 @@ PanelWindow {
         // Where the dragged cell will land: its place, outlined.
         Rectangle {
             id: gap
-            visible: win.cellDrag.id !== ""
+            visible: win.cellDrag.cell !== ""
             x: win.vertical ? 2 : win.cellDrag.gapStart
             y: win.vertical ? win.cellDrag.gapStart : 2
             width: win.vertical ? parent.width - 4 : win.cellDrag.gapLength
@@ -375,11 +411,13 @@ PanelWindow {
             border.color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.7)
             border.width: 1
             antialiasing: false
-            Behavior on x { enabled: !win.vertical; NumberAnimation { duration: Theme.reducedMotion ? 0 : Theme.motionFast; easing.type: Theme.curve } }
-            Behavior on y { enabled: win.vertical; NumberAnimation { duration: Theme.reducedMotion ? 0 : Theme.motionFast; easing.type: Theme.curve } }
         }
     }
 
+    // How far the cells run past the bar's length, and how far the wheel
+    // has scrolled them (only when they do not fit).
+    property real overflow: 0
+    property real scroll: 0
     // The cells by id (filled as they are made).
     property var slots: ({})
     // Cells slide to their places while one is moved and just after.
@@ -388,7 +426,7 @@ PanelWindow {
 
     // The cell being dragged, the order it would make, and its gap.
     property QtObject cellDrag: QtObject {
-        property string id: ""
+        property string cell: ""
         property var order: null
         // Where in the cell the pointer took it, along the bar.
         property real grip: 0
@@ -401,19 +439,19 @@ PanelWindow {
         if (!s) return;
         cellDrag.grip = along(p) - s.place;
         cellDrag.order = Ui.barOrder;
-        cellDrag.id = id;
+        cellDrag.cell = id;
         sliding = true;
         carry(p);
     }
     function carry(p) {
-        const id = cellDrag.id;
+        const id = cellDrag.cell;
         const s = slots[id];
         if (!s) return;
         const length = win.vertical ? bar.height : bar.width;
         const size = win.vertical ? s.height : s.width;
         const pos = along(p);
         // The cell follows the pointer, kept on the bar.
-        s.place = Math.round(Math.max(0, Math.min(length - size, pos - cellDrag.grip)));
+        s.moveTo(Math.round(Math.max(0, Math.min(length - size, pos - cellDrag.grip))), false);
         // Where it would land among the others, as they stand without it.
         const rest = BarOrder.move(Ui.barOrder, id, "end", "");
         rest.end.pop();
@@ -431,10 +469,10 @@ PanelWindow {
         apply(at, id);
     }
     function drop() {
-        const id = cellDrag.id;
+        const id = cellDrag.cell;
         if (id === "") return;
         const order = cellDrag.order;
-        cellDrag.id = "";
+        cellDrag.cell = "";
         if (order) {
             const zone = BarOrder.zoneOf(order, id);
             const list = order[zone];
@@ -445,45 +483,29 @@ PanelWindow {
         relayout();
     }
 
-    // Each shown cell's start and size along the bar for an order: the
-    // start zone from the start, the end zone up to the end, the centre
-    // zone in the middle but never over the other two.
+    // Each shown cell's start and size along the bar for an order
+    // (BarOrder.layout); how far they run past the bar is kept for the
+    // wheel.
     function places(order) {
-        const length = win.vertical ? bar.height : bar.width;
-        const out = {};
         const sizes = {};
-        const total = {};
-        for (const z of BarOrder.zones) {
-            total[z] = 0;
-            for (const id of order[z]) {
-                const s = slots[id];
-                if (!s || !s.shown) continue;
-                sizes[id] = win.vertical ? s.height : s.width;
-                total[z] += sizes[id];
-            }
+        for (const id in slots) {
+            const s = slots[id];
+            if (s && s.shown) sizes[id] = win.vertical ? s.height : s.width;
         }
-        let at = { start: 0, end: length - total.end, center: 0 };
-        const mid = Math.round((length - total.center) / 2);
-        at.center = Math.max(total.start, Math.min(mid, length - total.end - total.center));
-        for (const z of BarOrder.zones) {
-            let p = Math.round(at[z]);
-            for (const id of order[z]) {
-                if (sizes[id] === undefined) continue;
-                out[id] = { start: p, size: sizes[id] };
-                p += sizes[id];
-            }
-        }
-        return out;
+        const r = BarOrder.layout(order, sizes, win.vertical ? bar.height : bar.width, win.scroll);
+        win.overflow = r.overflow;
+        if (win.scroll > r.overflow) win.scroll = r.overflow;
+        return r.places;
     }
     function apply(at, except) {
         for (const id in slots) {
             if (id === except || !at[id]) continue;
-            slots[id].place = at[id].start;
+            slots[id].moveTo(at[id].start, win.sliding);
         }
     }
     function relayout() { Qt.callLater(win.layoutNow); }
     function layoutNow() {
-        if (cellDrag.id !== "") return;
+        if (cellDrag.cell !== "") return;
         apply(places(Ui.barOrder), "");
     }
     Connections {

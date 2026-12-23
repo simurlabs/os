@@ -109,3 +109,36 @@ function edgeAt(x, y, w, h) {
     for (const e of edges) if (d[e] < d[best]) best = e;
     return best;
 }
+
+// Where each shown cell sits along a bar `length` long: `sizes` gives each
+// shown cell's size (a cell not in it is hidden). The start zone from the
+// start, the end zone up to the end, the centre in the middle but never
+// over the other two. When the cells need more than the bar has (a bar on
+// a side of a short screen, in bar mode), the zones follow one another
+// from the start, moved back by `scroll` (0 up to the overflow). Gives
+// { places: { id: { start, size } }, overflow }.
+function layout(order, sizes, length, scroll) {
+    const total = { start: 0, center: 0, end: 0 };
+    for (const z of zones)
+        for (const id of order[z])
+            if (sizes[id] !== undefined) total[z] += sizes[id];
+    const overflow = Math.max(0, total.start + total.center + total.end - length);
+    let at;
+    if (overflow > 0) {
+        const shift = Math.max(0, Math.min(scroll || 0, overflow));
+        at = { start: -shift, center: total.start - shift, end: total.start + total.center - shift };
+    } else {
+        const mid = Math.round((length - total.center) / 2);
+        at = { start: 0, center: Math.max(total.start, Math.min(mid, length - total.end - total.center)), end: length - total.end };
+    }
+    const places = {};
+    for (const z of zones) {
+        let p = Math.round(at[z]);
+        for (const id of order[z]) {
+            if (sizes[id] === undefined) continue;
+            places[id] = { start: p, size: sizes[id] };
+            p += sizes[id];
+        }
+    }
+    return { places: places, overflow: overflow };
+}
