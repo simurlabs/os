@@ -121,8 +121,17 @@ ok("ADR 0292: faint lines at 25, 50 and 75 percent", "for (const q of [0.25, 0.5
 ok("ADR 0292: the hours under the curve and Now at its end", "Battery.hourTicks(root.readAt - root.hours * 3600, root.readAt, root.hours)" in hist and 'text: "Now"' in hist)
 ok("ADR 0292: a bolt on each stretch on power, on the line", "Battery.boltSpots(spans" in hist and "Battery.curveY(segs, bx)" in hist and "c.fillStyle = power;" in hist)
 ok("ADR 0292: mouse, drag and keys point at an exact reading", "hoverEnabled: true" in hist and "onPositionChanged: mouse => past.pointAt(mouse.x)" in hist and "onPressed: mouse => past.pointAt(mouse.x)" in hist and "Battery.nearest(pts" in hist and "Qt.Key_Home" in hist and "Qt.Key_End" in hist and "Qt.Key_Escape" in hist)
-ok("ADR 0292: arrows follow right to left", "past.LayoutMirroring.enabled ? Qt.Key_Right : Qt.Key_Left" in hist)
-ok("ADR 0292: the reading said over the curve and to a screen reader", "Battery.whenWords(pastHead.at.t, root.readAt)" in hist and "Battery.readingLine(past.pts[past.at], root.readAt)" in hist and "activeFocusOnTab: pts.length > 1" in hist and "Accessible.focusable: true" in hist and 'Accessible.name: "Battery history, last " + root.hours + " hours"' in hist)
+# changed (#346 review): right to left comes from the session (Ui.rightToLeft), not a mirroring no host turns on.
+ok("ADR 0292 (#346 review): right to left, the keys, the curve, the hours, the pointer and the head all mirror", "readonly property bool rtl: Ui.rightToLeft" in hist and "past.rtl ? Qt.Key_Right : Qt.Key_Left" in hist and "LayoutMirroring.enabled" not in hist.replace("LayoutMirroring.enabled: past.rtl", "")
+   and "c.translate(width, 0);" in hist and "c.scale(-1, 1);" in hist and "onRtlChanged: requestPaint()" in hist
+   and "Battery.pixelAt(modelData.x, hoursRow.width, hoursRow.w, past.rtl)" in hist and "Battery.shareAt(px, width, a.w, rtl)" in hist
+   and "x: past.rtl ? 0 : parent.width - width" in hist and "LayoutMirroring.enabled: past.rtl" in hist and "LayoutMirroring.childrenInherit: true" in hist)
+ok("ADR 0292 (#346 review): a range with no readings keeps its switch and says so", hist.count("visible: root.has && root.anyPast") == 2
+   and "readonly property bool anyPast: Battery.historyPoints(root.rows, root.readAt - root.span * 3600, root.readAt).length > 0" in page
+   and "Battery.rangeWords(root.hours, past.pts.length < 2)" in hist and "visible: root.has && past.pts.length > 1" not in hist)
+ok("ADR 0292 (#346 review): the readout reads the live clock", "readonly property real nowS: Math.floor(root.now / 1000)" in page
+   and "Battery.whenWords(pastHead.at.t, root.nowS)" in hist and "Battery.readingLine(past.pts[past.at], root.nowS)" in hist and "root.readAt)" not in hist.split("hourTicks")[0].replace("root.readAt - root.span * 3600, root.readAt)", ""))
+ok("ADR 0292: the reading said over the curve and to a screen reader", "Battery.whenWords(pastHead.at.t, root.nowS)" in hist and "Battery.readingLine(past.pts[past.at], root.nowS)" in hist and "activeFocusOnTab: pts.length > 1" in hist and "Accessible.focusable: true" in hist and 'Accessible.name: "Battery history, last " + root.hours + " hours"' in hist)
 ok("ADR 0292: the range switch, from one read", "id: range" in hist and "Battery.rangeOptions()" in hist and "onChosen: id => root.hours = Number(id)" in hist and "Battery.historyPoints(root.rows, root.readAt - root.hours * 3600, root.readAt)" in page)
 ok("ADR 0292: the dot at now stays, the pointed reading has its own", "dot(ex, ey, now)" in hist and "dot(X(q.x), Y(q.y), qc)" in hist)
 ok("ADR 0292: reduced motion: the new range does not fade", "if (!Theme.reducedMotion)" in hist)

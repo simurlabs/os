@@ -651,6 +651,9 @@ ok("0278: what each choice says", limitSaid("limit", 80) === "Stops at 80%" && l
 const hp = historyPoints([[1000, 76, 2], [400, 100, 4]], 100, 1000);
 ok("0292: each reading keeps its time", hp[0].t === 400 && hp[1].t === 1000 && withNow(hp, 70, false, 1010)[1].t === 1010);
 ok("0292: two ranges", rangeOptions().map(o => o.id).join() === "6,24" && rangeOptions().map(o => o.label).join() === "6h,24h" && rangeWords(24) === "Last 24 hours" && rangeWords(6) === "Last 6 hours");
+ok("0292 (#346 review): an empty range says so", rangeWords(6, true) === "No readings in the last 6 hours" && rangeWords(6, false) === "Last 6 hours");
+ok("0292 (#346 review): one map for the pointer and the hours, mirrored right to left", pixelAt(0.5, 300, 292, false) === 146 && pixelAt(1, 300, 292, false) === 292 && pixelAt(1, 300, 292, true) === 8 && pixelAt(0, 300, 292, true) === 300
+   && shareAt(146, 300, 292, false) === 0.5 && shareAt(8, 300, 292, true) === 1 && shareAt(pixelAt(0.3, 300, 292, true), 300, 292, true) === 0.3 && shareAt(-5, 300, 292, false) === 0 && shareAt(400, 300, 292, false) === 1);
 const day0 = Date.UTC(2026, 11, 23, 21, 40) / 1000;
 const tk = hourTicks(day0 - 24 * 3600, day0, 24), tk6 = hourTicks(day0 - 6 * 3600, day0, 6);
 ok("0292: hours every 6 over a day, every 2 over six hours, clear of the edges", tk.map(t => t.label).join() === "00:00,06:00,12:00,18:00" && tk.every(t => t.x >= 0.06 && t.x <= 0.86) && tk6.map(t => t.label).join() === "18:00,20:00");

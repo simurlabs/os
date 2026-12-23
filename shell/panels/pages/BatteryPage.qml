@@ -63,6 +63,12 @@ FocusScope {
     property var rows: []
     property real readAt: 0
     readonly property var history: Battery.historyPoints(root.rows, root.readAt - root.hours * 3600, root.readAt)
+    // #346 review: any reading in the whole read, so the range switch
+    // stays when the range chosen has none.
+    readonly property bool anyPast: Battery.historyPoints(root.rows, root.readAt - root.span * 3600, root.readAt).length > 0
+    // #346 review: the readout's clock is the live one (moves each
+    // minute), so "Yesterday" is right just after midnight too.
+    readonly property real nowS: Math.floor(root.now / 1000)
     Process {
         id: readHistory
         command: []
@@ -300,7 +306,7 @@ FocusScope {
         // ADR 0292: a hairline sets the history apart from the answer.
         Hairline {
             Layout.topMargin: 16
-            visible: root.has && past.pts.length > 1
+            visible: root.has && root.anyPast
         }
 
         // ADR 0292: over the curve, the range in quiet words and the range
@@ -310,16 +316,20 @@ FocusScope {
             id: pastHead
             Layout.fillWidth: true
             Layout.topMargin: 12
-            visible: root.has && past.pts.length > 1
+            visible: root.has && root.anyPast
             implicitHeight: range.implicitHeight
             readonly property var at: past.at >= 0 ? past.pts[past.at] : null
+            // #346 review: right to left, the switch and the words trade
+            // places, as the curve does.
+            LayoutMirroring.enabled: past.rtl
+            LayoutMirroring.childrenInherit: true
             Row {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 6
                 Label {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: pastHead.at ? Battery.whenWords(pastHead.at.t, root.readAt) : Battery.rangeWords(root.hours)
+                    text: pastHead.at ? Battery.whenWords(pastHead.at.t, root.nowS) : Battery.rangeWords(root.hours, past.pts.length < 2)
                     small: true
                     strong: pastHead.at !== null
                     color: pastHead.at ? Theme.text : Theme.muted
@@ -374,24 +384,28 @@ FocusScope {
             readonly property var pts: Battery.withNow(root.history, root.percent, root.charging || root.plugged, root.readAt > 0 ? Math.max(root.readAt, Math.floor(root.now / 1000)) : Math.floor(root.now / 1000))
             // The reading pointed at, or -1.
             property int at: -1
+            // #346 review: in a right-to-left session (SIMURVAN_RTL=1) time
+            // runs from right to left: now at the left edge, and the curve,
+            // the hours, the pointer and the keys all follow.
+            readonly property bool rtl: Ui.rightToLeft
             implicitHeight: pts.length > 1 ? 124 : 4
             activeFocusOnTab: pts.length > 1
             Accessible.role: Accessible.Graphic
             Accessible.focusable: true
             Accessible.name: "Battery history, last " + root.hours + " hours"
-            Accessible.description: past.at >= 0 ? Battery.readingLine(past.pts[past.at], root.readAt) : "Battery " + root.percent + " percent now. Use the arrow keys to read the charge at any time."
+            Accessible.description: past.at >= 0 ? Battery.readingLine(past.pts[past.at], root.nowS) : "Battery " + root.percent + " percent now. Use the arrow keys to read the charge at any time."
             onPtsChanged: if (at >= pts.length)
                 at = pts.length - 1
             onActiveFocusChanged: at = activeFocus ? pts.length - 1 : (area.containsMouse ? at : -1)
             function pointAt(px) {
                 const a = Battery.plotArea(width, height - 18, 8);
-                at = Battery.nearest(pts, Math.max(0, Math.min(1, px / Math.max(1, a.w))));
+                at = Battery.nearest(pts, Battery.shareAt(px, width, a.w, rtl));
             }
             // Left and Right walk the readings one by one (mirrored right
             // to left, ADR 0255); Home and End jump to the first and now;
             // Escape lets go.
             Keys.onPressed: event => {
-                const n = pts.length, back = event.key === (past.LayoutMirroring.enabled ? Qt.Key_Right : Qt.Key_Left), fwd = event.key === (past.LayoutMirroring.enabled ? Qt.Key_Left : Qt.Key_Right);
+                const n = pts.length, back = event.key === (past.rtl ? Qt.Key_Right : Qt.Key_Left), fwd = event.key === (past.rtl ? Qt.Key_Left : Qt.Key_Right);
                 if (n < 2)
                     return;
                 const i = at < 0 ? n - 1 : at;
@@ -448,6 +462,8 @@ FocusScope {
                 antialiasing: true
                 property var pts: past.pts
                 property int at: past.at
+                property bool rtl: past.rtl
+                onRtlChanged: requestPaint()
                 property bool limit: root.limitOn
                 property color line: root.low ? Theme.danger : Theme.accent
                 property color power: Theme.success
@@ -481,6 +497,13 @@ FocusScope {
                     const p = pts;
                     if (!p || p.length < 2)
                         return;
+                    // Right to left, the whole drawing is mirrored: now
+                    // and its room at the left (Battery.pixelAt is the same
+                    // map for the hours and the pointer).
+                    if (rtl) {
+                        c.translate(width, 0);
+                        c.scale(-1, 1);
+                    }
                     // Room for the dot's halo at the right, the top and the
                     // bottom, so it is whole at 100% and at 0%.
                     const r = 8, a = Battery.plotArea(width, height, r), w = a.w, top = a.top;
@@ -652,7 +675,7 @@ FocusScope {
                     model: past.pts.length > 1 ? Battery.hourTicks(root.readAt - root.hours * 3600, root.readAt, root.hours) : []
                     Label {
                         required property var modelData
-                        x: Math.round(modelData.x * hoursRow.w - width / 2)
+                        x: Math.round(Battery.pixelAt(modelData.x, hoursRow.width, hoursRow.w, past.rtl) - width / 2)
                         anchors.bottom: parent.bottom
                         text: modelData.label
                         font.pixelSize: Math.round(10 * Appearance.textScale)
@@ -663,7 +686,7 @@ FocusScope {
                     }
                 }
                 Label {
-                    anchors.right: parent.right
+                    x: past.rtl ? 0 : parent.width - width
                     anchors.bottom: parent.bottom
                     text: "Now"
                     font.pixelSize: Math.round(10 * Appearance.textScale)

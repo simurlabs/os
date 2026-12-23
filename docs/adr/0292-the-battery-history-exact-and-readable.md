@@ -39,7 +39,7 @@ hairline above the history so it stands apart.
 7. **Pointing reads a reading.** Hover or drag over the curve, or focus it
    with Tab and walk it with Left and Right (mirrored right to left, H
    and L too; Home and End jump to the first reading and now; Escape lets
-   go). The nearest real reading gets a fine line and a dot, now's dot
+   go; right to left as in Review below). The nearest real reading gets a fine line and a dot, now's dot
    quiets, and the line over the curve says it exactly: "Yesterday 22:10
    · 64%", with "On power" when it was. The same words are the graph's
    accessible description; its name is "Battery history, last N hours".
@@ -47,6 +47,22 @@ hairline above the history so it stands apart.
 
 Nothing new is read or polled: the same one `busctl` call when the panel
 opens and every five minutes while it is open.
+
+## Review (#346)
+
+- **A range with no readings keeps its switch.** The hairline and the
+  line over the curve show whenever the 24 h read has any reading; when
+  the range chosen has none they say "No readings in the last 6 hours"
+  over the slim bar, and the switch is there to go back.
+- **The readout reads the live clock** (the panel's minute clock), not the
+  time of the last history read, so "Yesterday" is right just after
+  midnight with the panel open.
+- **Right to left follows the session** (`Ui.rightToLeft`, from
+  `SIMURVAN_RTL=1`), not a mirroring no host turns on: time runs from
+  right to left with now at the left edge; the drawing is mirrored, the
+  hours and the pointer use one map (`Battery.pixelAt`, `Battery.shareAt`),
+  Left and Right walk the way the curve runs, and the line over the curve
+  mirrors with its switch.
 
 ## Consequences
 

@@ -235,8 +235,22 @@ function rangeOptions() {
     ];
 }
 // The quiet words over the curve when nothing is pointed at.
-function rangeWords(hours) {
-    return "Last " + hours + " hours";
+// #346 review: when the range chosen has no reading, it says so (and the
+// switch stays, to go back to the longer range).
+function rangeWords(hours, empty) {
+    return (empty ? "No readings in the last " : "Last ") + hours + " hours";
+}
+
+// #346 review: the one map between a share of the window (0..1, 1 is now)
+// and a pixel across the graph, for the pointer and the hour labels; right
+// to left it is mirrored, as the drawing is. `width` is the whole graph,
+// `w` the plot (plotArea's w, the room for the dot left out).
+function pixelAt(share, width, w, rtl) {
+    return rtl ? width - share * w : share * w;
+}
+function shareAt(px, width, w, rtl) {
+    const s = (rtl ? width - px : px) / Math.max(1, w);
+    return Math.max(0, Math.min(1, s));
 }
 
 function pad2(n) {
