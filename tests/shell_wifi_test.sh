@@ -50,7 +50,7 @@ statusq = rd("shell/services/Status.qml")
 ok("ADR 0279: each network shows the bar's Wi-Fi fan at its own signal, no stepped bars", "WifiIcon {" in rowq and "level: WifiRows.levelOf(row.net ? row.net.signal : 0)" in rowq and "SignalBars" not in rowq and "SignalBars" not in page and not os.path.exists(os.path.join(root, "shell/components/SignalBars.qml")))
 # changed (ADR 0289): the switch sits beside the network; the fan is on its row.
 ok("ADR 0289: the network in use, large, with the switch beside it", "26 * Appearance.textScale" in page and "anchors.right: radio.left" in page and "visible: showBack" in page)
-ok("ADR 0289: one pill says how good it is, with the delay", "color: Qt.alpha(root.qualityColor, 0.14)" in page and "Math.round(p.avg_ms) + \" ms\"" in page and "Accessible.name: root.quality.word + \". \" + root.quality.note" in page)
+ok("ADR 0289, 0297: the verdict says how good it is in plain words, no well; the delay is a tile", "color: Qt.alpha(root.qualityColor, 0.14)" not in page and "Math.round(p.avg_ms) + \" ms\"" in page and "Accessible.name: root.quality.word + \". \" + root.quality.note" in page)
 ok("ADR 0289: no line of numbers; band and rate in Details", "Net.link.band ? Net.link.band" not in page.split("id: details")[0] and '["Band", Net.link.band' in page)
 ok("ADR 0289: no graph; the live rates beside the pill", "FlowGraph" not in page and not os.path.exists(os.path.join(root, "shell/components/FlowGraph.qml")))
 ok("ADR 0289: no key hints row", "KeyHints" not in page and "root.hints" not in page)
@@ -149,6 +149,17 @@ ok("#348 review: no lock on a row whose security is not read yet", "visible: row
 ok("#348 review: the estimate starts small and grows, so a slow line is measured", "fn estimate(" in rs and "estimate(|n| download(host, n), 100_000, 10_000_000)" in rs and "estimate(|n| upload(host, n), 50_000, 5_000_000)" in rs and "fn a_slow_line_is_measured_not_failed" in rs)
 ok("ADR 0294: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0294-the-wifi-panel-opens-on-what-is-true.md"))
    and "0294-the-wifi-panel-opens-on-what-is-true.md" in rd("docs/adr/README.md"))
+
+# ADR 0297: the Wi-Fi panel, calm, as Battery.
+tile = rd("shell/components/ToolTile.qml")
+ok("ADR 0297: four readings in one row of equal tiles: signal, delay, down, up", "id: glance" in page and '"Signal"]' in page and '"Delay"]' in page and '"Down"]' in page and '"Up"]' in page and "width: (glance.width - glance.spacing * (glance.items.length - 1)) / glance.items.length" in page)
+ok("ADR 0297: no rates beside the verdict, no signal bar", "The live rates beside the pill" not in page and "implicitHeight: 6" not in page)
+ok("ADR 0297: the tools are one-line buttons; a tool holding something shows it in place of its name", page.count("compact: true") == 4 and "property bool compact: false" in tile and "text: root.value !== \"\" ? root.value : root.title" in tile and "implicitHeight: compact ? 42 : 66" in tile and '"Show code"' not in page and ': "Measure"' not in page)
+ok("ADR 0297: the network in use is not a row again", "readonly property var others: root.listed.filter(n => !n.active)" in page and "model: root.others" in page and "root.others.filter(n => WifiRows.saved(n)).length" in page)
+ok("ADR 0297: pointing at the network in use shows a round ✕ that forgets it", "id: summaryHover" in page and "visible: summary.canForget && (summaryHover.hovered || summary.armed)" in page and "radius: width / 2" in page and "onClicked: summary.forget()" in page and "Status.forget(root.activeNet.ssid);" in page)
+ok("ADR 0297: Delete twice forgets the network in use from the keys", "event.key === Qt.Key_Delete && !root.typing && summary.canForget" in page and "armTimer.restart();" in page and "interval: 3000" in page)
+ok("ADR 0297: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0297-the-wifi-panel-at-a-glance.md"))
+   and "0297-the-wifi-panel-at-a-glance.md" in rd("docs/adr/README.md"))
 
 n = len(fails)
 print(f"shell wifi: {passed[0]} passed, {n} failed")

@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The Wi-Fi panel at a glance; ADR 0297)
+
+- The Wi-Fi panel says how good the line is in plain words under the network's name, then shows four readings in one row of tiles (signal, delay, down, up); the tools are one-line buttons, and DNS shows the service in use.
+- The network in use is no longer listed a second time. Point at it to show a round ✕ that forgets it; from the keys, Delete twice.
+- Tests: `tests/shell_wifi_test.sh`, `tests/shell_logic_test.sh`, `tests/panels_e2e_test.sh`.
+
 ### Changed (Every panel opens on its own icon; ADR 0295)
 
 - Sound, Battery, Wi-Fi, Bluetooth and Display open on the bar's own icon for them, large, in the text's colour, showing what the bar shows (the volume's waves, the charge, the signal, connected); Display now leads with the brightness in large type.

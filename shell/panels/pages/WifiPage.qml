@@ -23,6 +23,10 @@ import "../../services/Traffic.js" as Traffic
 // with a check on the one in use. No title from the bar, no line of
 // numbers, no key hints: the numbers stay for a screen reader and in
 // Details, the keys work as before.
+// ADR 0297 (Saman, 2026-12-24): calm, as Battery. Under the name the
+// verdict in plain words; then four readings in one row of equal tiles
+// (signal, delay, down, up); the tools as one-line buttons; the list
+// without the network in use, which Details forgets.
 FocusScope {
     id: root
     property Item first: Ui.wifiTarget !== "" ? (hidden ? ssidField.input : (Ui.wifiEnterprise ? userField.input : passField.input)) : radio
@@ -49,7 +53,10 @@ FocusScope {
     // The network in use, then the other saved ones, then the rest, each
     // by strength (ADR 0211). The one in use is a row so it can be forgotten.
     readonly property var listed: WifiRows.rows(root.nets)
-    readonly property int savedCount: root.listed.filter(n => WifiRows.saved(n)).length
+    // ADR 0297: the network in use is the answer above, not a row again;
+    // hovering it shows the ✕ that forgets it.
+    readonly property var others: root.listed.filter(n => !n.active)
+    readonly property int savedCount: root.others.filter(n => WifiRows.saved(n)).length
     readonly property var quality: Quality.verdict(Net.internetPing, root.activeNet ? root.activeNet.signal : undefined)
     readonly property color qualityColor: ({
             great: Theme.success,
@@ -113,6 +120,16 @@ FocusScope {
                 const next = vis[vis.indexOf(f) + by];
                 if (next)
                     next.forceActiveFocus();
+            }
+            event.accepted = true;
+        } else if (event.key === Qt.Key_Delete && !root.typing && summary.canForget) {
+            // ADR 0297: the network in use has no row; Delete twice
+            // forgets it, as a row's Delete.
+            if (summary.armed)
+                summary.forget();
+            else {
+                summary.armed = true;
+                armTimer.restart();
             }
             event.accepted = true;
         } else if (event.key === Qt.Key_Escape && root.drawer !== "") {
@@ -233,7 +250,6 @@ FocusScope {
     }
     readonly property int dnsAt: Math.max(0, root.dnsOptions.findIndex(o => o.id === root.dnsNow))
 
-
     ColumnLayout {
         id: col
         width: parent.width
@@ -264,6 +280,39 @@ FocusScope {
                 interval: 1800
                 onTriggered: summary.said = ""
             }
+            // ADR 0297 (Saman, 2026-12-24): pointing at the network in use
+            // shows a ✕ before the switch; a click forgets it. From the
+            // keys, Delete shows it red and a second Delete forgets it.
+            HoverHandler {
+                id: summaryHover
+            }
+            property bool armed: false
+            readonly property bool canForget: root.activeNet !== null && WifiRows.saved(root.activeNet)
+            function forget() {
+                summary.armed = false;
+                Status.forget(root.activeNet.ssid);
+            }
+            Timer {
+                id: armTimer
+                interval: 3000
+                onTriggered: summary.armed = false
+            }
+            IconButton {
+                id: forgetX
+                anchors.right: radio.left
+                anchors.rightMargin: 8
+                anchors.verticalCenter: sumName.verticalCenter
+                visible: summary.canForget && (summaryHover.hovered || summary.armed)
+                name: "x"
+                label: summary.armed ? "Delete again to forget " + root.activeNet.ssid : "Forget " + (root.activeNet ? root.activeNet.ssid : "")
+                radius: width / 2
+                // Saman (2026-12-24): a round ✕, its circle always shown.
+                implicitWidth: 26
+                implicitHeight: 26
+                size: 13
+                color: summary.armed ? Qt.alpha(Theme.danger, 0.22) : Qt.alpha(Theme.text, 0.10)
+                onClicked: summary.forget()
+            }
             // The switch beside the network (Space).
             Toggle {
                 id: radio
@@ -292,7 +341,7 @@ FocusScope {
                 anchors.left: glyph.right
                 anchors.leftMargin: 12
                 anchors.verticalCenter: glyph.verticalCenter
-                anchors.right: radio.left
+                anchors.right: forgetX.visible ? forgetX.left : radio.left
                 anchors.rightMargin: 12
                 elide: Text.ElideRight
                 text: Status.wifi !== null && !Status.wifi.enabled ? "Wi-Fi is off" : root.activeNet ? root.activeNet.ssid : "Not connected"
@@ -300,25 +349,22 @@ FocusScope {
                 font.weight: Font.DemiBold
                 color: root.activeNet ? Theme.text : Theme.subtext
             }
-            // The verdict: one pill in its colour, a word and the delay;
-            // what it means is for a screen reader.
-            Rectangle {
+            // ADR 0297: the verdict in plain words, a dot in its colour, no
+            // well; the numbers are the tiles under it.
+            Item {
                 id: verdict
                 anchors.top: sumName.bottom
                 anchors.topMargin: 8
                 anchors.left: sumName.left
                 visible: root.activeNet !== null && Status.wifiError === "" && summary.said === "" && Status.wifiBusy === ""
-                width: verdictRow.implicitWidth + 20
-                height: 26
-                radius: Math.min(height / 2, Theme.radiusSmall + 6)
-                color: Qt.alpha(root.qualityColor, 0.14)
-                border.width: 1
-                border.color: Qt.alpha(root.qualityColor, 0.35)
+                width: verdictRow.implicitWidth
+                height: 20
                 Accessible.role: Accessible.StaticText
                 Accessible.name: root.quality.word + ". " + root.quality.note
                 Row {
                     id: verdictRow
-                    anchors.centerIn: parent
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
                     spacing: 7
                     Rectangle {
                         width: 7
@@ -332,44 +378,6 @@ FocusScope {
                         small: true
                         strong: true
                         color: root.qualityColor
-                    }
-                    Label {
-                        readonly property var p: Net.internetPing
-                        visible: text !== ""
-                        text: p && p.avg_ms !== null && p.avg_ms !== undefined ? Math.round(p.avg_ms) + " ms" : ""
-                        small: true
-                        font.features: {
-                            "tnum": 1
-                        }
-                        color: Theme.subtext
-                    }
-                }
-            }
-            // The live rates beside the pill, in place of a graph.
-            Row {
-                anchors.right: parent.right
-                anchors.verticalCenter: verdict.verticalCenter
-                visible: verdict.visible
-                spacing: 14
-                Repeater {
-                    model: [["↓", Net.rate(Net.down), Theme.accent], ["↑", Net.rate(Net.up), Theme.turquoise]]
-                    Row {
-                        required property var modelData
-                        spacing: 5
-                        Label {
-                            text: parent.modelData[0]
-                            small: true
-                            strong: true
-                            color: parent.modelData[2]
-                        }
-                        Label {
-                            text: parent.modelData[1]
-                            small: true
-                            font.features: {
-                                "tnum": 1
-                            }
-                            color: Theme.subtext
-                        }
                     }
                 }
             }
@@ -395,10 +403,60 @@ FocusScope {
             }
         }
 
+        // ADR 0297 (Saman, 2026-12-24): the line at a glance, four readings
+        // in one row of equal tiles, as Battery's (ADR 0296): how strong
+        // the signal is, the delay to the internet, and the live rates.
+        Row {
+            id: glance
+            Layout.fillWidth: true
+            Layout.topMargin: 18
+            visible: root.activeNet !== null
+            spacing: 8
+            readonly property var p: Net.internetPing
+            readonly property var items: [["wifi", (root.activeNet && root.activeNet.signal !== undefined ? root.activeNet.signal : 0) + "%", "Signal"], ["clock", p && p.avg_ms !== null && p.avg_ms !== undefined ? Math.round(p.avg_ms) + " ms" : "…", "Delay"], ["arrow-down", Net.rate(Net.down), "Down"], ["arrow-up", Net.rate(Net.up), "Up"]]
+            Repeater {
+                model: glance.items
+                Rectangle {
+                    required property var modelData
+                    width: (glance.width - glance.spacing * (glance.items.length - 1)) / glance.items.length
+                    height: 76
+                    radius: Theme.radiusSmall
+                    color: Qt.alpha(Theme.raised, 0.55)
+                    border.width: 1
+                    border.color: Qt.alpha(Theme.border, 0.7)
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 3
+                        Icon {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            name: modelData[0]
+                            size: 15
+                            color: Theme.muted
+                        }
+                        Label {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: modelData[1]
+                            font.pixelSize: Math.round(15 * Appearance.textScale)
+                            font.weight: Font.DemiBold
+                            font.features: {
+                                "tnum": 1
+                            }
+                            color: Theme.text
+                        }
+                        Label {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: modelData[2]
+                            small: true
+                            color: Theme.muted
+                        }
+                    }
+                }
+            }
+        }
 
         // ADR 0290: a hairline between the panel's parts.
         Hairline {
-            Layout.topMargin: 12
+            Layout.topMargin: 16
             Layout.bottomMargin: 2
             // ADR 0294: the tools stand from the first frame when connected,
             // not after the link is read.
@@ -408,37 +466,40 @@ FocusScope {
         Row {
             id: toolRow
             Layout.fillWidth: true
-            Layout.topMargin: 8
+            Layout.topMargin: 14
             visible: root.activeNet !== null
             spacing: 8
             readonly property int shown: Net.qrAvailable ? 4 : 3
             readonly property real tileWidth: (width - spacing * (shown - 1)) / shown
             ToolTile {
                 id: speedRow
+                compact: true
                 width: toolRow.tileWidth
                 icon: "gauge"
                 title: "Speed"
                 key: "S"
                 busy: Net.speedRunning
                 // ADR 0294: while it measures, the line's real rate right now.
-                value: Net.speedRunning ? Traffic.liveSpeed(Net.down, Net.up) : Net.speedError !== "" ? "Failed" : Net.speed ? Traffic.speedWords(Net.speed.down_mbps, Net.speed.up_mbps) : "Measure"
+                value: Net.speedRunning ? Traffic.liveSpeed(Net.down, Net.up) : Net.speedError !== "" ? "Failed" : Net.speed ? Traffic.speedWords(Net.speed.down_mbps, Net.speed.up_mbps) : ""
                 valueColor: Net.speedError !== "" ? Theme.danger : Net.speed && !Net.speedRunning ? Theme.text : Theme.subtext
                 onActivated: Net.runSpeed()
             }
             ToolTile {
                 id: shareRow
+                compact: true
                 visible: root.activeNet !== null && Net.qrAvailable
                 width: toolRow.tileWidth
                 icon: "qr"
                 title: "Share"
                 key: "Q"
                 open: root.showQr
-                value: root.showQr ? "Hide code" : "Show code"
+                value: ""
                 valueColor: Theme.subtext
                 onActivated: root.toggleDrawer("share")
             }
             ToolTile {
                 id: dns
+                compact: true
                 width: toolRow.tileWidth
                 icon: "globe"
                 title: "DNS"
@@ -457,12 +518,13 @@ FocusScope {
             }
             ToolTile {
                 id: detailsRow
+                compact: true
                 width: toolRow.tileWidth
                 icon: "info"
                 title: "Details"
                 key: "I"
                 open: root.showDetails
-                value: root.showDetails ? "Hide" : "Show"
+                value: ""
                 onActivated: root.toggleDrawer("details")
             }
         }
@@ -703,7 +765,7 @@ FocusScope {
             spacing: 0
             Repeater {
                 id: rows
-                model: root.listed
+                model: root.others
                 WifiRow {
                     required property var modelData
                     required property int index
