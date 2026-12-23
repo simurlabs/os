@@ -92,3 +92,99 @@ function pushWave(levels, v, n) {
         out.unshift(0);
     return out;
 }
+
+// ---- ADR 0293: the apps, each once.
+
+// Which app a playback stream belongs to: the name a person sees (so two
+// tabs of one browser, or a player that opens a second stream, are one
+// app and never two rows of the same name), else its program, else the
+// node's own name; in lower case.
+function appKey(props, fallback) {
+    const p = props || {};
+    return String(p["application.name"] || p["application.process.binary"] || fallback || "").trim().toLowerCase();
+}
+
+// The streams as apps: each item { key, name, icon, media, muted } becomes
+// one app { key, name, icon, medias (what plays, each once), members (the
+// items' indexes), muted (every stream muted) }. Apps that sound come
+// first, muted ones after; within each, the order they started in.
+function groupApps(items) {
+    // #347 review: no inherited keys, so an app called Constructor or
+    // __proto__ is grouped like any other.
+    const byKey = Object.create(null), order = [];
+    (items || []).forEach((it, i) => {
+        const k = it.key || "";
+        if (!(k in byKey)) {
+            byKey[k] = { key: k, name: it.name, icon: it.icon || "", medias: [], members: [], muted: true };
+            order.push(k);
+        }
+        const g = byKey[k];
+        g.members.push(i);
+        if (!g.icon && it.icon)
+            g.icon = it.icon;
+        const m = String(it.media || "").trim();
+        if (m !== "" && g.medias.indexOf(m) < 0)
+            g.medias.push(m);
+        g.muted = g.muted && !!it.muted;
+    });
+    const all = order.map(k => byKey[k]);
+    return all.filter(g => !g.muted).concat(all.filter(g => g.muted));
+}
+
+// Texts once each, in order, without the empty ones.
+function uniqueTexts(list) {
+    const out = [];
+    for (const t of list || []) {
+        const m = String(t === undefined || t === null ? "" : t).trim();
+        if (m !== "" && out.indexOf(m) < 0)
+            out.push(m);
+    }
+    return out;
+}
+
+// The quiet words after an app's name: what plays, and how many more.
+function appDetail(medias) {
+    const m = medias || [];
+    if (m.length === 0)
+        return "";
+    return m[0] + (m.length > 1 ? " +" + (m.length - 1) : "");
+}
+
+// One app's level from its streams' (0..1.5 each): the loudest, so the
+// slider never claims less than the app can play.
+function groupLevel(volumes) {
+    let v = 0;
+    for (const x of volumes || [])
+        if (x > v)
+            v = x;
+    return v;
+}
+
+// The glow under an app's slider, 0..1, every 50 ms: it rises with the
+// sound at once and falls back softly; with reduced motion it only shows
+// the level, with no fall.
+function pulseStep(prev, level, reduced) {
+    const l = Math.max(0, Math.min(1, level || 0));
+    if (reduced)
+        return l;
+    const fall = (prev || 0) * 0.82;
+    return l > fall ? l : (fall < 0.01 ? 0 : fall);
+}
+
+// ADR 0293: what the microphone test says, from its raw peaks (0..1) over
+// the last two seconds: "Microphone is muted"; "Say something" until a
+// voice reaches -40 dB; "Too loud" when a peak reaches the top (-1 dB,
+// where it clips); else "Sounds good".
+function micVerdict(peaks, muted) {
+    if (muted)
+        return "Microphone is muted";
+    let top = 0;
+    for (const p of peaks || [])
+        if (p > top)
+            top = p;
+    if (top >= 0.891)
+        return "Too loud";
+    if (top >= 0.01)
+        return "Sounds good";
+    return "Say something";
+}

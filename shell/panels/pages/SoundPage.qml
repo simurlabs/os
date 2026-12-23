@@ -23,6 +23,8 @@ import "../../services/Sound.js" as Sound
 // a wave of the last few seconds; the devices as pills when there is a
 // choice; then one slider per sound. No title from the bar, no summary
 // line, no key hints; the keys work as before.
+// ADR 0293: the apps, each once, alive; the wave is the microphone test's
+// alone (T anywhere in the panel), and the output is not measured.
 FocusScope {
     id: root
     property Item first: rows.count > 0 ? rows.itemAt(0) : null
@@ -39,29 +41,39 @@ FocusScope {
 
     readonly property string outKind: root.sink ? Sound.kindOf(root.sink.properties, root.sink.description, true) : "speaker"
 
-    // The output's live level, while the panel is open.
-    PwNodePeakMonitor { id: outPeak; node: root.sink; enabled: root.sink !== null && root.visible }
-    // The wave: the output's level every 50 ms for the last 2 seconds,
-    // only while the panel is open.
-    readonly property int waveBars: 40
-    property var wave: []
-    // Review of #344: a new output starts from a flat wave, so the picture
-    // never shows the last device's sound.
-    onSinkChanged: root.wave = []
-    Timer {
-        interval: 50
-        repeat: true
-        running: root.visible && root.sink !== null
-        onTriggered: root.wave = Sound.pushWave(root.wave, root.sink && root.sink.audio && root.sink.audio.muted ? 0 : Sound.waveLevel(outPeak.peak), root.waveBars)
-    }
     // The microphone's only while testing: measuring it listens to it, and
     // the shell never listens unasked.
     property bool micTest: false
     PwNodePeakMonitor { id: micPeak; node: root.source; enabled: root.micTest && root.source !== null }
     Timer { id: micTestEnd; interval: 10000; onTriggered: root.micTest = false }
     function testMic() {
+        if (!root.micTest && (root.source === null || !root.source.audio)) return;
         root.micTest = !root.micTest;
-        if (root.micTest) micTestEnd.restart(); else micTestEnd.stop();
+        if (root.micTest) { root.wave = []; root.raw = []; micTestEnd.restart(); } else micTestEnd.stop();
+    }
+    // ADR 0293 (Saman, 23:08): the wave is the microphone test's alone.
+    // The output is no longer measured; T, anywhere in the panel, starts
+    // the test, and your voice draws the last two seconds as a wave, every
+    // 50 ms, for ten seconds (T again stops it).
+    // Saman (23:15): the test opens down under the microphone's own row,
+    // and says what it hears: nothing yet, good, or too loud.
+    readonly property int waveBars: 40
+    property var wave: []
+    property var raw: []
+    onSourceChanged: { root.wave = []; root.raw = []; }
+    Timer {
+        interval: 50
+        repeat: true
+        running: root.visible && root.micTest
+        onTriggered: {
+            const off = root.source && root.source.audio && root.source.audio.muted;
+            root.wave = Sound.pushWave(root.wave, off ? 0 : Sound.waveLevel(micPeak.peak), root.waveBars);
+            root.raw = Sound.pushWave(root.raw, off ? 0 : micPeak.peak, root.waveBars);
+        }
+    }
+    readonly property string micSaid: Sound.micVerdict(root.raw, root.source !== null && root.source.audio !== null && root.source.audio.muted)
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_T && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) { root.testMic(); event.accepted = true; }
     }
 
     // Who listens to the microphone (the shell's own test is not an app).
@@ -75,22 +87,43 @@ FocusScope {
         const p = n.properties || {};
         return p["application.name"] || n.description || n.name;
     }
-    // The rows, in order: [node, title, icon, max, detail, app, kind].
+    // ADR 0293: the apps, each once. Every playback stream of one program
+    // (two Chromium tabs, a game's music and its effects) is one app with
+    // one slider; what each plays is said once, the rest as "+1".
+    // #347 review: the rows are made again only when the apps themselves
+    // change, or the panel opens, never when one is muted or moved: a row
+    // being dragged is never made again under the hand. So a muted app
+    // moves after the others the next time the panel opens or an app
+    // starts or stops. (Read here once, not bound: no row follows `muted`.)
+    property var appGroups: []
+    function regroup() {
+        const list = root.apps;
+        root.appGroups = Sound.groupApps(list.map(a => {
+            const p = a.properties || {};
+            return { key: Sound.appKey(p, a.name), name: root.appName(a), icon: p["application.icon-name"] || "", media: p["media.name"] || "", muted: a.audio ? a.audio.muted : false };
+        })).map(g => Object.assign(g, { nodes: g.members.map(i => list[i]) }));
+    }
+    onAppsChanged: root.regroup()
+    onVisibleChanged: if (root.visible) root.regroup()
+    Component.onCompleted: root.regroup()
+    // The rows, in order: [node, title, icon, max, detail, app, kind,
+    // nodes, key]; an app's row carries all its streams.
     readonly property var channels: {
         const out = [];
-        if (root.sink && root.sink.audio) out.push([root.sink, Sound.outputTitle(root.outKind), Sound.iconOf(root.outKind), 150, "", null, "out"]);
-        if (root.source && root.source.audio) out.push([root.source, "Microphone", "mic", 100, root.sources.length > 1 ? root.nameOf(root.source) : "", null, "mic"]);
-        for (const a of root.apps) {
-            const p = a.properties || {};
-            out.push([a, root.appName(a), "music", 150, p["media.name"] || "", { app: root.appName(a), icon: p["application.icon-name"] || "" }, "app"]);
-        }
+        if (root.sink && root.sink.audio) out.push([root.sink, Sound.outputTitle(root.outKind), Sound.iconOf(root.outKind), 150, "", null, "out", [root.sink], "out"]);
+        if (root.source && root.source.audio) out.push([root.source, "Microphone", "mic", 100, root.sources.length > 1 ? root.nameOf(root.source) : "", null, "mic", [root.source], "mic"]);
+        for (const g of root.appGroups)
+            out.push([g.nodes[0], g.name, "music", 150, Sound.appDetail(g.medias), { app: g.name, icon: g.icon }, "app", g.nodes, "app:" + g.key]);
         return out;
     }
-    readonly property int devicesShown: root.channels.length - root.apps.length
+    readonly property int devicesShown: root.channels.length - root.appGroups.length
 
     // The rows are made again when an app starts or stops: the row last
     // chosen keeps the keyboard.
     property int at: 0
+    // ADR 0293: the row chosen, by what it is, so an app keeps the
+    // keyboard when muting it moves it down among the muted ones.
+    property string atKey: ""
     readonly property string atKind: root.at < root.channels.length ? root.channels[root.at][6] : ""
     function focusInside() {
         for (let p = root.Window.activeFocusItem; p; p = p.parent) if (p === col) return true;
@@ -139,7 +172,7 @@ FocusScope {
             readonly property bool muted: root.sink !== null && root.sink.audio !== null && root.sink.audio.muted
             implicitHeight: big.implicitHeight
             Accessible.role: Accessible.StaticText
-            Accessible.name: root.sink && root.sink.audio ? root.nameOf(root.sink) + ". " + Sound.summary(root.sink.audio.volume, root.sink.audio.muted, root.apps.length) : ""
+            Accessible.name: root.sink && root.sink.audio ? root.nameOf(root.sink) + ". " + Sound.summary(root.sink.audio.volume, root.sink.audio.muted, root.appGroups.length) : ""
             Row {
                 anchors.left: parent.left
                 anchors.verticalCenter: parent.verticalCenter
@@ -168,43 +201,6 @@ FocusScope {
                 label: "Sound"
                 on: !hero.muted
                 onToggled: if (root.sink && root.sink.audio) root.sink.audio.muted = !root.sink.audio.muted
-            }
-        }
-
-        // The sound itself: the last seconds as a wave of soft bars, mirrored
-        // about the middle, older bars fading back; flat while muted.
-        Canvas {
-            id: waveCanvas
-            Layout.fillWidth: true
-            Layout.topMargin: 6
-            visible: hero.visible
-            implicitHeight: 44
-            property var levels: root.wave
-            property bool off: hero.muted
-            onLevelsChanged: requestPaint()
-            onWidthChanged: requestPaint()
-            onPaint: {
-                const c = getContext("2d");
-                c.reset();
-                const n = root.waveBars, gap = 3, bw = Math.max(1, (width - gap * (n - 1)) / n), mid = height / 2;
-                const lv = levels.length === n ? levels : Sound.pushWave(levels, 0, n);
-                const g = c.createLinearGradient(0, 0, width, 0);
-                g.addColorStop(0, Qt.alpha(off ? Theme.muted : Theme.accent, 0.18));
-                g.addColorStop(0.75, Qt.alpha(off ? Theme.muted : Theme.accent, 0.75));
-                g.addColorStop(1, off ? Theme.muted : Qt.lighter(Theme.accent, 1.22));
-                c.fillStyle = g;
-                for (let i = 0; i < n; i++) {
-                    const h = Math.max(bw, (off ? 0 : lv[i]) * (height - 2));
-                    const x = i * (bw + gap), y = mid - h / 2, r = Math.min(bw / 2, h / 2);
-                    c.beginPath();
-                    c.moveTo(x + r, y);
-                    c.arcTo(x + bw, y, x + bw, y + h, r);
-                    c.arcTo(x + bw, y + h, x, y + h, r);
-                    c.arcTo(x, y + h, x, y, r);
-                    c.arcTo(x, y, x + bw, y, r);
-                    c.closePath();
-                    c.fill();
-                }
             }
         }
 
@@ -247,7 +243,8 @@ FocusScope {
             id: rows
             model: root.channels
             onItemAdded: (index, item) => {
-                if (index === Math.min(root.at, root.channels.length - 1)) Qt.callLater(() => { if (item && !root.focusInside()) item.forceActiveFocus(); });
+                const mine = root.atKey !== "" ? item.key === root.atKey : index === Math.min(root.at, root.channels.length - 1);
+                if (mine) Qt.callLater(() => { if (item && !root.focusInside()) item.forceActiveFocus(); });
             }
             VolumeRow {
                 id: vrow
@@ -255,22 +252,67 @@ FocusScope {
                 required property int index
                 readonly property var node: modelData[0]
                 readonly property string kind: modelData[6]
+                readonly property var nodes: modelData[7]
+                readonly property string key: modelData[8]
+                // ADR 0293: an app's streams move and mute together.
+                readonly property bool allMuted: nodes.every(n => !n.audio || n.audio.muted)
                 Layout.fillWidth: true
-                // A small gap before the apps.
-                Layout.topMargin: index === root.devicesShown && index > 0 ? 10 : (index === 0 ? 6 : 0)
+                // ADR 0293: a hairline parts the apps from the devices.
+                Layout.topMargin: index === root.devicesShown && index > 0 ? 22 : (index === 0 ? 6 : 0)
                 title: modelData[1]
                 icon: modelData[2]
                 max: modelData[3]
-                detail: kind === "mic" && root.micTest ? "Say something" : modelData[4]
+                // What an app plays is read live, so a new song shows at once.
+                detail: kind === "mic" && root.micTest ? root.micSaid : (kind === "app" ? Sound.appDetail(Sound.uniqueTexts(nodes.map(n => (n.properties || {})["media.name"]))) : modelData[4])
                 app: modelData[5]
-                peak: kind === "mic" && root.micTest ? micPeak.peak : -1
-                value: node.audio ? node.audio.volume * 100 : 0
-                muted: node.audio ? node.audio.muted : false
-                onMoved: v => { node.audio.muted = false; node.audio.volume = v / 100; }
-                onMuteToggled: node.audio.muted = !node.audio.muted
-                onActiveFocusChanged: if (activeFocus) root.at = index
-                Keys.onPressed: event => {
-                    if (event.key === Qt.Key_T && vrow.kind === "mic") { root.testMic(); event.accepted = true; }
+                // The test's wave, under the microphone's own slider.
+                wave: kind === "mic" && root.micTest ? root.wave : null
+                waveOff: kind === "mic" && node.audio !== null && node.audio.muted
+                detailColor: kind === "mic" && root.micTest ? (root.micSaid === "Too loud" ? Theme.warning : root.micSaid === "Sounds good" ? Theme.success : Theme.muted) : Theme.muted
+                value: kind === "app" ? Sound.groupLevel(nodes.map(n => n.audio ? n.audio.volume : 0)) * 100 : (node.audio ? node.audio.volume * 100 : 0)
+                muted: kind === "app" ? allMuted : (node.audio ? node.audio.muted : false)
+                // A muted app steps back.
+                opacity: kind === "app" && muted ? 0.55 : 1
+                onMoved: v => {
+                    for (const n of nodes) if (n.audio) { n.audio.muted = false; n.audio.volume = v / 100; }
+                }
+                onMuteToggled: {
+                    const m = !vrow.allMuted;
+                    for (const n of nodes) if (n.audio) n.audio.muted = m;
+                }
+                onActiveFocusChanged: if (activeFocus) { root.at = index; root.atKey = key; }
+
+                Hairline {
+                    visible: vrow.index === root.devicesShown && vrow.index > 0
+                    x: 0
+                    y: -14
+                    width: vrow.width
+                }
+
+                // ADR 0293: each app's own sound, live, as a glow that
+                // breathes under its slider: a glance says which app is
+                // making the sound. Measured only while the panel is open.
+                Repeater {
+                    id: monitors
+                    model: vrow.kind === "app" ? vrow.nodes : []
+                    Item {
+                        required property var modelData
+                        readonly property real level: mon.peak
+                        PwNodePeakMonitor { id: mon; node: modelData; enabled: root.visible && !vrow.allMuted }
+                    }
+                }
+                Timer {
+                    interval: 50
+                    repeat: true
+                    running: vrow.kind === "app" && root.visible
+                    onTriggered: {
+                        let p = 0;
+                        for (let i = 0; i < monitors.count; i++) {
+                            const m = monitors.itemAt(i);
+                            if (m && m.level > p) p = m.level;
+                        }
+                        vrow.pulse = Sound.pulseStep(vrow.pulse, vrow.allMuted ? 0 : Sound.waveLevel(p), Theme.reducedMotion);
+                    }
                 }
             }
         }

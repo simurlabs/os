@@ -559,6 +559,22 @@ ok("0213: peak cells on a decibel scale", peakCells(0, 12) === 0 && peakCells(-1
 ok("0288: the wave rises and falls with music", waveLevel(0) === 0 && waveLevel(-1) === 0 && waveLevel(1) === 1 && waveLevel(2) === 1 && waveLevel(0.0316) === 0 && Math.abs(waveLevel(0.5) - Math.pow(1 - 6.0206 / 30, 3)) < 1e-3 && waveLevel(0.25) < waveLevel(0.5));
 const w0 = pushWave([], 0.5, 4), w1 = pushWave([0.1, 0.2, 0.3, 0.4], 2, 4);
 ok("0288: the wave keeps its last n, oldest first", w0.join() === "0,0,0,0.5" && w1.join() === "0.2,0.3,0.4,1" && pushWave(null, -1, 2).join() === "0,0");
+ok("0293: an app is the name a person sees, else its program", appKey({ "application.process.binary": "chromium", "application.name": "Chromium" }) === "chromium" && appKey({ "application.process.binary": "pacat", "application.name": "Spotify" }) === appKey({ "application.process.binary": "spotify", "application.name": "Spotify" }) && appKey({ "application.process.binary": "mpv" }) === "mpv" && appKey({}, "node.x") === "node.x" && appKey(null, "") === "");
+const ga = groupApps([
+  { key: "chromium", name: "Chromium", icon: "", media: "YouTube", muted: false },
+  { key: "spotify", name: "Spotify", icon: "spotify", media: "Bahar", muted: true },
+  { key: "chromium", name: "Chromium", icon: "chromium", media: "Meet", muted: false },
+  { key: "chromium", name: "Chromium", icon: "", media: "YouTube", muted: true },
+  { key: "mpv", name: "mpv", icon: "", media: "", muted: false }]);
+ok("0293: two Chromium tabs are one Chromium", ga.length === 3 && ga[0].key === "chromium" && ga[0].members.join() === "0,2,3" && ga[0].medias.join() === "YouTube,Meet" && ga[0].icon === "chromium" && !ga[0].muted);
+ok("0293: apps that sound first, the muted after", ga.map(g => g.key).join() === "chromium,mpv,spotify" && ga[2].muted && groupApps([]).length === 0 && groupApps(null).length === 0);
+const odd = groupApps([{ key: "constructor", name: "Constructor", muted: false }, { key: "__proto__", name: "Proto", muted: false }, { key: "constructor", name: "Constructor", media: "x", muted: false }, { key: "tostring", name: "toString", muted: true }]);
+ok("0293 (#347 review): names like constructor and __proto__ group like any other", odd.length === 3 && odd[0].key === "constructor" && odd[0].members.join() === "0,2" && odd[1].key === "__proto__" && odd[1].members.join() === "1" && odd[2].key === "tostring");
+ok("0293: the microphone test says what it hears", micVerdict([], false) === "Say something" && micVerdict([0.001, 0.005], false) === "Say something" && micVerdict([0.002, 0.2, 0.05], false) === "Sounds good" && micVerdict([0.3, 0.95], false) === "Too loud" && micVerdict([0.5], true) === "Microphone is muted" && micVerdict(null, false) === "Say something");
+ok("0293 (#347 review): what plays, read live, once each", uniqueTexts(["YouTube", "", null, undefined, " Meet ", "YouTube"]).join() === "YouTube,Meet" && uniqueTexts(null).length === 0);
+ok("0293: what plays, once, and how many more", appDetail(["YouTube", "Meet"]) === "YouTube +1" && appDetail(["Bahar"]) === "Bahar" && appDetail([]) === "" && appDetail(null) === "");
+ok("0293: the level of an app is its loudest stream", groupLevel([0.4, 1.2, 0.9]) === 1.2 && groupLevel([]) === 0);
+ok("0293: the glow rises at once, falls softly, and only shows the level with reduced motion", pulseStep(0.2, 0.7, false) === 0.7 && Math.abs(pulseStep(1, 0, false) - 0.82) < 1e-9 && pulseStep(0.01, 0, false) === 0 && pulseStep(1, 0.3, true) === 0.3 && pulseStep(0, 3, false) === 1);
 ')
 check "ADR 0213: the Sound page reads its words from Sound.js" grep -qF 'import "../../services/Sound.js" as Sound' "$ROOT/shell/panels/pages/SoundPage.qml"
 
