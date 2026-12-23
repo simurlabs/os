@@ -86,7 +86,7 @@ share=$dest/usr/share/simurvan/nvim
 cp -r -- "$ROOT/system/usr/share/simurvan/nvim/." "$share/"
 install -Dm644 -- "$ROOT/system/etc/xdg/nvim/init.lua" "$dest/etc/xdg/nvim/init.lua"
 mkdir -p -- "$share/themes"
-themes=(night porcelain lapis soar calm sunrise lagoon valley dawn sunset)
+themes=(night porcelain lapis soar calm sunrise lagoon valley dawn sunset tokyo)
 for t in "${themes[@]}"; do
     "$SIMURVAN" theme render nvim --theme "$t" --output "$share/themes/$t.lua" || bad "render nvim for $t"
 done

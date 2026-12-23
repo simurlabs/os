@@ -23,7 +23,7 @@ pub const BEGIN: &str =
 pub const END: &str = "-- simurvan: Appearance end";
 
 /// The built-in themes the page offers.
-pub const THEMES: [&str; 10] = [
+pub const THEMES: [&str; 11] = [
     "night",
     "porcelain",
     "lapis",
@@ -34,6 +34,7 @@ pub const THEMES: [&str; 10] = [
     "valley",
     "dawn",
     "sunset",
+    "tokyo",
 ];
 /// By hour: this theme by day, that one by night.
 pub const DAY_THEME: &str = "porcelain";

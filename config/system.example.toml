@@ -26,7 +26,8 @@ keyboard_layouts = ["us"]
 [appearance]
 # sunset (dusk, coral and gold, its Simurgh at sunset; the default) | soar | calm
 # | sunrise | lagoon | valley | dawn (light) | night (night, saffron)
-# | porcelain (light, porcelain) | lapis (dark, lapis): `simurvan theme list`
+# | porcelain (light, porcelain) | lapis (dark, lapis)
+# | tokyo (midnight indigo, a bright dusk): `simurvan theme list`
 theme = "sunset"
 font = "JetBrains Mono"  # not applied yet
 font_size = 11          # not applied yet

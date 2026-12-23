@@ -79,7 +79,7 @@ trap '[[ -n ${KEEP:-} ]] || rm -rf -- "$work"' EXIT
 # the same; the theme it reads is the home's own.
 BTOP=$work/bin/btop
 install -D -m 0755 -- "$(command -v btop)" "$BTOP"
-THEMES=(night porcelain lapis soar calm sunrise lagoon valley dawn sunset)
+THEMES=(night porcelain lapis soar calm sunrise lagoon valley dawn sunset tokyo)
 
 # A home with `simurvan theme apply` run in it, as a login does: H is the
 # home; the apps are pointed at it through XDG_* (no GSettings is written:

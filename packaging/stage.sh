@@ -57,7 +57,7 @@ install -Dm644 -- "$ROOT/installer/packages/base.txt" "$share/packages/base.txt"
 
 cp -r -- "$ROOT/shell" "$share/shell"
 install -d -- "$share/themes" "$share/nvim/themes"
-for t in night porcelain lapis soar calm sunrise lagoon valley dawn sunset; do
+for t in night porcelain lapis soar calm sunrise lagoon valley dawn sunset tokyo; do
     "$BIN" theme render quickshell --theme "$t" --output "$share/themes/$t.json"
     # Simurvan's Neovim (ADR 0235) before the person's first theme apply
     # writes ~/.config/simurvan/nvim-theme.lua.

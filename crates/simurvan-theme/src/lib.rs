@@ -22,7 +22,7 @@ use render::Target;
 
 /// Themes shipped with Simurvan, embedded at build time: each one's
 /// `themes/<name>/colors.toml`.
-pub const BUILTIN: [(&str, &str); 10] = [
+pub const BUILTIN: [(&str, &str); 11] = [
     ("calm", include_str!("../../../themes/calm/colors.toml")),
     ("valley", include_str!("../../../themes/valley/colors.toml")),
     (
@@ -39,13 +39,14 @@ pub const BUILTIN: [(&str, &str); 10] = [
     ("night", include_str!("../../../themes/night/colors.toml")),
     ("sunset", include_str!("../../../themes/sunset/colors.toml")),
     ("lagoon", include_str!("../../../themes/lagoon/colors.toml")),
+    ("tokyo", include_str!("../../../themes/tokyo/colors.toml")),
 ];
 
 /// The pictures in each built-in theme's `wallpapers/`, in their order
 /// (ADR 0283); a test holds this to the folders. The package installs each
 /// as `/usr/share/simurvan/wallpapers/<stem>.jpg`, where they have always
 /// been, so the path the shell and the lock screen are given is the same.
-pub const BUILTIN_PICTURES: [(&str, &[&str]); 10] = [
+pub const BUILTIN_PICTURES: [(&str, &[&str]); 11] = [
     ("calm", &["1-calm.jpg"]),
     ("valley", &["1-valley.jpg"]),
     ("porcelain", &[]),
@@ -56,6 +57,14 @@ pub const BUILTIN_PICTURES: [(&str, &[&str]); 10] = [
     ("night", &[]),
     ("sunset", &["1-sunset.jpg"]),
     ("lagoon", &["1-lagoon.jpg"]),
+    (
+        "tokyo",
+        &[
+            "1-tokyo-sunset.jpg",
+            "2-tokyo-swirl.jpg",
+            "3-tokyo-road.jpg",
+        ],
+    ),
 ];
 
 /// The file every theme folder holds (ADR 0283).

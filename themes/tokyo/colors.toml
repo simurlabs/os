@@ -1,0 +1,40 @@
+# Tokyo Night — midnight indigo and moonlit blue at the desk, a bright
+# dusk on the walls: a striped sun over a lake with the Simurgh in flight,
+# the Simurgh in a swirl of rose and violet, a road winding into the sun.
+# The palette keeps Tokyo Night's own colours (blue, cyan, green, amber,
+# magenta); only its red is lifted a step, so a deleted line in the
+# editor's diff still reads at 4.5:1.
+
+name = "tokyo"
+display_name = "Tokyo Night"
+description = "Midnight indigo, a bright dusk"
+variant = "dark"
+
+[colors]
+base        = "#1A1B26"
+surface     = "#1F2030"
+raised      = "#25273A"
+border      = "#363A58"
+text        = "#C8D3F5"
+subtext     = "#A9B1D6"
+muted       = "#8D95C0"
+accent      = "#7AA2F7"
+accent_soft = "#283253"
+turquoise   = "#7DCFFF"
+success     = "#9ECE6A"
+warning     = "#E0AF68"
+danger      = "#FB879A"
+
+[shape]
+radius_window = 0
+radius_control = 0
+border_width = 1
+shadow = "deep"
+
+[terminal]
+# ANSI 0-15 (black, red, green, yellow, blue, magenta, cyan, white, then
+# bright). Colors 1-6 and 8-14 are tested for 4.5:1 on every background.
+ansi = [
+    "#25273A", "#F7768E", "#9ECE6A", "#E0AF68", "#7AA2F7", "#BB9AF7", "#7DCFFF", "#A9B1D6",
+    "#8D95C0", "#FF8FA3", "#B4DE86", "#EEC487", "#93B6FF", "#CBB3FF", "#9DDBFF", "#C8D3F5",
+]
