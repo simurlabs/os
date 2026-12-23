@@ -2,7 +2,8 @@
 # ADR 0280: sharp text at fractional scales. X11 apps draw at the
 # screen's pixels (xwayland force_zero_scaling) and every font is set to
 # grayscale smoothing with light hinting (system/etc/fonts/local.conf).
-# When fontconfig is installed, the file is also read by fc-match itself.
+# When fontconfig is installed, the file is also read by fc-match itself;
+# FONTS_SHARP_NEED_FC=1 (CI) makes a missing fc-match a failure.
 set -u
 ROOT=${SHELL_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 pass=0 fail=0
@@ -24,6 +25,9 @@ if command -v fc-match >/dev/null 2>&1; then
     ok "fontconfig reads it: light hinting" "grep -q 'hintstyle: 1' <<<\"\$v\""
     ok "fontconfig reads it: grayscale" "grep -q 'rgba: 5' <<<\"\$v\""
     rm -rf "$t"
+elif [ "${FONTS_SHARP_NEED_FC:-0}" = 1 ]; then
+    echo "FAIL fc-match is missing, so fontconfig could not read the settings"
+    fail=$((fail + 1))
 fi
 echo "fonts sharp: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

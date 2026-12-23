@@ -423,8 +423,10 @@ jobs:
       - run: bash tests/gpu_lua_test.sh
       # ADR 0273: no window shadow; the compositor's calm, quick settings.
       - run: bash tests/hypr_look_test.sh
-      # ADR 0280: sharp text at fractional scales (X11 apps, fonts).
-      - run: bash tests/fonts_sharp_test.sh
+      # ADR 0280: sharp text at fractional scales (X11 apps, fonts). With
+      # fontconfig and a font installed, the settings are read by fc-match
+      # itself; FONTS_SHARP_NEED_FC makes a missing fc-match a failure.
+      - run: pacman -S --noconfirm --needed fontconfig ttf-dejavu && FONTS_SHARP_NEED_FC=1 bash tests/fonts_sharp_test.sh
       # The login screen (ADR 0014) in headless sway: loads without QML
       # errors and draws; the picture is kept as an artifact.
       - name: Login screen in a headless compositor
