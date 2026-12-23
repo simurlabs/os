@@ -72,3 +72,23 @@ function peakCells(peak, n) {
     const db = 20 * Math.log(Math.min(1, peak)) / Math.LN10;
     return Math.max(0, Math.min(n, Math.round((db + 50) / 50 * n)));
 }
+
+// ADR 0288: the level a peak shows on the panel's wave, 0..1: decibels
+// from -30, cubed, so music, which peaks mostly between -12 and -3 dB,
+// rises and falls across the whole height instead of standing at the top.
+function waveLevel(peak) {
+    if (!(peak > 0))
+        return 0;
+    const db = 20 * Math.log(Math.min(1, peak)) / Math.LN10;
+    const x = Math.max(0, Math.min(1, (db + 30) / 30));
+    return x * x * x;
+}
+
+// ADR 0288: the wave's last n levels, oldest first, with v added as now.
+function pushWave(levels, v, n) {
+    const out = (levels || []).slice(Math.max(0, (levels || []).length - n + 1));
+    out.push(Math.max(0, Math.min(1, v)));
+    while (out.length < n)
+        out.unshift(0);
+    return out;
+}

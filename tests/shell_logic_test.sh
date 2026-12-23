@@ -556,6 +556,9 @@ ok("0213: summary says the level and the apps", summary(0.62, false, 2) === "62%
 ok("0213: muted says how to undo it", summary(0.62, true, 2) === "Muted. M turns it back on.");
 ok("0213: who listens, once each", micUsers([]) === "" && micUsers(["", null]) === "" && micUsers(["Zoom", "Zoom"]) === "Microphone in use by Zoom" && micUsers(["Zoom", "Discord"]) === "Microphone in use by Zoom and Discord" && micUsers(["a", "b", "c"]) === "Microphone in use by 3 apps");
 ok("0213: peak cells on a decibel scale", peakCells(0, 12) === 0 && peakCells(-1, 12) === 0 && peakCells(1, 12) === 12 && peakCells(2, 12) === 12 && peakCells(0.1, 12) === 7 && peakCells(0.01, 12) === 2 && peakCells(0.001, 12) === 0);
+ok("0288: the wave rises and falls with music", waveLevel(0) === 0 && waveLevel(-1) === 0 && waveLevel(1) === 1 && waveLevel(2) === 1 && waveLevel(0.0316) === 0 && Math.abs(waveLevel(0.5) - Math.pow(1 - 6.0206 / 30, 3)) < 1e-3 && waveLevel(0.25) < waveLevel(0.5));
+const w0 = pushWave([], 0.5, 4), w1 = pushWave([0.1, 0.2, 0.3, 0.4], 2, 4);
+ok("0288: the wave keeps its last n, oldest first", w0.join() === "0,0,0,0.5" && w1.join() === "0.2,0.3,0.4,1" && pushWave(null, -1, 2).join() === "0,0");
 ')
 check "ADR 0213: the Sound page reads its words from Sound.js" grep -qF 'import "../../services/Sound.js" as Sound' "$ROOT/shell/panels/pages/SoundPage.qml"
 
