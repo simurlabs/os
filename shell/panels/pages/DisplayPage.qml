@@ -490,12 +490,18 @@ FocusScope {
                     color: Theme.text
                 }
                 Row {
+                    id: heroRow
                     anchors.left: glyph.right
                     anchors.leftMargin: 12
+                    anchors.right: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 3
                     Label {
                         id: heroBig
+                        // #349 review: a long screen name is shortened in
+                        // the room after the icon, never cut at the edge.
+                        width: Math.min(implicitWidth, heroRow.width - (heroUnit.visible ? heroUnit.width + heroRow.spacing : 0))
+                        elide: Text.ElideRight
                         text: Status.brightness !== null ? Math.round(Status.brightness || 0) : (root.cur ? Display.screenTitle(root.cur) : "Display")
                         font.pixelSize: Math.round((Status.brightness !== null ? 40 : 26) * Appearance.textScale)
                         font.weight: Font.DemiBold
@@ -505,6 +511,7 @@ FocusScope {
                         color: Theme.text
                     }
                     Label {
+                        id: heroUnit
                         anchors.baseline: heroBig.baseline
                         visible: Status.brightness !== null
                         text: "%"

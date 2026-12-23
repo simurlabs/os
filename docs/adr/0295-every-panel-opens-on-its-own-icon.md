@@ -22,7 +22,7 @@ the same on every panel.
      three), outline and cross when muted.
    - Battery: the battery filled to its charge, a bolt on the charger.
    - Wi-Fi: the fan lit to the signal of the network in use, struck
-     through with none; the quality pill and any line under the name
+     through with none (the bar's own live state); the quality pill and any line under the name
      line up with the name.
    - Bluetooth: the rune, with its dots while looking.
    - Display: the screen, and beside it the brightness in large type, as

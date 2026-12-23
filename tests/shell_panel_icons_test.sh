@@ -39,16 +39,17 @@ for p, k in kinds.items():
     ok(f"{p}: the answer stands 12 px after it", re.search(r"anchors\.left: (glyph|badge)\.right\s*\n\s*anchors\.leftMargin: 12", pages[p]) is not None)
 
 s = glyph(pages["Sound"], "SoundIcon")
-ok("Sound: the waves follow the volume, grey when muted", "volume: root.sink && root.sink.audio ? root.sink.audio.volume : 0" in s and "muted: hero.muted" in s and "Theme.muted" in s)
+ok("Sound: the waves follow the volume, crossed and grey when muted or at zero, as on the bar (#349 review)", "volume: root.sink && root.sink.audio ? root.sink.audio.volume : 0" in s and "muted: hero.muted || volume === 0" in s and "color: muted ? Theme.muted : Theme.text" in s)
 b = glyph(pages["Battery"], "BatteryIcon")
 ok("Battery: filled to the charge, the bolt on the charger, red when low", "percent: root.percent" in b and "charging: root.charging" in b and "plugged: Status.plugged" in b and "root.low ? Theme.danger" in b)
 w = glyph(pages["Wifi"], "WifiIcon")
-ok("Wi-Fi: lit to the signal of the network in use, struck through with none", "off: root.activeNet === null" in w and "WifiRows.levelOf(root.activeNet.signal)" in w)
+ok("Wi-Fi: the bar's live state: lit to its signal, struck through with none (#349 review)", "readonly property bool none: Status.wifi === null || !Status.wifi.enabled || !Status.wifi.ssid" in w and "level: none ? 0 : Status.wifiLevel" in w and "off: none" in w)
 ok("Wi-Fi: the name and the pill under it line up after the icon", "anchors.left: sumName.left" in pages["Wifi"] and "implicitHeight: sumName.y + sumName.implicitHeight" in pages["Wifi"])
 t = glyph(pages["Bluetooth"], "BluetoothIcon")
 ok("Bluetooth: on, connected and looking as on the bar", "on: root.on" in t and "connected: root.on && root.connected.length > 0" in t and "searching: root.on && root.adapter !== null && root.adapter.discovering" in t)
 d = pages["Display"]
 ok("Display: the screen, and the brightness large beside it (else the screen's name)", 'name: "monitor"' in glyph(d, "Icon") and "Status.brightness !== null ? Math.round(Status.brightness || 0) : (root.cur ? Display.screenTitle(root.cur) : \"Display\")" in d)
+ok("Display: a long screen name is shortened after the icon, never cut at the edge (#349 review)", "anchors.right: parent.right" in d and "width: Math.min(implicitWidth, heroRow.width - (heroUnit.visible ? heroUnit.width + heroRow.spacing : 0))" in d and "elide: Text.ElideRight" in d)
 ok("the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0295-every-panel-opens-on-its-own-icon.md"))
    and "0295-every-panel-opens-on-its-own-icon.md" in rd("docs/adr/README.md"))
 
