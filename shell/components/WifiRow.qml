@@ -90,6 +90,7 @@ FocusScope {
             selected: row.selected
             busy: row.busy
             armed: row.armed
+            ring: true
         }
         Label {
             id: num

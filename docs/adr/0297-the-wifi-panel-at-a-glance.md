@@ -3,7 +3,7 @@
 - Status: proposed (2026-12-24)
 - Date: 2026-12-24
 - Builds on: ADR 0197, 0204, 0211, 0289, 0294 (the Wi-Fi panel), ADR 0295 (the panel's own icon), ADR 0296 (the battery at a glance)
-- Changes files: `shell/panels/pages/WifiPage.qml`, `shell/components/ToolTile.qml`, `shell/components/WifiRow.qml`; tests `tests/shell_wifi_test.sh`
+- Changes files: `shell/panels/pages/WifiPage.qml`, `shell/components/ToolTile.qml`, `shell/components/WifiRow.qml`, `shell/components/Feel.qml`; tests `tests/shell_wifi_test.sh`
 
 ## Context
 
@@ -31,7 +31,11 @@ forget it from a round ✕ that shows when that row is pointed at.
 4. **Forgetting the network in use**: it stays the first row under
    Saved. Pointing at that row shows a round ✕ in place of its check,
    and a click on it forgets the network. From the keys, 1 and then
-   Delete twice, as before.
+   Delete twice, as before. The ✕ wears a soft white ring when the
+   pointer is on it.
+5. **A soft line under the pointer**: a Wi-Fi row under the pointer
+   wears, besides its faint fill, a 1 px soft white line along its foot
+   (`Feel.ring`, only where a row asks for it).
 
 ## Consequences
 

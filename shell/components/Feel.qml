@@ -14,6 +14,9 @@ Item {
     property bool selected: false
     property bool busy: false
     property bool armed: false
+    // ADR 0297 (Saman, 2026-12-24): under the pointer, a soft white line
+    // along the row's foot too, for the rows that ask for it (Wi-Fi).
+    property bool ring: false
     readonly property bool hovered: hover.hovered
     anchors.fill: parent
     anchors.leftMargin: -8
@@ -31,6 +34,15 @@ Item {
              : root.hovered ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.5)
              : "transparent"
         Behavior on color { ColorAnimation { duration: Theme.motion } }
+    }
+
+    Rectangle {
+        visible: root.ring && root.hovered && !root.armed && !root.busy
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        height: 1
+        color: Qt.alpha(Theme.text, 0.30)
     }
 
     // Working: a quarter-wide line crossing the foot, again and again.
