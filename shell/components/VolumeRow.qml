@@ -21,6 +21,7 @@ FocusScope {
     property bool muted: false
     property var app: null          // { app, icon } for AppMark, or null
     property real peak: -1          // live level 0..1; below 0 hides it
+    property real pulse: 0          // ADR 0293: an app's live sound, 0..1, as a glow
     readonly property bool selected: activeFocus
     signal moved(real value)
     signal muteToggled
@@ -132,6 +133,18 @@ FocusScope {
         // ADR 0246: a rounded track and a round knob that follow the hand
         // in the same frame (no easing behind the pointer).
         Rectangle { anchors.fill: parent; radius: height / 2; color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14) }
+        // ADR 0293: the app's own sound, live: a soft glow that swells
+        // round its level as it plays and settles when it is quiet.
+        Rectangle {
+            id: glow
+            visible: root.pulse > 0.01 && !root.muted
+            anchors.verticalCenter: parent.verticalCenter
+            x: -3
+            width: Math.max(height, track.full * Math.min(root.value, root.max) + 6)
+            height: 6 + 8 * root.pulse
+            radius: height / 2
+            color: Qt.alpha(Theme.accent, 0.06 + 0.22 * root.pulse)
+        }
         // ADR 0287: the level in the accent, a gentle gradient as the
         // panels' pills (ADR 0286); muted, quiet.
         Rectangle {
@@ -165,12 +178,13 @@ FocusScope {
         // The knob: where the level stands, round (ADR 0246).
         // A soft halo under the knob while it is chosen or held.
         Rectangle {
-            visible: !root.muted && (root.selected || knobMouse.pressed)
+            visible: !root.muted && (root.selected || knobMouse.pressed || root.pulse > 0.01)
             anchors.centerIn: knob
-            width: knob.width + 12
+            // ADR 0293: it breathes with the app's sound.
+            width: knob.width + (root.selected || knobMouse.pressed ? 12 : 6) + 6 * root.pulse
             height: width
             radius: width / 2
-            color: Qt.alpha(Theme.accent, 0.18)
+            color: Qt.alpha(Theme.accent, (root.selected || knobMouse.pressed ? 0.18 : 0.05) + 0.12 * root.pulse)
         }
         Rectangle {
             id: knob

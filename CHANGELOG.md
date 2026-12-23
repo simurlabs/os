@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The Sound panel: the apps, each once, alive; ADR 0293)
+
+- An app shows once in the Sound panel however many sounds it plays (two Chromium tabs are one Chromium), with one slider that sets and mutes them all and what it plays said once ("YouTube +1"). A hairline parts the apps from the devices; each app's own sound is a soft live glow under its slider; a muted app steps back.
+- Tests: `tests/shell_sound_test.sh`, `tests/shell_logic_test.sh`.
+
 ### Changed (The Battery history, exact and readable; ADR 0292)
 
 - The Battery history now stands apart under a hairline, with faint lines at 25, 50 and 75 %, the hours under it and "Now" at its end; stretches on power are green with a small bolt. Point at it with the mouse, drag, or Tab and the arrow keys to read the exact time and percent of any reading. A 6h / 24h switch sits over it. The curve now runs through UPower's own readings.
