@@ -99,7 +99,7 @@ fn every_theme_picture_is_shipped_at_4k_and_every_shipped_picture_is_a_themes() 
         assert_eq!(theme.pictures.len(), files.len(), "{name}");
     }
     for new in [
-        "soar", "calm", "sunrise", "lagoon", "valley", "dawn", "sunset",
+        "soar", "calm", "sunrise", "lagoon", "valley", "dawn", "sunset", "tokyo",
     ] {
         assert!(with.contains(&new), "{new} has its picture");
     }

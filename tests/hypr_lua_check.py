@@ -400,7 +400,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         files = [SYSTEM, GREETER]
         if simurvan:
-            for name in ("night", "porcelain", "lapis", "soar", "calm", "sunrise", "lagoon", "valley", "dawn", "sunset"):
+            for name in ("night", "porcelain", "lapis", "soar", "calm", "sunrise", "lagoon", "valley", "dawn", "sunset", "tokyo"):
                 theme = os.path.join(tmp, f"theme-{name}.lua")
                 subprocess.run(
                     [simurvan, "theme", "render", "hyprland", "--theme", name, "--output", theme],

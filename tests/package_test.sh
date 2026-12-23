@@ -369,10 +369,12 @@ for f in /usr/lib/systemd/system/simurvan-update-recover.service \
     /usr/share/simurvan/themes/night.json /usr/share/simurvan/themes/porcelain.json /usr/share/simurvan/themes/lapis.json \
     /usr/share/simurvan/themes/soar.json /usr/share/simurvan/themes/calm.json /usr/share/simurvan/themes/sunrise.json \
     /usr/share/simurvan/themes/lagoon.json /usr/share/simurvan/themes/valley.json /usr/share/simurvan/themes/dawn.json \
-    /usr/share/simurvan/themes/sunset.json \
+    /usr/share/simurvan/themes/sunset.json /usr/share/simurvan/themes/tokyo.json \
     /usr/share/simurvan/wallpapers/soar.jpg /usr/share/simurvan/wallpapers/calm.jpg /usr/share/simurvan/wallpapers/sunrise.jpg \
     /usr/share/simurvan/wallpapers/lagoon.jpg /usr/share/simurvan/wallpapers/valley.jpg /usr/share/simurvan/wallpapers/dawn.jpg \
-    /usr/share/simurvan/wallpapers/sunset.jpg \
+    /usr/share/simurvan/wallpapers/sunset.jpg /usr/share/simurvan/wallpapers/tokyo-sunset.jpg \
+    /usr/share/simurvan/wallpapers/tokyo-swirl.jpg /usr/share/simurvan/wallpapers/tokyo-road.jpg \
+    /usr/share/simurvan/themes/tokyo/colors.toml \
     /usr/share/simurvan/themes/night/colors.toml /usr/share/simurvan/themes/sunset/colors.toml \
     /usr/share/simurvan/themes/porcelain/colors.toml /usr/share/simurvan/themes/valley/colors.toml \
     /usr/share/simurvan/skel/hypr/hyprland.lua /usr/share/simurvan/skel/simurvan/keys.lua \

@@ -51,7 +51,7 @@ fn every_built_in_theme_renders_every_target_as_before() {
             (k.to_owned(), v.to_owned())
         })
         .collect();
-    assert_eq!(golden.len(), 10 * Target::ALL.len());
+    assert_eq!(golden.len(), BUILTIN.len() * Target::ALL.len());
     let changed: Vec<&str> = golden
         .iter()
         .zip(&now)

@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (Tokyo Night; ADR 0285)
+
+- A new theme, Tokyo Night: midnight indigo and moonlit blue, with three bright dusk pictures of its own in true 4K: a striped sun over a lake with the Simurgh in flight, the Simurgh in a swirl of rose and violet, and a road winding into the sun.
+- Tests: `tests/theme_tokyo_night_test.sh`.
+
 ### Changed (The bar's icons, one size; ADR 0284)
 
 - Every icon at the bar's end is the same size: Wi-Fi, sound, Bluetooth and the battery are a little smaller and now match the other icons exactly, the Bluetooth rune no taller than Wi-Fi and sound beside it; every icon cell is the same width.

@@ -1217,7 +1217,8 @@ fn theme_list_json_gives_the_themes_room_every_theme_in_its_order() {
             "lagoon",
             "valley",
             "dawn",
-            "sunset"
+            "sunset",
+            "tokyo"
         ]
     );
     for t in list {
@@ -1284,9 +1285,9 @@ fn theme_new_starts_an_own_theme_the_room_lists() {
     assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
     let list = v.as_array().unwrap();
-    assert_eq!(list.len(), 11);
-    assert_eq!(list[10]["name"], "forest-night");
-    assert_eq!(list[10]["own"], true);
+    assert_eq!(list.len(), 12);
+    assert_eq!(list[11]["name"], "forest-night");
+    assert_eq!(list[11]["own"], true);
     assert_eq!(list[0]["own"], false);
 
     let o = simurvan_in(config, &["theme", "check", "forest-night"]);
