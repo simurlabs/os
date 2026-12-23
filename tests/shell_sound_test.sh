@@ -53,21 +53,31 @@ ok("Left and Right by 5, Shift by 1", "Qt.ShiftModifier) ? 1 : 5" in col and "Qt
 ok("1 to 9 and 0 jump", "Qt.Key_1 && k <= Qt.Key_9" in col and "Qt.Key_0) { set(100)" in col)
 ok("M mutes", "Qt.Key_M) { root.muteToggled()" in col)
 # changed (ADR 0213): the device in use is a chip with the accent edge
-ok("the device in use takes the accent edge, no filled band", "border.color: chip.inUse ? Theme.accent" in page)
+# changed (ADR 0288): the device in use is the panels' accent pill.
+ok("ADR 0288 (#342 review): the keyboard shows on the device in use too: a ring outside the pill", "id: focusRing" in page and "visible: chip.selected && chip.inUse" in page and "anchors.margins: -3" in page)
+ok("ADR 0288: the device in use is the accent pill", "visible: chip.inUse" in page and "Gradient.Horizontal" in page and "color: chip.inUse ? Theme.base" in page)
 ok("moving a muted column unmutes it", "node.audio.muted = false; node.audio.volume = v / 100" in page)
 ok("the column last chosen keeps the keyboard", "onItemAdded" in page and "root.at = index" in page and "!root.focusInside()" in page)
 # changed (ADR 0213): outputs and inputs each show when they offer a choice
 ok("devices only when there is a choice", "visible: root.sinks.length > 1" in page and "visible: root.sources.length > 1" in page)
 snd = rd("shell/services/Sound.js")
-ok("ADR 0213: where the sound plays is the answer, in large type", "text: root.sink ? root.nameOf(root.sink)" in page and "22 * Appearance.textScale" in page)
+# changed (ADR 0288): the level is the answer, large; where it plays is the pill in use.
+ok("ADR 0288: the level, large; no title from the bar; no summary line", "40 * Appearance.textScale" in page and "Math.round(root.sink.audio.volume * 100)" in page and "visible: showBack" in page and "22 * Appearance.textScale" not in page)
+ok("ADR 0288: the sound as a live wave, only while the panel is open", "Sound.pushWave(root.wave" in page and "Sound.waveLevel(outPeak.peak)" in page and "running: root.visible && root.sink !== null" in page and "interval: 50" in page and "arcTo(" in page)
+ok("ADR 0288: the wave lies flat while muted", "off ? 0 : lv[i]" in page and "property bool off: hero.muted" in page)
+ok("ADR 0288: no key hints row; the keys still work", "KeyHints" not in page and "root.testMic()" in page)
 ok("ADR 0213: under it the level and the apps, or Muted", "Sound.summary(root.sink.audio.volume, root.sink.audio.muted, root.apps.length)" in page and "Muted. M turns it back on." in snd)
 ok("ADR 0213: who listens to the microphone is said", "PwNodeLinkTracker" in page and "Sound.micUsers(" in page and "Microphone in use by" in snd)
 ok("ADR 0213: devices are chips: Plays on, Listens with", "component DeviceChips" in page and '"Plays on"' in page and '"Listens with"' in page and "Pipewire.preferredDefaultAudioSink = n" in page and "Pipewire.preferredDefaultAudioSource = n" in page)
 ok("ADR 0213: Left and Right walk the chips", "next.parent === chip.parent" in page)
-ok("ADR 0213: the output shows its live level", "PwNodePeakMonitor { id: outPeak" in page and "kind === \"out\" ? outPeak.peak" in page and "property real peak: -1" in col and "Sound.peakCells(root.peak, 12)" in col)
+# changed (ADR 0288): the output's level is the wave; the microphone's test keeps its cells.
+ok("ADR 0213: the microphone test shows its live level", "PwNodePeakMonitor { id: outPeak" in page and "peak: kind === \"mic\" && root.micTest ? micPeak.peak : -1" in page and "property real peak: -1" in col and "Sound.peakCells(root.peak, 12)" in col)
 ok("ADR 0213: the microphone is measured only while testing", "enabled: root.micTest && root.source !== null" in page and "interval: 10000" in page and "Qt.Key_T && vrow.kind === \"mic\"" in page and '"Say something"' in page)
 ok("ADR 0213: an app shows its own icon and what it plays", "AppMark {" in col and '"application.icon-name"' in page and '"media.name"' in page)
-ok("ADR 0213: a switch by the title mutes all sound", "Toggle {" in page and 'label: "Sound"' in page and "on: root.sink !== null && root.sink.audio !== null && !root.sink.audio.muted" in page and "root.sink.audio.muted = !root.sink.audio.muted" in page)
+# changed (ADR 0288): the switch sits by the level.
+ok("ADR 0213: a switch by the level mutes all sound", "Toggle {" in page and 'label: "Sound"' in page and "on: !hero.muted" in page and "readonly property bool muted: root.sink !== null && root.sink.audio !== null && root.sink.audio.muted" in page and "root.sink.audio.muted = !root.sink.audio.muted" in page)
+ok("ADR 0288: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0288-the-sound-panel-only-what-is-needed.md"))
+   and "0288-the-sound-panel-only-what-is-needed.md" in rd("docs/adr/README.md"))
 ok("ADR 0213: monitors are not microphones", '.endsWith(".monitor")' in page)
 ok("key hints are as tall as their lines", "flow.implicitHeight + 14" in hints and "anchors.bottom: parent.bottom" not in hints)
 

@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The Sound panel, only what is needed; ADR 0288)
+
+- The Sound panel shows the level large with the mute switch beside it, the sound itself as a live wave of the last two seconds, the devices as pills and one slider per sound; no title, summary line or hints.
+- Tests: `tests/shell_sound_test.sh`, `tests/shell_logic_test.sh`.
+
 ### Changed (The Display panel, only what is needed; ADR 0287)
 
 - The Display panel shows only what you need: the screens (when you have two or more), brightness, night light and the chosen screen's choices; no title, no line of numbers, no hints.

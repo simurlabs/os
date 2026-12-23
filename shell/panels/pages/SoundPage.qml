@@ -18,6 +18,11 @@ import "../../services/Sound.js" as Sound
 // seconds), and each app playing with its own icon and what it plays.
 // Up and Down pick a row, Left and Right set it (Shift by 1), 1 to 9 and 0
 // jump, M mutes. The output and apps go to 150 percent past a mark at 100.
+// ADR 0288: only what a person needs, and alive. The level, large, with
+// the switch that mutes all sound beside it; under it the sound itself as
+// a wave of the last few seconds; the devices as pills when there is a
+// choice; then one slider per sound. No title from the bar, no summary
+// line, no key hints; the keys work as before.
 FocusScope {
     id: root
     property Item first: rows.count > 0 ? rows.itemAt(0) : null
@@ -36,6 +41,16 @@ FocusScope {
 
     // The output's live level, while the panel is open.
     PwNodePeakMonitor { id: outPeak; node: root.sink; enabled: root.sink !== null && root.visible }
+    // The wave: the output's level every 50 ms for the last 2 seconds,
+    // only while the panel is open.
+    readonly property int waveBars: 40
+    property var wave: []
+    Timer {
+        interval: 50
+        repeat: true
+        running: root.visible && root.sink !== null
+        onTriggered: root.wave = Sound.pushWave(root.wave, root.sink && root.sink.audio && root.sink.audio.muted ? 0 : Sound.waveLevel(outPeak.peak), root.waveBars)
+    }
     // The microphone's only while testing: measuring it listens to it, and
     // the shell never listens unasked.
     property bool micTest: false
@@ -96,20 +111,12 @@ FocusScope {
         width: parent.width
         spacing: 8
 
-        // The switch mutes all sound at once (Saman, 2026-12-17): off is
-        // the output muted, on plays again at the level it had.
+        // The title only when there is a way back (ADR 0286).
         PageHeader {
             Layout.fillWidth: true
-            Layout.bottomMargin: 6
+            visible: showBack
             title: "Sound"
             onBack: Ui.back()
-            Toggle {
-                id: power
-                label: "Sound"
-                visible: root.sink !== null && root.sink.audio !== null
-                on: root.sink !== null && root.sink.audio !== null && !root.sink.audio.muted
-                onToggled: if (root.sink && root.sink.audio) root.sink.audio.muted = !root.sink.audio.muted
-            }
         }
 
         Label {
@@ -119,40 +126,99 @@ FocusScope {
             color: Theme.muted
         }
 
-        // The answer first: where the sound plays.
-        ColumnLayout {
+        // The level, large; the switch that mutes all sound beside it
+        // (Saman, 2026-12-17: off is the output muted, on plays again at
+        // the level it had).
+        Item {
+            id: hero
             Layout.fillWidth: true
-            Layout.bottomMargin: 6
-            visible: root.sink !== null
-            spacing: 2
-            Label {
-                Layout.fillWidth: true
-                text: root.sink ? root.nameOf(root.sink) : ""
-                elide: Text.ElideRight
-                font.pixelSize: Math.round(22 * Appearance.textScale)
-                font.weight: Font.DemiBold
-                color: root.sink && root.sink.audio && root.sink.audio.muted ? Theme.subtext : Theme.text
+            visible: root.sink !== null && root.sink.audio !== null
+            readonly property bool muted: root.sink !== null && root.sink.audio !== null && root.sink.audio.muted
+            implicitHeight: big.implicitHeight
+            Accessible.role: Accessible.StaticText
+            Accessible.name: root.sink && root.sink.audio ? root.nameOf(root.sink) + ". " + Sound.summary(root.sink.audio.volume, root.sink.audio.muted, root.apps.length) : ""
+            Row {
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 3
+                Label {
+                    id: big
+                    text: hero.muted ? "Muted" : (root.sink && root.sink.audio ? Math.round(root.sink.audio.volume * 100) : 0)
+                    font.pixelSize: Math.round(40 * Appearance.textScale)
+                    font.weight: Font.DemiBold
+                    font.features: { "tnum": 1 }
+                    color: hero.muted ? Theme.muted : Theme.text
+                }
+                Label {
+                    anchors.baseline: big.baseline
+                    visible: !hero.muted
+                    text: "%"
+                    font.pixelSize: Math.round(18 * Appearance.textScale)
+                    font.weight: Font.DemiBold
+                    color: Theme.accent
+                }
             }
-            Label {
-                Layout.fillWidth: true
-                text: root.sink && root.sink.audio ? Sound.summary(root.sink.audio.volume, root.sink.audio.muted, root.apps.length) : ""
-                small: true
-                font.features: { "tnum": 1 }
-                color: root.sink && root.sink.audio && root.sink.audio.muted ? Theme.warning : Theme.muted
+            Toggle {
+                id: power
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                label: "Sound"
+                on: !hero.muted
+                onToggled: if (root.sink && root.sink.audio) root.sink.audio.muted = !root.sink.audio.muted
             }
-            Label {
-                Layout.fillWidth: true
-                visible: root.micLine !== ""
-                text: "● " + root.micLine
-                small: true
-                elide: Text.ElideRight
-                color: Theme.warning
+        }
+
+        // The sound itself: the last seconds as a wave of soft bars, mirrored
+        // about the middle, older bars fading back; flat while muted.
+        Canvas {
+            id: waveCanvas
+            Layout.fillWidth: true
+            Layout.topMargin: 6
+            visible: hero.visible
+            implicitHeight: 44
+            property var levels: root.wave
+            property bool off: hero.muted
+            onLevelsChanged: requestPaint()
+            onWidthChanged: requestPaint()
+            onPaint: {
+                const c = getContext("2d");
+                c.reset();
+                const n = root.waveBars, gap = 3, bw = Math.max(1, (width - gap * (n - 1)) / n), mid = height / 2;
+                const lv = levels.length === n ? levels : Sound.pushWave(levels, 0, n);
+                const g = c.createLinearGradient(0, 0, width, 0);
+                g.addColorStop(0, Qt.alpha(off ? Theme.muted : Theme.accent, 0.18));
+                g.addColorStop(0.75, Qt.alpha(off ? Theme.muted : Theme.accent, 0.75));
+                g.addColorStop(1, off ? Theme.muted : Qt.lighter(Theme.accent, 1.22));
+                c.fillStyle = g;
+                for (let i = 0; i < n; i++) {
+                    const h = Math.max(bw, (off ? 0 : lv[i]) * (height - 2));
+                    const x = i * (bw + gap), y = mid - h / 2, r = Math.min(bw / 2, h / 2);
+                    c.beginPath();
+                    c.moveTo(x + r, y);
+                    c.arcTo(x + bw, y, x + bw, y + h, r);
+                    c.arcTo(x + bw, y + h, x, y + h, r);
+                    c.arcTo(x, y + h, x, y, r);
+                    c.arcTo(x, y, x + bw, y, r);
+                    c.closePath();
+                    c.fill();
+                }
             }
+        }
+
+        // Who listens to the microphone, said plainly.
+        Label {
+            Layout.fillWidth: true
+            visible: root.micLine !== ""
+            text: "● " + root.micLine
+            small: true
+            elide: Text.ElideRight
+            color: Theme.warning
         }
 
         // Where to play, and to listen: chips, only when there is a choice.
         DeviceChips {
             Layout.fillWidth: true
+            Layout.topMargin: 6
             visible: root.sinks.length > 1
             label: "Plays on"
             nodes: root.sinks
@@ -188,7 +254,7 @@ FocusScope {
                 max: modelData[3]
                 detail: kind === "mic" && root.micTest ? "Say something" : modelData[4]
                 app: modelData[5]
-                peak: kind === "out" ? outPeak.peak : kind === "mic" && root.micTest ? micPeak.peak : -1
+                peak: kind === "mic" && root.micTest ? micPeak.peak : -1
                 value: node.audio ? node.audio.volume * 100 : 0
                 muted: node.audio ? node.audio.muted : false
                 onMoved: v => { node.audio.muted = false; node.audio.volume = v / 100; }
@@ -197,17 +263,6 @@ FocusScope {
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_T && vrow.kind === "mic") { root.testMic(); event.accepted = true; }
                 }
-            }
-        }
-
-        KeyHints {
-            Layout.fillWidth: true
-            Layout.topMargin: 10
-            hints: {
-                const h = [["↑↓", "Choose"], ["←→", "Level"], ["M", "Mute"]];
-                if (root.atKind === "mic") h.push(["T", root.micTest ? "Stop test" : "Test"]);
-                h.push(["Esc", Ui.parentPage !== "" ? "Back" : "Close"]);
-                return h;
             }
         }
     }
@@ -221,17 +276,14 @@ FocusScope {
         property var nodes: []
         property var current: null
         signal chosen(var node)
-        implicitHeight: lbl.implicitHeight + 4 + flow.implicitHeight
-        Label {
-            id: lbl
-            text: chips.label
-            small: true
-            color: Theme.muted
-        }
+        // ADR 0288: the chips say it with their icons; the label is for a
+        // screen reader.
+        Accessible.role: Accessible.List
+        Accessible.name: chips.label
+        implicitHeight: flow.implicitHeight
         Flow {
             id: flow
-            anchors.top: lbl.bottom
-            anchors.topMargin: 4
+            anchors.top: parent.top
             width: parent.width
             spacing: 6
             Repeater {
@@ -242,8 +294,8 @@ FocusScope {
                     readonly property bool inUse: chips.current !== null && modelData.id === chips.current.id
                     readonly property bool selected: activeFocus
                     activeFocusOnTab: true
-                    width: Math.min(flow.width, cic.width + cname.implicitWidth + 30)
-                    height: 30
+                    width: Math.min(flow.width, cic.width + cname.implicitWidth + 34)
+                    height: 32
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: root.nameOf(modelData)
                     Accessible.checked: inUse
@@ -255,13 +307,38 @@ FocusScope {
                             event.accepted = true;
                         }
                     }
+                    // The one in use is the panels' accent pill (ADR 0286).
                     Rectangle {
                         anchors.fill: parent
                         radius: Theme.radiusSmall
-                        color: chip.selected ? Theme.raised : hov.hovered ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.5) : "transparent"
-                        border.color: chip.inUse ? Theme.accent : Theme.border
-                        border.width: Theme.borderWidth
+                        color: chip.selected ? Theme.accentSoft : hov.hovered ? Qt.alpha(Theme.raised, 0.9) : Qt.alpha(Theme.raised, 0.45)
+                        border.color: chip.selected && !chip.inUse ? Theme.accent : Qt.alpha(Theme.border, 0.9)
+                        border.width: 1
                         Behavior on color { ColorAnimation { duration: Theme.motion } }
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: chip.inUse
+                        radius: Theme.radiusSmall
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0; color: Theme.accent }
+                            GradientStop { position: 1; color: Qt.lighter(Theme.accent, 1.22) }
+                        }
+                    }
+                    // Review of #342: the pill in use hides the focus fill, so
+                    // the keyboard's place is a ring just outside it, drawn
+                    // above everything, in the accent.
+                    Rectangle {
+                        id: focusRing
+                        anchors.fill: parent
+                        anchors.margins: -3
+                        z: 2
+                        visible: chip.selected && chip.inUse
+                        radius: Theme.radiusSmall + 3
+                        color: "transparent"
+                        border.color: Theme.accent
+                        border.width: 2
                     }
                     HoverHandler { id: hov }
                     Icon {
@@ -271,7 +348,7 @@ FocusScope {
                         anchors.verticalCenter: parent.verticalCenter
                         name: Sound.iconOf(Sound.kindOf(chip.modelData.properties, chip.modelData.description, chip.modelData.isSink))
                         size: 14
-                        color: chip.inUse || chip.selected ? Theme.accent : Theme.subtext
+                        color: chip.inUse ? Theme.base : chip.selected ? Theme.accent : Theme.subtext
                     }
                     Label {
                         id: cname
@@ -283,7 +360,8 @@ FocusScope {
                         elide: Text.ElideRight
                         text: root.nameOf(chip.modelData)
                         small: true
-                        color: chip.inUse ? Theme.text : Theme.subtext
+                        strong: chip.inUse
+                        color: chip.inUse ? Theme.base : chip.selected ? Theme.text : Theme.subtext
                     }
                     MouseArea {
                         anchors.fill: parent
