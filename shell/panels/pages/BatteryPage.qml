@@ -455,6 +455,11 @@ FocusScope {
             }
         }
 
+        // ADR 0290: a hairline between the panel's parts.
+        Hairline {
+            Layout.topMargin: 14
+            visible: root.has || Status.powerProfile !== null
+        }
         // Power mode: a few short choices, Left and Right.
         Segmented {
             id: profile

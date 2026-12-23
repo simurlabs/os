@@ -215,6 +215,12 @@ FocusScope {
             color: Theme.warning
         }
 
+        // ADR 0290: a hairline between the panel's parts.
+        Hairline {
+            Layout.topMargin: 12
+            Layout.bottomMargin: 6
+            visible: hero.visible
+        }
         // Where to play, and to listen: chips, only when there is a choice.
         DeviceChips {
             Layout.fillWidth: true

@@ -376,11 +376,17 @@ FocusScope {
         }
 
 
+        // ADR 0290: a hairline between the panel's parts.
+        Hairline {
+            Layout.topMargin: 12
+            Layout.bottomMargin: 2
+            visible: Net.link !== null
+        }
         // The tools, one tile each; Left and Right walk them.
         Row {
             id: toolRow
             Layout.fillWidth: true
-            Layout.topMargin: 16
+            Layout.topMargin: 8
             visible: Net.link !== null
             spacing: 8
             readonly property int shown: Net.qrAvailable ? 4 : 3
@@ -644,6 +650,11 @@ FocusScope {
             }
         }
 
+        Hairline {
+            Layout.topMargin: 14
+            Layout.bottomMargin: 2
+            visible: Status.wifi !== null && Status.wifi.enabled
+        }
         SectionTitle {
             Layout.fillWidth: true
             Layout.topMargin: 10
