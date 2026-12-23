@@ -266,3 +266,4 @@ Template: copy [0000-template.md](0000-template.md).
 | [0289](0289-the-wifi-panel-only-what-is-needed.md) | The Wi-Fi panel: the network large with its switch, one quality pill with the delay and live rates, no graph, no line of numbers, a check on the network in use | proposed (2026-12-23) |
 | [0290](0290-the-bluetooth-panel-and-hairlines.md) | The Bluetooth panel: headline with its switch, one card per device with a battery ring, no "Not trusted", no hints; fading hairlines part every panel | proposed (2026-12-23) |
 | [0291](0291-python-gobject-for-power-modes.md) | Install python-gobject so powerprofilesctl runs and the Battery panel shows Power mode | proposed (2026-12-23) |
+| [0292](0292-the-battery-history-exact-and-readable.md) | The Battery history: a hairline above it, faint 25/50/75 lines and the hours under it, charging in green with a bolt, the exact time and percent at any point by mouse, drag or keys, 6h or 24h | proposed (2026-12-23) |

@@ -76,7 +76,7 @@ function historyPoints(rows, fromS, toS) {
     for (const r of rows || []) {
         if (!r || r.length < 3 || r[0] < fromS || r[0] > toS || r[1] <= 0)
             continue;
-        out.push({ x: (r[0] - fromS) / span, y: Math.max(0, Math.min(100, r[1])) / 100, charging: r[2] === 1 || r[2] === 4 });
+        out.push({ x: (r[0] - fromS) / span, y: Math.max(0, Math.min(100, r[1])) / 100, charging: r[2] === 1 || r[2] === 4, t: r[0] });
     }
     out.sort((a, b) => a.x - b.x);
     return out;
@@ -160,11 +160,11 @@ function modeOptions(hasPerformance) {
 // ADR 0286: the curve always ends at the charge shown above it: the
 // history's newest reading can be minutes old, so now is added (or
 // replaces a reading at the same place).
-function withNow(points, percent, charging) {
+function withNow(points, percent, charging, nowS) {
     const out = (points || []).filter(q => q.x < 0.999);
     if (out.length === 0)
         return [];
-    out.push({ x: 1, y: Math.max(0, Math.min(100, percent)) / 100, charging: charging });
+    out.push({ x: 1, y: Math.max(0, Math.min(100, percent)) / 100, charging: charging, t: nowS === undefined ? Math.floor(Date.now() / 1000) : nowS });
     return out;
 }
 
@@ -219,7 +219,113 @@ function soften(points, k) {
         let s = 0;
         for (let j = i - r; j <= i + r; j++)
             s += points[j].y;
-        out.push({ x: points[i].x, y: s / (2 * r + 1), charging: points[i].charging });
+        out.push({ x: points[i].x, y: s / (2 * r + 1), charging: points[i].charging, t: points[i].t });
     }
     return out;
+}
+
+// ---- ADR 0292: the history, exact and readable.
+
+// The two ranges the history shows: the last six hours, or the last day.
+// Both are cut from one 24 h read, so switching never waits on UPower.
+function rangeOptions() {
+    return [
+        { id: "6", label: "6h" },
+        { id: "24", label: "24h" }
+    ];
+}
+// The quiet words over the curve when nothing is pointed at.
+function rangeWords(hours) {
+    return "Last " + hours + " hours";
+}
+
+function pad2(n) {
+    return (n < 10 ? "0" : "") + n;
+}
+
+// The hour labels under the curve, on the local clock: every 6 hours over
+// a day, every 2 over six hours, on whole hours that are multiples of the
+// step (00:00, 06:00, ...). Labels too near the left edge, or near the
+// right where "Now" sits, are left out so no two ever touch. Each is
+// { x (0..1 of the window), label }.
+function hourTicks(fromS, toS, hours) {
+    const step = hours <= 6 ? 2 : 6, span = Math.max(1, toS - fromS), out = [];
+    const d = new Date(fromS * 1000);
+    d.setMinutes(0, 0, 0);
+    for (let t = d.getTime() / 1000; t <= toS; t += 3600) {
+        if (t < fromS)
+            continue;
+        const h = new Date(t * 1000).getHours(), x = (t - fromS) / span;
+        if (h % step === 0 && x >= 0.06 && x <= 0.86)
+            out.push({ x: x, label: pad2(h) + ":00" });
+    }
+    return out;
+}
+
+// The reading nearest to a place on the curve (x in 0..1), as its index;
+// -1 when there is none. The readout snaps to a real reading, so the time
+// and the percent it says are UPower's own, never a guess between two.
+function nearest(points, x) {
+    let best = -1, gap = Infinity;
+    for (let i = 0; i < (points || []).length; i++) {
+        const g = Math.abs(points[i].x - x);
+        if (g < gap) {
+            gap = g;
+            best = i;
+        }
+    }
+    return best;
+}
+
+// When a reading was, on the local clock: "Now" for the last minute,
+// "14:20" today, "Yesterday 22:10" before midnight.
+function whenWords(tS, nowS) {
+    if (nowS - tS < 60)
+        return "Now";
+    const d = new Date(tS * 1000), n = new Date(nowS * 1000);
+    const hm = pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+    if (d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate())
+        return hm;
+    return "Yesterday " + hm;
+}
+
+// The readout for one reading: when, the percent, and whether it was on
+// power. Also what a screen reader hears while the curve is explored.
+function readingLine(p, nowS) {
+    if (!p)
+        return "";
+    return whenWords(p.t, nowS) + " · " + Math.round(p.y * 100) + "%" + (p.charging ? " · On power" : "");
+}
+
+// Where a small bolt marks a stretch on power: the middle of each stretch
+// at least `minShare` of the window wide (a short blip gets no mark).
+function boltSpots(spans, minShare) {
+    return (spans || []).filter(s => s[1] - s[0] >= minShare).map(s => (s[0] + s[1]) / 2);
+}
+
+// The curve's height at x (0..1) on the drawn segments (each a cubic in
+// the points' own scale, as smoothSegments gives them), so a bolt sits
+// on the line itself. x is solved on the segment by bisection.
+function curveY(segs, x) {
+    if (!segs || segs.length === 0)
+        return 0;
+    let s = segs[segs.length - 1];
+    for (const q of segs)
+        if (x <= q[6]) {
+            s = q;
+            break;
+        }
+    const bz = (a, b, c, d, u) => {
+        const v = 1 - u;
+        return v * v * v * a + 3 * v * v * u * b + 3 * v * u * u * c + u * u * u * d;
+    };
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 24; i++) {
+        const mid = (lo + hi) / 2;
+        if (bz(s[0], s[2], s[4], s[6], mid) < x)
+            lo = mid;
+        else
+            hi = mid;
+    }
+    return bz(s[1], s[3], s[5], s[7], (lo + hi) / 2);
 }

@@ -648,6 +648,18 @@ const sf = soften(flat, 1);
 ok("0286: softened readings keep their ends", sf[0].y === 0.4 && sf[4].y === 0.8 && Math.abs(sf[2].y - (0.4 + 0.8 + 0.8) / 3) < 1e-9 && soften(flat, 0) === flat);
 ok("0278: once is over at the next full charge", onceDone(4, 80) && onceDone(1, 99) && !onceDone(1, 98) && !onceDone(2, 60));
 ok("0278: what each choice says", limitSaid("limit", 80) === "Stops at 80%" && limitSaid("once", 80) === "Charges to 100% once" && limitSaid("full", 80) === "Charges to 100%" && limitSaid("x", 80) === "");
+const hp = historyPoints([[1000, 76, 2], [400, 100, 4]], 100, 1000);
+ok("0292: each reading keeps its time", hp[0].t === 400 && hp[1].t === 1000 && withNow(hp, 70, false, 1010)[1].t === 1010);
+ok("0292: two ranges", rangeOptions().map(o => o.id).join() === "6,24" && rangeOptions().map(o => o.label).join() === "6h,24h" && rangeWords(24) === "Last 24 hours" && rangeWords(6) === "Last 6 hours");
+const day0 = Date.UTC(2026, 11, 23, 21, 40) / 1000;
+const tk = hourTicks(day0 - 24 * 3600, day0, 24), tk6 = hourTicks(day0 - 6 * 3600, day0, 6);
+ok("0292: hours every 6 over a day, every 2 over six hours, clear of the edges", tk.map(t => t.label).join() === "00:00,06:00,12:00,18:00" && tk.every(t => t.x >= 0.06 && t.x <= 0.86) && tk6.map(t => t.label).join() === "18:00,20:00");
+ok("0292: the readout snaps to a real reading", nearest([{ x: 0 }, { x: 0.4 }, { x: 1 }], 0.62) === 1 && nearest([{ x: 0 }, { x: 0.4 }, { x: 1 }], 0.71) === 2 && nearest([], 0.5) === -1);
+ok("0292: when, on the clock", whenWords(day0 - 30, day0) === "Now" && whenWords(day0 - 3600, day0) === "20:40" && whenWords(day0 - 23 * 3600, day0) === "Yesterday 22:40");
+ok("0292: the reading in words", readingLine({ t: day0 - 3600, y: 0.764, charging: true }, day0) === "20:40 · 76% · On power" && readingLine({ t: day0 - 7200, y: 0.5, charging: false }, day0) === "19:40 · 50%" && readingLine(null, day0) === "");
+ok("0292: a bolt only on a stretch wide enough", boltSpots([[0.1, 0.3], [0.5, 0.52]], 0.05).join() === "0.2" && boltSpots([], 0.05).length === 0);
+const cs = smoothSegments([{ x: 0, y: 0.2 }, { x: 0.5, y: 0.6 }, { x: 1, y: 0.6 }]);
+ok("0292: the bolt sits on the curve", Math.abs(curveY(cs, 0) - 0.2) < 1e-6 && Math.abs(curveY(cs, 0.5) - 0.6) < 1e-6 && Math.abs(curveY(cs, 0.75) - 0.6) < 1e-6 && curveY([], 0.5) === 0);
 ')
 check "ADR 0215: the Battery page reads its words from Battery.js" grep -qF 'import "../../services/Battery.js" as Battery' "$ROOT/shell/panels/pages/BatteryPage.qml"
 

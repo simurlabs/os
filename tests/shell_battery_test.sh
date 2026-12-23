@@ -49,13 +49,16 @@ ok("ADR 0286: the title only with a way back", 'visible: showBack' in page and '
 ok("ADR 0286: no key hints row; the keys still work", "KeyHints" not in page and "Keys.onPressed" in seg)
 # The last day as one curve (ADR 0277, ADR 0286).
 ok("ADR 0215: history from UPower", '"GetHistory", "suu", "charge"' in page and "Battery.historyPoints(" in page and "Canvas {" in page)
-ok("ADR 0277: the last 24 hours, one point each ten minutes", "readonly property int hours: 24" in page and 'String(root.hours * 3600), "144"]' in page)
+# changed (ADR 0292): one 24 h read; the view shows 6 or 24 hours of it.
+ok("ADR 0277: the last 24 hours, one point each ten minutes", "readonly property int span: 24" in page and 'String(root.span * 3600), "144"]' in page)
 ok("ADR 0215: the history is read on opening and every five minutes", "interval: 300000" in page and "readPast();" in page)
 ok("ADR 0286 (#340 review): the dot ends in the curve's own colour, room kept below", "const now = e.charging ? power : line;" in page and "Battery.plotArea(width, height, r)" in page)
 ok("ADR 0286 (#340 review): a screen reader hears the warning too", 'Accessible.name: root.percent + " percent. " + (root.warning !== ""' in page)
-ok("ADR 0286: a smooth curve that never overshoots, ending at the charge shown", "Battery.smoothSegments(p)" in page and "bezierCurveTo" in page and "Battery.soften(Battery.withNow(root.history, root.percent" in page)
+# changed (ADR 0292): the curve runs through UPower's own readings, not softened ones.
+ok("ADR 0286: a smooth curve that never overshoots, ending at the charge shown", "Battery.smoothSegments(p)" in page and "bezierCurveTo" in page and "Battery.withNow(root.history, root.percent" in page and "Battery.soften(" not in page)
 ok("ADR 0286: green on power, a fading wash, a glow, a dot at now", "Battery.chargingSpans(p)" in page and "c.clip()" in page and "createLinearGradient" in page and "c.arc(ex, ey" in page and "Qt.alpha(col, 0.14)" in page)
-ok("ADR 0286: no axes, no words on the curve", '"■ on power"' not in page and '" hours ago"' not in page)
+# changed (ADR 0292): faint lines at 25/50/75 and the hours under the curve; still no legend.
+ok("ADR 0286: no legend on the curve", '"■ on power"' not in page and '" hours ago"' not in page)
 ok("ADR 0286: before a history, one slim bar that eases, marked where charging stops", "visible: past.pts.length <= 1" in page and "Behavior on width" in page and "visible: root.limitOn" in page and "root.limitEnd / 100" in page)
 ok("ADR 0286: buttons: a hairline well and a gliding pill in the accent", "id: pill" in seg and "Behavior on x" in seg and "Gradient.Horizontal" in seg and "Theme.base" in seg and "hoverEnabled: true" in seg)
 ok("ADR 0286: the pill follows right to left", "root.LayoutMirroring.enabled ? root.options.length - 1 - at : at" in seg)
@@ -110,6 +113,22 @@ ok("ADR 0270: the charger in or out shows at once (UPower onBattery, one status 
    "target: UPower" in bstatus and "function onOnBatteryChanged()" in bstatus and "once.running = true;" in bstatus)
 ok("ADR 0270: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0270-the-battery-icon-is-the-charge.md"))
    and "0270-the-battery-icon-is-the-charge.md" in rd("docs/adr/README.md"))
+
+# ADR 0292: the history, clean and exact.
+hist = page[page.index("ADR 0292: a hairline sets the history apart"):page.index("ADR 0290: a hairline between the panel's parts.")] if "ADR 0292: a hairline sets the history apart" in page else ""
+ok("ADR 0292: a hairline above the history", hist.startswith("ADR 0292: a hairline sets the history apart") and "Hairline {" in hist[:200])
+ok("ADR 0292: faint lines at 25, 50 and 75 percent", "for (const q of [0.25, 0.5, 0.75])" in hist and "c.setLineDash([1, 3])" in hist and "if (limit && Math.abs(q - root.limitEnd / 100) < 0.06)" in hist)
+ok("ADR 0292: the hours under the curve and Now at its end", "Battery.hourTicks(root.readAt - root.hours * 3600, root.readAt, root.hours)" in hist and 'text: "Now"' in hist)
+ok("ADR 0292: a bolt on each stretch on power, on the line", "Battery.boltSpots(spans" in hist and "Battery.curveY(segs, bx)" in hist and "c.fillStyle = power;" in hist)
+ok("ADR 0292: mouse, drag and keys point at an exact reading", "hoverEnabled: true" in hist and "onPositionChanged: mouse => past.pointAt(mouse.x)" in hist and "onPressed: mouse => past.pointAt(mouse.x)" in hist and "Battery.nearest(pts" in hist and "Qt.Key_Home" in hist and "Qt.Key_End" in hist and "Qt.Key_Escape" in hist)
+ok("ADR 0292: arrows follow right to left", "past.LayoutMirroring.enabled ? Qt.Key_Right : Qt.Key_Left" in hist)
+ok("ADR 0292: the reading said over the curve and to a screen reader", "Battery.whenWords(pastHead.at.t, root.readAt)" in hist and "Battery.readingLine(past.pts[past.at], root.readAt)" in hist and "activeFocusOnTab: pts.length > 1" in hist and "Accessible.focusable: true" in hist and 'Accessible.name: "Battery history, last " + root.hours + " hours"' in hist)
+ok("ADR 0292: the range switch, from one read", "id: range" in hist and "Battery.rangeOptions()" in hist and "onChosen: id => root.hours = Number(id)" in hist and "Battery.historyPoints(root.rows, root.readAt - root.hours * 3600, root.readAt)" in page)
+ok("ADR 0292: the dot at now stays, the pointed reading has its own", "dot(ex, ey, now)" in hist and "dot(X(q.x), Y(q.y), qc)" in hist)
+ok("ADR 0292: reduced motion: the new range does not fade", "if (!Theme.reducedMotion)" in hist)
+ok("ADR 0292: the keyboard comes back to the history", "f === past || f === range" in page)
+ok("ADR 0292: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0292-the-battery-history-exact-and-readable.md"))
+   and "0292-the-battery-history-exact-and-readable.md" in rd("docs/adr/README.md"))
 
 print(f"shell battery: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
