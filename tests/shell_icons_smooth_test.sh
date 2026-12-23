@@ -20,7 +20,15 @@ def ok(name, cond):
         fails.append(name)
 
 GUARD = "preferredRendererType: Shape.GeometryRenderer"
-LAYER = ["layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software", "layer.samples: 4", "layer.smooth: true"]
+LAYER = ["layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software", "layer.samples: 4"]
+# ADR 0281: the layer is one texel per screen pixel, read without smoothing,
+# and the icon's size is whole screen pixels, so a fractional scale (1.25)
+# does not resample it soft.
+SHARP = ['source: "WindowRatio.qml"',
+         "readonly property real dpr: windowRatio.item && windowRatio.item.ratio > 0 ? windowRatio.item.ratio : (Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1)",
+         "layer.textureSize: Qt.size(Math.round(width * dpr), Math.round(height * dpr))",
+         "layer.smooth: Math.abs(root.sceneScale - 1) > 0.001",
+         "s *= p.scale;"]
 # A Shape with no edge to smooth: a soft radial light fading to nothing.
 NO_EDGE = {"shell/components/Light.qml"}
 
@@ -44,10 +52,13 @@ for rel, n in sorted(shapes.items()):
         continue
     ok(rel + ": every Shape takes the geometry renderer", text.count(GUARD) == n)
     ok(rel + ": drawn into a 4x multisampled layer on the GPU, none in software", all(l in text for l in LAYER))
+    ok(rel + ": ADR 0281: the layer is the window's pixels, read texel for texel unless a parent scales it, sized in whole pixels", all(l in text for l in SHARP) and "layer.smooth: true" not in text and "import Quickshell" not in text and re.search(r"implicitHeight: Math\.round\([^\n]*\* dpr\) / dpr", text) is not None)
 for rel in shapes:
     text = open(os.path.join(root, rel)).read()
     ok(rel + ": never the curve renderer (it left icons blank on a real GPU)", "CurveRenderer" not in text)
 
+ratio = open(os.path.join(root, "shell/components/WindowRatio.qml")).read()
+ok("ADR 0281: the window's own ratio comes from Quickshell in one small file the icons load by name", "QsWindow.window.devicePixelRatio" in ratio)
 ok("the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0267-icons-are-drawn-on-every-gpu.md")) and "0267-icons-are-drawn-on-every-gpu.md" in open(os.path.join(root, "docs/adr/README.md")).read())
 
 print("shell icons smooth: %d passed, %d failed" % (passed[0], len(fails)))
