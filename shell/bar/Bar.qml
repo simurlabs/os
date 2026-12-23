@@ -807,7 +807,7 @@ PanelWindow {
             tip: Media.title + (Media.artist !== "" ? " · " + Media.artist : "") + " · middle click: play or pause"
             // A middle click plays or pauses without the panel.
             onMiddleClicked: Media.toggle()
-            Icon { name: Media.playing ? "pause" : "play"; size: 14; color: mediaCell.ink }
+            Icon { name: Media.playing ? "pause" : "play"; size: Theme.barIcon; color: mediaCell.ink }
             Label {
                 visible: !win.vertical
                 text: Media.title
@@ -830,7 +830,7 @@ PanelWindow {
             screenName: win.screenName
             label: "Notifications" + (Notifications.unread > 0 ? ", " + Notifications.unread + " unread" : "")
             tip: Notifications.unread > 0 ? Notifications.unread + " unread · SUPER+CTRL+I" : "Notifications · SUPER+CTRL+I"
-            Icon { name: Notifications.unread > 0 ? "bell-ring" : "bell"; size: 16; color: Notifications.unread > 0 && !notifCell.lit ? Theme.accent : notifCell.ink }
+            Icon { name: Notifications.unread > 0 ? "bell-ring" : "bell"; size: Theme.barIcon; color: Notifications.unread > 0 && !notifCell.lit ? Theme.accent : notifCell.ink }
             Label {
                 visible: Notifications.unread > 0
                 text: Notify.countLabel(Notifications.unread)
@@ -855,7 +855,7 @@ PanelWindow {
             label: "Do not disturb" + (Status.dnd ? ", on" : ", off")
             tip: Status.dnd ? "Do not disturb is on: notifications wait" : "Do not disturb"
             onClicked: Status.setDnd(!Status.dnd)
-            Icon { name: Status.dnd ? "bell-off" : "bell"; size: 16; color: dndCell.ink }
+            Icon { name: Status.dnd ? "bell-off" : "bell"; size: Theme.barIcon; color: dndCell.ink }
         }
     }
     Component {
@@ -869,7 +869,7 @@ PanelWindow {
             label: "Night light" + (Status.nightLight ? ", on" : ", off")
             tip: Status.nightLight ? "Night light is on: warm, 4500 K" : "Night light"
             onClicked: Status.setNightLight(!Status.nightLight)
-            Icon { name: "moon"; size: 16; color: nightCell.ink }
+            Icon { name: "moon"; size: Theme.barIcon; color: nightCell.ink }
         }
     }
     Component {
@@ -883,7 +883,7 @@ PanelWindow {
             label: "Keep awake" + (Toggles.keepAwake ? ", on" : ", off")
             tip: Toggles.keepAwake ? "Kept awake: no dim, no lock, no sleep" : "Keep the screen awake"
             onClicked: Toggles.toggleKeepAwake()
-            Icon { name: "coffee"; size: 16; color: awakeCell.ink }
+            Icon { name: "coffee"; size: Theme.barIcon; color: awakeCell.ink }
         }
     }
     Component {
@@ -898,7 +898,7 @@ PanelWindow {
             label: "Microphone" + (Toggles.micMuted ? ", muted" : (Toggles.micInUse ? ", an app is listening" : ""))
             tip: Toggles.micMuted ? "Microphone muted" : (Toggles.micInUse ? "An app is listening to the microphone" : "Microphone")
             onClicked: Toggles.toggleMic()
-            Icon { name: Toggles.micMuted ? "mic-off" : "mic"; size: 16; color: micCell.ink }
+            Icon { name: Toggles.micMuted ? "mic-off" : "mic"; size: Theme.barIcon; color: micCell.ink }
         }
     }
 
@@ -912,7 +912,7 @@ PanelWindow {
             label: "Screenshot of an area"
             tip: "Screenshot: pick an area; saved and copied"
             onClicked: Toggles.screenshot(false)
-            Icon { name: "camera"; size: 16; color: shotCell.ink }
+            Icon { name: "camera"; size: Theme.barIcon; color: shotCell.ink }
         }
     }
     Component {
@@ -938,7 +938,7 @@ PanelWindow {
                     OpacityAnimator { target: recDot; to: 1; duration: 600 }
                 }
             }
-            Icon { visible: !Toggles.recording; name: "video"; size: 16; color: recCell.ink }
+            Icon { visible: !Toggles.recording; name: "video"; size: Theme.barIcon; color: recCell.ink }
             Label {
                 visible: Toggles.recording && !win.vertical
                 text: Toggles.recordTime
@@ -1001,7 +1001,7 @@ PanelWindow {
             screenName: win.screenName
             label: "Display" + (Status.brightness !== null ? ", brightness " + (Status.brightness || 0) + " percent" : "")
             tip: Status.brightness !== null ? "Display: brightness " + Math.round(Status.brightness || 0) + "%, scroll to change" : "Display"
-            Icon { name: "monitor"; size: 16; color: light.ink }
+            Icon { name: "monitor"; size: Theme.barIcon; color: light.ink }
             WheelHandler {
                 enabled: Status.brightness !== null
                 onWheel: event => Status.setBrightness(Math.max(1, Math.min(100, (Status.brightness || 0) + (event.angleDelta.y > 0 ? 5 : -5))))
@@ -1020,7 +1020,7 @@ PanelWindow {
             page: "sound"
             screenName: win.screenName
             label: "Sound, " + (muted ? "muted" : Math.round((win.sink && win.sink.audio ? win.sink.audio.volume : 0) * 100) + " percent")
-            SoundIcon { volume: win.sink && win.sink.audio ? win.sink.audio.volume : 0; muted: soundCell.muted; size: 20; color: soundCell.ink }
+            SoundIcon { volume: win.sink && win.sink.audio ? win.sink.audio.volume : 0; muted: soundCell.muted; size: Theme.barIcon; fit: true; color: soundCell.ink }
             Label {
                 visible: win.full && !soundCell.muted
                 text: Math.round((win.sink && win.sink.audio ? win.sink.audio.volume : 0) * 100)
@@ -1060,6 +1060,8 @@ PanelWindow {
             screenName: win.screenName
             label: "Wi-Fi, " + (off || !Status.wifi ? "not connected" : Status.wifi.ssid)
             WifiIcon {
+                size: Theme.barIcon
+                fit: true
                 off: wifiCell.off
                 level: Status.wifiLevel
                 color: wifiCell.ink
@@ -1088,6 +1090,8 @@ PanelWindow {
             alert: Status.battery !== null && Status.battery.low && !charging
             label: "Battery, " + (Status.battery ? Status.battery.percent : 0) + " percent" + (charging ? ", charging" : "")
             BatteryIcon {
+                size: Theme.barIcon
+                fit: true
                 percent: Status.battery ? Status.battery.percent : 0
                 charging: batteryCell.charging
                 plugged: Status.plugged
@@ -1118,8 +1122,7 @@ PanelWindow {
             page: "updates"
             screenName: win.screenName
             label: Updates.packages.length === 1 ? "1 update" : Updates.packages.length + " updates"
-            horizontalPadding: 13
-            Icon { name: "download"; size: 16; color: cellU.lit ? cellU.ink : Theme.accent }
+            Icon { name: "download"; size: Theme.barIcon; color: cellU.lit ? cellU.ink : Theme.accent }
         }
     }
 }

@@ -11,6 +11,14 @@ Item {
     property bool off: false
     property color color: "transparent"
     property real size: 20
+    // In the bar (ADR 0283): drawn so its ink, stroke included, is as
+    // long on its longer side as a line icon's (2 to 22 on the 24 grid,
+    // with its stroke: 21.75), centred in a square of `size`; the strokes
+    // keep their width on screen. Elsewhere it is drawn as it is.
+    property bool fit: false
+    // Its ink on its grid, stroke included.
+    readonly property rect ink: Qt.rect(-0.42, 3.25, 24.84, 18)
+    readonly property real k: fit ? 21.75 / Math.max(ink.width, ink.height) : 1
 
     implicitWidth: size
     implicitHeight: size
@@ -30,13 +38,15 @@ Item {
     Shape {
         width: 24
         height: 24
-        scale: root.size / 24
+        scale: root.size / 24 * root.k
         transformOrigin: Item.TopLeft
+        x: root.fit ? (root.size - root.ink.width * scale) / 2 - root.ink.x * scale : 0
+        y: root.fit ? (root.size - root.ink.height * scale) / 2 - root.ink.y * scale : 0
         preferredRendererType: Shape.GeometryRenderer
         // The whole fan: faint and filled, or, off, its outline alone.
         ShapePath {
             strokeColor: root.off ? root.color : root.faint
-            strokeWidth: 1.5
+            strokeWidth: 1.5 / root.k
             joinStyle: ShapePath.RoundJoin
             fillColor: root.off ? "transparent" : root.faint
             PathSvg { path: root.fan(root.radii[3]) }
@@ -44,7 +54,7 @@ Item {
         // As far as the signal reaches, lit.
         ShapePath {
             strokeColor: !root.off && root.level > 0 ? root.color : "transparent"
-            strokeWidth: 1.5
+            strokeWidth: 1.5 / root.k
             joinStyle: ShapePath.RoundJoin
             fillColor: !root.off && root.level > 0 ? root.color : "transparent"
             PathSvg { path: root.fan(root.radii[Math.max(1, Math.min(3, root.level))]) }
@@ -52,7 +62,7 @@ Item {
         // Off: one line across it.
         ShapePath {
             strokeColor: root.off ? root.color : "transparent"
-            strokeWidth: 1.75
+            strokeWidth: 1.75 / root.k
             capStyle: ShapePath.RoundCap
             fillColor: "transparent"
             PathSvg { path: "M4 3L20 21" }

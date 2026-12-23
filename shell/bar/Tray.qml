@@ -40,7 +40,7 @@ Grid {
             IconImage {
                 id: trayIcon
                 anchors.centerIn: parent
-                implicitSize: 16
+                implicitSize: Theme.barIcon
                 source: cell.modelData.icon
                 // Needs attention: full strength; otherwise a touch quieter.
                 opacity: cell.modelData.status === 2 ? 1 : 0.88   // 2: NeedsAttention (the tray's Status, shadowed by ours)

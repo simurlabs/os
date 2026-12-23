@@ -12,6 +12,14 @@ Item {
     property bool muted: false
     property color color: "transparent"
     property real size: 20
+    // In the bar (ADR 0283): drawn so its ink, stroke included, is as
+    // long on its longer side as a line icon's (2 to 22 on the 24 grid,
+    // with its stroke: 21.75), centred in a square of `size`; the strokes
+    // keep their width on screen. Elsewhere it is drawn as it is.
+    property bool fit: false
+    // Its ink on its grid, stroke included.
+    readonly property rect ink: Qt.rect(2.25, 4.05, 20.63, 15.9)
+    readonly property real k: fit ? 21.75 / Math.max(ink.width, ink.height) : 1
 
     implicitWidth: size
     implicitHeight: size
@@ -31,34 +39,36 @@ Item {
     Shape {
         width: 24
         height: 24
-        scale: root.size / 24
+        scale: root.size / 24 * root.k
         transformOrigin: Item.TopLeft
+        x: root.fit ? (root.size - root.ink.width * scale) / 2 - root.ink.x * scale : 0
+        y: root.fit ? (root.size - root.ink.height * scale) / 2 - root.ink.y * scale : 0
         preferredRendererType: Shape.GeometryRenderer
         // The speaker: filled, or, muted, its outline alone.
         ShapePath {
             strokeColor: root.color
-            strokeWidth: 1.5
+            strokeWidth: 1.5 / root.k
             joinStyle: ShapePath.RoundJoin
             fillColor: root.muted ? "transparent" : root.color
             PathSvg { path: "M3 9.5H6.5L11 5.2V18.8L6.5 14.5H3Z" }
         }
         ShapePath {
             strokeColor: root.muted ? "transparent" : root.waves >= 1 ? root.color : root.faint
-            strokeWidth: 1.75
+            strokeWidth: 1.75 / root.k
             capStyle: ShapePath.RoundCap
             fillColor: "transparent"
             PathSvg { path: root.wave(4) }
         }
         ShapePath {
             strokeColor: root.muted ? "transparent" : root.waves >= 2 ? root.color : root.faint
-            strokeWidth: 1.75
+            strokeWidth: 1.75 / root.k
             capStyle: ShapePath.RoundCap
             fillColor: "transparent"
             PathSvg { path: root.wave(7.5) }
         }
         ShapePath {
             strokeColor: root.muted ? "transparent" : root.waves >= 3 ? root.color : root.faint
-            strokeWidth: 1.75
+            strokeWidth: 1.75 / root.k
             capStyle: ShapePath.RoundCap
             fillColor: "transparent"
             PathSvg { path: root.wave(11) }
@@ -66,7 +76,7 @@ Item {
         // Muted: a cross in front of it, where the waves were.
         ShapePath {
             strokeColor: root.muted ? root.color : "transparent"
-            strokeWidth: 1.75
+            strokeWidth: 1.75 / root.k
             capStyle: ShapePath.RoundCap
             fillColor: "transparent"
             PathSvg { path: "M15 9L21 15M21 9L15 15" }

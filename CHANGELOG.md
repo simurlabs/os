@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The bar's icons, one size; ADR 0283)
+
+- Every icon at the bar's end is the same size: Wi-Fi, sound, Bluetooth and the battery are a little smaller and now match the other icons exactly; every icon cell is the same width.
+- Tests: `tests/shell_bar_icons_test.sh`.
+
 ### Fixed (Sharp text at fractional scales; ADR 0280)
 
 - Text in X11 apps is no longer blurry on a screen scaled by 1.25 or another fraction: they now draw at the screen's own pixels.
