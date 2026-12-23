@@ -244,12 +244,26 @@ FocusScope {
             id: hero
             Layout.fillWidth: true
             visible: root.has
-            implicitHeight: big.implicitHeight
+            implicitHeight: Math.max(big.implicitHeight, glyph.height)
             Accessible.role: Accessible.StaticText
             // The same urgent advice the eye reads ("Plug in now").
             Accessible.name: root.percent + " percent. " + (root.warning !== "" ? root.warning + ". " : "") + root.headline + (root.clock !== "" ? ". " + root.clock : "")
-            Row {
+            // ADR 0295: the panel opens on its own icon, large: the bar's
+            // battery, filled to its charge, a bolt on the charger.
+            BatteryIcon {
+                id: glyph
                 anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                size: 44
+                percent: root.percent
+                charging: root.charging
+                plugged: Status.plugged
+                color: root.low ? Theme.danger : Theme.text
+                boltColor: root.low && !root.charging ? Theme.danger : Theme.success
+            }
+            Row {
+                anchors.left: glyph.right
+                anchors.leftMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 3
                 Label {

@@ -253,7 +253,7 @@ FocusScope {
             id: summary
             Layout.fillWidth: true
             visible: Status.wifi !== null
-            implicitHeight: sumName.implicitHeight + (verdict.visible ? verdict.height + 8 : 0) + (sumLine.visible ? sumLine.implicitHeight + 4 : 0) + 2
+            implicitHeight: sumName.y + sumName.implicitHeight + (verdict.visible ? verdict.height + 8 : 0) + (sumLine.visible ? sumLine.implicitHeight + 4 : 0) + 2
             property string said: ""
             function say(t) {
                 said = t;
@@ -273,9 +273,25 @@ FocusScope {
                 on: Status.wifi !== null && Status.wifi.enabled
                 onToggled: Status.setWifi(!on)
             }
+            // ADR 0295: the panel opens on its own icon, large: the bar's
+            // fan, lit to the signal of the network in use; struck through
+            // with none.
+            WifiIcon {
+                id: glyph
+                anchors.left: parent.left
+                anchors.top: parent.top
+                size: 44
+                // #349 review: the same live state as the bar's icon.
+                readonly property bool none: Status.wifi === null || !Status.wifi.enabled || !Status.wifi.ssid
+                off: none
+                level: none ? 0 : Status.wifiLevel
+                color: none ? Theme.subtext : Theme.text
+            }
             Label {
                 id: sumName
-                anchors.left: parent.left
+                anchors.left: glyph.right
+                anchors.leftMargin: 12
+                anchors.verticalCenter: glyph.verticalCenter
                 anchors.right: radio.left
                 anchors.rightMargin: 12
                 elide: Text.ElideRight
@@ -290,7 +306,7 @@ FocusScope {
                 id: verdict
                 anchors.top: sumName.bottom
                 anchors.topMargin: 8
-                anchors.left: parent.left
+                anchors.left: sumName.left
                 visible: root.activeNet !== null && Status.wifiError === "" && summary.said === "" && Status.wifiBusy === ""
                 width: verdictRow.implicitWidth + 20
                 height: 26
@@ -361,7 +377,7 @@ FocusScope {
                 id: sumLine
                 anchors.top: verdict.visible ? verdict.bottom : sumName.bottom
                 anchors.topMargin: verdict.visible ? 4 : 2
-                anchors.left: parent.left
+                anchors.left: sumName.left
                 anchors.right: parent.right
                 // Only when there is something to say: a problem, what just
                 // happened, a join under way, or that nothing is joined.

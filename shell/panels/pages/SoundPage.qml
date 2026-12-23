@@ -170,11 +170,27 @@ FocusScope {
             Layout.fillWidth: true
             visible: root.sink !== null && root.sink.audio !== null
             readonly property bool muted: root.sink !== null && root.sink.audio !== null && root.sink.audio.muted
-            implicitHeight: big.implicitHeight
             Accessible.role: Accessible.StaticText
             Accessible.name: root.sink && root.sink.audio ? root.nameOf(root.sink) + ". " + Sound.summary(root.sink.audio.volume, root.sink.audio.muted, root.appGroups.length) : ""
-            Row {
+            implicitHeight: Math.max(big.implicitHeight, badge.height)
+            // ADR 0295 (Saman, 2026-12-23, 23:40, 23:45): the panel opens on its own
+            // icon, large, before the level, in the text's own colour (no
+            // tile, no accent): the same speaker as the bar's, its waves lit
+            // with the volume; grey when muted.
+            SoundIcon {
+                id: badge
                 anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                size: 44
+                volume: root.sink && root.sink.audio ? root.sink.audio.volume : 0
+                // #349 review: silent at zero, as the bar draws it; the
+                // switch still says only whether it is muted.
+                muted: hero.muted || volume === 0
+                color: muted ? Theme.muted : Theme.text
+            }
+            Row {
+                anchors.left: badge.right
+                anchors.leftMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 3
                 Label {

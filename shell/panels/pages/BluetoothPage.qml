@@ -207,10 +207,23 @@ FocusScope {
             // The headline with the switch beside it (Space).
             Item {
                 Layout.fillWidth: true
-                implicitHeight: Math.max(headline.implicitHeight, radio.implicitHeight)
+                implicitHeight: Math.max(headline.implicitHeight, radio.implicitHeight, glyph.height)
+                // ADR 0295: the panel opens on its own icon, large: the
+                // bar's rune, lit when a device is connected.
+                BluetoothIcon {
+                    id: glyph
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    size: 44
+                    on: root.on
+                    connected: root.on && root.connected.length > 0
+                    searching: root.on && root.adapter !== null && root.adapter.discovering
+                    color: root.on && root.connected.length > 0 ? Theme.text : Theme.subtext
+                }
                 Label {
                     id: headline
-                    anchors.left: parent.left
+                    anchors.left: glyph.right
+                    anchors.leftMargin: 12
                     anchors.right: radio.left
                     anchors.rightMargin: 12
                     anchors.verticalCenter: parent.verticalCenter
@@ -232,6 +245,7 @@ FocusScope {
             }
             Label {
                 Layout.fillWidth: true
+                Layout.leftMargin: 56
                 visible: root.on && root.adapter.discoverable
                 text: "Others can find “" + (root.adapter ? root.adapter.name : "") + "”"
                 small: true

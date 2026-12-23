@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Every panel opens on its own icon; ADR 0295)
+
+- Sound, Battery, Wi-Fi, Bluetooth and Display open on the bar's own icon for them, large, in the text's colour, showing what the bar shows (the volume's waves, the charge, the signal, connected); Display now leads with the brightness in large type.
+- Tests: `tests/shell_panel_icons_test.sh`.
+
 ### Fixed (The Wi-Fi panel opens on what is true; ADR 0294)
 
 - Connected, the Wi-Fi panel no longer opens empty for a moment ("Not connected", no tools) before it fills: the network in use comes live from NetworkManager, the list is read before the panel opens, the tools stand from the first frame, and the link and delay are read as soon as the network changes. Numbers from the last network are dropped at once.

@@ -470,6 +470,58 @@ FocusScope {
                 elide: Text.ElideNone
             }
 
+            // ADR 0295: the panel opens on its own icon, large, as every
+            // panel does: the bar's screen, and beside it the brightness in
+            // large type (or, where the computer cannot set it, the screen's
+            // name).
+            Item {
+                id: hero
+                Layout.fillWidth: true
+                Layout.bottomMargin: 6
+                implicitHeight: glyph.height
+                Accessible.role: Accessible.StaticText
+                Accessible.name: Status.brightness !== null ? "Brightness " + Math.round(Status.brightness || 0) + " percent" : (root.cur ? Display.screenTitle(root.cur) : "Display")
+                Icon {
+                    id: glyph
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "monitor"
+                    size: 44
+                    color: Theme.text
+                }
+                Row {
+                    id: heroRow
+                    anchors.left: glyph.right
+                    anchors.leftMargin: 12
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 3
+                    Label {
+                        id: heroBig
+                        // #349 review: a long screen name is shortened in
+                        // the room after the icon, never cut at the edge.
+                        width: Math.min(implicitWidth, heroRow.width - (heroUnit.visible ? heroUnit.width + heroRow.spacing : 0))
+                        elide: Text.ElideRight
+                        text: Status.brightness !== null ? Math.round(Status.brightness || 0) : (root.cur ? Display.screenTitle(root.cur) : "Display")
+                        font.pixelSize: Math.round((Status.brightness !== null ? 40 : 26) * Appearance.textScale)
+                        font.weight: Font.DemiBold
+                        font.features: {
+                            "tnum": 1
+                        }
+                        color: Theme.text
+                    }
+                    Label {
+                        id: heroUnit
+                        anchors.baseline: heroBig.baseline
+                        visible: Status.brightness !== null
+                        text: "%"
+                        font.pixelSize: Math.round(18 * Appearance.textScale)
+                        font.weight: Font.DemiBold
+                        color: Theme.accent
+                    }
+                }
+            }
+
             // The drawing: the layout to scale, the panel's picture.
             Item {
                 id: map
