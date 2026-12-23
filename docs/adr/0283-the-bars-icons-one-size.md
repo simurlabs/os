@@ -26,18 +26,25 @@ stops short of the right), while every line icon keeps to 2 to 22.
    apart (the updates cell's 13 is gone), so every icon cell is as wide
    as the next.
 2. **One ink box.** Each of the shell's own icons says its ink on its
-   grid, stroke included (`ink`), and with `fit` is drawn so its longer
-   side is as long as a line icon's (2 to 22 with its stroke: 21.75
-   units), centred in a square of `size`. Its strokes are divided by the
-   same factor, so they keep their width on screen. The battery is then
-   square like the rest. Elsewhere (the Wi-Fi list, the volume OSD) the
-   icons are drawn as before: `fit` is off by default.
+   grid, stroke included (`ink`), and with `fit` is drawn as large as
+   fits one box: as wide as a line icon (2 to 22 with its stroke: 21.75
+   units) and as tall as the fitted speaker (16.75 units), the height of
+   the status icons' row. A wide glyph (the fan, the speaker, the
+   battery) fills its width; a tall one, the Bluetooth rune, fills its
+   height. Fitted to the longer side alone, the rune stood a third taller
+   than the fan and the speaker beside it and read as the biggest icon
+   on the bar (Saman). Each is centred in a square of `size`, and its
+   strokes are divided by the same factor, so they keep their width on
+   screen. The battery is then square like the rest. Elsewhere (the
+   Wi-Fi list, the volume OSD) the icons are drawn as before: `fit` is
+   off by default.
 
-Measured on the sheet of every bar icon at 32 px: the line icons' longer
-sides run 28 to 30 px, and Wi-Fi, sound, Bluetooth and battery in every
-state are 29 to 30 px, each centred in its cell within a pixel. At the
-bar's 16 px they are 14 px across (Wi-Fi and the battery were 20 and
-19).
+Measured on the sheet of every bar icon at 32 px: the display icon is 30
+x 28 px, the speaker 30 x 24; the fan, the speaker, the battery in every
+state are 29 to 30 px wide, the Bluetooth rune 24 px tall, each centred
+in its cell within a pixel. On the bar at 16 px, Wi-Fi, sound and
+Bluetooth are each 12 px tall on one centre line, the battery 10 (it
+was 19 px wide, Wi-Fi 20).
 
 ## Consequences
 

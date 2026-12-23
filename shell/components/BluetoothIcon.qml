@@ -15,14 +15,17 @@ Item {
     property bool searching: false
     property color color: "transparent"
     property real size: 20
-    // In the bar (ADR 0283): drawn so its ink, stroke included, is as
-    // long on its longer side as a line icon's (2 to 22 on the 24 grid,
-    // with its stroke: 21.75), centred in a square of `size`; the strokes
-    // keep their width on screen. Elsewhere it is drawn as it is.
+    // In the bar (ADR 0283): drawn as large as fits one box, stroke
+    // included: as wide as a line icon (2 to 22 on the 24 grid with its
+    // stroke: 21.75) and as tall as the fitted speaker (16.75), the
+    // status icons' row. Wide glyphs fill its width, a tall one (the
+    // Bluetooth rune) its height, so none stands taller than the row.
+    // Centred in a square of `size`; the strokes keep their width on
+    // screen. Elsewhere it is drawn as it is.
     property bool fit: false
     // Its ink on its grid, stroke included.
-    readonly property rect ink: Qt.rect(6.13, -0.29, 11.75, 24.58)
-    readonly property real k: fit ? 21.75 / Math.max(ink.width, ink.height) : 1
+    readonly property rect ink: Qt.rect(6.13, 0.15, 11.75, 23.7)
+    readonly property real k: fit ? Math.min(21.75 / ink.width, 16.75 / ink.height) : 1
 
     readonly property string mode: !on ? "off" : connected ? "connected" : searching ? "searching" : "on"
     readonly property color faint: Qt.rgba(color.r, color.g, color.b, 0.45)

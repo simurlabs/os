@@ -7,7 +7,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Changed (The bar's icons, one size; ADR 0283)
 
-- Every icon at the bar's end is the same size: Wi-Fi, sound, Bluetooth and the battery are a little smaller and now match the other icons exactly; every icon cell is the same width.
+- Every icon at the bar's end is the same size: Wi-Fi, sound, Bluetooth and the battery are a little smaller and now match the other icons exactly, the Bluetooth rune no taller than Wi-Fi and sound beside it; every icon cell is the same width.
 - Tests: `tests/shell_bar_icons_test.sh`.
 
 ### Fixed (Sharp text at fractional scales; ADR 0280)

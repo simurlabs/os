@@ -7,8 +7,10 @@
 #     the shell's own ones with `fit`; no other size is written there;
 #  2. drawn: every icon of BarIconsSheet.qml at 32 px under Qt's qml
 #     runtime (or a shot given in BAR_ICONS_SHOT), its ink measured: each
-#     one's longer side within the line icons' own range, each centred in
-#     its cell. Skipped where Qt has no runtime and BAR_ICONS_SKIP=1.
+#     centred in its cell; Wi-Fi, sound, Bluetooth and battery each fill
+#     one box, as wide as the display icon and as tall as the speaker, so
+#     the tall Bluetooth rune is no taller than the row (Saman: it read
+#     bigger than the rest). Skipped where Qt has no runtime and BAR_ICONS_SKIP=1.
 #
 #   tests/shell_bar_icons_test.sh [SHELL_ROOT]
 set -uo pipefail
@@ -122,7 +124,7 @@ cell = 2 * s
 if w < cell * len(names):
     print(f"FAIL: the sheet is {w} px wide, not {cell * len(names)}")
     sys.exit(1)
-longest = {}
+size = {}
 for i, name in enumerate(names):
     xs, ys = [], []
     for y in range(cell):
@@ -136,16 +138,19 @@ for i, name in enumerate(names):
         continue
     lw, lh = max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
     cx, cy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
-    longest[name] = max(lw, lh)
+    size[name] = (lw, lh)
     centred = abs(cx - (s - 0.5)) <= 1.5 and abs(cy - (s - 0.5)) <= 1.5
     print(("ok   " if centred else "FAIL ") + f"{name}: {lw} x {lh} px, centre {cx:.1f}, {cy:.1f}")
     fails += not centred
-line = [longest[n] for n in names[:10] if n in longest]
-lo, hi = min(line), max(line)
+# The shell's own icons fill one box (ADR 0283): as wide as the display
+# icon, the widest line icon, and as tall as the fitted speaker, the row's
+# height; each touches it on one side and none stands out of it.
+bw, bh = size["monitor"][0], size["sound"][1]
 for name in names[10:]:
-    if name in longest:
-        good = lo - 1 <= longest[name] <= hi
-        print(("ok   " if good else "FAIL ") + f"{name}: longer side {longest[name]} px, the line icons' {lo} to {hi}")
+    if name in size:
+        lw, lh = size[name]
+        good = lw <= bw + 1 and lh <= bh + 1 and (lw >= bw - 1 or lh >= bh - 1)
+        print(("ok   " if good else "FAIL ") + f"{name}: {lw} x {lh} px in the box of {bw} x {bh}")
         fails += not good
 sys.exit(1 if fails else 0)
 PY
