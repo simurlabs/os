@@ -36,7 +36,10 @@ without having to remember to turn the limit back on.
    written, the threshold goes back on at once; the restore runs as soon
    as the battery's path is known, so a shell that starts on a full
    battery with the mark still restores; a restore UPower refuses is not
-   retried in a loop (the next start or mark tries again).
+   retried in a loop (the next start or mark tries again), nor is one
+   whose mark would not go. Full is read on the battery whose threshold
+   changed, not UPower's combined display device, so a second battery
+   still at its limit never keeps the first from coming back.
 
 ## Consequences
 

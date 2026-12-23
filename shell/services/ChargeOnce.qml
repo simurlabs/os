@@ -20,11 +20,13 @@ Singleton {
     // ok, the mode asked for
     signal done(bool ok, string mode)
 
-    readonly property var dev: UPower.displayDevice
     readonly property var pack: UPower.devices.values.find(d => d.isLaptopBattery) ?? null
     readonly property string packPath: pack && pack.nativePath !== "" ? "/org/freedesktop/UPower/devices/battery_" + pack.nativePath : ""
-    readonly property bool over: active && dev !== null && dev.ready
-        && Battery.onceDone(dev.state === UPowerDeviceState.FullyCharged ? 4 : 0, Math.round(dev.percentage * 100))
+    // Full is read on the battery whose threshold changed, not the
+    // combined display device: with a second battery still at its limit,
+    // the combined charge might never reach full.
+    readonly property bool over: active && pack !== null && pack.ready
+        && Battery.onceDone(pack.state === UPowerDeviceState.FullyCharged ? 4 : 0, Math.round(pack.percentage * 100))
     // The restore runs as soon as it can: when the battery fills, and also
     // when the battery's path or a running change is what held it back
     // (a full battery at the shell's start). A restore UPower refused is
@@ -76,7 +78,9 @@ Singleton {
                 undo.running = true;
             } else {
                 // The limit or always 100 % took, but the mark stayed:
-                // it is still there, and the watcher still acts on it.
+                // it is still there. A restore that could not remove it
+                // stops here, before busy clears, so it does not run again.
+                if (root.auto) root.gaveUp = true;
                 root.busy = false;
                 root.done(false, root.want);
             }
