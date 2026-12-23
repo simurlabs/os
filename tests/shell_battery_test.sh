@@ -139,6 +139,19 @@ ok("ADR 0292: the keyboard comes back to the history", "f === past || f === rang
 ok("ADR 0292: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0292-the-battery-history-exact-and-readable.md"))
    and "0292-the-battery-history-exact-and-readable.md" in rd("docs/adr/README.md"))
 
+# ADR 0296: the battery at a glance.
+ok("0296: a slim charge bar under the answer, coloured by state, with the limit's notch",
+   "color: root.low ? Theme.danger : (root.charging || root.full ? Theme.success : Theme.accent)" in page
+   and "visible: root.limitOn && root.limitEnd > 0 && root.limitEnd < 100" in page)
+ok("0296: four readings in one row of equal tiles, each left out when not given",
+   'root.watts > 0.05 ? ["zap"' in page and 'root.pack && root.pack.energyCapacity > 0 ? ["battery"' in page
+   and 'root.anyPast ? ["history"' in page and 'root.pack.healthPercentage > 0 ? ["heart"' in page
+   and ".filter(x => x !== null)" in page
+   and "width: (glance.width - glance.spacing * (glance.items.length - 1)) / glance.items.length" in page)
+ok("0296: the charge choices and the power mode are separate buttons",
+   "property bool apart: false" in seg and "visible: at >= 0 && !root.apart" in seg and page.count("apart: true") == 2)
+ok("0296: the record is written and indexed",
+   os.path.exists(os.path.join(root, "docs/adr/0296-the-battery-at-a-glance.md")) and "0296-the-battery-at-a-glance.md" in rd("docs/adr/README.md"))
 print(f"shell battery: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
 PY

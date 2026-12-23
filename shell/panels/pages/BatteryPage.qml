@@ -317,6 +317,103 @@ FocusScope {
             }
         }
 
+        // ADR 0296 (Saman, 2026-12-24): under the answer, the charge as one
+        // slim bar filled to the percent: the accent on battery, green on
+        // power, red when low; a fine notch where charging stops.
+        Item {
+            Layout.fillWidth: true
+            Layout.topMargin: 14
+            visible: root.has
+            implicitHeight: 6
+            Rectangle {
+                anchors.fill: parent
+                radius: height / 2
+                color: Qt.alpha(Theme.text, 0.08)
+            }
+            Rectangle {
+                height: parent.height
+                width: Math.max(height, parent.width * Math.max(0, Math.min(100, root.percent)) / 100)
+                radius: height / 2
+                color: root.low ? Theme.danger : (root.charging || root.full ? Theme.success : Theme.accent)
+                Behavior on width {
+                    NumberAnimation {
+                        duration: Theme.motion * 3
+                        easing.type: Easing.OutCubic
+                    }
+                }
+            }
+            Rectangle {
+                visible: root.limitOn && root.limitEnd > 0 && root.limitEnd < 100
+                x: parent.width * root.limitEnd / 100 - 1
+                anchors.verticalCenter: parent.verticalCenter
+                width: 2
+                height: 12
+                radius: width / 2
+                color: Qt.alpha(Theme.text, 0.45)
+            }
+        }
+
+        // ADR 0296: the battery at a glance, four readings
+        // in one row of equal tiles under the charge bar:
+        // what it draws or takes now, what it holds when full, what the last
+        // 24 hours used on battery, and how much of its first capacity it
+        // still holds. A reading the machine does not give is left out.
+        Row {
+            id: glance
+            Layout.fillWidth: true
+            Layout.topMargin: 16
+            visible: root.has && cells.count > 0
+            spacing: 8
+            readonly property var items: [
+                root.watts > 0.05 ? ["zap", Battery.wattsWords(root.watts), root.charging ? "Charging" : "Drawing"] : null,
+                root.pack && root.pack.energyCapacity > 0 ? ["battery", Battery.whWords(root.pack.energyCapacity), "Size"] : null,
+                root.anyPast ? ["history", Battery.usedOnBattery(Battery.historyPoints(root.rows, root.readAt - 24 * 3600, root.readAt)) + "%", "Used 24 h"] : null,
+                root.pack && root.pack.healthSupported && root.pack.healthPercentage > 0 ? ["heart", Math.round(root.pack.healthPercentage) + "%", "Health"] : null
+            ].filter(x => x !== null)
+            Repeater {
+                id: cells
+                model: glance.items
+                // Saman (2026-12-24): the readings in one row, each its own
+                // tile of the same width, a gap like the buttons' between
+                // them: a small icon, the value, a quiet word, centred.
+                Rectangle {
+                    required property var modelData
+                    width: (glance.width - glance.spacing * (glance.items.length - 1)) / glance.items.length
+                    height: 76
+                    radius: Theme.radiusSmall
+                    color: Qt.alpha(Theme.raised, 0.55)
+                    border.width: 1
+                    border.color: Qt.alpha(Theme.border, 0.7)
+                    Column {
+                        anchors.centerIn: parent
+                        spacing: 3
+                        Icon {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            name: modelData[0]
+                            size: 15
+                            color: Theme.muted
+                        }
+                        Label {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: modelData[1]
+                            font.pixelSize: Math.round(15 * Appearance.textScale)
+                            font.weight: Font.DemiBold
+                            font.features: {
+                                "tnum": 1
+                            }
+                            color: Theme.text
+                        }
+                        Label {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            text: modelData[2]
+                            small: true
+                            color: Theme.muted
+                        }
+                    }
+                }
+            }
+        }
+
         // ADR 0292: a hairline sets the history apart from the answer.
         Hairline {
             Layout.topMargin: 16
@@ -728,6 +825,7 @@ FocusScope {
         }
         // Power mode: a few short choices, Left and Right.
         Segmented {
+            apart: true
             id: profile
             Layout.fillWidth: true
             Layout.topMargin: 18
@@ -767,6 +865,7 @@ FocusScope {
         // How far it charges (ADR 0278): to the limit, 100% once, or 100%;
         // a change, or a refusal, is said in its place for a moment.
         Segmented {
+            apart: true
             id: limitRow
             Layout.fillWidth: true
             Layout.topMargin: 8
