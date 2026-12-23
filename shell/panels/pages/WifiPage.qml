@@ -5,6 +5,7 @@ import qs.services
 import qs.components
 import "../../services/Quality.js" as Quality
 import "../../services/WifiRows.js" as WifiRows
+import "../../services/Traffic.js" as Traffic
 
 // Wi-Fi (ADR 0197, 0204, 0211), calm and whole (ADR 0200). The answer
 // first: the network in use, large, and in words how good it is ("Excellent:
@@ -32,6 +33,8 @@ FocusScope {
     property string eap: "peap"
     property bool hidden: false
     property bool customDns: false
+    // ADR 0294: the panel opens on what is known (the list read before, the
+    // network in use live from NetworkManager) and looks again behind it.
     Component.onCompleted: {
         Status.scan(true);
         Net.watching = true;
@@ -41,10 +44,11 @@ FocusScope {
         Ui.wifiTarget = "";
         Ui.wifiEnterprise = false;
     }
-    readonly property var activeNet: Status.networks.find(n => n.active) || null
+    readonly property var nets: WifiRows.withLive(Status.networks, Status.liveWifi)
+    readonly property var activeNet: root.nets.find(n => n.active) || null
     // The network in use, then the other saved ones, then the rest, each
     // by strength (ADR 0211). The one in use is a row so it can be forgotten.
-    readonly property var listed: WifiRows.rows(Status.networks)
+    readonly property var listed: WifiRows.rows(root.nets)
     readonly property int savedCount: root.listed.filter(n => WifiRows.saved(n)).length
     readonly property var quality: Quality.verdict(Net.internetPing, root.activeNet ? root.activeNet.signal : undefined)
     readonly property color qualityColor: ({
@@ -82,18 +86,18 @@ FocusScope {
                 row.activated();
             }
             event.accepted = true;
-        } else if (event.key === Qt.Key_S && !root.typing && Net.link) {
+        } else if (event.key === Qt.Key_S && !root.typing && root.activeNet !== null) {
             Net.runSpeed();
             event.accepted = true;
-        } else if (event.key === Qt.Key_Q && !root.typing && Net.link && Net.qrAvailable) {
+        } else if (event.key === Qt.Key_Q && !root.typing && root.activeNet !== null && Net.qrAvailable) {
             root.toggleDrawer("share");
             shareRow.forceActiveFocus();
             event.accepted = true;
-        } else if (event.key === Qt.Key_D && !root.typing && Net.link) {
+        } else if (event.key === Qt.Key_D && !root.typing && root.activeNet !== null) {
             root.drawer = "dns";
             dns.forceActiveFocus();
             event.accepted = true;
-        } else if (event.key === Qt.Key_I && !root.typing && Net.link) {
+        } else if (event.key === Qt.Key_I && !root.typing && root.activeNet !== null) {
             root.toggleDrawer("details");
             detailsRow.forceActiveFocus();
             event.accepted = true;
@@ -394,14 +398,16 @@ FocusScope {
         Hairline {
             Layout.topMargin: 12
             Layout.bottomMargin: 2
-            visible: Net.link !== null
+            // ADR 0294: the tools stand from the first frame when connected,
+            // not after the link is read.
+            visible: root.activeNet !== null
         }
         // The tools, one tile each; Left and Right walk them.
         Row {
             id: toolRow
             Layout.fillWidth: true
             Layout.topMargin: 8
-            visible: Net.link !== null
+            visible: root.activeNet !== null
             spacing: 8
             readonly property int shown: Net.qrAvailable ? 4 : 3
             readonly property real tileWidth: (width - spacing * (shown - 1)) / shown
@@ -412,13 +418,14 @@ FocusScope {
                 title: "Speed"
                 key: "S"
                 busy: Net.speedRunning
-                value: Net.speedRunning ? "Measuring…" : Net.speedError !== "" ? "Failed" : Net.speed ? "↓" + Math.round(Net.speed.down_mbps) + " ↑" + Math.round(Net.speed.up_mbps) : "Measure"
+                // ADR 0294: while it measures, the line's real rate right now.
+                value: Net.speedRunning ? Traffic.liveSpeed(Net.down, Net.up) : Net.speedError !== "" ? "Failed" : Net.speed ? Traffic.speedWords(Net.speed.down_mbps, Net.speed.up_mbps) : "Measure"
                 valueColor: Net.speedError !== "" ? Theme.danger : Net.speed && !Net.speedRunning ? Theme.text : Theme.subtext
                 onActivated: Net.runSpeed()
             }
             ToolTile {
                 id: shareRow
-                visible: Net.link !== null && Net.qrAvailable
+                visible: root.activeNet !== null && Net.qrAvailable
                 width: toolRow.tileWidth
                 icon: "qr"
                 title: "Share"
@@ -435,8 +442,10 @@ FocusScope {
                 title: "DNS"
                 key: "D"
                 open: root.drawer === "dns"
-                value: root.dnsOptions[root.dnsAt] ? root.dnsOptions[root.dnsAt].label : ""
-                valueColor: Net.dnsError !== "" ? Theme.danger : root.dnsNow !== "auto" ? Theme.accent : Theme.text
+                // ADR 0294: until the link (and the presets) are read, the
+                // tile does not guess.
+                value: (Net.link === null && Net.pendingDns === "" && !root.customDns) || root.dnsOptions.findIndex(o => o.id === root.dnsNow) < 0 ? "…" : root.dnsOptions[root.dnsAt].label
+                valueColor: Net.dnsError !== "" ? Theme.danger : Net.link === null ? Theme.subtext : root.dnsNow !== "auto" ? Theme.accent : Theme.text
                 onActivated: {
                     if (root.customDns)
                         dnsField.input.forceActiveFocus();

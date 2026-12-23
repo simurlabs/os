@@ -415,39 +415,145 @@ pub struct Speed {
     pub up_mbps: f64,
 }
 
-const DOWN_URL: &str = "https://speed.cloudflare.com/__down?bytes=25000000";
+const DOWN_URL: &str = "https://speed.cloudflare.com/__down?bytes=";
 const UP_URL: &str = "https://speed.cloudflare.com/__up";
 const SPEED_TIMEOUT: Duration = Duration::from_secs(20);
 
-fn mbps(curl_out: &str) -> Result<f64, Error> {
-    let bytes: f64 = curl_out
-        .trim()
-        .parse()
-        .map_err(|_| Error::Invalid(format!("curl said {curl_out:?}, not a speed")))?;
-    Ok((bytes * 8.0 / 1_000_000.0 * 10.0).round() / 10.0)
+/// What `curl -w` writes for one transfer: the bytes moved, when the
+/// transfer itself began and when it ended (seconds from the start).
+const DOWN_FORMAT: &str = "%{size_download} %{time_starttransfer} %{time_total}";
+const UP_FORMAT: &str = "%{size_upload} %{time_pretransfer} %{time_total}";
+
+/// ADR 0294: bytes a second of one transfer, counting only the time the
+/// bytes were moving: the name lookup, the connection, TLS and the wait
+/// for the first byte are left out, so a small or far server does not make
+/// a fast line look slow.
+///
+/// # Errors
+///
+/// Fails when `curl` wrote something else, or nothing moved.
+pub fn transfer_rate(curl_out: &str) -> Result<f64, Error> {
+    let bad = || Error::Invalid(format!("curl said {curl_out:?}, not a transfer"));
+    let n: Vec<f64> = curl_out
+        .split_whitespace()
+        .map(|v| v.parse::<f64>().map_err(|_| bad()))
+        .collect::<Result<_, _>>()?;
+    let [bytes, start, end] = n[..] else {
+        return Err(bad());
+    };
+    let moving = end - start;
+    if bytes <= 0.0 || !moving.is_finite() || moving <= 0.0 {
+        return Err(bad());
+    }
+    Ok(bytes / moving)
 }
 
-/// Download 25 MB and upload 10 MB through Cloudflare's speed service.
+/// Megabits a second, to one decimal.
+fn to_mbps(bytes_per_s: f64) -> f64 {
+    (bytes_per_s * 8.0 / 1_000_000.0 * 10.0).round() / 10.0
+}
+
+/// ADR 0294: how many bytes the measured transfer moves: enough for about
+/// `secs` seconds at the rate the short first transfer saw, kept between
+/// `min` and `max`. A slow line is then measured in full, never cut off by
+/// the time limit, and a fast one long enough to leave its slow start.
+#[must_use]
+pub fn sized_for(bytes_per_s: f64, secs: f64, min: u64, max: u64) -> u64 {
+    let want = (bytes_per_s * secs).round();
+    if !want.is_finite() || want <= 0.0 {
+        return min;
+    }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let want = want as u64;
+    want.clamp(min, max)
+}
+
+/// One transfer's rate and how long its bytes moved.
+fn timed(curl_out: &str) -> Result<(f64, f64), Error> {
+    let rate = transfer_rate(curl_out)?;
+    let bytes: f64 = curl_out
+        .split_whitespace()
+        .next()
+        .and_then(|b| b.parse().ok())
+        .unwrap_or(0.0);
+    Ok((rate, bytes / rate))
+}
+
+/// #348 review: how fast the line is, roughly, without ever running out
+/// of time on a slow one: a small transfer first (`start` bytes), ten
+/// times larger while the last moved in under half a second, up to
+/// `top`. At 0.1 Mbit/s the first 100 kB takes 8 s, inside the limit; a
+/// fast line reaches a transfer long enough to leave its slow start.
+fn estimate(
+    mut once: impl FnMut(u64) -> Result<(f64, f64), Error>,
+    start: u64,
+    top: u64,
+) -> Result<f64, Error> {
+    let mut size = start;
+    loop {
+        let (rate, secs) = once(size)?;
+        if secs >= 0.5 || size >= top {
+            return Ok(rate);
+        }
+        size = (size * 10).min(top);
+    }
+}
+
+fn download<R: Runner>(host: &Host<R>, bytes: u64) -> Result<(f64, f64), Error> {
+    let url = format!("{DOWN_URL}{bytes}");
+    let args = [
+        "-s",
+        "-o",
+        "/dev/null",
+        "--max-time",
+        "15",
+        "-w",
+        DOWN_FORMAT,
+        url.as_str(),
+    ];
+    timed(&host.runner.run("curl", &args, None, SPEED_TIMEOUT)?)
+}
+
+fn upload<R: Runner>(host: &Host<R>, bytes: u64) -> Result<(f64, f64), Error> {
+    let payload = vec![0u8; usize::try_from(bytes).unwrap_or(usize::MAX)];
+    let args = [
+        "-s",
+        "-o",
+        "/dev/null",
+        "--max-time",
+        "15",
+        "-w",
+        UP_FORMAT,
+        "--data-binary",
+        "@-",
+        UP_URL,
+    ];
+    timed(
+        &host
+            .runner
+            .run("curl", &args, Some(&payload), SPEED_TIMEOUT)?,
+    )
+}
+
+/// ADR 0294: the line's real speed through Cloudflare's speed service,
+/// each way in two steps: an estimate (`estimate`: 100 kB down, 50 kB up,
+/// growing tenfold while a transfer moves in under half a second, to
+/// 10 MB and 5 MB), then one transfer sized for about six seconds down and
+/// five up (100 kB to 100 MB down, 50 kB to 25 MB up), whose rate, counted
+/// only while bytes move, is the answer. A slow line is measured whole and
+/// never cut off; a fast one long enough to leave its slow start.
 ///
 /// # Errors
 ///
 /// Fails when `curl` fails or there is no internet.
 pub fn speed_test<R: Runner>(host: &Host<R>) -> Result<Speed, Error> {
-    let common = ["-s", "-o", "/dev/null", "--max-time", "15"];
-    let mut down_args = common.to_vec();
-    down_args.extend(["-w", "%{speed_download}", DOWN_URL]);
-    let down = mbps(&host.runner.run("curl", &down_args, None, SPEED_TIMEOUT)?)?;
-    let payload = vec![0u8; 10_000_000];
-    let mut up_args = common.to_vec();
-    up_args.extend(["-w", "%{speed_upload}", "--data-binary", "@-", UP_URL]);
-    let up = mbps(
-        &host
-            .runner
-            .run("curl", &up_args, Some(&payload), SPEED_TIMEOUT)?,
-    )?;
+    let first = estimate(|n| download(host, n), 100_000, 10_000_000)?;
+    let (down, _) = download(host, sized_for(first, 6.0, 100_000, 100_000_000))?;
+    let first_up = estimate(|n| upload(host, n), 50_000, 5_000_000)?;
+    let (up, _) = upload(host, sized_for(first_up, 5.0, 50_000, 25_000_000))?;
     Ok(Speed {
-        down_mbps: down,
-        up_mbps: up,
+        down_mbps: to_mbps(down),
+        up_mbps: to_mbps(up),
     })
 }
 
@@ -675,8 +781,95 @@ mod tests {
     }
 
     #[test]
-    fn speed_is_in_megabits() {
-        assert!((mbps("12500000.000").expect("speed") - 100.0).abs() < f64::EPSILON);
-        assert!(mbps("oops").is_err());
+    fn a_transfer_counts_only_while_bytes_move() {
+        // 12.5 MB moved between 0.5 s (first byte) and 1.5 s: 100 Mbit/s,
+        // though the whole call took 1.5 s.
+        let r = transfer_rate("12500000 0.500000 1.500000").expect("rate");
+        assert!((to_mbps(r) - 100.0).abs() < f64::EPSILON);
+        assert!(transfer_rate("oops").is_err());
+        assert!(transfer_rate("100 1.0").is_err());
+        assert!(transfer_rate("0 0.1 0.2").is_err());
+        assert!(transfer_rate("100 0.3 0.3").is_err());
+    }
+
+    #[test]
+    fn the_measured_transfer_is_sized_to_the_line() {
+        // 1 MB/s for 6 s is 6 MB; a 50 kB/s line still moves the 1 MB
+        // floor; a gigabit line stops at 100 MB.
+        assert_eq!(
+            sized_for(1_000_000.0, 6.0, 1_000_000, 100_000_000),
+            6_000_000
+        );
+        assert_eq!(sized_for(50_000.0, 6.0, 1_000_000, 100_000_000), 1_000_000);
+        assert_eq!(
+            sized_for(125_000_000.0, 6.0, 1_000_000, 100_000_000),
+            100_000_000
+        );
+        assert_eq!(sized_for(f64::NAN, 6.0, 1_000_000, 100_000_000), 1_000_000);
+    }
+
+    fn speed_script(steps: &[(&str, u64, &str)]) -> Script {
+        let s = Script::default();
+        {
+            let mut c = s.calls.borrow_mut();
+            let down = "curl -s -o /dev/null --max-time 15 -w %{size_download} %{time_starttransfer} %{time_total} https://speed.cloudflare.com/__down?bytes=";
+            let up = "curl -s -o /dev/null --max-time 15 -w %{size_upload} %{time_pretransfer} %{time_total} --data-binary @- https://speed.cloudflare.com/__up";
+            for (way, n, out) in steps {
+                let (cmdline, stdin) = if *way == "down" {
+                    (format!("{down}{n}"), None)
+                } else {
+                    let len = usize::try_from(*n).expect("size");
+                    (
+                        up.to_owned(),
+                        Some(String::from_utf8_lossy(&vec![0u8; len]).into_owned()),
+                    )
+                };
+                c.push(crate::exec::fake::Call {
+                    cmdline,
+                    stdin,
+                    result: Ok((*out).to_owned()),
+                });
+            }
+        }
+        s
+    }
+
+    #[test]
+    fn speed_grows_the_estimate_then_measures_each_way() {
+        // Down: 100 kB in 0.1 s and 1 MB in 0.2 s are too short to judge;
+        // 10 MB in 1 s (10 MB/s) is the estimate; then 60 MB in 6 s: 80 Mbit/s.
+        // Up: 50 kB in 0.1 s, then 500 kB in 0.5 s (1 MB/s); then 5 MB in 2 s: 20 Mbit/s.
+        let s = speed_script(&[
+            ("down", 100_000, "100000 0.2 0.3"),
+            ("down", 1_000_000, "1000000 0.2 0.4"),
+            ("down", 10_000_000, "10000000 0.2 1.2"),
+            ("down", 60_000_000, "60000000 0.3 6.3"),
+            ("up", 50_000, "50000 0.2 0.3"),
+            ("up", 500_000, "500000 0.25 0.75"),
+            ("up", 5_000_000, "5000000 0.4 2.4"),
+        ]);
+        let h = host(s, std::path::Path::new("/tmp"));
+        let sp = speed_test(&h).expect("speed");
+        assert!((sp.down_mbps - 80.0).abs() < f64::EPSILON, "{sp:?}");
+        assert!((sp.up_mbps - 20.0).abs() < f64::EPSILON, "{sp:?}");
+        assert!(h.runner.done());
+    }
+
+    #[test]
+    fn a_slow_line_is_measured_not_failed() {
+        // #348 review: 0.1 Mbit/s down (12.5 kB/s) and 0.05 Mbit/s up: the
+        // first transfers take 8 s, inside the 15 s limit, and are the
+        // estimate; the measured ones keep to the floor.
+        let s = speed_script(&[
+            ("down", 100_000, "100000 0.5 8.5"),
+            ("down", 100_000, "100000 0.5 8.5"),
+            ("up", 50_000, "50000 0.5 8.5"),
+            ("up", 50_000, "50000 0.5 8.5"),
+        ]);
+        let h = host(s, std::path::Path::new("/tmp"));
+        let sp = speed_test(&h).expect("speed");
+        assert!((sp.down_mbps - 0.1).abs() < 1e-9, "{sp:?}");
+        assert!((sp.up_mbps - 0.1).abs() < 1e-9, "{sp:?}");
+        assert!(h.runner.done());
     }
 }
