@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Charging three ways; ADR 0278)
+
+- The Battery panel's charge limit is now three choices: stop at the limit, 100% once, or always 100%. "100% once" charges fully one time and puts the limit back by itself after that full charge, even across a restart.
+- Tests: `tests/shell_logic_test.sh`, `tests/shell_battery_test.sh`.
+
 ### Changed (No glow, and a calm, quick compositor; ADR 0273)
 
 - No window has a pale glow around its border any more: no window casts a shadow, in any theme.

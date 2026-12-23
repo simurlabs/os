@@ -124,3 +124,30 @@ function chargingSpans(points) {
         spans.push([start, points[points.length - 1].x]);
     return spans;
 }
+
+// The charge limit's three ways (ADR 0278): "limit" stops at the
+// battery's end threshold, "once" charges to full this one time and then
+// goes back to the limit by itself, "full" always charges to 100 %.
+function limitMode(limitOn, once) {
+    if (limitOn) return "limit";
+    return once ? "once" : "full";
+}
+// The choices, as the panel's three buttons show them.
+function limitOptions(end) {
+    return [
+        { id: "limit", label: "Stop at " + end + "%", icon: "shield" },
+        { id: "once", label: "100% once", icon: "zap" },
+        { id: "full", label: "Always 100%", icon: "battery-charging" }
+    ];
+}
+// "Once" is over the next time the battery is full (UPower state 4, or
+// 99 % and more): the limit comes back then, so a laptop never stays at
+// 100 % on the charger for days. Unplugged before that, it waits for the
+// next full charge; chosen while already full, it is over at once.
+function onceDone(state, percent) {
+    return state === 4 || percent >= 99;
+}
+// What the row says after a choice.
+function limitSaid(mode, end) {
+    return ({ limit: "Stops at " + end + "%", once: "Charges to 100% once", full: "Charges to 100%" })[mode] || "";
+}

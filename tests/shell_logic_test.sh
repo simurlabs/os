@@ -627,6 +627,9 @@ const pts = historyPoints([[1000, 76, 2], [700, 90, 2], [400, 100, 4], [100, 50,
 ok("0215: history points", pts.length === 4 && pts[0].x === 0 && pts[3].x === 1 && pts[3].y === 0.76 && pts[0].charging && !pts[3].charging);
 const sp = chargingSpans(pts);
 ok("0215: time on power", sp.length === 1 && sp[0][0] === 0 && Math.abs(sp[0][1] - 0.6666) < 0.001 && chargingSpans([]).length === 0);
+ok("0278: the limit, three ways", limitMode(true, false) === "limit" && limitMode(true, true) === "limit" && limitMode(false, true) === "once" && limitMode(false, false) === "full" && limitOptions(80).map(o => o.id).join() === "limit,once,full" && limitOptions(80)[0].label === "Stop at 80%");
+ok("0278: once is over at the next full charge", onceDone(4, 80) && onceDone(1, 99) && !onceDone(1, 98) && !onceDone(2, 60));
+ok("0278: what each choice says", limitSaid("limit", 80) === "Stops at 80%" && limitSaid("once", 80) === "Charges to 100% once" && limitSaid("full", 80) === "Charges to 100%" && limitSaid("x", 80) === "");
 ')
 check "ADR 0215: the Battery page reads its words from Battery.js" grep -qF 'import "../../services/Battery.js" as Battery' "$ROOT/shell/panels/pages/BatteryPage.qml"
 
