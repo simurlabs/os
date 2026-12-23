@@ -125,6 +125,8 @@ ShellRoot {
         Layers.bar;
         Menu.items;
         Notifications.unread;
+        // "100% once" puts the limit back by itself (ADR 0278).
+        ChargeOnce.active;
         // The Wi-Fi traffic is read from the start (ADR 0271), so the
         // panel's graph is already the last 40 s when it opens.
         Net.device;

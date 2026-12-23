@@ -254,5 +254,6 @@ Template: copy [0000-template.md](0000-template.md).
 | [0275](0275-each-screen-at-its-fastest-rate.md) | Each screen at its native resolution and the fastest rate offered there (`monitors apply`), user rules untouched; the Display panel has no Resolution or Refresh rate rows (Saman's ask) | proposed (2026-12-23) |
 | [0276](0276-a-mouse-looks-like-a-mouse.md) | A mouse looks like a mouse: its body with two buttons, never the phone's rectangle (Saman's ask: understood at a glance) | proposed (2026-12-23) |
 | [0277](0277-the-battery-graph-shows-the-day.md) | The battery graph shows the last 24 hours, a point each ten minutes, so the night on the charger and the day on battery read in one look | proposed (2026-12-23) |
+| [0278](0278-charging-three-ways.md) | Charging three ways: stop at the limit, 100% once (the limit comes back by itself at the next full charge, watched by ChargeOnce from UPower's signals), or always 100% (Saman's ask) | proposed (2026-12-23) |
 | [0279](0279-wifi-rows-show-the-fan.md) | Each network in the Wi-Fi panel shows the bar's fan at its own signal; the stepped bars are gone | proposed (2026-12-23) |
 | [0280](0280-sharp-text-at-fractional-scales.md) | Sharp text at fractional scales: X11 apps at the screen's pixels (force_zero_scaling), grayscale smoothing with light hinting for every font | proposed (2026-12-23) |

@@ -82,7 +82,6 @@ FocusScope {
     property bool limitSupported: false
     property bool limitOn: false
     property int limitEnd: 80
-    property bool limitBusy: false
     property bool details: false
 
     Process {
@@ -110,19 +109,22 @@ FocusScope {
     onPackPathChanged: { readMore(); readPast(); }
     Component.onCompleted: { readMore(); readPast(); }
 
-    Process {
-        id: setLimit
-        property bool want: false
-        command: []
-        onExited: code => {
-            root.limitBusy = false;
-            if (code === 0) {
-                root.limitOn = setLimit.want;
-                limitRow.say(setLimit.want ? "Stops at " + root.limitEnd + "%" : "Charges to 100%");
-            } else {
-                root.refuse(limitRow);
-            }
+    // The limit's three ways (ADR 0278), through ChargeOnce, which also
+    // puts the limit back after "100% once" while the panel is closed.
+    readonly property string limitMode: Battery.limitMode(root.limitOn, ChargeOnce.active)
+    property string limitWords: ""
+    Timer { id: limitWordsTimer; interval: 2400; onTriggered: root.limitWords = "" }
+    Connections {
+        target: ChargeOnce
+        function onDone(ok, mode) {
+            if (ok) root.limitOn = mode === "limit";
+            root.limitWords = ok ? Battery.limitSaid(mode, root.limitEnd) : "Not allowed";
+            limitWordsTimer.restart();
+            root.readMore();
         }
+    }
+    function chooseLimit(mode) {
+        if (mode !== root.limitMode) ChargeOnce.choose(mode);
     }
     // A change refused (polkit said no, or the firmware): said in red on
     // its row for a moment.
@@ -131,14 +133,6 @@ FocusScope {
     function refuse(row) {
         root.refused = row;
         refusal.restart();
-    }
-    function toggleLimit() {
-        if (root.limitBusy || root.packPath === "") return;
-        root.limitBusy = true;
-        setLimit.want = !root.limitOn;
-        setLimit.command = ["busctl", "--system", "call", "org.freedesktop.UPower", root.packPath,
-            "org.freedesktop.UPower.Device", "EnableChargeThreshold", "b", setLimit.want ? "true" : "false"];
-        setLimit.running = true;
     }
 
     // Automatic power profiles (ADR 0261): the machine's setting, through
@@ -177,7 +171,7 @@ FocusScope {
         const h = [];
         if (profile.activeFocus) h.push(["←→", "Mode"]);
         else if (autoRow.activeFocus) h.push(["Enter", root.auto && root.auto.on ? "Choose by hand" : "Follow the power"]);
-        else if (limitRow.activeFocus) h.push(["Enter", root.limitOn ? "Charge to 100%" : "Stop at " + root.limitEnd + "%"]);
+        else if (limitRow.activeFocus) h.push(["←→", "Charging"]);
         else if (healthRow.activeFocus) h.push(["Enter", root.details ? "Fewer details" : "Details"]);
         h.push(["↑↓", "Choose"], ["Esc", Ui.parentPage !== "" ? "Back" : "Close"]);
         return h;
@@ -372,30 +366,27 @@ FocusScope {
             onActivated: root.toggleAuto()
         }
 
-        PanelRow {
+        // Charging: stop at the limit, 100% once, or always 100% (ADR 0278).
+        Segmented {
             id: limitRow
             Layout.fillWidth: true
+            Layout.topMargin: 6
             visible: root.limitSupported
-            icon: "shield"
-            title: "Stop at " + root.limitEnd + "%"
-            detail: "Keeps the battery healthy"
-            Accessible.description: "Keeps the battery healthy longer. " + (root.limitOn ? "On" : "Off")
-            // A switch, like every on and off in the panels; a refusal is
-            // said in red in its place.
-            value: root.refused === limitRow ? "Not allowed" : ""
-            valueColor: Theme.danger
-            Toggle {
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                visible: root.refused !== limitRow && limitRow.said === ""
-                label: "Stop charging at " + root.limitEnd + "%"
-                activeFocusOnTab: false
-                on: root.limitOn
-                onToggled: root.toggleLimit()
-            }
-            armed: root.refused === limitRow
-            busy: root.limitBusy
-            onActivated: root.toggleLimit()
+            label: "Charging"
+            options: Battery.limitOptions(root.limitEnd)
+            current: root.limitMode
+            // ChargeOnce's own state: a restore the watcher runs while the
+            // panel is open, or a change from before it opened, holds it too.
+            enabled: !ChargeOnce.busy
+            onChosen: id => root.chooseLimit(id)
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: root.limitSupported
+            text: root.limitWords !== "" ? root.limitWords : (root.limitMode === "once" ? "Back to " + root.limitEnd + "% after the next full charge." : root.limitMode === "limit" ? "Keeps the battery healthy longer." : "Every charge goes to 100%.")
+            small: true
+            color: root.limitWords === "Not allowed" ? Theme.danger : Theme.subtext
+            wrapMode: Text.Wrap
         }
 
         PanelRow {

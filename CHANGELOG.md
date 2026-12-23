@@ -11,6 +11,11 @@ versioning: [SemVer](https://semver.org).
 - Every font is smoothed in grayscale with light hinting, so text has no colour fringes at any scale.
 - Tests: `tests/fonts_sharp_test.sh`.
 
+### Changed (Charging three ways; ADR 0278)
+
+- The Battery panel's charge limit is now three choices: stop at the limit, 100% once, or always 100%. "100% once" charges fully one time and puts the limit back by itself after that full charge, even across a restart.
+- Tests: `tests/shell_logic_test.sh`, `tests/shell_battery_test.sh`.
+
 ### Changed (Wi-Fi rows show the fan; ADR 0279)
 
 - Each network in the Wi-Fi panel now shows the same Wi-Fi fan as the bar, filled to that network's signal, instead of stepped bars.
