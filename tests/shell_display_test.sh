@@ -43,16 +43,21 @@ ok("size, rate, text size and space under it", "Display.summary(root.cur.width, 
 ok("ADR 0214, 0254: a change waiting says what will change", "Display.pendingLine(" in page and '". Enter tries it."' in page)
 ok("brightness keeps a floor", "Math.max(5, v)" in page)
 ok("night light is a row that says what it did", 'title: "Night light"' in page and 'say(on ? "On" : "Off")' in page)
-for row in ["sizeRow", "rateRow", "scaleRow", "turnRow"]:
+for row in ["scaleRow", "turnRow"]:
     ok(row + " steps", "id: " + row in page)
+# ADR 0275: no resolution or rate to pick; the screen runs at its native
+# resolution and fastest rate there, said in the line under its name.
+for row in ["sizeRow", "rateRow"]:
+    ok("ADR 0275: no " + row, "id: " + row not in page)
+ok("ADR 0275: no Resolution or Refresh rate choice", 'title: "Resolution"' not in page and 'title: "Refresh rate"' not in page and "stepSize" not in page and "setRate" not in page)
+ok("ADR 0275: the panel says the rate is set for you", "ADR 0275" in page)
 # changed (ADR 0214): rotation names are short chips, scale is Text size
 disp = rd("shell/services/Display.js")
 ok("rotation has four plain names", '"Normal", "Right", "Upside down", "Left"' in disp and "Display.turnShort(t)" in page)
 ok("text size says the space it leaves", 'title: "Text size"' in page and '"space of " + root.workspace(root.mode, root.d.step)' in page)
-ok("ADR 0214: every choice shows as a chip", "component ChoiceRow" in page and page.count("ChoiceRow {") == 6 and "options: root.sizes.map" in page and "options: root.rates.map" in page and "options: root.scales.map" in page)
+ok("ADR 0214: every choice shows as a chip", "component ChoiceRow" in page and page.count("ChoiceRow {") == 4 and "options: root.scales.map" in page)
 ok("ADR 0214: the chip in use has the accent edge, the chosen one is filled", "border.color: isInUse ? Theme.accent" in page and "Theme.accentSoft" in page)
 ok("ADR 0214: Left and Right move the choice, Enter tries it", "cr.picked(cr.options[i][0])" in page and "root.apply();" in page)
-ok("ADR 0214: the refresh rate says how it feels", "Display.rateWord(root.mode.refresh)" in page and '"smooth"' in disp)
 ok("ADR 0214: night light is a switch", 'label: "Night light"' in page and "on: Status.nightLight" in page)
 ok("ADR 0214: the map shows each screen's size and rate", "Display.sizeText(tile.dd.w, tile.dd.h)" in page)
 ok("a change shows in the accent", page.count("? Theme.accent :") >= 5)
