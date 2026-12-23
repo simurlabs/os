@@ -34,8 +34,9 @@ PanelWindow {
     anchors.right: true
     anchors.bottom: !Ui.barOnTop
     anchors.top: Ui.barOnTop
-    margins.right: 8
-    margins.bottom: Ui.barOnTop ? 0 : barHeight + 8
+    // Clear of the bar wherever it sits (ADR 0282).
+    margins.right: Ui.barEdge === "right" ? barHeight + 8 : 8
+    margins.bottom: Ui.barEdge === "bottom" ? barHeight + 8 : (Ui.barOnTop ? 0 : 8)
     margins.top: Ui.barOnTop ? barHeight + 8 : 0
     implicitWidth: 380
     implicitHeight: Math.max(1, stack.implicitHeight)

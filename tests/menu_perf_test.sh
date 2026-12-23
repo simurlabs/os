@@ -172,18 +172,18 @@ check "a cell's moving values are never read by a binding (opacity and scale are
 check "a cell answers at once: in by assignment, out by an OpacityAnimator in motionFast" \
     bash -c 'grep -qF "if (lifted || Theme.reducedMotion || !visible) wash.opacity = lifted ? 1 : 0;" "$1" && grep -qF "OpacityAnimator { id: fade; target: wash; to: 0; duration: Theme.motionFast" "$1" && grep -qF "ScaleAnimator { id: grow; target: threadLine" "$1"' _ "${BAR_KIT[0]}"
 check "a cell never changes size by itself: no animated width, bar mode unfolds in one frame" \
-    bash -c '! grep -qE "Behavior on implicitWidth" "$1" && grep -qF "implicitWidth: Math.ceil(row.implicitWidth + horizontalPadding * 2" "$1"' _ "${BAR_KIT[1]}"
+    bash -c '! grep -qE "Behavior on implicitWidth" "$1" && grep -qF "implicitWidth: vertical ? Ui.barThickness : Math.ceil(row.implicitWidth + horizontalPadding * 2" "$1"' _ "${BAR_KIT[1]}"
 check "a hover is one plain fill: the only line is the open cell's own, none on the panel" \
     bash -c '[[ $(grep -cE "^\s*color: Theme.accent$" "$1") -eq 1 ]] && grep -qF "readonly property bool lined: open && threaded" "$1" && ! grep -qE "spanFor|Ui\.spans" "$2" "$3"' _ "${BAR_KIT[0]}" "$PANEL" "$ROOT/shell/services/Ui.qml"
 check "only the bar of the panel's screen marks its cell" \
     bash -c 'grep -qF "Ui.panelScreen === screenName" "$1" && grep -qF "Ui.panelScreen = win.modelData ? win.modelData.name : \"\";" "$2"' _ "${BAR_KIT[1]}" "$PANEL"
 check "hover follows a hovering pointer only (no touch), on whole pixels" \
-    bash -c 'grep -qF "acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad" "$1" && ! grep -qF "hoverEnabled: true" "$1" && grep -qF "implicitWidth: Math.ceil(" "$1" && grep -qF "antialiasing: false" "$2"' _ "${BAR_KIT[1]}" "${BAR_KIT[0]}"
+    bash -c 'grep -qF "acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad" "$1" && ! grep -qF "hoverEnabled: true" "$1" && grep -qF ": Math.ceil(row.implicitWidth" "$1" && grep -qF "implicitHeight: vertical ? Math.ceil(" "$1" && grep -qF "antialiasing: false" "$2"' _ "${BAR_KIT[1]}" "${BAR_KIT[0]}"
 check "the panels open with render-thread animators" bash -c 'grep -qF "OpacityAnimator {" "$1" && grep -qF "ScaleAnimator {" "$1" && ! grep -qE "NumberAnimation" "$1"' _ "$PANEL"
 check "no monospace and no capitals in the menu, the panels or their parts" \
     bash -c '! grep -nE "fontMono|JetBrains|text\.toUpperCase\(\)|Font\.AllUppercase|letterSpacing: [0-9]" "$@"' _ "${FAMILY_FILES[@]}"
 check "no monospace in the bar, its popups and the notifications either (ADR 0247)" bash -c '! grep -rnF "Theme.fontMono" "$1"' _ "$ROOT/shell/bar"
-check "the tray's menu leaves room for its shadow and keeps its place by the bar" bash -c 'grep -qF "readonly property int room: 28" "$1" && grep -qF "anchor.margins.top: Ui.barOnTop ? 8 - room : -8 + room" "$1" && grep -qF "implicitWidth: 240 + room * 2" "$1" && grep -qF "anchors.margins: root.room" "$1" && grep -qF "mask: Region { item: card }" "$1"' _ "$ROOT/shell/bar/TrayMenu.qml"
+check "the tray's menu leaves room for its shadow and keeps its place by the bar" bash -c 'grep -qF "readonly property int room: 28" "$1" && grep -qF "anchor.margins.top: Ui.barGapY(8 - room)" "$1" && grep -qF "anchor.margins.left: Ui.barGapX(8 - room)" "$1" && grep -qF "implicitWidth: 240 + room * 2" "$1" && grep -qF "anchors.margins: root.room" "$1" && grep -qF "mask: Region { item: card }" "$1"' _ "$ROOT/shell/bar/TrayMenu.qml"
 check "the bar's popups wear no line around them, only danger's when it warns" bash -c 'grep -qF "border.width: win.alert ? 2 : 0" "$1" && grep -qF "border.width: critical ? 2 : 0" "$2" && ! grep -qF "border.color: Theme.border" "$2" && grep -qF "Surface {" "$3"' _ "$ROOT/shell/bar/Osd.qml" "$ROOT/shell/bar/Toasts.qml" "$ROOT/shell/bar/TrayMenu.qml"
 check "inner parts share the shell's corners, never the theme's control radius" bash -c '! grep -nF "Theme.radiusControl" "$@"' _ "${FAMILY_FILES[@]}"
 check "one switch: a pill with a round knob that slides on the render thread" \

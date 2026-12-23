@@ -1048,9 +1048,11 @@ FocusScope {
             }
             // The bar, as a thin strip on its edge.
             Rectangle {
-                width: parent.width
-                height: Math.max(3, parent.height * 0.06)
-                y: Ui.barOnTop ? 0 : parent.height - height
+                readonly property real thin: Math.max(3, Math.min(parent.width, parent.height) * 0.06)
+                width: Ui.barVertical ? thin : parent.width
+                height: Ui.barVertical ? parent.height : thin
+                x: Ui.barEdge === "right" ? parent.width - width : 0
+                y: Ui.barEdge === "bottom" ? parent.height - height : 0
                 color: Theme.surface
                 opacity: 0.92
             }
@@ -1073,7 +1075,7 @@ FocusScope {
         // The number, in the corner; large in the middle on a small tile.
         Rectangle {
             id: num
-            x: 8
+            x: Ui.barEdge === "left" ? Math.max(8, Math.min(tile.width, tile.height) * 0.06 + 6) : 8
             y: Ui.barOnTop ? Math.max(6, tile.height * 0.06 + 4) : 6
             width: 22
             height: 22
@@ -1133,7 +1135,7 @@ FocusScope {
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.margins: 9
-            anchors.bottomMargin: Ui.barOnTop ? 8 : Math.max(8, tile.height * 0.06 + 6)
+            anchors.bottomMargin: Ui.barEdge === "bottom" ? Math.max(8, tile.height * 0.06 + 6) : 8
             spacing: 0
             Label {
                 width: parent.width

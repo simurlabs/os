@@ -659,6 +659,27 @@
    "group": "style"
   },
   {
+   "id": "shell:barleft",
+   "title": "Move the bar to the left",
+   "words": "bar left side vertical move position edge",
+   "icon": "arrow-left",
+   "group": "style"
+  },
+  {
+   "id": "shell:barright",
+   "title": "Move the bar to the right",
+   "words": "bar right side vertical move position edge",
+   "icon": "arrow-right",
+   "group": "style"
+  },
+  {
+   "id": "shell:barorder",
+   "title": "Put the bar's icons back in order",
+   "words": "bar icons order reset arrange default cells",
+   "icon": "refresh",
+   "group": "style"
+  },
+  {
    "id": "toggle:dnd",
    "title": "Do not disturb",
    "words": "dnd do not disturb notifications quiet silent",

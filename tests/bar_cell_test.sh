@@ -119,6 +119,13 @@ Item {
     property string page: ""
     property bool barMode: false
     property bool barOnTop: false
+    // ADR 0282: the bar's edge, as a cell and its tip read it.
+    property string barEdge: "bottom"
+    property bool barVertical: false
+    property int barThickness: 34
+    property int barInward: 1
+    function barGapX(gap) { return 0; }
+    function barGapY(gap) { return -gap; }
     property bool launcherOpen: false
     property string debugHover: ""
     property string panelScreen: ""
@@ -142,11 +149,11 @@ Edges 1.0 Edges.qml
 EOF
 cat >"$work/imports/Quickshell/Edges.qml" <<'EOF'
 import QtQuick
-QtObject { enum Edge { Top = 1, Bottom = 2 } }
+QtObject { enum Edge { Top = 1, Bottom = 2, Left = 4, Right = 8 } }
 EOF
 cat >"$work/imports/Quickshell/Margins.qml" <<'EOF'
 import QtQuick
-QtObject { property real top: 0 }
+QtObject { property real top: 0; property real left: 0 }
 EOF
 cat >"$work/imports/Quickshell/Anchor.qml" <<'EOF'
 import QtQuick

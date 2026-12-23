@@ -462,7 +462,7 @@ ok("UI-6: the controls that need a label were found (" + uses + ")", uses >= 14)
 JS
 )
 check "UI-6: the rail's projects and its Add are named buttons" bash -c 'grep -qxF "                Accessible.name: \"Project \" + modelData.name + (current ? \", current\" : \"\")" "$1" && grep -qxF "            Accessible.name: \"Add a project\"" "$1"' _ "$ROOT/shell/components/RailList.qml"
-check "UI-6: the bar's workspace squares are named buttons" grep -qxF '                            Accessible.name: "Workspace " + modelData + (active ? ", current" : "")' "$ROOT/shell/bar/Bar.qml"
+check "UI-6: the bar's workspace squares are named buttons" grep -qxF '                        Accessible.name: "Workspace " + modelData + (active ? ", current" : "")' "$ROOT/shell/bar/Bar.qml"
 check "UI-6: the motion follows SIMURVAN_REDUCED_MOTION (set by the session and the login screen)" grep -qxF '    readonly property bool reducedMotion: Quickshell.env("SIMURVAN_REDUCED_MOTION") === "1"' "$ROOT/shell/services/Theme.qml"
 
 # ADR 0036's test-only switches are decided before any window exists: a
@@ -885,6 +885,69 @@ check "ADR 0271: every Wi-Fi device NetworkManager knows" grep -qF 'Networking.d
 check "ADR 0271: the graph breaks at a second nobody measured" grep -qF 'const nums = d.concat(u).filter(v => v !== null && v !== undefined);' "$ROOT/shell/components/FlowGraph.qml"
 check "ADR 0271: the rates read the newest measured speed" grep -qF 'readonly property real down: Traffic.latest(downHistory)' "$N"
 check "ADR 0271: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0271-the-wifi-graph-keeps-its-history.md" ]] && grep -qF "0271-the-wifi-graph-keeps-its-history.md" "$1/docs/adr/README.md"' _ "$ROOT"
+
+# ---- ADR 0282: the bar on any edge, its cells in any order
+BO=$ROOT/shell/services/BarOrder.js
+js "$BO" '
+const d = normalize(null);
+ok("0282: the shipped order: the work at the start, the time in the middle, the machine at the end", d.start[0] === "launcher" && d.start[1] === "workspaces" && d.center.join() === "clock" && d.end[d.end.length - 1] === "updates" && d.end.indexOf("wifi") === d.end.indexOf("bluetooth") + 1);
+ok("0282: every cell is in the shipped order once", [].concat(d.start, d.center, d.end).length === 22 && new Set([].concat(d.start, d.center, d.end)).size === 22);
+const saved = { start: ["clock", "launcher", "nope", "launcher"], center: ["workspaces"], end: ["battery", "wifi"] };
+const n = normalize(saved);
+ok("0282: a saved order keeps its places", n.start[0] === "clock" && n.start[1] === "launcher" && n.center[0] === "workspaces" && n.end[0] === "battery" && n.end.indexOf("battery") < n.end.indexOf("wifi"));
+ok("0282: an unknown cell or a second copy in a save is dropped", n.start.indexOf("nope") < 0 && n.start.filter(x => x === "launcher").length === 1);
+ok("0282: a cell the save does not name goes to its own zone, by its neighbour", n.end.indexOf("sound") >= 0 && n.end.indexOf("updates") === n.end.length - 1 && n.start.indexOf("project") >= 0);
+ok("0282: nothing lost or doubled after a save", [].concat(n.start, n.center, n.end).length === 22);
+ok("0282: a broken save is the shipped order", same(normalize({ start: 3, center: null }), d) && same(normalize("x"), d));
+const m1 = move(d, "wifi", "end", "sound");
+ok("0282: Wi-Fi before Sound", m1.end.indexOf("wifi") === m1.end.indexOf("sound") - 1 && m1.end.length === d.end.length);
+ok("0282: a move leaves the order it was given alone", d.end.indexOf("wifi") === d.end.indexOf("bluetooth") + 1);
+const m2 = move(d, "clock", "start", "");
+ok("0282: the clock to the start: the centre is empty, the clock last at the start", m2.center.length === 0 && m2.start[m2.start.length - 1] === "clock");
+const m3 = move(d, "workspaces", "center", "clock");
+ok("0282: the workspaces to the middle, before the clock", m3.center.join() === "workspaces,clock" && m3.start.indexOf("workspaces") < 0);
+ok("0282: a move onto itself or to no zone changes nothing", same(move(d, "wifi", "end", "wifi"), d) && same(move(d, "wifi", "middle", ""), d) && same(move(d, "ghost", "end", ""), d));
+const cells = [
+  { id: "launcher", zone: "start", start: 0, end: 34 },
+  { id: "workspaces", zone: "start", start: 34, end: 160 },
+  { id: "clock", zone: "center", start: 880, end: 1040 },
+  { id: "display", zone: "end", start: 1800, end: 1840 },
+  { id: "wifi", zone: "end", start: 1840, end: 1880 }];
+const s1 = slotAt(cells, { start: 0, center: 960, end: 1920 }, 1838);
+ok("0282: dropped by the line between Display and Wi-Fi: before Wi-Fi", s1.zone === "end" && s1.before === "wifi");
+const s2 = slotAt(cells, { start: 0, center: 960, end: 1920 }, 1900);
+ok("0282: dropped past the last cell: at the end", s2.zone === "end" && s2.before === "");
+const s3 = slotAt(cells, { start: 0, center: 960, end: 1920 }, 170);
+ok("0282: dropped after the workspaces: the end of the start", s3.zone === "start" && s3.before === "");
+const s4 = slotAt(cells.filter(c => c.zone !== "center"), { start: 0, center: 960, end: 1920 }, 950);
+ok("0282: an empty middle takes a cell dropped there", s4.zone === "center" && s4.before === "");
+const L1 = layout(d, { launcher: 34, workspaces: 126, clock: 160, wifi: 40, battery: 40 }, 1920, 0);
+ok("0282: laid out: the start from 0, the end up to the end, the clock in the middle", L1.overflow === 0 && L1.places.launcher.start === 0 && L1.places.workspaces.start === 34 && L1.places.battery.start === 1880 && L1.places.wifi.start === 1840 && L1.places.clock.start === 880);
+ok("0282: a hidden cell takes no place", L1.places.media === undefined && L1.places.sound === undefined);
+const L2 = layout(d, { launcher: 300, clock: 300, wifi: 300 }, 700, 0);
+ok("0282: more than fits: the zones one after another, never on top of each other", L2.overflow === 200 && L2.places.launcher.start === 0 && L2.places.clock.start === 300 && L2.places.wifi.start === 600);
+const L3 = layout(d, { launcher: 300, clock: 300, wifi: 300 }, 700, 500);
+ok("0282: scrolled, but never past the last cell", L3.places.launcher.start === -200 && L3.places.wifi.start === 400);
+const L4 = layout(d, { launcher: 300, clock: 100, wifi: 300 }, 800, 0);
+ok("0282: a centre that would overlap moves aside", L4.places.clock.start >= 300 && L4.places.clock.start + 100 <= 500);
+ok("0282: the nearest edge takes the bar", edgeAt(960, 1070, 1920, 1080) === "bottom" && edgeAt(960, 5, 1920, 1080) === "top" && edgeAt(4, 540, 1920, 1080) === "left" && edgeAt(1915, 540, 1920, 1080) === "right");
+' | tally
+B=$ROOT/shell/bar/Bar.qml
+check "0282: the bar's cells are made once, from the shipped list, and placed by order" grep -qF 'model: [].concat(BarOrder.defaults.start, BarOrder.defaults.center, BarOrder.defaults.end)' "$B"
+check "0282: every id in the order has a kind" bash -c 'for id in $(node -e "const fs=require(\"fs\");const s=fs.readFileSync(process.argv[1],\"utf8\").replace(/^\.pragma library\s*$/m,\"\");const vm=require(\"vm\");const c={};vm.createContext(c);vm.runInContext(s+\";this.all=[].concat(defaults.start,defaults.center,defaults.end)\",c);console.log(c.all.join(\" \"))" "$2"); do grep -qE "^        $id: [a-z]+Kind,?$" "$1" || { echo "no kind: $id"; exit 1; }; done' _ "$B" "$BO"
+check "0282: a cell is moved by dragging it along the bar, past the drag distance" bash -c 'grep -qF "onActiveChanged: active ? win.lift(slot.cellId, centroid.scenePosition) : win.drop()" "$1" && grep -qF "xAxis.enabled: !win.vertical" "$1"' _ "$B"
+check "0282: the others make room while it moves, so where it lands is seen" bash -c 'grep -qF "slots[id].moveTo(at[id].start, win.sliding);" "$1" && grep -qF "cellDrag.order = next;" "$1" && grep -qF "visible: win.cellDrag.cell !== \"\"" "$1"' _ "$B"
+check "0282: the order and the edge are kept together" grep -qF 'barStore.setText(JSON.stringify({ edge: root.barEdge, order: root.barOrder }) + "\n");' "$ROOT/shell/services/Ui.qml"
+# Inside a cell the grid centres each piece; only the key hints' row and a
+# workspace square's own row centre themselves.
+check "0282: a cell reads its content as a column on a side" bash -c 'grep -qF "rows: root.vertical ? -1 : 1" "$1" && ! grep -qF "anchors.verticalCenter: parent.verticalCenter" "$2" && [[ $(grep -c "anchors.verticalCenter: parent.verticalCenter" "$3") == 3 ]]' _ "$ROOT/shell/components/BarCell.qml" "$ROOT/shell/bar/BluetoothCell.qml" "$B"
+check "0282: the menu moves the bar to any edge and puts the icons back" bash -c 'for a in barleft barright barorder; do grep -qF "\"id\": \"shell:$a\"" "$1" && grep -qF "name === \"$a\"" "$2" || exit 1; done' _ "$ROOT/system/usr/share/simurvan/actions.json" "$ROOT/shell/services/Menu.qml"
+check "0282: a moved cell tells its panel where it is now" bash -c 'grep -qF "onFinished: slot.report()" "$1" && grep -qF "if (c) Qt.callLater(c.report);" "$1"' _ "$B"
+check "0282: cells move in bar mode too, where the cells shown only then are" bash -c '! grep -qF "enabled: !win.keyed && !barDrag.active" "$1" && grep -qF "enabled: !barDrag.active" "$1"' _ "$B"
+check "0282: a bar with more than fits scrolls with the wheel" bash -c 'grep -qF "enabled: win.overflow > 0" "$1" && grep -qF "BarOrder.layout(order, sizes" "$1"' _ "$B"
+check "0282: a trial order while carrying a cell never moves the scroll" bash -c '[[ $(grep -c "places(Ui.barOrder, true)" "$1") == 1 && $(grep -cE "places\((rest|next)\)" "$1") == 2 ]] && grep -qF "if (real) {" "$1"' _ "$B"
+check "0282: cells slide on the render thread" bash -c 'grep -qF "XAnimator { id: slideX; target: slot" "$1" && ! grep -qE "NumberAnimation|Behavior on" "$1"' _ "$B"
+check "ADR 0282: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0282-the-bar-on-any-edge-its-cells-in-any-order.md" ]] && grep -qF "0282-the-bar-on-any-edge-its-cells-in-any-order.md" "$1/docs/adr/README.md"' _ "$ROOT"
 
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))

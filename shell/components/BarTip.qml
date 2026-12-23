@@ -15,9 +15,11 @@ PopupWindow {
     property var keys: []
 
     anchor.item: target
-    anchor.edges: Ui.barOnTop ? Edges.Bottom : Edges.Top
-    anchor.gravity: Ui.barOnTop ? Edges.Bottom : Edges.Top
-    anchor.margins.top: Ui.barOnTop ? 6 : -6
+    // Toward the desktop, wherever the bar sits (ADR 0282).
+    anchor.edges: Ui.barInward
+    anchor.gravity: Ui.barInward
+    anchor.margins.top: Ui.barGapY(6)
+    anchor.margins.left: Ui.barGapX(6)
     implicitWidth: row.implicitWidth + 20
     // Tall enough for the keycaps (ADR 0229).
     implicitHeight: 34
