@@ -10,6 +10,11 @@ versioning: [SemVer](https://semver.org).
 - In the Bluetooth panel a mouse is drawn with its two buttons, so it no longer looks like a phone.
 - Tests: `tests/shell_bluetooth_test.sh`.
 
+### Changed (The battery graph shows the day; ADR 0277)
+
+- The Battery panel's graph now shows the last 24 hours instead of six, so the time on the charger and on battery read at a glance.
+- Tests: `tests/shell_battery_test.sh`.
+
 ### Changed (Each screen at its fastest rate; ADR 0275)
 
 - Every screen now runs at its native resolution and the fastest refresh rate it offers there, by itself: a 144 Hz laptop panel no longer stays at 60 Hz. A screen with your own rule in `~/.config/simurvan/monitors.lua` is left as you set it.
