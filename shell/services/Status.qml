@@ -135,12 +135,35 @@ Singleton {
         if (!once.running) once.running = true;
     }
 
+    // ADR 0294: a scan asked for while one runs is not lost: it runs right
+    // after (a fresh look wins over a quick one).
+    property bool scanAgain: false
+    property bool scanAgainRescan: false
     function scan(rescan) {
-        if (scanList.running) return;
+        if (scanList.running) {
+            root.scanAgain = true;
+            root.scanAgainRescan = root.scanAgainRescan || !!rescan;
+            return;
+        }
         root.scanning = true;
         scanList.command = ["simurvan", "wifi", "list"].concat(rescan ? ["--rescan"] : []);
         scanList.running = true;
     }
+    // ADR 0294: the networks are known before the panel opens: read once at
+    // start (NetworkManager's last scan, no new one) and again whenever the
+    // network in use changes, so the panel opens on the list as it is.
+    readonly property string liveSsid: liveWifi !== null && liveWifi.ssid ? liveWifi.ssid : ""
+    onLiveSsidChanged: scan(false)
+    // The network in use: the live word, else the last list's (when
+    // NetworkManager's networks are not read yet). Net reads its link and
+    // delay for it.
+    readonly property string wifiSsid: {
+        if (liveSsid !== "") return liveSsid;
+        if (liveWifi !== null && !liveWifi.enabled) return "";
+        const a = networks.find(n => n.active);
+        return a ? a.ssid : "";
+    }
+    Component.onCompleted: scan(false)
 
     // `enterprise`: { identity, eap, domain } for an 802.1X network.
     function connect(ssid, password, enterprise) {
@@ -230,9 +253,18 @@ Singleton {
         id: scanList
         stdout: StdioCollector {
             onStreamFinished: {
-                try { root.networks = JSON.parse(text); } catch (e) { root.networks = []; }
+                // ADR 0294: a failed read keeps the last list, not an empty one.
+                try { root.networks = JSON.parse(text); } catch (e) {}
             }
         }
-        onExited: root.scanning = false
+        onExited: {
+            root.scanning = false;
+            if (root.scanAgain) {
+                const again = root.scanAgainRescan;
+                root.scanAgain = false;
+                root.scanAgainRescan = false;
+                root.scan(again);
+            }
+        }
     }
 }
