@@ -27,12 +27,19 @@ masterwork asks for a menu that answers.
    words (`Battery.modeOptions(Status.hasPerformance)`: no Performance
    where the profile daemon has none).
    The row is named for what it sets ("Brightness", not "Display").
+   The pointer works the control only: a tap on it never runs the row's
+   entry (the row's tap handler sees taps on handler-based parts, such as
+   the slider's speaker, and lets those inside the control go,
+   `MenuText.rowTapActs`), and the switch and the choice take no focus on
+   a click (`takesFocus: false`), so the search field keeps the keys:
+   typing goes on, Escape closes, Shift+Enter opens the panel.
 3. **One place for values.** `LiveSettings` (a singleton) reads and
    writes the services the bar and panels already hold: Status (fed by
    `simurvan status --watch`), Pipewire, Bluetooth and Toggles. Reading a
    value starts nothing; the row and its keys use the same functions. A
-   control the machine cannot move (no backlight, no adapter, no power
-   profiles, no microphone) is not offered; the row stays plain. Moving
+   control the machine cannot move (no backlight, no Wi-Fi device, no
+   adapter, no power profiles, no microphone) is not offered; the row
+   stays plain (`MenuText.controlAvailable`, pure and tested). Moving
    the volume unmutes a muted output, and the slider's speaker mutes it,
    as on the Sound tile.
 4. **Keys, asked first.** `MenuText.controlKey` decides before the walk

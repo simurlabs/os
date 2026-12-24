@@ -13,12 +13,16 @@ Rectangle {
     // gap, no well behind them; the chosen one filled with the accent.
     property bool apart: false
     readonly property real gap: apart ? 8 : 0
+    // False where the keys stay elsewhere (a control in the menu's search
+    // results, ADR 0306): a click chooses without taking focus, and Tab
+    // passes it by.
+    property bool takesFocus: true
     signal chosen(string id)
 
     Accessible.role: Accessible.List
     Accessible.name: label
     Accessible.description: index() >= 0 ? options[index()].label : ""
-    Accessible.focusable: true
+    Accessible.focusable: takesFocus
 
     implicitHeight: 40
     radius: Theme.radiusSmall
@@ -33,7 +37,7 @@ Rectangle {
             duration: Theme.motion / 2
         }
     }
-    activeFocusOnTab: true
+    activeFocusOnTab: takesFocus
 
     function index() {
         for (let i = 0; i < options.length; i++)
@@ -142,7 +146,8 @@ Rectangle {
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
                     onClicked: {
-                        root.forceActiveFocus();
+                        if (root.takesFocus)
+                            root.forceActiveFocus();
                         root.chosen(modelData.id);
                     }
                 }

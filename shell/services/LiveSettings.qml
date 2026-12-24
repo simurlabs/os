@@ -59,19 +59,17 @@ Singleton {
         return what === "profile" ? Status.powerProfile : null;
     }
     // Whether this machine has the setting at all: no row offers a
-    // control it cannot move.
+    // control it cannot move (MenuText.controlAvailable).
     function has(c) {
         if (!c)
             return false;
-        if (c.kind === "slider")
-            return level(c.what) !== null;
-        if (c.kind === "choice")
-            return chosen(c.what) !== null && chosen(c.what) !== undefined;
-        if (c.what === "bluetooth")
-            return root.adapter !== null;
-        if (c.what === "mic")
-            return Toggles.hasMic;
-        return true;
+        return MenuText.controlAvailable(c, {
+            level: c.kind === "slider" ? level(c.what) : null,
+            chosen: c.kind === "choice" ? chosen(c.what) : null,
+            wifi: Status.wifi,
+            adapter: root.adapter,
+            mic: Toggles.hasMic
+        });
     }
 
     function setLevel(what, v) {

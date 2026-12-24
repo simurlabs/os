@@ -57,6 +57,9 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         on: LiveSettings.on(root.what)
         label: root.control ? root.control.label : ""
+        // The keys stay in the menu's search field: typing, Escape and
+        // Shift+Enter keep working after a click (the row's keys move it).
+        takesFocus: false
         onToggled: LiveSettings.flip(root.what)
     }
     Segmented {
@@ -66,6 +69,7 @@ Item {
         width: 120 * LiveSettings.profiles.length
         implicitHeight: 32
         label: root.control ? root.control.label : ""
+        takesFocus: false
         // The modes this machine has, in the Battery panel's words.
         options: LiveSettings.profiles
         current: LiveSettings.chosen(root.what) || ""

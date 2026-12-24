@@ -16,7 +16,9 @@ versioning: [SemVer](https://semver.org).
 
 ### Added (A setting found is the setting; ADR 0306)
 - Search the menu for brightness, volume, Wi-Fi, Bluetooth, a switch or the power mode and the row is the control itself: a slider with its value, a switch, or the three power modes. Left and Right move it, Enter turns a switch on or off, Shift+Enter opens its panel. A new "Power mode" entry.
-- Tests: `tests/shell_logic_test.sh`, `tests/shell_keys_test.sh`.
+- A click on a setting found works that setting only: it never also runs the row, and the search field keeps the keys, so typing, Escape and Shift+Enter keep working.
+- A machine with no Wi-Fi device gets the plain Wi-Fi row, not a switch that cannot turn anything on.
+- Tests: `tests/shell_logic_test.sh`, `tests/shell_keys_test.sh`, `tests/shell_result_control_test.sh`.
 
 ### Fixed (A login gate for the AMD EPYC 9V74; ADR 0305)
 

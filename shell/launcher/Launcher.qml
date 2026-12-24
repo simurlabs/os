@@ -1182,8 +1182,16 @@ PanelWindow {
                             cursorShape: Qt.PointingHandCursor
                         }
                         TapHandler {
+                            id: rowTap
                             enabled: !row.header
-                            onTapped: win.enter(row.modelData)
+                            // A tap on the row's live control works the
+                            // control only (ADR 0306): this handler sees it
+                            // too, passively, and must not run the entry.
+                            onTapped: eventPoint => {
+                                const p = live.mapFromItem(rowTap.parent, eventPoint.position.x, eventPoint.position.y);
+                                if (MenuText.rowTapActs(live.visible, p.x, p.y, live.width, live.height))
+                                    win.enter(row.modelData);
+                            }
                         }
                     }
                 }

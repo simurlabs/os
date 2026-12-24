@@ -357,6 +357,28 @@ const controls = {
 function controlOf(id) {
     return controls[id] || null;
 }
+// Whether this machine has the setting a control moves, so no row offers
+// a control it cannot move (ADR 0306). `facts` is what LiveSettings reads:
+// { level (a slider's value or null), chosen (the power mode or null),
+// wifi (Status.wifi: null with no Wi-Fi device), adapter (the Bluetooth
+// adapter or null), mic (a microphone to mute) }.
+function controlAvailable(c, facts) {
+    if (!c) return false;
+    const f = facts || {};
+    if (c.kind === "slider") return f.level !== null && f.level !== undefined;
+    if (c.kind === "choice") return f.chosen !== null && f.chosen !== undefined;
+    if (c.what === "wifi") return f.wifi !== null && f.wifi !== undefined;
+    if (c.what === "bluetooth") return f.adapter !== null && f.adapter !== undefined;
+    if (c.what === "mic") return f.mic === true;
+    return true;
+}
+// Whether a tap on a search row works the row's own action: not when it
+// lands on the row's live control (ADR 0306), which a passive tap handler
+// on the row also sees. (x, y) is the tap in the control's coordinates,
+// (w, h) its size.
+function rowTapActs(controlShown, x, y, w, h) {
+    return !(controlShown && x >= 0 && y >= 0 && x < w && y < h);
+}
 // One step of a control found (Left or Right on its row): a slider by 5
 // whole points, held between its floor (`min`) and full; a choice by one
 // of the options this machine has, never round the end. null when there
