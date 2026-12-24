@@ -367,6 +367,46 @@ pub fn brightness(value: Option<&str>, dim: Option<u8>, restore: bool) -> ExitCo
     }
 }
 
+/// `simurvan monitors brightness OUTPUT [VALUE]` (ADR 0314): an external
+/// screen's own brightness over DDC/CI, as JSON: the level now, or after
+/// `40`, `+5` or `-5`.
+pub fn screen_brightness(output: &str, value: Option<&str>) -> ExitCode {
+    use simurvan_status::ddc;
+    let op = match value.map(parse_brightness).transpose() {
+        Ok(op) => op,
+        Err(e) => return fail(&e),
+    };
+    if let Some(BrightnessOp::Set(p)) = op
+        && p > 100
+    {
+        return fail(&Error::Invalid(format!(
+            "brightness must be 0..=100, got {p}"
+        )));
+    }
+    let h = match host() {
+        Ok(h) => h,
+        Err(c) => return c,
+    };
+    let r = match op {
+        None => ddc::read(&h, output),
+        Some(BrightnessOp::Set(p)) => ddc::set(&h, output, p),
+        Some(BrightnessOp::Step(d)) => ddc::read(&h, output)
+            .and_then(|now| ddc::set(&h, output, ddc::stepped(now.percent(), d))),
+    };
+    match r {
+        Ok(level) => {
+            let v = serde_json::json!({
+                "output": output,
+                "percent": level.percent(),
+                "current": level.current,
+                "max": level.max,
+            });
+            crate::emit(&format!("{v}\n")).map_or_else(|c| c, |()| ExitCode::SUCCESS)
+        }
+        Err(e) => fail(&e),
+    }
+}
+
 pub fn power_profile(profile: &str) -> ExitCode {
     match host() {
         Ok(h) => done(simurvan_status::prefs::set_power_profile(&h, profile)),

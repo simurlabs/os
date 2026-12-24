@@ -588,6 +588,15 @@ enum MonitorsCmd {
         #[arg(long, default_value_t = monitor_panel::TRIAL_SECONDS)]
         seconds: u64,
     },
+    /// An external screen's own brightness over DDC/CI, as JSON (ADR
+    /// 0314): the level now, or after `40`, `+5` or `-5`. Only the bus of
+    /// that screen's cable is asked.
+    Brightness {
+        /// The screen's connector (DP-1, HDMI-A-1).
+        output: String,
+        #[arg(allow_hyphen_values = true)]
+        value: Option<String>,
+    },
     /// Keep the change being tried: written to the panel's block of
     /// ~/.config/simurvan/monitors.lua.
     Keep,
@@ -930,6 +939,9 @@ fn monitors(c: MonitorsCmd) -> ExitCode {
             }
             _ => ExitCode::from(EXIT_USAGE),
         },
+        MonitorsCmd::Brightness { output, value } => {
+            shell_cmds::screen_brightness(&output, value.as_deref())
+        }
         MonitorsCmd::Keep => monitor_panel::keep(),
         MonitorsCmd::Revert { trial, after } => monitor_panel::revert(trial.as_deref(), after),
     }

@@ -15,6 +15,7 @@
 
 pub mod backlight;
 pub mod battery;
+pub mod ddc;
 pub mod exec;
 pub mod net;
 pub mod power_auto;
