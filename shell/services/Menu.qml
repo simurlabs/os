@@ -113,10 +113,23 @@ Singleton {
         target: DesktopEntries.applications
         function onValuesChanged() { rekey.restart(); }
     }
-    // A layout or variant added or changed: its table is written too.
+    // Only the variants need tables of their own (every layout's default
+    // one is always written), so only a change in them writes the file
+    // again. Keyboard makes its list anew on every switch of the layout in
+    // use, and a binding would say "changed" each time even with the same
+    // text, so the text is compared here before anything runs.
+    // Set only below, never bound: a binding would already hold the new
+    // text when the handler compares it.
+    property string variants: ""
     Connections {
         target: Keyboard
-        function onLayoutsChanged() { rekey.restart(); }
+        function onLayoutsChanged() {
+            const v = MenuText.variantsOf(Keyboard.layouts);
+            if (v === root.variants)
+                return;
+            root.variants = v;
+            rekey.restart();
+        }
     }
     Timer {
         id: rekey
@@ -125,7 +138,7 @@ Singleton {
     }
     Process {
         id: keyer
-        command: ["simurvan", "menu", "keys", "--out", root.keysFile].concat(Keyboard.layouts.filter(l => !!l.variant).reduce((a, l) => a.concat(["--variant", l.layout + ":" + l.variant]), []))
+        command: ["simurvan", "menu", "keys", "--out", root.keysFile].concat(root.variants === "" ? [] : root.variants.split(",").reduce((a, v) => a.concat(["--variant", v]), []))
         onExited: code => { if (code === 0) keysView.reload(); }
     }
     FileView {

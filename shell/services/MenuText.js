@@ -327,6 +327,12 @@ function onKeys(q, layouts, mine) {
     }
     return out;
 }
+// The variants among the user's layouts as `simurvan menu keys` takes
+// them, LAYOUT:VARIANT joined by commas ("" when none): the text Menu.qml
+// compares before writing the keys again.
+function variantsOf(layouts) {
+    return (layouts || []).filter(l => l && !!l.variant).map(l => l.layout + ":" + l.variant).join(",");
+}
 // The other way: Latin letters typed while a layout of the user's own was
 // meant (ldk on the Persian keys is میک).
 function offKeys(q, layouts, mine) {
