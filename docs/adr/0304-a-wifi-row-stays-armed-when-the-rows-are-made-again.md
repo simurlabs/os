@@ -3,7 +3,7 @@
 - Status: proposed (2026-12-24)
 - Date: 2026-12-24
 - Builds on: ADR 0204 (Wi-Fi rows, Delete twice forgets), ADR 0289 and 0294 (the row in use, the live network), ADR 0228 (every panel tested on the installed system)
-- Changes files: `shell/components/WifiRow.qml`, `shell/panels/pages/WifiPage.qml`; test `tests/shell_wifi_test.sh` (in CI), and the ISO E2E's own "forget by the panel's keys"
+- Changes files: `shell/components/WifiRow.qml`, `shell/panels/pages/WifiPage.qml`; tests `tests/shell_wifi_forget_test.sh` and `tests/shell_wifi_test.sh` (in CI), and the ISO E2E's own "forget by the panel's keys"
 
 ## Context
 
@@ -27,7 +27,9 @@ The page keeps which network is armed, by its name (`armed` beside
 is that one; Delete and Escape ask the page (`arm`, `disarm`) and the
 row keeps no state of its own. Choosing another row drops it, as focus
 leaving the row did before; a row made again for the same network is
-still armed.
+still armed. The page's timer is not named `disarm`: inside a row's
+handlers that name is the row's own signal, and the timer would never
+start.
 
 ## Consequences
 
@@ -40,7 +42,13 @@ still armed.
 
 ## Tests
 
-`tests/shell_wifi_test.sh`: the row keeps no armed state or timer and
+`tests/shell_wifi_forget_test.sh` runs the real `WifiRow`, its components
+and `WifiRows.js` under Qt (qmltestrunner, offscreen), wired as the page
+wires them (the lines checked against the page first), with the shell's
+singletons stubbed: Delete arms the network in use, the list is made
+again as a new live reading makes it, and the second Delete forgets it;
+Escape, another row and the timer disarm; any script error in the wiring
+fails it. `tests/shell_wifi_test.sh`: the row keeps no armed state or timer and
 asks the page; the page keeps it by name, three seconds, and drops it for
 another row. The ISO E2E's panel test presses 1, Delete, Delete on the
 installed system and checks the network is gone.

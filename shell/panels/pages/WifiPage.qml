@@ -184,8 +184,9 @@ FocusScope {
     property string armed: ""
     onChosenChanged: if (root.chosen !== root.armed)
         root.armed = ""
+    // Not `disarm`: inside a row that name is the row's own signal.
     Timer {
-        id: disarm
+        id: armedFor
         interval: 3000
         onTriggered: root.armed = ""
     }
@@ -749,7 +750,7 @@ FocusScope {
                     armed: root.armed !== "" && modelData.ssid === root.armed
                     onArm: {
                         root.armed = modelData.ssid;
-                        disarm.restart();
+                        armedFor.restart();
                     }
                     onDisarm: root.armed = ""
                     onAsked: ssid => root.asked = ssid
