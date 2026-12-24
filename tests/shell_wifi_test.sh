@@ -166,6 +166,14 @@ ok("ADR 0297: the record is written and indexed", os.path.exists(os.path.join(ro
 tt = rd("shell/components/ToolTile.qml")
 ok("#352: a compact tool's value stays inside its button, shortened with an ellipsis", "width: Math.min(implicitWidth, root.width - 16 - 16 - 7)" in tt and "elide: Text.ElideRight" in tt and "compactRow.width" not in tt)
 ok("#352: a network's name never runs beneath the ✕", "forgetX.visible ? forgetX.left" in wrow0297.split("id: tail")[1].split("text:")[0])
+# ADR 0304: the armed network is the page's, by name: the live signal makes
+# the rows again, and the second Delete must still forget (the ISO E2E's
+# "forget by the panel's keys" failed on main 68aebdc and 64467d3).
+r0304 = rd("shell/components/WifiRow.qml")
+p0304 = rd("shell/panels/pages/WifiPage.qml")
+ok("ADR 0304: a Wi-Fi row keeps no armed state or timer of its own; it asks the page", "signal arm" in r0304 and "signal disarm" in r0304 and "Timer" not in r0304 and "row.armed = " not in r0304 and "armed = false" not in r0304)
+ok("ADR 0304: the page keeps the armed network by its name, three seconds, and drops it for another row", 'property string armed: ""' in p0304 and 'armed: root.armed !== "" && modelData.ssid === root.armed' in p0304 and "onArm: {" in p0304 and "interval: 3000" in p0304.split("property string armed")[1] and "onChosenChanged: if (root.chosen !== root.armed)" in p0304)
+ok("ADR 0304: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0304-a-wifi-row-stays-armed-when-the-rows-are-made-again.md")) and "0304-a-wifi-row-stays-armed-when-the-rows-are-made-again.md" in rd("docs/adr/README.md"))
 n = len(fails)
 print(f"shell wifi: {passed[0]} passed, {n} failed")
 sys.exit(1 if fails else 0)
