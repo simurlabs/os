@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (A Wi-Fi row stays armed; ADR 0304)
+
+- Delete twice on a saved Wi-Fi network forgets it even when the signal updates between the two presses (the row was made again and lost its first Delete).
+
 ## [0.1.0-alpha.2] - 2026-12-24
 
 ### Changed (Glass sliders; ADR 0302)
