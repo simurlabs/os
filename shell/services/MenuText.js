@@ -263,21 +263,24 @@ function fold(s) {
     if (canNormalize) t = t.normalize("NFC");
     return t.replace(/[^\u0000-\u007F]/g, foldChar);
 }
-// A word's sound in Latin letters: its consonants, the first letter kept
-// whatever it is ("firefox", "fayrfaks" and "faierfox" are all "frfks").
+// A word's sound in Latin letters: its consonants, the first letter kept,
+// an opening vowel as "a" whichever it is ("firefox", "fayrfaks" and
+// "faierfox" are all "frfks"; "obsidian" and "absydyn" are "absdn").
 // The same rule as menu_keys.rs.
 function skeleton(latin) {
-    const words = String(latin).split(/[^a-z0-9]+/);
+    // A mark a letter reads as (the Hebrew alef's ') is not a break.
+    const words = String(latin).replace(/['`]/g, "").split(/[^a-z0-9]+/);
     const out = [];
     for (let k = 0; k < words.length; k++) {
         if (words[k] === "") continue;
-        const w = words[k].replace(/ph/g, "f").replace(/ck/g, "k").replace(/x/g, "ks").replace(/[qc]/g, "k");
+        const w = words[k].replace(/ph/g, "f").replace(/ck/g, "k").replace(/x/g, "ks").replace(/[qc]/g, "k").replace(/v/g, "b").replace(/z/g, "s");
         let o = "";
         for (let i = 0; i < w.length; i++) {
             const c = w[i];
             if (i > 0 && "aeiouywh".indexOf(c) >= 0) continue;
             if (o.length > 0 && o[o.length - 1] === c) continue;
-            o += c;
+            // An opening vowel is kept as "a", whichever vowel it is.
+            o += i === 0 && "aeiou".indexOf(c) >= 0 ? "a" : c;
         }
         out.push(o);
     }
@@ -286,10 +289,17 @@ function skeleton(latin) {
 // Folded text in Latin letters, by the table menu_keys.rs wrote (every
 // letter of every keyboard layout and of every app's names); a letter it
 // does not hold stays.
+// A letter with no Latin letters of its own opening a word is its vowel,
+// as menu_keys.rs reads names (the alef of اوبسیدین is "a").
 function latinOf(q, table) {
     if (!table || /^[\u0000-\u007F]*$/.test(q)) return q;
     let out = "";
-    for (const c of q) out += table[c] !== undefined ? table[c] : c;
+    let start = true;
+    for (const c of q) {
+        const l = table[c] !== undefined ? table[c] : c;
+        out += start && !/[a-z0-9]/.test(l) && l !== c ? "a" : l;
+        start = /[\s\-_.,]/.test(c);
+    }
     return out;
 }
 // What was typed (lower case, not folded: ؤ and و are two keys), read as

@@ -43,7 +43,7 @@ const [js, keysFile, fix] = process.argv.slice(2);
 const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(js, "utf8").replace(/^\.pragma library\s*$/m, ""), ctx);
-const { fold, foldMap, indexed, rank } = ctx;
+const { fold, foldMap, indexed, rank, skeleton } = ctx;
 const keys = JSON.parse(fs.readFileSync(keysFile, "utf8"));
 let pass = 0, fail = 0;
 const ok = (name, cond, more) => {
@@ -102,6 +102,13 @@ for (const id in apps) {
     const n = (keys.apps[id] || {}).n || [];
     for (const name of apps[id])
         ok("fold agrees on " + JSON.stringify(name), n.indexOf(fold(name)) >= 0, "js " + JSON.stringify(fold(name)));
+}
+// The sound is one rule too: JavaScript's skeleton of each Latin reading
+// the binary wrote is the sound the binary wrote beside it.
+for (const id in keys.apps) {
+    const e = keys.apps[id];
+    for (const l of e.l || [])
+        ok("the sound of " + JSON.stringify(l) + " agrees", (e.s || []).indexOf(skeleton(l)) >= 0, "js " + JSON.stringify(skeleton(l)) + " rust " + JSON.stringify(e.s));
 }
 // The highlight map folds as search does, so a match is always lit.
 for (const id in apps)

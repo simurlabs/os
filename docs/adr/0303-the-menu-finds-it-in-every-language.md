@@ -39,9 +39,15 @@ the list of apps changes, in Rust; a key only walks an index.
    mark that compose fold together), so a match found is a match lit.
 3. **Any script in Latin letters, and its sound.** Every name is also
    kept in Latin letters (`any_ascii`, which covers every script Unicode
-   has) and as a sound skeleton: the consonants, the first letter kept, so
-   "فایرفاکس", "faierfox" and "firefox" are all `frfks`, and "وای فای"
-   meets "Wi-Fi". The query side reads typed letters in Latin by a table
+   has) and as a sound skeleton: the consonants, the first letter kept, an
+   opening vowel kept as `a` whichever vowel a script writes, and the
+   letters scripts write for one another as one (b and v, s and z, c, k
+   and q), so "فایرفاکس", "faierfox" and "firefox" are all `frfks`,
+   "اوبسیدین", "обсидиан", "אובסידיאן" and "obsidian" are all `absdn`, and
+   "وای فای" meets "Wi-Fi". A letter with no Latin letters of its own (the
+   Arabic, Persian and Hebrew alef) opening a word reads as its vowel.
+   None of this knows any app: it is how every name is read, so an app
+   the user installs with only an English name is found the same way. The query side reads typed letters in Latin by a table
    the same run writes: every letter of every keyboard layout and of every
    app's names.
 4. **The keys that were pressed.** For every layout of xkeyboard-config

@@ -152,14 +152,38 @@ pub fn fold(s: &str) -> String {
 
 /// The Latin letters of any text, folded.
 pub fn latin(s: &str) -> String {
-    fold(&any_ascii::any_ascii(s))
+    let mut out = String::new();
+    let mut start = true;
+    for c in s.chars() {
+        let l = letter_latin(c);
+        // A letter with no Latin letters of its own opening a word is its
+        // vowel (the Persian and Arabic alef: اوبسیدین is "awbsydyn"; the
+        // Hebrew alef, read as a mark: אובסידיאן is "avvsydy'n").
+        if start && c.is_alphabetic() && !l.chars().any(|x| x.is_ascii_alphanumeric()) {
+            out.push('a');
+        } else {
+            out.push_str(&l);
+        }
+        start = !c.is_alphanumeric();
+    }
+    out
+}
+
+/// One letter in Latin letters, alone (the table the menu reads a query
+/// by, letter by letter).
+fn letter_latin(c: char) -> String {
+    fold(&any_ascii::any_ascii(&c.to_string()))
 }
 
 /// The sound of a word in Latin letters: its consonants, the first letter
-/// kept whatever it is. "firefox", "fayrfaks" and "faierfox" are all
-/// "frfks"; "wi-fi" and "way fay" are "w f".
+/// kept, and an opening vowel kept as `a` whichever vowel it is (scripts
+/// write it differently: "obsidian" and "absydyn" are both "absdn").
+/// "firefox", "fayrfaks" and "faierfox" are all "frfks"; "wi-fi" and
+/// "way fay" are "w f".
 pub fn skeleton(latin: &str) -> String {
     let mut words = Vec::new();
+    // A mark a letter reads as (the Hebrew alef's ') is not a break.
+    let latin = latin.replace(['\'', '`'], "");
     for w in latin.split(|c: char| !c.is_ascii_alphanumeric()) {
         if w.is_empty() {
             continue;
@@ -168,7 +192,11 @@ pub fn skeleton(latin: &str) -> String {
             .replace("ph", "f")
             .replace("ck", "k")
             .replace('x', "ks")
-            .replace(['q', 'c'], "k");
+            .replace(['q', 'c'], "k")
+            // Letters scripts write for one another: b and v (Hebrew ב,
+            // Greek β), s and z.
+            .replace('v', "b")
+            .replace('z', "s");
         let mut out = String::new();
         for (i, c) in w.chars().enumerate() {
             if i > 0 && matches!(c, 'a' | 'e' | 'i' | 'o' | 'u' | 'y' | 'w' | 'h') {
@@ -177,7 +205,11 @@ pub fn skeleton(latin: &str) -> String {
             if out.ends_with(c) {
                 continue;
             }
-            out.push(c);
+            out.push(if i == 0 && matches!(c, 'a' | 'e' | 'i' | 'o' | 'u') {
+                'a'
+            } else {
+                c
+            });
         }
         words.push(out);
     }
@@ -740,7 +772,7 @@ pub fn build(
         // A letter with no Latin letters of its own (the Persian alef reads
         // as a vowel any_ascii leaves out) is kept as "": it is read, as
         // nothing, rather than left in another script.
-        let l = latin(&c.to_string());
+        let l = letter_latin(c);
         if !seen.insert(c) {
             continue;
         }
@@ -843,6 +875,22 @@ mod tests {
         assert_eq!(skeleton(&latin("فايرفوكس")), fx);
         assert_eq!(skeleton("faierfox"), fx);
         assert_eq!(skeleton("wi-fi"), skeleton(&latin("وای فای")));
+        // An opening vowel, however a script writes it.
+        let ob = skeleton("obsidian");
+        assert_eq!(ob, "absdn");
+        assert_eq!(skeleton(&latin("اوبسیدین")), ob);
+        assert_eq!(skeleton(&latin("ابسیدین")), ob);
+        assert_eq!(skeleton(&latin("обсидиан")), ob);
+        assert_eq!(skeleton(&latin("אובסידיאן")), ob);
+        assert_eq!(
+            latin("اوبسیدین"),
+            "awbsydyn",
+            "the opening alef is its vowel"
+        );
+        assert!(
+            !latin("فایرفاکس").contains("aa"),
+            "a mid-word alef is unchanged"
+        );
     }
 
     #[test]

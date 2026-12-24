@@ -749,7 +749,8 @@ const groups = $ACTION_GROUPS;
 "'
 ok("0245: folding: case, Arabic yeh and kaf, Persian digits, the joiner", fold("Files") === "files" && fold("كيبورد") === "کیبورد" && fold("۱۲") === "12" && fold("می\u200Cخواهم") === "می خواهم" && fold(null) === "");
 ok("0303: folding: accents, Arabic and Hebrew marks, final forms, presentation forms, the digits of every script", fold("Café") === "cafe" && fold("مَدرَسة") === "مدرسه" && fold("אָלֶף") === "אלפ" && fold("ΟΔΟΣ") === "οδοσ" && fold("\uFED3\uFE8E") === "فا" && fold("०१२") === "012" && fold("किताब") === "किताब");
-ok("0303: the sound of a word meets across scripts", skeleton("firefox") === "frfks" && skeleton("fayrfaks") === "frfks" && skeleton("wi-fi") === "w f");
+ok("0303: the sound of a word meets across scripts", skeleton("firefox") === "frfks" && skeleton("fayrfaks") === "frfks" && skeleton("wi-fi") === "w f" && skeleton("obsidian") === "absdn" && skeleton("awbsydyn") === "absdn" && skeleton("avvsydy\x27n") === "absdn");
+ok("0303: an opening letter with no Latin letters of its own reads as its vowel", latinOf("اوبسیدین", { "ا": "", "و": "w", "ب": "b", "س": "s", "ی": "y", "د": "d", "ن": "n" }) === "awbsydyn" && latinOf("فا", { "ف": "f", "ا": "" }) === "f");
 ok("0303 review: a combining mark folds with its letter in the highlight map as in search", fold("か\u3099") === "が" && foldMap("か\u3099").s === "が" && JSON.stringify(foldMap("か\u3099").at) === "[0]" && foldMap("Café").s === fold("Café") && foldMap("e\u0301x").s === "ex" && JSON.stringify(foldMap("e\u0301x").at) === "[0,2]");
 const kl = indexed([{ id: "app:fx", title: "فایرفاکس", words: "" }], { fx: { n: ["firefox", "فایرفاکس"], l: ["fayrfaks"], s: ["frfks"] } });
 ok("0303 review: an app shown in another language is found by the keys reading of its other names", rank(kl, "بهقثبخط", {}, 1e9, 5, { layouts: { ir: { "ب": "f", "ه": "i", "ق": "r", "ث": "e", "خ": "o", "ط": "x" } }, latin: {}, mine: ["ir"], why: {} }).length === 1);

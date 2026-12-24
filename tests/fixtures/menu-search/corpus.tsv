@@ -65,3 +65,13 @@ wifi	panel:wifi		Latin
 แฟสแ	app:org.gnome.Calculator		Thai
 jg'vhl	app:org.telegram.desktop	us,ir	Latin
 mhdhki	app:foot	us,ir	Latin
+# An app with one name, in English only, as most apps others install: found
+# by its sound in any script, and by its keys on another layout.
+اوبسیدین	app:md.obsidian.Obsidian		Persian
+ابسیدین	app:md.obsidian.Obsidian		Persian
+أوبسيديان	app:md.obsidian.Obsidian		Arabic
+обсидиан	app:md.obsidian.Obsidian		Cyrillic
+אובסידיאן	app:md.obsidian.Obsidian		Hebrew
+خذسهیهشد	app:md.obsidian.Obsidian		Persian
+щиышвшфт	app:md.obsidian.Obsidian		Cyrillic
+obsidain	app:md.obsidian.Obsidian		Latin
