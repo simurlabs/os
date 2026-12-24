@@ -24,7 +24,7 @@ On several radios power save costs far more than it saves:
 
 - Intel Wi-Fi 7 (BE200, BE201, BE211; `iwlmld`): queue stalls, firmware
   NMIs and soft lockups that freeze the whole machine for 10 to 35 s
-  (Red Hat bug 2467674 on a BE201; a BE200 write-up on Meteor Lake whose
+  (a public bug report on a BE201, kernel 6.19; a BE200 write-up on Meteor Lake whose
   working setup includes `power_save=0`); a public report on a BE211
   counted 3 hard freezes in 2 h 50 min with power save on and none in
   7 h 52 min with it off, nothing else changed.
