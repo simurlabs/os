@@ -341,18 +341,31 @@ function offKeys(q, layouts, mine) {
 }
 // The same folding with a map back: `s` is the folded title and `at[k]`
 // the place in the title of the letter that folded letter k came from.
+// Folded in pieces, each piece as long as folding it whole differs from
+// folding its code points one by one (か and a combining voicing mark are
+// が together), so the folded text is the same as fold() gives and every
+// folded letter points back at where its piece starts.
 function foldMap(t) {
     let out = "";
     const at = [];
     const src = String(t === null || t === undefined ? "" : t);
     for (let i = 0; i < src.length;) {
-        const ch = String.fromCodePoint(src.codePointAt(i));
-        const f = fold(ch);
-        for (let k = 0; k < f.length; k++) {
-            out += f[k];
+        let piece = String.fromCodePoint(src.codePointAt(i));
+        let alone = fold(piece);
+        let j = i + piece.length;
+        while (j < src.length) {
+            const next = String.fromCodePoint(src.codePointAt(j));
+            const both = fold(piece + next);
+            if (both === alone + fold(next)) break;
+            piece += next;
+            alone = both;
+            j += next.length;
+        }
+        for (let k = 0; k < alone.length; k++) {
+            out += alone[k];
             at.push(i);
         }
-        i += ch.length;
+        i = j;
     }
     return { s: out, at: at };
 }
@@ -472,6 +485,9 @@ function rank(index, query, used, nowSeconds, limit, lang) {
                 v = score(on[j][0], e.t);
                 v = v > 50 ? v * weight.keys : 0;
                 if (v > s) { s = v; how = "keys:" + on[j][1]; }
+                // The names in every language too: Firefox shown as
+                // فایرفاکس keeps "firefox" among them.
+                if (e.n !== "") { v = scoreIn(on[j][0], e.n) * weight.keys; if (v > s) { s = v; how = "keys:" + on[j][1]; } }
                 if (e.w !== "") { v = scoreIn(on[j][0], e.w) * weight.keys * weight.words; if (v > s) { s = v; how = "keys:" + on[j][1]; } }
             }
             for (let j = 0; j < off.length; j++) {

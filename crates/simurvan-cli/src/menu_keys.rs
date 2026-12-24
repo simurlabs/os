@@ -587,7 +587,10 @@ fn latin_letter(c: char) -> bool {
 /// For each layout of xkeyboard-config whose letters are not Latin: what
 /// US English types with the same key and level as each of its letters
 /// (`a` for ش, `H` for آ on the Persian keys), for the first two levels.
-pub fn layout_keys(symbols: &Path) -> BTreeMap<String, BTreeMap<char, char>> {
+pub fn layout_keys(
+    symbols: &Path,
+    variants: &[(String, String)],
+) -> BTreeMap<String, BTreeMap<char, char>> {
     let table = keysym_chars();
     let mut cache = HashMap::new();
     let us = resolve(symbols, "us", None, &mut cache, 0);
@@ -603,35 +606,56 @@ pub fn layout_keys(symbols: &Path) -> BTreeMap<String, BTreeMap<char, char>> {
     files.sort();
     for f in files {
         let keys = resolve(symbols, &f, None, &mut cache, 0);
-        let mut map = BTreeMap::new();
-        // The first level of every key before the second, so a shifted
-        // letter never takes the key of an unshifted one. Keyed by the
-        // letter as typed (lower case), not folded: ؤ and و are different
-        // keys even though they fold alike.
-        for level in 0..2 {
-            for (code, syms) in &keys {
-                let Some(base) = us.get(code) else { continue };
-                let (Some(s), Some(b)) = (syms.get(level), base.get(level)) else {
-                    continue;
-                };
-                let (Some(c), Some(bc)) = (sym_char(s, &table), sym_char(b, &table)) else {
-                    continue;
-                };
-                if !c.is_alphabetic() || latin_letter(c) || !bc.is_ascii_graphic() {
-                    continue;
-                }
-                let mut lower = c.to_lowercase();
-                let (Some(lc), None) = (lower.next(), lower.next()) else {
-                    continue;
-                };
-                map.entry(lc).or_insert(bc);
-            }
-        }
-        if map.len() >= 10 {
+        if let Some(map) = key_table(&keys, &us, &table) {
             out.insert(f, map);
         }
     }
+    // The variants the user types with, as `layout(variant)`: Persian
+    // phonetic puts its letters on other keys than the default block.
+    for (layout, variant) in variants {
+        if variant.is_empty() || layout.contains(['/', '.']) || variant.contains(['/', '.']) {
+            continue;
+        }
+        let keys = resolve(symbols, layout, Some(variant), &mut cache, 0);
+        if let Some(map) = key_table(&keys, &us, &table) {
+            out.insert(format!("{layout}({variant})"), map);
+        }
+    }
     out
+}
+
+/// One layout's letters to what US English types with the same key and
+/// level; `None` for a layout with too few letters of its own to read.
+fn key_table(
+    keys: &BTreeMap<String, Vec<String>>,
+    us: &BTreeMap<String, Vec<String>>,
+    table: &HashMap<&'static str, char>,
+) -> Option<BTreeMap<char, char>> {
+    let mut map = BTreeMap::new();
+    // The first level of every key before the second, so a shifted
+    // letter never takes the key of an unshifted one. Keyed by the
+    // letter as typed (lower case), not folded: ؤ and و are different
+    // keys even though they fold alike.
+    for level in 0..2 {
+        for (code, syms) in keys {
+            let Some(base) = us.get(code) else { continue };
+            let (Some(s), Some(b)) = (syms.get(level), base.get(level)) else {
+                continue;
+            };
+            let (Some(c), Some(bc)) = (sym_char(s, table), sym_char(b, table)) else {
+                continue;
+            };
+            if !c.is_alphabetic() || latin_letter(c) || !bc.is_ascii_graphic() {
+                continue;
+            }
+            let mut lower = c.to_lowercase();
+            let (Some(lc), None) = (lower.next(), lower.next()) else {
+                continue;
+            };
+            map.entry(lc).or_insert(bc);
+        }
+    }
+    (map.len() >= 10).then_some(map)
 }
 
 // ---- The file --------------------------------------------------------------
@@ -856,7 +880,7 @@ mod tests {
         .expect("latin");
         std::fs::write(
             dir.path().join("ir"),
-            "default partial alphanumeric_keys\nxkb_symbols \"pes\" {\n include \"ir(base)\"\n};\npartial xkb_symbols \"base\" {\n key <AC01> { type[Group1]=\"FOUR_LEVEL\", [ Arabic_sheen, Arabic_hamzaonyeh ] };\n key <AC02> { symbols[Group1]= [ U0633, Arabic_kasra ] };\n key <AD01> { [ Arabic_dad, Arabic_sukun ] };\n key <AD02> { [ Arabic_sad ] };\n key <AD03> { [ Arabic_theh ] };\n key <AD04> { [ Arabic_qaf ] };\n key <AD05> { [ Arabic_feh ] };\n key <AD06> { [ Arabic_ghain ] };\n key <AD07> { [ Arabic_ain ] };\n key <AD08> { [ Arabic_heh ] };\n key <AC07> { [ Arabic_tehmarbuta ] };\n key <AD09> { [ Arabic_khah ] };\n};\n",
+            "default partial alphanumeric_keys\nxkb_symbols \"pes\" {\n include \"ir(base)\"\n};\npartial xkb_symbols \"base\" {\n key <AC01> { type[Group1]=\"FOUR_LEVEL\", [ Arabic_sheen, Arabic_hamzaonyeh ] };\n key <AC02> { symbols[Group1]= [ U0633, Arabic_kasra ] };\n key <AD01> { [ Arabic_dad, Arabic_sukun ] };\n key <AD02> { [ Arabic_sad ] };\n key <AD03> { [ Arabic_theh ] };\n key <AD04> { [ Arabic_qaf ] };\n key <AD05> { [ Arabic_feh ] };\n key <AD06> { [ Arabic_ghain ] };\n key <AD07> { [ Arabic_ain ] };\n key <AD08> { [ Arabic_heh ] };\n key <AC07> { [ Arabic_tehmarbuta ] };\n key <AD09> { [ Arabic_khah ] };\n};\npartial xkb_symbols \"phon\" {\n include \"ir(base)\"\n key <AC01> { [ Arabic_alef ] };\n};\n",
         )
         .expect("ir");
         // `any` keeps the included symbol (the Greek layout's own form).
@@ -865,11 +889,15 @@ mod tests {
             "default partial alphanumeric_keys\nxkb_symbols \"basic\" {\n include \"gr(simple)\"\n key <AC01> {[ any, any, U2015 ]};\n include \"level3(ralt_switch)\"\n};\npartial xkb_symbols \"simple\" {\n key <AC01> {[ Greek_alpha, Greek_ALPHA ]};\n key <AC02> {[ Greek_sigma, Greek_SIGMA ]};\n key <AC03> {[ Greek_delta, Greek_DELTA ]};\n key <AD01> {[ semicolon, colon ]};\n key <AD02> {[ Greek_finalsmallsigma, Greek_SIGMA ]};\n key <AD03> {[ Greek_epsilon, Greek_EPSILON ]};\n key <AD04> {[ Greek_rho, Greek_RHO ]};\n key <AD05> {[ Greek_tau, Greek_TAU ]};\n key <AD06> {[ Greek_upsilon, Greek_UPSILON ]};\n key <AD07> {[ Greek_theta, Greek_THETA ]};\n key <AD08> {[ Greek_iota, Greek_IOTA ]};\n key <AD09> {[ Greek_omicron, Greek_OMICRON ]};\n};\n",
         )
         .expect("gr");
-        let l = layout_keys(dir.path());
+        let l = layout_keys(dir.path(), &[("ir".into(), "phon".into())]);
         assert_eq!(l["gr"].get(&'α'), Some(&'a'));
         assert_eq!(l["gr"].get(&'σ'), Some(&'s'));
         assert_eq!(l["gr"].get(&'ς'), Some(&'w'));
         let ir = &l["ir"];
+        // A variant the user types with gets a table of its own.
+        assert_eq!(l["ir(phon)"].get(&'ا'), Some(&'a'));
+        assert_eq!(l["ir(phon)"].get(&'ش'), None);
+        assert_eq!(ir.get(&'ا'), None);
         // ة and ه fold alike but are two keys.
         assert_eq!(ir.get(&'ه'), Some(&'i'));
         assert_eq!(

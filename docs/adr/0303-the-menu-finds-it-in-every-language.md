@@ -34,7 +34,9 @@ the list of apps changes, in Rust; a key only walks an index.
    every script as ASCII digits, the zero-width non-joiner as a space and
    tatweel gone. The rule is in Rust and in `MenuText.js`, written twice
    on purpose (the shell has no Rust at query time); the search test
-   holds the two to each other over every name in the fixtures.
+   holds the two to each other over every name in the fixtures. The
+   highlight's map folds in the same pieces search does (a letter and a
+   mark that compose fold together), so a match found is a match lit.
 3. **Any script in Latin letters, and its sound.** Every name is also
    kept in Latin letters (`any_ascii`, which covers every script Unicode
    has) and as a sound skeleton: the consonants, the first letter kept, so
@@ -53,7 +55,13 @@ the list of apps changes, in Rust; a key only walks an index.
    keys. A query in such letters is also read as the keys pressed and
    matched against Latin names; Latin letters typed while one of the
    user's own layouts was meant are read back into that layout's
-   unshifted letters. The user's own layouts are read first. The row then
+   unshifted letters. The user's own layouts are read first, each as
+   they type with it: a variant they chose (Persian phonetic) gets a table
+   of its own, `layout(variant)`, written for the variants the shell
+   passes (`--variant`), and the run is made again when their layouts
+   change. A text read on another layout is also matched against the
+   app's names in every language, so an app shown as فایرفاکس is still
+   found by the keys of "firefox". The row then
    says so, quietly, in its hint: "FA keys" for a layout of theirs,
    "Other layout" for any other (Russian and Macedonian put т on the same
    key, so naming one would be a guess).

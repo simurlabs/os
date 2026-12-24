@@ -90,7 +90,10 @@ Singleton {
     property var keys: ({ v: 1, apps: ({}), layouts: ({}), latin: ({}) })
     // The user's own layouts, for Latin letters typed while one of them
     // was meant.
-    readonly property var lang: ({ layouts: root.keys.layouts, latin: root.keys.latin, mine: Keyboard.layouts.map(l => l.layout) })
+    // The user's own layouts as the keys file names them: a variant they
+    // type with is its own table, `layout(variant)` (ADR 0303).
+    readonly property var mine: Keyboard.layouts.map(l => l.variant ? l.layout + "(" + l.variant + ")" : l.layout)
+    readonly property var lang: ({ layouts: root.keys.layouts, latin: root.keys.latin, mine: root.mine })
     // Why each item of the last search was found, when not as typed:
     // "latin", "sound" or "keys:<layout>" (MenuText.rank).
     property var why: ({})
@@ -110,6 +113,11 @@ Singleton {
         target: DesktopEntries.applications
         function onValuesChanged() { rekey.restart(); }
     }
+    // A layout or variant added or changed: its table is written too.
+    Connections {
+        target: Keyboard
+        function onLayoutsChanged() { rekey.restart(); }
+    }
     Timer {
         id: rekey
         interval: 1500
@@ -117,7 +125,7 @@ Singleton {
     }
     Process {
         id: keyer
-        command: ["simurvan", "menu", "keys", "--out", root.keysFile]
+        command: ["simurvan", "menu", "keys", "--out", root.keysFile].concat(Keyboard.layouts.filter(l => !!l.variant).reduce((a, l) => a.concat(["--variant", l.layout + ":" + l.variant]), []))
         onExited: code => { if (code === 0) keysView.reload(); }
     }
     FileView {

@@ -364,7 +364,7 @@ PanelWindow {
         const how = win.searching ? Menu.why[id] : undefined;
         if (how !== undefined && how.indexOf("keys:") === 0) {
             const l = how.slice(5);
-            return Menu.lang.mine.indexOf(l) >= 0 ? Keyboard.shortOf(l) + " keys" : "Other layout";
+            return Menu.mine.indexOf(l) >= 0 ? Keyboard.shortOf(l.split("(")[0]) + " keys" : "Other layout";
         }
         switch (id) {
         case "panel:wifi":

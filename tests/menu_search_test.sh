@@ -43,7 +43,7 @@ const [js, keysFile, fix] = process.argv.slice(2);
 const ctx = {};
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(js, "utf8").replace(/^\.pragma library\s*$/m, ""), ctx);
-const { fold, indexed, rank } = ctx;
+const { fold, foldMap, indexed, rank } = ctx;
 const keys = JSON.parse(fs.readFileSync(keysFile, "utf8"));
 let pass = 0, fail = 0;
 const ok = (name, cond, more) => {
@@ -103,6 +103,10 @@ for (const id in apps) {
     for (const name of apps[id])
         ok("fold agrees on " + JSON.stringify(name), n.indexOf(fold(name)) >= 0, "js " + JSON.stringify(fold(name)));
 }
+// The highlight map folds as search does, so a match is always lit.
+for (const id in apps)
+    for (const name of apps[id])
+        ok("the highlight map folds " + JSON.stringify(name) + " as search does", foldMap(name).s === fold(name), JSON.stringify(foldMap(name).s));
 
 // 3. The budget: 500 entries with every key, typed letter by letter.
 const big = [];

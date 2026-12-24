@@ -509,6 +509,10 @@ enum MenuCmd {
         /// xkeyboard-config's symbols directory.
         #[arg(long, default_value = "/usr/share/X11/xkb/symbols")]
         xkb: PathBuf,
+        /// A layout variant the user types with, as LAYOUT:VARIANT (its own
+        /// table, named `layout(variant)`, beside every default one).
+        #[arg(long = "variant", value_parser = parse_variant)]
+        variants: Vec<(String, String)>,
     },
 }
 
@@ -2506,18 +2510,29 @@ fn pointer(c: PointerCmd) -> ExitCode {
     }
 }
 
+fn parse_variant(s: &str) -> Result<(String, String), String> {
+    s.split_once(':')
+        .map(|(l, v)| (l.to_string(), v.to_string()))
+        .filter(|(l, v)| !l.is_empty() && !v.is_empty())
+        .ok_or_else(|| format!("{s}: expected LAYOUT:VARIANT"))
+}
+
 fn menu(c: MenuCmd) -> ExitCode {
     let MenuCmd::Keys {
         out,
         data_dirs,
         xkb,
+        variants,
     } = c;
     let dirs = if data_dirs.is_empty() {
         menu_keys::data_dirs()
     } else {
         data_dirs
     };
-    let text = menu_keys::build(&menu_keys::all_apps(&dirs), &menu_keys::layout_keys(&xkb));
+    let text = menu_keys::build(
+        &menu_keys::all_apps(&dirs),
+        &menu_keys::layout_keys(&xkb, &variants),
+    );
     let Some(path) = out.or_else(menu_keys::default_out) else {
         eprintln!("simurvan menu keys: no HOME and no --out");
         return ExitCode::from(EXIT_IO);
