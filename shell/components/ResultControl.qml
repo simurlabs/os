@@ -3,8 +3,8 @@ import qs.services
 
 // ADR 0306: a search result that is a setting answers with the setting
 // itself, live: a glass slider with its value for brightness and volume,
-// a switch for Wi-Fi, Bluetooth and the switches, the power mode's three
-// choices. MenuText.controlOf says which control an entry is; the value
+// a switch for Wi-Fi, Bluetooth and the switches, the power modes this
+// machine has. MenuText.controlOf says which control an entry is; the value
 // comes from LiveSettings, which the row's keys move too.
 Item {
     id: root
@@ -14,7 +14,7 @@ Item {
     readonly property string what: control ? control.what : ""
     readonly property var level: kind === "slider" ? LiveSettings.level(what) : null
 
-    implicitWidth: kind === "slider" ? 236 : kind === "choice" ? 360 : kind === "toggle" ? 42 : 0
+    implicitWidth: kind === "slider" ? 236 : kind === "choice" ? 120 * LiveSettings.profiles.length : kind === "toggle" ? 42 : 0
     implicitHeight: 32
     visible: LiveSettings.has(control)
 
@@ -34,6 +34,7 @@ Item {
             muted: LiveSettings.muted(root.what)
             Accessible.name: root.control ? root.control.label : ""
             onMoved: v => LiveSettings.setLevel(root.what, v)
+            onIconPressed: LiveSettings.toggleMute(root.what)
         }
         // The value, its figures rolling as it moves, flush with the
         // row's edge like a switch's.
@@ -62,11 +63,11 @@ Item {
         visible: root.kind === "choice"
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        width: 360
+        width: 120 * LiveSettings.profiles.length
         implicitHeight: 32
         label: root.control ? root.control.label : ""
-        // The same three words the Battery panel uses.
-        options: Format.profiles
+        // The modes this machine has, in the Battery panel's words.
+        options: LiveSettings.profiles
         current: LiveSettings.chosen(root.what) || ""
         onChosen: id => LiveSettings.choose(root.what, id)
     }

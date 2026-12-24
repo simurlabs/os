@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Bluetooth
 import Quickshell.Services.Pipewire
 import "MenuText.js" as MenuText
+import "Battery.js" as Battery
 
 // ADR 0306: the settings a menu result can be, read from and written to
 // the live services the bar and the panels already hold: Status (from
@@ -19,7 +20,10 @@ Singleton {
     PwObjectTracker {
         objects: root.sink ? [root.sink] : []
     }
-    readonly property var profileIds: Format.profiles.map(p => p.id)
+    // The power modes this machine has, as the Battery panel offers them:
+    // no Performance where the profile daemon has none.
+    readonly property var profiles: Battery.modeOptions(Status.hasPerformance)
+    readonly property var profileIds: profiles.map(p => p.id)
 
     // A slider's value, 0..1, or null when the system does not say.
     function level(what) {
@@ -74,8 +78,16 @@ Singleton {
         const c = Math.max(0, Math.min(1, v));
         if (what === "brightness")
             Status.setBrightness(Math.max(1, Math.round(c * 100)));
-        else if (what === "volume" && root.sink && root.sink.audio)
+        else if (what === "volume" && root.sink && root.sink.audio) {
+            // A muted output is heard again when its volume is moved, as on
+            // the Sound tile.
+            root.sink.audio.muted = false;
             root.sink.audio.volume = c;
+        }
+    }
+    function toggleMute(what) {
+        if (what === "volume" && root.sink && root.sink.audio)
+            root.sink.audio.muted = !root.sink.audio.muted;
     }
     function choose(what, id) {
         if (what === "profile" && root.profileIds.indexOf(id) >= 0)

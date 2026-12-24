@@ -309,6 +309,11 @@ PanelWindow {
         } else
             Menu.open(it);
     }
+    // ADR 0306: a setting found, Shift+Enter: its panel, by name.
+    function openPanel(name) {
+        Ui.launcherOpen = false;
+        Ui.open(name);
+    }
     // A live tile, opened: its panel, or the Themes room (ADR 0251).
     function openTile(id) {
         if (id === "theme") {
@@ -774,7 +779,7 @@ PanelWindow {
                             else if (does.flip)
                                 LiveSettings.flip(control.what);
                             else if (does.open)
-                                win.enter(found);
+                                win.openPanel(does.open);
                             event.accepted = true;
                             return;
                         }

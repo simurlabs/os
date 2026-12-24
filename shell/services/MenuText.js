@@ -328,30 +328,32 @@ function onKeys(q, layouts, mine) {
     return out;
 }
 // ADR 0306: the entries whose result row is the setting itself, and how:
-// a slider, a switch or a choice, and what it sets. null for the rest.
+// a slider, a switch or a choice; what it sets; the panel Shift+Enter
+// opens (a name Ui.open takes, or null for a setting with no panel); a
+// slider's floor in percent (brightness stops at the backlight's own
+// floor, crates/simurvan-status backlight::FLOOR). null for the rest.
 const controls = {
-    "panel:display": { kind: "slider", what: "brightness", label: "Brightness" },
-    "panel:sound": { kind: "slider", what: "volume", label: "Volume" },
-    "panel:wifi": { kind: "toggle", what: "wifi", label: "Wi-Fi" },
-    "panel:bluetooth": { kind: "toggle", what: "bluetooth", label: "Bluetooth" },
-    "toggle:dnd": { kind: "toggle", what: "dnd", label: "Do not disturb" },
-    "toggle:night": { kind: "toggle", what: "night", label: "Night light" },
-    "toggle:awake": { kind: "toggle", what: "awake", label: "Keep awake" },
-    "toggle:mic": { kind: "toggle", what: "mic", label: "Microphone mute" },
-    "shell:powermode": { kind: "choice", what: "profile", label: "Power mode" }
+    "panel:display": { kind: "slider", what: "brightness", label: "Brightness", min: 5, panel: "display" },
+    "panel:sound": { kind: "slider", what: "volume", label: "Volume", min: 0, panel: "sound" },
+    "panel:wifi": { kind: "toggle", what: "wifi", label: "Wi-Fi", panel: "wifi" },
+    "panel:bluetooth": { kind: "toggle", what: "bluetooth", label: "Bluetooth", panel: "bluetooth" },
+    "toggle:dnd": { kind: "toggle", what: "dnd", label: "Do not disturb", panel: "notifications" },
+    "toggle:night": { kind: "toggle", what: "night", label: "Night light", panel: "display" },
+    "toggle:awake": { kind: "toggle", what: "awake", label: "Keep awake", panel: null },
+    "toggle:mic": { kind: "toggle", what: "mic", label: "Microphone mute", panel: "sound" },
+    "shell:powermode": { kind: "choice", what: "profile", label: "Power mode", panel: "battery" }
 };
 function controlOf(id) {
     return controls[id] || null;
 }
 // One step of a control found (Left or Right on its row): a slider by 5
-// whole points, held between its floor (brightness never
-// reaches a black screen) and full; a choice by one option, never round
-// the end. null when there is nothing to step.
+// whole points, held between its floor (`min`) and full; a choice by one
+// of the options this machine has, never round the end. null when there
+// is nothing to step.
 function controlStep(c, value, dir, options) {
     if (!c || value === null || value === undefined) return null;
     if (c.kind === "slider") {
-        const floor = c.what === "brightness" ? 1 : 0;
-        return Math.max(floor, Math.min(100, Math.round(value * 100) + dir * 5)) / 100;
+        return Math.max(c.min || 0, Math.min(100, Math.round(value * 100) + dir * 5)) / 100;
     }
     if (c.kind === "choice") {
         const i = (options || []).indexOf(value);
@@ -366,16 +368,18 @@ function controlStep(c, value, dir, options) {
 //     a choice (as drawn: mirrored right to left), from the rows, or from
 //     the search field only with the caret at the end of the words, so
 //     the arrows still edit them;
-//   Enter: flips a switch; Shift+Enter opens any setting's panel;
+//   Enter: flips a switch; Shift+Enter opens the setting's panel by its
+//     name, never the entry's own action (which flips a switch);
 //   Space: flips a switch on the rows (in the search field it types).
-// { step: 1 | -1 }, { flip: true }, { open: true }, or null for the rest.
+// { step: 1 | -1 }, { flip: true }, { open: panel }, {} (taken, nothing
+// to do: Shift+Enter on a setting with no panel), or null for the rest.
 // `s` is { control, name (keyName, not mirrored), shift, zone,
 // caretAtEnd, rtl }.
 function controlKey(s) {
     const c = s.control;
     if (!c) return null;
     if (s.name === "enter") {
-        if (s.shift) return { open: true };
+        if (s.shift) return c.panel ? { open: c.panel } : {};
         return c.kind === "toggle" ? { flip: true } : null;
     }
     if (s.name === "space")

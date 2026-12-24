@@ -23,22 +23,30 @@ masterwork asks for a menu that answers.
 2. **The row is the control, live.** While searching, such a row shows
    `ResultControl` where its hint was: the shell's line slider with its
    value in rolling tabular figures, the shell's switch, or the segmented
-   choice with the Battery panel's own three words (`Format.profiles`).
+   choice of the power modes this machine has, in the Battery panel's
+   words (`Battery.modeOptions(Status.hasPerformance)`: no Performance
+   where the profile daemon has none).
    The row is named for what it sets ("Brightness", not "Display").
 3. **One place for values.** `LiveSettings` (a singleton) reads and
    writes the services the bar and panels already hold: Status (fed by
    `simurvan status --watch`), Pipewire, Bluetooth and Toggles. Reading a
    value starts nothing; the row and its keys use the same functions. A
    control the machine cannot move (no backlight, no adapter, no power
-   profiles, no microphone) is not offered; the row stays plain.
+   profiles, no microphone) is not offered; the row stays plain. Moving
+   the volume unmutes a muted output, and the slider's speaker mutes it,
+   as on the Sound tile.
 4. **Keys, asked first.** `MenuText.controlKey` decides before the walk
    between the menu's places (`keyOwner`): Left and Right step a slider by
-   5 whole points (brightness never below 1%, so never a black screen)
-   or a choice by one option, never round the end; from the search field
+   5 whole points (brightness stops at 5%, the backlight writer's own
+   floor, `backlight::FLOOR`, so the row never shows a value the screen
+   will not take) or a choice by one option, never round the end; from the search field
    only with the caret at the end of the words, so the arrows still edit
    them. A slider reads left to right in every language; a choice as
    drawn, mirrored right to left. Enter flips a switch; Shift+Enter opens
-   any setting's panel; Space flips a switch on the rows and types in the
+   the setting's panel by its name in the table (Night light: Display,
+   Do not disturb: Notifications, Microphone mute: Sound; Keep awake has
+   none and the key does nothing), never through the entry's own action,
+   which would flip a switch; Space flips a switch on the rows and types in the
    field. The Keys panel and `docs/KEYBINDINGS.md` list the three keys.
 5. **A Power mode entry.** The power mode had no entry of its own; it
    gets `shell:powermode` (Enter opens the Battery panel, where it lives; `Menu.open`).

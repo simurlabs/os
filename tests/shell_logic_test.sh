@@ -1034,7 +1034,10 @@ ok("0306: anything else is a plain row", controlOf("app:firefox") === null && co
 const sl = controlOf("panel:display"), sw = controlOf("panel:wifi"), ch = controlOf("shell:powermode");
 const P = ["power-saver", "balanced", "performance"];
 ok("0306: a slider steps by 5 points, held inside its range", controlStep(sl, 0.62, 1) === 0.67 && controlStep(sl, 0.62, -1) === 0.57 && controlStep(sl, 0.98, 1) === 1 && controlStep(controlOf("panel:sound"), 0.03, -1) === 0);
-ok("0306: brightness never steps to a black screen", controlStep(sl, 0.03, -1) === 0.01 && controlStep(sl, 0.01, -1) === 0.01);
+ok("0306 (Greptile): brightness stops at the backlight floor of 5%, never a value the screen will not take", sl.min === 5 && controlStep(sl, 0.07, -1) === 0.05 && controlStep(sl, 0.05, -1) === 0.05 && controlStep(sl, 0.03, 1) === 0.08 && controlOf("panel:sound").min === 0);
+ok("0306 (Greptile): a choice steps only among the options this machine has", controlStep(ch, "balanced", 1, ["power-saver", "balanced"]) === null && controlStep(ch, "power-saver", 1, ["power-saver", "balanced"]) === "balanced");
+const PAGES = ["wifi", "bluetooth", "sound", "display", "battery", "calendar", "power", "keys", "project", "keyboard", "media", "notifications", "updates", "about", "time", "firmware"];
+ok("0306 (Greptile): each setting names the panel Shift+Enter opens, a real panel or none", Object.keys(want).every(id => controlOf(id).panel === null || PAGES.indexOf(controlOf(id).panel) >= 0) && controlOf("toggle:night").panel === "display" && controlOf("toggle:dnd").panel === "notifications" && controlOf("toggle:mic").panel === "sound" && controlOf("toggle:awake").panel === null);
 ok("0306: a slider steps from its whole points", controlStep(sl, 0.333, 1) === 0.38 && controlStep(sl, 0.333, -1) === 0.28);
 ok("0306: a choice steps one option, never round the end", controlStep(ch, "balanced", 1, P) === "performance" && controlStep(ch, "balanced", -1, P) === "power-saver" && controlStep(ch, "performance", 1, P) === null && controlStep(ch, "power-saver", -1, P) === null);
 ok("0306: no value, no step", controlStep(sl, null, 1) === null && controlStep(ch, null, 1, P) === null && controlStep(sw, true, 1) === null);
@@ -1043,7 +1046,8 @@ ok("0306: Left and Right move a slider or a choice found", C(sl, { name: "right"
 ok("0306: in the search field they edit the words unless the caret is at the end", C(sl, { name: "left", caretAtEnd: false }) === null && C(sl, { name: "right", caretAtEnd: false }) === null);
 ok("0306: a slider reads left to right in a right-to-left menu; a choice as drawn", C(sl, { name: "right", rtl: true }).step === 1 && C(ch, { name: "right", rtl: true }).step === -1 && C(ch, { name: "left", rtl: true }).step === 1);
 ok("0306: Enter on a switch flips it; on a slider or a choice it opens the panel", C(sw, { name: "enter" }).flip === true && C(sl, { name: "enter" }) === null && C(ch, { name: "enter" }) === null);
-ok("0306: Shift+Enter opens the panel of any setting found", C(sw, { name: "enter", shift: true }).open === true && C(sl, { name: "enter", shift: true }).open === true);
+ok("0306: Shift+Enter opens the panel of a setting found, never flips it", C(sw, { name: "enter", shift: true }).open === "wifi" && C(sl, { name: "enter", shift: true }).open === "display" && C(controlOf("toggle:dnd"), { name: "enter", shift: true }).open === "notifications");
+ok("0306 (Greptile): Shift+Enter on a setting with no panel does nothing, never flips it", C(controlOf("toggle:awake"), { name: "enter", shift: true }).open === undefined && C(controlOf("toggle:awake"), { name: "enter", shift: true }).flip === undefined);
 ok("0306: Space flips a switch on the rows; in the search field it types", C(sw, { name: "space", zone: "body" }).flip === true && C(sw, { name: "space" }) === null && C(sl, { name: "space", zone: "body" }) === null);
 ok("0306: a switch takes no Left or Right; a plain row takes nothing", C(sw, { name: "left" }) === null && C(null, { name: "right" }) === null && C(null, { name: "enter" }) === null);
 ok("0306: the Keys panel lists the keys of a setting found", ["A setting found: move it", "A switch found: on or off", "A setting found: its panel"].every(t => keys.some(k => k.title === t)));
@@ -1054,7 +1058,11 @@ check "0306: the menu asks controlKey before the walk between its places" bash -
 check "0306: values come from the live services, one place for the row and the keys" bash -c 'grep -qF "pragma Singleton" "$1" && grep -qF "PwObjectTracker" "$1" && grep -qF "LiveSettings.level(" "$2" && grep -qF "LiveSettings.step(" "$3" && ! grep -qE "Process|execDetached" "$1" "$2"' _ "$ROOT/shell/services/LiveSettings.qml" "$LC" "$LA"
 check "0306: a slider and its figures read left to right in a right-to-left menu" bash -c 'grep -A4 "visible: root.kind === \"slider\"" "$1" | grep -qF "LayoutMirroring.enabled: false"' _ "$LC"
 check "0306: each control names itself for a screen reader" bash -c 'grep -qF "Accessible.name: root.control ? root.control.label" "$1" && grep -qF "label: root.control ? root.control.label" "$1"' _ "$LC"
-check "0306: a Power mode entry, with the Battery panel behind it" bash -c 'grep -qF "\"id\": \"shell:powermode\"" "$1" && grep -qF "options: Format.profiles" "$2"' _ "$ROOT/system/usr/share/simurvan/actions.json" "$LC"
+check "0306: a Power mode entry, with the Battery panel behind it" bash -c 'grep -qF "\"id\": \"shell:powermode\"" "$1"' _ "$ROOT/system/usr/share/simurvan/actions.json" "$LC"
+check "0306 (Greptile): Shift+Enter opens the panel by name, never through the entry's own action" bash -c 'grep -qF "win.openPanel(does.open)" "$1" && ! grep -qF "win.enter(found)" "$1"' _ "$LA"
+check "0306 (Greptile): the brightness floor is the backlight's own" bash -c 'grep -qF "pub const FLOOR: u8 = 5;" "$1" && grep -qF "what: \"brightness\", label: \"Brightness\", min: 5" "$2"' _ "$ROOT/crates/simurvan-status/src/backlight.rs" "$M"
+check "0306 (Greptile): the power modes offered are the ones this machine has, as on the Battery panel" bash -c 'grep -qF "Battery.modeOptions(Status.hasPerformance)" "$1" && grep -qF "options: LiveSettings.profiles" "$2" && ! grep -qF "Format.profiles" "$1"' _ "$ROOT/shell/services/LiveSettings.qml" "$LC"
+check "0306 (Greptile): moving the volume unmutes it, and the speaker icon mutes, as on the Sound tile" bash -c 'grep -qF "root.sink.audio.muted = false;" "$1" && grep -qF "onIconPressed: LiveSettings.toggleMute(root.what)" "$2"' _ "$ROOT/shell/services/LiveSettings.qml" "$LC"
 check "ADR 0306: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0306-a-setting-found-is-the-setting.md" ]] && grep -qF "0306-a-setting-found-is-the-setting.md" "$1/docs/adr/README.md"' _ "$ROOT"
 
 echo "shell logic: $PASS passed, $FAIL failed"
