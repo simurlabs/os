@@ -34,13 +34,19 @@ ok("GlideGlass: arrives in place, glides only between rows", "enabled: root.glid
 ok("GlideGlass: the light is built only while shown, at the row's pointer", "active: root.shown && root.target && root.target.hovered && !Theme.reducedMotion" in g and "root.target.pointer.x" in g)
 ok("ScrollList: every list glides by default, with one GlideGlass", "property bool glide: true" in sl and sl.count("GlideGlass {") == 1)
 ok("ScrollList: waits over the gap between rows (70 ms) before letting go", "function glideAway(feel)" in sl and "interval: 70" in sl and "leaving.stop();" in sl)
-ok("ScrollList: the glass follows its row when rows come or go", "onImplicitHeightChanged: if (root.glideTarget)" in sl)
+ok("ScrollList: the glass follows its row when rows come or go", "onImplicitHeightChanged: root.glideRefresh()" in sl)
 ok("Feel: in a gliding list a row hands its hover to the list and wears none of its own",
    "list.glideTo(root);" in feel and "list.glideAway(root);" in feel and "readonly property bool lit: hovered && !armed && !list" in feel)
 ok("Feel: a row tells the glass where the pointer is", "readonly property point pointer: hover.point.position" in feel)
 ok("Feel: pressed still deepens under the list's glass", "root.list && root.hovered && press.pressed ? Theme.glassHover" in feel)
 ok("Feel: the keys' cursor stays the row's own accent glass", "root.selected ? Theme.cursorFill" in feel)
 ok("ADR 0299 written and indexed", os.path.exists(os.path.join(root, "docs/adr/0299-one-glass-that-glides.md")) and "0299-one-glass-that-glides.md" in rd("docs/adr/README.md"))
+ok("ScrollList: the glass follows its row's width and height and the list's width (#354 finding)",
+   "function glideRefresh()" in sl and "onWidthChanged: root.glideRefresh()" in sl and "function onHeightChanged()" in sl and "target: root.glideTarget" in sl)
+pp = rd("shell/panels/pages/ProjectPage.qml")
+ok("ProjectPage: its rows hand their hover to the list's glass (#354 finding)",
+   "rowsList.glideTo(row)" in pp and "rowsList.glideAway(row)" in pp and "rowMouse.containsMouse ? Theme.glassHover" not in pp)
+ok("ScrollList: glideTo gives the glass the row's bounds", "glass.at = Qt.rect(col.x + p.x, col.y + p.y, feel.width, feel.height)" in sl and "x: at.x" in g and "width: at.width" in g)
 print(f"shell glide: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
 PY
