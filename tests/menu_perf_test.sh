@@ -421,9 +421,15 @@ if [[ ${MENU_PERF_EXEC:-0} == 1 ]]; then
             done
             sleep "${MENU_PERF_SETTLE:-8}"
             ipc launcher; sleep 0.6; ipc launcher; sleep 0.4
+            # When the warm open is over: what it starts is in neither count.
+            warm=$(date +%s.%N)
+            # A gap, wider than the two runs' drift, so the control's window
+            # (widened by it) still begins after its own warm open.
+            sleep 3
         }
         stop() { kill "$shell" 2>/dev/null; wait "$qs" 2>/dev/null; }
         traced opens
+        warm_opens=$warm
         t1=$(date +%s.%N)
         drawn0=$(grep -c "simurvan-menu: drawn" "$work/qs-opens.log")
         calls=0
@@ -447,11 +453,12 @@ if [[ ${MENU_PERF_EXEC:-0} == 1 ]]; then
         start=$(awk 'NR == 1 { print $2; exit }' "$work/exec-opens.log")
         span=$(python3 -c 'import sys; print(round(float(sys.argv[2]) - float(sys.argv[1]) + 3, 1))' "${start:-0}" "$t2")
         traced control
-        sleep "$(python3 -c 'import sys; print(max(0, float(sys.argv[1]) - 9))' "$span")"
+        sleep "$(python3 -c 'import sys; print(max(0, float(sys.argv[1]) - 12))' "$span")"
         stop
-        verdict=$(python3 - "$work/exec-opens.log" "$work/exec-control.log" "$t1" "$t2" <<'PY'
+        verdict=$(python3 - "$work/exec-opens.log" "$work/exec-control.log" "$t1" "$t2" "$warm_opens" "$warm" <<'PY'
 import collections, re, sys
-opens_log, control_log, t1, t2 = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4])
+opens_log, control_log = sys.argv[1], sys.argv[2]
+t1, t2, warm_opens, warm_control = map(float, sys.argv[3:7])
 # One line per execve: "PID SECONDS execve("/path", ["argv0", "arg1", ...], ...".
 # A program is its file and first two arguments ("simurvan dnd status").
 line = re.compile(r'^\d+\s+(\d+\.\d+)\s+execve\("([^"]*)", \[(.*?)\]')
@@ -477,8 +484,14 @@ if start is None or cstart is None:
 a, b = t1 - start, t2 - start
 during = collections.Counter(w for t, w in ran if a <= t < b)
 # The control run's span is 2 s wider each side: two runs of one shell
-# keep their timers within that of each other.
-control = collections.Counter(w for t, w in cran if a - 2 <= t < b + 2)
+# keep their timers within that of each other. It never reaches back into
+# its own warm open (Greptile on #369): a program started by opening the
+# menu, warm, must not stand for one a later open starts.
+low = max(a - 2, warm_control - cstart)
+if low > a:
+    print(f"bad 0 the control run warmed up {low - a:.1f} s after the opens run began measuring")
+    sys.exit()
+control = collections.Counter(w for t, w in cran if low <= t < b + 2)
 bad = [f"{w} x{n} (control x{control[w]})" for w, n in sorted(during.items()) if n > control[w]]
 print(("ok " if not bad else "bad ") + f"{sum(during.values())} (control {sum(control.values())}) " + "; ".join(bad))
 PY

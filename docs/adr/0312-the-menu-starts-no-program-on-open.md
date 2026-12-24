@@ -40,7 +40,11 @@ frame, and that check only warns on a pull request (ADR 0265).
    "control". Any program run "opens" starts more often than run
    "control" did in the same span (widened 2 s each side for the two
    runs' drift) fails, even once: a program run on every open comes 50
-   times, one run once behind a cooldown comes once.
+   times, one run once behind a cooldown comes once. The measured span
+   begins 3 s after the warm open, and the control's widened span never
+   reaches back into its own warm open: a read on open behind a 30 s
+   cooldown runs at the warm open in both shells, and counted in the
+   control it hid the one a later open started (Greptile on #369).
 3. **The opens must be seen happening.** If strace did not record even
    the shell's own start, the check fails. All 100 IPC calls must answer,
    the shell must still run after them, and the shell must log 50 menus
@@ -61,6 +65,9 @@ The step itself, run here, each on a copy of the shell
   allowance of two would have passed it).
 - The menu's IPC open made to do nothing: fails, no menu drawn in 50
   opens (an empty count passed before).
+- A program started on open behind a 30 s cooldown: fails,
+  `true x1 (control x0)` (it passed while the control counted its warm
+  open, `1 (control 1)`).
 - A program started by the shell's own one-shot timer 30 s after start,
   inside the opens: passes, `1 (control 1)` (a sample taken while idle
   failed it).
