@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Name[fa]=تنظیمات
+Name[ar]=الإعدادات
+Name[ru]=Параметры
+Name[de]=Einstellungen
+Keywords=Preferences;Settings;
+Keywords[fa]=تنظیمات;ترجیحات;پیکربندی;
+Exec=gnome-control-center

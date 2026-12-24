@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Obsidian
+Comment=Knowledge base
+Exec=obsidian %U
+Icon=obsidian

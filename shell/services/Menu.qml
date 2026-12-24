@@ -79,13 +79,96 @@ Singleton {
     // The search index (ADR 0245): every item's title and words folded
     // once, when the list changes (a desktop entry added or removed, an
     // action), so a key only walks this list and never re-reads anything.
-    readonly property var index: MenuText.indexed(root.items)
+    readonly property var index: MenuText.indexed(root.items, root.keys.apps)
+
+    // The search in every language (ADR 0303): `simurvan menu keys` writes
+    // every app's names in every language, in Latin letters and as sounds,
+    // and which Latin key types each letter of every keyboard layout. It
+    // runs when the apps change (a moment after, once for a burst), never
+    // on a key or on opening the menu; the menu reads the file it wrote.
+    readonly property string keysFile: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/simurvan/menu-keys.json"
+    property var keys: ({ v: 1, apps: ({}), layouts: ({}), latin: ({}) })
+    // The user's own layouts, for Latin letters typed while one of them
+    // was meant.
+    // The user's own layouts as the keys file names them: a variant they
+    // type with is its own table, `layout(variant)` (ADR 0303).
+    readonly property var mine: Keyboard.layouts.map(l => l.variant ? l.layout + "(" + l.variant + ")" : l.layout)
+    readonly property var lang: ({ layouts: root.keys.layouts, latin: root.keys.latin, mine: root.mine })
+    // Why each item of the last search was found, when not as typed:
+    // "latin", "sound" or "keys:<layout>" (MenuText.rank).
+    property var why: ({})
 
     // The search, on every key: the best 40 for `query` (MenuText.rank,
-    // tested and timed in tests/menu_perf_test.sh).
+    // tested and timed in tests/menu_perf_test.sh and, in every language,
+    // tests/menu_search_test.sh).
     function search(query) {
         if (query.trim() === "") return [];
-        return MenuText.rank(root.index, query, root.used, Math.floor(Date.now() / 1000), 40);
+        const why = {};
+        const found = MenuText.rank(root.index, query, root.used, Math.floor(Date.now() / 1000), 40, { layouts: root.lang.layouts, latin: root.lang.latin, mine: root.lang.mine, why: why });
+        root.why = why;
+        return found;
+    }
+
+    Connections {
+        target: DesktopEntries.applications
+        function onValuesChanged() { rekey.restart(); }
+    }
+    // Only the variants need tables of their own (every layout's default
+    // one is always written), so only a change in them writes the file
+    // again. Keyboard makes its list anew on every switch of the layout in
+    // use, and a binding would say "changed" each time even with the same
+    // text, so the text is compared here before anything runs.
+    // Set only below, never bound: a binding would already hold the new
+    // text when the handler compares it.
+    property string variants: ""
+    Connections {
+        target: Keyboard
+        function onLayoutsChanged() {
+            const v = MenuText.variantsOf(Keyboard.layouts);
+            if (v === root.variants)
+                return;
+            root.variants = v;
+            rekey.restart();
+        }
+    }
+    // A change that lands while a run is still writing is not lost: it is
+    // run once more after it (MenuText.rekeyStep), so the file always ends
+    // from the latest apps and variants.
+    // Whether a run is going is read from the process itself, so a run
+    // that never started (no binary) never blocks the next one.
+    property bool rekeyAgain: false
+    function rekeyOn(ev) {
+        const r = MenuText.rekeyStep({ running: ev === "exited" || keyer.running, again: root.rekeyAgain }, ev);
+        root.rekeyAgain = r.state.again;
+        // Started on the next turn of the event loop, so a run asked for
+        // from onExited starts after the process has fully stopped.
+        if (r.start)
+            Qt.callLater(() => keyer.running = true);
+    }
+    Timer {
+        id: rekey
+        interval: 1500
+        onTriggered: root.rekeyOn("due")
+    }
+    Process {
+        id: keyer
+        command: ["simurvan", "menu", "keys", "--out", root.keysFile].concat(root.variants === "" ? [] : root.variants.split(",").reduce((a, v) => a.concat(["--variant", v]), []))
+        onExited: code => {
+            if (code === 0)
+                keysView.reload();
+            root.rekeyOn("exited");
+        }
+    }
+    FileView {
+        id: keysView
+        path: root.keysFile
+        printErrors: false
+        onLoaded: {
+            try {
+                const o = JSON.parse(text());
+                if (o && o.v === 1 && o.apps && o.layouts && o.latin) root.keys = o;
+            } catch (e) {}
+        }
     }
 
     function remember(id) {
@@ -151,7 +234,12 @@ Singleton {
         }
     }
 
-    Component.onCompleted: Quickshell.execDetached(["mkdir", "-p", root.stateFile.replace(/\/[^\/]*$/, "")])
+    Component.onCompleted: {
+        Quickshell.execDetached(["mkdir", "-p", root.stateFile.replace(/\/[^\/]*$/, "")]);
+        // Once at start: the apps or the layouts may have changed while the
+        // shell was not running. What the last run wrote is read at once.
+        rekey.restart();
+    }
 
     FileView {
         id: store

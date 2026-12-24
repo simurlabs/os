@@ -226,34 +226,186 @@ function gridMove(index, n, cols, key) {
     }
 }
 
-// ---- The search index (ADR 0245): every entry's words folded once, when
-// the list changes, never on a key. Folding: lower case, the Arabic yeh and
-// kaf read as the Persian ones, Persian and Arabic digits as digits, the
-// zero-width non-joiner as a space, marks over letters dropped.
+// ---- The search index (ADR 0245, 0303): every entry's words folded once,
+// when the list changes, never on a key. Folding (one rule, written again
+// in crates/simurvan-cli/src/menu_keys.rs; tests/menu_search_test.sh holds
+// the two to each other): compatibility forms decomposed, lower case, the
+// optional marks over letters dropped (accents, Hebrew points, Arabic
+// vowel marks; never a vowel sign that is part of its letter), composed
+// again, the letters people type for one another as one (the Arabic and
+// Persian yeh and kaf, alef with or without hamza, teh marbuta and heh,
+// Hebrew final forms, the Greek final sigma), every script's digits as
+// ASCII digits, the zero-width non-joiner as a space, tatweel gone.
+const optionalMarks = /[\u0300-\u036F\u0483-\u0489\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06DC\u06DF-\u06E4\u06E7\u06E8\u06EA-\u06ED\u0730-\u074A\u1AB0-\u1AFF\u1DC0-\u1DFF\u20D0-\u20FF\uFE20-\uFE2F]/g;
+// The zero of every run of ten decimal digits (Unicode 17, category Nd)
+// that NFKD leaves alone; the other digits (full width, mathematical,
+// segmented) are already ASCII after NFKD. tests/menu_search_test.sh holds
+// this table to Unicode and to DIGIT_ZEROS in menu_keys.rs.
+const digitZeros = [0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66,
+    0x0DE6, 0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90,
+    0x1B50, 0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0, 0x104A0,
+    0x10D30, 0x10D40, 0x11066, 0x110F0, 0x11136, 0x111D0, 0x112F0, 0x11450, 0x114D0, 0x11650, 0x116C0, 0x116D0,
+    0x116DA, 0x11730, 0x118E0, 0x11950, 0x11BF0, 0x11C50, 0x11D50, 0x11DA0, 0x11DE0, 0x11F50, 0x16130, 0x16A60,
+    0x16AC0, 0x16B50, 0x16D70, 0x1E140, 0x1E2F0, 0x1E4F0, 0x1E5F1, 0x1E950];
+const oneLetter = { "\u064A": "\u06CC", "\u0649": "\u06CC", "\u0626": "\u06CC", "\u0643": "\u06A9", "\u0629": "\u0647",
+    "\u06C0": "\u0647", "\u0623": "\u0627", "\u0625": "\u0627", "\u0622": "\u0627", "\u0671": "\u0627", "\u0624": "\u0648",
+    "\u05DA": "\u05DB", "\u05DD": "\u05DE", "\u05DF": "\u05E0", "\u05E3": "\u05E4", "\u05E5": "\u05E6", "\u03C2": "\u03C3",
+    "\u200C": " ", "\u200D": " ", "\u0640": "" };
+const canNormalize = typeof "".normalize === "function";
+function foldChar(c) {
+    const o = oneLetter[c];
+    if (o !== undefined) return o;
+    const u = c.codePointAt(0);
+    if (u >= 0x0660) {
+        for (let k = 0; k < digitZeros.length; k++)
+            if (u >= digitZeros[k] && u < digitZeros[k] + 10) return String(u - digitZeros[k]);
+    }
+    return c;
+}
 function fold(s) {
     if (s === null || s === undefined) return "";
-    return String(s).toLowerCase()
-        .replace(/[\u064A\u0649]/g, "\u06CC")
-        .replace(/\u0643/g, "\u06A9")
-        .replace(/[\u06F0-\u06F9]/g, c => String(c.charCodeAt(0) - 0x06F0))
-        .replace(/[\u0660-\u0669]/g, c => String(c.charCodeAt(0) - 0x0660))
-        .replace(/\u200C/g, " ")
-        .replace(/[\u064B-\u065F\u0670]/g, "");
+    let t = String(s);
+    if (canNormalize) t = t.normalize("NFKD");
+    t = t.toLowerCase().replace(optionalMarks, "");
+    if (canNormalize) t = t.normalize("NFC");
+    if (/^[\u0000-\u007F]*$/.test(t)) return t;
+    // By whole code points, so a letter past U+FFFF is never split in two.
+    let out = "";
+    for (const c of t) out += c.charCodeAt(0) < 0x80 ? c : foldChar(c);
+    return out;
+}
+// A word's sound in Latin letters: its consonants, the first letter kept,
+// an opening vowel as "a" whichever it is ("firefox", "fayrfaks" and
+// "faierfox" are all "frfks"; "obsidian" and "absydyn" are "absdn").
+// The same rule as menu_keys.rs.
+function skeleton(latin) {
+    // A mark a letter reads as (the Hebrew alef's ') is not a break.
+    const words = String(latin).replace(/['`]/g, "").split(/[^a-z0-9]+/);
+    const out = [];
+    for (let k = 0; k < words.length; k++) {
+        if (words[k] === "") continue;
+        const w = words[k].replace(/ph/g, "f").replace(/ck/g, "k").replace(/x/g, "ks").replace(/[qc]/g, "k").replace(/v/g, "b").replace(/z/g, "s");
+        let o = "";
+        for (let i = 0; i < w.length; i++) {
+            const c = w[i];
+            if (i > 0 && "aeiouywh".indexOf(c) >= 0) continue;
+            if (o.length > 0 && o[o.length - 1] === c) continue;
+            // An opening vowel is kept as "a", whichever vowel it is.
+            o += i === 0 && "aeiou".indexOf(c) >= 0 ? "a" : c;
+        }
+        out.push(o);
+    }
+    return out.join(" ");
+}
+// Folded text in Latin letters, by the table menu_keys.rs wrote (every
+// letter of every keyboard layout and of every app's names); a letter it
+// does not hold stays.
+// A letter with no Latin letters of its own opening a word is its vowel,
+// as menu_keys.rs reads names (the alef opening the Persian spelling of obsidian is "a").
+function latinOf(q, table) {
+    if (!table || /^[\u0000-\u007F]*$/.test(q)) return q;
+    let out = "";
+    let start = true;
+    for (const c of q) {
+        const l = table[c] !== undefined ? table[c] : c;
+        out += start && !/[a-z0-9]/.test(l) && l !== c ? "a" : l;
+        start = /[\s\-_.,]/.test(c);
+    }
+    return out;
+}
+// What was typed (lower case, not folded: waw with hamza, U+0624, and waw, U+0648, are two keys), read as
+// the keys that were pressed (ADR 0303): each keyboard layout's letters
+// back to the Latin key they are on. Every different reading once, with
+// the first layout that gives it.
+// The user's own layouts are tried first, so the reading is said as theirs
+// (Russian and Macedonian put т on the same key).
+function onKeys(q, layouts, mine) {
+    const out = [];
+    if (!layouts || /^[\u0000-\u007F]*$/.test(q)) return out;
+    const seen = {};
+    const own = (mine || []).filter(n => layouts[n] !== undefined);
+    for (const name of own.concat(Object.keys(layouts).filter(n => own.indexOf(n) < 0))) {
+        const m = layouts[name];
+        let r = "";
+        let whole = true;
+        for (const c of q) {
+            if (c.charCodeAt(0) < 0x80) { r += c; continue; }
+            const k = m[c];
+            if (k === undefined) { whole = false; break; }
+            r += k.toLowerCase();
+        }
+        if (whole && !seen[r]) { seen[r] = true; out.push([r, name]); }
+    }
+    return out;
+}
+// The variants among the user's layouts as `simurvan menu keys` takes
+// them, LAYOUT:VARIANT joined by commas ("" when none): the text Menu.qml
+// compares before writing the keys again.
+function variantsOf(layouts) {
+    return (layouts || []).filter(l => l && !!l.variant).map(l => l.layout + ":" + l.variant).join(",");
+}
+// When the keys are written again (Menu.qml): a run asked for while one
+// runs is remembered and run once after it, so the file always ends from
+// the latest apps and variants. `state` is { running, again }; `ev` is
+// "due" (the wait after a change ended) or "exited". Returns the new
+// state and whether to start a run now.
+function rekeyStep(state, ev) {
+    if (ev === "due") {
+        if (state.running) return { state: { running: true, again: true }, start: false };
+        return { state: { running: true, again: false }, start: true };
+    }
+    if (state.again) return { state: { running: true, again: false }, start: true };
+    return { state: { running: false, again: false }, start: false };
+}
+// The other way: Latin letters typed while a layout of the user's own was
+// meant (ldk on the Persian keys spells mik).
+function offKeys(q, layouts, mine) {
+    const out = [];
+    if (!layouts || !mine || !/^[\u0000-\u007F]*$/.test(q)) return out;
+    for (let k = 0; k < mine.length; k++) {
+        const m = layouts[mine[k]];
+        if (!m) continue;
+        // The first level only: a Latin letter typed is the unshifted key.
+        const back = {};
+        for (const c in m) if (back[m[c]] === undefined && m[c] === m[c].toLowerCase() && !/["<>?:{}|~!@#$%^&*()_+]/.test(m[c])) back[m[c]] = c;
+        let r = "";
+        let whole = true;
+        for (const c of q) {
+            if (c === " ") { r += c; continue; }
+            if (back[c] === undefined) { whole = false; break; }
+            r += back[c];
+        }
+        if (whole && r !== q) out.push([fold(r), mine[k]]);
+    }
+    return out;
 }
 // The same folding with a map back: `s` is the folded title and `at[k]`
 // the place in the title of the letter that folded letter k came from.
+// Folded in pieces, each piece as long as folding it whole differs from
+// folding its code points one by one (か and a combining voicing mark are
+// が together), so the folded text is the same as fold() gives and every
+// folded letter points back at where its piece starts.
 function foldMap(t) {
     let out = "";
     const at = [];
     const src = String(t === null || t === undefined ? "" : t);
     for (let i = 0; i < src.length;) {
-        const ch = String.fromCodePoint(src.codePointAt(i));
-        const f = fold(ch);
-        for (let k = 0; k < f.length; k++) {
-            out += f[k];
+        let piece = String.fromCodePoint(src.codePointAt(i));
+        let alone = fold(piece);
+        let j = i + piece.length;
+        while (j < src.length) {
+            const next = String.fromCodePoint(src.codePointAt(j));
+            const both = fold(piece + next);
+            if (both === alone + fold(next)) break;
+            piece += next;
+            alone = both;
+            j += next.length;
+        }
+        for (let k = 0; k < alone.length; k++) {
+            out += alone[k];
             at.push(i);
         }
-        i += ch.length;
+        i = j;
     }
     return { s: out, at: at };
 }
@@ -264,19 +416,31 @@ function fit(room, base, n, gap, least) {
     if (n <= 0 || room <= 0) return 1;
     return Math.max(least, Math.min(1, (room - gap * (n - 1)) / (base * n)));
 }
-// One entry of the index: the item and its folded title and words.
-function indexed(items) {
+// One entry of the index: the item, its folded title and words, and from
+// the keys file (ADR 0303) every name it has in every language (n), those
+// names in Latin letters (l) and their sound (s), each a list joined by
+// line breaks. `keys` is that file's `apps`, by desktop entry id; an entry
+// it does not hold (the shell's own, or before the file is written) still
+// gets the sound of its title.
+function indexed(items, keys) {
     const out = new Array(items ? items.length : 0);
-    for (let k = 0; k < out.length; k++)
-        out[k] = { it: items[k], t: fold(items[k].title), w: fold(items[k].words) };
+    for (let k = 0; k < out.length; k++) {
+        const it = items[k];
+        const t = fold(it.title);
+        const own = keys && it.id && it.id.indexOf("app:") === 0 ? keys[it.id.slice(4)] : null;
+        const sounds = own && own.s ? own.s.slice() : [];
+        if (/^[\u0000-\u007F]*$/.test(t)) sounds.push(skeleton(t));
+        out[k] = { it: it, t: t, w: fold(it.words), n: own && own.n ? own.n.join("\n") : "", l: own && own.l ? own.l.join("\n") : "", s: sounds.join("\n") };
+    }
     return out;
 }
-// How well `q` (folded) matches `s` (folded): 0 for no match. Whole-word
-// starts and a match at the very start count most; letters in order with
-// gaps still match (ff finds Firefox).
+// How well `q` (folded) matches `s` (folded): 0 for no match. The whole of
+// it counts most, then its start, then a word's start; letters in order
+// with gaps still match (ff finds Firefox).
 function score(q, s) {
     if (q === "") return 1;
     if (!s) return 0;
+    if (s === q) return 120;
     const at = s.indexOf(q);
     if (at === 0) return 100 - Math.min(s.length, 40) * 0.1;
     if (at > 0) return (/[\s\-_.]/.test(s[at - 1]) ? 80 : 55) - at * 0.2;
@@ -289,32 +453,103 @@ function score(q, s) {
     }
     return Math.max(1, 30 + best * 3 - gaps * 0.5);
 }
+// The same over a list of names joined by line breaks, letters together
+// only: a whole name, a name's start, a word's start, inside a word.
+function scoreIn(q, s) {
+    if (q === "" || !s) return 0;
+    let at = s.indexOf(q);
+    if (at < 0) return 0;
+    let best = 0;
+    while (at >= 0 && best < 120) {
+        const before = at === 0 ? "\n" : s[at - 1];
+        const end = at + q.length;
+        const after = end >= s.length ? "\n" : s[end];
+        const v = before === "\n" ? (after === "\n" ? 120 : 98) : /[\s\-_.]/.test(before) ? 80 : 55;
+        if (v > best) best = v;
+        at = s.indexOf(q, at + 1);
+    }
+    return best;
+}
 // How much use lifts an entry: how often, weighted by how lately.
 function frecency(u, nowSeconds) {
     if (!u) return 0;
     const ageDays = Math.max(0, (nowSeconds - u[1]) / 86400);
     return u[0] * (ageDays < 1 ? 4 : ageDays < 7 ? 2 : ageDays < 30 ? 1 : 0.5);
 }
+// How far each way of matching counts (ADR 0303) within its tier. The
+// tiers come first, whatever the score or the use: a hit as typed (the
+// title, the names in other languages, the words), then one in Latin
+// letters or on another layout's keys, then one by sound.
+const weight = { name: 0.96, words: 0.6, latin: 0.8, keys: 0.76, sound: 0.68 };
 // The search itself over an index: the best `limit` items for `query`.
 // Letters scattered far apart do not crowd out real matches (ADR 0217):
-// once something matches well, a hit scoring under 45% of the best is
-// left out.
-function rank(index, query, used, nowSeconds, limit) {
+// once something matches well, a hit scoring under 45% of the best of its
+// own tier is left out. `lang` (ADR 0303, may be left out) is the keys file's
+// { layouts, latin } with the user's own layouts as `mine`; when it has a
+// `why` object, each item found another way than as typed gets its way
+// there by id: "latin", "sound" or "keys:<layout>".
+function rank(index, query, used, nowSeconds, limit, lang) {
     const q = fold(query).trim();
     if (q === "" || !index) return [];
+    const ascii = /^[\u0000-\u007F]*$/.test(q);
+    const qa = ascii ? q : latinOf(q, lang ? lang.latin : null);
+    const qLatin = qa !== q && /^[\u0000-\u007F]*$/.test(qa) ? qa : "";
+    const qs = skeleton(ascii ? q : qLatin);
+    const sound = qs.replace(/ /g, "").length >= 2 ? qs : "";
+    const on = onKeys(String(query).toLowerCase().trim(), lang ? lang.layouts : null, lang ? lang.mine : null);
+    const off = offKeys(q, lang ? lang.layouts : null, lang ? lang.mine : null);
+    const why = lang && lang.why ? lang.why : null;
     const scored = [];
-    let best = 0;
+    // The best score in each tier: a weak hit is left out only beside a
+    // far better one of its own tier, never because of another tier.
+    const best = [0, 0, 0];
+    // Each way of matching is tried only when it could still beat what the
+    // entry already has (its weight times the best a match can score).
+    const most = 120;
     for (let k = 0; k < index.length; k++) {
         const e = index[k];
-        const t = score(q, e.t);
-        const w = score(q, e.w) * 0.6;
-        const s = t > w ? t : w;
+        let s = score(q, e.t);
+        let how = "";
+        let v = 0;
+        if (e.n !== "" && s < most * weight.name) { v = scoreIn(q, e.n) * weight.name; if (v > s) { s = v; how = ""; } }
+        if (e.w !== "" && s < most * weight.words) { v = score(q, e.w) * weight.words; if (v > s) { s = v; how = ""; } }
+        // A later tier is only looked at when no earlier one matched.
+        let tier = 0;
+        if (s <= 0) {
+            tier = 1;
+            if (ascii && e.l !== "") { v = scoreIn(q, e.l) * weight.latin; if (v > s) { s = v; how = "latin"; } }
+            if (qLatin !== "") {
+                v = score(qLatin, e.t);
+                v = v > 50 ? v * weight.latin : 0;
+                if (v > s) { s = v; how = "latin"; }
+                if (e.l !== "") { v = scoreIn(qLatin, e.l) * weight.latin; if (v > s) { s = v; how = "latin"; } }
+            }
+            if (s < most * weight.keys) {
+                for (let j = 0; j < on.length; j++) {
+                    v = score(on[j][0], e.t);
+                    v = v > 50 ? v * weight.keys : 0;
+                    if (v > s) { s = v; how = "keys:" + on[j][1]; }
+                    // The names in every language too: Firefox shown as
+                    // Firefox spelt in Persian letters keeps "firefox" among them.
+                    if (e.n !== "") { v = scoreIn(on[j][0], e.n) * weight.keys; if (v > s) { s = v; how = "keys:" + on[j][1]; } }
+                    if (e.w !== "") { v = scoreIn(on[j][0], e.w) * weight.keys * weight.words; if (v > s) { s = v; how = "keys:" + on[j][1]; } }
+                }
+                for (let j = 0; j < off.length; j++) {
+                    if (e.n !== "") { v = scoreIn(off[j][0], e.n) * weight.keys; if (v > s) { s = v; how = "keys:" + off[j][1]; } }
+                    v = score(off[j][0], e.t);
+                    v = v > 50 ? v * weight.keys : 0;
+                    if (v > s) { s = v; how = "keys:" + off[j][1]; }
+                }
+            }
+        }
+        if (s <= 0 && sound !== "" && e.s !== "") { tier = 2; s = scoreIn(sound, e.s) * weight.sound; if (s > 0) how = "sound"; }
         if (s <= 0) continue;
-        if (s > best) best = s;
-        scored.push([s + Math.min(20, frecency(used ? used[e.it.id] : null, nowSeconds) * 2), e.it, s]);
+        if (s > best[tier]) best[tier] = s;
+        if (why && how !== "") why[e.it.id] = how;
+        scored.push([s + Math.min(20, frecency(used ? used[e.it.id] : null, nowSeconds) * 2), e.it, s, tier]);
     }
-    const kept = scored.filter(x => !(x[2] < best * 0.45));
-    kept.sort((a, b) => b[0] - a[0] || a[1].title.localeCompare(b[1].title));
+    const kept = scored.filter(x => !(x[2] < best[x[3]] * 0.45));
+    kept.sort((a, b) => a[3] - b[3] || b[0] - a[0] || a[1].title.localeCompare(b[1].title));
     return kept.slice(0, limit).map(x => x[1]);
 }
 
