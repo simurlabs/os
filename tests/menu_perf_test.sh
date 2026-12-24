@@ -88,7 +88,7 @@ check "the shadow is one pre-blurred picture in nine pieces" \
 check "the desktop only lightly dimmed (at most 25%)" \
     bash -c 'grep -qE "Theme\.dark \? 0\.(1|2)[0-9]? : 0\.[01][0-9]?\)" "$1"' _ "$LA"
 check "a key searches the index, built when the list changes" \
-    bash -c 'grep -qF "readonly property var index: MenuText.indexed(root.items)" "$1" && grep -qF "MenuText.rank(root.index, query" "$1" && ! grep -qE "function search[^}]*root\.items" "$1"' _ "$ROOT/shell/services/Menu.qml"
+    bash -c 'grep -qF "readonly property var index: MenuText.indexed(root.items, root.keys.apps)" "$1" && grep -qF "MenuText.rank(root.index, query" "$1" && ! grep -qE "function search[^}]*root\.items" "$1"' _ "$ROOT/shell/services/Menu.qml"
 check "the window is made once per screen and never unmapped: closed, clear, under every window, with no input and no keys" \
     bash -c 'grep -qF "visible: true" "$1" && ! grep -qF "visible: open" "$1" && grep -qF "layer: open ? WlrLayer.Overlay : WlrLayer.Background" "$1" && grep -qF "visible: win.open" "$1" && grep -qF "mask: open ? null : closedMask" "$1" && grep -qF "keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None" "$1" && grep -qE "Variants \{\s*$" "$2" && grep -qF "Launcher {}" "$2"' _ "$LA" "$ROOT/shell/shell.qml"
 check "views built only while open (Appearance, Keyboard, Install)" \

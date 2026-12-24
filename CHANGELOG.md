@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (The menu finds it in every language; ADR 0303)
+- Search the menu in any language or script: an app is found by its name in every language it has (Firefox shown in Arabic is found by "firefox", and the reverse), by its name in Latin letters and by its sound ("faierfox", "فایرفاکس"), and by text typed with the wrong keyboard layout on ("بهقثبخط" is f-i-r-e-f-o-x on the Persian keys); such a row says so, quietly ("FA keys" for a layout of yours, "Other layout" for any other). Accents, Arabic and Hebrew vowel marks, the Arabic and Persian yeh and kaf, and every script's digits fold to one form.
+- `simurvan menu keys` writes the search keys when the apps change; the menu never runs anything on a key.
+- Tests: `tests/menu_search_test.sh`, `tests/shell_logic_test.sh`, the crate's unit tests.
+
 ### Changed (Glass sliders; ADR 0302)
 
 - Slider grooves are the shell's glass. While you drag a sound slider, its value shows just above the knob, and on a boosted output the slider holds at 100% for a moment so full is easy to find.

@@ -44,6 +44,7 @@ mod firmware_panel;
 mod here;
 mod keyboard_panel;
 mod machine;
+mod menu_keys;
 mod monitor_panel;
 mod nvim_live;
 mod pointer_panel;
@@ -233,6 +234,9 @@ enum Command {
     /// Keyboard layouts and repeat, for the Keyboard panel (ADR 0190).
     #[command(subcommand)]
     Keyboard(KeyboardCmd),
+    /// The Simurvan menu's data (ADR 0303).
+    #[command(subcommand)]
+    Menu(MenuCmd),
     /// Bluetooth pairing, for the shell (ADR 0264).
     #[command(subcommand)]
     Bluetooth(BluetoothCmd),
@@ -486,6 +490,26 @@ enum BluetoothCmd {
     /// The pairing agent: `BlueZ`'s questions as JSON lines on stdout, the
     /// answers on stdin (`<id> yes [value]`, `<id> no`). The shell runs it.
     Agent,
+}
+
+#[derive(Subcommand, Debug)]
+enum MenuCmd {
+    /// Write the search keys in every language: every app's names in every
+    /// language, in Latin letters and as sounds, and which Latin key types
+    /// each letter of every keyboard layout. The menu runs it when the apps
+    /// change and reads the file; a key never runs anything.
+    Keys {
+        /// Where to write (default $XDG_CACHE_HOME/simurvan/menu-keys.json;
+        /// `-` prints it).
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Data directories holding applications/ (default the XDG ones).
+        #[arg(long = "data-dir")]
+        data_dirs: Vec<PathBuf>,
+        /// xkeyboard-config's symbols directory.
+        #[arg(long, default_value = "/usr/share/X11/xkb/symbols")]
+        xkb: PathBuf,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -928,10 +952,9 @@ fn main() -> ExitCode {
     match cli.command {
         Command::Doctor => doctor(),
         Command::Config(c) => match c {
-            // Reading names the person's own file, also under sudo (where
-            // HOME is root's), as doctor does; init writes, and as root it
-            // would leave a root-owned file in their home, so it keeps
-            // HOME's.
+            // Reading names the person's own file, also under sudo (HOME is
+            // root's), as doctor does; init writes, and as root it would
+            // leave a root-owned file in their home, so it keeps HOME's.
             ConfigCmd::Path { file } => with_path(file, simurvan_config::caller_path, |p| {
                 emit(&format!("{}\n", p.display())).map_or_else(|c| c, |()| ExitCode::SUCCESS)
             }),
@@ -1005,6 +1028,7 @@ fn main() -> ExitCode {
         Command::State { check } => sys_cmds::state(check),
         Command::Monitors(c) => monitors(c),
         Command::Keyboard(c) => keyboard(c),
+        Command::Menu(c) => menu(c),
         Command::Bluetooth(BluetoothCmd::Agent) => bt_agent::run(),
         Command::System(c) => system(c),
         Command::Firmware(c) => firmware(c),
@@ -2479,6 +2503,35 @@ fn pointer(c: PointerCmd) -> ExitCode {
             mouse_natural_scroll,
             speed,
         }),
+    }
+}
+
+fn menu(c: MenuCmd) -> ExitCode {
+    let MenuCmd::Keys {
+        out,
+        data_dirs,
+        xkb,
+    } = c;
+    let dirs = if data_dirs.is_empty() {
+        menu_keys::data_dirs()
+    } else {
+        data_dirs
+    };
+    let text = menu_keys::build(&menu_keys::all_apps(&dirs), &menu_keys::layout_keys(&xkb));
+    let Some(path) = out.or_else(menu_keys::default_out) else {
+        eprintln!("simurvan menu keys: no HOME and no --out");
+        return ExitCode::from(EXIT_IO);
+    };
+    if path.as_os_str() == "-" {
+        return emit(&text).map_or_else(|c| c, |()| ExitCode::SUCCESS);
+    }
+    // Written whole or not at all (the menu reads it while it is written).
+    match keyboard_panel::write_atomic(&path, &text) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("simurvan menu keys: {}: {e}", path.display());
+            ExitCode::from(EXIT_IO)
+        }
     }
 }
 

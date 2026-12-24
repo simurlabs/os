@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Firefox
+Name[ar]=فايرفوكس
+Name[fa]=فایرفاکس
+Name[ru]=Файрфокс
+Name[el]=Φάιρφοξ
+Name[he]=פיירפוקס
+Name[hi]=फ़ायरफ़ॉक्स
+Name[ja]=ファイアフォックス
+Name[zh_CN]=火狐
+Name[ko]=파이어폭스
+GenericName=Web Browser
+GenericName[fa]=مرورگر وب
+GenericName[ru]=Веб-браузер
+GenericName[de]=Webbrowser
+Keywords=Internet;WWW;Browser;Web;
+Exec=firefox %u

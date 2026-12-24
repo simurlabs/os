@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Name[fa]=پرونده‌ها
+Name[ar]=الملفات
+Name[ru]=Файлы
+Name[uk]=Файли
+Name[el]=Αρχεία
+Name[he]=קבצים
+Name[hi]=फ़ाइलें
+Name[ja]=ファイル
+Name[zh_CN]=文件
+Name[ko]=파일
+Name[th]=แฟ้ม
+Name[tr]=Dosyalar
+Name[hy]=Ֆայլեր
+Name[ka]=ფაილები
+Keywords=folder;manager;explore;disk;filesystem;
+Exec=nautilus

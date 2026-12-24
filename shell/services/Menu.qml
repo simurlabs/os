@@ -79,13 +79,57 @@ Singleton {
     // The search index (ADR 0245): every item's title and words folded
     // once, when the list changes (a desktop entry added or removed, an
     // action), so a key only walks this list and never re-reads anything.
-    readonly property var index: MenuText.indexed(root.items)
+    readonly property var index: MenuText.indexed(root.items, root.keys.apps)
+
+    // The search in every language (ADR 0303): `simurvan menu keys` writes
+    // every app's names in every language, in Latin letters and as sounds,
+    // and which Latin key types each letter of every keyboard layout. It
+    // runs when the apps change (a moment after, once for a burst), never
+    // on a key or on opening the menu; the menu reads the file it wrote.
+    readonly property string keysFile: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/simurvan/menu-keys.json"
+    property var keys: ({ v: 1, apps: ({}), layouts: ({}), latin: ({}) })
+    // The user's own layouts, for Latin letters typed while one of them
+    // was meant.
+    readonly property var lang: ({ layouts: root.keys.layouts, latin: root.keys.latin, mine: Keyboard.layouts.map(l => l.layout) })
+    // Why each item of the last search was found, when not as typed:
+    // "latin", "sound" or "keys:<layout>" (MenuText.rank).
+    property var why: ({})
 
     // The search, on every key: the best 40 for `query` (MenuText.rank,
-    // tested and timed in tests/menu_perf_test.sh).
+    // tested and timed in tests/menu_perf_test.sh and, in every language,
+    // tests/menu_search_test.sh).
     function search(query) {
         if (query.trim() === "") return [];
-        return MenuText.rank(root.index, query, root.used, Math.floor(Date.now() / 1000), 40);
+        const why = {};
+        const found = MenuText.rank(root.index, query, root.used, Math.floor(Date.now() / 1000), 40, { layouts: root.lang.layouts, latin: root.lang.latin, mine: root.lang.mine, why: why });
+        root.why = why;
+        return found;
+    }
+
+    Connections {
+        target: DesktopEntries.applications
+        function onValuesChanged() { rekey.restart(); }
+    }
+    Timer {
+        id: rekey
+        interval: 1500
+        onTriggered: keyer.running = true
+    }
+    Process {
+        id: keyer
+        command: ["simurvan", "menu", "keys", "--out", root.keysFile]
+        onExited: code => { if (code === 0) keysView.reload(); }
+    }
+    FileView {
+        id: keysView
+        path: root.keysFile
+        printErrors: false
+        onLoaded: {
+            try {
+                const o = JSON.parse(text());
+                if (o && o.v === 1 && o.apps && o.layouts && o.latin) root.keys = o;
+            } catch (e) {}
+        }
     }
 
     function remember(id) {
@@ -151,7 +195,12 @@ Singleton {
         }
     }
 
-    Component.onCompleted: Quickshell.execDetached(["mkdir", "-p", root.stateFile.replace(/\/[^\/]*$/, "")])
+    Component.onCompleted: {
+        Quickshell.execDetached(["mkdir", "-p", root.stateFile.replace(/\/[^\/]*$/, "")]);
+        // Once at start: the apps or the layouts may have changed while the
+        // shell was not running. What the last run wrote is read at once.
+        rekey.restart();
+    }
 
     FileView {
         id: store

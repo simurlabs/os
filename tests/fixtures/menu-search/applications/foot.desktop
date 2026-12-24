@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Name[fa]=پایانه
+Name[ar]=الطرفية
+Name[ru]=Терминал
+Name[el]=Τερματικό
+Name[he]=מסוף
+Name[hi]=टर्मिनल
+Name[ja]=端末
+Name[zh_CN]=终端
+Name[ko]=터미널
+Name[th]=เทอร์มินัล
+Name[hy]=Տերմինալ
+Name[ka]=ტერმინალი
+Keywords=shell;prompt;command;commandline;
+Exec=foot

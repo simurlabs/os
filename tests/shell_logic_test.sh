@@ -748,6 +748,13 @@ tally < <(js "$M" "
 const groups = $ACTION_GROUPS;
 "'
 ok("0245: folding: case, Arabic yeh and kaf, Persian digits, the joiner", fold("Files") === "files" && fold("كيبورد") === "کیبورد" && fold("۱۲") === "12" && fold("می\u200Cخواهم") === "می خواهم" && fold(null) === "");
+ok("0303: folding: accents, Arabic and Hebrew marks, final forms, presentation forms, the digits of every script", fold("Café") === "cafe" && fold("مَدرَسة") === "مدرسه" && fold("אָלֶף") === "אלפ" && fold("ΟΔΟΣ") === "οδοσ" && fold("\uFED3\uFE8E") === "فا" && fold("०१२") === "012" && fold("किताब") === "किताब");
+ok("0303: the sound of a word meets across scripts", skeleton("firefox") === "frfks" && skeleton("fayrfaks") === "frfks" && skeleton("wi-fi") === "w f");
+ok("0303: the user own layouts are read first", onKeys("т", { mk: { "т": "t" }, ru: { "т": "t" } }, ["ru"])[0][1] === "ru" && onKeys("т", { mk: { "т": "t" }, ru: { "т": "t" } })[0][1] === "mk");
+ok("0303: what was typed, read on the keys of another layout, and back", JSON.stringify(onKeys("بهقث", { ir: { "ب": "f", "ه": "i", "ق": "r", "ث": "e" } })) === JSON.stringify([["fire", "ir"]]) && JSON.stringify(offKeys("fire", { ir: { "ب": "f", "ه": "i", "ق": "r", "ث": "e", "إ": "F" } }, ["ir"])) === JSON.stringify([["بهقث", "ir"]]));
+const kx = indexed([{ id: "app:fx", title: "Firefox", words: "" }, { id: "app:fl", title: "Files", words: "" }], { fx: { n: ["firefox", "فایرفاکس"], l: ["fayrfaks"], s: ["frfks"] } });
+const why = {};
+ok("0303: an app is found by its name in another language, and the way it was found is said", rank(kx, "فایرف", {}, 1e9, 5)[0].id === "app:fx" && rank(kx, "بهقث", {}, 1e9, 5, { layouts: { ir: { "ب": "f", "ه": "i", "ق": "r", "ث": "e" } }, latin: {}, mine: [], why: why })[0].id === "app:fx" && why["app:fx"] === "keys:ir");
 const items = [{ id: "app:t", title: "Terminal", words: "shell console" }, { id: "panel:wifi", title: "Wi-Fi", words: "wireless network" }, { id: "app:f", title: "Files", words: "folders" }, { id: "app:fx", title: "Firefox", words: "browser web" }, { id: "app:k", title: "كيبورد", words: "" }];
 const ix = indexed(items);
 ok("0245: the index holds every item, folded once", ix.length === 5 && ix[4].t === "کیبورد" && ix[0].it === items[0]);
@@ -773,7 +780,7 @@ const fm = foldMap("Aİك");
 ok("0245: the folded title maps back to the title", fm.s === fold("Aİك") && fm.at.length === fm.s.length && fm.at[0] === 0 && fm.at[fm.at.length - 1] === 2 && foldMap("").s === "");
 ok("0245: a row shrinks to fit a narrow screen, never under its least", fit(2000, 92, 7, 10, 0.6) === 1 && Math.abs(fit(560, 92, 7, 10, 0.6) - (560 - 60) / 644) < 1e-9 && fit(200, 92, 7, 10, 0.6) === 0.6 && fit(500, 92, 0, 10, 0.6) === 1);
 ')
-check "ADR 0245: the menu searches Menu.qml's index, with MenuText.rank" bash -c 'grep -qF "MenuText.rank(root.index, query" "$1" && grep -qF "MenuText.indexed(root.items)" "$1"' _ "$ROOT/shell/services/Menu.qml"
+check "ADR 0245: the menu searches Menu.qml's index, with MenuText.rank" bash -c 'grep -qF "MenuText.rank(root.index, query" "$1" && grep -qF "MenuText.indexed(root.items, root.keys.apps)" "$1"' _ "$ROOT/shell/services/Menu.qml"
 check "ADR 0245: the home's rows shrink to fit the card, never clipped" bash -c 'grep -qF "MenuText.fit(content.width, 92, rowA, 10, 0.6)" "$1" && [[ $(grep -c "well: Math.round(92 \* win.fitA) - 24" "$1") -ge 2 ]] && [[ $(grep -c "Math.round(172 \* win.fitB)" "$1") -ge 3 ]] && grep -qF "Math.round(260 * win.fitB)" "$1"' _ "$LA"
 check "ADR 0245: a page inside the card follows the keyboard's focus (ScrollList)" bash -c 'grep -qF "ScrollList {" "$1" && grep -qF "id: pageScroll" "$1" && ! grep -qE "^\s*Flickable \{" "$1" && grep -qF "onActiveFocusItemChanged" "$2" && grep -qF "root.reveal(f)" "$2"' _ "$LA" "$ROOT/shell/components/ScrollList.qml"
 check "ADR 0245: the tabs come from MenuText.tabs, the strip from them" bash -c 'grep -qF "readonly property var tabs: MenuText.tabs" "$1" && grep -qF "model: Menu.tabs" "$2" && grep -qF "MenuTab {" "$2"' _ "$ROOT/shell/services/Menu.qml" "$LA"
