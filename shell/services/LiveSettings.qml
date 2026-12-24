@@ -114,6 +114,85 @@ Singleton {
             break;
         }
     }
+    // ADR 0311: what this machine has, for MenuText.command: the controls
+    // it can move and the power modes it offers. Read when a command is
+    // typed, never on a frame.
+    function facts() {
+        const ids = ["panel:display", "panel:sound", "panel:wifi", "panel:bluetooth", "toggle:dnd", "toggle:night", "toggle:awake", "toggle:mic", "shell:powermode"];
+        return {
+            has: ids.filter(id => has(MenuText.controlOf(id))),
+            modes: root.profiles.map(p => ({
+                        id: p.id,
+                        label: p.label
+                    }))
+        };
+    }
+    // The setting a command moves, as it is now (MenuText.commandNow).
+    function now(cmd) {
+        if (!cmd)
+            return null;
+        const c = cmd.control;
+        const m = root.profiles.find(p => p.id === chosen(c.what));
+        return {
+            level: c.kind === "slider" ? level(c.what) : null,
+            muted: muted(c.what),
+            on: c.kind === "toggle" ? on(c.what) : false,
+            mode: m ? m.label : ""
+        };
+    }
+    // ADR 0311: a switch as the system says it is, or null before its
+    // first read (Do not disturb), so a command never acts on a guess.
+    function state(what) {
+        if (what === "dnd")
+            return Status.dnd === null || Status.dnd === undefined ? null : Status.dnd === true;
+        return on(what);
+    }
+    // A switch set to `value` by its own setter, never by flipping it.
+    function setOn(what, value) {
+        switch (what) {
+        case "wifi":
+            Status.setWifi(value);
+            break;
+        case "bluetooth":
+            if (root.adapter)
+                root.adapter.enabled = value;
+            break;
+        case "dnd":
+            Status.setDnd(value);
+            break;
+        case "night":
+            Status.setNightLight(value);
+            break;
+        case "awake":
+            if (Toggles.keepAwake !== value)
+                Toggles.toggleKeepAwake();
+            break;
+        case "mic":
+            if (Toggles.micMuted !== value)
+                Toggles.toggleMic();
+            break;
+        }
+    }
+    // ADR 0311: a command, done. A switch is set to what was said, never
+    // flipped blind: "wifi off" with Wi-Fi off changes nothing.
+    function apply(cmd) {
+        if (!cmd || !has(cmd.control))
+            return;
+        const c = cmd.control, op = cmd.op;
+        if (op.level !== undefined || op.by !== undefined) {
+            const to = MenuText.commandLevel(cmd, level(c.what));
+            if (to !== null)
+                setLevel(c.what, to);
+        } else if (op.mute !== undefined) {
+            if (c.what === "volume" && root.sink && root.sink.audio && root.sink.audio.muted !== op.mute)
+                root.sink.audio.muted = op.mute;
+        } else if (op.on !== undefined) {
+            const to = MenuText.commandWrite(op, state(c.what));
+            if (to !== null)
+                setOn(c.what, to);
+        } else if (op.mode !== undefined)
+            choose(c.what, op.mode);
+    }
     // One step from the row's keys (MenuText.controlStep says to where).
     function step(c, dir) {
         if (!c || !has(c))

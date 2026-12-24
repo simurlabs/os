@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (A setting in plain words; ADR 0311)
+
+- Type a setting in the menu and Enter does it: "brightness 40", "volume up", "wifi off", "turn on bluetooth", "night light on", "mute", "mic off", "power saver". The first row says what Enter will do and what the setting is now. Anything else is searched as before; a value the setting does not take, or a setting this machine does not have, is never a command. Brightness never goes under its floor, and the row says so.
+- Tests: `tests/shell_logic_test.sh`.
+
 ### Fixed (The boot disk through device-mapper; ADR 0310)
 
 - Started from a Ventoy stick, the installer knows the stick is the disk it runs from and never offers it: the boot disk is found in sysfs through partitions, device-mapper, LUKS and LVM, and anything uncertain refuses every removable disk instead.

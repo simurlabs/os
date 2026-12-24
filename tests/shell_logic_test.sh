@@ -1081,5 +1081,37 @@ check "0306 (Greptile): the power modes offered are the ones this machine has, a
 check "0306 (Greptile): moving the volume unmutes it, and the speaker icon mutes, as on the Sound tile" bash -c 'grep -qF "root.sink.audio.muted = false;" "$1" && grep -qF "onIconPressed: LiveSettings.toggleMute(root.what)" "$2"' _ "$ROOT/shell/services/LiveSettings.qml" "$LC"
 check "ADR 0306: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0306-a-setting-found-is-the-setting.md" ]] && grep -qF "0306-a-setting-found-is-the-setting.md" "$1/docs/adr/README.md"' _ "$ROOT"
 
+# ---- ADR 0311: a setting in plain words, read by a fixed grammar
+tally < <(js "$M" '
+const ALL = { has: ["panel:display", "panel:sound", "panel:wifi", "panel:bluetooth", "toggle:dnd", "toggle:night", "toggle:awake", "toggle:mic", "shell:powermode"], modes: [{ id: "power-saver", label: "Saver" }, { id: "balanced", label: "Balanced" }] };
+const T = (t, f) => { const c = command(t, f || ALL); return c ? c.title : null; };
+const O = (t, f) => { const c = command(t, f || ALL); return c ? JSON.stringify(c.op) : null; };
+ok("0311: a level in words", T("brightness 40") === "Brightness to 40%" && O("brightness 40") === JSON.stringify({ level: 0.4 }) && T("Volume 75%") === "Volume to 75%" && T("set the brightness to 40 %") === "Brightness to 40%");
+ok("0311: the number first, or in Persian digits, reads the same", T("40 brightness") === "Brightness to 40%" && T("\u06F4\u06F0 brightness") === "Brightness to 40%" && T("brightness \u0664\u0660") === "Brightness to 40%");
+ok("0311: the brightness never goes under its floor, and the row says so", T("brightness 0") === "Brightness to 5%, the lowest" && O("brightness 0") === JSON.stringify({ level: 0.05 }) && T("brightness min") === "Brightness to 5%" && T("volume 0") === "Volume to 0%");
+ok("0311: a number over 100 is no command", T("brightness 400") === null && T("volume 101") === null && T("volume 100") === "Volume to 100%");
+ok("0311: up and down move 10 points", O("volume up") === JSON.stringify({ by: 1 }) && O("turn the brightness down") === JSON.stringify({ by: -1 }));
+ok("0311: a switch set on or off, in any order, hyphen or not", T("wifi off") === "Wi-Fi off" && T("turn off wi-fi") === "Wi-Fi off" && T("Wi-Fi ON") === "Wi-Fi on" && T("bluetooth on") === "Bluetooth on" && T("night light on") === "Night light on" && T("do not disturb on") === "Do not disturb on" && T("keep awake off") === "Keep awake off");
+ok("0311: the longest name wins: night light, not night and a stray word", O("night light off") === JSON.stringify({ on: false }) && command("night light off", ALL).id === "toggle:night");
+ok("0311: the microphone switch is its mute: mic off mutes it", O("mic off") === JSON.stringify({ on: true }) && O("mute the mic") === JSON.stringify({ on: true }) && O("microphone on") === JSON.stringify({ on: false }) && T("unmute mic") === "Unmute the microphone");
+ok("0311: mute and unmute alone are the volume; sound off mutes it", O("mute") === JSON.stringify({ mute: true }) && O("unmute") === JSON.stringify({ mute: false }) && O("sound off") === JSON.stringify({ mute: true }) && command("mute", ALL).id === "panel:sound");
+ok("0311: a power mode by its name, only one this machine offers", T("power saver") === "Power mode: Saver" && T("power mode balanced") === "Power mode: Balanced" && T("power performance") === null);
+ok("0311: a value alone is a search, never a command, except mute and power saver", T("balanced") === null && T("performance") === null && T("40") === null && T("on") === null && T("up") === null);
+ok("0311: a name alone, or anything else in the words, is a search", ["firefox", "brightness", "wifi", "brightness 40 wifi", "brightness 40 40", "wifi off now", "% brightness 40", "brightness % 40", "set", "", "   "].every(t => T(t) === null));
+ok("0311: a value the setting does not take is no command", T("brightness on") === null && T("wifi 40") === null && T("night up") === null && T("mic 40") === null && T("power 40") === null);
+ok("0311: a setting this machine does not have is no command", T("wifi off", { has: ["panel:display"], modes: [] }) === null && T("brightness 40", { has: ["panel:display"], modes: [] }) === "Brightness to 40%" && T("mute", { has: [], modes: [] }) === null && T("power saver", { has: ["shell:powermode"], modes: [] }) === null && command("wifi off", null) === null && command("wifi off", undefined) === null);
+ok("0311: a long line is no command, and costs nothing to read", T("set the brightness to 40 % now please") === null);
+const b = command("brightness down", ALL), v = command("volume up", ALL);
+ok("0311: up and down from where the setting is, held inside its range", commandLevel(v, 0.65) === 0.75 && commandLevel(v, 0.95) === 1 && commandLevel(b, 0.12) === 0.05 && commandLevel(b, 0.333) === 0.23 && commandLevel(v, null) === null && commandLevel(command("brightness 40", ALL), 0.9) === 0.4 && commandLevel(command("wifi off", ALL), 0.5) === null);
+ok("0311: the row says what the setting is now", commandNow(command("brightness 40", ALL), { level: 0.65 }) === "now 65%" && commandNow(command("wifi off", ALL), { on: true }) === "now on" && commandNow(command("mic off", ALL), { on: false }) === "now on" && commandNow(command("mute", ALL), { muted: true }) === "now muted" && commandNow(command("power saver", ALL), { mode: "Balanced" }) === "now Balanced" && commandNow(command("brightness 40", ALL), { level: null }) === "");
+ok("0311 (Greptile): a sign is kept: a negative number is no command, never its positive", ["volume -100", "brightness -5", "volume - 40", "volume -40%", "brightness 40-", "wifi -off"].every(t => T(t) === null) && T("wi-fi off") === "Wi-Fi off" && T("wi_fi off") === "Wi-Fi off" && T("night-light on") === "Night light on");
+ok("0311 (Greptile): a switch is written the value said, also before the system has said its state", commandWrite({ on: false }, null) === false && commandWrite({ on: true }, null) === true && commandWrite({ on: false }, false) === null && commandWrite({ on: true }, false) === true && commandWrite({ on: false }, true) === false && commandWrite({ level: 0.4 }, true) === null);
+ok("0311: a command row is no entry found", found([{ kind: "Command" }, { kind: "Calc" }, { kind: "Panel" }]) === 1);
+')
+check "0311: the menu puts a command first and Enter does it, through the live settings" bash -c 'grep -qF "MenuText.command(text, LiveSettings.facts())" "$1" && grep -qF "LiveSettings.apply(it.command);" "$1" && grep -qF "kind: \"Command\"" "$1"' _ "$LA"
+check "0311: a switch is set to what was said by its own setter, never flipped blind" bash -c 'grep -qF "MenuText.commandWrite(op, state(c.what))" "$1" && grep -qF "Status.setDnd(value);" "$1" && grep -qF "Status.setWifi(value);" "$1" && grep -qF "root.adapter.enabled = value;" "$1" && grep -qF "root.sink.audio.muted = op.mute;" "$1" && grep -qF "MenuText.commandLevel(cmd, level(c.what))" "$1" && ! grep -qE "Process|execDetached" "$1" && ! sed -n "/function apply(cmd)/,/^    }/p" "$1" | grep -qE "flip\\(|toggleMute\\("' _ "$ROOT/shell/services/LiveSettings.qml"
+check "0311: a command row names itself for a screen reader" grep -qF 'isCommand ? modelData.title + ", Enter does it"' "$LA"
+check "ADR 0311: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0311-a-setting-in-plain-words.md" ]] && grep -qF "0311-a-setting-in-plain-words.md" "$1/docs/adr/README.md"' _ "$ROOT"
+
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))
