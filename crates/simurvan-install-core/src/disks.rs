@@ -749,17 +749,63 @@ pub fn boot_disk<E: Exec>(m: &Machine<E>) -> Option<String> {
     if src.is_empty() {
         return None;
     }
-    let src = src.as_str();
-    let pk = m
-        .exec
-        .output("lsblk", &["-n", "-d", "-o", "PKNAME", src])
-        .ok()?;
-    let pk = pk.lines().next().unwrap_or("").trim();
-    if pk.is_empty() {
-        Some(src.to_owned())
-    } else {
-        Some(format!("/dev/{pk}"))
+    whole_disk(m, &src)
+}
+
+/// How many layers [`whole_disk`] walks down before it gives up: a
+/// partition, a few device-mapper or RAID layers, never a loop.
+const MAX_LAYERS: usize = 8;
+
+/// The one whole disk under block device `dev` (ADR 0310), read from
+/// sysfs: a partition's parent, and under a device-mapper or RAID device
+/// (`/dev/mapper/ventoy`, a LUKS or LVM volume, an md array) the whole
+/// disk under each of its `slaves`, which must all be the same one. `None`
+/// when the device is not in sysfs, the stack is deeper than
+/// [`MAX_LAYERS`], or it rests on more than one disk: nothing is guessed,
+/// and the installer refuses every removable disk instead (ADR 0099).
+///
+/// `lsblk -d -o PKNAME` is not used: it names no parent for a
+/// device-mapper device, which made a Ventoy stick's `/dev/mapper/ventoy`
+/// the "boot disk" itself, and the stick under it went unrefused.
+pub fn whole_disk<E: Exec>(m: &Machine<E>, dev: &str) -> Option<String> {
+    // /dev/mapper/NAME is a link to ../dm-N; sysfs knows the kernel name.
+    let name = std::fs::canonicalize(m.path(dev))
+        .ok()
+        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .or_else(|| dev.rsplit('/').next().map(str::to_owned))?;
+    disk_of(m, &name, 0).map(|d| format!("/dev/{d}"))
+}
+
+fn disk_of<E: Exec>(m: &Machine<E>, name: &str, depth: usize) -> Option<String> {
+    if depth > MAX_LAYERS || name.is_empty() || name.contains('/') || name.starts_with('.') {
+        return None;
     }
+    let sys = m.path(&format!("/sys/class/block/{name}"));
+    if !sys.exists() {
+        return None;
+    }
+    if sys.join("partition").exists() {
+        // class/block/sdb1 links to …/block/sdb/sdb1: the parent is the disk.
+        let real = std::fs::canonicalize(&sys).ok()?;
+        let parent = real.parent()?.file_name()?.to_string_lossy().into_owned();
+        return disk_of(m, &parent, depth + 1);
+    }
+    let mut under: Vec<String> = std::fs::read_dir(sys.join("slaves"))
+        .map(|d| {
+            d.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    if under.is_empty() {
+        return Some(name.to_owned()); // a whole disk: nothing under it
+    }
+    under.sort_unstable();
+    let mut disks = under.iter().map(|s| disk_of(m, s, depth + 1));
+    let first = disks.next()??;
+    disks
+        .all(|d| d.as_deref() == Some(first.as_str()))
+        .then_some(first)
 }
 
 #[cfg(test)]
@@ -769,6 +815,102 @@ pub(crate) mod tests {
         reason = "a test fails loudly when its temp dir or fixture cannot be made"
     )]
     use super::*;
+
+    /// sysfs as the kernel lays it out for whole disk `disk` with
+    /// partitions `parts` under `r`: `sys/devices/…/block/<disk>/<part>`
+    /// with its `partition` file, and `sys/class/block/<name>` linking to
+    /// each.
+    pub(crate) fn sys_disk(r: &std::path::Path, disk: &str, parts: &[&str]) {
+        let dir = r.join("sys/devices/pci0000:00/block").join(disk);
+        assert!(std::fs::create_dir_all(&dir).is_ok());
+        assert!(std::fs::create_dir_all(r.join("sys/class/block")).is_ok());
+        let _ = std::os::unix::fs::symlink(&dir, r.join("sys/class/block").join(disk));
+        for p in parts {
+            let pd = dir.join(p);
+            assert!(std::fs::create_dir_all(&pd).is_ok());
+            assert!(std::fs::write(pd.join("partition"), "1\n").is_ok());
+            let _ = std::os::unix::fs::symlink(&pd, r.join("sys/class/block").join(p));
+        }
+    }
+
+    /// A device-mapper device `dm` over `slaves`, named `/dev/mapper/<mapper>`.
+    pub(crate) fn sys_dm(r: &std::path::Path, dm: &str, mapper: &str, slaves: &[&str]) {
+        let dir = r.join("sys/devices/virtual/block").join(dm);
+        assert!(std::fs::create_dir_all(dir.join("slaves")).is_ok());
+        assert!(std::fs::create_dir_all(r.join("sys/class/block")).is_ok());
+        let _ = std::os::unix::fs::symlink(&dir, r.join("sys/class/block").join(dm));
+        for sl in slaves {
+            let _ = std::os::unix::fs::symlink(
+                r.join("sys/class/block").join(sl),
+                dir.join("slaves").join(sl),
+            );
+        }
+        assert!(std::fs::create_dir_all(r.join("dev/mapper")).is_ok());
+        let _ = std::fs::write(r.join("dev").join(dm), "");
+        let _ = std::os::unix::fs::symlink(format!("../{dm}"), r.join("dev/mapper").join(mapper));
+    }
+
+    /// ADR 0310: the whole disk under a device, walked in sysfs through
+    /// partitions and device-mapper layers; anything ambiguous is none.
+    #[test]
+    fn the_whole_disk_is_walked_through_partitions_and_device_mapper() {
+        use crate::fake::Script;
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        sys_disk(r, "sdb", &["sdb1", "sdb2"]);
+        sys_disk(r, "nvme0n1", &["nvme0n1p1"]);
+        sys_disk(r, "sdc", &["sdc1"]);
+        sys_disk(r, "sr0", &[]);
+        // Ventoy's normal mode: the ISO file mapped from the stick itself.
+        sys_dm(r, "dm-0", "ventoy", &["sdb"]);
+        // Ventoy 1.1.18's VentoyPart, and a LUKS volume: over a partition.
+        sys_dm(r, "dm-1", "VentoyPart", &["sdb1"]);
+        sys_dm(r, "dm-2", "root", &["nvme0n1p1"]);
+        // LVM over that LUKS volume: two layers down to the disk.
+        sys_dm(r, "dm-3", "vg-lv", &["dm-2"]);
+        // A volume over two disks: no one boot disk.
+        sys_dm(r, "dm-4", "span", &["nvme0n1p1", "sdc1"]);
+        let m = Machine {
+            root: r.to_path_buf(),
+            exec: Script::default(),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let w = |d: &str| whole_disk(&m, d);
+        assert_eq!(w("/dev/mapper/ventoy").as_deref(), Some("/dev/sdb"));
+        assert_eq!(w("/dev/mapper/VentoyPart").as_deref(), Some("/dev/sdb"));
+        assert_eq!(w("/dev/sdb1").as_deref(), Some("/dev/sdb"));
+        assert_eq!(w("/dev/sdb").as_deref(), Some("/dev/sdb"));
+        assert_eq!(w("/dev/sr0").as_deref(), Some("/dev/sr0"));
+        assert_eq!(w("/dev/mapper/root").as_deref(), Some("/dev/nvme0n1"));
+        assert_eq!(w("/dev/mapper/vg-lv").as_deref(), Some("/dev/nvme0n1"));
+        assert_eq!(w("/dev/mapper/span"), None, "two disks: none guessed");
+        assert_eq!(w("/dev/sdz"), None, "not in sysfs: none guessed");
+        // A loop of layers ends at the limit, never in a stack overflow.
+        sys_dm(r, "dm-8", "a", &["dm-9"]);
+        sys_dm(r, "dm-9", "b", &["dm-8"]);
+        assert_eq!(w("/dev/mapper/a"), None);
+    }
+
+    /// ADR 0310: booted from a Ventoy stick, the medium is Ventoy's
+    /// device-mapper device; the boot disk is the stick under it, refused
+    /// as a target, never the mapper itself (which let the stick be offered).
+    #[test]
+    fn a_ventoy_stick_is_the_boot_disk_through_its_mapper() {
+        use crate::fake::Script;
+        let t = tempfile::tempdir().expect("temp dir");
+        let r = t.path();
+        sys_disk(r, "sdb", &["sdb1", "sdb2"]);
+        sys_dm(r, "dm-0", "ventoy", &["sdb"]);
+        let m = Machine {
+            root: r.to_path_buf(),
+            exec: Script::default().ok(
+                "findmnt -n -o SOURCE /run/archiso/bootmnt",
+                "/dev/mapper/ventoy\n",
+            ),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        assert_eq!(boot_disk(&m).as_deref(), Some("/dev/sdb"));
+    }
 
     const JSON: &str = r#"{"blockdevices":[
       {"path":"/dev/sda","type":"disk","size":16106127360,"model":"SanDisk Ultra  ","serial":"4C53","tran":"usb","rm":true,"ro":false,"fstype":"iso9660","label":"SIMURVAN","mountpoints":[null],
@@ -1029,21 +1171,20 @@ pub(crate) mod tests {
         assert!(std::fs::write(r.join("dev/sda1"), "").is_ok());
         assert!(std::os::unix::fs::symlink("../../sda1", r.join("dev/disk/by-uuid/U")).is_ok());
         assert!(std::fs::write(r.join("proc/cmdline"), "archisosearchuuid=U\n").is_ok());
+        sys_disk(r, "sda", &["sda1"]);
+        sys_disk(r, "sdb", &["sdb1"]);
+        sys_disk(r, "sr0", &[]);
         // Unmounted: findmnt finds nothing and fails.
         let m = Machine {
             root: r.to_path_buf(),
-            exec: Script::default()
-                .fail("findmnt -n -o SOURCE /run/archiso/bootmnt", "")
-                .ok("lsblk -n -d -o PKNAME /dev/sda1", "sda\n"),
+            exec: Script::default().fail("findmnt -n -o SOURCE /run/archiso/bootmnt", ""),
             arch: simurvan_system::Arch::X86_64,
         };
         assert_eq!(boot_disk(&m).as_deref(), Some("/dev/sda"));
         // Mounted: the mount says which.
         let m = Machine {
             root: r.to_path_buf(),
-            exec: Script::default()
-                .ok("findmnt -n -o SOURCE /run/archiso/bootmnt", "/dev/sr0\n")
-                .ok("lsblk -n -d -o PKNAME /dev/sr0", "\n"),
+            exec: Script::default().ok("findmnt -n -o SOURCE /run/archiso/bootmnt", "/dev/sr0\n"),
             arch: simurvan_system::Arch::X86_64,
         };
         assert_eq!(boot_disk(&m).as_deref(), Some("/dev/sr0"));
@@ -1059,8 +1200,7 @@ pub(crate) mod tests {
                 .ok(
                     "findmnt -n -o SOURCE -T /run/simurvan/host/ISO/simurvan.iso",
                     "/dev/sdb1\n",
-                )
-                .ok("lsblk -n -d -o PKNAME /dev/sdb1", "sdb\n"),
+                ),
             arch: simurvan_system::Arch::X86_64,
         };
         assert_eq!(boot_disk(&m).as_deref(), Some("/dev/sdb"));
@@ -1092,6 +1232,7 @@ pub(crate) mod tests {
         put("dev/loop0", "");
         put(&ISO[1..], "");
         put("proc/cmdline", "archisosearchuuid=U quiet\n");
+        sys_disk(&r, "sdb", &["sdb1"]);
         put(
             "run/simurvan/medium-device",
             "/dev/loop0\n7:0\nISO/simurvan.iso\n",
@@ -1118,8 +1259,7 @@ pub(crate) mod tests {
                 .ok(&format!("losetup -r -f --show {ISO}"), "/dev/loop2\n")
                 .ok("blkid -p -o value -s UUID /dev/loop2", "U\n")
                 .ok("losetup -n -O BACK-FILE /dev/loop2", &format!("{ISO}\n"))
-                .ok(&format!("findmnt -n -o SOURCE -T {ISO}"), "/dev/sdb1\n")
-                .ok("lsblk -n -d -o PKNAME /dev/sdb1", "sdb\n"),
+                .ok(&format!("findmnt -n -o SOURCE -T {ISO}"), "/dev/sdb1\n"),
             arch: simurvan_system::Arch::X86_64,
         };
         assert_eq!(

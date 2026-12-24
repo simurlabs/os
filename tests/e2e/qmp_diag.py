@@ -19,6 +19,10 @@ Every step is best effort: a guest that does not answer still leaves the
 VM to be stopped. A second QMP monitor of the same VM (-qmp twice) is
 used, as qmp_shots.py holds the first.
 
+With QMP_DIAG_MODE=disks (ADR 0310) it asks a live system that did come
+up which disks the install would offer: no D, and on tty2 only
+`simurvan-installer --disks` between E2E-DISKS-BEGIN and E2E-DISKS-END.
+
 Usage: qmp_diag.py SOCKET OUT_DIR PREFIX
 QMP_DIAG_PAUSE scales every wait (default 1; the tests use 0).
 """
@@ -44,9 +48,19 @@ LINES = [
 ]
 
 
-def plan(pause: float) -> list:
+# QMP_DIAG_MODE=disks: what the disk screen would offer (ADR 0310).
+DISK_LINES = [
+    "root",
+    "echo E2E-DISKS-BEGIN >/dev/ttyS0",
+    "simurvan-installer --disks >/dev/ttyS0 2>/dev/ttyS0",
+    "echo E2E-DISKS-END >/dev/ttyS0",
+]
+
+
+def plan(pause: float, mode: str = "diag") -> list:
     """The diagnosis as (QMP command or None, seconds to wait after)."""
     out = []
+    lines = DISK_LINES if mode == "disks" else LINES
 
     def key(chord: list, wait: float = 0.05) -> None:
         out.append(({"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": k} for k in chord]}}, wait * pause))
@@ -54,15 +68,16 @@ def plan(pause: float) -> list:
     def shot(name: str) -> None:
         out.append(({"execute": "screendump", "arguments": {"filename": name, "format": "png"}}, 0))
 
-    key(["d"], 2)
-    shot("details")
+    if mode != "disks":
+        key(["d"], 2)
+        shot("details")
     key(["ctrl", "alt", "f2"], 3)
-    for i, line in enumerate(LINES):
+    for i, line in enumerate(lines):
         for chord in keys_of(line):
             key(chord)
         # The login prompt and the journal take their time.
-        key(["ret"], 3 if i == 0 else 8 if "journalctl" in line else 1)
-    shot("tty2")
+        key(["ret"], 3 if i == 0 else 8 if "journalctl" in line or "--disks" in line else 1)
+    shot("disks" if mode == "disks" else "tty2")
     return out
 
 
@@ -72,6 +87,7 @@ def main() -> int:
         return 2
     path, out, prefix = sys.argv[1:4]
     pause = float(os.environ.get("QMP_DIAG_PAUSE", "1"))
+    mode = os.environ.get("QMP_DIAG_MODE", "diag")
     os.makedirs(out, exist_ok=True)
     try:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -92,7 +108,7 @@ def main() -> int:
 
         f.readline()  # greeting
         call({"execute": "qmp_capabilities"})
-        for cmd, wait in plan(pause):
+        for cmd, wait in plan(pause, mode):
             if cmd["execute"] == "screendump":
                 name = cmd["arguments"]["filename"]
                 cmd = {**cmd, "arguments": {**cmd["arguments"], "filename": os.path.join(out, f"{prefix}-{name}.png")}}

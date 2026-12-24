@@ -532,5 +532,76 @@ check "and says why" grep -q 'the password was never typed while the screen was 
 python3 "$ROOT/tests/e2e/check_handoff.py" --held "$work/nonexistent.tsv" 2>/dev/null
 check "a TSV that cannot be read is 2, never a pass" test $? -eq 2
 
+# ADR 0310, Greptile on #367: the Enter keys sent again and again for
+# Ventoy's menu stop once the runner asks (QMP_TYPE_STOP_FILE), and the ack
+# says no key is still on its way, so the runner's own typing on tty2 is
+# never cut by one. A stand-in monitor that writes down each key it gets.
+cat >"$work/keys-monitor.py" <<'PY'
+import json
+import os
+import socket
+import sys
+import time
+
+path, keys, seconds = sys.argv[1], sys.argv[2], float(sys.argv[3])
+server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+server.bind(path)
+server.listen(1)
+conn, _addr = server.accept()
+stream = conn.makefile("rw")
+stream.write(json.dumps({"QMP": {"version": {}, "capabilities": []}}) + "\n")
+stream.flush()
+end = time.time() + seconds
+for line in stream:
+    command = json.loads(line)
+    if command.get("execute") == "send-key":
+        with open(keys, "a", encoding="ascii") as k:
+            k.write("%.3f\n" % time.time())
+    elif command.get("execute") == "screendump":
+        with open(command["arguments"]["filename"], "wb") as picture:
+            picture.write(b"same")
+    stream.write(json.dumps({"return": {}}) + "\n")
+    stream.flush()
+    if time.time() >= end:
+        break
+conn.close()
+server.close()
+os.unlink(path)
+PY
+rm -rf -- "$work/shots" "$work/qmp.sock" "$work/keys" "$work/stop" "$work/stop.ack"
+: >"$work/serial.log"
+python3 "$work/keys-monitor.py" "$work/qmp.sock" "$work/keys" 10 &
+monitor_pid=$!
+QMP_TYPE_TEXT='' QMP_TYPE_START=0 QMP_TYPE_EVERY=0.2 QMP_TYPE_STOP_FILE=$work/stop \
+    timeout 30 python3 "$SHOTS" "$work/qmp.sock" "$work/shots" vm 0.05 "$work/serial.log" &
+helper=$!
+sleep 1.5
+check "Ventoy keys: Enter is sent again and again before the stop" test "$(wc -l <"$work/keys" 2>/dev/null || echo 0)" -ge 3
+: >"$work/stop"
+for ((i = 0; i < 60; i++)); do [[ -e $work/stop.ack ]] && break; sleep 0.05; done
+check "Ventoy keys: the stop is acknowledged" grep -qx stopped "$work/stop.ack"
+acked=$(date +%s.%N)
+sleep 1.5
+check "Ventoy keys: no key is sent after the ack" python3 - "$work/keys" "$acked" <<'PY'
+import sys
+times = [float(l) for l in open(sys.argv[1], encoding="ascii")]
+sys.exit(0 if all(t <= float(sys.argv[2]) for t in times) else 1)
+PY
+wait "$helper"
+check "Ventoy keys: the helper still ends with the VM" test $? -eq 0
+wait "$monitor_pid" 2>/dev/null
+monitor_pid=
+# The medium E2E hands the stop file to the helper and stops the keys on a
+# line before it types the disk check.
+# shellcheck disable=SC2016  # the strings searched for are code, not expansions
+medium_stops_keys_first() { # medium_stops_keys_first FILE
+    local f=$1 stop disks
+    grep -qF 'QMP_TYPE_STOP_FILE=$WORK/keys-stop-$name' "$f" || return 1
+    stop=$(grep -nF 'stop_keys "$name" "$shooter"' "$f" | head -n1 | cut -d: -f1)
+    disks=$(grep -nF 'QMP_DIAG_MODE=disks' "$f" | head -n1 | cut -d: -f1)
+    [[ -n $stop && -n $disks ]] && ((stop < disks))
+}
+check "the medium E2E stops the keys before the disk check" medium_stops_keys_first "$ROOT/tests/e2e/medium-x86_64.sh"
+
 echo "$PASS passed, $FAIL failed"
 ((FAIL == 0))
