@@ -163,7 +163,7 @@ FocusScope {
                     Layout.preferredWidth: 1
                     implicitHeight: root.tileHeight
                     radius: Theme.radiusSmall
-                    color: tileMouse.containsMouse ? Theme.raised : Theme.surface
+                    color: tileMouse.containsMouse ? Qt.tint(Theme.surface, Theme.glassHover) : Theme.surface
                     border.color: Theme.border
                     border.width: Theme.borderWidth
                     Accessible.role: Accessible.Button
@@ -411,7 +411,7 @@ FocusScope {
                                         width: entry.width
                                         height: 34
                                         radius: Theme.radiusSmall
-                                        color: on ? Theme.accentSoft : rowMouse.containsMouse ? Theme.raised : "transparent"
+                                        color: on ? Theme.accentSoft : rowMouse.containsMouse ? Theme.glassHover : "transparent"
                                         border.color: on ? Theme.accent : "transparent"
                                         border.width: on ? 2 : 0
                                         onOnChanged: if (on) Qt.callLater(() => flick.keepInView(keyRow))

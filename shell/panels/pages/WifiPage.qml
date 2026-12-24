@@ -500,7 +500,7 @@ FocusScope {
                     width: chipText.implicitWidth + 18
                     height: 28
                     radius: Theme.radiusSmall
-                    color: on ? Theme.accent : chipHover.hovered ? Theme.raised : "transparent"
+                    color: on ? Theme.accent : chipHover.hovered ? Theme.glassHover : "transparent"
                     border.color: on ? Theme.accent : Theme.border
                     border.width: Theme.borderWidth
                     Accessible.role: Accessible.RadioButton

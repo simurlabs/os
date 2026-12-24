@@ -304,7 +304,7 @@ FocusScope {
                             height: grid.tile
                             radius: Theme.radiusSmall
                             visible: day.inMonth
-                            color: day.isToday ? Theme.accent : day.isChosen ? Theme.raised : dayMouse.containsMouse ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.75) : Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.32)
+                            color: day.isToday ? Theme.accent : day.isChosen ? Theme.raised : dayMouse.containsMouse ? Qt.tint(Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.32), Theme.glassHover) : Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.32)
                             Behavior on color {
                                 ColorAnimation {
                                     duration: Theme.motion

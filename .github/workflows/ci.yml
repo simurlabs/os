@@ -118,6 +118,8 @@ jobs:
       - run: bash tests/shell_hci_test.sh
       # ADR 0295: every panel opens on its own icon.
       - run: bash tests/shell_panel_icons_test.sh
+      # ADR 0298: the shell answers in glass.
+      - run: bash tests/shell_glass_test.sh
       # ADR 0201: the Battery panel.
       - run: bash tests/shell_battery_test.sh
       # ADR 0203: the Display panel.

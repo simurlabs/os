@@ -79,6 +79,21 @@ Singleton {
     readonly property int motionSlow: reducedMotion ? 0 : 200
     readonly property int curve: Easing.OutQuint
 
+    // ADR 0298: one language for how anything answers the pointer and the
+    // keys, our own: glass tinted by the text's colour, lit from above, with
+    // a soft light that follows the pointer; the keyboard's cursor in the
+    // accent, so it is never mistaken for the pointer.
+    readonly property color glassHover: Qt.alpha(text, 0.07)
+    readonly property color glassEdge: Qt.alpha(text, 0.20)
+    readonly property color glassSheen: Qt.alpha(text, 0.12)
+    readonly property color glassLight: Qt.alpha(text, 0.10)
+    readonly property color glassPressed: Qt.alpha(text, 0.13)
+    readonly property color cursorFill: Qt.alpha(accent, 0.12)
+    readonly property color cursorEdge: Qt.alpha(accent, 0.55)
+    // Arriving is quick, leaving is soft (ADR 0298).
+    readonly property int glassIn: reducedMotion ? 0 : 90
+    readonly property int glassOut: reducedMotion ? 0 : 240
+
     // The Themes room (ADR 0251) tries a theme on: the whole shell wears
     // it until it is kept or put back. The theme in use waits in `worn`;
     // a change to the theme file meanwhile updates what is put back.

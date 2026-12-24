@@ -637,7 +637,7 @@ FocusScope {
                             width: chipRow.implicitWidth + 20
                             height: 30
                             radius: Theme.radiusSmall
-                            color: chosen ? Theme.accentSoft : chipMouse.containsMouse ? Theme.raised : "transparent"
+                            color: chosen ? Theme.accentSoft : chipMouse.containsMouse ? Theme.glassHover : "transparent"
                             border.width: Theme.borderWidth
                             border.color: chosen ? Theme.accent : Theme.border
                             Row {

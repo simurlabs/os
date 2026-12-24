@@ -94,6 +94,8 @@ QtObject {
     property color danger: "#e0565b"
     property color dangerSoft: "#4a2224"
     property color success: "#7fbf7a"
+    property color glassHover: Qt.alpha(text, 0.07)
+    property color glassPressed: Qt.alpha(text, 0.13)
     property int borderWidth: 1
     property int radiusSmall: 8
     property int radiusInner: 12
@@ -462,7 +464,7 @@ Item {
             compare(menu.zone, "search");
             verify(soundTile.selected);
             compare(menu.rings(), "", "back in the search no tile rings");
-            verify(Qt.colorEqual(soundTile.color, Qt.lighter(Theme.raised, 1.12)), "the chosen LiveTile shows a lifted tone instead");
+            verify(Qt.colorEqual(soundTile.color, Qt.tint(Theme.raised, Theme.glassHover)), "the chosen LiveTile shows the glass tint instead");
         }
         function test_7_space_on_the_sound_tile_mutes() {
             menu.at = 1;

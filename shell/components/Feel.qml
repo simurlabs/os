@@ -1,43 +1,117 @@
 import QtQuick
 import qs.services
 
-// How a panel row answers (ADR 0200). It sits behind the row's content and
-// gives every row the same answers, so a person never wonders what happened:
-//  - chosen: a quiet square fill, never an edge at the row's start;
-//  - under the pointer: a fainter fill;
+// How a panel row answers (ADR 0200, 0298). It sits behind the row's
+// content and gives every row the same answers, so a person never wonders
+// what happened:
+//  - under the pointer: glass (ADR 0298), the text's colour at 7 % with a
+//    1 px edge, lit from above by a finer line, and a soft light that
+//    follows the pointer across the row;
+//  - pressed: the glass a little deeper;
+//  - chosen by the keys: the accent's glass and edge, never the pointer's;
 //  - busy: a short line running along the row's foot while the system
 //    works (connecting, pairing), so waiting is never silent;
 //  - armed: a red fill when a second press would undo something.
-// Colours ease over Theme.motion; none with reduced motion.
+// The glass arrives quickly and leaves softly; none with reduced motion.
 Item {
     id: root
     property bool selected: false
     property bool busy: false
     property bool armed: false
-    // ADR 0297 (Saman, 2026-12-24): for the rows that ask for it (Wi-Fi),
-    // under the pointer a very soft glass: the text's colour at 8 % with a
-    // 1 px edge of it at 25 %, rounded like the fill.
-    property bool ring: false
+    // Kept for rows that set it (ADR 0297); every row wears the glass now.
+    property bool ring: true
     readonly property bool hovered: hover.hovered
+    readonly property bool lit: hovered && !armed
     anchors.fill: parent
     anchors.leftMargin: -8
     anchors.rightMargin: -8
     z: -1
 
-    HoverHandler { id: hover }
+    HoverHandler {
+        id: hover
+    }
+    TapHandler {
+        id: press
+        gesturePolicy: TapHandler.WithinBounds
+        grabPermissions: PointerHandler.ApprovesTakeOverByAnything
+    }
 
     Rectangle {
+        id: glass
         anchors.fill: parent
         // Softly rounded inside the square panel (ADR 0246).
         radius: Theme.radiusSmall
-        color: root.armed ? Theme.dangerSoft
-             : root.selected ? Theme.raised
-             : root.hovered && root.ring ? Qt.alpha(Theme.text, 0.08)
-             : root.hovered ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.5)
-             : "transparent"
-        border.width: root.ring && root.hovered && !root.armed && !root.selected ? 1 : 0
-        border.color: Qt.alpha(Theme.text, 0.25)
-        Behavior on color { ColorAnimation { duration: Theme.motion } }
+        color: root.armed ? Theme.dangerSoft : root.selected ? Theme.cursorFill : root.lit && press.pressed ? Theme.glassPressed : root.lit ? Theme.glassHover : "transparent"
+        border.width: root.armed ? 0 : 1
+        border.color: root.selected ? Theme.cursorEdge : root.lit ? Theme.glassEdge : "transparent"
+        Behavior on color {
+            ColorAnimation {
+                duration: root.lit || root.selected ? Theme.glassIn : Theme.glassOut
+            }
+        }
+        Behavior on border.color {
+            ColorAnimation {
+                duration: root.lit || root.selected ? Theme.glassIn : Theme.glassOut
+            }
+        }
+    }
+    // Lit from above: a finer line just inside the top edge, fading out
+    // toward the ends.
+    Rectangle {
+        anchors.top: parent.top
+        anchors.topMargin: 1
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: parent.width - 2 * Theme.radiusSmall
+        height: 1
+        opacity: root.lit && !root.selected ? 1 : 0
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop {
+                position: 0
+                color: "transparent"
+            }
+            GradientStop {
+                position: 0.5
+                color: Theme.glassSheen
+            }
+            GradientStop {
+                position: 1
+                color: "transparent"
+            }
+        }
+        Behavior on opacity {
+            OpacityAnimator {
+                duration: root.lit ? Theme.glassIn : Theme.glassOut
+            }
+        }
+    }
+    // The light that follows the pointer: a soft round glow, clipped to
+    // the row.
+    Item {
+        anchors.fill: parent
+        anchors.margins: 1
+        clip: true
+        opacity: root.lit && !root.selected && !Theme.reducedMotion ? 1 : 0
+        Behavior on opacity {
+            OpacityAnimator {
+                duration: root.lit ? Theme.glassIn : Theme.glassOut
+            }
+        }
+        // ADR 0298: the shell's own radial light (Light.qml), still,
+        // centred on the pointer; built only for the row under the
+        // pointer, so a list of rows costs nothing at rest.
+        Loader {
+            active: root.hovered && !Theme.reducedMotion
+            sourceComponent: Light {
+                tint: Theme.text
+                size: 180
+                strength: 0.10
+                drift: 0
+                period: 0
+                cx: hover.point.position.x - 1
+                cy: hover.point.position.y - 1
+            }
+        }
     }
 
     // Working: a quarter-wide line crossing the foot, again and again.
@@ -49,7 +123,7 @@ Item {
         height: 2
         color: Theme.accent
         x: 0
-        NumberAnimation on x {
+        XAnimator on x {
             running: root.busy && !Theme.reducedMotion
             loops: Animation.Infinite
             from: -run.width

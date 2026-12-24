@@ -342,7 +342,7 @@ FocusScope {
                                     radius: Theme.radiusSmall
                                     // Fills only: the keyboard's chip a soft
                                     // accent; one already added says so.
-                                    color: cursor ? Theme.accentSoft : chipHover.hovered ? Theme.raised : Theme.surface
+                                    color: cursor ? Theme.accentSoft : chipHover.hovered ? Qt.tint(Theme.surface, Theme.glassHover) : Theme.surface
                                     Accessible.role: Accessible.Button
                                     Accessible.name: modelData.title + (modelData.added ? ", added" : "")
                                     HoverHandler {

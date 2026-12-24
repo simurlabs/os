@@ -305,7 +305,7 @@ FocusScope {
                     width: rowsList.width
                     height: 48
                     radius: Theme.radiusSmall
-                    color: on ? Theme.accentSoft : rowMouse.containsMouse ? Theme.raised : "transparent"
+                    color: on ? Theme.accentSoft : rowMouse.containsMouse ? Theme.glassHover : "transparent"
                     onOnChanged: if (on) Qt.callLater(() => rowsList.reveal(row))
                     Accessible.role: Accessible.Button
                     Accessible.name: ProjectLogic.base(modelData.path) + (modelData.project ? ", project " + modelData.project : "")
