@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (A login gate for the AMD EPYC 9V74; ADR 0305)
+
+- The install test's login timing holds an AMD EPYC 9V74 runner to its own gate (6000 ms, from its first run of 4636 ms) instead of the default meant for faster runners.
+
 ## [0.1.0-alpha.2] - 2026-12-24
 
 ### Changed (Glass sliders; ADR 0302)
