@@ -399,15 +399,16 @@ function controlStep(c, value, dir, options) {
 // between the menu's places (ADR 0306):
 //   Left, Right: step a slider (drawn left to right in every language) or
 //     a choice (as drawn: mirrored right to left), from the rows, or from
-//     the search field only with the caret at the end of the words, so
-//     the arrows still edit them;
+//     the search field only with the caret at the end of the words and
+//     nothing selected, so the arrows still edit them; never with Shift,
+//     which selects text in the field (and steps nothing on the rows);
 //   Enter: flips a switch; Shift+Enter opens the setting's panel by its
 //     name, never the entry's own action (which flips a switch);
 //   Space: flips a switch on the rows (in the search field it types).
 // { step: 1 | -1 }, { flip: true }, { open: panel }, {} (taken, nothing
 // to do: Shift+Enter on a setting with no panel), or null for the rest.
 // `s` is { control, name (keyName, not mirrored), shift, zone,
-// caretAtEnd, rtl }.
+// caretAtEnd, selected (text selected in the field), rtl }.
 function controlKey(s) {
     const c = s.control;
     if (!c) return null;
@@ -417,7 +418,7 @@ function controlKey(s) {
     }
     if (s.name === "space")
         return c.kind === "toggle" && s.zone === "body" ? { flip: true } : null;
-    if ((s.name === "left" || s.name === "right") && c.kind !== "toggle" && (s.zone === "body" || s.caretAtEnd)) {
+    if ((s.name === "left" || s.name === "right") && c.kind !== "toggle" && !s.shift && (s.zone === "body" || (s.caretAtEnd && !s.selected))) {
         const right = c.kind === "choice" ? screenArrow(s.name, s.rtl) === "right" : s.name === "right";
         return { step: right ? 1 : -1 };
     }
