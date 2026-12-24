@@ -31,7 +31,10 @@ Item {
     }
     onTextChanged: {
         const a = number(shown), b = number(text);
-        direction = isNaN(a) || isNaN(b) || a === b ? 0 : (b > a ? 1 : -1);
+        // Only digits may roll: when anything else changes (a unit, a sign),
+        // the whole new reading is simply there.
+        const same = String(shown).replace(/[0-9]/g, "") === String(text).replace(/[0-9]/g, "");
+        direction = !same || isNaN(a) || isNaN(b) || a === b ? 0 : (b > a ? 1 : -1);
         shown = text;
     }
 
