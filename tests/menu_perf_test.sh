@@ -23,15 +23,12 @@
 #     cycles (at most 12 MiB). Software rendering is not a GPU: these are
 #     gates against regressions, not the design targets of ADR 0245.
 #  4. No process on open (MENU_PERF_EXEC=1, the same compositor; needs
-#     strace; ADR 0312):
-#     the shell started under `strace -f -e trace=execve`, left idle
-#     for 62 s, longer than its longest timer that starts a program (what
-#     it runs on its own: a status read, an agent retried), then the menu
-#     opened and closed 50 times, each open drawn. Every program the shell
-#     starts in those 50 opens must be one it also started idle, and no
-#     more often than idle (at its idle rate, plus two): a program run on
-#     open would come 50 times, or be one idle never ran, which fails even
-#     once.
+#     strace; ADR 0312): the same shell run twice under
+#     `strace -f -e trace=execve`, every program it starts timed from the
+#     shell's own start: once with the menu opened and closed 50 times
+#     (each open drawn), once left alone for the same span. The shell's
+#     timers keep one clock in both runs, so a program the opens run
+#     starts more often than the control run, even once, fails.
 #
 #   tests/menu_perf_test.sh [SIMURVAN_BINARY]
 #
@@ -398,25 +395,37 @@ PY
     wait "$qs" 2>/dev/null
 fi
 
-# 4. No process on open (ADR 0312): the shell under strace, every program
-# it starts written down with the time, idle first, then 50 opens. Its own
-# CI step, which fails on a pull request too: a count is not noise.
+# 4. No process on open (ADR 0312): the same shell twice under strace,
+# every program it starts written down with the time since the shell
+# started. Run "opens" opens and closes the menu 50 times; run "control"
+# does nothing in the same span. The shell's own timers (a status read,
+# an agent retried with a growing wait, the update check two minutes
+# after start) keep the same clock in both, so whatever the opens start
+# is what run "opens" has over run "control". Its own CI step, which
+# fails on a pull request too: a count is not noise.
 if [[ ${MENU_PERF_EXEC:-0} == 1 ]]; then
     if ! command -v strace >/dev/null; then
         ok "strace is there to see what the shell starts" 1
     else
-        SIMURVAN_PERF=1 QT_QPA_PLATFORM=wayland strace -f -qq -ttt -e trace=execve -e signal=none -o "$work/exec.log" \
-            qs -p "${MENU_PERF_SHELL:-$ROOT/shell}" --no-duplicate >"$work/qs2.log" 2>&1 &
-        qs=$!
-        sleep "${MENU_PERF_SETTLE:-8}"
-        ipc launcher; sleep 0.6; ipc launcher; sleep 0.4
-        # Idle at least as long as the shell's longest timer that starts a
-        # program (60 s, Appearance's hourly theme tick), so a timer's
-        # program is in the idle sample, never only in the opens.
-        t0=$(date +%s.%N)
-        sleep "${MENU_PERF_IDLE:-62}"
+        # traced NAME: the shell under strace into $work/exec-NAME.log;
+        # sets $qs (strace) and $shell (the shell it runs).
+        traced() {
+            SIMURVAN_PERF=1 QT_QPA_PLATFORM=wayland strace -f -qq -ttt -e trace=execve -e signal=none -o "$work/exec-$1.log" \
+                qs -p "${MENU_PERF_SHELL:-$ROOT/shell}" --no-duplicate >"$work/qs-$1.log" 2>&1 &
+            qs=$!
+            shell=
+            for _ in $(seq 1 50); do
+                shell=$(pgrep -P "$qs" | head -1)
+                [[ -n $shell ]] && break
+                sleep 0.1
+            done
+            sleep "${MENU_PERF_SETTLE:-8}"
+            ipc launcher; sleep 0.6; ipc launcher; sleep 0.4
+        }
+        stop() { kill "$shell" 2>/dev/null; wait "$qs" 2>/dev/null; }
+        traced opens
         t1=$(date +%s.%N)
-        drawn0=$(grep -c "simurvan-menu: drawn" "$work/qs2.log")
+        drawn0=$(grep -c "simurvan-menu: drawn" "$work/qs-opens.log")
         calls=0
         for _ in $(seq 1 50); do
             ipc launcher && calls=$((calls + 1))
@@ -425,52 +434,58 @@ if [[ ${MENU_PERF_EXEC:-0} == 1 ]]; then
             sleep 0.3
         done
         t2=$(date +%s.%N)
-        sleep 1
+        sleep 3
         # The opens must have happened (Greptile on #369): every call
         # answered, the shell still running, and 50 menus drawn, so an
         # empty count is a measurement and never a shell that was not there.
-        drawn=$(($(grep -c "simurvan-menu: drawn" "$work/qs2.log") - drawn0))
-        check "the shell ran through the 50 opens under strace" kill -0 "$qs"
+        drawn=$(($(grep -c "simurvan-menu: drawn" "$work/qs-opens.log") - drawn0))
+        check "the shell ran through the 50 opens under strace" kill -0 "${shell:-0}"
         check "all 100 calls to open and close answered ($calls)" test "$calls" = 100
         check "the menu drew on all 50 opens under strace ($drawn)" test "$drawn" -ge 50
-        verdict=$(python3 - "$work/exec.log" "$t0" "$t1" "$t2" <<'PY'
+        stop
+        # The control run, as long as the opens run lasted after its start.
+        start=$(awk 'NR == 1 { print $2; exit }' "$work/exec-opens.log")
+        span=$(python3 -c 'import sys; print(round(float(sys.argv[2]) - float(sys.argv[1]) + 3, 1))' "${start:-0}" "$t2")
+        traced control
+        sleep "$(python3 -c 'import sys; print(max(0, float(sys.argv[1]) - 9))' "$span")"
+        stop
+        verdict=$(python3 - "$work/exec-opens.log" "$work/exec-control.log" "$t1" "$t2" <<'PY'
 import collections, re, sys
-log, t0, t1, t2 = sys.argv[1], *map(float, sys.argv[2:])
+opens_log, control_log, t1, t2 = sys.argv[1], sys.argv[2], float(sys.argv[3]), float(sys.argv[4])
 # One line per execve: "PID SECONDS execve("/path", ["argv0", "arg1", ...], ...".
-# A program is its path and first two arguments ("simurvan dnd status").
+# A program is its file and first two arguments ("simurvan dnd status").
 line = re.compile(r'^\d+\s+(\d+\.\d+)\s+execve\("([^"]*)", \[(.*?)\]')
-idle, opens = collections.Counter(), collections.Counter()
-first = True
-traced = False
-for l in open(log, errors="replace"):
-    m = line.match(l)
-    if not m:
-        continue
-    t, path = float(m.group(1)), m.group(2)
-    if first:
-        first = traced = True  # the shell itself: the trace works
-        first = False
-        continue
-    args = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(3))[1:3]
-    what = " ".join([path.rsplit("/", 1)[-1]] + args)
-    if t0 <= t < t1:
-        idle[what] += 1
-    elif t1 <= t < t2:
-        opens[what] += 1
-scale = (t2 - t1) / (t1 - t0)
-# A program the idle shell never ran fails at once, even run once; the
-# allowance (its idle rate, plus two) is only for programs on timers
-# (Greptile on #369).
-bad = [f"{w} x{n} (idle x{idle[w]})" for w, n in sorted(opens.items()) if idle[w] == 0 or n > idle[w] * scale + 2]
-if not traced:
+def programs(log):
+    """(seconds since the shell started, program) for every program it ran."""
+    out, start = [], None
+    for l in open(log, errors="replace"):
+        m = line.match(l)
+        if not m:
+            continue
+        t, path = float(m.group(1)), m.group(2)
+        if start is None:
+            start = t  # the shell itself: the trace works
+            continue
+        args = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(3))[1:3]
+        out.append((t - start, " ".join([path.rsplit("/", 1)[-1]] + args)))
+    return start, out
+start, ran = programs(opens_log)
+cstart, cran = programs(control_log)
+if start is None or cstart is None:
     print("bad 0 the trace saw not even the shell start")
-else:
-    print(("ok " if not bad else "bad ") + f"{sum(opens.values())} (idle {sum(idle.values())}) " + "; ".join(bad))
+    sys.exit()
+a, b = t1 - start, t2 - start
+during = collections.Counter(w for t, w in ran if a <= t < b)
+# The control run's span is 2 s wider each side: two runs of one shell
+# keep their timers within that of each other.
+control = collections.Counter(w for t, w in cran if a - 2 <= t < b + 2)
+bad = [f"{w} x{n} (control x{control[w]})" for w, n in sorted(during.items()) if n > control[w]]
+print(("ok " if not bad else "bad ") + f"{sum(during.values())} (control {sum(control.values())}) " + "; ".join(bad))
 PY
 )
         echo "info: programs started in 50 opens: ${verdict#* }"
         [[ $verdict == ok* ]]
-        ok "the menu starts no program on open: 50 opens run nothing the idle shell does not" $?
+        ok "the menu starts no program on open: 50 opens run nothing the same shell left alone does not" $?
     fi
 fi
 

@@ -24,19 +24,23 @@ frame, and that check only warns on a pull request (ADR 0265).
 ## Decision
 
 1. **A count, not a time.** `tests/menu_perf_test.sh` part 4
-   (`MENU_PERF_EXEC=1`) starts the shell under
-   `strace -f -ttt -e trace=execve`, opens and closes the menu once to warm
-   it, leaves it idle for 62 s (longer than the shell's longest timer
-   that starts a program, Appearance's 60 s theme tick, so every timer's
-   program is in the idle sample), then opens and closes it 50 times
-   through IPC. Each program started is named by its file and first two
-   arguments.
-2. **The idle shell is the baseline.** The shell runs programs on its own
-   timers, so "none at all" would fail on chance. A program started in the
-   50 opens must be one the idle shell also started; one it never ran
-   fails even once (a status read on open behind a cooldown). A program
-   it did run may come no more often than its idle rate over the same
-   time, plus two; a program run on every open comes 50 times.
+   (`MENU_PERF_EXEC=1`) runs the shell under
+   `strace -f -ttt -e trace=execve` and names each program it starts by
+   its file and first two arguments, timed from the shell's own start.
+2. **The same shell left alone is the baseline.** The shell runs
+   programs on its own timers: a status read, the Bluetooth agent retried
+   with a growing wait, the update check two minutes after start
+   (`Updates.qml`). A sample taken while idle and compared with a later
+   sample of opens fails on these by chance (Greptile on #369: the update
+   check fell only in the opens). So the shell runs twice on one
+   schedule: run "opens" opens it once to warm it, then opens and closes
+   the menu 50 times over IPC; run "control" opens it once and is left
+   alone for the same span since its start. The timers keep one clock in
+   both runs, so what the opens start is what run "opens" has over run
+   "control". Any program run "opens" starts more often than run
+   "control" did in the same span (widened 2 s each side for the two
+   runs' drift) fails, even once: a program run on every open comes 50
+   times, one run once behind a cooldown comes once.
 3. **The opens must be seen happening.** If strace did not record even
    the shell's own start, the check fails. All 100 IPC calls must answer,
    the shell must still run after them, and the shell must log 50 menus
@@ -48,13 +52,20 @@ frame, and that check only warns on a pull request (ADR 0265).
 
 ## Tests
 
-The step itself, run here: on main, 0 programs in 50 opens. With one
-`Quickshell.execDetached(["true"])` added to the menu's open (a copy of
-the shell, `MENU_PERF_SHELL`), it fails: `true x50 (idle x0)`. With it
-on the 10th open only, it fails: `true x1 (idle x0)` (it passed before the
-Greptile fix). With the menu's IPC open made to do nothing, it fails: no
-menu drawn in 50 opens (it passed before, on an empty count). Part 1
-checks CI runs it in a step of its own; the record is indexed.
+The step itself, run here, each on a copy of the shell
+(`MENU_PERF_SHELL`):
+
+- main: 0 programs in 50 opens (control 0): passes.
+- `Quickshell.execDetached(["true"])` on every open: fails, `true x50`.
+- The same on the 10th open only: fails, `true x1 (control x0)` (an
+  allowance of two would have passed it).
+- The menu's IPC open made to do nothing: fails, no menu drawn in 50
+  opens (an empty count passed before).
+- A program started by the shell's own one-shot timer 30 s after start,
+  inside the opens: passes, `1 (control 1)` (a sample taken while idle
+  failed it).
+
+Part 1 checks CI runs it in a step of its own; the record is indexed.
 
 Not checked: a real session (in headless sway there is no Wi-Fi, no
 Bluetooth and no compositor IPC, so programs started only there are not
