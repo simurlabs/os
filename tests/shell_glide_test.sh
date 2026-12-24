@@ -35,6 +35,7 @@ ok("GlideGlass: the light is built only while shown, at the row's pointer", "act
 ok("ScrollList: every list glides by default, with one GlideGlass", "property bool glide: true" in sl and sl.count("GlideGlass {") == 1)
 ok("ScrollList: waits over the gap between rows (70 ms) before letting go", "function glideAway(feel)" in sl and "interval: 70" in sl and "leaving.stop();" in sl)
 ok("ScrollList: the glass follows its row when rows come or go", "onImplicitHeightChanged: root.glideRefresh()" in sl)
+ok("ScrollList: a refresh only moves the glass, so a row just left is still let go", "glideTarget && glidePlace(glideTarget)" in sl and "leaving.stop()" not in sl.split("function glidePlace")[1].split("function glideAway")[0])
 ok("Feel: in a gliding list a row hands its hover to the list and wears none of its own",
    "list.glideTo(root);" in feel and "list.glideAway(root);" in feel and "readonly property bool lit: hovered && !armed && !list" in feel)
 ok("Feel: a row tells the glass where the pointer is", "readonly property point pointer: hover.point.position" in feel)

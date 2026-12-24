@@ -19,14 +19,19 @@ Flickable {
     property bool glide: true
     property Item glideTarget: null
     function glideTo(feel) {
-        const p = feel.mapToItem(col, 0, 0);
-        glass.at = Qt.rect(col.x + p.x, col.y + p.y, feel.width, feel.height);
+        glidePlace(feel);
         leaving.stop();
         glideTarget = feel;
     }
+    // Where the glass sits over a row; a refresh only moves it, so a row
+    // the pointer just left is still let go when the wait runs out.
+    function glidePlace(feel) {
+        const p = feel.mapToItem(col, 0, 0);
+        glass.at = Qt.rect(col.x + p.x, col.y + p.y, feel.width, feel.height);
+    }
     function glideRefresh() {
         if (glideTarget)
-            Qt.callLater(() => glideTarget && glideTo(glideTarget));
+            Qt.callLater(() => glideTarget && glidePlace(glideTarget));
     }
     // A row the pointer left: the glass waits a moment for the next row,
     // so moving across the gap between rows glides rather than blinks.
