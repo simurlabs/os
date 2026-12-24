@@ -34,3 +34,14 @@ at once. Saman (2026-12-24, 03:15) asked for a layered arrival, built
 - The page's content shows one frame after the card's first frame; the
   open-to-first-frame budget (ADR 0266) still measures the card.
 - `tests/shell_arrival_test.sh` holds the timings and the rules.
+
+## Review follow-up (2026-12-24)
+
+A section's own opacity and position are never written. A `Binding` holds the
+opacity at 0 for the turn and gives the section's own binding (a muted Sound
+row's 0.55) back afterwards; the rise is a `Translate`, so a layout that moves
+the section meanwhile (Battery history arriving above the controls) is not
+undone by the end of the animation. The column is looked for inside a scroll
+container too (Display's `Flickable`). The rise is a GUI-thread
+`NumberAnimation` on the Translate for 96 ms; the fade stays a render-thread
+animator.
