@@ -5,6 +5,8 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+## [0.1.0-alpha.2] - 2026-12-24
+
 ### Changed (Glass sliders; ADR 0302)
 
 - Slider grooves are the shell's glass. While you drag a sound slider, its value shows just above the knob, and on a boosted output the slider holds at 100% for a moment so full is easy to find.
