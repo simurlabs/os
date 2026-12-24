@@ -462,7 +462,7 @@ Item {
             compare(menu.zone, "search");
             verify(soundTile.selected);
             compare(menu.rings(), "", "back in the search no tile rings");
-            verify(Qt.colorEqual(soundTile.color, Qt.lighter(Theme.raised, 1.12)), "the chosen LiveTile shows a lifted tone instead");
+            verify(Qt.colorEqual(soundTile.color, Qt.tint(Theme.raised, Theme.glassHover)), "the chosen LiveTile shows the glass tint instead");
         }
         function test_7_space_on_the_sound_tile_mutes() {
             menu.at = 1;
