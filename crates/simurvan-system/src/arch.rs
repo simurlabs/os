@@ -186,6 +186,34 @@ impl Arch {
         }
     }
 
+    /// The `/proc/cpuinfo` key that lists the CPU's instruction-set
+    /// features: `flags` on `x86_64`, `Features` on aarch64
+    /// (arch/arm64/kernel/cpuinfo.c, `hwcap_str`).
+    #[must_use]
+    pub const fn cpu_feature_key(self) -> &'static str {
+        match self {
+            Self::X86_64 => "flags",
+            Self::Aarch64 => "Features",
+        }
+    }
+
+    /// Whether the CPU encrypts AES in hardware (ADR 0309), read from a
+    /// `/proc/cpuinfo` text: the `aes` flag (AES-NI) on `x86_64`, the `aes`
+    /// feature (the Armv8 Cryptographic Extension) on aarch64, in the first
+    /// processor's [`Arch::cpu_feature_key`] line. A text without that line
+    /// (unreadable, or another architecture's) is no.
+    #[must_use]
+    pub fn hardware_aes(self, cpuinfo: &str) -> bool {
+        let key = self.cpu_feature_key();
+        cpuinfo
+            .lines()
+            .find_map(|l| {
+                let (k, v) = l.split_once(':')?;
+                (k.trim() == key).then_some(v)
+            })
+            .is_some_and(|v| v.split_whitespace().any(|f| f == "aes"))
+    }
+
     /// How this architecture's graphics devices are found.
     #[must_use]
     pub const fn gpu_discovery(self) -> GpuDiscovery {
@@ -199,6 +227,32 @@ impl Arch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ADR 0309: hardware AES is read from each architecture's own line,
+    /// the whole word `aes`, never a word that only contains it.
+    #[test]
+    fn hardware_aes_is_the_aes_word_on_the_architectures_own_line() {
+        let x86 = "processor\t: 0\nvendor_id\t: GenuineIntel\nflags\t\t: fpu sse2 aes avx2 vaes\n\nprocessor\t: 1\n";
+        let x86_none = "processor\t: 0\nflags\t\t: fpu sse2 vaes vpclmulqdq\n";
+        let arm = "processor\t: 0\nBogoMIPS\t: 48.00\nFeatures\t: fp asimd evtstrm aes pmull sha1 sha2 crc32\n";
+        let arm_none = "processor\t: 0\nFeatures\t: fp asimd evtstrm crc32 cpuid\n";
+        assert!(Arch::X86_64.hardware_aes(x86));
+        assert!(
+            !Arch::X86_64.hardware_aes(x86_none),
+            "vaes alone is not the aes word"
+        );
+        assert!(Arch::Aarch64.hardware_aes(arm));
+        assert!(!Arch::Aarch64.hardware_aes(arm_none));
+        assert!(
+            !Arch::X86_64.hardware_aes(arm),
+            "x86_64 reads flags, not Features"
+        );
+        assert!(
+            !Arch::Aarch64.hardware_aes(x86),
+            "aarch64 reads Features, not flags"
+        );
+        assert!(!Arch::X86_64.hardware_aes(""), "unreadable is no");
+    }
 
     /// The `x86_64` row holds exactly the values the code spelled out before
     /// the table: moving them here changed nothing on `x86_64` (ADR 0130).

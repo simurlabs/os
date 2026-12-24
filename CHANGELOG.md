@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (dm-crypt works inline only with hardware AES; ADR 0309)
+
+- The encrypted root bypasses dm-crypt's work queues only when the CPU encrypts AES in hardware (AES-NI, or the Armv8 Cryptographic Extension). On a CPU without it, software AES no longer runs in the task that writes; doctor's TRIM fix follows the same rule.
+- Tests: the unit tests of simurvan-system, simurvan-install-core and simurvan-doctor.
+
 ### Added (The menu finds it in every language; ADR 0303)
 - Search the menu in any language or script: an app is found by its name in every language it has (Firefox shown in Arabic is found by "firefox", and the reverse), by its name in Latin letters and by its sound ("faierfox", "فایرفاکس"), and by text typed with the wrong keyboard layout on ("بهقثبخط" is f-i-r-e-f-o-x on the Persian keys); such a row says so, quietly ("FA keys" for a layout of yours, "Other layout" for any other). Accents, Arabic and Hebrew vowel marks, the Arabic and Persian yeh and kaf, and every script's digits fold to one form.
 - `simurvan menu keys` writes the search keys when the apps change; the menu never runs anything on a key.
