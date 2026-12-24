@@ -79,6 +79,7 @@
 - روی aarch64 فقط چیزی نصب می‌شه که نسخه‌ی ثابت‌شده‌اش داره: bash-completion، fzf، pkgfile و fwupd با جابه‌جایی بعدی snapshot به aarch64 می‌رسن و x86_64 همچنان دارنشون، توسط [@itscallssh](https://github.com/itscallssh)
 - تنظیم رو توی منو بنویس و Enter انجامش می‌ده: «brightness 40»، «wifi off»، «mute»، «power saver»؛ همیشه یکسان و بدون اینترنت، توسط [@itscallssh](https://github.com/itscallssh)
 - منو سریع می‌مونه: باز کردنش هیچ برنامه‌ای اجرا نمی‌کنه و این با ۵۰ بار باز کردن روی هر تغییر چک می‌شه، توسط [@itscallssh](https://github.com/itscallssh)
+- زمان باز شدن همه‌ی پنل‌ها سنجیده می‌شه، نه فقط Wi-Fi: هر کدوم روی هر تغییر باید زیر همون ۱۰۰ میلی‌ثانیه‌ی منو باز بشه، توسط [@itscallssh](https://github.com/itscallssh)
 
 ## وضعیت
 پیش‌آلفا. فقط در ماشین مجازی تست کنید.

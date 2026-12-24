@@ -107,6 +107,7 @@ The new desktop shell, built in [Quickshell](https://quickshell.org/). It arrive
 - Install on aarch64 only what its pinned copy has: bash-completion, fzf, pkgfile and fwupd come to aarch64 with the next snapshot move, x86_64 keeps them, by [@itscallssh](https://github.com/itscallssh)
 - Type a setting in the menu and Enter does it: "brightness 40", "wifi off", "mute", "power saver", the same every time and offline, by [@itscallssh](https://github.com/itscallssh)
 - Keep the menu quick: opening it starts no program, checked over 50 opens on every change, by [@itscallssh](https://github.com/itscallssh)
+- Time every panel, not only Wi-Fi: each opens within the same 100 ms as the menu on every change, by [@itscallssh](https://github.com/itscallssh)
 
 ## Screenshots
 
