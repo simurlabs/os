@@ -10,6 +10,11 @@ versioning: [SemVer](https://semver.org).
 - Wi-Fi power save is off unless a connection turns it on. The kernel turned it on for every radio, and on several (Intel Wi-Fi 7 BE200, BE201, BE211; Qualcomm QCC2072) it froze the machine, stalled the link or delayed an idle link, for a fraction of a watt. The installer's Wi-Fi has it off too.
 - Tests: `tests/wifi_power_save_test.sh`.
 
+### Fixed (Shift+arrows select text in the menu; ADR 0306)
+
+- With a slider or the power mode found, Shift+Left and Shift+Right in the search field select text again instead of moving the setting, and Left and Right with words selected edit the selection.
+- Tests: `tests/shell_logic_test.sh`.
+
 ### Added (The menu finds it in every language; ADR 0303)
 - Search the menu in any language or script: an app is found by its name in every language it has (Firefox shown in Arabic is found by "firefox", and the reverse), by its name in Latin letters and by its sound ("faierfox", "فایرفاکس"), and by text typed with the wrong keyboard layout on ("بهقثبخط" is f-i-r-e-f-o-x on the Persian keys); such a row says so, quietly ("FA keys" for a layout of yours, "Other layout" for any other). Accents, Arabic and Hebrew vowel marks, the Arabic and Persian yeh and kaf, and every script's digits fold to one form.
 - `simurvan menu keys` writes the search keys when the apps change; the menu never runs anything on a key.

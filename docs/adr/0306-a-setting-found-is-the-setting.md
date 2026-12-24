@@ -47,8 +47,9 @@ masterwork asks for a menu that answers.
    5 whole points (brightness stops at 5%, the backlight writer's own
    floor, `backlight::FLOOR`, so the row never shows a value the screen
    will not take) or a choice by one option, never round the end; from the search field
-   only with the caret at the end of the words, so the arrows still edit
-   them. A slider reads left to right in every language; a choice as
+   only with the caret at the end of the words and nothing selected, so
+   the arrows still edit them; never with Shift, which selects text
+   (2026-12-24, after review on #363). A slider reads left to right in every language; a choice as
    drawn, mirrored right to left. Enter flips a switch; Shift+Enter opens
    the setting's panel by its name in the table (Night light: Display,
    Do not disturb: Notifications, Microphone mute: Sound; Keep awake has
