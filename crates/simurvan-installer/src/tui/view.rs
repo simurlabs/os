@@ -789,20 +789,22 @@ fn choose_disk(app: &App, lines: &mut Vec<Line<'static>>, room: usize) {
             lines.push(blank());
         }
         let sel = i == app.disk;
-        let refused = app.hardware.refuses(&d.path);
-        let usable = d.installable() && refused.is_none();
-        lines.push(disk_row(d, sel, usable));
-        if let Some(r) = &d.refused {
-            lines.push(Line::styled(format!("   {}", printable(r)), fg(DUSK)));
-            continue;
-        }
-        // The hardware report refuses this disk (its own health): said
-        // here, by its name, where it would be chosen.
-        if let Some(i) = refused {
-            lines.push(Line::styled(
-                format!("   {}; {}", printable(&i.found), printable(&i.todo)),
-                fg(AMBER),
-            ));
+        let refused = super::refusal(d, &app.hardware);
+        lines.push(disk_row(d, sel, refused.is_none()));
+        match refused {
+            Some(super::Refusal::Disk(r)) => {
+                lines.push(Line::styled(format!("   {}", printable(r)), fg(DUSK)));
+                continue;
+            }
+            // The hardware report refuses this disk (its own health): said
+            // here, by its name, where it would be chosen.
+            Some(r @ super::Refusal::Hardware(_)) => {
+                lines.push(Line::styled(
+                    format!("   {}", printable(&r.words())),
+                    fg(AMBER),
+                ));
+            }
+            None => {}
         }
         lines.extend(disk_map::map_now(d, map_w, 3));
         for h in &d.held {

@@ -107,6 +107,20 @@ if [[ -f $DIAG ]]; then
     ok "the end mark is last" test "$(tail -n 1 "$work/typed")" = 'echo E2E-DIAG-END >/dev/ttyS0'
     ok "tty2 is a screen of its own" test -f "$work/shots/files-tty2.png"
     ok "tty2's screen comes after the end mark" test "$(tail -n 1 "$work/record" | python3 -c 'import json,sys; print(json.load(sys.stdin)["execute"])')" = screendump
+    # ADR 0310: a live system that came up is asked which disks it offers.
+    python3 "$work/monitor.py" "$work/qmp2.sock" "$work/record2" &
+    monitor_pid=$!
+    for _ in $(seq 50); do [[ -S $work/qmp2.sock ]] && break; sleep 0.1; done
+    QMP_DIAG_MODE=disks QMP_DIAG_PAUSE=0 timeout 30 python3 "$DIAG" "$work/qmp2.sock" "$work/shots" ventoy
+    rc=$?
+    wait "$monitor_pid" 2>/dev/null
+    monitor_pid=
+    python3 "$work/typed.py" "$work/record2" >"$work/typed2" 2>/dev/null
+    ok "disks mode ends 0 when the monitor answers" test "$rc" -eq 0
+    ok "disks mode presses no D" bash -c "! grep -q '\"data\": \"d\"' <<<\"\$(sed -n 2p '$work/record2')\""
+    ok "disks mode logs in on tty2 and asks the installer" grep -qx 'simurvan-installer --disks >/dev/ttyS0 2>/dev/ttyS0' "$work/typed2"
+    ok "between its own marks" bash -c "grep -qx 'echo E2E-DISKS-BEGIN >/dev/ttyS0' '$work/typed2' && test \"\$(tail -n 1 '$work/typed2')\" = 'echo E2E-DISKS-END >/dev/ttyS0'"
+    ok "disks mode leaves its own screen" test -f "$work/shots/ventoy-disks.png"
     start=$SECONDS
     QMP_DIAG_PAUSE=0 timeout 30 python3 "$DIAG" "$work/none.sock" "$work/shots" none 2>/dev/null
     rc=$?
@@ -124,6 +138,8 @@ s = open(sys.argv[1]).read()
 sys.exit(0 if 0 <= s.find("qmp_diag.py") < s.find('kill "$qemu"') else 1)
 PY
 ok "what the guest said is printed" grep -qF "sed -n '/E2E-DIAG-BEGIN/,/E2E-DIAG-END/p'" "$MEDIUM"
+ok "a VM that came up is asked which disks it offers (ADR 0310)" grep -qF 'QMP_DIAG_MODE=disks python3 "$HERE/qmp_diag.py" "$diag" "$WORK/shots" "$name" || true' "$MEDIUM"
+ok "and the stick must be refused, the internal disk offered" grep -qF 'refused: the Simurvan ISO runs from this disk' "$MEDIUM"
 
 # 3. The ADR.
 ok "the ADR exists" test -n "$A"

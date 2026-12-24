@@ -29,6 +29,11 @@ With LOG and QMP_TYPE_TEXT in the environment it also types that text and
 Enter every QMP_TYPE_EVERY seconds (default 15), from QMP_TYPE_START seconds
 (default 20) on, until QMP_TYPE_STOP appears in the log: a passphrase asked
 at the boot screen, where nothing reaches the serial log to wait for.
+QMP_TYPE_STOP_FILE (a path) stops them too, for a guest that writes nothing
+to the serial log (a firmware boot, ADR 0310): once the file exists no key
+is sent again, and PATH.ack is written. The keys are sent between two looks
+at the file, never across one, so the runner that waits for the ack knows
+no key is on its way, and can type into the guest itself.
 
 With LOG and QMP_ONCE_KEYS in the environment it types those keys once:
 when QMP_ONCE_MARKER appears in the log, or QMP_ONCE_AFTER seconds after
@@ -206,6 +211,8 @@ def main() -> int:
         repeat_start = float(os.environ.get("QMP_TYPE_START", "20"))
         repeat_every = float(os.environ.get("QMP_TYPE_EVERY", "15"))
         repeat_stop = os.environ.get("QMP_TYPE_STOP", "")
+        repeat_stop_file = os.environ.get("QMP_TYPE_STOP_FILE", "")
+        repeat_acked = False
         repeat_next = repeat_start
         once = os.environ.get("QMP_ONCE_KEYS")
         once_marker = os.environ.get("QMP_ONCE_MARKER", "")
@@ -270,6 +277,13 @@ def main() -> int:
                         call({"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": k} for k in chord]}})
                         time.sleep(0.08)
                     once = None
+            # Looked at on every turn, not only when a key is due: the runner
+            # waits for the ack, and the keys before it are all sent.
+            if repeat_stop_file and not repeat_acked and os.path.exists(repeat_stop_file):
+                repeat = None
+                with open(repeat_stop_file + ".ack", "w", encoding="ascii") as ack:
+                    ack.write("stopped\n")
+                repeat_acked = True
             if repeat is not None and log_path and time.time() - t0 >= repeat_next:
                 try:
                     with open(log_path, "rb") as lf:
