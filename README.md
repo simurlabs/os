@@ -106,6 +106,7 @@ The new desktop shell, built in [Quickshell](https://quickshell.org/). It arrive
 - Take away from every machine what leaves the base set: only what Simurvan installed, only when nothing needs it, in one transaction for a replacement, and nothing asked of pacman when nothing changed, by [@itscallssh](https://github.com/itscallssh)
 - Install on aarch64 only what its pinned copy has: bash-completion, fzf, pkgfile and fwupd come to aarch64 with the next snapshot move, x86_64 keeps them, by [@itscallssh](https://github.com/itscallssh)
 - Type a setting in the menu and Enter does it: "brightness 40", "wifi off", "mute", "power saver", the same every time and offline, by [@itscallssh](https://github.com/itscallssh)
+- Keep the menu quick: opening it starts no program, checked over 50 opens on every change, by [@itscallssh](https://github.com/itscallssh)
 
 ## Screenshots
 

@@ -22,6 +22,13 @@
 #     percentile said, not gated; and the shell's memory growth over the 20
 #     cycles (at most 12 MiB). Software rendering is not a GPU: these are
 #     gates against regressions, not the design targets of ADR 0245.
+#  4. No process on open (MENU_PERF_EXEC=1, the same compositor; needs
+#     strace; ADR 0312): the same shell run twice under
+#     `strace -f -e trace=execve`, every program it starts timed from the
+#     shell's own start: once with the menu opened and closed 50 times
+#     (each open drawn), once left alone for the same span. The shell's
+#     timers keep one clock in both runs, so a program the opens run
+#     starts more often than the control run, even once, fails.
 #
 #   tests/menu_perf_test.sh [SIMURVAN_BINARY]
 #
@@ -190,6 +197,8 @@ check "one switch: a pill with a round knob that slides on the render thread" \
     bash -c 'grep -qF "radius: height / 2" "$1" && grep -qF "XAnimator {" "$1" && ! grep -qF "NumberAnimation" "$1"' _ "$ROOT/shell/components/Toggle.qml"
 check "section names in sentence case" bash -c '! grep -qF "toUpperCase" "$1" && ! grep -qF "letterSpacing" "$1"' _ "$ROOT/shell/components/SectionTitle.qml"
 
+check "ADR 0312: CI counts the programs 50 opens start, in a step that fails on a pull request too" bash -c 'grep -B1 -F "pacman -S --noconfirm --needed strace && MENU_PERF_EXEC=1 bash tests/menu_perf_test.sh target/debug/simurvan" "$1" | grep -qF "name: The menu starts no program on open"' _ "$ROOT/.github/workflows/ci.yml"
+check "ADR 0312: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0312-the-menu-starts-no-program-on-open.md" ]] && grep -qF "0312-the-menu-starts-no-program-on-open.md" "$1/docs/adr/README.md"' _ "$ROOT"
 check "CI's live run has node for the timed search" bash -c 'grep -qF "pacman -S --noconfirm --needed nodejs && MENU_PERF_LIVE=1 bash tests/menu_perf_test.sh" "$1"' _ "$ROOT/.github/workflows/ci.yml"
 
 # ---- 2. The search, timed
@@ -264,8 +273,8 @@ check "ADR 0266: the live opens are held to one fixed budget, not a stored run p
 check "the live p95 of 20 opens is the 19th, not the slowest" bash -c 'grep "^p95 = opens\\[" "$1" | grep -qF "math.ceil("' _ "$0"
 
 # ---- 3. The menu itself, in a headless compositor
-if [[ ${MENU_PERF_LIVE:-0} == 1 ]]; then
-    BIN=${1:?MENU_PERF_LIVE needs the simurvan binary}
+if [[ ${MENU_PERF_LIVE:-0} == 1 || ${MENU_PERF_EXEC:-0} == 1 ]]; then
+    BIN=${1:?MENU_PERF_LIVE and MENU_PERF_EXEC need the simurvan binary}
     for t in sway grim qs; do command -v "$t" >/dev/null || { echo "missing: $t"; exit 1; }; done
     work=$(mktemp -d)
     export XDG_RUNTIME_DIR=$work/run HOME=$work/home XDG_STATE_HOME=$work/state
@@ -286,13 +295,16 @@ if [[ ${MENU_PERF_LIVE:-0} == 1 ]]; then
     done
     [[ -n ${sock:-} ]] || { cat "$work/sway.log"; echo "sway did not start"; exit 1; }
     export WAYLAND_DISPLAY=${sock##*/}
+    ipc() { qs -p "${MENU_PERF_SHELL:-$ROOT/shell}" ipc call shell "$@" >/dev/null 2>&1; }
+fi
+
+if [[ ${MENU_PERF_LIVE:-0} == 1 ]]; then
     SIMURVAN_PERF=1 QT_QPA_PLATFORM=wayland qs -p "${MENU_PERF_SHELL:-$ROOT/shell}" --no-duplicate >"$work/qs.log" 2>&1 &
     qs=$!
     sleep "${MENU_PERF_SETTLE:-8}"
     kill -0 "$qs" 2>/dev/null || { cat "$work/qs.log"; echo "the shell exited"; exit 1; }
     pid=$qs
     rss() { awk '/^VmRSS:/ { print $2 }' "/proc/$1/status"; }
-    ipc() { qs -p "${MENU_PERF_SHELL:-$ROOT/shell}" ipc call shell "$@" >/dev/null 2>&1; }
     # measure NAME IPC-ARGS...: one open and close to warm the caches, then
     # 20 measured; each call's own time, then, once all are done, the frame
     # times the shell logged (its log is written in blocks, so it is read
@@ -378,6 +390,115 @@ PY
         ok "the menu and the panels run without QML errors" 1
     else
         ok "the menu and the panels run without QML errors" 0
+    fi
+    kill "$qs" 2>/dev/null
+    wait "$qs" 2>/dev/null
+fi
+
+# 4. No process on open (ADR 0312): the same shell twice under strace,
+# every program it starts written down with the time since the shell
+# started. Run "opens" opens and closes the menu 50 times; run "control"
+# does nothing in the same span. The shell's own timers (a status read,
+# an agent retried with a growing wait, the update check two minutes
+# after start) keep the same clock in both, so whatever the opens start
+# is what run "opens" has over run "control". Its own CI step, which
+# fails on a pull request too: a count is not noise.
+if [[ ${MENU_PERF_EXEC:-0} == 1 ]]; then
+    if ! command -v strace >/dev/null; then
+        ok "strace is there to see what the shell starts" 1
+    else
+        # traced NAME: the shell under strace into $work/exec-NAME.log;
+        # sets $qs (strace) and $shell (the shell it runs).
+        traced() {
+            SIMURVAN_PERF=1 QT_QPA_PLATFORM=wayland strace -f -qq -ttt -e trace=execve -e signal=none -o "$work/exec-$1.log" \
+                qs -p "${MENU_PERF_SHELL:-$ROOT/shell}" --no-duplicate >"$work/qs-$1.log" 2>&1 &
+            qs=$!
+            shell=
+            for _ in $(seq 1 50); do
+                shell=$(pgrep -P "$qs" | head -1)
+                [[ -n $shell ]] && break
+                sleep 0.1
+            done
+            sleep "${MENU_PERF_SETTLE:-8}"
+            ipc launcher; sleep 0.6; ipc launcher; sleep 0.4
+            # When the warm open is over: what it starts is in neither count.
+            warm=$(date +%s.%N)
+            # A gap, wider than the two runs' drift, so the control's window
+            # (widened by it) still begins after its own warm open.
+            sleep 3
+        }
+        stop() { kill "$shell" 2>/dev/null; wait "$qs" 2>/dev/null; }
+        traced opens
+        warm_opens=$warm
+        t1=$(date +%s.%N)
+        drawn0=$(grep -c "simurvan-menu: drawn" "$work/qs-opens.log")
+        calls=0
+        for _ in $(seq 1 50); do
+            ipc launcher && calls=$((calls + 1))
+            sleep 0.5
+            ipc launcher && calls=$((calls + 1))
+            sleep 0.3
+        done
+        t2=$(date +%s.%N)
+        sleep 3
+        # The opens must have happened (Greptile on #369): every call
+        # answered, the shell still running, and 50 menus drawn, so an
+        # empty count is a measurement and never a shell that was not there.
+        drawn=$(($(grep -c "simurvan-menu: drawn" "$work/qs-opens.log") - drawn0))
+        check "the shell ran through the 50 opens under strace" kill -0 "${shell:-0}"
+        check "all 100 calls to open and close answered ($calls)" test "$calls" = 100
+        check "the menu drew on all 50 opens under strace ($drawn)" test "$drawn" -ge 50
+        stop
+        # The control run, as long as the opens run lasted after its start.
+        start=$(awk 'NR == 1 { print $2; exit }' "$work/exec-opens.log")
+        span=$(python3 -c 'import sys; print(round(float(sys.argv[2]) - float(sys.argv[1]) + 3, 1))' "${start:-0}" "$t2")
+        traced control
+        sleep "$(python3 -c 'import sys; print(max(0, float(sys.argv[1]) - 12))' "$span")"
+        stop
+        verdict=$(python3 - "$work/exec-opens.log" "$work/exec-control.log" "$t1" "$t2" "$warm_opens" "$warm" <<'PY'
+import collections, re, sys
+opens_log, control_log = sys.argv[1], sys.argv[2]
+t1, t2, warm_opens, warm_control = map(float, sys.argv[3:7])
+# One line per execve: "PID SECONDS execve("/path", ["argv0", "arg1", ...], ...".
+# A program is its file and first two arguments ("simurvan dnd status").
+line = re.compile(r'^\d+\s+(\d+\.\d+)\s+execve\("([^"]*)", \[(.*?)\]')
+def programs(log):
+    """(seconds since the shell started, program) for every program it ran."""
+    out, start = [], None
+    for l in open(log, errors="replace"):
+        m = line.match(l)
+        if not m:
+            continue
+        t, path = float(m.group(1)), m.group(2)
+        if start is None:
+            start = t  # the shell itself: the trace works
+            continue
+        args = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(3))[1:3]
+        out.append((t - start, " ".join([path.rsplit("/", 1)[-1]] + args)))
+    return start, out
+start, ran = programs(opens_log)
+cstart, cran = programs(control_log)
+if start is None or cstart is None:
+    print("bad 0 the trace saw not even the shell start")
+    sys.exit()
+a, b = t1 - start, t2 - start
+during = collections.Counter(w for t, w in ran if a <= t < b)
+# The control run's span is 2 s wider each side: two runs of one shell
+# keep their timers within that of each other. It never reaches back into
+# its own warm open (Greptile on #369): a program started by opening the
+# menu, warm, must not stand for one a later open starts.
+low = max(a - 2, warm_control - cstart)
+if low > a:
+    print(f"bad 0 the control run warmed up {low - a:.1f} s after the opens run began measuring")
+    sys.exit()
+control = collections.Counter(w for t, w in cran if low <= t < b + 2)
+bad = [f"{w} x{n} (control x{control[w]})" for w, n in sorted(during.items()) if n > control[w]]
+print(("ok " if not bad else "bad ") + f"{sum(during.values())} (control {sum(control.values())}) " + "; ".join(bad))
+PY
+)
+        echo "info: programs started in 50 opens: ${verdict#* }"
+        [[ $verdict == ok* ]]
+        ok "the menu starts no program on open: 50 opens run nothing the same shell left alone does not" $?
     fi
 fi
 
