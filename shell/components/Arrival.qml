@@ -42,40 +42,26 @@ Item {
             root.begin();
         }
     }
-    // The column of sections: one the page names itself
-    // (`property Item arrivalSections`), else the tallest column of two or
-    // more parts within four levels, looking inside a scroll container (a
-    // Flickable's content item): the page's body, never a small group of
-    // text inside its headline.
+    // A page's sections, in order: the ones it names itself
+    // (`arrivalSections`: a column, whose parts are its sections, or a list
+    // of sections, for a page split into a headline and a scrolling body),
+    // else the parts of its own column. Nothing deeper is searched, so a
+    // list inside the page (Wi-Fi's networks) never stands in for it.
     function sectionsOf(item) {
-        if (item.arrivalSections)
-            return item.arrivalSections;
-        let best = null;
-        let level = [item];
-        for (let depth = 0; depth < 4 && level.length > 0; depth++) {
-            const next = [];
-            for (const p of level)
-                for (const c of p.children) {
-                    if (c.spacing !== undefined && c.children.length > 1 && (!best || c.height > best.height))
-                        best = c;
-                    next.push(c);
-                    if (c.contentItem)
-                        next.push(c.contentItem);
-                }
-            level = next;
-        }
-        return best;
+        const named = item.arrivalSections;
+        if (named && named.children === undefined)
+            return named;
+        const col = named || Array.prototype.find.call(item.children, c => c.spacing !== undefined && c.children.length > 1);
+        return col ? col.children : [];
     }
     function begin() {
         const item = page;
         if (!item)
             return;
-        const col = sectionsOf(item);
         const parts = [];
-        if (col)
-            for (const c of col.children)
-                if (c.visible && c.height > 0 && c.opacity > 0)
-                    parts.push(c);
+        for (const c of sectionsOf(item))
+            if (c && c.visible && c.height > 0 && c.opacity > 0)
+                parts.push(c);
         // A step for every section, however many (the set only grows, so
         // steps are made once, not per open): the fourth and the
         // ones after it arrive together, so none comes before an earlier one.

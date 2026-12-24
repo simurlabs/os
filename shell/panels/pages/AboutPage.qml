@@ -29,6 +29,8 @@ import "../../services/About.js" as AboutText
 FocusScope {
     id: root
     property Item first: copyButton
+    // ADR 0301: the headline, then the body's parts, arrive in turn.
+    readonly property var arrivalSections: [head].concat(Array.prototype.slice.call(body.children))
     // The height of the screen the card is on (its panel window's).
     property real screenHeight: root.Window.window ? root.Window.window.height : (Screen.height > 0 ? Screen.height : 1080)
     readonly property int side: Math.round(Math.max(560, Math.min(720, root.screenHeight - (Layers.bar.height || 34) - 48)))
@@ -88,7 +90,11 @@ FocusScope {
         ws[n - 1] += Math.floor(avail) - ws.reduce((a, b) => a + b, 0);
         return ws;
     }
-    Timer { id: saidTimer; interval: 1800; onTriggered: copyButton.said = false }
+    Timer {
+        id: saidTimer
+        interval: 1800
+        onTriggered: copyButton.said = false
+    }
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_C) {
@@ -172,7 +178,9 @@ FocusScope {
                 visible: text !== ""
                 text: AboutText.buildLine(root.a)
                 small: true
-                font.features: { "tnum": 1 }
+                font.features: {
+                    "tnum": 1
+                }
                 color: Theme.muted
                 horizontalAlignment: Text.AlignLeft
             }
@@ -258,7 +266,9 @@ FocusScope {
                                 width: parent.width
                                 text: tile.modelData[1]
                                 font.pixelSize: Math.round(20 * Appearance.textScale)
-                                font.features: { "tnum": 1 }
+                                font.features: {
+                                    "tnum": 1
+                                }
                                 strong: true
                                 horizontalAlignment: Text.AlignLeft
                             }
@@ -266,7 +276,9 @@ FocusScope {
                                 width: parent.width
                                 text: tile.modelData[2]
                                 small: true
-                                font.features: { "tnum": 1 }
+                                font.features: {
+                                    "tnum": 1
+                                }
                                 color: Theme.subtext
                                 horizontalAlignment: Text.AlignLeft
                             }
@@ -304,8 +316,14 @@ FocusScope {
 
             // A name column only as wide as its longest name, measured in
             // the rows' own type (names and values share it).
-            Label { id: keyType; visible: false }
-            FontMetrics { id: keyMetrics; font: keyType.font }
+            Label {
+                id: keyType
+                visible: false
+            }
+            FontMetrics {
+                id: keyMetrics
+                font: keyType.font
+            }
 
             // This computer, then its software, side by side. Each group's
             // width is worked out here from what it holds, before the
@@ -437,7 +455,8 @@ FocusScope {
                     icon: "heart"
                     text: "Health check"
                     onClicked: root.health()
-                    onActiveFocusChanged: if (activeFocus) flick.show(this)
+                    onActiveFocusChanged: if (activeFocus)
+                        flick.show(this)
                 }
                 Button {
                     id: siteButton
@@ -449,7 +468,8 @@ FocusScope {
                         Ui.close();
                         Quickshell.execDetached(["xdg-open", root.a.home_url]);
                     }
-                    onActiveFocusChanged: if (activeFocus) flick.show(this)
+                    onActiveFocusChanged: if (activeFocus)
+                        flick.show(this)
                 }
                 Label {
                     Layout.fillWidth: true
