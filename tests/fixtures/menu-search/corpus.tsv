@@ -1,0 +1,77 @@
+# typed<TAB>the item that must come first<TAB>the user's own layouts (comma list, may be empty)<TAB>script
+# ADR 0303. Below the scripts: Latin words typed with the Persian, Arabic, Russian,
+# Greek, Hebrew and Thai layouts on, then Persian words typed with the US layout
+# on while the user has Persian too.
+firefox	app:firefox		Latin
+files	app:org.gnome.Nautilus		Latin
+term	app:foot		Latin
+calc	app:org.gnome.Calculator		Latin
+einstellungen	app:org.gnome.Settings		Latin
+faierfox	app:firefox		Latin
+wifi	panel:wifi		Latin
+فايرفوكس	app:firefox		Arabic
+فَايرفُوكس	app:firefox		Arabic
+الملفات	app:org.gnome.Nautilus		Arabic
+الطرفية	app:foot		Arabic
+الحاسبة	app:org.gnome.Calculator		Arabic
+فایرفاکس	app:firefox		Persian
+فايرفاكس	app:firefox		Persian
+پرونده	app:org.gnome.Nautilus		Persian
+پایانه	app:foot		Persian
+ماشین حساب	app:org.gnome.Calculator		Persian
+تلگرام	app:org.telegram.desktop		Persian
+تنظیمات	app:org.gnome.Settings		Persian
+پیکربندی	app:org.gnome.Settings		Persian
+مرورگر	app:firefox		Persian
+وای فای	panel:wifi		Persian
+Файрфокс	app:firefox		Cyrillic
+терминал	app:foot		Cyrillic
+калькулятор	app:org.gnome.Calculator		Cyrillic
+файли	app:org.gnome.Nautilus		Cyrillic
+телеграм	app:org.telegram.desktop		Cyrillic
+Αρχεία	app:org.gnome.Nautilus		Greek
+αρχεια	app:org.gnome.Nautilus		Greek
+τερματικο	app:foot		Greek
+מסוף	app:foot		Hebrew
+מחשבון	app:org.gnome.Calculator		Hebrew
+קבצים	app:org.gnome.Nautilus		Hebrew
+टर्मिनल	app:foot		Devanagari
+फ़ाइलें	app:org.gnome.Nautilus		Devanagari
+ファイル	app:org.gnome.Nautilus		Kana
+ファイアフォックス	app:firefox		Kana
+终端	app:foot		Han
+计算器	app:org.gnome.Calculator		Han
+火狐	app:firefox		Han
+터미널	app:foot		Hangul
+계산기	app:org.gnome.Calculator		Hangul
+เทอร์มินัล	app:foot		Thai
+แฟ้ม	app:org.gnome.Nautilus		Thai
+Ֆայլեր	app:org.gnome.Nautilus		Armenian
+տերմինալ	app:foot		Armenian
+ფაილები	app:org.gnome.Nautilus		Georgian
+ტერმინალი	app:foot		Georgian
+بهقثبخط	app:firefox		Arabic
+فثقپهدشم	app:foot		Arabic
+زشمز	app:org.gnome.Calculator		Arabic
+بهقثبخء	app:firefox		Arabic
+فثقةهىشم	app:foot		Arabic
+ашкуащч	app:firefox		Cyrillic
+еукьштфд	app:foot		Cyrillic
+φιρεφοχ	app:firefox		Greek
+τερμιναλ	app:foot		Greek
+כןרקכםס	app:firefox		Hebrew
+אקרצןמשך	app:foot		Hebrew
+ดรพำดนป	app:firefox		Thai
+แฟสแ	app:org.gnome.Calculator		Thai
+jg'vhl	app:org.telegram.desktop	us,ir	Latin
+mhdhki	app:foot	us,ir	Latin
+# An app with one name, in English only, as most apps others install: found
+# by its sound in any script, and by its keys on another layout.
+اوبسیدین	app:md.obsidian.Obsidian		Persian
+ابسیدین	app:md.obsidian.Obsidian		Persian
+أوبسيديان	app:md.obsidian.Obsidian		Arabic
+обсидиан	app:md.obsidian.Obsidian		Cyrillic
+אובסידיאן	app:md.obsidian.Obsidian		Hebrew
+خذسهیهشد	app:md.obsidian.Obsidian		Persian
+щиышвшфт	app:md.obsidian.Obsidian		Cyrillic
+obsidain	app:md.obsidian.Obsidian		Latin

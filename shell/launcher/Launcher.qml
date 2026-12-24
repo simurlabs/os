@@ -357,6 +357,15 @@ PanelWindow {
     }
     // The live word beside an entry in a tab.
     function hint(id) {
+        // Found by reading what was typed as the keys pressed on another
+        // layout (ADR 0303): say so, quietly. One of the user's own layouts
+        // is named; any other is only "Other layout", since several give
+        // the same reading.
+        const how = win.searching ? Menu.why[id] : undefined;
+        if (how !== undefined && how.indexOf("keys:") === 0) {
+            const l = how.slice(5);
+            return Menu.mine.indexOf(l) >= 0 ? Keyboard.shortOf(l.split("(")[0]) + " keys" : "Other layout";
+        }
         switch (id) {
         case "panel:wifi":
             return Status.wifi && Status.wifi.ssid ? Status.wifi.ssid : "Off";

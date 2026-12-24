@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Telegram
+Name[fa]=تلگرام
+Name[ru]=Телеграм
+Keywords=tg;chat;im;messaging;
+Exec=telegram-desktop

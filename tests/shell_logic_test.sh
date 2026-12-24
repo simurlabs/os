@@ -740,7 +740,8 @@ check "ADR 0217: the line icons stand alone, bolder, no square behind them" bash
 # changed (ADR 0245): the groups are sections of the tabs, so no chevrons; the live word stays
 check "ADR 0217: no word beside a group and no name at the top, only names and chevrons" bash -c '! grep -qF "\"Simurvan\" :" "$1" && ! grep -qF "case \"group:" "$1" && ! grep -qF "chevron-right" "$1" && grep -qF "row.isSum || row.header ? \"\" : win.hint" "$1"' _ "$LA"
 # changed (ADR 0245): the ranking moved to MenuText.rank, run in node below
-check "ADR 0217: scattered letters do not crowd out real matches" grep -qF "!(x[2] < best * 0.45)" "$M"
+# changed (ADR 0303 review): the 45% is measured within each tier
+check "ADR 0217: scattered letters do not crowd out real matches" grep -qF "!(x[2] < best[x[3]] * 0.45)" "$M"
 
 # ---- ADR 0245: the shell's own look: the menu's index, tabs, greeting and home
 ACTION_GROUPS=$(python3 -c 'import json,sys; print(json.dumps([g["id"] for g in json.load(open(sys.argv[1]))["groups"]]))' "$ROOT/system/usr/share/simurvan/actions.json")
@@ -748,6 +749,28 @@ tally < <(js "$M" "
 const groups = $ACTION_GROUPS;
 "'
 ok("0245: folding: case, Arabic yeh and kaf, Persian digits, the joiner", fold("Files") === "files" && fold("كيبورد") === "کیبورد" && fold("۱۲") === "12" && fold("می\u200Cخواهم") === "می خواهم" && fold(null) === "");
+ok("0303: folding: accents, Arabic and Hebrew marks, final forms, presentation forms, the digits of every script", fold("Café") === "cafe" && fold("مَدرَسة") === "مدرسه" && fold("אָלֶף") === "אלפ" && fold("ΟΔΟΣ") === "οδοσ" && fold("\uFED3\uFE8E") === "فا" && fold("०१२") === "012" && fold("किताब") === "किताब");
+ok("0303: the sound of a word meets across scripts", skeleton("firefox") === "frfks" && skeleton("fayrfaks") === "frfks" && skeleton("wi-fi") === "w f" && skeleton("obsidian") === "absdn" && skeleton("awbsydyn") === "absdn" && skeleton("avvsydy\x27n") === "absdn");
+ok("0303: an opening letter with no Latin letters of its own reads as its vowel", latinOf("اوبسیدین", { "ا": "", "و": "w", "ب": "b", "س": "s", "ی": "y", "د": "d", "ن": "n" }) === "awbsydyn" && latinOf("فا", { "ف": "f", "ا": "" }) === "f");
+ok("0303 review: a combining mark folds with its letter in the highlight map as in search", fold("か\u3099") === "が" && foldMap("か\u3099").s === "が" && JSON.stringify(foldMap("か\u3099").at) === "[0]" && foldMap("Café").s === fold("Café") && foldMap("e\u0301x").s === "ex" && JSON.stringify(foldMap("e\u0301x").at) === "[0,2]");
+const kl = indexed([{ id: "app:fx", title: "فایرفاکس", words: "" }], { fx: { n: ["firefox", "فایرفاکس"], l: ["fayrfaks"], s: ["frfks"] } });
+ok("0303 review: an app shown in another language is found by the keys reading of its other names", rank(kl, "بهقثبخط", {}, 1e9, 5, { layouts: { ir: { "ب": "f", "ه": "i", "ق": "r", "ث": "e", "خ": "o", "ط": "x" } }, latin: {}, mine: ["ir"], why: {} }).length === 1);
+ok("0303 review: the variants as the keys run takes them, the same text for the same layouts", variantsOf([{ layout: "us", variant: "" }, { layout: "ir", variant: "pes_keypad" }]) === "ir:pes_keypad" && variantsOf([{ layout: "us", variant: "" }]) === "" && variantsOf(null) === "" && variantsOf([{ layout: "ir", variant: "pes_keypad" }]) === variantsOf([{ layout: "ir", variant: "pes_keypad" }]));
+ok("0303: the user own layouts are read first", onKeys("т", { mk: { "т": "t" }, ru: { "т": "t" } }, ["ru"])[0][1] === "ru" && onKeys("т", { mk: { "т": "t" }, ru: { "т": "t" } })[0][1] === "mk");
+ok("0303: what was typed, read on the keys of another layout, and back", JSON.stringify(onKeys("بهقث", { ir: { "ب": "f", "ه": "i", "ق": "r", "ث": "e" } })) === JSON.stringify([["fire", "ir"]]) && JSON.stringify(offKeys("fire", { ir: { "ب": "f", "ه": "i", "ق": "r", "ث": "e", "إ": "F" } }, ["ir"])) === JSON.stringify([["بهقث", "ir"]]));
+const kx = indexed([{ id: "app:fx", title: "Firefox", words: "" }, { id: "app:fl", title: "Files", words: "" }], { fx: { n: ["firefox", "فایرفاکس"], l: ["fayrfaks"], s: ["frfks"] } });
+const why = {};
+ok("0303: an app is found by its name in another language, and the way it was found is said", rank(kx, "فایرف", {}, 1e9, 5)[0].id === "app:fx" && rank(kx, "بهقث", {}, 1e9, 5, { layouts: { ir: { "ب": "f", "ه": "i", "ق": "r", "ث": "e" } }, latin: {}, mine: [], why: why })[0].id === "app:fx" && why["app:fx"] === "keys:ir");
+ok("0303 review: the digits of scripts past U+FFFF fold too, read as whole code points", fold("\u{1E951}") === "1" && fold("\u{11066}\u{1E959}") === "09" && fold("\u{16D71}x") === "1x" && rank(indexed([{ id: "app:1p", title: "1Password", words: "" }]), "\u{1E951}", {}, 1e9, 5).length === 1);
+ok("0303 review: a keys run asked for while one runs is run once after it, never lost and never doubled", (() => {
+    let st = { running: false, again: false }, starts = 0;
+    const step = ev => { const r = rekeyStep(st, ev); st = r.state; if (r.start) starts++; };
+    step("due"); step("due"); step("due"); const during = starts;
+    step("exited"); const after = starts; step("exited"); const idle = starts;
+    return during === 1 && after === 2 && idle === 2 && !st.running && !st.again;
+})());
+const kn = indexed([{ id: "app:note", title: "Note", words: "" }, { id: "app:net", title: "Internet", words: "" }]);
+ok("0303 review: a match as typed comes before a sound match, even a used one", rank(kn, "net", {}, 1e9, 5)[0].id === "app:net" && rank(kn, "net", { "app:note": [99, 1e9 - 60] }, 1e9, 5)[0].id === "app:net" && rank(kn, "net", {}, 1e9, 5).length === 2);
 const items = [{ id: "app:t", title: "Terminal", words: "shell console" }, { id: "panel:wifi", title: "Wi-Fi", words: "wireless network" }, { id: "app:f", title: "Files", words: "folders" }, { id: "app:fx", title: "Firefox", words: "browser web" }, { id: "app:k", title: "كيبورد", words: "" }];
 const ix = indexed(items);
 ok("0245: the index holds every item, folded once", ix.length === 5 && ix[4].t === "کیبورد" && ix[0].it === items[0]);
@@ -773,7 +796,11 @@ const fm = foldMap("Aİك");
 ok("0245: the folded title maps back to the title", fm.s === fold("Aİك") && fm.at.length === fm.s.length && fm.at[0] === 0 && fm.at[fm.at.length - 1] === 2 && foldMap("").s === "");
 ok("0245: a row shrinks to fit a narrow screen, never under its least", fit(2000, 92, 7, 10, 0.6) === 1 && Math.abs(fit(560, 92, 7, 10, 0.6) - (560 - 60) / 644) < 1e-9 && fit(200, 92, 7, 10, 0.6) === 0.6 && fit(500, 92, 0, 10, 0.6) === 1);
 ')
-check "ADR 0245: the menu searches Menu.qml's index, with MenuText.rank" bash -c 'grep -qF "MenuText.rank(root.index, query" "$1" && grep -qF "MenuText.indexed(root.items)" "$1"' _ "$ROOT/shell/services/Menu.qml"
+# #360 review: the variants the user types with get their own tables; the
+# shell builds the arguments with what its QML engine has (no flatMap).
+check "ADR 0303 review: the keys run asked for during a run is run after it (MenuText.rekeyStep), read from the process itself" bash -c 'grep -qF "MenuText.rekeyStep({ running: ev === \"exited\" || keyer.running, again: root.rekeyAgain }, ev)" "$1" && grep -qF "onTriggered: root.rekeyOn(\"due\")" "$1" && grep -qF "root.rekeyOn(\"exited\");" "$1" && ! grep -qF "onTriggered: keyer.running = true" "$1"' _ "$ROOT/shell/services/Menu.qml"
+check "ADR 0303: the keys run gets the user's variants, and runs again only when they change (not on a switch of the layout in use)" bash -c 'grep -qF "const v = MenuText.variantsOf(Keyboard.layouts);" "$1" && grep -qF "if (v === root.variants)" "$1" && grep -qF "property string variants: \"\"" "$1" && grep -qF "a.concat([\"--variant\", v])" "$1" && ! grep -qF "onVariantsChanged" "$1" && ! grep -rqF ".flatMap(" "$2"' _ "$ROOT/shell/services/Menu.qml" "$ROOT/shell"
+check "ADR 0245: the menu searches Menu.qml's index, with MenuText.rank" bash -c 'grep -qF "MenuText.rank(root.index, query" "$1" && grep -qF "MenuText.indexed(root.items, root.keys.apps)" "$1"' _ "$ROOT/shell/services/Menu.qml"
 check "ADR 0245: the home's rows shrink to fit the card, never clipped" bash -c 'grep -qF "MenuText.fit(content.width, 92, rowA, 10, 0.6)" "$1" && [[ $(grep -c "well: Math.round(92 \* win.fitA) - 24" "$1") -ge 2 ]] && [[ $(grep -c "Math.round(172 \* win.fitB)" "$1") -ge 3 ]] && grep -qF "Math.round(260 * win.fitB)" "$1"' _ "$LA"
 check "ADR 0245: a page inside the card follows the keyboard's focus (ScrollList)" bash -c 'grep -qF "ScrollList {" "$1" && grep -qF "id: pageScroll" "$1" && ! grep -qE "^\s*Flickable \{" "$1" && grep -qF "onActiveFocusItemChanged" "$2" && grep -qF "root.reveal(f)" "$2"' _ "$LA" "$ROOT/shell/components/ScrollList.qml"
 check "ADR 0245: the tabs come from MenuText.tabs, the strip from them" bash -c 'grep -qF "readonly property var tabs: MenuText.tabs" "$1" && grep -qF "model: Menu.tabs" "$2" && grep -qF "MenuTab {" "$2"' _ "$ROOT/shell/services/Menu.qml" "$LA"

@@ -403,6 +403,10 @@ jobs:
       # The Hyprland config against the 0.57.2 Lua API stubs, with every
       # theme rendered by the binary just built.
       - run: python3 tests/hypr_lua_check.py target/debug/simurvan
+      # ADR 0303: the menu finds it in every language: the keys the binary
+      # just built writes from the fixture apps and xkeyboard-config, read
+      # by the menu's own search.
+      - run: pacman -S --noconfirm --needed nodejs xkeyboard-config && bash tests/menu_search_test.sh target/debug/simurvan
       # Simurvan's Neovim (ADR 0235): the package's pinned sources, kept
       # between runs by the exact pins (its PKGBUILD's SHA-256 sums: a run
       # downloads only when a pin moved, and every file is still checked),

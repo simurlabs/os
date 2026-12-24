@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=Calculator
+Name[fa]=ماشین‌حساب
+Name[ar]=الآلة الحاسبة
+Name[ru]=Калькулятор
+Name[el]=Αριθμομηχανή
+Name[he]=מחשבון
+Name[hi]=कैलकुलेटर
+Name[ja]=電卓
+Name[zh_CN]=计算器
+Name[ko]=계산기
+Keywords=calculation;arithmetic;scientific;
+Exec=gnome-calculator
