@@ -10,6 +10,16 @@ versioning: [SemVer](https://semver.org).
 - A second Packages run for a commit already in testing (a manual dispatch beside the run CI started) no longer turns red with "already published with other contents": it builds and publishes nothing and says so. The check that a published version never changes its bytes is unchanged.
 - Tests: `tests/commit_published_test.sh`.
 
+### Fixed (A login gate for the AMD EPYC 9V74; ADR 0305)
+
+- The install test's login timing holds an AMD EPYC 9V74 runner to its own gate (6000 ms, from its first run of 4636 ms) instead of the default meant for faster runners.
+
+### Fixed (A Wi-Fi row stays armed; ADR 0304)
+
+- Delete twice on a saved Wi-Fi network forgets it even when the signal updates between the two presses (the row was made again and lost its first Delete).
+
+## [0.1.0-alpha.2] - 2026-12-24
+
 ### Changed (Glass sliders; ADR 0302)
 
 - Slider grooves are the shell's glass. While you drag a sound slider, its value shows just above the knob, and on a boosted output the slider holds at 100% for a moment so full is easy to find.

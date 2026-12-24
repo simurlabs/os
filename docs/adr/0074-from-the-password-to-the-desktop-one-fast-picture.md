@@ -281,7 +281,9 @@ checks, a comment in the installer): nothing of the installed system.
    (`e2e_login_verdict TSV LOG TIMINGS`). Each class's gate is this ADR's
    rule ("Measured": the first green run plus 25 %, rounded up to 250 ms)
    applied to that class's first run of this tree: AMD EPYC 9V45 3330 ms
-   → **4250 ms** (lowered from 4500), AMD EPYC 7763 5284 ms → **6750 ms**.
+   → **4250 ms** (lowered from 4500), AMD EPYC 7763 5284 ms → **6750 ms**,
+   and (ADR 0305) AMD EPYC 9V74, run 51566237201 attempt 2 on 64467d3,
+   4636 ms → **6000 ms**.
    A class not listed, or a run with no `cpu` row (the dual-boot job),
    stays held to `E2E_ENTER_GATE_MS`, 4500 ms. A gate goes down with three
    runs of its class under the lower number; up only with the run that

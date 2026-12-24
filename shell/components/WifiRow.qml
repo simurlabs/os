@@ -16,17 +16,14 @@ FocusScope {
     property string headingNote: ""
     readonly property bool selected: activeFocus
     readonly property bool busy: net && Status.wifiBusy === net.ssid
-    // Forget waits for a second Delete within three seconds.
+    // Forget waits for a second Delete within three seconds. The page keeps
+    // which network is armed (ADR 0304): the live signal makes the rows
+    // again, and a row made again must still be armed.
     property bool armed: false
-    Timer {
-        id: disarm
-        interval: 3000
-        onTriggered: row.armed = false
-    }
+    signal arm
+    signal disarm
     implicitHeight: body.height + (row.heading !== "" ? head.height : 0)
     activeFocusOnTab: true
-    onActiveFocusChanged: if (!activeFocus)
-        armed = false
     Accessible.role: Accessible.Button
     Accessible.name: net ? net.ssid : ""
     // Review of #343: the check says "in use" to the eye; say it aloud too,
@@ -59,15 +56,14 @@ FocusScope {
             event.accepted = true;
         } else if ((event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) && net.known) {
             if (row.armed) {
-                row.armed = false;
+                row.disarm();
                 Status.forget(net.ssid);
             } else {
-                row.armed = true;
-                disarm.restart();
+                row.arm();
             }
             event.accepted = true;
         } else if (event.key === Qt.Key_Escape && row.armed) {
-            row.armed = false;
+            row.disarm();
             event.accepted = true;
         } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right)
             event.accepted = true;
