@@ -32,6 +32,8 @@ import "../../services/Display.js" as Display
 // pills (ADR 0286).
 FocusScope {
     id: root
+    // ADR 0301: the sections are the column inside the scroll.
+    readonly property Item arrivalSections: col
     property Item first: root.many ? map : (bright.visible ? bright : nightRow)
     // Review of #341: the chosen screen's name and numbers, always there
     // for a screen reader on the page itself, whether or not a line shows.
