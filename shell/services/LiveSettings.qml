@@ -114,6 +114,51 @@ Singleton {
             break;
         }
     }
+    // ADR 0311: what this machine has, for MenuText.command: the controls
+    // it can move and the power modes it offers. Read when a command is
+    // typed, never on a frame.
+    function facts() {
+        const ids = ["panel:display", "panel:sound", "panel:wifi", "panel:bluetooth", "toggle:dnd", "toggle:night", "toggle:awake", "toggle:mic", "shell:powermode"];
+        return {
+            has: ids.filter(id => has(MenuText.controlOf(id))),
+            modes: root.profiles.map(p => ({
+                        id: p.id,
+                        label: p.label
+                    }))
+        };
+    }
+    // The setting a command moves, as it is now (MenuText.commandNow).
+    function now(cmd) {
+        if (!cmd)
+            return null;
+        const c = cmd.control;
+        const m = root.profiles.find(p => p.id === chosen(c.what));
+        return {
+            level: c.kind === "slider" ? level(c.what) : null,
+            muted: muted(c.what),
+            on: c.kind === "toggle" ? on(c.what) : false,
+            mode: m ? m.label : ""
+        };
+    }
+    // ADR 0311: a command, done. A switch is set to what was said, never
+    // flipped blind: "wifi off" with Wi-Fi off changes nothing.
+    function apply(cmd) {
+        if (!cmd || !has(cmd.control))
+            return;
+        const c = cmd.control, op = cmd.op;
+        if (op.level !== undefined || op.by !== undefined) {
+            const to = MenuText.commandLevel(cmd, level(c.what));
+            if (to !== null)
+                setLevel(c.what, to);
+        } else if (op.mute !== undefined) {
+            if (muted(c.what) !== op.mute)
+                toggleMute(c.what);
+        } else if (op.on !== undefined) {
+            if (on(c.what) !== op.on)
+                flip(c.what);
+        } else if (op.mode !== undefined)
+            choose(c.what, op.mode);
+    }
     // One step from the row's keys (MenuText.controlStep says to where).
     function step(c, dir) {
         if (!c || !has(c))

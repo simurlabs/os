@@ -424,6 +424,149 @@ function controlKey(s) {
     }
     return null;
 }
+// ---- ADR 0311: a setting in plain words ("brightness 40", "wifi off",
+// "turn the volume up", "mute", "power saver"), read offline by a fixed
+// grammar, never guessed. The words fold first (case, accents, every
+// script's digits); each word must then be one of four things, else it is
+// no command and the menu searches as before:
+//   a setting's name (the longest name that fits: "night light" before
+//     "night"), at most one;
+//   a value: a number 0..100 (with or without %), on, off, up, down, max,
+//     min, mute, unmute, or a power mode's name, at most one;
+//   "%" right after the number;
+//   a word that says nothing (set, turn, switch, the, to, my).
+// A value names its setting by itself only where nothing else could be
+// meant: mute and unmute (the volume), "power saver". A setting this
+// machine does not have, or a value it does not take (brightness on, wifi
+// 40, a number over 100, a power mode not offered), is no command. The
+// brightness never goes under its floor: "brightness 0" is its floor, and
+// the row says so.
+const commandNames = [
+    ["brightness", "panel:display"], ["backlight", "panel:display"], ["screen", "panel:display"],
+    ["volume", "panel:sound"], ["vol", "panel:sound"], ["sound", "panel:sound"], ["speaker", "panel:sound"],
+    ["wifi", "panel:wifi"], ["wi fi", "panel:wifi"], ["wlan", "panel:wifi"], ["wireless", "panel:wifi"],
+    ["bluetooth", "panel:bluetooth"], ["bt", "panel:bluetooth"],
+    ["do not disturb", "toggle:dnd"], ["dnd", "toggle:dnd"],
+    ["night light", "toggle:night"], ["nightlight", "toggle:night"], ["night", "toggle:night"],
+    ["keep awake", "toggle:awake"], ["awake", "toggle:awake"],
+    ["microphone", "toggle:mic"], ["mic", "toggle:mic"],
+    ["power mode", "shell:powermode"], ["power profile", "shell:powermode"], ["power", "shell:powermode"]
+];
+const commandValues = [
+    ["on", { on: true }], ["enable", { on: true }], ["off", { on: false }], ["disable", { on: false }],
+    ["up", { by: 1 }], ["down", { by: -1 }], ["max", { to: "max" }], ["full", { to: "max" }], ["min", { to: "min" }],
+    ["mute", { mute: true }], ["unmute", { mute: false }],
+    ["power saver", { mode: "power-saver", alone: true }], ["saver", { mode: "power-saver" }],
+    ["balanced", { mode: "balanced" }], ["performance", { mode: "performance" }]
+];
+const commandIdle = ["set", "turn", "switch", "the", "to", "my"];
+// The words, folded, each a name, a value, a number, "%" or idle, or null
+// when one is none of these. Longest phrase first at each place.
+function commandWords(text) {
+    const w = fold(text).replace(/%/g, " % ").replace(/[-_]/g, " ").trim().split(/\s+/).filter(x => x !== "");
+    if (w.length === 0 || w.length > 6) return null;
+    const out = [];
+    let i = 0;
+    while (i < w.length) {
+        let hit = null;
+        for (let n = Math.min(3, w.length - i); n >= 1 && !hit; n--) {
+            const p = w.slice(i, i + n).join(" ");
+            const name = commandNames.find(e => e[0] === p);
+            const value = commandValues.find(e => e[0] === p);
+            if (name) hit = { name: name[1], n: n };
+            else if (value) hit = { value: value[1], n: n };
+        }
+        if (!hit && /^\d+(\.\d+)?$/.test(w[i])) hit = { value: { number: parseFloat(w[i]) }, n: 1 };
+        // "%" only right after its number: "40%", "40 %".
+        if (!hit && w[i] === "%" && i > 0 && /^\d+(\.\d+)?$/.test(w[i - 1])) {
+            i++;
+            continue;
+        }
+        if (!hit && commandIdle.indexOf(w[i]) >= 0) hit = { idle: true, n: 1 };
+        if (!hit) return null;
+        if (!hit.idle) out.push(hit);
+        i += hit.n;
+    }
+    return out;
+}
+// The command the words are, or null. `facts` is what this machine has:
+// { has (the control ids it can move), modes ([{ id, label }], the power
+// modes offered) }. A command is { id (the control's entry), control, op,
+// title }; op is one of { level: 0..1 }, { by: 1 | -1 } (10 points),
+// { mute: bool } (the volume), { on: bool }, { mode: id }.
+function command(text, facts) {
+    const parts = commandWords(text);
+    if (!parts) return null;
+    const names = parts.filter(p => p.name), values = parts.filter(p => p.value);
+    if (names.length > 1 || values.length !== 1 || names.length + values.length !== parts.length) return null;
+    const v = values[0].value;
+    let id = names.length ? names[0].name : null;
+    if (!id) {
+        if (v.mute !== undefined) id = "panel:sound";
+        else if (v.alone) id = "shell:powermode";
+        else return null;
+    }
+    const f = facts || {};
+    if ((f.has || []).indexOf(id) < 0) return null;
+    const c = controlOf(id);
+    const say = (op, title) => ({ id: id, control: c, op: op, title: title });
+    if (c.kind === "slider") {
+        const floor = c.min || 0;
+        if (v.number !== undefined) {
+            if (v.number > 100) return null;
+            const n = Math.round(v.number);
+            return n < floor
+                ? say({ level: floor / 100 }, c.label + " to " + floor + "%, the lowest")
+                : say({ level: n / 100 }, c.label + " to " + n + "%");
+        }
+        if (v.by !== undefined) return say({ by: v.by }, c.label + (v.by > 0 ? " up" : " down") + " 10%");
+        if (v.to === "max") return say({ level: 1 }, c.label + " to 100%");
+        if (v.to === "min") return say({ level: floor / 100 }, c.label + " to " + floor + "%");
+        if (c.what === "volume" && v.mute !== undefined) return say({ mute: v.mute }, v.mute ? "Mute the volume" : "Unmute the volume");
+        if (c.what === "volume" && v.on !== undefined) return say({ mute: !v.on }, v.on ? "Unmute the volume" : "Mute the volume");
+        return null;
+    }
+    if (c.kind === "toggle") {
+        // The microphone's switch is its mute: "mic off" mutes it.
+        if (c.what === "mic") {
+            const mute = v.mute !== undefined ? v.mute : v.on !== undefined ? !v.on : null;
+            if (mute === null) return null;
+            return say({ on: mute }, mute ? "Mute the microphone" : "Unmute the microphone");
+        }
+        if (v.on === undefined) return null;
+        return say({ on: v.on }, c.label + (v.on ? " on" : " off"));
+    }
+    if (c.kind === "choice" && v.mode !== undefined) {
+        const m = (f.modes || []).find(x => x.id === v.mode);
+        return m ? say({ mode: m.id }, c.label + ": " + m.label) : null;
+    }
+    return null;
+}
+// The level a slider's command moves to from `value` (0..1): the level
+// said, or 10 points up or down, held between its floor and full; null
+// when there is nothing to move from.
+function commandLevel(cmd, value) {
+    if (!cmd || cmd.control.kind !== "slider") return null;
+    if (cmd.op.level !== undefined) return cmd.op.level;
+    if (cmd.op.by === undefined || value === null || value === undefined) return null;
+    return Math.max(cmd.control.min || 0, Math.min(100, Math.round(value * 100) + cmd.op.by * 10)) / 100;
+}
+// What the setting is now, in a few words, for the command's row: "now
+// 65%", "now on", "now Balanced"; "" when the system does not say.
+// `now` is { level, muted, on, mode (its label) }.
+function commandNow(cmd, now) {
+    if (!cmd || !now) return "";
+    const c = cmd.control;
+    if (c.kind === "slider") {
+        if (cmd.op.mute !== undefined) return now.muted ? "now muted" : "now heard";
+        return now.level === null || now.level === undefined ? "" : "now " + Math.round(now.level * 100) + "%";
+    }
+    if (c.kind === "toggle") {
+        if (c.what === "mic") return now.on ? "now muted" : "now on";
+        return now.on ? "now on" : "now off";
+    }
+    return now.mode ? "now " + now.mode : "";
+}
 // The variants among the user's layouts as `simurvan menu keys` takes
 // them, LAYOUT:VARIANT joined by commas ("" when none): the text Menu.qml
 // compares before writing the keys again.
@@ -694,10 +837,11 @@ function homeMove(index, a, b, key) {
     default: return index;
     }
 }
-// How many rows of a result list are entries: not section names, not a sum.
+// How many rows of a result list are entries: not section names, not a
+// sum, not a command (ADR 0311).
 function found(rows) {
     let n = 0;
-    if (rows) for (const r of rows) if (r.kind !== "Header" && r.kind !== "Calc") n++;
+    if (rows) for (const r of rows) if (r.kind !== "Header" && r.kind !== "Calc" && r.kind !== "Command") n++;
     return n;
 }
 // A theme's name as the menu writes it: sunset → Sunset.
@@ -824,6 +968,7 @@ var keys = [
     { key: ["←→"], title: "A setting found: move it" },
     { key: ["Enter"], title: "A switch found: on or off" },
     { key: ["SHIFT", "Enter"], title: "A setting found: its panel" },
+    { key: ["Enter"], title: "A setting typed, as brightness 40: do it" },
     { key: ["ALT", "1–6"], title: "An app used most" },
     { key: ["Backspace"], title: "Erase; with no words, back" },
     { key: ["Esc"], title: "Clear, back, then close" },

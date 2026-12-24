@@ -123,6 +123,20 @@ PanelWindow {
         const text = field.text;
         if (text.trim() !== "") {
             rows = MenuText.sectioned(Menu.search(text));
+            // ADR 0311: a setting in plain words is done by Enter, first.
+            const cmd = MenuText.command(text, LiveSettings.facts());
+            if (cmd !== null) {
+                const a = Actions.byId(cmd.id);
+                rows = [
+                    {
+                        id: "command",
+                        kind: "Command",
+                        title: cmd.title,
+                        icon: a && a.icon ? a.icon : "sliders",
+                        command: cmd
+                    }
+                ].concat(rows);
+            }
             const v = MenuText.calc(text);
             if (v !== null)
                 rows = [
@@ -305,6 +319,9 @@ PanelWindow {
             return;
         if (it.kind === "Calc") {
             Quickshell.execDetached(["wl-copy", "--", MenuText.calcCopy(MenuText.calc(field.text))]);
+            Ui.launcherOpen = false;
+        } else if (it.kind === "Command") {
+            LiveSettings.apply(it.command);
             Ui.launcherOpen = false;
         } else
             Menu.open(it);
@@ -1058,10 +1075,12 @@ PanelWindow {
                         readonly property bool header: modelData.kind === "Header"
                         readonly property bool isApp: modelData.kind === "App"
                         readonly property bool isSum: modelData.kind === "Calc"
+                        // ADR 0311: a setting in plain words, named for what Enter does.
+                        readonly property bool isCommand: modelData.kind === "Command"
                         width: list.width
                         height: header ? 36 : isSum ? 64 : 50
                         Accessible.role: header ? Accessible.Heading : Accessible.ListItem
-                        Accessible.name: header ? modelData.title : isSum ? "Answer " + modelData.title : modelData.title + ", " + modelData.kind
+                        Accessible.name: header ? modelData.title : isSum ? "Answer " + modelData.title : isCommand ? modelData.title + ", Enter does it" : modelData.title + ", " + modelData.kind
 
                         Rectangle {
                             anchors.fill: parent
@@ -1130,9 +1149,9 @@ PanelWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             horizontalAlignment: Text.AlignLeft
                             // The letters that matched, lit.
-                            textFormat: win.searching && !row.isSum ? Text.StyledText : Text.PlainText
+                            textFormat: win.searching && !row.isSum && !row.isCommand ? Text.StyledText : Text.PlainText
                             // ADR 0306: a row that is a setting is named for what it sets.
-                            text: win.searching && !row.isSum ? MenuText.marked(win.query, live.control ? live.control.label : row.modelData.title, Theme.accent) : row.isSum ? "= " + row.modelData.title : row.modelData.title
+                            text: row.isCommand ? row.modelData.title : win.searching && !row.isSum ? MenuText.marked(win.query, live.control ? live.control.label : row.modelData.title, Theme.accent) : row.isSum ? "= " + row.modelData.title : row.modelData.title
                             font.pixelSize: Math.round((row.isSum ? 26 : 15) * Appearance.textScale)
                             font.weight: row.isSum ? Font.DemiBold : Font.Normal
                             font.features: {
@@ -1159,7 +1178,7 @@ PanelWindow {
                             Label {
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: !chord.visible && !live.visible && text !== ""
-                                text: row.isSum || row.header ? "" : win.hint(row.modelData.id)
+                                text: row.isCommand ? MenuText.commandNow(row.modelData.command, LiveSettings.now(row.modelData.command)) : row.isSum || row.header ? "" : win.hint(row.modelData.id)
                                 font.pixelSize: Math.round(13 * Appearance.textScale)
                                 font.features: {
                                     "tnum": 1
@@ -1170,7 +1189,7 @@ PanelWindow {
                             }
                             KeyChord {
                                 id: chord
-                                readonly property var action: row.isApp || row.isSum || row.header ? null : Actions.byId(row.modelData.id)
+                                readonly property var action: row.isApp || row.isSum || row.isCommand || row.header ? null : Actions.byId(row.modelData.id)
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: row.sel && action !== null && action.key !== undefined && !live.visible
                                 keys: visible ? action.key : []

@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (A setting in plain words; ADR 0311)
+
+- Type a setting in the menu and Enter does it: "brightness 40", "volume up", "wifi off", "turn on bluetooth", "night light on", "mute", "mic off", "power saver". The first row says what Enter will do and what the setting is now. Anything else is searched as before; a value the setting does not take, or a setting this machine does not have, is never a command. Brightness never goes under its floor, and the row says so.
+- Tests: `tests/shell_logic_test.sh`.
+
 ### Fixed (dm-crypt works inline only with hardware AES; ADR 0309)
 
 - The encrypted root bypasses dm-crypt's work queues only when the CPU encrypts AES in hardware (AES-NI, or the Armv8 Cryptographic Extension). On a CPU without it, software AES no longer runs in the task that writes; doctor's TRIM fix follows the same rule.

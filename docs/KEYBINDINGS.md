@@ -121,6 +121,7 @@ when the menu answers a key that is not here.
 | `←→` | A setting found: move it |
 | `Enter` | A switch found: on or off |
 | `Shift+Enter` | A setting found: its panel |
+| `Enter` | A setting typed, as brightness 40: do it |
 | `Alt+1–6` | An app used most |
 | `Backspace` | Erase; with no words, back |
 | `Esc` | Clear, back, then close |
