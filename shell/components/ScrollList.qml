@@ -24,6 +24,10 @@ Flickable {
         leaving.stop();
         glideTarget = feel;
     }
+    function glideRefresh() {
+        if (glideTarget)
+            Qt.callLater(() => glideTarget && glideTo(glideTarget));
+    }
     // A row the pointer left: the glass waits a moment for the next row,
     // so moving across the gap between rows glides rather than blinks.
     function glideAway(feel) {
@@ -51,8 +55,20 @@ Flickable {
         width: root.width - 2 * root.bleed
         spacing: 4
         // Rows that come or go under the glass: it follows its row.
-        onImplicitHeightChanged: if (root.glideTarget)
-            Qt.callLater(() => root.glideTarget && root.glideTo(root.glideTarget))
+        onImplicitHeightChanged: root.glideRefresh()
+        onWidthChanged: root.glideRefresh()
+    }
+    // The row it stands on changes size (the launcher resized, a row
+    // grew): the glass takes the row's new bounds, not the old ones.
+    Connections {
+        target: root.glideTarget
+        ignoreUnknownSignals: true
+        function onWidthChanged() {
+            root.glideRefresh();
+        }
+        function onHeightChanged() {
+            root.glideRefresh();
+        }
     }
 
     function reveal(item) {
