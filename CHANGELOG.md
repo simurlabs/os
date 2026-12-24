@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (Every panel opens within the budget; ADR 0313)
+
+- CI now times every panel the shell has, not only Wi-Fi: each is opened 10 times and its median time to the first frame is held to the same 100 ms as the menu. The list of panels is the shell's own, so a new panel is timed the day it is added.
+- Tests: `tests/menu_perf_test.sh` part 3.
+
 ### Added (The menu starts no program on open; ADR 0312)
 
 - CI opens the menu 50 times with the shell under strace and fails when an open starts a program the idle shell does not. Measured on main: none in 50 opens.
