@@ -26,6 +26,9 @@
 # A channel is a pacman repository, not a release of Simurvan: a release
 # this script creates is never marked "latest" (GitHub marks a new release
 # latest unless told otherwise), and one that exists is left as it is.
+# PUBLISH_COMMIT=SHA (ADR 0307): when the current database already holds
+# [simurvan]'s package of that commit, nothing is published and it ends well.
+#
 # PUBLISH_API, PUBLISH_UPLOADS and PUBLISH_REPO_URL point it at a stand-in
 # for GitHub (tests/publish_github_test.sh).
 #
@@ -304,6 +307,21 @@ fi
 if [[ -f $repo/$REPO_NAME.db.tar.gz ]]; then
     sigerr=$(sig_verify "$repo/$REPO_NAME.db.tar.gz.sig" "$repo/$REPO_NAME.db.tar.gz" "$trusted") ||
         die "the published $CHANNEL database does not match its signature ($sigerr); refusing to build on it"
+fi
+# PUBLISH_COMMIT (ADR 0307): the commit these packages were built from.
+# When the current database, read above through the API (never the
+# public link, which can be minutes old), already holds [simurvan]'s
+# package of that commit, another run published it: nothing is uploaded
+# and the publish ends well, instead of refusing the rebuild as "already
+# published with other contents".
+if [[ -n ${PUBLISH_COMMIT:-} && -f $repo/$REPO_NAME.db.tar.gz ]]; then
+    if hit=$("$HERE/commit-published.sh" "$repo/$REPO_NAME.db.tar.gz" "$PUBLISH_COMMIT"); then
+        printf '::notice::%s is in the %s database already: commit %s was published by another run; nothing to publish (ADR 0307)\n' "$hit" "$CHANNEL" "${PUBLISH_COMMIT:0:8}"
+        exit 0
+    else
+        rc=$?
+        ((rc == 1)) || die "cannot tell whether commit $PUBLISH_COMMIT is in the $CHANNEL database (commit-published.sh: $rc)"
+    fi
 fi
 
 # A package file is named by its version and, once published, never
