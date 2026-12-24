@@ -20,6 +20,9 @@ Item {
 
     Row {
         visible: root.kind === "slider"
+        // A level and its figures read left to right in either direction.
+        LayoutMirroring.enabled: false
+        LayoutMirroring.childrenInherit: true
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         spacing: 6
