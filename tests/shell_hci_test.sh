@@ -104,7 +104,9 @@ wr = rd("shell/components/WifiRow.qml")
 ok("Wi-Fi opens with the network, large", "id: summary" in wp and "26 * Appearance.textScale" in wp)
 ok("Wi-Fi says it joined on the summary", 'summary.say("Connected")' in wp and "signal asked(string ssid)" in wr)
 ok("Wi-Fi rows answer with Feel: chosen, busy, armed", re.search(r"Feel \{\s*selected: row\.selected\s*busy: row\.busy\s*armed: row\.armed", wr) is not None)
-ok("Wi-Fi forgets only on a second Delete", re.search(r"row\.armed = true;\s*disarm\.restart\(\);", wr) is not None and "Delete again to forget" in wr)
+# changed (ADR 0304): the page keeps the armed network by name, so a row
+# made again by the live signal is still armed; the row asks it.
+ok("Wi-Fi forgets only on a second Delete", re.search(r"if \(row\.armed\) \{\s*row\.disarm\(\);\s*Status\.forget\(net\.ssid\);\s*\} else \{\s*row\.arm\(\);", wr) is not None and re.search(r"onArm: \{\s*root\.armed = modelData\.ssid;\s*disarm\.restart\(\);", wp) is not None and "Delete again to forget" in wr)
 # changed (ADR 0289): no key hints row; the keys still work.
 ok("Wi-Fi keys still work with no hints row", "KeyHints" not in wp and "Status.forget" in rd("shell/components/WifiRow.qml"))
 ok("Wi-Fi keeps the keyboard when the list is made again", "function refind()" in wp and "root.chosen" in wp and "KeyNavigation" not in wp + wr)
