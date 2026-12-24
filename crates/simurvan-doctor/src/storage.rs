@@ -41,6 +41,20 @@ fn disk_under(root: &Path, dm: &str) -> Option<String> {
     Some(link.parent()?.file_name()?.to_string_lossy().into_owned())
 }
 
+/// The flags that bypass dm-crypt's work queues, as the installer chose
+/// them (ADR 0032, ADR 0309): on a disk that does not spin, and only when
+/// the CPU encrypts AES in hardware; otherwise none.
+fn inline(host: &Host, disk: &str) -> &'static str {
+    let root = host.root.as_path();
+    let cpuinfo = std::fs::read_to_string(root.join("proc/cpuinfo")).unwrap_or_default();
+    let still = number(&root.join(format!("sys/block/{disk}/queue/rotational"))) == Some(0);
+    if still && host.arch.hardware_aes(&cpuinfo) {
+        " --perf-no_read_workqueue --perf-no_write_workqueue"
+    } else {
+        ""
+    }
+}
+
 pub fn check(host: &Host) -> CheckResult {
     let root = host.root.as_path();
     let Some(src) = root_source(root) else {
@@ -83,7 +97,8 @@ pub fn check(host: &Host) -> CheckResult {
                 "encrypted root on {disk}: the disk takes TRIM but dm-crypt does not pass it on"
             ),
             format!(
-                "sudo cryptsetup refresh --persistent --allow-discards --perf-no_read_workqueue --perf-no_write_workqueue {mapper} (asks for the passphrase; stored in the LUKS header)"
+                "sudo cryptsetup refresh --persistent --allow-discards{} {mapper} (asks for the passphrase; stored in the LUKS header)",
+                inline(host, &disk)
             ),
         )
     }
@@ -161,6 +176,46 @@ mod tests {
         let r = check(&host(t.path()));
         assert_eq!(r.status, Status::Pass, "{r:?}");
         assert!(r.summary.contains("TRIM reaches the disk"));
+    }
+
+    /// ADR 0309: the fix the warning gives bypasses the work queues only
+    /// on a disk that does not spin, with a CPU that has hardware AES.
+    #[test]
+    fn the_fix_works_inline_only_with_hardware_aes() {
+        let t = tempfile::tempdir().expect("temp dir");
+        encrypted(t.path(), "0\n");
+        write(t.path(), "sys/block/nvme0n1/queue/rotational", "0\n");
+        let hint = |root: &Path| check(&host(root)).hint;
+        assert!(
+            !hint(t.path()).contains("workqueue"),
+            "no CPU facts: no bypass"
+        );
+        write(
+            t.path(),
+            "proc/cpuinfo",
+            "processor\t: 0\nflags\t\t: fpu sse2\n",
+        );
+        assert!(
+            !hint(t.path()).contains("workqueue"),
+            "no AES-NI: no bypass"
+        );
+        write(
+            t.path(),
+            "proc/cpuinfo",
+            "processor\t: 0\nflags\t\t: fpu sse2 aes\n",
+        );
+        assert!(
+            hint(t.path()).contains(
+                "--allow-discards --perf-no_read_workqueue --perf-no_write_workqueue simurvan"
+            ),
+            "{}",
+            hint(t.path())
+        );
+        write(t.path(), "sys/block/nvme0n1/queue/rotational", "1\n");
+        assert!(
+            !hint(t.path()).contains("workqueue"),
+            "a spinning disk: no bypass"
+        );
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # 0032. TRIM passes through the encrypted root; no dm-crypt work queues on SSDs
 
-- Status: accepted
+- Status: accepted; point 2 amended by ADR 0309 (the work queues are bypassed only with hardware AES)
 - Date: 2026-12-02
 
 ## Context

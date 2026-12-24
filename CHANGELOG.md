@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (dm-crypt works inline only with hardware AES; ADR 0309)
+
+- The encrypted root bypasses dm-crypt's work queues only when the CPU encrypts AES in hardware (AES-NI, or the Armv8 Cryptographic Extension). On a CPU without it, software AES no longer runs in the task that writes; doctor's TRIM fix follows the same rule.
+- Tests: the unit tests of simurvan-system, simurvan-install-core and simurvan-doctor.
+
 ### Fixed (Wi-Fi power save off; ADR 0308)
 
 - Wi-Fi power save is off unless a connection turns it on. The kernel turned it on for every radio, and on several (Intel Wi-Fi 7 BE200, BE201, BE211; Qualcomm QCC2072) it froze the machine, stalled the link or delayed an idle link, for a fraction of a watt. The installer's Wi-Fi has it off too.
