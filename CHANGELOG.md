@@ -8,11 +8,19 @@ versioning: [SemVer](https://semver.org).
 ### Added (The menu finds it in every language; ADR 0303)
 - Search the menu in any language or script: an app is found by its name in every language it has (Firefox shown in Arabic is found by "firefox", and the reverse), by its name in Latin letters and by its sound ("faierfox", "فایرفاکس"), and by text typed with the wrong keyboard layout on ("بهقثبخط" is f-i-r-e-f-o-x on the Persian keys); such a row says so, quietly ("FA keys" for a layout of yours, "Other layout" for any other). Accents, Arabic and Hebrew vowel marks, the Arabic and Persian yeh and kaf, and every script's digits fold to one form.
 - `simurvan menu keys` writes the search keys when the apps change; the menu never runs anything on a key.
+- A match as typed always comes before one in Latin letters or on another layout, and those before a sound match, whatever the score or use: `net` finds Internet before Note.
+- A translated name with desktop-file escapes (`Name[de]=Foo\sBar`) is searched as it is shown, "Foo Bar".
+- Every script's digits fold to ASCII, including Adlam and the other scripts past U+FFFF (68 runs, Unicode 17).
+- Apps or layouts changing while the search keys are written are never lost: the keys are written once more after.
 - Tests: `tests/menu_search_test.sh`, `tests/shell_logic_test.sh`, the crate's unit tests.
 
 ### Added (A setting found is the setting; ADR 0306)
 - Search the menu for brightness, volume, Wi-Fi, Bluetooth, a switch or the power mode and the row is the control itself: a slider with its value, a switch, or the three power modes. Left and Right move it, Enter turns a switch on or off, Shift+Enter opens its panel. A new "Power mode" entry.
 - Tests: `tests/shell_logic_test.sh`, `tests/shell_keys_test.sh`.
+
+### Fixed (A login gate for the AMD EPYC 9V74; ADR 0305)
+
+- The install test's login timing holds an AMD EPYC 9V74 runner to its own gate (6000 ms, from its first run of 4636 ms) instead of the default meant for faster runners.
 
 ### Fixed (A Wi-Fi row stays armed; ADR 0304)
 

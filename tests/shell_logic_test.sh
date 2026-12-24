@@ -740,7 +740,8 @@ check "ADR 0217: the line icons stand alone, bolder, no square behind them" bash
 # changed (ADR 0245): the groups are sections of the tabs, so no chevrons; the live word stays
 check "ADR 0217: no word beside a group and no name at the top, only names and chevrons" bash -c '! grep -qF "\"Simurvan\" :" "$1" && ! grep -qF "case \"group:" "$1" && ! grep -qF "chevron-right" "$1" && grep -qF "row.isSum || row.header ? \"\" : win.hint" "$1"' _ "$LA"
 # changed (ADR 0245): the ranking moved to MenuText.rank, run in node below
-check "ADR 0217: scattered letters do not crowd out real matches" grep -qF "!(x[2] < best * 0.45)" "$M"
+# changed (ADR 0303 review): the 45% is measured within each tier
+check "ADR 0217: scattered letters do not crowd out real matches" grep -qF "!(x[2] < best[x[3]] * 0.45)" "$M"
 
 # ---- ADR 0245: the shell's own look: the menu's index, tabs, greeting and home
 ACTION_GROUPS=$(python3 -c 'import json,sys; print(json.dumps([g["id"] for g in json.load(open(sys.argv[1]))["groups"]]))' "$ROOT/system/usr/share/simurvan/actions.json")
@@ -760,6 +761,16 @@ ok("0303: what was typed, read on the keys of another layout, and back", JSON.st
 const kx = indexed([{ id: "app:fx", title: "Firefox", words: "" }, { id: "app:fl", title: "Files", words: "" }], { fx: { n: ["firefox", "فایرفاکس"], l: ["fayrfaks"], s: ["frfks"] } });
 const why = {};
 ok("0303: an app is found by its name in another language, and the way it was found is said", rank(kx, "فایرف", {}, 1e9, 5)[0].id === "app:fx" && rank(kx, "بهقث", {}, 1e9, 5, { layouts: { ir: { "ب": "f", "ه": "i", "ق": "r", "ث": "e" } }, latin: {}, mine: [], why: why })[0].id === "app:fx" && why["app:fx"] === "keys:ir");
+ok("0303 review: the digits of scripts past U+FFFF fold too, read as whole code points", fold("\u{1E951}") === "1" && fold("\u{11066}\u{1E959}") === "09" && fold("\u{16D71}x") === "1x" && rank(indexed([{ id: "app:1p", title: "1Password", words: "" }]), "\u{1E951}", {}, 1e9, 5).length === 1);
+ok("0303 review: a keys run asked for while one runs is run once after it, never lost and never doubled", (() => {
+    let st = { running: false, again: false }, starts = 0;
+    const step = ev => { const r = rekeyStep(st, ev); st = r.state; if (r.start) starts++; };
+    step("due"); step("due"); step("due"); const during = starts;
+    step("exited"); const after = starts; step("exited"); const idle = starts;
+    return during === 1 && after === 2 && idle === 2 && !st.running && !st.again;
+})());
+const kn = indexed([{ id: "app:note", title: "Note", words: "" }, { id: "app:net", title: "Internet", words: "" }]);
+ok("0303 review: a match as typed comes before a sound match, even a used one", rank(kn, "net", {}, 1e9, 5)[0].id === "app:net" && rank(kn, "net", { "app:note": [99, 1e9 - 60] }, 1e9, 5)[0].id === "app:net" && rank(kn, "net", {}, 1e9, 5).length === 2);
 const items = [{ id: "app:t", title: "Terminal", words: "shell console" }, { id: "panel:wifi", title: "Wi-Fi", words: "wireless network" }, { id: "app:f", title: "Files", words: "folders" }, { id: "app:fx", title: "Firefox", words: "browser web" }, { id: "app:k", title: "كيبورد", words: "" }];
 const ix = indexed(items);
 ok("0245: the index holds every item, folded once", ix.length === 5 && ix[4].t === "کیبورد" && ix[0].it === items[0]);
@@ -787,6 +798,7 @@ ok("0245: a row shrinks to fit a narrow screen, never under its least", fit(2000
 ')
 # #360 review: the variants the user types with get their own tables; the
 # shell builds the arguments with what its QML engine has (no flatMap).
+check "ADR 0303 review: the keys run asked for during a run is run after it (MenuText.rekeyStep), read from the process itself" bash -c 'grep -qF "MenuText.rekeyStep({ running: ev === \"exited\" || keyer.running, again: root.rekeyAgain }, ev)" "$1" && grep -qF "onTriggered: root.rekeyOn(\"due\")" "$1" && grep -qF "root.rekeyOn(\"exited\");" "$1" && ! grep -qF "onTriggered: keyer.running = true" "$1"' _ "$ROOT/shell/services/Menu.qml"
 check "ADR 0303: the keys run gets the user's variants, and runs again only when they change (not on a switch of the layout in use)" bash -c 'grep -qF "const v = MenuText.variantsOf(Keyboard.layouts);" "$1" && grep -qF "if (v === root.variants)" "$1" && grep -qF "property string variants: \"\"" "$1" && grep -qF "a.concat([\"--variant\", v])" "$1" && ! grep -qF "onVariantsChanged" "$1" && ! grep -rqF ".flatMap(" "$2"' _ "$ROOT/shell/services/Menu.qml" "$ROOT/shell"
 check "ADR 0245: the menu searches Menu.qml's index, with MenuText.rank" bash -c 'grep -qF "MenuText.rank(root.index, query" "$1" && grep -qF "MenuText.indexed(root.items, root.keys.apps)" "$1"' _ "$ROOT/shell/services/Menu.qml"
 check "ADR 0245: the home's rows shrink to fit the card, never clipped" bash -c 'grep -qF "MenuText.fit(content.width, 92, rowA, 10, 0.6)" "$1" && [[ $(grep -c "well: Math.round(92 \* win.fitA) - 24" "$1") -ge 2 ]] && [[ $(grep -c "Math.round(172 \* win.fitB)" "$1") -ge 3 ]] && grep -qF "Math.round(260 * win.fitB)" "$1"' _ "$LA"

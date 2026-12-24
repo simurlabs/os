@@ -23,7 +23,9 @@ the list of apps changes, in Rust; a key only walks an index.
    desktop entry the menu shows (the XDG data directories, ids as
    Quickshell gives them) and keeps every `Name`, `GenericName`,
    `Keywords` and `X-GNOME-FullName`, in every locale, as search keys for
-   the app. The row still shows the name in the user's language.
+   the app, each with its desktop-file escapes read (`\s` is a space) as
+   the app list reads them. The row still shows the name in the user's
+   language.
 2. **One form per meaning.** Folding: compatibility forms decomposed
    (NFKD), lower case, optional marks dropped (Latin, Greek and Cyrillic
    accents, Hebrew points, Arabic vowel marks; never a vowel sign that is
@@ -34,7 +36,11 @@ the list of apps changes, in Rust; a key only walks an index.
    every script as ASCII digits, the zero-width non-joiner as a space and
    tatweel gone. The rule is in Rust and in `MenuText.js`, written twice
    on purpose (the shell has no Rust at query time); the search test
-   holds the two to each other over every name in the fixtures. The
+   holds the two to each other over every name in the fixtures. Digits
+   are every Unicode decimal digit (category Nd, Unicode 17): a table of
+   the 68 runs NFKD leaves alone, read by whole code points (Adlam and
+   the other scripts past U+FFFF too); the search test holds the table to
+   Unicode and the Rust copy to the JavaScript one. The
    highlight's map folds in the same pieces search does (a letter and a
    mark that compose fold together), so a match found is a match lit.
 3. **Any script in Latin letters, and its sound.** Every name is also
@@ -74,10 +80,18 @@ the list of apps changes, in Rust; a key only walks an index.
 5. **Ranking.** As typed first (the whole name, its start, a word's start,
    the names in other languages), then the Latin reading, then the keys
    read on another layout, then the sound; fuzzy letters in order only on
-   the title as typed. Weights in `MenuText.rank`; a hit found another
-   way never outranks one found as typed.
+   the title as typed. These are three tiers, sorted before score and
+   use: as typed, then Latin letters or another layout's keys, then
+   sound. A later tier is only tried when no earlier one matched, so it
+   costs nothing for an entry already found, and a heavy-use sound match
+   (`net` sounding like Note) never passes a match as typed (Internet).
+   Within a tier the weights in `MenuText.rank` and use order the rows,
+   and the 45% cut (ADR 0217) is measured against the best of the same
+   tier, so a strong sound hit never hides a weak hit as typed.
 6. **When it runs.** The shell runs `simurvan menu keys` once at start and
-   a moment after the apps change (once for a burst), never on opening
+   a moment after the apps change (once for a burst; a change that lands
+   while a run writes is run once more after it, so the file always ends
+   from the latest apps and variants), never on opening
    the menu or on a key, and reads the file it writes
    (`$XDG_CACHE_HOME/simurvan/menu-keys.json`, versioned). Without the
    file the search is what it was, plus the sound of the shell's own

@@ -423,7 +423,7 @@ pub struct Entry {
 
 /// A desktop file value with its escapes (`\s`, `\n`, `\t`, `\r`, `\\`)
 /// read.
-fn unescape(v: &str) -> String {
+pub(crate) fn unescape(v: &str) -> String {
     let mut out = String::with_capacity(v.len());
     let mut it = v.chars();
     while let Some(c) = it.next() {

@@ -369,6 +369,14 @@ lverdict3() { # lverdict3 CODE START TSV LOG TIMINGS
 lverdict3 0 PASS "$W/login-good.tsv" "$W/run-7763.log" "$W/t-7763.tsv"
 lverdict3 1 FAIL "$W/login-good.tsv" "$W/slower.log" "$W/t-7763.tsv"
 lverdict3 1 FAIL "$W/login-good.tsv" "$W/run-7763.log" "$W/t-9v45.tsv"
+# ADR 0305: the AMD EPYC 9V74's first run of this tree (ISO E2E run
+# 51566237201, attempt 2) passes on its own gate; 6100 ms does not.
+printf 'cpu\tAMD EPYC 9V74\t4\tAMD EPYC 9V74 96-Core Processor\n' >"$W/t-9v74.tsv"
+printf 'E2E: E2E-TIME enter-to-desktop 4636\n' >"$W/run-9v74.log"
+printf 'E2E: E2E-TIME enter-to-desktop 6100\n' >"$W/over-9v74.log"
+check "0305: the AMD EPYC 9V74 has the gate ADR 0074's rule gives its first run (4636 ms + 25 %, up to 250 ms)" test "${E2E_ENTER_GATES_MS["amd epyc 9v74"]:-}" = "$(( (4636 * 125 / 100 + 249) / 250 * 250 ))"
+lverdict3 0 PASS "$W/login-good.tsv" "$W/run-9v74.log" "$W/t-9v74.tsv"
+lverdict3 1 FAIL "$W/login-good.tsv" "$W/over-9v74.log" "$W/t-9v74.tsv"
 lverdict3 1 FAIL "$W/login-good.tsv" "$W/mid.log" "$W/t-9v45.tsv"
 lverdict3 1 FAIL "$W/login-good.tsv" "$W/run-7763.log" "$W/t-other.tsv"
 lverdict3 1 FAIL "$W/login-good.tsv" "$W/run-7763.log" "$W/t-none.tsv"

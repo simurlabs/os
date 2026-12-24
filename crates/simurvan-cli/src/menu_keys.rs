@@ -57,13 +57,17 @@ const OPTIONAL_MARKS: &[(u32, u32)] = &[
     (0xFE20, 0xFE2F),
 ];
 
-/// The first code point (zero) of every run of decimal digits outside
-/// ASCII that a keyboard or a name may hold. The same list is in
-/// `MenuText.js`.
+/// The zero of every run of ten decimal digits (Unicode 17, category Nd)
+/// that NFKD leaves alone; the others are ASCII after NFKD. The same list
+/// is in `MenuText.js`; `tests/menu_search_test.sh` holds both to Unicode.
 const DIGIT_ZEROS: &[u32] = &[
     0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66,
     0x0DE6, 0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90,
-    0x1B50, 0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0, 0xFF10,
+    0x1B50, 0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0,
+    0x104A0, 0x10D30, 0x10D40, 0x11066, 0x110F0, 0x11136, 0x111D0, 0x112F0, 0x11450, 0x114D0,
+    0x11650, 0x116C0, 0x116D0, 0x116DA, 0x11730, 0x118E0, 0x11950, 0x11BF0, 0x11C50, 0x11D50,
+    0x11DA0, 0x11DE0, 0x11F50, 0x16130, 0x16A60, 0x16AC0, 0x16B50, 0x16D70, 0x1E140, 0x1E2F0,
+    0x1E4F0, 0x1E5F1, 0x1E950,
 ];
 
 fn optional_mark(c: char) -> bool {
@@ -251,7 +255,9 @@ pub fn entry_names(text: &str) -> Vec<String> {
         if !NAME_KEYS.contains(&base) {
             continue;
         }
-        let v = v.trim();
+        // Read the desktop file's escapes (`\s` and the rest) as the app
+        // list does, so a name is searched as it is shown.
+        let v = crate::defaults::unescape(v.trim());
         if base == "Keywords" {
             out.extend(
                 v.split(';')
@@ -260,7 +266,7 @@ pub fn entry_names(text: &str) -> Vec<String> {
                     .map(String::from),
             );
         } else if !v.is_empty() {
-            out.push(v.to_string());
+            out.push(v);
         }
     }
     out
@@ -840,6 +846,14 @@ pub fn all_apps(dirs: &[PathBuf]) -> BTreeMap<String, AppKeys> {
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn a_translated_name_is_read_with_its_desktop_file_escapes() {
+        // Greptile on #360: `Name[de]=Foo\sBar` must be found by "Foo Bar".
+        let names =
+            entry_names("[Desktop Entry]\nName=Foo\nName[de]=Foo\\sBar\nKeywords=a\\sb;c\\\\d;\n");
+        assert_eq!(names, vec!["Foo", "Foo Bar", "a b", "c\\d"]);
+    }
 
     #[test]
     fn folding_makes_one_form_of_what_people_type_alike() {
