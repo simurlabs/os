@@ -591,11 +591,17 @@ wait "$helper"
 check "Ventoy keys: the helper still ends with the VM" test $? -eq 0
 wait "$monitor_pid" 2>/dev/null
 monitor_pid=
-check "the medium E2E stops the keys before the disk check" bash -c '
-    f=$1
-    grep -qF "QMP_TYPE_STOP_FILE=\$WORK/keys-stop-\$name" "$f" &&
-    awk "/stop_keys \"\\\$name\" \"\\\$shooter\"/{s=NR} /QMP_DIAG_MODE=disks/{d=NR} END{exit !(s && d && s < d)}" "$f"
-' _ "$ROOT/tests/e2e/medium-x86_64.sh"
+# The medium E2E hands the stop file to the helper and stops the keys on a
+# line before it types the disk check.
+# shellcheck disable=SC2016  # the strings searched for are code, not expansions
+medium_stops_keys_first() { # medium_stops_keys_first FILE
+    local f=$1 stop disks
+    grep -qF 'QMP_TYPE_STOP_FILE=$WORK/keys-stop-$name' "$f" || return 1
+    stop=$(grep -nF 'stop_keys "$name" "$shooter"' "$f" | head -n1 | cut -d: -f1)
+    disks=$(grep -nF 'QMP_DIAG_MODE=disks' "$f" | head -n1 | cut -d: -f1)
+    [[ -n $stop && -n $disks ]] && ((stop < disks))
+}
+check "the medium E2E stops the keys before the disk check" medium_stops_keys_first "$ROOT/tests/e2e/medium-x86_64.sh"
 
 echo "$PASS passed, $FAIL failed"
 ((FAIL == 0))
