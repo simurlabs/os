@@ -110,6 +110,10 @@ fn main() -> ExitCode {
         ["--driver-cache"] => driver_cache(),
         ["--medium-manifest", dir] => medium::write_manifest(simurvan_system::Arch::HOST, Path::new(dir)).and_then(|t| emit(&t)),
         ["--medium-verify", dir, keyring] => medium_verify(dir, keyring),
+        // The ISO E2E (medium-x86_64.sh, ADR 0310): the disks as the
+        // guided install offers them, one line each: the disk the ISO runs
+        // from, then every disk with "offered" or "refused: <why>".
+        ["--disks"] => disks_offered(),
         ["-h" | "--help"] => emit(
             "simurvan-installer [--no-reboot | --answers FILE | --plan FILE | --render DIR | --medium-check]\n",
         ),
@@ -125,6 +129,29 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `--disks`: what the disk screen would offer, as text a test reads.
+fn disks_offered() -> Result<(), String> {
+    let m = Machine::system();
+    let boot = disks::boot_disk(&m);
+    let found = disks::discover(&m, boot.as_deref()).map_err(|e| e.to_string())?;
+    emit(&disks_text(boot.as_deref(), &found))
+}
+
+fn disks_text(boot: Option<&str>, found: &[disks::Disk]) -> String {
+    let mut out = format!("boot {}\n", boot.unwrap_or("unknown"));
+    for d in found {
+        match &d.refused {
+            None => {
+                let _ = writeln!(out, "disk {} offered", d.path);
+            }
+            Some(why) => {
+                let _ = writeln!(out, "disk {} refused: {why}", d.path);
+            }
+        }
+    }
+    out
 }
 
 /// Writes what a command gives (a list a build script reads, a manifest,
@@ -611,6 +638,23 @@ mod tests {
     #![allow(clippy::expect_used)]
     use super::*;
     use std::cell::RefCell;
+
+    /// ADR 0310: `--disks` says the boot disk, then each disk offered or
+    /// refused with its reason, one line each, as the ISO E2E reads it.
+    #[test]
+    fn disks_text_names_the_boot_disk_and_each_verdict() {
+        let json = r#"{"blockdevices":[
+          {"path":"/dev/sdb","type":"disk","size":16106127360,"model":"Stick","serial":"S","tran":"usb","rm":true,"ro":false,"fstype":null,"label":null,"mountpoints":[null]},
+          {"path":"/dev/vda","type":"disk","size":21474836480,"model":null,"serial":null,"tran":null,"rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[null]}
+        ]}"#;
+        let found = disks::parse(json, Some("/dev/sdb")).expect("parsed");
+        let t = disks_text(Some("/dev/sdb"), &found);
+        assert_eq!(
+            t,
+            "boot /dev/sdb\ndisk /dev/sdb refused: the Simurvan ISO runs from this disk\ndisk /dev/vda offered\n"
+        );
+        assert!(disks_text(None, &[]).starts_with("boot unknown\n"));
+    }
 
     /// Records each command; `cryptsetup close` removes the mapper node and
     /// `umount -R` the mount line, as the real programs would.

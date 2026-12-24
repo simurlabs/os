@@ -143,6 +143,31 @@ make_files() { # make_files IMAGE: FAT32, the ISO's files copied (Rufus ISO mode
     rm -f -- "$part"
 }
 
+# disks_ok NAME (ADR 0310): what `simurvan-installer --disks` said on the
+# serial log: the boot disk is the USB stick (the one disk on the
+# usb-storage device: /dev/sd*), refused for that reason; the machine's own
+# disk (/dev/vda) is offered. A stick the install does not refuse could be
+# erased while the ISO runs from it.
+disks_ok() {
+    local name=$1 out stick
+    out=$(sed -n '/E2E-DISKS-BEGIN/,/E2E-DISKS-END/p' -- "$WORK/$name.log" | tr -d '\r')
+    if [[ -z $out ]]; then
+        say "FAIL $name: the live system did not say which disks it offers (screen $WORK/shots/$name-disks.png)"
+        return 1
+    fi
+    printf '%s\n' "$out" | sed "s/^/    $name disks: /"
+    stick=$(sed -nE 's|^boot (/dev/sd[a-z]+)$|\1|p' <<<"$out")
+    if [[ -z $stick ]]; then
+        say "FAIL $name: the boot disk is not the USB stick ($(grep -m1 '^boot ' <<<"$out"))"
+        return 1
+    fi
+    grep -qxF "disk $stick refused: the Simurvan ISO runs from this disk" <<<"$out" ||
+        { say "FAIL $name: the stick $stick is not refused as the disk the ISO runs from"; return 1; }
+    grep -qxF "disk /dev/vda offered" <<<"$out" ||
+        { say "FAIL $name: the machine's own disk /dev/vda is not offered"; return 1; }
+    say "PASS $name: the install offers /dev/vda and refuses the stick $stick"
+}
+
 # boot NAME STICK MODE: MODE is firmware (OVMF boots the stick) or direct
 # (the ISO's kernel and initramfs with its Limine options).
 boot() {
@@ -156,6 +181,10 @@ boot() {
             -append "$opts console=tty0 console=ttyS0,115200")
     fi
     : >"$WORK/$name.log"
+    # The machine's own disk (ADR 0310): the install must offer it and
+    # refuse the stick the ISO runs from.
+    rm -f -- "$WORK/internal.img"
+    truncate -s 24G "$WORK/internal.img"
     if [[ $name == ventoy ]]; then
         # Enter, again and again: Ventoy's menu (the one ISO, normal mode;
         # ventoy.json turns its second menu off); after that the keys land
@@ -173,6 +202,7 @@ boot() {
         -device qemu-xhci,id=xhci \
         -drive "if=none,id=stick,format=raw,file=$stick" \
         -device usb-storage,bus=xhci.0,drive=stick,removable=on,bootindex=1 \
+        -drive "if=virtio,format=raw,file=$WORK/internal.img" \
         -netdev user,id=n0 -device virtio-net-pci,netdev=n0,romfile= \
         -object "filter-dump,id=dump,netdev=n0,file=$pcap" \
         -vga std -display none -serial "file:$WORK/$name.log" -no-reboot "${extra[@]}" &
@@ -188,6 +218,12 @@ sys.exit(0 if b"\x63\x82\x53\x63" in d else 1)' "$pcap"; then
         sleep 3
     done
     sleep 5 # a last screen
+    # ADR 0310: up, the live system is asked which disks the install would
+    # offer (qmp_diag.py, tty2 to the serial log).
+    if ((up)) && kill -0 "$qemu" 2>/dev/null; then
+        QMP_DIAG_MODE=disks python3 "$HERE/qmp_diag.py" "$diag" "$WORK/shots" "$name" || true
+        sleep 3
+    fi
     # A live system that never came up is asked why before it is stopped
     # (ADR 0184): the installer's details (D) and, from tty2, the boot's
     # journal, the links and the medium check's word on the serial log. A
@@ -204,6 +240,9 @@ sys.exit(0 if b"\x63\x82\x53\x63" in d else 1)' "$pcap"; then
     # stick on a real machine does not take.
     if ((up)) && [[ $name == ventoy ]] && grep -qaF 'cannot load image' "$WORK/$name.log"; then
         say "FAIL ventoy: Ventoy could not chain-load the ISO's loader (cannot load image)"
+        return 1
+    fi
+    if ((up)) && ! disks_ok "$name"; then
         return 1
     fi
     if ((up)); then
