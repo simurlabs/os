@@ -7,7 +7,7 @@
 # tested already); it must be built from this same checkout.
 
 pkgname=simurvan
-pkgver=0.1.0alpha1
+pkgver=0.1.0alpha2
 pkgrel=1
 pkgdesc="Simurvan: system tool (update with undo, rollback, doctor, themes) and desktop files"
 arch=(x86_64 aarch64)
