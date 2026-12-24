@@ -9,7 +9,8 @@ import qs.services
 // after it start together); nothing moves with reduced motion; a page is
 // never touched again once it has arrived. Leaving is the panel's one fade.
 // The page waits one frame unseen, so every section starts where the
-// layout put it.
+// layout put it. A section keeps its own opacity (a muted row stays dimmed)
+// and its own position (the layout's).
 Item {
     id: root
     width: 0
@@ -41,20 +42,33 @@ Item {
             root.begin();
         }
     }
+    // The column of sections: the page's own, or the one inside its scroll
+    // container (a Flickable's content item), looked for level by level.
+    function sectionsOf(item) {
+        let level = [item];
+        for (let depth = 0; depth < 4 && level.length > 0; depth++) {
+            const next = [];
+            for (const p of level)
+                for (const c of p.children) {
+                    if (c.spacing !== undefined && c.children.length > 1)
+                        return c;
+                    next.push(c);
+                    if (c.contentItem)
+                        next.push(c.contentItem);
+                }
+            level = next;
+        }
+        return null;
+    }
     function begin() {
         const item = page;
         if (!item)
             return;
-        let col = null;
-        for (const c of item.children)
-            if (c.spacing !== undefined && c.children.length > 1) {
-                col = c;
-                break;
-            }
+        const col = sectionsOf(item);
         let i = 0;
         if (col)
             for (const c of col.children)
-                if (c.visible && c.height > 0 && c.opacity === 1 && i < steps.length)
+                if (c.visible && c.height > 0 && c.opacity > 0 && i < steps.length)
                     steps[i++].take(c);
         item.opacity = 1;
     }
@@ -67,22 +81,44 @@ Item {
     }
     readonly property var steps: [s0, s1, s2, s3, s4, s5, s6, s7]
 
-    // One section's arrival: after its turn, it fades in as it rises.
+    // One section's arrival: after its turn, it fades in as it rises. The
+    // section's own opacity and y are never written: a Binding holds the
+    // opacity at 0 and gives the section's own binding or value back when it
+    // is done, and the rise is a Translate, so a layout that moves the
+    // section meanwhile (history arriving above the controls) is not undone.
     component Step: Item {
         id: step
         required property int index
         property Item part: null
+        property bool holding: false
+        property real goal: 1
+        property var saved: []
+        readonly property Translate lift: Translate {}
         function take(item) {
             part = item;
-            const y = item.y;
-            item.opacity = 0;
-            lift.from = y + root.rise;
-            lift.to = y;
+            goal = item.opacity;
+            saved = [];
+            const t = [];
+            for (let k = 0; k < item.transform.length; k++) {
+                saved.push(item.transform[k]);
+                t.push(item.transform[k]);
+            }
+            lift.y = root.rise;
+            t.push(lift);
+            item.transform = t;
+            holding = true;
             run.restart();
         }
         function finish() {
             if (run.running)
                 run.complete();
+        }
+        Binding {
+            target: step.part
+            property: "opacity"
+            value: 0
+            when: step.holding
+            restoreMode: Binding.RestoreBindingOrValue
         }
         SequentialAnimation {
             id: run
@@ -93,13 +129,14 @@ Item {
                 OpacityAnimator {
                     target: step.part
                     from: 0
-                    to: 1
+                    to: step.goal
                     duration: root.length
                     easing.type: Easing.OutCubic
                 }
-                YAnimator {
-                    id: lift
-                    target: step.part
+                NumberAnimation {
+                    target: step.lift
+                    property: "y"
+                    to: 0
                     duration: root.length
                     easing.type: Easing.OutCubic
                 }
@@ -107,7 +144,9 @@ Item {
             ScriptAction {
                 script: {
                     if (step.part)
-                        step.part.opacity = 1;
+                        step.part.transform = step.saved;
+                    step.lift.y = 0;
+                    step.holding = false;
                     step.part = null;
                 }
             }

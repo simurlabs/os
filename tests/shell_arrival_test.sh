@@ -4,7 +4,7 @@
 # visible sections rise 8 px and fade in, 18 ms apart, each in 96 ms, all
 # within 150 ms (3 gaps at most); render-thread animators only; nothing
 # with reduced motion; the page waits one laid-out frame unseen; a section
-# with its own opacity is left alone; opening again finishes the last one.
+# with its own opacity keeps it (a Binding holds, then gives it back); opening again finishes the last one.
 set -uo pipefail
 ROOT=${SHELL_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 python3 - "$ROOT" <<'PY'
@@ -26,10 +26,13 @@ num = lambda k: int(re.search(r"readonly property int " + k + r": (\d+)", a).gro
 length = int(re.search(r"Theme\.reducedMotion \? 0 : (\d+)", a).group(1)) if re.search(r"Theme\.reducedMotion \? 0 : (\d+)", a) else -1
 ok("Arrival: rises 8 px, 18 ms apart", num("rise") == 8 and num("stagger") == 18)
 ok("Arrival: the whole arrival ends within 150 ms", num("staggered") >= 0 and num("staggered") * num("stagger") + length <= 150 and length > 0)
-ok("Arrival: render-thread animators only", "OpacityAnimator {" in a and "YAnimator {" in a and "NumberAnimation" not in a and "Behavior on" not in a)
+ok("Arrival: the fade is a render-thread animator; the rise a Translate, never the section's y", "OpacityAnimator {" in a and "YAnimator" not in a and "Translate {}" in a and "Behavior on" not in a and "item.y" not in a)
 ok("Arrival: nothing with reduced motion", "if (!item || Theme.reducedMotion)" in a)
 ok("Arrival: waits one laid-out frame unseen", "item.opacity = 0;" in a and "function onFrameSwapped()" in a and "item.opacity = 1;" in a)
-ok("Arrival: only visible sections, and none with an opacity of their own", "c.visible && c.height > 0 && c.opacity === 1" in a)
+ok("Arrival: only visible sections that are not hidden", "c.visible && c.height > 0 && c.opacity > 0" in a)
+ok("Arrival: a section's own opacity is held by a Binding that gives it back, never assigned", "restoreMode: Binding.RestoreBindingOrValue" in a and "item.opacity = 0;" in a and not re.search(r"(part|c)\.opacity = ", a) and "to: step.goal" in a)
+ok("Arrival: the page's column is found inside a scroll container too", "function sectionsOf(item)" in a and "c.contentItem" in a and "sectionsOf(item)" in a.split("function begin()")[1])
+ok("Arrival: a muted Sound row keeps its own opacity binding", 'opacity: kind === "app" && muted ? 0.55 : 1' in rd("shell/panels/pages/SoundPage.qml"))
 ok("Arrival: no objects made per open (a fixed set of steps)", "createObject" not in a and a.count("    Step {") == 8)
 ok("Arrival: opening again finishes the last arrival", "run.complete();" in a and "stop();" in a)
 ok("Panel: every page arrives through one Arrival", "arrival.play(item);" in panel and panel.count("Arrival {") == 1)
