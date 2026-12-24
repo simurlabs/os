@@ -94,6 +94,8 @@ QtObject {
     property color danger: "#e0565b"
     property color dangerSoft: "#4a2224"
     property color success: "#7fbf7a"
+    property color glassHover: Qt.alpha(text, 0.07)
+    property color glassPressed: Qt.alpha(text, 0.13)
     property int borderWidth: 1
     property int radiusSmall: 8
     property int radiusInner: 12
