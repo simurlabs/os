@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (Wi-Fi power save off; ADR 0308)
+
+- Wi-Fi power save is off unless a connection turns it on. The kernel turned it on for every radio, and on several (Intel Wi-Fi 7 BE200, BE201, BE211; Qualcomm QCC2072) it froze the machine, stalled the link or delayed an idle link, for a fraction of a watt. The installer's Wi-Fi has it off too.
+- Tests: `tests/wifi_power_save_test.sh`.
+
 ### Fixed (Shift+arrows select text in the menu; ADR 0306)
 
 - With a slider or the power mode found, Shift+Left and Shift+Right in the search field select text again instead of moving the setting, and Left and Right with words selected edit the selection.

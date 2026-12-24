@@ -496,6 +496,10 @@ jobs:
       # and leaves the keys in the search field (qmltestrunner, offscreen).
       - name: A setting found works itself only (qmltestrunner)
         run: pacman -S --noconfirm --needed qt6-declarative && bash tests/shell_result_control_test.sh
+      # ADR 0308: Wi-Fi power save off unless a connection asks, read by
+      # NetworkManager's own parser; iwd's on the live system.
+      - name: Wi-Fi power save off (NetworkManager --print-config)
+        run: pacman -S --noconfirm --needed networkmanager && bash tests/wifi_power_save_test.sh
       # ADR 0257: the About room: the logo drawn at the screen's pixels and
       # as sharp as the vector allows at 1x, 1.5x and 2x, every row from
       # the machine, missing rows hidden, copy, keys, right to left
