@@ -12,7 +12,8 @@
 #     languages, Latin letters, sound, and text typed on the Persian,
 #     Arabic, Russian, Ukrainian, Greek, Hebrew and Thai keys;
 #  2. Rust and JavaScript fold every name of every fixture app alike (the
-#     rule is written in both; ADR 0303);
+#     rule is written in both; ADR 0303), every Unicode decimal digit
+#     folds to its ASCII digit, and both hold the same digit runs;
 #  3. the search keeps its budget with the keys in: the 95th percentile of
 #     one key over a 500-entry index, typed letter by letter, is under 4 ms.
 #
@@ -114,6 +115,29 @@ for (const id in keys.apps) {
 for (const id in apps)
     for (const name of apps[id])
         ok("the highlight map folds " + JSON.stringify(name) + " as search does", foldMap(name).s === fold(name), JSON.stringify(foldMap(name).s));
+
+// Every decimal digit of every script (Unicode category Nd, as this node
+// knows it) folds to its ASCII digit, by whole code points; and Rust's
+// table of digit runs is JavaScript's, so both fold every digit alike.
+{
+    let missed = [];
+    for (let c = 0x80; c < 0x110000; c++) {
+        const ch = String.fromCodePoint(c);
+        if (!/\p{Nd}/u.test(ch)) continue;
+        const want = /^[0-9]$/.test(ch.normalize("NFKD")) ? ch.normalize("NFKD") : null;
+        const got = fold(ch);
+        if (!/^[0-9]$/.test(got) || (want !== null && got !== want)) missed.push("U+" + c.toString(16).toUpperCase());
+    }
+    ok("every Unicode decimal digit folds to an ASCII digit", missed.length === 0, missed.slice(0, 8).join(" "));
+    const table = src => (src.match(/0x[0-9A-F]{4,5}/g) || []).map(x => parseInt(x, 16));
+    const jsSrc = fs.readFileSync(js, "utf8");
+    const rsSrc = fs.readFileSync(path.join(path.dirname(js), "..", "..", "crates", "simurvan-cli", "src", "menu_keys.rs"), "utf8");
+    const jsT = table(jsSrc.slice(jsSrc.indexOf("const digitZeros"), jsSrc.indexOf("];", jsSrc.indexOf("const digitZeros"))));
+    const rsT = table(rsSrc.slice(rsSrc.indexOf("const DIGIT_ZEROS"), rsSrc.indexOf("];", rsSrc.indexOf("const DIGIT_ZEROS"))));
+    ok("Rust and JavaScript hold the same digit runs", jsT.length > 60 && JSON.stringify(jsT) === JSON.stringify(rsT), jsT.length + " vs " + rsT.length);
+    for (const z of jsT)
+        ok("the run at U+" + z.toString(16).toUpperCase() + " is ten digits from zero to nine", fold(String.fromCodePoint(z)) === "0" && fold(String.fromCodePoint(z + 9)) === "9");
+}
 
 // 3. The budget: 500 entries with every key, typed letter by letter.
 const big = [];

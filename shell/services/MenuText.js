@@ -237,9 +237,16 @@ function gridMove(index, n, cols, key) {
 // Hebrew final forms, the Greek final sigma), every script's digits as
 // ASCII digits, the zero-width non-joiner as a space, tatweel gone.
 const optionalMarks = /[\u0300-\u036F\u0483-\u0489\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06DC\u06DF-\u06E4\u06E7\u06E8\u06EA-\u06ED\u0730-\u074A\u1AB0-\u1AFF\u1DC0-\u1DFF\u20D0-\u20FF\uFE20-\uFE2F]/g;
+// The zero of every run of ten decimal digits (Unicode 17, category Nd)
+// that NFKD leaves alone; the other digits (full width, mathematical,
+// segmented) are already ASCII after NFKD. tests/menu_search_test.sh holds
+// this table to Unicode and to DIGIT_ZEROS in menu_keys.rs.
 const digitZeros = [0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66,
     0x0DE6, 0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90,
-    0x1B50, 0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0, 0xFF10];
+    0x1B50, 0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0, 0x104A0,
+    0x10D30, 0x10D40, 0x11066, 0x110F0, 0x11136, 0x111D0, 0x112F0, 0x11450, 0x114D0, 0x11650, 0x116C0, 0x116D0,
+    0x116DA, 0x11730, 0x118E0, 0x11950, 0x11BF0, 0x11C50, 0x11D50, 0x11DA0, 0x11DE0, 0x11F50, 0x16130, 0x16A60,
+    0x16AC0, 0x16B50, 0x16D70, 0x1E140, 0x1E2F0, 0x1E4F0, 0x1E5F1, 0x1E950];
 const oneLetter = { "\u064A": "\u06CC", "\u0649": "\u06CC", "\u0626": "\u06CC", "\u0643": "\u06A9", "\u0629": "\u0647",
     "\u06C0": "\u0647", "\u0623": "\u0627", "\u0625": "\u0627", "\u0622": "\u0627", "\u0671": "\u0627", "\u0624": "\u0648",
     "\u05DA": "\u05DB", "\u05DD": "\u05DE", "\u05DF": "\u05E0", "\u05E3": "\u05E4", "\u05E5": "\u05E6", "\u03C2": "\u03C3",
@@ -248,7 +255,7 @@ const canNormalize = typeof "".normalize === "function";
 function foldChar(c) {
     const o = oneLetter[c];
     if (o !== undefined) return o;
-    const u = c.charCodeAt(0);
+    const u = c.codePointAt(0);
     if (u >= 0x0660) {
         for (let k = 0; k < digitZeros.length; k++)
             if (u >= digitZeros[k] && u < digitZeros[k] + 10) return String(u - digitZeros[k]);
@@ -261,7 +268,11 @@ function fold(s) {
     if (canNormalize) t = t.normalize("NFKD");
     t = t.toLowerCase().replace(optionalMarks, "");
     if (canNormalize) t = t.normalize("NFC");
-    return t.replace(/[^\u0000-\u007F]/g, foldChar);
+    if (/^[\u0000-\u007F]*$/.test(t)) return t;
+    // By whole code points, so a letter past U+FFFF is never split in two.
+    let out = "";
+    for (const c of t) out += c.charCodeAt(0) < 0x80 ? c : foldChar(c);
+    return out;
 }
 // A word's sound in Latin letters: its consonants, the first letter kept,
 // an opening vowel as "a" whichever it is ("firefox", "fayrfaks" and
@@ -332,6 +343,19 @@ function onKeys(q, layouts, mine) {
 // compares before writing the keys again.
 function variantsOf(layouts) {
     return (layouts || []).filter(l => l && !!l.variant).map(l => l.layout + ":" + l.variant).join(",");
+}
+// When the keys are written again (Menu.qml): a run asked for while one
+// runs is remembered and run once after it, so the file always ends from
+// the latest apps and variants. `state` is { running, again }; `ev` is
+// "due" (the wait after a change ended) or "exited". Returns the new
+// state and whether to start a run now.
+function rekeyStep(state, ev) {
+    if (ev === "due") {
+        if (state.running) return { state: { running: true, again: true }, start: false };
+        return { state: { running: true, again: false }, start: true };
+    }
+    if (state.again) return { state: { running: true, again: false }, start: true };
+    return { state: { running: false, again: false }, start: false };
 }
 // The other way: Latin letters typed while a layout of the user's own was
 // meant (ldk on the Persian keys spells mik).

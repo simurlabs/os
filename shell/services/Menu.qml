@@ -131,15 +131,33 @@ Singleton {
             rekey.restart();
         }
     }
+    // A change that lands while a run is still writing is not lost: it is
+    // run once more after it (MenuText.rekeyStep), so the file always ends
+    // from the latest apps and variants.
+    // Whether a run is going is read from the process itself, so a run
+    // that never started (no binary) never blocks the next one.
+    property bool rekeyAgain: false
+    function rekeyOn(ev) {
+        const r = MenuText.rekeyStep({ running: ev === "exited" || keyer.running, again: root.rekeyAgain }, ev);
+        root.rekeyAgain = r.state.again;
+        // Started on the next turn of the event loop, so a run asked for
+        // from onExited starts after the process has fully stopped.
+        if (r.start)
+            Qt.callLater(() => keyer.running = true);
+    }
     Timer {
         id: rekey
         interval: 1500
-        onTriggered: keyer.running = true
+        onTriggered: root.rekeyOn("due")
     }
     Process {
         id: keyer
         command: ["simurvan", "menu", "keys", "--out", root.keysFile].concat(root.variants === "" ? [] : root.variants.split(",").reduce((a, v) => a.concat(["--variant", v]), []))
-        onExited: code => { if (code === 0) keysView.reload(); }
+        onExited: code => {
+            if (code === 0)
+                keysView.reload();
+            root.rekeyOn("exited");
+        }
     }
     FileView {
         id: keysView
