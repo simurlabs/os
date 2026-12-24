@@ -290,7 +290,7 @@ function skeleton(latin) {
 // letter of every keyboard layout and of every app's names); a letter it
 // does not hold stays.
 // A letter with no Latin letters of its own opening a word is its vowel,
-// as menu_keys.rs reads names (the alef of اوبسیدین is "a").
+// as menu_keys.rs reads names (the alef opening the Persian spelling of obsidian is "a").
 function latinOf(q, table) {
     if (!table || /^[\u0000-\u007F]*$/.test(q)) return q;
     let out = "";
@@ -302,7 +302,7 @@ function latinOf(q, table) {
     }
     return out;
 }
-// What was typed (lower case, not folded: ؤ and و are two keys), read as
+// What was typed (lower case, not folded: waw with hamza, U+0624, and waw, U+0648, are two keys), read as
 // the keys that were pressed (ADR 0303): each keyboard layout's letters
 // back to the Latin key they are on. Every different reading once, with
 // the first layout that gives it.
@@ -393,7 +393,7 @@ function variantsOf(layouts) {
     return (layouts || []).filter(l => l && !!l.variant).map(l => l.layout + ":" + l.variant).join(",");
 }
 // The other way: Latin letters typed while a layout of the user's own was
-// meant (ldk on the Persian keys is میک).
+// meant (ldk on the Persian keys spells mik).
 function offKeys(q, layouts, mine) {
     const out = [];
     if (!layouts || !mine || !/^[\u0000-\u007F]*$/.test(q)) return out;
@@ -561,7 +561,7 @@ function rank(index, query, used, nowSeconds, limit, lang) {
                 v = v > 50 ? v * weight.keys : 0;
                 if (v > s) { s = v; how = "keys:" + on[j][1]; }
                 // The names in every language too: Firefox shown as
-                // فایرفاکس keeps "firefox" among them.
+                // Firefox spelt in Persian letters keeps "firefox" among them.
                 if (e.n !== "") { v = scoreIn(on[j][0], e.n) * weight.keys; if (v > s) { s = v; how = "keys:" + on[j][1]; } }
                 if (e.w !== "") { v = scoreIn(on[j][0], e.w) * weight.keys * weight.words; if (v > s) { s = v; how = "keys:" + on[j][1]; } }
             }
