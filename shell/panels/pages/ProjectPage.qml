@@ -305,7 +305,14 @@ FocusScope {
                     width: rowsList.width
                     height: 48
                     radius: Theme.radiusSmall
-                    color: on ? Theme.accentSoft : rowMouse.containsMouse ? Theme.glassHover : "transparent"
+                    // ADR 0299: the list's one glass answers the pointer.
+                    readonly property bool hovered: rowMouse.containsMouse
+                    readonly property point pointer: Qt.point(rowMouse.mouseX, rowMouse.mouseY)
+                    onHoveredChanged: if (hovered)
+                        rowsList.glideTo(row)
+                    else
+                        rowsList.glideAway(row)
+                    color: on ? Theme.accentSoft : "transparent"
                     onOnChanged: if (on) Qt.callLater(() => rowsList.reveal(row))
                     Accessible.role: Accessible.Button
                     Accessible.name: ProjectLogic.base(modelData.path) + (modelData.project ? ", project " + modelData.project : "")
