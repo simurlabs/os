@@ -41,6 +41,12 @@ FocusScope {
     Accessible.onIncreaseAction: set(value + 5)
     Accessible.onDecreaseAction: set(value - 5)
 
+    // ADR 0302: on a line that goes past 100, the hand is held at 100 for
+    // a little (3 points either side), so full is easy to find and going
+    // past it is a choice. Only the hand: the keys step as they did.
+    function magnet(v) {
+        return root.max > 100 && Math.abs(v - 100) < 3 ? 100 : v;
+    }
     function set(v) {
         const c = Math.max(0, Math.min(root.max, Math.round(v)));
         if (c !== Math.round(root.value)) root.moved(c);
@@ -138,7 +144,8 @@ FocusScope {
         readonly property real full: width / root.max
         // ADR 0246: a rounded track and a round knob that follow the hand
         // in the same frame (no easing behind the pointer).
-        Rectangle { anchors.fill: parent; radius: height / 2; color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.14) }
+        // ADR 0302: the groove is the shell's glass, its edge included.
+        Rectangle { anchors.fill: parent; radius: height / 2; color: Theme.glassHover; border.width: 1; border.color: Theme.glassEdge }
         // ADR 0293: the app's own sound, live: a soft glow that swells
         // round its level as it plays and settles when it is quiet.
         Rectangle {
@@ -209,8 +216,17 @@ FocusScope {
             anchors.fill: parent
             anchors.topMargin: -10
             anchors.bottomMargin: -8
-            onPressed: mouse => { root.forceActiveFocus(); root.set(mouse.x / track.full); }
-            onPositionChanged: mouse => { if (pressed) root.set(mouse.x / track.full); }
+            onPressed: mouse => { root.forceActiveFocus(); root.set(root.magnet(mouse.x / track.full)); }
+            onPositionChanged: mouse => { if (pressed) root.set(root.magnet(mouse.x / track.full)); }
+        }
+        // ADR 0302: the level while the hand holds it.
+        SliderBubble {
+            y: -height - 10
+            z: 2
+            shown: knobMouse.pressed && !root.muted
+            text: Math.round(root.value) + "%"
+            at: knob.x + knob.width / 2
+            span: track.width
         }
     }
 
