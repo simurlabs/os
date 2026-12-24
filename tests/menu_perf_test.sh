@@ -25,11 +25,13 @@
 #  4. No process on open (MENU_PERF_EXEC=1, the same compositor; needs
 #     strace; ADR 0312):
 #     the shell started under `strace -f -e trace=execve`, left idle
-#     for 20 s (what it runs on its own timers: a status read, an agent
-#     retried), then the menu opened and closed 50 times. Every program the
-#     shell starts in those 50 opens must be one it also started idle, and
-#     no more often than idle (at its idle rate, plus two): a program run
-#     on open would come 50 times, or be one idle never ran.
+#     for 62 s, longer than its longest timer that starts a program (what
+#     it runs on its own: a status read, an agent retried), then the menu
+#     opened and closed 50 times, each open drawn. Every program the shell
+#     starts in those 50 opens must be one it also started idle, and no
+#     more often than idle (at its idle rate, plus two): a program run on
+#     open would come 50 times, or be one idle never ran, which fails even
+#     once.
 #
 #   tests/menu_perf_test.sh [SIMURVAN_BINARY]
 #
@@ -408,17 +410,29 @@ if [[ ${MENU_PERF_EXEC:-0} == 1 ]]; then
         qs=$!
         sleep "${MENU_PERF_SETTLE:-8}"
         ipc launcher; sleep 0.6; ipc launcher; sleep 0.4
+        # Idle at least as long as the shell's longest timer that starts a
+        # program (60 s, Appearance's hourly theme tick), so a timer's
+        # program is in the idle sample, never only in the opens.
         t0=$(date +%s.%N)
-        sleep "${MENU_PERF_IDLE:-20}"
+        sleep "${MENU_PERF_IDLE:-62}"
         t1=$(date +%s.%N)
+        drawn0=$(grep -c "simurvan-menu: drawn" "$work/qs2.log")
+        calls=0
         for _ in $(seq 1 50); do
-            ipc launcher
+            ipc launcher && calls=$((calls + 1))
             sleep 0.5
-            ipc launcher
+            ipc launcher && calls=$((calls + 1))
             sleep 0.3
         done
         t2=$(date +%s.%N)
-        sleep 0.5
+        sleep 1
+        # The opens must have happened (Greptile on #369): every call
+        # answered, the shell still running, and 50 menus drawn, so an
+        # empty count is a measurement and never a shell that was not there.
+        drawn=$(($(grep -c "simurvan-menu: drawn" "$work/qs2.log") - drawn0))
+        check "the shell ran through the 50 opens under strace" kill -0 "$qs"
+        check "all 100 calls to open and close answered ($calls)" test "$calls" = 100
+        check "the menu drew on all 50 opens under strace ($drawn)" test "$drawn" -ge 50
         verdict=$(python3 - "$work/exec.log" "$t0" "$t1" "$t2" <<'PY'
 import collections, re, sys
 log, t0, t1, t2 = sys.argv[1], *map(float, sys.argv[2:])
@@ -444,7 +458,10 @@ for l in open(log, errors="replace"):
     elif t1 <= t < t2:
         opens[what] += 1
 scale = (t2 - t1) / (t1 - t0)
-bad = [f"{w} x{n} (idle x{idle[w]})" for w, n in sorted(opens.items()) if n > idle[w] * scale + 2]
+# A program the idle shell never ran fails at once, even run once; the
+# allowance (its idle rate, plus two) is only for programs on timers
+# (Greptile on #369).
+bad = [f"{w} x{n} (idle x{idle[w]})" for w, n in sorted(opens.items()) if idle[w] == 0 or n > idle[w] * scale + 2]
 if not traced:
     print("bad 0 the trace saw not even the shell start")
 else:
