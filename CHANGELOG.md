@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (The menu starts no program on open; ADR 0312)
+
+- CI opens the menu 50 times with the shell under strace and fails when an open starts a program the idle shell does not. Measured on main: none in 50 opens.
+- Tests: `tests/menu_perf_test.sh` part 4 (`MENU_PERF_EXEC=1`).
+
 ### Added (A setting in plain words; ADR 0311)
 
 - Type a setting in the menu and Enter does it: "brightness 40", "volume up", "wifi off", "turn on bluetooth", "night light on", "mute", "mic off", "power saver". The first row says what Enter will do and what the setting is now. Anything else is searched as before; a value the setting does not take, or a setting this machine does not have, is never a command. Brightness never goes under its floor, and the row says so.

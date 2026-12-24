@@ -22,6 +22,14 @@
 #     percentile said, not gated; and the shell's memory growth over the 20
 #     cycles (at most 12 MiB). Software rendering is not a GPU: these are
 #     gates against regressions, not the design targets of ADR 0245.
+#  4. No process on open (MENU_PERF_EXEC=1, the same compositor; needs
+#     strace; ADR 0312):
+#     the shell started under `strace -f -e trace=execve`, left idle
+#     for 20 s (what it runs on its own timers: a status read, an agent
+#     retried), then the menu opened and closed 50 times. Every program the
+#     shell starts in those 50 opens must be one it also started idle, and
+#     no more often than idle (at its idle rate, plus two): a program run
+#     on open would come 50 times, or be one idle never ran.
 #
 #   tests/menu_perf_test.sh [SIMURVAN_BINARY]
 #
@@ -190,6 +198,8 @@ check "one switch: a pill with a round knob that slides on the render thread" \
     bash -c 'grep -qF "radius: height / 2" "$1" && grep -qF "XAnimator {" "$1" && ! grep -qF "NumberAnimation" "$1"' _ "$ROOT/shell/components/Toggle.qml"
 check "section names in sentence case" bash -c '! grep -qF "toUpperCase" "$1" && ! grep -qF "letterSpacing" "$1"' _ "$ROOT/shell/components/SectionTitle.qml"
 
+check "ADR 0312: CI counts the programs 50 opens start, in a step that fails on a pull request too" bash -c 'grep -B1 -F "pacman -S --noconfirm --needed strace && MENU_PERF_EXEC=1 bash tests/menu_perf_test.sh target/debug/simurvan" "$1" | grep -qF "name: The menu starts no program on open"' _ "$ROOT/.github/workflows/ci.yml"
+check "ADR 0312: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0312-the-menu-starts-no-program-on-open.md" ]] && grep -qF "0312-the-menu-starts-no-program-on-open.md" "$1/docs/adr/README.md"' _ "$ROOT"
 check "CI's live run has node for the timed search" bash -c 'grep -qF "pacman -S --noconfirm --needed nodejs && MENU_PERF_LIVE=1 bash tests/menu_perf_test.sh" "$1"' _ "$ROOT/.github/workflows/ci.yml"
 
 # ---- 2. The search, timed
@@ -264,8 +274,8 @@ check "ADR 0266: the live opens are held to one fixed budget, not a stored run p
 check "the live p95 of 20 opens is the 19th, not the slowest" bash -c 'grep "^p95 = opens\\[" "$1" | grep -qF "math.ceil("' _ "$0"
 
 # ---- 3. The menu itself, in a headless compositor
-if [[ ${MENU_PERF_LIVE:-0} == 1 ]]; then
-    BIN=${1:?MENU_PERF_LIVE needs the simurvan binary}
+if [[ ${MENU_PERF_LIVE:-0} == 1 || ${MENU_PERF_EXEC:-0} == 1 ]]; then
+    BIN=${1:?MENU_PERF_LIVE and MENU_PERF_EXEC need the simurvan binary}
     for t in sway grim qs; do command -v "$t" >/dev/null || { echo "missing: $t"; exit 1; }; done
     work=$(mktemp -d)
     export XDG_RUNTIME_DIR=$work/run HOME=$work/home XDG_STATE_HOME=$work/state
@@ -286,13 +296,16 @@ if [[ ${MENU_PERF_LIVE:-0} == 1 ]]; then
     done
     [[ -n ${sock:-} ]] || { cat "$work/sway.log"; echo "sway did not start"; exit 1; }
     export WAYLAND_DISPLAY=${sock##*/}
+    ipc() { qs -p "${MENU_PERF_SHELL:-$ROOT/shell}" ipc call shell "$@" >/dev/null 2>&1; }
+fi
+
+if [[ ${MENU_PERF_LIVE:-0} == 1 ]]; then
     SIMURVAN_PERF=1 QT_QPA_PLATFORM=wayland qs -p "${MENU_PERF_SHELL:-$ROOT/shell}" --no-duplicate >"$work/qs.log" 2>&1 &
     qs=$!
     sleep "${MENU_PERF_SETTLE:-8}"
     kill -0 "$qs" 2>/dev/null || { cat "$work/qs.log"; echo "the shell exited"; exit 1; }
     pid=$qs
     rss() { awk '/^VmRSS:/ { print $2 }' "/proc/$1/status"; }
-    ipc() { qs -p "${MENU_PERF_SHELL:-$ROOT/shell}" ipc call shell "$@" >/dev/null 2>&1; }
     # measure NAME IPC-ARGS...: one open and close to warm the caches, then
     # 20 measured; each call's own time, then, once all are done, the frame
     # times the shell logged (its log is written in blocks, so it is read
@@ -378,6 +391,69 @@ PY
         ok "the menu and the panels run without QML errors" 1
     else
         ok "the menu and the panels run without QML errors" 0
+    fi
+    kill "$qs" 2>/dev/null
+    wait "$qs" 2>/dev/null
+fi
+
+# 4. No process on open (ADR 0312): the shell under strace, every program
+# it starts written down with the time, idle first, then 50 opens. Its own
+# CI step, which fails on a pull request too: a count is not noise.
+if [[ ${MENU_PERF_EXEC:-0} == 1 ]]; then
+    if ! command -v strace >/dev/null; then
+        ok "strace is there to see what the shell starts" 1
+    else
+        SIMURVAN_PERF=1 QT_QPA_PLATFORM=wayland strace -f -qq -ttt -e trace=execve -e signal=none -o "$work/exec.log" \
+            qs -p "${MENU_PERF_SHELL:-$ROOT/shell}" --no-duplicate >"$work/qs2.log" 2>&1 &
+        qs=$!
+        sleep "${MENU_PERF_SETTLE:-8}"
+        ipc launcher; sleep 0.6; ipc launcher; sleep 0.4
+        t0=$(date +%s.%N)
+        sleep "${MENU_PERF_IDLE:-20}"
+        t1=$(date +%s.%N)
+        for _ in $(seq 1 50); do
+            ipc launcher
+            sleep 0.5
+            ipc launcher
+            sleep 0.3
+        done
+        t2=$(date +%s.%N)
+        sleep 0.5
+        verdict=$(python3 - "$work/exec.log" "$t0" "$t1" "$t2" <<'PY'
+import collections, re, sys
+log, t0, t1, t2 = sys.argv[1], *map(float, sys.argv[2:])
+# One line per execve: "PID SECONDS execve("/path", ["argv0", "arg1", ...], ...".
+# A program is its path and first two arguments ("simurvan dnd status").
+line = re.compile(r'^\d+\s+(\d+\.\d+)\s+execve\("([^"]*)", \[(.*?)\]')
+idle, opens = collections.Counter(), collections.Counter()
+first = True
+traced = False
+for l in open(log, errors="replace"):
+    m = line.match(l)
+    if not m:
+        continue
+    t, path = float(m.group(1)), m.group(2)
+    if first:
+        first = traced = True  # the shell itself: the trace works
+        first = False
+        continue
+    args = re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(3))[1:3]
+    what = " ".join([path.rsplit("/", 1)[-1]] + args)
+    if t0 <= t < t1:
+        idle[what] += 1
+    elif t1 <= t < t2:
+        opens[what] += 1
+scale = (t2 - t1) / (t1 - t0)
+bad = [f"{w} x{n} (idle x{idle[w]})" for w, n in sorted(opens.items()) if n > idle[w] * scale + 2]
+if not traced:
+    print("bad 0 the trace saw not even the shell start")
+else:
+    print(("ok " if not bad else "bad ") + f"{sum(opens.values())} (idle {sum(idle.values())}) " + "; ".join(bad))
+PY
+)
+        echo "info: programs started in 50 opens: ${verdict#* }"
+        [[ $verdict == ok* ]]
+        ok "the menu starts no program on open: 50 opens run nothing the idle shell does not" $?
     fi
 fi
 

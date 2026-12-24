@@ -462,6 +462,11 @@ jobs:
         id: speed
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         run: pacman -S --noconfirm --needed nodejs && MENU_PERF_LIVE=1 bash tests/menu_perf_test.sh target/debug/simurvan
+      # ADR 0312: opening the menu starts no program, 50 opens under
+      # strace against the idle shell. A count, not a time: it fails on a
+      # pull request too.
+      - name: The menu starts no program on open
+        run: pacman -S --noconfirm --needed strace && MENU_PERF_EXEC=1 bash tests/menu_perf_test.sh target/debug/simurvan
       - name: The menu's speed, said on the pull request
         if: steps.speed.outcome == 'failure' && github.event_name == 'pull_request'
         run: echo "::warning title=Menu and panel speed::The live speed check is over its limit on this pull request (see the step above). It does not block a merge (ADR 0265); on main it fails the run."
