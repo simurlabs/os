@@ -771,6 +771,7 @@ PanelWindow {
                             shift: !!shift,
                             zone: win.zone,
                             caretAtEnd: field.input.cursorPosition === field.text.length,
+                            selected: field.input.selectionStart !== field.input.selectionEnd,
                             rtl: Ui.rightToLeft
                         });
                         if (does !== null && !ctrl && !alt) {

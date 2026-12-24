@@ -3630,7 +3630,10 @@ fn luks_cost_note<E: Exec>(m: &Machine<E>, part: &str, asked: Option<u64>) -> St
 /// How the encrypted root opens on `disk` (ADR 0032): discards pass
 /// through when the disk takes them, so the SSD learns which blocks are
 /// free; on a disk that does not spin, dm-crypt works inline instead of
-/// through its work queues. A disk that cannot be read is left untuned.
+/// through its work queues, but only when the CPU encrypts AES in hardware
+/// (ADR 0309): inline, software AES runs in the submitting task and the
+/// I/O completion path, which the work queues exist to spare. A disk or a
+/// CPU that cannot be read is left untuned.
 fn luks_tuning<E: Exec>(m: &Machine<E>, disk: &str) -> Vec<&'static str> {
     let name = disk.rsplit('/').next().unwrap_or(disk);
     let queue = m.path(&format!("/sys/block/{name}/queue"));
@@ -3643,7 +3646,8 @@ fn luks_tuning<E: Exec>(m: &Machine<E>, disk: &str) -> Vec<&'static str> {
     if read("discard_max_bytes").is_some_and(|b| b > 0) {
         out.push("--allow-discards");
     }
-    if read("rotational") == Some(0) {
+    let cpuinfo = std::fs::read_to_string(m.path("/proc/cpuinfo")).unwrap_or_default();
+    if read("rotational") == Some(0) && m.arch.hardware_aes(&cpuinfo) {
         out.extend(["--perf-no_read_workqueue", "--perf-no_write_workqueue"]);
     }
     out
@@ -4245,6 +4249,23 @@ mod install_tests {
         disk("nvme0n1", "0\n", "2199023255040\n");
         disk("sda", "1\n", "0\n");
         disk("vda", "0\n", "0\n");
+        // ADR 0309: inline only with hardware AES. No CPU facts (cannot be
+        // read) and a CPU without AES-NI: through the work queues.
+        assert_eq!(luks_tuning(&m, "/dev/nvme0n1"), ["--allow-discards"]);
+        let cpu = |flags: &str| {
+            assert!(std::fs::create_dir_all(t.path().join("proc")).is_ok());
+            assert!(
+                std::fs::write(
+                    t.path().join("proc/cpuinfo"),
+                    format!("processor\t: 0\nvendor_id\t: GenuineIntel\nflags\t\t: {flags}\n")
+                )
+                .is_ok()
+            );
+        };
+        cpu("fpu sse2 ssse3");
+        assert_eq!(luks_tuning(&m, "/dev/nvme0n1"), ["--allow-discards"]);
+        assert_eq!(luks_tuning(&m, "/dev/vda"), Vec::<&str>::new());
+        cpu("fpu sse2 aes avx2");
         assert_eq!(
             luks_tuning(&m, "/dev/nvme0n1"),
             [
