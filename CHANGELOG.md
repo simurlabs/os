@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (Packages publishes a commit once; ADR 0303)
+
+- A second Packages run for a commit already in testing (a manual dispatch beside the run CI started) no longer turns red with "already published with other contents": it builds and publishes nothing and says so. The check that a published version never changes its bytes is unchanged.
+- Tests: `tests/commit_published_test.sh`.
+
 ### Changed (Glass sliders; ADR 0302)
 
 - Slider grooves are the shell's glass. While you drag a sound slider, its value shows just above the knob, and on a boosted output the slider holds at 100% for a moment so full is easy to find.

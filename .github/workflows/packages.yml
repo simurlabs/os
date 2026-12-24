@@ -52,6 +52,7 @@ jobs:
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     outputs:
       key_stage: ${{ steps.stage.outputs.key_stage }}
+      published: ${{ steps.build.outputs.published }}
     steps:
       - run: pacman -Syu --noconfirm --needed git
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -83,6 +84,9 @@ jobs:
       # the Yaru icon theme (ADR 0236) carries its build's time: build each
       # only when its version is not published yet.
       - name: Build
+        id: build
+        env:
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
           set -eu
           . packaging/repo.conf
@@ -96,6 +100,14 @@ jobs:
           404) : >testing.db ;;
           *) echo "::error::cannot read the testing database: HTTP $code"; exit 1 ;;
           esac
+          # A commit is built and published once (ADR 0303): a run for one
+          # already in testing (a manual dispatch beside CI's) has nothing
+          # new, and its rebuild would be other bytes under the same name.
+          if [ -s testing.db ] && f=$(bash packaging/commit-published.sh testing.db "$SHA"); then
+            echo "::notice::$f is already in testing: this commit is not built again (ADR 0303)"
+            echo "published=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
           extra=
           for p in quickshell hyprland plymouth greetd simurvan-nvim yaru-icon-theme; do
             v=$(bash -c '. "$1"; echo "$pkgver-$pkgrel"' _ "packaging/$p/PKGBUILD")
@@ -109,6 +121,7 @@ jobs:
           # shellcheck disable=SC2086  # zero to six words
           bash packaging/build-packages.sh out $extra
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.build.outputs.published != 'true'
         with:
           name: packages
           path: out/*.pkg.tar.zst
@@ -118,7 +131,7 @@ jobs:
   publish:
     name: Publish to testing
     needs: build
-    if: needs.build.outputs.key_stage == 'new' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    if: needs.build.outputs.key_stage == 'new' && needs.build.outputs.published != 'true' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
     # The signing subkey is a secret of the testing environment (main
     # only, ADR 0144); this job builds nothing, it signs what build made.
     environment: testing
@@ -159,12 +172,27 @@ jobs:
           KEY: ${{ secrets.REPO_SIGNING_SUBKEY }}
         run: bash packaging/import-signing-key.sh
       - name: Publish
+        id: publish
         env:
           GH_TOKEN: ${{ secrets.PKGS_TOKEN }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
           set -eu
           [ -n "$GH_TOKEN" ] || { echo "::error::the PKGS_TOKEN secret is missing"; exit 1; }
           . packaging/repo.conf
+          # Asked again inside the publish group (ADR 0303): two runs for one
+          # commit may both have built before either published.
+          code=$(curl -sSL --retry 5 --retry-delay 2 -o testing.db -w '%{http_code}' "$REPO_URL/testing/$REPO_NAME.db") || code=000
+          case $code in
+          200)
+            if f=$(bash packaging/commit-published.sh testing.db "$SHA"); then
+              echo "::notice::$f was published meanwhile by another run for this commit: nothing to publish (ADR 0303)"
+              echo "skipped=true" >>"$GITHUB_OUTPUT"
+              exit 0
+            fi ;;
+          404) ;;
+          *) echo "::error::cannot read the testing database: HTTP $code"; exit 1 ;;
+          esac
           KEY_FPR=$REPO_KEY_FPR bash packaging/publish-github.sh testing out/*.pkg.tar.zst
       - name: Copy to the Codeberg mirror (ADR 0020)
         env:
