@@ -332,12 +332,15 @@ e2e_handoff_verdict() { # e2e_handoff_verdict TSV LOG [nosplash]: PASS|MEASURE|F
 # ADR 0074's rule applied to that class's first run of this tree: its
 # number plus 25 %, rounded up to 250 ms; lowered with three runs under
 # it, raised only with the run that made it necessary (ADR 0074, amendment
-# "a gate per runner CPU class"). A class not listed, or a run whose CPU
+# "a gate per runner CPU class"). AMD EPYC 9V74 (ADR 0305): its first run
+# of this tree, ISO E2E run 51566237201 attempt 2 on 64467d3, 4636 ms →
+# 6000 ms. A class not listed, or a run whose CPU
 # was not logged, is held to E2E_ENTER_GATE_MS (4500).
 E2E_ENTER_GATE_MS=${E2E_ENTER_GATE_MS:-4500}
 declare -gA E2E_ENTER_GATES_MS=(
     ["amd epyc 9v45"]=4250
     ["amd epyc 7763"]=6750
+    ["amd epyc 9v74"]=6000
 )
 
 e2e_enter_gate() { # e2e_enter_gate [TIMINGS]: "MS<TAB>the CPU class it is for", from TIMINGS's cpu row (tests/ci/host-cpu.sh)
