@@ -23,7 +23,9 @@ the list of apps changes, in Rust; a key only walks an index.
    desktop entry the menu shows (the XDG data directories, ids as
    Quickshell gives them) and keeps every `Name`, `GenericName`,
    `Keywords` and `X-GNOME-FullName`, in every locale, as search keys for
-   the app. The row still shows the name in the user's language.
+   the app, each with its desktop-file escapes read (`\s` is a space) as
+   the app list reads them. The row still shows the name in the user's
+   language.
 2. **One form per meaning.** Folding: compatibility forms decomposed
    (NFKD), lower case, optional marks dropped (Latin, Greek and Cyrillic
    accents, Hebrew points, Arabic vowel marks; never a vowel sign that is
@@ -74,8 +76,14 @@ the list of apps changes, in Rust; a key only walks an index.
 5. **Ranking.** As typed first (the whole name, its start, a word's start,
    the names in other languages), then the Latin reading, then the keys
    read on another layout, then the sound; fuzzy letters in order only on
-   the title as typed. Weights in `MenuText.rank`; a hit found another
-   way never outranks one found as typed.
+   the title as typed. These are three tiers, sorted before score and
+   use: as typed, then Latin letters or another layout's keys, then
+   sound. A later tier is only tried when no earlier one matched, so it
+   costs nothing for an entry already found, and a heavy-use sound match
+   (`net` sounding like Note) never passes a match as typed (Internet).
+   Within a tier the weights in `MenuText.rank` and use order the rows,
+   and the 45% cut (ADR 0217) is measured against the best of the same
+   tier, so a strong sound hit never hides a weak hit as typed.
 6. **When it runs.** The shell runs `simurvan menu keys` once at start and
    a moment after the apps change (once for a burst), never on opening
    the menu or on a key, and reads the file it writes

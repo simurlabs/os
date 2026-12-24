@@ -740,7 +740,8 @@ check "ADR 0217: the line icons stand alone, bolder, no square behind them" bash
 # changed (ADR 0245): the groups are sections of the tabs, so no chevrons; the live word stays
 check "ADR 0217: no word beside a group and no name at the top, only names and chevrons" bash -c '! grep -qF "\"Simurvan\" :" "$1" && ! grep -qF "case \"group:" "$1" && ! grep -qF "chevron-right" "$1" && grep -qF "row.isSum || row.header ? \"\" : win.hint" "$1"' _ "$LA"
 # changed (ADR 0245): the ranking moved to MenuText.rank, run in node below
-check "ADR 0217: scattered letters do not crowd out real matches" grep -qF "!(x[2] < best * 0.45)" "$M"
+# changed (ADR 0303 review): the 45% is measured within each tier
+check "ADR 0217: scattered letters do not crowd out real matches" grep -qF "!(x[2] < best[x[3]] * 0.45)" "$M"
 
 # ---- ADR 0245: the shell's own look: the menu's index, tabs, greeting and home
 ACTION_GROUPS=$(python3 -c 'import json,sys; print(json.dumps([g["id"] for g in json.load(open(sys.argv[1]))["groups"]]))' "$ROOT/system/usr/share/simurvan/actions.json")
@@ -760,6 +761,8 @@ ok("0303: what was typed, read on the keys of another layout, and back", JSON.st
 const kx = indexed([{ id: "app:fx", title: "Firefox", words: "" }, { id: "app:fl", title: "Files", words: "" }], { fx: { n: ["firefox", "فایرفاکس"], l: ["fayrfaks"], s: ["frfks"] } });
 const why = {};
 ok("0303: an app is found by its name in another language, and the way it was found is said", rank(kx, "فایرف", {}, 1e9, 5)[0].id === "app:fx" && rank(kx, "بهقث", {}, 1e9, 5, { layouts: { ir: { "ب": "f", "ه": "i", "ق": "r", "ث": "e" } }, latin: {}, mine: [], why: why })[0].id === "app:fx" && why["app:fx"] === "keys:ir");
+const kn = indexed([{ id: "app:note", title: "Note", words: "" }, { id: "app:net", title: "Internet", words: "" }]);
+ok("0303 review: a match as typed comes before a sound match, even a used one", rank(kn, "net", {}, 1e9, 5)[0].id === "app:net" && rank(kn, "net", { "app:note": [99, 1e9 - 60] }, 1e9, 5)[0].id === "app:net" && rank(kn, "net", {}, 1e9, 5).length === 2);
 const items = [{ id: "app:t", title: "Terminal", words: "shell console" }, { id: "panel:wifi", title: "Wi-Fi", words: "wireless network" }, { id: "app:f", title: "Files", words: "folders" }, { id: "app:fx", title: "Firefox", words: "browser web" }, { id: "app:k", title: "كيبورد", words: "" }];
 const ix = indexed(items);
 ok("0245: the index holds every item, folded once", ix.length === 5 && ix[4].t === "کیبورد" && ix[0].it === items[0]);

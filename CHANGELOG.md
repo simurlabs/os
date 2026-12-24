@@ -8,6 +8,8 @@ versioning: [SemVer](https://semver.org).
 ### Added (The menu finds it in every language; ADR 0303)
 - Search the menu in any language or script: an app is found by its name in every language it has (Firefox shown in Arabic is found by "firefox", and the reverse), by its name in Latin letters and by its sound ("faierfox", "فایرفاکس"), and by text typed with the wrong keyboard layout on ("بهقثبخط" is f-i-r-e-f-o-x on the Persian keys); such a row says so, quietly ("FA keys" for a layout of yours, "Other layout" for any other). Accents, Arabic and Hebrew vowel marks, the Arabic and Persian yeh and kaf, and every script's digits fold to one form.
 - `simurvan menu keys` writes the search keys when the apps change; the menu never runs anything on a key.
+- A match as typed always comes before one in Latin letters or on another layout, and those before a sound match, whatever the score or use: `net` finds Internet before Note.
+- A translated name with desktop-file escapes (`Name[de]=Foo\sBar`) is searched as it is shown, "Foo Bar".
 - Tests: `tests/menu_search_test.sh`, `tests/shell_logic_test.sh`, the crate's unit tests.
 
 ### Fixed (A login gate for the AMD EPYC 9V74; ADR 0305)

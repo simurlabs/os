@@ -452,15 +452,15 @@ function frecency(u, nowSeconds) {
     const ageDays = Math.max(0, (nowSeconds - u[1]) / 86400);
     return u[0] * (ageDays < 1 ? 4 : ageDays < 7 ? 2 : ageDays < 30 ? 1 : 0.5);
 }
-// How far each way of matching counts (ADR 0303), so a hit as typed always
-// beats one found another way: the title as typed, the names in other
-// languages, the words; then the Latin letters of what was typed, its
-// keys read on another layout, and its sound.
+// How far each way of matching counts (ADR 0303) within its tier. The
+// tiers come first, whatever the score or the use: a hit as typed (the
+// title, the names in other languages, the words), then one in Latin
+// letters or on another layout's keys, then one by sound.
 const weight = { name: 0.96, words: 0.6, latin: 0.8, keys: 0.76, sound: 0.68 };
 // The search itself over an index: the best `limit` items for `query`.
 // Letters scattered far apart do not crowd out real matches (ADR 0217):
-// once something matches well, a hit scoring under 45% of the best is
-// left out. `lang` (ADR 0303, may be left out) is the keys file's
+// once something matches well, a hit scoring under 45% of the best of its
+// own tier is left out. `lang` (ADR 0303, may be left out) is the keys file's
 // { layouts, latin } with the user's own layouts as `mine`; when it has a
 // `why` object, each item found another way than as typed gets its way
 // there by id: "latin", "sound" or "keys:<layout>".
@@ -476,7 +476,9 @@ function rank(index, query, used, nowSeconds, limit, lang) {
     const off = offKeys(q, lang ? lang.layouts : null, lang ? lang.mine : null);
     const why = lang && lang.why ? lang.why : null;
     const scored = [];
-    let best = 0;
+    // The best score in each tier: a weak hit is left out only beside a
+    // far better one of its own tier, never because of another tier.
+    const best = [0, 0, 0];
     // Each way of matching is tried only when it could still beat what the
     // entry already has (its weight times the best a match can score).
     const most = 120;
@@ -487,7 +489,10 @@ function rank(index, query, used, nowSeconds, limit, lang) {
         let v = 0;
         if (e.n !== "" && s < most * weight.name) { v = scoreIn(q, e.n) * weight.name; if (v > s) { s = v; how = ""; } }
         if (e.w !== "" && s < most * weight.words) { v = score(q, e.w) * weight.words; if (v > s) { s = v; how = ""; } }
-        if (s < most * weight.latin) {
+        // A later tier is only looked at when no earlier one matched.
+        let tier = 0;
+        if (s <= 0) {
+            tier = 1;
             if (ascii && e.l !== "") { v = scoreIn(q, e.l) * weight.latin; if (v > s) { s = v; how = "latin"; } }
             if (qLatin !== "") {
                 v = score(qLatin, e.t);
@@ -495,32 +500,32 @@ function rank(index, query, used, nowSeconds, limit, lang) {
                 if (v > s) { s = v; how = "latin"; }
                 if (e.l !== "") { v = scoreIn(qLatin, e.l) * weight.latin; if (v > s) { s = v; how = "latin"; } }
             }
-        }
-        if (s < most * weight.keys) {
-            for (let j = 0; j < on.length; j++) {
-                v = score(on[j][0], e.t);
-                v = v > 50 ? v * weight.keys : 0;
-                if (v > s) { s = v; how = "keys:" + on[j][1]; }
-                // The names in every language too: Firefox shown as
-                // Firefox spelt in Persian letters keeps "firefox" among them.
-                if (e.n !== "") { v = scoreIn(on[j][0], e.n) * weight.keys; if (v > s) { s = v; how = "keys:" + on[j][1]; } }
-                if (e.w !== "") { v = scoreIn(on[j][0], e.w) * weight.keys * weight.words; if (v > s) { s = v; how = "keys:" + on[j][1]; } }
+            if (s < most * weight.keys) {
+                for (let j = 0; j < on.length; j++) {
+                    v = score(on[j][0], e.t);
+                    v = v > 50 ? v * weight.keys : 0;
+                    if (v > s) { s = v; how = "keys:" + on[j][1]; }
+                    // The names in every language too: Firefox shown as
+                    // Firefox spelt in Persian letters keeps "firefox" among them.
+                    if (e.n !== "") { v = scoreIn(on[j][0], e.n) * weight.keys; if (v > s) { s = v; how = "keys:" + on[j][1]; } }
+                    if (e.w !== "") { v = scoreIn(on[j][0], e.w) * weight.keys * weight.words; if (v > s) { s = v; how = "keys:" + on[j][1]; } }
+                }
+                for (let j = 0; j < off.length; j++) {
+                    if (e.n !== "") { v = scoreIn(off[j][0], e.n) * weight.keys; if (v > s) { s = v; how = "keys:" + off[j][1]; } }
+                    v = score(off[j][0], e.t);
+                    v = v > 50 ? v * weight.keys : 0;
+                    if (v > s) { s = v; how = "keys:" + off[j][1]; }
+                }
             }
-            for (let j = 0; j < off.length; j++) {
-                if (e.n !== "") { v = scoreIn(off[j][0], e.n) * weight.keys; if (v > s) { s = v; how = "keys:" + off[j][1]; } }
-                v = score(off[j][0], e.t);
-                v = v > 50 ? v * weight.keys : 0;
-                if (v > s) { s = v; how = "keys:" + off[j][1]; }
-            }
         }
-        if (sound !== "" && e.s !== "" && s < most * weight.sound) { v = scoreIn(sound, e.s) * weight.sound; if (v > s) { s = v; how = "sound"; } }
+        if (s <= 0 && sound !== "" && e.s !== "") { tier = 2; s = scoreIn(sound, e.s) * weight.sound; if (s > 0) how = "sound"; }
         if (s <= 0) continue;
-        if (s > best) best = s;
+        if (s > best[tier]) best[tier] = s;
         if (why && how !== "") why[e.it.id] = how;
-        scored.push([s + Math.min(20, frecency(used ? used[e.it.id] : null, nowSeconds) * 2), e.it, s]);
+        scored.push([s + Math.min(20, frecency(used ? used[e.it.id] : null, nowSeconds) * 2), e.it, s, tier]);
     }
-    const kept = scored.filter(x => !(x[2] < best * 0.45));
-    kept.sort((a, b) => b[0] - a[0] || a[1].title.localeCompare(b[1].title));
+    const kept = scored.filter(x => !(x[2] < best[x[3]] * 0.45));
+    kept.sort((a, b) => a[3] - b[3] || b[0] - a[0] || a[1].title.localeCompare(b[1].title));
     return kept.slice(0, limit).map(x => x[1]);
 }
 

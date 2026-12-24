@@ -251,7 +251,9 @@ pub fn entry_names(text: &str) -> Vec<String> {
         if !NAME_KEYS.contains(&base) {
             continue;
         }
-        let v = v.trim();
+        // Read the desktop file's escapes (`\s` and the rest) as the app
+        // list does, so a name is searched as it is shown.
+        let v = crate::defaults::unescape(v.trim());
         if base == "Keywords" {
             out.extend(
                 v.split(';')
@@ -260,7 +262,7 @@ pub fn entry_names(text: &str) -> Vec<String> {
                     .map(String::from),
             );
         } else if !v.is_empty() {
-            out.push(v.to_string());
+            out.push(v);
         }
     }
     out
@@ -840,6 +842,14 @@ pub fn all_apps(dirs: &[PathBuf]) -> BTreeMap<String, AppKeys> {
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn a_translated_name_is_read_with_its_desktop_file_escapes() {
+        // Greptile on #360: `Name[de]=Foo\sBar` must be found by "Foo Bar".
+        let names =
+            entry_names("[Desktop Entry]\nName=Foo\nName[de]=Foo\\sBar\nKeywords=a\\sb;c\\\\d;\n");
+        assert_eq!(names, vec!["Foo", "Foo Bar", "a b", "c\\d"]);
+    }
 
     #[test]
     fn folding_makes_one_form_of_what_people_type_alike() {
