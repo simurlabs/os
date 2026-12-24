@@ -10,6 +10,10 @@ versioning: [SemVer](https://semver.org).
 - `simurvan menu keys` writes the search keys when the apps change; the menu never runs anything on a key.
 - Tests: `tests/menu_search_test.sh`, `tests/shell_logic_test.sh`, the crate's unit tests.
 
+### Fixed (A login gate for the AMD EPYC 9V74; ADR 0305)
+
+- The install test's login timing holds an AMD EPYC 9V74 runner to its own gate (6000 ms, from its first run of 4636 ms) instead of the default meant for faster runners.
+
 ### Fixed (A Wi-Fi row stays armed; ADR 0304)
 
 - Delete twice on a saved Wi-Fi network forgets it even when the signal updates between the two presses (the row was made again and lost its first Delete).
