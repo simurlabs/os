@@ -64,3 +64,30 @@ layers), a volume over two disks (none), a device not in sysfs (none), a
 loop of layers (none); `boot_disk` from `/dev/mapper/ventoy` is the stick,
 which fails before this change. `--disks` text (installer). The medium
 E2E's disk check and `qmp_diag.py`'s disks mode (`tests/qmp_diag_test.sh`).
+
+## Amended 2026-12-24: one refusal rule, and the keys stop first
+
+Review of the first version found two ways the check could say what is not
+so.
+
+1. `--disks` read only the disk's own refusal (`Disk.refused`), but the
+   *Disk* screen also refuses a disk the hardware report stops (its own
+   health). A failing disk was printed "offered". Now one function,
+   `tui::refusal`, decides for the screen's list, its Enter and `--disks`:
+   the disk's own refusal first, as the screen says it under the row, then
+   the report's stop on it. `--disks` gathers the same report the guided
+   install does.
+2. From a Ventoy stick the runner presses Enter every eight seconds for
+   Ventoy's menu, and kept pressing while it typed the disk check on tty2;
+   an Enter inside a command ran half of it. `qmp_shots.py` now takes
+   `QMP_TYPE_STOP_FILE`: it looks at the file on every turn, between two
+   keys, and once it exists sends no key again and writes `FILE.ack`. The
+   medium E2E creates the file and waits for the ack (or for the helper to
+   have ended) before it types; with neither in 30 s the scenario fails
+   rather than check with keys still coming.
+
+Tests: `tests/qmp_shots_test.sh` (keys before the stop, the ack, no key
+after it, the E2E stops the keys before the disk check; three of these
+fail before); the installer's `disks_text` with a failing disk (fails
+before) and `the_disk_screen_and_the_disks_list_read_one_refusal` (every
+disk, three reports: Enter goes on exactly when the rule finds nothing).

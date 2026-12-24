@@ -9,7 +9,8 @@ versioning: [SemVer](https://semver.org).
 
 - Started from a Ventoy stick, the installer knows the stick is the disk it runs from and never offers it: the boot disk is found in sysfs through partitions, device-mapper, LUKS and LVM, and anything uncertain refuses every removable disk instead.
 - The medium E2E reaches the disk list on every kind of stick, Ventoy included: the stick refused, the machine's own disk offered.
-- Tests: the unit tests of simurvan-install-core and simurvan-installer, `tests/qmp_diag_test.sh`, `tests/e2e/medium-x86_64.sh`.
+- `simurvan-installer --disks` refuses a disk the hardware report says is failing, as the disk screen does: one rule decides for both. The medium E2E stops pressing Enter for Ventoy's menu before it types its own check.
+- Tests: the unit tests of simurvan-install-core and simurvan-installer, `tests/qmp_diag_test.sh`, `tests/qmp_shots_test.sh`, `tests/e2e/medium-x86_64.sh`.
 
 ### Added (The menu finds it in every language; ADR 0303)
 - Search the menu in any language or script: an app is found by its name in every language it has (Firefox shown in Arabic is found by "firefox", and the reverse), by its name in Latin letters and by its sound ("faierfox", "فایرفاکس"), and by text typed with the wrong keyboard layout on ("بهقثبخط" is f-i-r-e-f-o-x on the Persian keys); such a row says so, quietly ("FA keys" for a layout of yours, "Other layout" for any other). Accents, Arabic and Hebrew vowel marks, the Arabic and Persian yeh and kaf, and every script's digits fold to one form.

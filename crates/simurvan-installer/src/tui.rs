@@ -783,17 +783,11 @@ impl App {
         self.hardware = report;
     }
 
-    /// Why the hardware report refuses `disk`, as *Disk* says it: by its
-    /// name, never its device path.
-    fn hardware_refusal(&self, disk: &Disk) -> Option<String> {
-        self.hardware.refuses(&disk.path).map(|i| {
-            format!(
-                "{} cannot be used: {}; {}",
-                disk_map::title(disk),
-                i.found,
-                i.todo
-            )
-        })
+    /// Why *Disk* does not take `disk`, as it says it: by its name, never
+    /// its device path ([`refusal`]).
+    fn disk_refusal(&self, disk: &Disk) -> Option<String> {
+        refusal(disk, &self.hardware)
+            .map(|r| format!("{} cannot be used: {}", disk_map::title(disk), r.words()))
     }
 
     fn enter_how(&mut self) {
@@ -851,17 +845,10 @@ impl App {
                     self.error = None;
                 }
                 KeyCode::Enter => match self.disks.get(self.disk) {
-                    Some(d) if self.hardware.refuses(&d.path).is_some() => {
-                        self.error = self.hardware_refusal(d);
-                    }
-                    Some(d) if d.installable() => self.enter_how(),
-                    Some(d) => {
-                        self.error = Some(format!(
-                            "{} cannot be used: {}",
-                            disk_map::title(d),
-                            d.refused.clone().unwrap_or_default()
-                        ));
-                    }
+                    Some(d) => match self.disk_refusal(d) {
+                        Some(why) => self.error = Some(why),
+                        None => self.enter_how(),
+                    },
                     None => self.error = Some("no disk was found".into()),
                 },
                 KeyCode::Esc => {
@@ -1852,6 +1839,38 @@ pub fn report_disks(found: &[Disk], boot: Option<&str>) -> Vec<String> {
         .filter(|d| Some(d.path.as_str()) != boot)
         .map(|d| d.path.clone())
         .collect()
+}
+
+/// Why the guided install does not take `disk`, if it does not: the one
+/// rule the *Disk* screen, its Enter and `simurvan-installer --disks`
+/// (ADR 0310) all read, so what a test is told is what a person sees. The
+/// disk's own refusal (the medium, too small, read-only) comes first, as
+/// the screen says it under the row; then the hardware report's stop on it
+/// (its health).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal<'a> {
+    /// The disk refuses itself (`Disk.refused`), in words.
+    Disk(&'a str),
+    /// The hardware report stops an install to it.
+    Hardware(&'a hardware::Item),
+}
+
+impl Refusal<'_> {
+    /// The reason in words, without the disk's name.
+    pub fn words(self) -> String {
+        match self {
+            Refusal::Disk(why) => why.to_owned(),
+            Refusal::Hardware(i) => format!("{}; {}", i.found, i.todo),
+        }
+    }
+}
+
+/// See [`Refusal`].
+pub fn refusal<'a>(disk: &'a Disk, report: &'a Report) -> Option<Refusal<'a>> {
+    disk.refused
+        .as_deref()
+        .map(Refusal::Disk)
+        .or_else(|| report.refuses(&disk.path).map(Refusal::Hardware))
 }
 
 /// The terminal this process reads its keys from (`/dev/tty2`), as the
@@ -3761,6 +3780,56 @@ mod tests {
         assert_eq!(a.screen, Screen::Keyboard);
         let _ = a.key(key(KeyCode::Esc));
         assert_eq!(a.screen, Screen::Welcome);
+    }
+
+    /// ADR 0310, Greptile on #367: one rule says whether a disk is taken.
+    /// For every disk and every report (none, the disk failing, the stick
+    /// failing too), Enter on *Disk* goes on exactly when [`refusal`] finds
+    /// nothing, and otherwise says its words; `--disks` prints the same.
+    #[test]
+    fn the_disk_screen_and_the_disks_list_read_one_refusal() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let reports = [
+            "ok\tfirmware\tUEFI\n",
+            "stop\tdisk /dev/vda\tthe disk reports that it is failing\tinstall to another disk\n",
+            "stop\tdisk /dev/vda\tfailing\tanother disk\nstop\tdisk /dev/sdb\tfailing\tanother disk\n",
+        ];
+        let mut seen = (0, 0, 0);
+        for r in reports {
+            let mut a = ready(t.path());
+            a.hardware = Report::parse(r);
+            for i in 0..a.disks.len() {
+                a.screen = Screen::Disk;
+                a.disk = i;
+                a.error = None;
+                let d = a.disks[i].clone();
+                let rule =
+                    refusal(&d, &a.hardware).map(|w| (matches!(w, Refusal::Disk(_)), w.words()));
+                let _ = a.key(key(KeyCode::Enter));
+                match rule {
+                    None => {
+                        seen.0 += 1;
+                        assert_eq!(a.screen, Screen::How, "{} with {r:?}", d.path);
+                    }
+                    Some((own, words)) => {
+                        if own {
+                            seen.1 += 1;
+                        } else {
+                            seen.2 += 1;
+                        }
+                        assert_eq!(a.screen, Screen::Disk, "{} with {r:?}", d.path);
+                        assert_eq!(
+                            a.error.as_deref(),
+                            Some(
+                                format!("{} cannot be used: {words}", disk_map::title(&d)).as_str()
+                            )
+                        );
+                    }
+                }
+            }
+        }
+        // Each kind was met at least once: the rule was really tried.
+        assert!(seen.0 > 0 && seen.1 > 0 && seen.2 > 0, "{seen:?}");
     }
 
     #[test]

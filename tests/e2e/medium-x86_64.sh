@@ -168,13 +168,32 @@ disks_ok() {
     say "PASS $name: the install offers /dev/vda and refuses the stick $stick"
 }
 
+# stop_keys NAME SHOOTER: the keys qmp_shots.py sends again and again
+# (Ventoy's menu) stop before the runner types on tty2 itself (ADR 0310,
+# Greptile on #367: an Enter landing inside the disk check ran a half-typed
+# command). qmp_shots.py looks at the stop file between two keys and acks
+# it, so once the ack is there no key is on its way; a helper that already
+# ended sends none either. Neither in 30 s: the check is not to be trusted.
+stop_keys() {
+    local name=$1 shooter=$2 stop=$WORK/keys-stop-$1 i
+    [[ $name == ventoy ]] || return 0
+    : >"$stop"
+    for ((i = 0; i < 60; i++)); do
+        [[ -e $stop.ack ]] && return 0
+        kill -0 "$shooter" 2>/dev/null || return 0
+        sleep 0.5
+    done
+    say "FAIL $name: the Enter keys for Ventoy's menu did not stop before the disk check"
+    return 1
+}
+
 # boot NAME STICK MODE: MODE is firmware (OVMF boots the stick) or direct
 # (the ISO's kernel and initramfs with its Limine options).
 boot() {
     local name=$1 stick=$2 mode=$3 sock=$WORK/qmp-$1.sock diag=$WORK/qmp-$1-diag.sock pcap=$WORK/$1.pcap shooter
     local extra=()
     cp -- "${code/CODE/VARS}" "$WORK/vars-$name.fd"
-    rm -f -- "$sock" "$diag" "$pcap"
+    rm -f -- "$sock" "$diag" "$pcap" "$WORK/keys-stop-$name" "$WORK/keys-stop-$name.ack"
     if [[ $mode == direct ]]; then
         extra=(-kernel "$WORK/iso/arch/boot/x86_64/vmlinuz-linux"
             -initrd "$WORK/iso/arch/boot/x86_64/initramfs-linux.img"
@@ -189,7 +208,7 @@ boot() {
         # Enter, again and again: Ventoy's menu (the one ISO, normal mode;
         # ventoy.json turns its second menu off); after that the keys land
         # nowhere that matters.
-        QMP_TYPE_TEXT='' QMP_TYPE_START=20 QMP_TYPE_EVERY=8 \
+        QMP_TYPE_TEXT='' QMP_TYPE_START=20 QMP_TYPE_EVERY=8 QMP_TYPE_STOP_FILE=$WORK/keys-stop-$name \
             python3 "$HERE/qmp_shots.py" "$sock" "$WORK/shots" "$name" 2 "$WORK/$name.log" &
     else
         python3 "$HERE/qmp_shots.py" "$sock" "$WORK/shots" "$name" 2 &
@@ -220,7 +239,11 @@ sys.exit(0 if b"\x63\x82\x53\x63" in d else 1)' "$pcap"; then
     sleep 5 # a last screen
     # ADR 0310: up, the live system is asked which disks the install would
     # offer (qmp_diag.py, tty2 to the serial log).
+    local keys_stopped=1
     if ((up)) && kill -0 "$qemu" 2>/dev/null; then
+        stop_keys "$name" "$shooter" || keys_stopped=0
+    fi
+    if ((up && keys_stopped)) && kill -0 "$qemu" 2>/dev/null; then
         QMP_DIAG_MODE=disks python3 "$HERE/qmp_diag.py" "$diag" "$WORK/shots" "$name" || true
         sleep 3
     fi
@@ -240,6 +263,9 @@ sys.exit(0 if b"\x63\x82\x53\x63" in d else 1)' "$pcap"; then
     # stick on a real machine does not take.
     if ((up)) && [[ $name == ventoy ]] && grep -qaF 'cannot load image' "$WORK/$name.log"; then
         say "FAIL ventoy: Ventoy could not chain-load the ISO's loader (cannot load image)"
+        return 1
+    fi
+    if ((up && !keys_stopped)); then
         return 1
     fi
     if ((up)) && ! disks_ok "$name"; then

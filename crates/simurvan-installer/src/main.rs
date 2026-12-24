@@ -136,18 +136,22 @@ fn disks_offered() -> Result<(), String> {
     let m = Machine::system();
     let boot = disks::boot_disk(&m);
     let found = disks::discover(&m, boot.as_deref()).map_err(|e| e.to_string())?;
-    emit(&disks_text(boot.as_deref(), &found))
+    let report = hardware::gather(&m, &tui::report_disks(&found, boot.as_deref()))?;
+    emit(&disks_text(boot.as_deref(), &found, &report))
 }
 
-fn disks_text(boot: Option<&str>, found: &[disks::Disk]) -> String {
+/// Each disk's verdict by the rule the *Disk* screen reads
+/// ([`tui::refusal`]): the disk's own refusal, then the hardware report's
+/// stop on it (Greptile on #367: a failing disk was said "offered").
+fn disks_text(boot: Option<&str>, found: &[disks::Disk], report: &hardware::Report) -> String {
     let mut out = format!("boot {}\n", boot.unwrap_or("unknown"));
     for d in found {
-        match &d.refused {
+        match tui::refusal(d, report) {
             None => {
                 let _ = writeln!(out, "disk {} offered", d.path);
             }
             Some(why) => {
-                let _ = writeln!(out, "disk {} refused: {why}", d.path);
+                let _ = writeln!(out, "disk {} refused: {}", d.path, why.words());
             }
         }
     }
@@ -648,12 +652,23 @@ mod tests {
           {"path":"/dev/vda","type":"disk","size":21474836480,"model":null,"serial":null,"tran":null,"rm":false,"ro":false,"fstype":null,"label":null,"mountpoints":[null]}
         ]}"#;
         let found = disks::parse(json, Some("/dev/sdb")).expect("parsed");
-        let t = disks_text(Some("/dev/sdb"), &found);
+        let none = hardware::Report::parse("ok\tfirmware\tUEFI\n");
+        let t = disks_text(Some("/dev/sdb"), &found, &none);
         assert_eq!(
             t,
             "boot /dev/sdb\ndisk /dev/sdb refused: the Simurvan ISO runs from this disk\ndisk /dev/vda offered\n"
         );
-        assert!(disks_text(None, &[]).starts_with("boot unknown\n"));
+        assert!(disks_text(None, &[], &none).starts_with("boot unknown\n"));
+        // Greptile on #367: a disk the hardware report stops (its own
+        // health) is refused on the Disk screen, so `--disks` says so too,
+        // in the same words.
+        let failing = hardware::Report::parse(
+            "ok\tfirmware\tUEFI\nstop\tdisk /dev/vda\tthe disk reports that it is failing\tinstall to another disk\n",
+        );
+        assert_eq!(
+            disks_text(Some("/dev/sdb"), &found, &failing),
+            "boot /dev/sdb\ndisk /dev/sdb refused: the Simurvan ISO runs from this disk\ndisk /dev/vda refused: the disk reports that it is failing; install to another disk\n"
+        );
     }
 
     /// Records each command; `cryptsetup close` removes the mapper node and
