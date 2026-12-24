@@ -266,7 +266,7 @@ FocusScope {
                 anchors.leftMargin: 12
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: 3
-                Label {
+                RollingText {
                     id: big
                     text: root.percent
                     font.pixelSize: Math.round(40 * Appearance.textScale)
@@ -374,12 +374,15 @@ FocusScope {
             ].filter(x => x !== null)
             Repeater {
                 id: cells
-                model: glance.items
+                // A count, not the array: a new array resets the Repeater and
+                // its tiles, and a reset tile has no old reading to roll from.
+                model: glance.items.length
                 // Saman (2026-12-24): the readings in one row, each its own
                 // tile of the same width, a gap like the buttons' between
                 // them: a small icon, the value, a quiet word, centred.
                 Rectangle {
-                    required property var modelData
+                    required property int index
+                    readonly property var cell: glance.items[index] || ["", "", ""]
                     width: (glance.width - glance.spacing * (glance.items.length - 1)) / glance.items.length
                     height: 76
                     radius: Theme.radiusSmall
@@ -391,13 +394,13 @@ FocusScope {
                         spacing: 3
                         Icon {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            name: modelData[0]
+                            name: cell[0]
                             size: 15
                             color: Theme.muted
                         }
-                        Label {
+                        RollingText {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: modelData[1]
+                            text: cell[1]
                             font.pixelSize: Math.round(15 * Appearance.textScale)
                             font.weight: Font.DemiBold
                             font.features: {
@@ -407,7 +410,7 @@ FocusScope {
                         }
                         Label {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: modelData[2]
+                            text: cell[2]
                             small: true
                             color: Theme.muted
                         }
