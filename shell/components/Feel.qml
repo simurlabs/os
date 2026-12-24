@@ -14,6 +14,10 @@ Item {
     property bool selected: false
     property bool busy: false
     property bool armed: false
+    // ADR 0297 (Saman, 2026-12-24): for the rows that ask for it (Wi-Fi),
+    // under the pointer a very soft glass: the text's colour at 8 % with a
+    // 1 px edge of it at 25 %, rounded like the fill.
+    property bool ring: false
     readonly property bool hovered: hover.hovered
     anchors.fill: parent
     anchors.leftMargin: -8
@@ -28,8 +32,11 @@ Item {
         radius: Theme.radiusSmall
         color: root.armed ? Theme.dangerSoft
              : root.selected ? Theme.raised
+             : root.hovered && root.ring ? Qt.alpha(Theme.text, 0.08)
              : root.hovered ? Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.5)
              : "transparent"
+        border.width: root.ring && root.hovered && !root.armed && !root.selected ? 1 : 0
+        border.color: Qt.alpha(Theme.text, 0.25)
         Behavior on color { ColorAnimation { duration: Theme.motion } }
     }
 

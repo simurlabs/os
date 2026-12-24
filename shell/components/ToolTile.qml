@@ -14,9 +14,12 @@ FocusScope {
     property string key: ""
     property bool busy: false
     property bool open: false
+    // ADR 0297: a button in a row, its icon and one word on one line:
+    // what it holds now when it holds something, else its name.
+    property bool compact: false
     readonly property bool selected: activeFocus
     signal activated
-    implicitHeight: 66
+    implicitHeight: compact ? 42 : 66
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: title + ", " + value
@@ -50,8 +53,38 @@ FocusScope {
     HoverHandler {
         id: hover
     }
+    Row {
+        id: compactRow
+        visible: root.compact
+        anchors.centerIn: parent
+        spacing: 7
+        Icon {
+            id: compactIcon
+            anchors.verticalCenter: parent.verticalCenter
+            name: root.icon
+            size: 16
+            color: root.selected || root.open ? Theme.accent : Theme.subtext
+        }
+        Label {
+            anchors.verticalCenter: parent.verticalCenter
+            // What it holds now says more than its name, when it holds one.
+            text: root.value !== "" ? root.value : root.title
+            // #352 review: the row stays inside its button at any text size
+            // (8 px each side, the 16 px icon and the 7 px gap), shortened
+            // with an ellipsis; read from the button, never from the row it
+            // sizes, so the row stays centred.
+            width: Math.min(implicitWidth, root.width - 16 - 16 - 7)
+            elide: Text.ElideRight
+            strong: true
+            font.features: {
+                "tnum": 1
+            }
+            color: root.value !== "" && root.valueColor !== Theme.text ? root.valueColor : Theme.text
+        }
+    }
     Icon {
         id: ico
+        visible: !root.compact
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.margins: 10
@@ -63,15 +96,18 @@ FocusScope {
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.margins: 9
-        visible: Ui.keysShown && root.key !== ""
+        visible: Ui.keysShown && root.key !== "" && !root.compact
         text: root.key
         font.family: Theme.font
-        font.features: { "tnum": 1 }
+        font.features: {
+            "tnum": 1
+        }
         font.pixelSize: 10
         color: root.selected ? Theme.accent : Theme.muted
     }
     Label {
         id: name
+        visible: !root.compact
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: val.top
@@ -83,6 +119,7 @@ FocusScope {
     }
     Label {
         id: val
+        visible: !root.compact
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom

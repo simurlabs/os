@@ -50,7 +50,7 @@ statusq = rd("shell/services/Status.qml")
 ok("ADR 0279: each network shows the bar's Wi-Fi fan at its own signal, no stepped bars", "WifiIcon {" in rowq and "level: WifiRows.levelOf(row.net ? row.net.signal : 0)" in rowq and "SignalBars" not in rowq and "SignalBars" not in page and not os.path.exists(os.path.join(root, "shell/components/SignalBars.qml")))
 # changed (ADR 0289): the switch sits beside the network; the fan is on its row.
 ok("ADR 0289: the network in use, large, with the switch beside it", "26 * Appearance.textScale" in page and "anchors.right: radio.left" in page and "visible: showBack" in page)
-ok("ADR 0289: one pill says how good it is, with the delay", "color: Qt.alpha(root.qualityColor, 0.14)" in page and "Math.round(p.avg_ms) + \" ms\"" in page and "Accessible.name: root.quality.word + \". \" + root.quality.note" in page)
+ok("ADR 0289, 0297: the verdict says how good it is in plain words, no well; the delay is a tile", "color: Qt.alpha(root.qualityColor, 0.14)" not in page and "Math.round(p.avg_ms) + \" ms\"" in page and "Accessible.name: root.quality.word + \". \" + root.quality.note" in page)
 ok("ADR 0289: no line of numbers; band and rate in Details", "Net.link.band ? Net.link.band" not in page.split("id: details")[0] and '["Band", Net.link.band' in page)
 ok("ADR 0289: no graph; the live rates beside the pill", "FlowGraph" not in page and not os.path.exists(os.path.join(root, "shell/components/FlowGraph.qml")))
 ok("ADR 0289: no key hints row", "KeyHints" not in page and "root.hints" not in page)
@@ -150,6 +150,22 @@ ok("#348 review: the estimate starts small and grows, so a slow line is measured
 ok("ADR 0294: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0294-the-wifi-panel-opens-on-what-is-true.md"))
    and "0294-the-wifi-panel-opens-on-what-is-true.md" in rd("docs/adr/README.md"))
 
+# ADR 0297: the Wi-Fi panel, calm, as Battery.
+tile = rd("shell/components/ToolTile.qml")
+ok("ADR 0297: four readings in one row of equal tiles: signal, delay, down, up", "id: glance" in page and '"Signal"]' in page and '"Delay"]' in page and '"Down"]' in page and '"Up"]' in page and "width: (glance.width - glance.spacing * (glance.items.length - 1)) / glance.items.length" in page)
+ok("ADR 0297: no rates beside the verdict, no signal bar", "The live rates beside the pill" not in page and "implicitHeight: 6" not in page)
+ok("ADR 0297: the tools are one-line buttons; a tool holding something shows it in place of its name", page.count("compact: true") == 4 and "property bool compact: false" in tile and "text: root.value !== \"\" ? root.value : root.title" in tile and "implicitHeight: compact ? 42 : 66" in tile and '"Show code"' not in page and ': "Measure"' not in page)
+wrow0297 = rd("shell/components/WifiRow.qml")
+ok("ADR 0297: the network in use stays the first row under Saved; no ✕ at the top", "model: root.listed" in page and "summaryHover" not in page and "Qt.Key_Delete" not in page)
+ok("ADR 0297: pointing at the saved row in use shows a round ✕ in place of its check; a click forgets it", "id: hover" in wrow0297 and "visible: row.net && row.net.active && row.net.known && hover.hovered && !row.busy && !row.armed" in wrow0297 and "radius: width / 2" in wrow0297 and "implicitWidth: 15" in wrow0297 and "border.width: xHover.hovered ? 1 : 0" in wrow0297 and "onClicked: Status.forget(row.net.ssid)" in wrow0297 and "!forgetX.visible" in wrow0297)
+ok("ADR 0297: a Wi-Fi row under the pointer wears a very soft fill and edge", "ring: true" in wrow0297 and "root.hovered && root.ring ? Qt.alpha(Theme.text, 0.08)" in rd("shell/components/Feel.qml") and "border.color: Qt.alpha(Theme.text, 0.25)" in rd("shell/components/Feel.qml") and "bleed: 8" in page and "x: root.bleed" in rd("shell/components/ScrollList.qml"))
+ok("ADR 0297: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0297-the-wifi-panel-at-a-glance.md"))
+   and "0297-the-wifi-panel-at-a-glance.md" in rd("docs/adr/README.md"))
+
+# #352 review: nothing runs beneath or out of anything.
+tt = rd("shell/components/ToolTile.qml")
+ok("#352: a compact tool's value stays inside its button, shortened with an ellipsis", "width: Math.min(implicitWidth, root.width - 16 - 16 - 7)" in tt and "elide: Text.ElideRight" in tt and "compactRow.width" not in tt)
+ok("#352: a network's name never runs beneath the ✕", "forgetX.visible ? forgetX.left" in wrow0297.split("id: tail")[1].split("text:")[0])
 n = len(fails)
 print(f"shell wifi: {passed[0]} passed, {n} failed")
 sys.exit(1 if fails else 0)

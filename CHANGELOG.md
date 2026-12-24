@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The Wi-Fi panel at a glance; ADR 0297)
+
+- The Wi-Fi panel says how good the line is in plain words under the network's name, then shows four readings in one row of tiles (signal, delay, down, up); the tools are one-line buttons, and DNS shows the service in use.
+- Point at the network in use under Saved to show a round ✕ in place of its check; a click forgets it. A row under the pointer wears a very soft fill and a soft edge.
+- Tests: `tests/shell_wifi_test.sh`.
+
 ### Changed (The battery at a glance; ADR 0296)
 
 - The Battery panel shows the charge as a slim bar under the percent (green on power, red when low, a notch at the limit; the only bar), a history that stands clear on a solid floor, and four readings in one row: what it draws, its size in Wh, what the last 24 hours used on battery, and its health. The charge choices and the power mode are separate buttons.

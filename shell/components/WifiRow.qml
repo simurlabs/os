@@ -90,6 +90,7 @@ FocusScope {
             selected: row.selected
             busy: row.busy
             armed: row.armed
+            ring: true
         }
         Label {
             id: num
@@ -127,8 +128,9 @@ FocusScope {
         }
         Label {
             id: tail
-            anchors.right: lock.visible ? lock.left : inUse.visible ? inUse.left : parent.right
-            anchors.rightMargin: lock.visible ? 8 : 0
+            anchors.right: lock.visible ? lock.left : forgetX.visible ? forgetX.left : inUse.visible ? inUse.left : parent.right
+            // #352 review: a name never runs beneath the lock, the ✕ or the check.
+            anchors.rightMargin: lock.visible || forgetX.visible ? 8 : 0
             anchors.verticalCenter: parent.verticalCenter
             // ADR 0289: words only for what is happening (joining, about to
             // forget); the one in use wears a check, a lock says secured.
@@ -138,8 +140,8 @@ FocusScope {
         }
         Icon {
             id: lock
-            anchors.right: inUse.visible ? inUse.left : parent.right
-            anchors.rightMargin: inUse.visible ? 10 : 0
+            anchors.right: forgetX.visible ? forgetX.left : inUse.visible ? inUse.left : parent.right
+            anchors.rightMargin: forgetX.visible || inUse.visible ? 10 : 0
             anchors.verticalCenter: parent.verticalCenter
             // #348 review: a lock only where the network is known to be
             // secured; a row whose security is not read yet (the live
@@ -153,7 +155,7 @@ FocusScope {
             id: inUse
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            visible: row.net && row.net.active && !row.armed && !row.busy
+            visible: row.net && row.net.active && !row.armed && !row.busy && !forgetX.visible
             name: "check"
             size: 15
             color: Theme.accent
@@ -165,6 +167,33 @@ FocusScope {
                 row.forceActiveFocus();
                 row.connect();
             }
+        }
+        // ADR 0297 (Saman, 2026-12-24): pointing at the saved network in
+        // use shows a round ✕ in place of its check; a click forgets it.
+        // From the keys, Delete twice, as before.
+        HoverHandler {
+            id: hover
+        }
+        IconButton {
+            id: forgetX
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            visible: row.net && row.net.active && row.net.known && hover.hovered && !row.busy && !row.armed
+            name: "x"
+            label: "Forget " + (row.net ? row.net.ssid : "")
+            // Saman (2026-12-24): as large as the lock beside it.
+            implicitWidth: 15
+            implicitHeight: 15
+            radius: width / 2
+            size: 9
+            color: Qt.alpha(Theme.text, 0.10)
+            // Saman (2026-12-24): pointed at, a soft white ring.
+            border.width: xHover.hovered ? 1 : 0
+            border.color: Qt.alpha(Theme.text, 0.45)
+            HoverHandler {
+                id: xHover
+            }
+            onClicked: Status.forget(row.net.ssid)
         }
     }
 }
