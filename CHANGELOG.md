@@ -20,6 +20,12 @@ versioning: [SemVer](https://semver.org).
 - A machine with no Wi-Fi device gets the plain Wi-Fi row, not a switch that cannot turn anything on.
 - Tests: `tests/shell_logic_test.sh`, `tests/shell_keys_test.sh`, `tests/shell_result_control_test.sh`.
 
+### Fixed (Packages publishes a commit once; ADR 0307)
+
+- A second Packages run for a commit already in testing (a manual dispatch beside the run CI started) no longer turns red with "already published with other contents": it builds and publishes nothing and says so, even when both runs built before either published (the check reads the database through the API, not the public link). The check that a published version never changes its bytes is unchanged.
+- Such a run still copies the Codeberg mirror, so a copy that failed is made again.
+- Tests: `tests/commit_published_test.sh`, `tests/publish_github_test.sh`.
+
 ### Fixed (A login gate for the AMD EPYC 9V74; ADR 0305)
 
 - The install test's login timing holds an AMD EPYC 9V74 runner to its own gate (6000 ms, from its first run of 4636 ms) instead of the default meant for faster runners.

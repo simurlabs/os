@@ -45,7 +45,7 @@ mkdir -p "$work/pkgs"
 # The names the stand-in checkout's recipes build (check-packages.sh
 # refuses any other): every package below.
 mkdir -p "$work/recipes/all"
-printf 'pkgname=(tool alpha beta gamma delta epsilon zeta eta theta iota kappa lambda lambda2 quickshell)\n' >"$work/recipes/all/PKGBUILD"
+printf 'pkgname=(tool alpha beta gamma delta epsilon zeta eta theta iota kappa lambda lambda2 quickshell simurvan)\n' >"$work/recipes/all/PKGBUILD"
 export PUBLISH_RECIPES=$work/recipes
 mkpkg() { # mkpkg NAME [VERSION]: $work/pkgs/NAME-VERSION-x86_64.pkg.tar.zst (1.0-1), a .PKGINFO and one file
     local v=${2:-1.0-1}
@@ -175,6 +175,21 @@ faults "swap-after-upload simurvan.db $work/other/simurvan.db.tar.gz" \
 refused "a database replaced after this upload: no clean-up" 'removing nothing' publish testing "$H"
 : >"$work/gh/faults"
 check "theta, which only the other database names, is still there" grep -q theta-1.0-1-x86_64.pkg.tar.zst.sig <<<"$(names)"
+
+# Two runs for one commit (ADR 0307): the second's [simurvan] is other
+# bytes under the same name. Told the commit, the publish reads it in the
+# database it just read through the API and ends well with nothing
+# uploaded; not told, the strict contents check still refuses it.
+S1=$(mkpkg simurvan 0.1.0.r5.gabcdef12-1)
+check "testing: [simurvan] of commit abcdef12 published" env PUBLISH_COMMIT=abcdef1234567890abcdef1234567890abcdef12 bash "$ROOT/packaging/publish-github.sh" testing "$S1"
+before=$(names) dig=$(db_digest)
+printf 'rebuilt\n' >"$work/src-simurvan/usr/share/simurvan/again"
+tar -C "$work/src-simurvan" -cf - .PKGINFO usr | zstd -q -f -o "$S1"
+refused "the same commit rebuilt, not told the commit, is refused as before" 'already published with other contents' publish testing "$S1"
+check "the same commit rebuilt, told the commit, ends well" env PUBLISH_COMMIT=abcdef1234567890abcdef1234567890abcdef12 bash "$ROOT/packaging/publish-github.sh" testing "$S1"
+check "... and uploads nothing" test "$(names)" = "$before"
+check "... and leaves the database as it was" test "$(db_digest)" = "$dig"
+check "another commit is published as ever" env PUBLISH_COMMIT=0123456789abcdef0123456789abcdef01234567 bash "$ROOT/packaging/publish-github.sh" testing "$(mkpkg alpha 1.1-1)"
 
 # A release with packages but no database (a publish that stopped between
 # deleting the old database and uploading the new one): never a database of
