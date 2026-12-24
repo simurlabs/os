@@ -77,7 +77,7 @@ Singleton {
     function setLevel(what, v) {
         const c = Math.max(0, Math.min(1, v));
         if (what === "brightness")
-            Status.setBrightness(Math.max(1, Math.round(c * 100)));
+            Status.setBrightness(Math.max(MenuText.controlOf("panel:display").min, Math.round(c * 100)));
         else if (what === "volume" && root.sink && root.sink.audio) {
             // A muted output is heard again when its volume is moved, as on
             // the Sound tile.
