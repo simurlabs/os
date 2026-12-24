@@ -34,7 +34,11 @@ runner is the one the budget is set on (Wi-Fi: 34 to 49 ms there).
    fails if the list cannot be read or holds fewer than 16.
 3. **One budget.** Each panel's median is held to the budget of ADR 0266
    (`open_budget_p50_ms`, 100 ms), and each must draw on all 10 opens.
-   Its tail is said, not gated, as for Wi-Fi.
+   Its tail is said, not gated, as for Wi-Fi. The median and the tail
+   are the menu's and Wi-Fi's rules (`opens_stats`: the upper middle
+   sample, the nearest rank), so the one budget means one thing: the
+   lower middle would pass five opens at 90 ms and five at 130 ms
+   (Greptile on #370).
 4. **Where it fails.** In the same step as the menu's speed: on a pull
    request it warns (ADR 0265), on main it fails the run.
 
@@ -46,8 +50,10 @@ runner is the one the budget is set on (Wi-Fi: 34 to 49 ms there).
 
 ## Tests
 
-Part 1 checks the list is read from `Ui.pages` and the record is
-indexed. Part 3, run here, measured all 16 panels and drew every open.
+Part 1 checks the list is read from `Ui.pages`, the record is indexed,
+and `opens_stats` on fixtures: five at 90 and five at 130 ms is a median
+of 130 (the lower middle, used before, gave 90), and 1 to 20 is 11 and
+19, the menu's own rule. Part 3, run here, measured all 16 panels and drew every open.
 
 Not checked: CI's figures for the fifteen panels (the first run of this
 change gives them); a real session on a GPU.

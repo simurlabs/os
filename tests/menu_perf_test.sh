@@ -48,6 +48,17 @@ check() { # check NAME CMD...
     ok "$name" $?
 }
 
+# opens_stats FILE: "N P50 P95" of the open times in FILE, by the rule of
+# the menu's and Wi-Fi's check below: the median is the upper middle
+# sample (sorted[n // 2]), the tail the nearest rank (the 19th of 20).
+opens_stats() {
+    python3 - "$1" <<'PY'
+import math, sys
+o = sorted(int(x) for x in open(sys.argv[1]).read().split() if x.lstrip("-").isdigit())
+print(len(o), o[len(o) // 2] if o else -1, o[max(0, math.ceil(len(o) * 0.95) - 1)] if o else -1)
+PY
+}
+
 LA=$ROOT/shell/launcher/Launcher.qml
 KIT=("$ROOT/shell/components/Surface.qml" "$ROOT/shell/components/MenuTab.qml" "$ROOT/shell/components/AppTile.qml" "$ROOT/shell/components/LiveTile.qml" "$ROOT/shell/components/LineSlider.qml")
 MENU=("$LA" "${KIT[@]}")
@@ -197,6 +208,13 @@ check "one switch: a pill with a round knob that slides on the render thread" \
     bash -c 'grep -qF "radius: height / 2" "$1" && grep -qF "XAnimator {" "$1" && ! grep -qF "NumberAnimation" "$1"' _ "$ROOT/shell/components/Toggle.qml"
 check "section names in sentence case" bash -c '! grep -qF "toUpperCase" "$1" && ! grep -qF "letterSpacing" "$1"' _ "$ROOT/shell/components/SectionTitle.qml"
 
+printf '%s\n' 90 130 90 130 90 130 90 130 90 130 >"${TMPDIR:-/tmp}/opens-stats-$$"
+check "ADR 0313 (Greptile): a panel's median is the menu's rule, the upper middle: five at 90 and five at 130 ms is 130" bash -c '[[ $1 == "10 130 130" ]]' _ "$(opens_stats "${TMPDIR:-/tmp}/opens-stats-$$")"
+seq 1 20 >"${TMPDIR:-/tmp}/opens-stats-$$"
+check "ADR 0313 (Greptile): a panel's tail is the menu's rule, the 19th of 20" bash -c '[[ $1 == "20 11 19" ]]' _ "$(opens_stats "${TMPDIR:-/tmp}/opens-stats-$$")"
+rm -f "${TMPDIR:-/tmp}/opens-stats-$$"
+check "ADR 0313 (Greptile): the menu and Wi-Fi use the same rule" bash -c 'grep -qF "p50 = opens[len(opens) // 2] if opens else -1" "$1" && grep -qF "p95 = opens[max(0, math.ceil(len(opens) * 0.95) - 1)] if opens else -1" "$1"' _ "$ROOT/tests/menu_perf_test.sh"
+check "ADR 0313 (Greptile): every panel says its tail" grep -qF 'read -r n p50 p95 < <(opens_stats "$work/opens-page-$page")' "$ROOT/tests/menu_perf_test.sh"
 check "ADR 0313: the live check reads the panels from the shell's own list (Ui.pages, one line)" bash -c '[[ $(sed -n "s/.*readonly property var pages: \\[\\(.*\\)\\]\$/\\1/p" "$1" | tr "," "\\n" | tr -d "\" " | grep -c .) -ge 16 ]]' _ "$ROOT/shell/services/Ui.qml"
 check "ADR 0313: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0313-every-panel-opens-within-the-budget.md" ]] && grep -qF "0313-every-panel-opens-within-the-budget.md" "$1/docs/adr/README.md"' _ "$ROOT"
 check "ADR 0312: CI counts the programs 50 opens start, in a step that fails on a pull request too" bash -c 'grep -B1 -F "pacman -S --noconfirm --needed strace && MENU_PERF_EXEC=1 bash tests/menu_perf_test.sh target/debug/simurvan" "$1" | grep -qF "name: The menu starts no program on open"' _ "$ROOT/.github/workflows/ci.yml"
@@ -390,14 +408,15 @@ PY
         check "$name: open to first frame p50 ${p50} ms within the budget ${budget} ms" test "$p50" -le "$budget"
         echo "info: $name p95 ${p95} ms (not gated; stored run ${b50}/${b95} ms)"
     done
-    # ADR 0313: every other panel's median, against the same budget.
+    # ADR 0313: every other panel's median, against the same budget, by
+    # the same rule as the menu and Wi-Fi (opens_stats), its tail said.
     budget=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("open_budget_p50_ms", 100))' "$BASE" 2>/dev/null || echo 100)
     npages=0
     for page in $pages; do
         [[ $page == wifi ]] && continue
         npages=$((npages + 1))
-        read -r n p50 < <(sort -n "$work/opens-page-$page" | awk '{ a[NR] = $1 } END { print NR, (NR ? a[int((NR + 1) / 2)] : -1) }')
-        echo "info: panel $page: p50 ${p50} ms over $n opens"
+        read -r n p50 p95 < <(opens_stats "$work/opens-page-$page")
+        echo "info: panel $page: p50 ${p50} ms, p95 ${p95} ms (not gated) over $n opens"
         check "the $page panel drew on all 10 opens ($n)" test "$n" = 10
         check "$page panel: open to first frame p50 ${p50} ms within the budget ${budget} ms" test "$p50" -le "$budget"
     done
