@@ -21,9 +21,12 @@ Rectangle {
     border.width: 1
     border.color: Theme.glassEdge
     opacity: shown ? 1 : 0
-    visible: opacity > 0
+    // Drawn while shown or fading: an animator writes the opacity only when
+    // it ends, so the value is there from the first frame of a short drag.
+    visible: shown || fade.running
     Behavior on opacity {
         OpacityAnimator {
+            id: fade
             duration: root.shown ? Theme.glassIn : Theme.glassOut
         }
     }

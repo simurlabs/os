@@ -23,7 +23,7 @@ v, l, b = rd("shell/components/VolumeRow.qml"), rd("shell/components/LineSlider.
 ok("VolumeRow: the groove is the shell's glass", "color: Theme.glassHover; border.width: 1; border.color: Theme.glassEdge" in v and "0.14) }" not in v)
 ok("LineSlider: the groove is the shell's glass", "color: Theme.glassHover" in l and "border.color: Theme.glassEdge" in l)
 ok("SliderBubble: glass, stays inside the track, follows the knob", "border.color: Theme.glassEdge" in b and "x: Math.max(0, Math.min(span - width, at - width / 2))" in b)
-ok("SliderBubble: fades on the render thread, never there at rest", "OpacityAnimator {" in b and "opacity: shown ? 1 : 0" in b and "visible: opacity > 0" in b and "NumberAnimation" not in b)
+ok("SliderBubble: fades on the render thread, drawn from the first frame of a drag, never there at rest", "OpacityAnimator {" in b and "opacity: shown ? 1 : 0" in b and "visible: shown || fade.running" in b and "id: fade" in b and "NumberAnimation" not in b)
 ok("VolumeRow: the value shows only while the hand holds it", "shown: knobMouse.pressed && !root.muted" in v and "at: knob.x + knob.width / 2" in v)
 ok("VolumeRow: the hand is held at 100 within 3 points, only on a line past 100", "return root.max > 100 && Math.abs(v - 100) < 3 ? 100 : v;" in v
    and "root.set(root.magnet(mouse.x / track.full))" in v)

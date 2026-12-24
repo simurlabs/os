@@ -8,6 +8,7 @@ versioning: [SemVer](https://semver.org).
 ### Changed (Glass sliders; ADR 0302)
 
 - Slider grooves are the shell's glass. While you drag a sound slider, its value shows just above the knob, and on a boosted output the slider holds at 100% for a moment so full is easy to find.
+- The value over the knob shows from the first frame of a drag, even a short one.
 - Tests: `tests/shell_sliders_test.sh`.
 
 ### Changed (A page arrives in layers; ADR 0301)
