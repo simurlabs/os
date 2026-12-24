@@ -10,6 +10,10 @@ versioning: [SemVer](https://semver.org).
 - `simurvan menu keys` writes the search keys when the apps change; the menu never runs anything on a key.
 - Tests: `tests/menu_search_test.sh`, `tests/shell_logic_test.sh`, the crate's unit tests.
 
+### Added (A setting found is the setting; ADR 0306)
+- Search the menu for brightness, volume, Wi-Fi, Bluetooth, a switch or the power mode and the row is the control itself: a slider with its value, a switch, or the three power modes. Left and Right move it, Enter turns a switch on or off, Shift+Enter opens its panel. A new "Power mode" entry.
+- Tests: `tests/shell_logic_test.sh`, `tests/shell_keys_test.sh`.
+
 ### Fixed (A Wi-Fi row stays armed; ADR 0304)
 
 - Delete twice on a saved Wi-Fi network forgets it even when the signal updates between the two presses (the row was made again and lost its first Delete).

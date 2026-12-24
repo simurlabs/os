@@ -327,6 +327,65 @@ function onKeys(q, layouts, mine) {
     }
     return out;
 }
+// ADR 0306: the entries whose result row is the setting itself, and how:
+// a slider, a switch or a choice, and what it sets. null for the rest.
+const controls = {
+    "panel:display": { kind: "slider", what: "brightness", label: "Brightness" },
+    "panel:sound": { kind: "slider", what: "volume", label: "Volume" },
+    "panel:wifi": { kind: "toggle", what: "wifi", label: "Wi-Fi" },
+    "panel:bluetooth": { kind: "toggle", what: "bluetooth", label: "Bluetooth" },
+    "toggle:dnd": { kind: "toggle", what: "dnd", label: "Do not disturb" },
+    "toggle:night": { kind: "toggle", what: "night", label: "Night light" },
+    "toggle:awake": { kind: "toggle", what: "awake", label: "Keep awake" },
+    "toggle:mic": { kind: "toggle", what: "mic", label: "Microphone mute" },
+    "shell:powermode": { kind: "choice", what: "profile", label: "Power mode" }
+};
+function controlOf(id) {
+    return controls[id] || null;
+}
+// One step of a control found (Left or Right on its row): a slider by 5
+// whole points, held between its floor (brightness never
+// reaches a black screen) and full; a choice by one option, never round
+// the end. null when there is nothing to step.
+function controlStep(c, value, dir, options) {
+    if (!c || value === null || value === undefined) return null;
+    if (c.kind === "slider") {
+        const floor = c.what === "brightness" ? 1 : 0;
+        return Math.max(floor, Math.min(100, Math.round(value * 100) + dir * 5)) / 100;
+    }
+    if (c.kind === "choice") {
+        const i = (options || []).indexOf(value);
+        if (i < 0 || i + dir < 0 || i + dir >= options.length) return null;
+        return options[i + dir];
+    }
+    return null;
+}
+// What a key does on the row of a control found, asked before the walk
+// between the menu's places (ADR 0306):
+//   Left, Right: step a slider (drawn left to right in every language) or
+//     a choice (as drawn: mirrored right to left), from the rows, or from
+//     the search field only with the caret at the end of the words, so
+//     the arrows still edit them;
+//   Enter: flips a switch; Shift+Enter opens any setting's panel;
+//   Space: flips a switch on the rows (in the search field it types).
+// { step: 1 | -1 }, { flip: true }, { open: true }, or null for the rest.
+// `s` is { control, name (keyName, not mirrored), shift, zone,
+// caretAtEnd, rtl }.
+function controlKey(s) {
+    const c = s.control;
+    if (!c) return null;
+    if (s.name === "enter") {
+        if (s.shift) return { open: true };
+        return c.kind === "toggle" ? { flip: true } : null;
+    }
+    if (s.name === "space")
+        return c.kind === "toggle" && s.zone === "body" ? { flip: true } : null;
+    if ((s.name === "left" || s.name === "right") && c.kind !== "toggle" && (s.zone === "body" || s.caretAtEnd)) {
+        const right = c.kind === "choice" ? screenArrow(s.name, s.rtl) === "right" : s.name === "right";
+        return { step: right ? 1 : -1 };
+    }
+    return null;
+}
 // The variants among the user's layouts as `simurvan menu keys` takes
 // them, LAYOUT:VARIANT joined by commas ("" when none): the text Menu.qml
 // compares before writing the keys again.
@@ -706,6 +765,9 @@ var keys = [
     { key: ["Enter"], title: "Open the one chosen" },
     { key: ["Space"], title: "Open; on the Sound tile, mute" },
     { key: ["←→"], title: "Sound tile: the volume" },
+    { key: ["←→"], title: "A setting found: move it" },
+    { key: ["Enter"], title: "A switch found: on or off" },
+    { key: ["SHIFT", "Enter"], title: "A setting found: its panel" },
     { key: ["ALT", "1–6"], title: "An app used most" },
     { key: ["Backspace"], title: "Erase; with no words, back" },
     { key: ["Esc"], title: "Clear, back, then close" },

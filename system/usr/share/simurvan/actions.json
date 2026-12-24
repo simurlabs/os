@@ -339,6 +339,13 @@
    "keys": "system"
   },
   {
+   "id": "shell:powermode",
+   "title": "Power mode",
+   "words": "power mode profile performance balanced saver battery fan",
+   "icon": "gauge",
+   "group": "setup"
+  },
+  {
    "id": "panel:battery",
    "title": "Battery",
    "words": "battery power profile performance saver",

@@ -729,7 +729,7 @@ ok("0217: Left from the first column goes back", gridMove(6, 13, 6, "left") === 
 ')
 check "ADR 0217: the menu reads its words from MenuText.js" grep -qF 'import "../services/MenuText.js" as MenuText' "$LA"
 check "ADR 0217: search results fall into sections, the sum on the first row" bash -c 'grep -qF "MenuText.sectioned(Menu.search(text))" "$1" && grep -qF "kind: \"Calc\"" "$1" && grep -qF "\"wl-copy\", \"--\", MenuText.calcCopy" "$1"' _ "$LA"
-check "ADR 0217: the letters that matched are lit" bash -c 'grep -qF "MenuText.marked(win.query, row.modelData.title, Theme.accent)" "$1" && grep -qF "Text.StyledText" "$1"' _ "$LA"
+check "ADR 0217: the letters that matched are lit" bash -c 'grep -qF "MenuText.marked(win.query, live.control ? live.control.label : row.modelData.title, Theme.accent)" "$1" && grep -qF "Text.StyledText" "$1"' _ "$LA"
 check "ADR 0217: the apps used most, at rest, Alt+1 to Alt+6" bash -c 'grep -qF "MenuText.frequent(" "$1" && grep -qF "k >= Qt.Key_1 && k <= Qt.Key_6" "$1"' _ "$LA"
 check "ADR 0217: Apps is a grid of icons; Left from its first column goes back" bash -c 'grep -qF "GridView {" "$1" && grep -qF "MenuText.gridMove(win.current, n, cols, key)" "$1" && grep -qF "if (to < 0)" "$1"' _ "$LA"
 # changed (ADR 0245): rows 15 px, the answer to a sum 26 px, scaled with the text size
@@ -1025,6 +1025,36 @@ check "0282: a bar with more than fits scrolls with the wheel" bash -c 'grep -qF
 check "0282: a trial order while carrying a cell never moves the scroll" bash -c '[[ $(grep -c "places(Ui.barOrder, true)" "$1") == 1 && $(grep -cE "places\((rest|next)\)" "$1") == 2 ]] && grep -qF "if (real) {" "$1"' _ "$B"
 check "0282: cells slide on the render thread" bash -c 'grep -qF "XAnimator { id: slideX; target: slot" "$1" && ! grep -qE "NumberAnimation|Behavior on" "$1"' _ "$B"
 check "ADR 0282: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0282-the-bar-on-any-edge-its-cells-in-any-order.md" ]] && grep -qF "0282-the-bar-on-any-edge-its-cells-in-any-order.md" "$1/docs/adr/README.md"' _ "$ROOT"
+
+# ---- ADR 0306: a result that is a setting is the setting itself
+tally < <(js "$M" '
+const want = { "panel:display": "slider", "panel:sound": "slider", "panel:wifi": "toggle", "panel:bluetooth": "toggle", "toggle:dnd": "toggle", "toggle:night": "toggle", "toggle:awake": "toggle", "toggle:mic": "toggle", "shell:powermode": "choice" };
+ok("0306: brightness, volume, the switches and the power mode are controls", Object.keys(want).every(id => controlOf(id) !== null && controlOf(id).kind === want[id] && controlOf(id).label !== ""));
+ok("0306: anything else is a plain row", controlOf("app:firefox") === null && controlOf("power:lock") === null && controlOf("panel:battery") === null && controlOf("") === null && controlOf(undefined) === null);
+const sl = controlOf("panel:display"), sw = controlOf("panel:wifi"), ch = controlOf("shell:powermode");
+const P = ["power-saver", "balanced", "performance"];
+ok("0306: a slider steps by 5 points, held inside its range", controlStep(sl, 0.62, 1) === 0.67 && controlStep(sl, 0.62, -1) === 0.57 && controlStep(sl, 0.98, 1) === 1 && controlStep(controlOf("panel:sound"), 0.03, -1) === 0);
+ok("0306: brightness never steps to a black screen", controlStep(sl, 0.03, -1) === 0.01 && controlStep(sl, 0.01, -1) === 0.01);
+ok("0306: a slider steps from its whole points", controlStep(sl, 0.333, 1) === 0.38 && controlStep(sl, 0.333, -1) === 0.28);
+ok("0306: a choice steps one option, never round the end", controlStep(ch, "balanced", 1, P) === "performance" && controlStep(ch, "balanced", -1, P) === "power-saver" && controlStep(ch, "performance", 1, P) === null && controlStep(ch, "power-saver", -1, P) === null);
+ok("0306: no value, no step", controlStep(sl, null, 1) === null && controlStep(ch, null, 1, P) === null && controlStep(sw, true, 1) === null);
+const C = (c, o) => controlKey(Object.assign({ control: c, name: "", shift: false, zone: "search", caretAtEnd: true, rtl: false }, o));
+ok("0306: Left and Right move a slider or a choice found", C(sl, { name: "right" }).step === 1 && C(sl, { name: "left" }).step === -1 && C(ch, { name: "right" }).step === 1 && C(ch, { name: "left", zone: "body", caretAtEnd: false }).step === -1);
+ok("0306: in the search field they edit the words unless the caret is at the end", C(sl, { name: "left", caretAtEnd: false }) === null && C(sl, { name: "right", caretAtEnd: false }) === null);
+ok("0306: a slider reads left to right in a right-to-left menu; a choice as drawn", C(sl, { name: "right", rtl: true }).step === 1 && C(ch, { name: "right", rtl: true }).step === -1 && C(ch, { name: "left", rtl: true }).step === 1);
+ok("0306: Enter on a switch flips it; on a slider or a choice it opens the panel", C(sw, { name: "enter" }).flip === true && C(sl, { name: "enter" }) === null && C(ch, { name: "enter" }) === null);
+ok("0306: Shift+Enter opens the panel of any setting found", C(sw, { name: "enter", shift: true }).open === true && C(sl, { name: "enter", shift: true }).open === true);
+ok("0306: Space flips a switch on the rows; in the search field it types", C(sw, { name: "space", zone: "body" }).flip === true && C(sw, { name: "space" }) === null && C(sl, { name: "space", zone: "body" }) === null);
+ok("0306: a switch takes no Left or Right; a plain row takes nothing", C(sw, { name: "left" }) === null && C(null, { name: "right" }) === null && C(null, { name: "enter" }) === null);
+ok("0306: the Keys panel lists the keys of a setting found", ["A setting found: move it", "A switch found: on or off", "A setting found: its panel"].every(t => keys.some(k => k.title === t)));
+')
+LC=$ROOT/shell/components/ResultControl.qml
+check "0306: the row shows the control the entry is, only while searching" bash -c 'grep -qF "control: win.searching && !row.isSum && !row.header ? MenuText.controlOf(row.modelData.id) : null" "$1" && grep -qF "visible: !chord.visible && !live.visible" "$1"' _ "$LA"
+check "0306: the menu asks controlKey before the walk between its places" bash -c 'a=$(grep -n "MenuText.controlKey(" "$1" | head -1 | cut -d: -f1); b=$(grep -n "MenuText.keyOwner(" "$1" | tail -1 | cut -d: -f1); [[ -n $a && -n $b && $a -lt $b ]]' _ "$LA"
+check "0306: values come from the live services, one place for the row and the keys" bash -c 'grep -qF "pragma Singleton" "$1" && grep -qF "PwObjectTracker" "$1" && grep -qF "LiveSettings.level(" "$2" && grep -qF "LiveSettings.step(" "$3" && ! grep -qE "Process|execDetached" "$1" "$2"' _ "$ROOT/shell/services/LiveSettings.qml" "$LC" "$LA"
+check "0306: each control names itself for a screen reader" bash -c 'grep -qF "Accessible.name: root.control ? root.control.label" "$1" && grep -qF "label: root.control ? root.control.label" "$1"' _ "$LC"
+check "0306: a Power mode entry, with the Battery panel behind it" bash -c 'grep -qF "\"id\": \"shell:powermode\"" "$1" && grep -qF "options: Format.profiles" "$2"' _ "$ROOT/system/usr/share/simurvan/actions.json" "$LC"
+check "ADR 0306: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0306-a-setting-found-is-the-setting.md" ]] && grep -qF "0306-a-setting-found-is-the-setting.md" "$1/docs/adr/README.md"' _ "$ROOT"
 
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))
