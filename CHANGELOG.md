@@ -8,6 +8,7 @@ versioning: [SemVer](https://semver.org).
 ### Changed (A page arrives in layers; ADR 0301)
 
 - When a panel opens, its parts arrive in order: the answer first, then the readings, the tools and the list, each rising a little as it fades in. It is all over within 150 ms, and with reduced motion the page is simply there.
+- Every part of a long page (Sound with many apps, About) arrives in order, and a list's hover glass lets go of a row the pointer left even while the list is resizing.
 - Tests: `tests/shell_arrival_test.sh`.
 
 ### Changed (Digits that roll; ADR 0300)

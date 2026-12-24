@@ -42,44 +42,56 @@ Item {
             root.begin();
         }
     }
-    // The column of sections: the page's own, or the one inside its scroll
-    // container (a Flickable's content item), looked for level by level.
+    // The column of sections: one the page names itself
+    // (`property Item arrivalSections`), else the tallest column of two or
+    // more parts within four levels, looking inside a scroll container (a
+    // Flickable's content item): the page's body, never a small group of
+    // text inside its headline.
     function sectionsOf(item) {
+        if (item.arrivalSections)
+            return item.arrivalSections;
+        let best = null;
         let level = [item];
         for (let depth = 0; depth < 4 && level.length > 0; depth++) {
             const next = [];
             for (const p of level)
                 for (const c of p.children) {
-                    if (c.spacing !== undefined && c.children.length > 1)
-                        return c;
+                    if (c.spacing !== undefined && c.children.length > 1 && (!best || c.height > best.height))
+                        best = c;
                     next.push(c);
                     if (c.contentItem)
                         next.push(c.contentItem);
                 }
             level = next;
         }
-        return null;
+        return best;
     }
     function begin() {
         const item = page;
         if (!item)
             return;
         const col = sectionsOf(item);
-        let i = 0;
+        const parts = [];
         if (col)
             for (const c of col.children)
-                if (c.visible && c.height > 0 && c.opacity > 0 && i < steps.length)
-                    steps[i++].take(c);
+                if (c.visible && c.height > 0 && c.opacity > 0)
+                    parts.push(c);
+        // A step for every section, however many (the set only grows, so
+        // steps are made once, not per open): the fourth and the
+        // ones after it arrive together, so none comes before an earlier one.
+        if (slots.count < parts.length)
+            slots.model = parts.length;
+        for (let i = 0; i < parts.length; i++)
+            slots.itemAt(i).take(parts[i]);
         item.opacity = 1;
     }
     function stop() {
         waiting = false;
         if (page)
             page.opacity = 1;
-        for (const s of steps)
-            s.finish();
+        for (let i = 0; i < slots.count; i++)
+            slots.itemAt(i).finish();
     }
-    readonly property var steps: [s0, s1, s2, s3, s4, s5, s6, s7]
 
     // One section's arrival: after its turn, it fades in as it rises. The
     // section's own opacity and y are never written: a Binding holds the
@@ -152,36 +164,9 @@ Item {
             }
         }
     }
-    Step {
-        id: s0
-        index: 0
-    }
-    Step {
-        id: s1
-        index: 1
-    }
-    Step {
-        id: s2
-        index: 2
-    }
-    Step {
-        id: s3
-        index: 3
-    }
-    Step {
-        id: s4
-        index: 4
-    }
-    Step {
-        id: s5
-        index: 5
-    }
-    Step {
-        id: s6
-        index: 6
-    }
-    Step {
-        id: s7
-        index: 7
+    Repeater {
+        id: slots
+        model: 0
+        delegate: Step {}
     }
 }
