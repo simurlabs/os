@@ -178,6 +178,18 @@ FocusScope {
     // The networks are made again on every scan: the keyboard follows the
     // chosen one, and never falls off the panel (ADR 0200).
     property string chosen: ""
+    // ADR 0304: the network a second Delete would forget, by its name, so it
+    // stays armed when the live signal makes the rows again; three seconds,
+    // or another row chosen, and it is not.
+    property string armed: ""
+    onChosenChanged: if (root.chosen !== root.armed)
+        root.armed = ""
+    // Not `disarm`: inside a row that name is the row's own signal.
+    Timer {
+        id: armedFor
+        interval: 3000
+        onTriggered: root.armed = ""
+    }
     function focusInside() {
         for (let p = root.Window.activeFocusItem; p; p = p.parent)
             if (p === col)
@@ -735,6 +747,12 @@ FocusScope {
                     number: index + 1
                     heading: index === 0 ? (WifiRows.saved(modelData) ? "Saved" : "In range") : index === root.savedCount ? "In range" : ""
                     headingNote: index === 0 && Status.scanning ? "Looking…" : ""
+                    armed: root.armed !== "" && modelData.ssid === root.armed
+                    onArm: {
+                        root.armed = modelData.ssid;
+                        armedFor.restart();
+                    }
+                    onDisarm: root.armed = ""
                     onAsked: ssid => root.asked = ssid
                     onActiveFocusChanged: if (activeFocus)
                         root.chosen = modelData.ssid

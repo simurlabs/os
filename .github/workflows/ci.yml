@@ -488,6 +488,10 @@ jobs:
       # the focused row (qmltestrunner, offscreen, software renderer).
       - name: One panel width and its scrolling (qmltestrunner)
         run: pacman -S --noconfirm --needed qt6-declarative && bash tests/shell_panel_size_test.sh
+      # ADR 0304: a Wi-Fi row stays armed when the live signal makes the
+      # rows again; the second Delete forgets (qmltestrunner, offscreen).
+      - name: A Wi-Fi row stays armed (qmltestrunner)
+        run: pacman -S --noconfirm --needed qt6-declarative && bash tests/shell_wifi_forget_test.sh
       # ADR 0257: the About room: the logo drawn at the screen's pixels and
       # as sharp as the vector allows at 1x, 1.5x and 2x, every row from
       # the machine, missing rows hidden, copy, keys, right to left

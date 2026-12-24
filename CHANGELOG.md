@@ -10,6 +10,12 @@ versioning: [SemVer](https://semver.org).
 - `simurvan menu keys` writes the search keys when the apps change; the menu never runs anything on a key.
 - Tests: `tests/menu_search_test.sh`, `tests/shell_logic_test.sh`, the crate's unit tests.
 
+### Fixed (A Wi-Fi row stays armed; ADR 0304)
+
+- Delete twice on a saved Wi-Fi network forgets it even when the signal updates between the two presses (the row was made again and lost its first Delete).
+
+## [0.1.0-alpha.2] - 2026-12-24
+
 ### Changed (Glass sliders; ADR 0302)
 
 - Slider grooves are the shell's glass. While you drag a sound slider, its value shows just above the knob, and on a boosted output the slider holds at 100% for a moment so full is easy to find.

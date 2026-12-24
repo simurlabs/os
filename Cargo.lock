@@ -1158,7 +1158,7 @@ dependencies = [
 
 [[package]]
 name = "simurvan-cli"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "any_ascii",
  "async-channel",
@@ -1182,7 +1182,7 @@ dependencies = [
 
 [[package]]
 name = "simurvan-config"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "libc",
  "serde",
@@ -1194,7 +1194,7 @@ dependencies = [
 
 [[package]]
 name = "simurvan-doctor"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -1208,7 +1208,7 @@ dependencies = [
 
 [[package]]
 name = "simurvan-install-core"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "rustix 0.38.44",
  "serde",
@@ -1222,7 +1222,7 @@ dependencies = [
 
 [[package]]
 name = "simurvan-installer"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "crossterm",
  "qrcode",
@@ -1236,7 +1236,7 @@ dependencies = [
 
 [[package]]
 name = "simurvan-status"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "rustix 1.1.6",
  "serde",
@@ -1246,7 +1246,7 @@ dependencies = [
 
 [[package]]
 name = "simurvan-system"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "serde_json",
  "signal-hook",
@@ -1256,7 +1256,7 @@ dependencies = [
 
 [[package]]
 name = "simurvan-theme"
-version = "0.1.0-alpha.1"
+version = "0.1.0-alpha.2"
 dependencies = [
  "serde",
  "serde_json",
