@@ -140,6 +140,39 @@ Singleton {
             mode: m ? m.label : ""
         };
     }
+    // ADR 0311: a switch as the system says it is, or null before its
+    // first read (Do not disturb), so a command never acts on a guess.
+    function state(what) {
+        if (what === "dnd")
+            return Status.dnd === null || Status.dnd === undefined ? null : Status.dnd === true;
+        return on(what);
+    }
+    // A switch set to `value` by its own setter, never by flipping it.
+    function setOn(what, value) {
+        switch (what) {
+        case "wifi":
+            Status.setWifi(value);
+            break;
+        case "bluetooth":
+            if (root.adapter)
+                root.adapter.enabled = value;
+            break;
+        case "dnd":
+            Status.setDnd(value);
+            break;
+        case "night":
+            Status.setNightLight(value);
+            break;
+        case "awake":
+            if (Toggles.keepAwake !== value)
+                Toggles.toggleKeepAwake();
+            break;
+        case "mic":
+            if (Toggles.micMuted !== value)
+                Toggles.toggleMic();
+            break;
+        }
+    }
     // ADR 0311: a command, done. A switch is set to what was said, never
     // flipped blind: "wifi off" with Wi-Fi off changes nothing.
     function apply(cmd) {
@@ -151,11 +184,12 @@ Singleton {
             if (to !== null)
                 setLevel(c.what, to);
         } else if (op.mute !== undefined) {
-            if (muted(c.what) !== op.mute)
-                toggleMute(c.what);
+            if (c.what === "volume" && root.sink && root.sink.audio && root.sink.audio.muted !== op.mute)
+                root.sink.audio.muted = op.mute;
         } else if (op.on !== undefined) {
-            if (on(c.what) !== op.on)
-                flip(c.what);
+            const to = MenuText.commandWrite(op, state(c.what));
+            if (to !== null)
+                setOn(c.what, to);
         } else if (op.mode !== undefined)
             choose(c.what, op.mode);
     }

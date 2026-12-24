@@ -24,7 +24,9 @@ full, and anything outside it is a search, as before.
    of: a setting's name (longest first, so "night light" is one name), a
    value (a number 0 to 100, with or without %; on, off, up, down, max,
    min, mute, unmute; a power mode's name), "%" right after its number,
-   or a word that says nothing (set, turn, switch, the, to, my). One
+   or a word that says nothing (set, turn, switch, the, to, my). A
+   hyphen joins two letters of a name ("wi-fi") and nothing else, so a
+   number keeps its sign: "volume -100" is no command, never 100%. One
    setting and one value, in either order, at most six words. Any other
    word, a second setting or a second value, and it is not a command.
 2. **No value is stretched to fit.** A value the setting does not take
@@ -39,10 +41,14 @@ full, and anything outside it is a search, as before.
    (`commandLevel`).
 4. **The microphone switch is its mute.** Its control is "Microphone
    mute", so "mic off" and "mute the mic" both mute it; "mic on" unmutes.
-5. **A switch is set, never flipped blind.** `LiveSettings.apply` sets a
-   switch to what was said: "wifi off" with Wi-Fi already off changes
-   nothing. Every change goes through the setters the rows and panels
-   use; nothing is started to read or write.
+5. **A switch is set, never flipped blind.** `LiveSettings.apply` writes
+   a switch the value said, by its own setter (`setOn`: `Status.setWifi`,
+   `setDnd`, `setNightLight`, the adapter's `enabled`), and the volume's
+   mute directly; `MenuText.commandWrite` decides: nothing when the
+   switch is already so ("wifi off" with Wi-Fi off), the value said
+   otherwise, also while the system has not said its state yet (Do not
+   disturb before its first read is null: flipping it would have turned
+   it on). Nothing is started to read or write.
 6. **One row, first, Enter does it.** The command is the first row, above
    a sum and the search's own rows, named for what Enter does ("Wi-Fi
    off") with what the setting is now beside it ("now on",
@@ -63,7 +69,8 @@ full, and anything outside it is a search, as before.
 
 `tests/shell_logic_test.sh`: every form of the grammar, the order, digits
 of other scripts, the floor, numbers over 100, the microphone's mute,
-values alone, names alone, stray words and long lines (no command), a
+values alone, names alone, stray words, negative numbers and long lines
+(no command), a switch written the value said before its state is known, a
 setting this machine lacks, up and down inside the range, the row's
 "now" words, the row not counted as found; the menu puts the row first
 and Enter applies it through `LiveSettings`, a switch set only when it

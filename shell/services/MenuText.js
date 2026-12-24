@@ -463,7 +463,10 @@ const commandIdle = ["set", "turn", "switch", "the", "to", "my"];
 // The words, folded, each a name, a value, a number, "%" or idle, or null
 // when one is none of these. Longest phrase first at each place.
 function commandWords(text) {
-    const w = fold(text).replace(/%/g, " % ").replace(/[-_]/g, " ").trim().split(/\s+/).filter(x => x !== "");
+    // A hyphen or underscore joins two letters of a name ("wi-fi" is "wi
+    // fi") and nothing else: "-100" keeps its sign, so it is no number the
+    // grammar takes (Greptile on #368: "volume -100" was 100%).
+    const w = fold(text).replace(/%/g, " % ").replace(/([a-z])[-_](?=[a-z])/g, "$1 ").trim().split(/\s+/).filter(x => x !== "");
     if (w.length === 0 || w.length > 6) return null;
     const out = [];
     let i = 0;
@@ -550,6 +553,14 @@ function commandLevel(cmd, value) {
     if (cmd.op.level !== undefined) return cmd.op.level;
     if (cmd.op.by === undefined || value === null || value === undefined) return null;
     return Math.max(cmd.control.min || 0, Math.min(100, Math.round(value * 100) + cmd.op.by * 10)) / 100;
+}
+// What a command's switch writes, given the switch as it is (`state`:
+// true, false, or null while the system has not said): the value said,
+// never a flip of what is there, and nothing when it is already so
+// (Greptile on #368: "dnd off" before the first read flipped null to on).
+function commandWrite(op, state) {
+    if (!op || op.on === undefined) return null;
+    return state === op.on ? null : op.on;
 }
 // What the setting is now, in a few words, for the command's row: "now
 // 65%", "now on", "now Balanced"; "" when the system does not say.
