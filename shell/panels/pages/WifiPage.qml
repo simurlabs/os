@@ -369,9 +369,12 @@ FocusScope {
             readonly property var p: Net.internetPing
             readonly property var items: [["wifi", (root.activeNet && root.activeNet.signal !== undefined ? root.activeNet.signal : 0) + "%", "Signal"], ["clock", p && p.avg_ms !== null && p.avg_ms !== undefined ? Math.round(p.avg_ms) + " ms" : "…", "Delay"], ["arrow-down", Net.rate(Net.down), "Down"], ["arrow-up", Net.rate(Net.up), "Up"]]
             Repeater {
-                model: glance.items
+                // A count, not the array: a new array resets the Repeater and
+                // its tiles, and a reset tile has no old reading to roll from.
+                model: glance.items.length
                 Rectangle {
-                    required property var modelData
+                    required property int index
+                    readonly property var cell: glance.items[index] || ["", "", ""]
                     width: (glance.width - glance.spacing * (glance.items.length - 1)) / glance.items.length
                     height: 76
                     radius: Theme.radiusSmall
@@ -383,13 +386,13 @@ FocusScope {
                         spacing: 3
                         Icon {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            name: modelData[0]
+                            name: cell[0]
                             size: 15
                             color: Theme.muted
                         }
                         RollingText {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: modelData[1]
+                            text: cell[1]
                             font.pixelSize: Math.round(15 * Appearance.textScale)
                             font.weight: Font.DemiBold
                             font.features: {
@@ -399,7 +402,7 @@ FocusScope {
                         }
                         Label {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            text: modelData[2]
+                            text: cell[2]
                             small: true
                             color: Theme.muted
                         }

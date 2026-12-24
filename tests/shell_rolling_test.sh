@@ -33,8 +33,10 @@ ok("RollingText: a screen reader hears the value", "Accessible.name: text" in r)
 ok("RollingText: keeps the baseline for what sits beside it", "baselineOffset: probe.baselineOffset" in r)
 bp, wp = rd("shell/panels/pages/BatteryPage.qml"), rd("shell/panels/pages/WifiPage.qml")
 ok("Battery: the big percent rolls", "RollingText {\n                    id: big\n                    text: root.percent" in bp)
-ok("Battery and Wi-Fi: the reading tiles roll", "RollingText {\n                            anchors.horizontalCenter: parent.horizontalCenter\n                            text: modelData[1]" in bp
-   and "RollingText {\n                            anchors.horizontalCenter: parent.horizontalCenter\n                            text: modelData[1]" in wp)
+ok("Battery and Wi-Fi: the reading tiles roll", "RollingText {\n                            anchors.horizontalCenter: parent.horizontalCenter\n                            text: cell[1]" in bp
+   and "RollingText {\n                            anchors.horizontalCenter: parent.horizontalCenter\n                            text: cell[1]" in wp)
+ok("Battery and Wi-Fi: the tiles outlive a new reading (a count model, never the array)", "model: glance.items.length" in bp and "model: glance.items.length" in wp
+   and "model: glance.items\n" not in bp and "model: glance.items\n" not in wp and "glance.items[index]" in bp and "glance.items[index]" in wp)
 ok("ADR 0300 written and indexed", os.path.exists(os.path.join(root, "docs/adr/0300-digits-that-roll.md")) and "0300-digits-that-roll.md" in rd("docs/adr/README.md"))
 print(f"shell rolling: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
