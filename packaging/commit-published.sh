@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # commit-published.sh DB SHA: is [simurvan]'s package of commit SHA in the
-# pacman database DB already (ADR 0303)? Its version names the commit
+# pacman database DB already (ADR 0307)? Its version names the commit
 # (packaging/simurvan/PKGBUILD: <version>.r<count>.g<8 hex>), so a second
 # run for the same commit (a manual dispatch beside the one CI started) has
 # nothing new to publish; its rebuild would be other bytes under the same

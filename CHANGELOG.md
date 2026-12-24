@@ -5,7 +5,7 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
-### Fixed (Packages publishes a commit once; ADR 0303)
+### Fixed (Packages publishes a commit once; ADR 0307)
 
 - A second Packages run for a commit already in testing (a manual dispatch beside the run CI started) no longer turns red with "already published with other contents": it builds and publishes nothing and says so. The check that a published version never changes its bytes is unchanged.
 - Tests: `tests/commit_published_test.sh`.

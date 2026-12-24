@@ -1,4 +1,4 @@
-# ADR 0303: Packages builds and publishes a commit once
+# ADR 0307: Packages builds and publishes a commit once
 
 - Status: proposed (2026-12-24)
 - Date: 2026-12-24

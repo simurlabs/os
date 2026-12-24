@@ -100,11 +100,11 @@ jobs:
           404) : >testing.db ;;
           *) echo "::error::cannot read the testing database: HTTP $code"; exit 1 ;;
           esac
-          # A commit is built and published once (ADR 0303): a run for one
+          # A commit is built and published once (ADR 0307): a run for one
           # already in testing (a manual dispatch beside CI's) has nothing
           # new, and its rebuild would be other bytes under the same name.
           if [ -s testing.db ] && f=$(bash packaging/commit-published.sh testing.db "$SHA"); then
-            echo "::notice::$f is already in testing: this commit is not built again (ADR 0303)"
+            echo "::notice::$f is already in testing: this commit is not built again (ADR 0307)"
             echo "published=true" >>"$GITHUB_OUTPUT"
             exit 0
           fi
@@ -180,13 +180,13 @@ jobs:
           set -eu
           [ -n "$GH_TOKEN" ] || { echo "::error::the PKGS_TOKEN secret is missing"; exit 1; }
           . packaging/repo.conf
-          # Asked again inside the publish group (ADR 0303): two runs for one
+          # Asked again inside the publish group (ADR 0307): two runs for one
           # commit may both have built before either published.
           code=$(curl -sSL --retry 5 --retry-delay 2 -o testing.db -w '%{http_code}' "$REPO_URL/testing/$REPO_NAME.db") || code=000
           case $code in
           200)
             if f=$(bash packaging/commit-published.sh testing.db "$SHA"); then
-              echo "::notice::$f was published meanwhile by another run for this commit: nothing to publish (ADR 0303)"
+              echo "::notice::$f was published meanwhile by another run for this commit: nothing to publish (ADR 0307)"
               echo "skipped=true" >>"$GITHUB_OUTPUT"
               exit 0
             fi ;;

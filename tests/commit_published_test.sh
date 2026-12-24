@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ADR 0303: Packages builds and publishes a commit once. commit-published.sh
+# ADR 0307: Packages builds and publishes a commit once. commit-published.sh
 # finds [simurvan]'s package of a commit in a pacman database by the commit
 # in its version, and only that package's; packages.yml asks it before the
 # build and again inside the publish group, so a manual dispatch beside the

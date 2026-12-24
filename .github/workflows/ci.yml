@@ -585,7 +585,7 @@ jobs:
       - run: bash tests/fetch_history_test.sh
       # Channel releases are never created as "latest".
       - run: bash tests/publish_github_test.sh
-      # A commit is built and published once (ADR 0303).
+      # A commit is built and published once (ADR 0307).
       - run: bash tests/commit_published_test.sh
       # Signed ISO releases (ADR 0025): sign, verify, publish, never replace.
       - run: bash tests/release_iso_test.sh
