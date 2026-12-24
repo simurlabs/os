@@ -7,13 +7,17 @@ Rectangle {
     id: root
     property bool on: false
     property string label: ""
+    // False where the keys stay elsewhere (a control in the menu's search
+    // results, ADR 0306): a click flips it without taking focus, and Tab
+    // passes it by.
+    property bool takesFocus: true
     signal toggled
 
     Accessible.role: Accessible.CheckBox
     Accessible.name: label
     Accessible.checkable: true
     Accessible.checked: on
-    Accessible.focusable: true
+    Accessible.focusable: takesFocus
     Accessible.onPressAction: root.toggled()
     Accessible.onToggleAction: root.toggled()
 
@@ -27,7 +31,7 @@ Rectangle {
             duration: Theme.motionFast
         }
     }
-    activeFocusOnTab: true
+    activeFocusOnTab: takesFocus
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Space || event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
@@ -49,6 +53,14 @@ Rectangle {
             }
         }
     }
-    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { root.forceActiveFocus(); root.toggled(); } }
+    MouseArea {
+        anchors.fill: parent
+        cursorShape: Qt.PointingHandCursor
+        onClicked: {
+            if (root.takesFocus)
+                root.forceActiveFocus();
+            root.toggled();
+        }
+    }
     FocusRing {}
 }

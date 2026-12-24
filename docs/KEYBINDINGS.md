@@ -118,6 +118,9 @@ when the menu answers a key that is not here.
 | `Enter` | Open the one chosen |
 | `Space` | Open; on the Sound tile, mute |
 | `←→` | Sound tile: the volume |
+| `←→` | A setting found: move it |
+| `Enter` | A switch found: on or off |
+| `Shift+Enter` | A setting found: its panel |
 | `Alt+1–6` | An app used most |
 | `Backspace` | Erase; with no words, back |
 | `Esc` | Clear, back, then close |

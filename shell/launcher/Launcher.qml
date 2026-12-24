@@ -309,6 +309,11 @@ PanelWindow {
         } else
             Menu.open(it);
     }
+    // ADR 0306: a setting found, Shift+Enter: its panel, by name.
+    function openPanel(name) {
+        Ui.launcherOpen = false;
+        Ui.open(name);
+    }
     // A live tile, opened: its panel, or the Themes room (ADR 0251).
     function openTile(id) {
         if (id === "theme") {
@@ -754,6 +759,31 @@ PanelWindow {
                         event.accepted = true;
                         return;
                     }
+                    // ADR 0306: the row of a setting found answers its keys
+                    // first: Left and Right move it, Enter flips a switch,
+                    // Shift+Enter opens its panel.
+                    const found = win.searching && !win.home && !win.appGrid && Ui.menuPage === "" ? rows[win.current] : undefined;
+                    const control = found ? MenuText.controlOf(found.id) : null;
+                    if (control !== null && LiveSettings.has(control)) {
+                        const does = MenuText.controlKey({
+                            control: control,
+                            name: name,
+                            shift: !!shift,
+                            zone: win.zone,
+                            caretAtEnd: field.input.cursorPosition === field.text.length,
+                            rtl: Ui.rightToLeft
+                        });
+                        if (does !== null && !ctrl && !alt) {
+                            if (does.step !== undefined)
+                                LiveSettings.step(control, does.step);
+                            else if (does.flip)
+                                LiveSettings.flip(control.what);
+                            else if (does.open)
+                                win.openPanel(does.open);
+                            event.accepted = true;
+                            return;
+                        }
+                    }
                     // The arrows as the screen draws them (ADR 0255): in a
                     // right-to-left menu the rows are mirrored.
                     const arrow = MenuText.screenArrow(name, Ui.rightToLeft);
@@ -1100,7 +1130,8 @@ PanelWindow {
                             horizontalAlignment: Text.AlignLeft
                             // The letters that matched, lit.
                             textFormat: win.searching && !row.isSum ? Text.StyledText : Text.PlainText
-                            text: win.searching && !row.isSum ? MenuText.marked(win.query, row.modelData.title, Theme.accent) : row.isSum ? "= " + row.modelData.title : row.modelData.title
+                            // ADR 0306: a row that is a setting is named for what it sets.
+                            text: win.searching && !row.isSum ? MenuText.marked(win.query, live.control ? live.control.label : row.modelData.title, Theme.accent) : row.isSum ? "= " + row.modelData.title : row.modelData.title
                             font.pixelSize: Math.round((row.isSum ? 26 : 15) * Appearance.textScale)
                             font.weight: row.isSum ? Font.DemiBold : Font.Normal
                             font.features: {
@@ -1117,9 +1148,16 @@ PanelWindow {
                             anchors.rightMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 8
+                            // ADR 0306: a setting found answers with itself.
+                            ResultControl {
+                                id: live
+                                anchors.verticalCenter: parent.verticalCenter
+                                control: win.searching && !row.isSum && !row.header ? MenuText.controlOf(row.modelData.id) : null
+                                selected: row.sel
+                            }
                             Label {
                                 anchors.verticalCenter: parent.verticalCenter
-                                visible: !chord.visible && text !== ""
+                                visible: !chord.visible && !live.visible && text !== ""
                                 text: row.isSum || row.header ? "" : win.hint(row.modelData.id)
                                 font.pixelSize: Math.round(13 * Appearance.textScale)
                                 font.features: {
@@ -1133,7 +1171,7 @@ PanelWindow {
                                 id: chord
                                 readonly property var action: row.isApp || row.isSum || row.header ? null : Actions.byId(row.modelData.id)
                                 anchors.verticalCenter: parent.verticalCenter
-                                visible: row.sel && action !== null && action.key !== undefined
+                                visible: row.sel && action !== null && action.key !== undefined && !live.visible
                                 keys: visible ? action.key : []
                                 quiet: true
                             }
@@ -1144,8 +1182,16 @@ PanelWindow {
                             cursorShape: Qt.PointingHandCursor
                         }
                         TapHandler {
+                            id: rowTap
                             enabled: !row.header
-                            onTapped: win.enter(row.modelData)
+                            // A tap on the row's live control works the
+                            // control only (ADR 0306): this handler sees it
+                            // too, passively, and must not run the entry.
+                            onTapped: eventPoint => {
+                                const p = live.mapFromItem(rowTap.parent, eventPoint.position.x, eventPoint.position.y);
+                                if (MenuText.rowTapActs(live.visible, p.x, p.y, live.width, live.height))
+                                    win.enter(row.modelData);
+                            }
                         }
                     }
                 }

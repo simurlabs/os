@@ -201,6 +201,8 @@ Singleton {
         else if (kind === "shell" && name === "barleft") Ui.setBarEdge("left");
         else if (kind === "shell" && name === "barright") Ui.setBarEdge("right");
         else if (kind === "shell" && name === "barorder") Ui.resetBarOrder();
+        // ADR 0306: the power mode lives on the Battery panel.
+        else if (kind === "shell" && name === "powermode") Ui.open("battery");
         else if (kind === "shell" && name === "earlier") { Ui.open("updates"); Updates.loadSnapshots(); }
         else if (kind === "sys") System.run(name);
         else if (kind === "toggle") {

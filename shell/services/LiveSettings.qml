@@ -1,0 +1,131 @@
+pragma Singleton
+
+import QtQuick
+import Quickshell
+import Quickshell.Bluetooth
+import Quickshell.Services.Pipewire
+import "MenuText.js" as MenuText
+import "Battery.js" as Battery
+
+// ADR 0306: the settings a menu result can be, read from and written to
+// the live services the bar and the panels already hold: Status (from
+// `simurvan status --watch`), Pipewire, Bluetooth and Toggles. Nothing is
+// started to read a value, so a result row and its keys cost nothing.
+// `what` is MenuText.controlOf(id).what.
+Singleton {
+    id: root
+
+    readonly property var sink: Pipewire.defaultAudioSink
+    readonly property var adapter: Bluetooth.defaultAdapter
+    PwObjectTracker {
+        objects: root.sink ? [root.sink] : []
+    }
+    // The power modes this machine has, as the Battery panel offers them:
+    // no Performance where the profile daemon has none.
+    readonly property var profiles: Battery.modeOptions(Status.hasPerformance)
+    readonly property var profileIds: profiles.map(p => p.id)
+
+    // A slider's value, 0..1, or null when the system does not say.
+    function level(what) {
+        if (what === "brightness")
+            return Status.brightness === null || Status.brightness === undefined ? null : Status.brightness / 100;
+        if (what === "volume")
+            return root.sink && root.sink.audio ? root.sink.audio.volume : null;
+        return null;
+    }
+    function muted(what) {
+        return what === "volume" && root.sink !== null && root.sink.audio !== null && root.sink.audio.muted;
+    }
+    // A switch's state.
+    function on(what) {
+        switch (what) {
+        case "wifi":
+            return Status.wifi !== null && Status.wifi !== undefined && Status.wifi.enabled === true;
+        case "bluetooth":
+            return root.adapter !== null && root.adapter.enabled;
+        case "dnd":
+            return Status.dnd;
+        case "night":
+            return Status.nightLight;
+        case "awake":
+            return Toggles.keepAwake;
+        case "mic":
+            return Toggles.micMuted;
+        }
+        return false;
+    }
+    // A choice's value: the power mode, or null with no power profiles.
+    function chosen(what) {
+        return what === "profile" ? Status.powerProfile : null;
+    }
+    // Whether this machine has the setting at all: no row offers a
+    // control it cannot move (MenuText.controlAvailable).
+    function has(c) {
+        if (!c)
+            return false;
+        return MenuText.controlAvailable(c, {
+            level: c.kind === "slider" ? level(c.what) : null,
+            chosen: c.kind === "choice" ? chosen(c.what) : null,
+            wifi: Status.wifi,
+            adapter: root.adapter,
+            mic: Toggles.hasMic
+        });
+    }
+
+    function setLevel(what, v) {
+        const c = Math.max(0, Math.min(1, v));
+        if (what === "brightness")
+            Status.setBrightness(Math.max(MenuText.controlOf("panel:display").min, Math.round(c * 100)));
+        else if (what === "volume" && root.sink && root.sink.audio) {
+            // A muted output is heard again when its volume is moved, as on
+            // the Sound tile.
+            root.sink.audio.muted = false;
+            root.sink.audio.volume = c;
+        }
+    }
+    function toggleMute(what) {
+        if (what === "volume" && root.sink && root.sink.audio)
+            root.sink.audio.muted = !root.sink.audio.muted;
+    }
+    function choose(what, id) {
+        if (what === "profile" && root.profileIds.indexOf(id) >= 0)
+            Status.setProfile(id);
+    }
+    function flip(what) {
+        switch (what) {
+        case "wifi":
+            Status.setWifi(!on("wifi"));
+            break;
+        case "bluetooth":
+            if (root.adapter)
+                root.adapter.enabled = !root.adapter.enabled;
+            break;
+        case "dnd":
+            Status.setDnd(!Status.dnd);
+            break;
+        case "night":
+            Status.setNightLight(!Status.nightLight);
+            break;
+        case "awake":
+            Toggles.toggleKeepAwake();
+            break;
+        case "mic":
+            Toggles.toggleMic();
+            break;
+        }
+    }
+    // One step from the row's keys (MenuText.controlStep says to where).
+    function step(c, dir) {
+        if (!c || !has(c))
+            return;
+        if (c.kind === "slider") {
+            const to = MenuText.controlStep(c, level(c.what), dir);
+            if (to !== null)
+                setLevel(c.what, to);
+        } else if (c.kind === "choice") {
+            const to = MenuText.controlStep(c, chosen(c.what), dir, root.profileIds);
+            if (to !== null)
+                choose(c.what, to);
+        }
+    }
+}
