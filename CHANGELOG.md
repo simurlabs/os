@@ -7,8 +7,9 @@ versioning: [SemVer](https://semver.org).
 
 ### Fixed (Packages publishes a commit once; ADR 0307)
 
-- A second Packages run for a commit already in testing (a manual dispatch beside the run CI started) no longer turns red with "already published with other contents": it builds and publishes nothing and says so. The check that a published version never changes its bytes is unchanged.
-- Tests: `tests/commit_published_test.sh`.
+- A second Packages run for a commit already in testing (a manual dispatch beside the run CI started) no longer turns red with "already published with other contents": it builds and publishes nothing and says so, even when both runs built before either published (the check reads the database through the API, not the public link). The check that a published version never changes its bytes is unchanged.
+- Such a run still copies the Codeberg mirror, so a copy that failed is made again.
+- Tests: `tests/commit_published_test.sh`, `tests/publish_github_test.sh`.
 
 ### Fixed (A login gate for the AMD EPYC 9V74; ADR 0305)
 

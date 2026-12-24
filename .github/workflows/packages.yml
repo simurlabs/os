@@ -131,7 +131,10 @@ jobs:
   publish:
     name: Publish to testing
     needs: build
-    if: needs.build.outputs.key_stage == 'new' && needs.build.outputs.published != 'true' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    # It runs for a commit already in testing too (ADR 0307): nothing is
+    # built, downloaded or published then, but the mirror is still copied,
+    # so a run after a failed copy brings Codeberg up to date.
+    if: needs.build.outputs.key_stage == 'new' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
     # The signing subkey is a secret of the testing environment (main
     # only, ADR 0144); this job builds nothing, it signs what build made.
     environment: testing
@@ -157,6 +160,7 @@ jobs:
       # diffutils: cmp and diff, which check-keyring-package.sh runs.
       - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl diffutils && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl diffutils
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.build.outputs.published != 'true'
         with:
           name: packages
           path: out
@@ -166,13 +170,16 @@ jobs:
       # every machine would trust, this checkout's, whatever the file is
       # called, before a key is imported (audit RX-CI-3, RV-CI-1).
       - name: The packages are what their names say and this checkout's
+        if: needs.build.outputs.published != 'true'
         run: bash packaging/check-packages.sh testing out/*.pkg.tar.zst
       - name: Import the signing key
+        if: needs.build.outputs.published != 'true'
         env:
           KEY: ${{ secrets.REPO_SIGNING_SUBKEY }}
         run: bash packaging/import-signing-key.sh
       - name: Publish
         id: publish
+        if: needs.build.outputs.published != 'true'
         env:
           GH_TOKEN: ${{ secrets.PKGS_TOKEN }}
           SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -180,20 +187,10 @@ jobs:
           set -eu
           [ -n "$GH_TOKEN" ] || { echo "::error::the PKGS_TOKEN secret is missing"; exit 1; }
           . packaging/repo.conf
-          # Asked again inside the publish group (ADR 0307): two runs for one
-          # commit may both have built before either published.
-          code=$(curl -sSL --retry 5 --retry-delay 2 -o testing.db -w '%{http_code}' "$REPO_URL/testing/$REPO_NAME.db") || code=000
-          case $code in
-          200)
-            if f=$(bash packaging/commit-published.sh testing.db "$SHA"); then
-              echo "::notice::$f was published meanwhile by another run for this commit: nothing to publish (ADR 0307)"
-              echo "skipped=true" >>"$GITHUB_OUTPUT"
-              exit 0
-            fi ;;
-          404) ;;
-          *) echo "::error::cannot read the testing database: HTTP $code"; exit 1 ;;
-          esac
-          KEY_FPR=$REPO_KEY_FPR bash packaging/publish-github.sh testing out/*.pkg.tar.zst
+          # Asked again inside the publish group, on the database as the
+          # API holds it now (ADR 0307): two runs for one commit may both
+          # have built before either published.
+          PUBLISH_COMMIT=$SHA KEY_FPR=$REPO_KEY_FPR bash packaging/publish-github.sh testing out/*.pkg.tar.zst
       - name: Copy to the Codeberg mirror (ADR 0020)
         env:
           MIRROR_TOKEN: ${{ secrets.CODEBERG_TOKEN }}

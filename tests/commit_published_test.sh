@@ -36,8 +36,15 @@ ok "a SHA that is not a commit id is an error" "bash '$S' '$work/pub.db' 'g1899*
 # shellcheck disable=SC2034  # read by the checks through eval
 w=$(cat "$W")
 ok "packages.yml: the build asks first and builds nothing for a published commit" "grep -q 'bash packaging/commit-published.sh testing.db \"\$SHA\"' <<<\"\$w\" && grep -q 'published=true' <<<\"\$w\""
-ok "packages.yml: nothing is uploaded or published for it" "grep -q \"if: steps.build.outputs.published != 'true'\" <<<\"\$w\" && grep -q \"needs.build.outputs.published != 'true'\" <<<\"\$w\""
-ok "packages.yml: the publish asks again inside the publish group (two runs built at once)" "[[ \$(grep -c 'commit-published.sh' <<<\"\$w\") -ge 2 ]] && awk '/^  publish:/,/^  nonfree-build:/' '$W' | grep -q 'commit-published.sh'"
+ok "packages.yml: nothing is downloaded, signed or published for it" "[[ \$(awk '/^  publish:/,/^  nonfree-build:/' '$W' | grep -c \"if: needs.build.outputs.published != 'true'\") -eq 4 ]] && grep -q \"if: steps.build.outputs.published != 'true'\" <<<\"\$w\""
+ok "packages.yml: the publish job still runs for it, so a failed mirror copy is made again" "! awk '/^  publish:/,/^  nonfree-build:/' '$W' | grep -E '^    if:.*published' && awk '/^  publish:/,/^  nonfree-build:/' '$W' | awk '/Copy to the Codeberg mirror/,0' | grep -q 'mirror-sync.sh testing' && ! awk '/^  publish:/,/^  nonfree-build:/' '$W' | awk '/Copy to the Codeberg mirror/,0' | grep -q 'outputs.published'"
+ok "packages.yml: the publish asks again on the database the API holds now, not the public link" "awk '/^  publish:/,/^  nonfree-build:/' '$W' | grep -q 'PUBLISH_COMMIT=\$SHA KEY_FPR=\$REPO_KEY_FPR bash packaging/publish-github.sh testing' && ! awk '/^  publish:/,/^  nonfree-build:/' '$W' | grep -q 'REPO_URL/testing'"
+P=$ROOT/packaging/publish-github.sh
+# shellcheck disable=SC2016  # the literal text of the script
+dl=$(grep -n 'gh_download "\$id" "\$repo/\$REPO_NAME' "$P" | head -n1 | cut -d: -f1)
+# shellcheck disable=SC2016
+ask=$(grep -n 'commit-published.sh" "\$repo/\$REPO_NAME.db.tar.gz" "\$PUBLISH_COMMIT"' "$P" | head -n1 | cut -d: -f1)
+ok "publish-github.sh asks after its own API read of the database" "[[ -n '$dl' && -n '$ask' ]] && (( ${ask:-0} > ${dl:-0} ))"
 ok "the strict contents check of publish-github.sh is unchanged" "grep -q 'is already published with other contents: bump its pkgrel' '$ROOT/packaging/publish-github.sh'"
 echo "commit published: $PASS passed, $FAIL failed"
 ((FAIL == 0))

@@ -3,7 +3,7 @@
 - Status: proposed (2026-12-24)
 - Date: 2026-12-24
 - Builds on: ADR 0144 (signing only in the publish job), audit SH-15 (queued publish group), audit RX-CI-1 (published files never change)
-- Changes files: `packaging/commit-published.sh` (new), `.github/workflows/packages.yml`, test `tests/commit_published_test.sh` (in CI)
+- Changes files: `packaging/commit-published.sh` (new), `packaging/publish-github.sh` (`PUBLISH_COMMIT`), `.github/workflows/packages.yml`, tests `tests/commit_published_test.sh` and `tests/publish_github_test.sh` (in CI)
 
 ## Context
 
@@ -23,14 +23,22 @@ published file must never change.
   database (exit 0), says it is not there (1), or that the database cannot
   be read (2).
 - The build asks it against testing's database before building: a commit
-  already published builds nothing, uploads nothing, and the publish job
-  does not run (a notice says why).
-- The publish asks again once inside the `packages-publish` group, from a
-  fresh database: two runs for one commit can both build before either
-  publishes. A notice, then nothing more.
-- An unreadable database at either point is never read as "not published":
-  the build stops as before on anything but 200 or 404, and an answer of
-  2 falls through to `publish-github.sh`, whose checks are unchanged.
+  already published builds nothing and uploads nothing (a notice says
+  why). This read is the public link, which can be minutes old, so it is
+  only a saving, never the guard.
+- The publish job still runs for such a commit, but downloads, checks,
+  signs and publishes nothing: only the Codeberg copy runs. A run after
+  a copy that failed (GitHub updated, Codeberg not) brings the mirror up
+  to date; the copy is byte for byte and does nothing when it matches.
+- The guard is inside `publish-github.sh`, in the `packages-publish`
+  group: given `PUBLISH_COMMIT`, after it reads the current database
+  through the API by its asset id (never the public link) and checks its
+  signature, it asks `commit-published.sh`. When the commit is there,
+  another run published it: a notice, nothing uploaded, a good end. Two
+  runs that both built before either published can no longer fail.
+- An unreadable database is never read as "not published": the build
+  stops as before on anything but 200 or 404, and an answer of 2 inside
+  `publish-github.sh` stops the publish.
 
 ## Consequences
 
