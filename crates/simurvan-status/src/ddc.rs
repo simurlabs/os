@@ -67,7 +67,11 @@ pub fn bus<R: Runner>(host: &Host<R>, connector: &str) -> Option<u32> {
     }
     let drm = host.sys("/sys/class/drm");
     let suffix = format!("-{connector}");
-    let mut found: Vec<u32> = std::fs::read_dir(&drm)
+    // Every card that has this connector, with or without a DDC link:
+    // the screen is found first, its bus second (Greptile on #371). A
+    // connector two cards name is no answer, even when only one of them
+    // has a link: that one may be another screen.
+    let cards: Vec<String> = std::fs::read_dir(&drm)
         .ok()?
         .filter_map(Result::ok)
         .filter_map(|e| {
@@ -75,17 +79,11 @@ pub fn bus<R: Runner>(host: &Host<R>, connector: &str) -> Option<u32> {
             let card = name.strip_suffix(&suffix)?;
             // card0, card1: the card's own number, nothing more.
             let n = card.strip_prefix("card")?;
-            if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            bus_of_link(&drm.join(&name).join("ddc"))
+            (!n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())).then_some(name)
         })
         .collect();
-    found.sort_unstable();
-    found.dedup();
-    // Two cards claiming one connector name is no answer to trust.
-    match found.as_slice() {
-        [one] => Some(*one),
+    match cards.as_slice() {
+        [one] => bus_of_link(&drm.join(one).join("ddc")),
         _ => None,
     }
 }
@@ -152,7 +150,10 @@ pub fn read<R: Runner>(host: &Host<R>, connector: &str) -> Result<Level, Error> 
 /// As [`read`], and the error of the write.
 pub fn set<R: Runner>(host: &Host<R>, connector: &str, percent: u8) -> Result<Level, Error> {
     let now = read(host, connector)?;
-    let raw = now.raw(percent);
+    write(host, connector, now, now.raw(percent))
+}
+
+fn write<R: Runner>(host: &Host<R>, connector: &str, now: Level, raw: u16) -> Result<Level, Error> {
     let bus = bus(host, connector).ok_or_else(|| no_bus(connector))?;
     ddcutil(
         host,
@@ -178,6 +179,31 @@ pub fn stepped(percent: u8, delta: i16) -> u8 {
             .clamp(0, 100),
     )
     .unwrap_or(100)
+}
+
+/// The raw level `delta` percent points away from `now`: at least one raw
+/// level when `delta` is not zero and there is room, so a screen with few
+/// levels (50) still moves on `-1` (Greptile on #371), never past 0 or the
+/// screen's maximum.
+pub fn step_raw(now: Level, delta: i16) -> u16 {
+    let cur = now.current.min(now.max);
+    let target = now.raw(stepped(now.percent(), delta));
+    match delta.signum() {
+        1 if target <= cur => cur.saturating_add(1).min(now.max),
+        -1 if target >= cur => cur.saturating_sub(1),
+        _ => target,
+    }
+}
+
+/// Moves `connector`'s brightness by `delta` percent points, from the level
+/// the screen says now, and returns the level set.
+///
+/// # Errors
+///
+/// As [`set`].
+pub fn step<R: Runner>(host: &Host<R>, connector: &str, delta: i16) -> Result<Level, Error> {
+    let now = read(host, connector)?;
+    write(host, connector, now, step_raw(now, delta))
 }
 
 fn no_bus(connector: &str) -> Error {
@@ -288,6 +314,54 @@ mod tests {
         for c in ["DP-1", "DP-2", "DP-3", "DP-4"] {
             assert_eq!(bus(&h, c), None, "{c}");
         }
+    }
+
+    #[test]
+    fn two_cards_naming_one_connector_is_no_answer_even_when_one_has_no_link() {
+        // Greptile on #371: the screen asked for may be card0's, which has
+        // no link; card1's link is another screen's.
+        let t = tempfile::tempdir().expect("temp dir");
+        let f = Fake::default();
+        connector(t.path(), "card0-DP-1", None);
+        connector(t.path(), "card1-DP-1", Some("../../i2c-9"));
+        assert_eq!(bus(&host(t.path(), &f), "DP-1"), None);
+    }
+
+    #[test]
+    fn a_step_on_a_screen_with_few_levels_moves_one_level_at_least() {
+        // Greptile on #371: 25 of 50 is 50 %; -1 is 49 %, which rounds
+        // back to 25, and the screen would never move.
+        let l = |current, max| Level { current, max };
+        assert_eq!(step_raw(l(25, 50), -1), 24);
+        assert_eq!(step_raw(l(25, 50), 1), 26);
+        assert_eq!(step_raw(l(25, 50), 0), 25);
+        assert_eq!(step_raw(l(25, 50), -10), 20);
+        assert_eq!(step_raw(l(0, 50), -1), 0);
+        assert_eq!(step_raw(l(50, 50), 1), 50);
+        // Many levels: the step is the percent's own.
+        assert_eq!(step_raw(l(128, 255), 5), 140);
+    }
+
+    #[test]
+    fn a_step_writes_from_the_level_the_screen_says() {
+        let t = tempfile::tempdir().expect("temp dir");
+        connector(t.path(), "card1-DP-1", Some("../../i2c-7"));
+        let f = Fake {
+            reply: "VCP 10 C 25 50\n".into(),
+            ..Fake::default()
+        };
+        let h = host(t.path(), &f);
+        assert_eq!(
+            step(&h, "DP-1", -1).expect("step"),
+            Level {
+                current: 24,
+                max: 50
+            }
+        );
+        assert_eq!(
+            f.calls.borrow().last().expect("a call"),
+            &["--bus", "7", "--brief", "--noverify", "setvcp", "10", "24"]
+        );
     }
 
     #[test]

@@ -390,8 +390,7 @@ pub fn screen_brightness(output: &str, value: Option<&str>) -> ExitCode {
     let r = match op {
         None => ddc::read(&h, output),
         Some(BrightnessOp::Set(p)) => ddc::set(&h, output, p),
-        Some(BrightnessOp::Step(d)) => ddc::read(&h, output)
-            .and_then(|now| ddc::set(&h, output, ddc::stepped(now.percent(), d))),
+        Some(BrightnessOp::Step(d)) => ddc::step(&h, output, d),
     };
     match r {
         Ok(level) => {

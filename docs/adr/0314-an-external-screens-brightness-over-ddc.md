@@ -31,8 +31,9 @@ Three questions decide how:
 1. **The bus is the connector's, by the kernel's word.** `ddc::bus` reads
    the link `/sys/class/drm/card<N>-<connector>/ddc`, which the GPU
    driver points at that connector's bus (`…/i2c-<bus>`). No link, no
-   bus: never a scan, never a guess. Two cards naming one connector with
-   two buses is no answer. A connector name is checked (letters, digits,
+   bus: never a scan, never a guess. The screen is found before its bus:
+   a connector two cards name is no answer, even when only one has a
+   link, since that one may be another screen (Greptile on #371). A connector name is checked (letters, digits,
    `-`) before it reaches a path or a command line.
 2. **ddcutil on that bus only.** `ddcutil --bus N --brief getvcp 10` and
    `setvcp 10 V --noverify`, with a 4 s deadline. The brief reply is read
@@ -50,7 +51,11 @@ Three questions decide how:
    class 0c05 controller and stays root's.
 4. **One command.** `simurvan monitors brightness OUTPUT [VALUE]` prints
    `{"output", "percent", "current", "max"}`: the level now, or after
-   `40`, `+5` or `-5` (held between 0 and 100). Not read by `monitors
+   `40`, `+5` or `-5` (held between 0 and 100). A step is worked out on
+   the screen's own levels and moves at least one when there is room: on
+   a screen of 50 levels, 25 is 50 %, and 49 % rounds back to 25
+   (Greptile on #371). An unsupported screen exits 2, as every
+   unsupported device does. Not read by `monitors
    list`: a DDC exchange takes tens of milliseconds a screen and seconds
    for one that sleeps, and the Display panel's open is held to 100 ms
    (ADR 0313).
