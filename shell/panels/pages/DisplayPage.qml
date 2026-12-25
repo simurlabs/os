@@ -660,9 +660,11 @@ FocusScope {
                 readonly property var live: Display.box(root.drafts)
                 property var held: null
                 readonly property var b: held || live
-                readonly property real k: Math.min((stage.width - 56) / b.w, (stage.height - 64) / b.h)
+                // The tiles' room: the card above its facts row (ADR 0322).
+                readonly property real desk: stage.height - (factsRow.visible ? factsRow.height : 0)
+                readonly property real k: Math.min((stage.width - 56) / b.w, (map.desk - 64) / b.h)
                 readonly property real ox: (stage.width - b.w * k) / 2 - b.x * k
-                readonly property real oy: (stage.height - b.h * k) / 2 - b.y * k
+                readonly property real oy: (map.desk - b.h * k) / 2 - b.y * k
                 // Where a dragged screen will land, drawn as an outline.
                 property var ghost: null
                 property int ghostOf: -1
@@ -672,7 +674,7 @@ FocusScope {
                 Rectangle {
                     id: stage
                     width: parent.width
-                    height: 196
+                    height: 196 + (factsRow.visible ? factsRow.height : 0)
                     radius: Theme.radiusInner
                     color: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, Theme.dark ? 0.045 : 0.04)
                     border.width: map.activeFocus ? Theme.borderWidth : 0
@@ -702,6 +704,66 @@ FocusScope {
                         model: root.screens.length
                         ScreenTile {}
                     }
+
+                    // The chosen screen's facts (ADR 0322): its resolution
+                    // at the left; its size, pixel density and refresh at
+                    // the right, all in one colour, tabular digits.
+                    // Read, never pointed at: no hover, no tip, no pointer
+                    // of its own (Saman, 2026-12-25). It changes with the
+                    // chosen screen and never repeats its name.
+                    Item {
+                        id: factsRow
+                        readonly property var facts: Display.facts(root.cur)
+                        visible: facts !== null
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        anchors.leftMargin: 16
+                        anchors.rightMargin: 16
+                        height: Math.round(36 * Appearance.textScale)
+                        Accessible.role: Accessible.StaticText
+                        Accessible.name: facts ? [facts.res, facts.inches !== "" ? facts.inches + " inches, " + facts.ppi + " pixels per inch" : "", facts.hz !== "" ? facts.hz + " hertz" : ""].filter(x => x !== "").join(", ") : ""
+
+                        Label {
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: factsRow.facts ? factsRow.facts.res : ""
+                            strong: true
+                            font.features: {
+                                "tnum": 1
+                            }
+                            color: Theme.text
+                        }
+                        Row {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 14
+                            Repeater {
+                                // Each fact: its figure, then its unit, small
+                                // and quiet.
+                                model: factsRow.facts ? [[factsRow.facts.inches, "in"], [factsRow.facts.ppi, "ppi"], [factsRow.facts.hz, "Hz"]].filter(x => x[0] !== "") : []
+                                Row {
+                                    required property var modelData
+                                    spacing: 3
+                                    Label {
+                                        id: fig
+                                        text: parent.modelData[0]
+                                        strong: true
+                                        font.features: {
+                                            "tnum": 1
+                                        }
+                                        color: Theme.text
+                                    }
+                                    Label {
+                                        anchors.baseline: fig.baseline
+                                        text: parent.modelData[1]
+                                        small: true
+                                        color: Theme.subtext
+                                    }
+                                }
+                            }
+                        }
+                    } // end of factsRow
 
                     // Each screen shows its number for a moment (I).
                     IconButton {

@@ -467,3 +467,26 @@ function isInside(item, container) {
 function niceScales(steps, keep) {
     return (steps || []).filter(x => x % 30 === 0 || (keep || []).indexOf(x) >= 0);
 }
+
+// A diagonal a person reads (ADR 0322): whole inches as a whole number,
+// else one decimal (27, 15.6).
+function inchText(x) {
+    const r = Math.round(Number(x) * 10) / 10;
+    return Number.isInteger(r) ? String(r) : r.toFixed(1);
+}
+
+// The chosen screen's facts (ADR 0322): its resolution, its diagonal and
+// pixel density (from its EDID, ADR 0321; both empty when unknown, never
+// one without the other) and its refresh, as whole Hz. Null without a
+// screen or a mode.
+function facts(s) {
+    if (!s || !(s.width > 0) || !(s.height > 0))
+        return null;
+    const sized = Number(s.inches) > 0 && Number(s.ppi) > 0;
+    return {
+        res: sizeText(s.width, s.height),
+        inches: sized ? inchText(s.inches) : "",
+        ppi: sized ? String(Math.round(Number(s.ppi))) : "",
+        hz: Number(s.refresh) > 0 ? String(Math.round(Number(s.refresh))) : ""
+    };
+}
