@@ -37,6 +37,11 @@ dependency, the service on by default).
      hyprpolkitagent, and stops it just before it starts the shell again,
      so the shell is the agent again; when it gives the shell up, or the
      shell never drew, hyprpolkitagent is left running for the session.
+   - A shell that runs but draws nothing (ADR 0036) would hold the agent
+     and ask on a card no one sees: the watchdog first tells it, by IPC
+     (`polkitAway`), to give up being the agent (the agent is made in a
+     `Loader` the shell turns off), then starts hyprpolkitagent
+     (Greptile on #380).
    The desktop no longer starts hyprpolkitagent itself, and the login
    prewarm no longer reads it.
 3. **The card.** The screen in use dims; one card in its middle, the
@@ -44,9 +49,10 @@ dependency, the service on by default).
    - "Allow a change", then what will be done: polkit's message as the
      thing done (`PolkitAsk.what`: "Authentication is required to update
      the system." reads "Update the system"; any other message is kept,
-     trimmed), and under it, small and in the monospace face, the exact
-     action asked for (`org.freedesktop.policykit.exec`), so what is
-     allowed is never vaguer than what polkit was asked.
+     trimmed), and under it, small and quiet, the exact action asked for
+     (`org.freedesktop.policykit.exec`), so what is allowed is never
+     vaguer than what polkit was asked. It is in the shell's own face: no
+     monospace in the bar's popups (ADR 0247).
    - Who answers: the person glyph in a soft accent circle beside their
      name (the name they go by, else the account). Saman (16:54) chose the
      glyph over the account's picture and over a letter.
@@ -81,10 +87,11 @@ dependency, the service on by default).
   source checks (the agent and its card, the fallback and no start of
   hyprpolkitagent in the desktop, the keyboard only while asking and the
   field's focus, Enter, Esc and the emptied field, a fresh field for each
-  request, the glyph and never a picture or letter);
+  request, `polkitAway`, the glyph and never a picture or letter);
   `tests/client_env_test.sh` (the watchdog: no other agent while the
   shell is up; hyprpolkitagent while it is down, stopped just before it
-  starts again; left running when it is given up or never drew);
+  starts again; left running when it is given up; a shell that never
+  drew told to give up being the agent first);
   `tests/hypr_lua_check.py` (the helpers the desktop starts).
 
 Not checked: a real polkit request on an installed system (the sandbox

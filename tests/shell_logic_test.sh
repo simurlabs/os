@@ -680,12 +680,15 @@ ok("0323: who answers by the name they go by, else the account", who({ displayNa
 ok("0323: a wrong password said plainly; else what PAM said", note(true, "", false) === "That password did not work. Try again." && note(false, "Place your finger on the reader", false) === "Place your finger on the reader" && note(false, "", false) === "");
 ')
 P=$ROOT/shell/bar/PolkitAsk.qml
-check "ADR 0323: the shell is the polkit agent, its card on every screen" bash -c 'grep -q "^    PolkitAgent {" "$1" && grep -qF "flow: polkit.flow" "$1"' _ "$ROOT/shell/shell.qml"
-check "ADR 0323: hyprpolkitagent only when the shell is not the agent" bash -c 'grep -qF "if (!polkit.isRegistered)" "$1" && grep -qF "\"start\", \"hyprpolkitagent\"]" "$1" && ! grep -q "start hyprpolkitagent" "$2"' _ "$ROOT/shell/shell.qml" "$ROOT/system/usr/share/simurvan/hypr/autostart.lua"
+check "ADR 0323: the shell is the polkit agent, its card on every screen" bash -c 'grep -qF "sourceComponent: PolkitAgent {}" "$1" && grep -qF "flow: polkit.item ? polkit.item.flow : null" "$1"' _ "$ROOT/shell/shell.qml"
+check "ADR 0323: hyprpolkitagent only when the shell is not the agent" bash -c 'grep -qF "if (!polkit.item || !polkit.item.isRegistered)" "$1" && grep -qF "\"start\", \"hyprpolkitagent\"]" "$1" && ! grep -q "start hyprpolkitagent" "$2"' _ "$ROOT/shell/shell.qml" "$ROOT/system/usr/share/simurvan/hypr/autostart.lua"
 # Greptile on #380: nothing of one request reaches the next; the field has
 # the keyboard whenever a password is asked for.
 check "ADR 0323 (Greptile on #380): a new or closed request empties the field and hides it again" bash -c 'grep -qF "onFlowChanged: win.fresh()" "$1" && grep -qF "onAskingChanged: win.fresh()" "$1" && grep -qF "pass.reveal = false" "$1"' _ "$P"
 check "ADR 0323 (Greptile on #380): the field takes the keyboard when a password is asked for, and again after a wrong one" bash -c 'grep -qF "function fresh()" "$1" && grep -qF "function onFailedChanged()" "$1" && grep -qF "function onIsResponseRequiredChanged()" "$1" && [ "$(grep -c "pass.input.forceActiveFocus()" "$1")" -ge 2 ]' _ "$P"
+# Greptile on #380: a shell that runs but draws nothing is told by its
+# watchdog to give up being the agent, and hyprpolkitagent asks instead.
+check "ADR 0323 (Greptile on #380): the shell gives up being the agent when told (polkitAway)" bash -c 'grep -qF "active: shellRoot.polkitHere" "$1" && grep -qF "function polkitAway(): void" "$1" && grep -qF "shellRoot.polkitHere = false;" "$1"' _ "$ROOT/shell/shell.qml"
 check "ADR 0323: the card takes the keyboard while it asks, and only then" grep -qF 'WlrLayershell.keyboardFocus: asking ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None' "$P"
 check "ADR 0323: Enter allows, Esc cancels, the field empties on each" bash -c 'grep -qF "onAccepted: win.allow()" "$1" && grep -qF "Keys.onEscapePressed: win.cancel()" "$1" && [ "$(grep -c "pass.text = \"\"" "$1")" -ge 2 ] && grep -qF "win.flow.submit(p)" "$1" && grep -qF "cancelAuthenticationRequest()" "$1"' _ "$P"
 # Saman (2026-12-25 16:54): the person glyph beside the name, always; no

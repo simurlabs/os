@@ -81,6 +81,8 @@ echo "$*" >"$WORK/restarted"
 S
 cat >"$bin/qs" <<'S'
 #!/usr/bin/env bash
+# An IPC call to the running shell is logged, never a start.
+if [[ $* == *" ipc call "* ]]; then echo "qs $*" >>"$WORK/order"; exit 0; fi
 env | sort >"$WORK/qs-env"
 if [[ -n ${DRAWS_IN_SOFTWARE:-} && ${LIBGL_ALWAYS_SOFTWARE:-} == 1 ]]; then
     echo '{"Virtual-1":{"levels":{"2":[{"namespace": "simurvan-rail"},{"namespace": "simurvan-island"}]}}}' >"$WORK/layers"
@@ -336,14 +338,14 @@ W
 check "nothing in software either: exit 1" test $? -eq 1
 check "says so" grep -q 'drew nothing in software rendering either' "$work/journal"
 check "kept as nothing" grep -qx "result	nothing" "$state"
-check "0323 (Greptile on #380): no shell: hyprpolkitagent asks for passwords" grep -qx -- "--user start hyprpolkitagent.service" "$work/systemctl"
+check "0323 (Greptile on #380): a shell that draws nothing gives up being the agent, then hyprpolkitagent asks" bash -c '[[ $(grep -E "ipc call|hyprpolkitagent" "$1/order" | paste -sd ,) == "qs -p /usr/share/simurvan/shell ipc call shell polkitAway,systemctl --user start hyprpolkitagent.service" ]]' _ "$work"
 
 fresh
 W SIMURVAN_CLIENT_SOFTWARE=1
 check "started in software already and nothing: exit 1" test $? -eq 1
 check "not restarted again" test ! -e "$work/restarted" -a ! -e "$work/pkill"
 check "says it" grep -q 'drew nothing, in software rendering too' "$work/journal"
-check "0323 (Greptile on #380): ... and hyprpolkitagent asks for passwords" grep -qx -- "--user start hyprpolkitagent.service" "$work/systemctl"
+check "0323 (Greptile on #380): ... and here too, the shell first gives up being the agent" bash -c '[[ $(grep -E "ipc call|hyprpolkitagent" "$1/order" | paste -sd ,) == "qs -p /usr/share/simurvan/shell ipc call shell polkitAway,systemctl --user start hyprpolkitagent.service" ]]' _ "$work"
 
 # ---- shell-watch keeps the shell up for the session (ADR 0161, audit
 # RX-UI-11). Stand-ins that keep state: the shell runs while $WORK/qs-up

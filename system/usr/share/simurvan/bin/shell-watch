@@ -24,7 +24,8 @@
 # down, hyprpolkitagent asks for administrators' passwords in its place:
 # started when the shell stops, stopped just before it starts again (so
 # the shell is the agent again), and left running when the shell is given
-# up or never drew.
+# up or never drew; a shell that runs but draws nothing is first told to
+# give up being the agent (IPC polkitAway).
 set -u
 
 WAIT=${SIMURVAN_SHELL_WAIT:-30}
@@ -70,6 +71,13 @@ running() { pgrep -u "$UID" -x -f "qs -p $SHELL_DIR" >/dev/null; }
 desktop_up() { hyprctl -j version >/dev/null 2>&1; }
 # agent start|stop: hyprpolkitagent, the agent while the shell is not.
 agent() { systemctl --user "$1" hyprpolkitagent.service >/dev/null 2>&1 || true; }
+# A shell that runs but draws nothing gives up being the agent first
+# (IPC polkitAway), so hyprpolkitagent can be it: a password is never
+# asked for on a card no one sees (Greptile on #380).
+away() {
+    timeout 3 qs -p "$SHELL_DIR" ipc call shell polkitAway >/dev/null 2>&1 || true
+    agent start
+}
 start_shell() { # the shell, with this environment, its output to the journal
     if journal_ok; then
         setsid -f "$JOURNAL" -t simurvan-shell -- "$CLIENT_ENV" qs -p "$SHELL_DIR"
@@ -131,7 +139,7 @@ if [[ ${SIMURVAN_CLIENT_SOFTWARE:-} == 1 ]]; then
     # Already in software: nothing left to try here.
     note "the desktop shell drew nothing, in software rendering too (GPU: $gpu)"
     record nothing
-    agent start
+    away
     exit 1
 fi
 note "the desktop shell drew nothing (GPU: $gpu); restarting it with software rendering"
@@ -159,5 +167,5 @@ if wait_shown "$WAIT"; then
 fi
 note "the desktop shell drew nothing in software rendering either (GPU: $gpu)"
 record nothing
-agent start
+away
 exit 1

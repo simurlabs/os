@@ -126,7 +126,6 @@ PanelWindow {
                 Label {
                     Layout.fillWidth: true
                     text: win.flow ? win.flow.actionId : ""
-                    font.family: Theme.fontMono
                     font.pixelSize: 11
                     color: Theme.muted
                     elide: Text.ElideMiddle
