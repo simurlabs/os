@@ -669,6 +669,21 @@ ok("0317: a read is shown only while nothing for that screen waits or is written
 ')
 check "ADR 0317: the Display page paces its writes with ScreenLight.js" grep -qF 'import "../../services/ScreenLight.js" as ScreenLight' "$ROOT/shell/panels/pages/DisplayPage.qml"
 
+# ---- ADR 0322: the chosen screen's facts on the map card
+tally < <(js "$D" '
+const dell = { width: 3840, height: 2160, refresh: 59.997, inches: 27, ppi: 163.35 };
+ok("0322: resolution, size, density and refresh", JSON.stringify(facts(dell)) === JSON.stringify({ res: "3840 × 2160", inches: "27", ppi: "163", hz: "60" }));
+ok("0322: a size to a tenth, whole sizes whole", inchText(15.6) === "15.6" && inchText(27.0) === "27" && inchText(13.96) === "14");
+ok("0322: no size from the EDID: neither size nor density", facts({ width: 1920, height: 1080, refresh: 60, inches: null, ppi: null }).inches === "" && facts({ width: 1920, height: 1080, refresh: 60, inches: null, ppi: null }).ppi === "" && facts({ width: 1920, height: 1080, refresh: 60, inches: 24, ppi: null }).inches === "");
+ok("0322: a high refresh as whole Hz, none unknown", facts({ width: 2560, height: 1440, refresh: 143.97 }).hz === "144" && facts({ width: 2560, height: 1440, refresh: 0 }).hz === "");
+ok("0322: nothing without a screen or a mode", facts(null) === null && facts({ width: 0, height: 0 }) === null);
+')
+check "ADR 0322: the facts sit at the bottom of the map card, from Display.facts of the chosen screen" grep -qF 'readonly property var facts: Display.facts(root.cur)' "$ROOT/shell/panels/pages/DisplayPage.qml"
+check "ADR 0322: the tiles keep their room above the facts" grep -qF 'readonly property real desk: stage.height - (factsRow.visible ? factsRow.height : 0)' "$ROOT/shell/panels/pages/DisplayPage.qml"
+# Saman (2026-12-25): the facts are read, never pointed at: no hover, no
+# tip, no pointer of their own.
+check "ADR 0322: the facts row takes no pointer (no MouseArea, HoverHandler or tip in it)" bash -c 'f=$1; b=$(sed -n "/id: factsRow/,/end of factsRow/p" "$f"); [ -n "$b" ] && ! grep -qE "MouseArea|HoverHandler|ToolTip|Tip \{|cursorShape|hoverEnabled" <<<"$b"' _ "$ROOT/shell/panels/pages/DisplayPage.qml"
+
 check "ADR 0214: the Display page reads its words from Display.js" grep -qF 'import "../../services/Display.js" as Display' "$ROOT/shell/panels/pages/DisplayPage.qml"
 
 # ---- ADR 0215: what the Battery panel says

@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (The chosen screen's facts on the map card; ADR 0322)
+
+- With two or more screens, the Display panel's map card ends in one quiet row for the chosen screen: its resolution, its size in inches, its pixel density and its refresh rate.
+- Tests: `tests/shell_logic_test.sh`.
+
 ### Added (A screen's size and pixel density, from its EDID; ADR 0321)
 
 - `simurvan monitors list` gives each screen its diagonal in inches and its pixels per inch, read to the millimetre from the screen's own EDID; nothing for a screen that gives no size that fits. The Display panel's facts row comes next.
