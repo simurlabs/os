@@ -65,6 +65,8 @@ t("allOrder", () => { const l = c.layout(A, G, "", ""); return ids(l.flat).slice
 t("window", () => { const l = c.layout(A, G, "window", ""); return [l.flat.length, l.left.length, l.right.length, l.left[0].title, l.right.some(x => x.title)]; });
 t("small", () => { const l = c.layout(A, G, "tools", ""); return [l.left.length, l.right.length]; });
 t("tallest", () => c.tallest(A, G));
+t("place", () => { const l = c.layout(A, G, "", ""); return [l.left.slice(0, 3).map(e => [e.h, e.top]), l.right[0].top, l.left.every((e, i) => i === 0 || e.top === l.left[i - 1].top + l.left[i - 1].h + 2)]; });
+t("near", () => { const r = { action: {}, h: 34, top: 1000 }; return [c.near(r, 0, 300), c.near(r, 600, 300), c.near(r, 800, 300), c.near(r, 1100, 300), c.near(r, 1160, 300), c.near({ h: 28, top: 0 }, 0, 0)]; });
 t("search", () => ids(c.layout(A, G, "open", "wi-fi").flat).concat(ids(c.layout(A, G, "", "wifi").flat)));
 t("searchKey", () => ids(c.layout(A, G, "", "ctrl w").flat));
 t("searchNone", () => c.layout(A, G, "", "zzzz").flat.length);
@@ -124,8 +126,16 @@ ok("All shows every key, Open and Window on the left", g("all") == [nkeyed, ["Op
 ok("All reads down the left column, then the right", g("allOrder") == ["shell:launcher", "app:terminal", "panel:keys"])
 ok("one group is split in two halves under one title", g("window") == [9, 6, 4, "Window", False])
 ok("a short group stays in one column", g("small") == [4, 0])
-ok("the list is as tall as the tallest group for every chip, All scrolls", g("tallest") == 10 and "KeysLogic.tallest(Actions.keysPanel.actions, Actions.keysPanel.keyGroups)" in kp and "Flickable {" in kp)
-ok("the page draws the two columns of KeysLogic.layout", "KeysLogic.layout(Actions.keysPanel.actions, Actions.keysPanel.keyGroups, root.group, root.q)" in kp and "model: [root.lay.left, root.lay.right]" in kp)
+ok("the list is as tall as the tallest group for every chip, All scrolls", g("tallest") == 10 and "KeysLogic.tallest(Actions.keysPanel.actions, Actions.keysPanel.keyGroups)" in kp and "NearColumns {" in kp and "Flickable {" in rd("shell/components/NearColumns.qml"))
+# ADR 0315: an open builds the rows in view, not every key.
+ok("each entry knows its height and its top before it is built (row 34, title 28, 2 between)", g("place") == [[[28, 0], [34, 30], [34, 66]], 0, True])
+ok("an entry is near the view within 120 px of it, on either side", g("near") == [False, True, True, True, False, True])
+nc = rd("shell/components/NearColumns.qml")
+ok("the sheet's list builds an entry once it comes near the view and keeps it", "height: entry.modelData.h" in nc and "readonly property bool near: KeysLogic.near(entry.modelData, flick.contentY, flick.height)" in nc and "onNearChanged: if (near) seen = true" in nc and "active: entry.seen || entry.near" in nc)
+ok("the chosen key is brought into view whether its row is built or not", "onOnChanged: if (on) Qt.callLater(() => flick.keepInView(entry))" in nc and 'chosen: root.selAction !== null && (root.answered || root.q !== "") ? root.selAction.id : ""' in kp and "readonly property bool on: entry ? entry.on : false" in kp)
+ok("the page draws its rows in that list (NearColumns), its behaviour tested under Qt (keys_sheet_scroll_test.sh, in CI)", "NearColumns {" in kp and "columns: [root.lay.left, root.lay.right]" in kp and "bash tests/keys_sheet_scroll_test.sh" in rd(".github/workflows/ci.yml"))
+ok("ADR 0315 is written and indexed", os.path.isfile(os.path.join(root, "docs/adr/0315-the-keys-sheet-builds-the-rows-in-view.md")) and "0315-the-keys-sheet-builds-the-rows-in-view.md" in open(os.path.join(root, "docs/adr/README.md")).read())
+ok("the page draws the two columns of KeysLogic.layout", "KeysLogic.layout(Actions.keysPanel.actions, Actions.keysPanel.keyGroups, root.group, root.q)" in kp and "columns: [root.lay.left, root.lay.right]" in kp)
 
 # 3. Search by a word, by a chord; move, run.
 ok("a word finds a key by title or key names, any case", g("match") == [True, True, True, False, True, True])
