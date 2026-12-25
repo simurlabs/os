@@ -5,7 +5,7 @@
 //! the I2C bus of its cable (DDC/CI, VESA MCCS feature 0x10). This module
 //! finds that bus from the DRM connector the compositor names (`DP-1`),
 //! and asks `ddcutil` on that bus only. It never scans other I2C buses:
-//! those are a machine's SMBus (memory, sensors), where a write can do
+//! those are a machine's `SMBus` (memory, sensors), where a write can do
 //! harm, and the connector's own `ddc` link is the only bus that is the
 //! screen's by the kernel's word.
 
@@ -188,6 +188,10 @@ fn no_bus(connector: &str) -> Error {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir or fixture cannot be made"
+    )]
     use super::*;
     use std::cell::RefCell;
     use std::os::unix::fs::symlink;
@@ -226,15 +230,15 @@ mod tests {
     /// A card with `connector`, its `ddc` link pointing at `target`.
     fn connector(root: &Path, dir: &str, target: Option<&str>) {
         let d = root.join("sys/class/drm").join(dir);
-        std::fs::create_dir_all(&d).unwrap();
+        std::fs::create_dir_all(&d).expect("connector dir");
         if let Some(t) = target {
-            symlink(t, d.join("ddc")).unwrap();
+            symlink(t, d.join("ddc")).expect("ddc link");
         }
     }
 
     #[test]
     fn the_bus_is_the_connectors_own_ddc_link() {
-        let t = tempfile::tempdir().unwrap();
+        let t = tempfile::tempdir().expect("temp dir");
         let f = Fake::default();
         connector(
             t.path(),
@@ -252,7 +256,7 @@ mod tests {
 
     #[test]
     fn a_connector_name_never_reaches_a_path_unchecked() {
-        let t = tempfile::tempdir().unwrap();
+        let t = tempfile::tempdir().expect("temp dir");
         let f = Fake::default();
         connector(t.path(), "card0-DP-1", Some("../../i2c-3"));
         let h = host(t.path(), &f);
@@ -274,7 +278,7 @@ mod tests {
 
     #[test]
     fn a_link_that_is_not_an_i2c_bus_is_no_bus() {
-        let t = tempfile::tempdir().unwrap();
+        let t = tempfile::tempdir().expect("temp dir");
         let f = Fake::default();
         connector(t.path(), "card0-DP-1", Some("../../i2c-"));
         connector(t.path(), "card0-DP-2", Some("../../i2c-3x"));
@@ -288,7 +292,7 @@ mod tests {
 
     #[test]
     fn two_cards_naming_one_connector_with_two_buses_is_no_answer() {
-        let t = tempfile::tempdir().unwrap();
+        let t = tempfile::tempdir().expect("temp dir");
         let f = Fake::default();
         connector(t.path(), "card0-DP-1", Some("../../i2c-3"));
         connector(t.path(), "card1-DP-1", Some("../../i2c-9"));
@@ -306,7 +310,7 @@ mod tests {
         );
         assert_eq!(
             parse_getvcp("VCP 10 C 128 255", BRIGHTNESS)
-                .unwrap()
+                .expect("a level")
                 .percent(),
             50
         );
@@ -357,15 +361,15 @@ mod tests {
 
     #[test]
     fn read_and_set_ask_that_bus_only() {
-        let t = tempfile::tempdir().unwrap();
+        let t = tempfile::tempdir().expect("temp dir");
         connector(t.path(), "card1-DP-1", Some("../../i2c-7"));
         let f = Fake {
             reply: "VCP 10 C 60 255\n".into(),
             ..Fake::default()
         };
         let h = host(t.path(), &f);
-        assert_eq!(read(&h, "DP-1").unwrap().percent(), 24);
-        let set_to = set(&h, "DP-1", 40).unwrap();
+        assert_eq!(read(&h, "DP-1").expect("a level").percent(), 24);
+        let set_to = set(&h, "DP-1", 40).expect("set");
         assert_eq!(
             set_to,
             Level {
@@ -376,7 +380,7 @@ mod tests {
         let calls = f.calls.borrow();
         assert_eq!(calls[0], ["--bus", "7", "--brief", "getvcp", "10"]);
         assert_eq!(
-            calls.last().unwrap(),
+            calls.last().expect("a call"),
             &["--bus", "7", "--brief", "--noverify", "setvcp", "10", "102"]
         );
         assert!(calls.iter().all(|c| c[..2] == ["--bus", "7"]));
@@ -384,7 +388,7 @@ mod tests {
 
     #[test]
     fn no_bus_runs_nothing() {
-        let t = tempfile::tempdir().unwrap();
+        let t = tempfile::tempdir().expect("temp dir");
         connector(t.path(), "card1-eDP-1", None);
         let f = Fake::default();
         let h = host(t.path(), &f);
@@ -395,7 +399,7 @@ mod tests {
 
     #[test]
     fn a_screen_that_does_not_say_its_level_is_unsupported_and_never_written() {
-        let t = tempfile::tempdir().unwrap();
+        let t = tempfile::tempdir().expect("temp dir");
         connector(t.path(), "card1-DP-1", Some("../../i2c-7"));
         let f = Fake {
             reply: "VCP 10 ERR\n".into(),
