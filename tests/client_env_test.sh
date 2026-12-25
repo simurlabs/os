@@ -29,6 +29,7 @@ done
 cat >"$bin/systemctl" <<'S'
 #!/usr/bin/env bash
 echo "$*" >>"$WORK/systemctl"
+echo "systemctl $*" >>"$WORK/order"
 for n in "${@:3}"; do echo "$n=${!n}" >>"$WORK/systemctl-env"; done
 S
 cat >"$bin/dbus-update-activation-environment" <<'S'
@@ -80,6 +81,8 @@ echo "$*" >"$WORK/restarted"
 S
 cat >"$bin/qs" <<'S'
 #!/usr/bin/env bash
+# An IPC call to the running shell is logged, never a start.
+if [[ $* == *" ipc call "* ]]; then echo "qs $*" >>"$WORK/order"; exit 0; fi
 env | sort >"$WORK/qs-env"
 if [[ -n ${DRAWS_IN_SOFTWARE:-} && ${LIBGL_ALWAYS_SOFTWARE:-} == 1 ]]; then
     echo '{"Virtual-1":{"levels":{"2":[{"namespace": "simurvan-rail"},{"namespace": "simurvan-island"}]}}}' >"$WORK/layers"
@@ -110,7 +113,7 @@ S
 chmod +x "$bin"/*
 
 fresh() {
-    rm -f -- "$work"/{systemctl,systemctl-env,dbus,child-env,hyprland-env,journal,journal-tags,layers,pkill,restarted,qs-env,notified,simurvan,simurvan-at-hyprland,entry-at-hyprland}
+    rm -f -- "$work"/{order,systemctl,systemctl-env,dbus,child-env,hyprland-env,journal,journal-tags,layers,pkill,restarted,qs-env,notified,simurvan,simurvan-at-hyprland,entry-at-hyprland}
 }
 E() { # E [VAR=value...] CMD...: with the stand-ins and nothing else
     env -i PATH="$bin:/usr/bin:/bin" WORK="$work" HOME="$work/home" SIMURVAN_SYS="$work/sys" \
@@ -311,6 +314,7 @@ check "shell on the screen: exit 0" test $? -eq 0
 check "nothing restarted" test ! -e "$work/restarted" -a ! -e "$work/pkill"
 check "the journal says when it showed, and nothing else" grep -qxE 'simurvan-shell-watch: the shell is on the screen \([0-9]+ s after the desktop started\)' "$work/journal"
 check "one line" test "$(wc -l <"$work/journal")" -eq 1
+check "0323: a shell on the screen is the polkit agent: no other agent started" bash -c '! grep -q hyprpolkitagent "$1/systemctl" 2>/dev/null' _ "$work"
 check "an old finding is over" test ! -e "$state"
 
 fresh
@@ -334,12 +338,14 @@ W
 check "nothing in software either: exit 1" test $? -eq 1
 check "says so" grep -q 'drew nothing in software rendering either' "$work/journal"
 check "kept as nothing" grep -qx "result	nothing" "$state"
+check "0323 (Greptile on #380): a shell that draws nothing gives up being the agent, then hyprpolkitagent asks" bash -c '[[ $(grep -E "ipc call|hyprpolkitagent" "$1/order" | paste -sd ,) == "qs -p /usr/share/simurvan/shell ipc call shell polkitAway,systemctl --user start hyprpolkitagent.service" ]]' _ "$work"
 
 fresh
 W SIMURVAN_CLIENT_SOFTWARE=1
 check "started in software already and nothing: exit 1" test $? -eq 1
 check "not restarted again" test ! -e "$work/restarted" -a ! -e "$work/pkill"
 check "says it" grep -q 'drew nothing, in software rendering too' "$work/journal"
+check "0323 (Greptile on #380): ... and here too, the shell first gives up being the agent" bash -c '[[ $(grep -E "ipc call|hyprpolkitagent" "$1/order" | paste -sd ,) == "qs -p /usr/share/simurvan/shell ipc call shell polkitAway,systemctl --user start hyprpolkitagent.service" ]]' _ "$work"
 
 # ---- shell-watch keeps the shell up for the session (ADR 0161, audit
 # RX-UI-11). Stand-ins that keep state: the shell runs while $WORK/qs-up
@@ -381,18 +387,27 @@ case $1 in
             : >"$WORK/qs-up"
         fi
         ;;
+    1)
+        # Started from elsewhere during the back-off (Graphite on #380).
+        if [[ -e $WORK/late-start ]]; then
+            rm -f -- "$WORK/late-start"
+            : >"$WORK/qs-up"
+        fi
+        ;;
     *) ;;
 esac
 S
 cat >"$sbin/qs" <<'S'
 #!/usr/bin/env bash
+if [[ $* == *" ipc call "* ]]; then echo "qs $*" >>"$WORK/order"; exit 0; fi
 echo "qs $*" >>"$WORK/starts"
+echo "qs" >>"$WORK/order"
 : >"$WORK/qs-up"
 S
 chmod +x "$sbin"/*
 up() { # up CRASHES: a fresh session, its shell up
     fresh
-    rm -rf -- "$work"/{sleeps,starts,crashes,qs-up,desktop-gone,other-start,run}
+    rm -rf -- "$work"/{sleeps,starts,crashes,qs-up,desktop-gone,other-start,late-start,run,order}
     mkdir -p "$work/run"
     echo "$1" >"$work/crashes"
     : >"$work/qs-up"
@@ -413,6 +428,9 @@ check "... once, through client-env, output to the journal" bash -c '[[ $(cat "$
 check "... after 1 s, and says so" bash -c '[[ $(grep -vxE "7|3|0\.5" "$1/sleeps") == 1 ]] && grep -qxF "simurvan-shell-watch: the desktop shell stopped; starting it again in 1 s" "$1/journal"' _ "$work"
 check "... with the login's handoff marked done (no second cover)" test -e "$work/run/simurvan-handoff-done"
 check "... and no notification" test ! -e "$work/notified"
+# Greptile on #380: while the shell is down, an agent outside it; stopped
+# again just before the shell starts, so the shell is the agent again.
+check "0323 (Greptile on #380): a stopped shell: hyprpolkitagent, then stopped just before the shell starts again" bash -c '[[ $(grep -E "hyprpolkitagent|^qs" "$1/order" | paste -sd ,) == "systemctl --user start hyprpolkitagent.service,systemctl --user stop hyprpolkitagent.service,qs" ]]' _ "$work"
 
 up 6
 SW
@@ -421,6 +439,7 @@ check "... after five starts" test "$(count starts)" -eq 5
 check "... 1, 2, 4, 8 and 16 s apart" test "$(delays)" = "1 2 4 8 16"
 check "... and a notification says so and how to get it back" grep -qF 'The desktop shell keeps stopping It stopped 6 times in a few minutes and is not started again. Log out and back in to start it.' "$work/notified"
 check "... and the journal" grep -qxF 'simurvan-shell-watch: the desktop shell stopped again after 5 starts in 600 s; it is not started again' "$work/journal"
+check "0323 (Greptile on #380): ... and hyprpolkitagent asks for passwords from then on" bash -c '[[ $(grep hyprpolkitagent "$1/order" | tail -1) == "systemctl --user start hyprpolkitagent.service" ]]' _ "$work"
 
 up 7
 SW SIMURVAN_SHELL_WINDOW=0
@@ -437,6 +456,15 @@ up 1
 : >"$work/other-start"
 SW
 check "RX-UI-11: a shell started again from elsewhere is left alone" bash -c '[[ ! -e $1/starts && ! -e $1/run/simurvan-handoff-done ]]' _ "$work"
+
+# Graphite on #380: a shell started from elsewhere during the back-off,
+# while hyprpolkitagent stood in: hyprpolkitagent stops and that shell is
+# asked to be the agent again (it may have tried while the other held it).
+up 1
+: >"$work/late-start"
+SW
+check "0323 (Graphite on #380): a shell started from elsewhere in the back-off is left alone" test ! -e "$work/starts"
+check "0323 (Graphite on #380): ... hyprpolkitagent stops and that shell is asked to be the agent again" bash -c '[[ $(grep -E "hyprpolkitagent|ipc call" "$1/order" | paste -sd ,) == "systemctl --user start hyprpolkitagent.service,systemctl --user stop hyprpolkitagent.service,qs -p /usr/share/simurvan/shell ipc call shell polkitBack" ]]' _ "$work"
 
 echo "$PASS passed, $FAIL failed"
 ((FAIL == 0))

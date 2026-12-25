@@ -4,6 +4,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Services.Polkit
 import qs.services
 import qs.bar
 import qs.panels
@@ -86,6 +87,36 @@ ShellRoot {
         model: shellRoot.drawNothing ? [] : Quickshell.screens
         DriveAsk {}
     }
+    // ADR 0323: the shell is the session's polkit agent: a program that
+    // asks for an administrator's password gets the shell's own card on the
+    // screen in use. Should the shell not become the agent (another agent
+    // holds the session), hyprpolkitagent is started in its place, so a
+    // password is never asked for with no one to ask it.
+    // A shell that runs but draws nothing is told so by its watchdog
+    // (bin/shell-watch, IPC polkitAway): it gives up being the agent, so
+    // a password is never asked for on a card no one can see.
+    property bool polkitHere: true
+    Loader {
+        id: polkit
+        active: shellRoot.polkitHere
+        sourceComponent: PolkitAgent {}
+    }
+    Timer {
+        interval: 5000
+        running: !shellRoot.drawNothing && shellRoot.polkitHere
+        onTriggered: if (!polkit.item || !polkit.item.isRegistered)
+            polkitFallback.running = true
+    }
+    Process {
+        id: polkitFallback
+        command: ["systemctl", "--user", "start", "hyprpolkitagent"]
+    }
+    Variants {
+        model: shellRoot.drawNothing ? [] : Quickshell.screens
+        PolkitAsk {
+            flow: polkit.item ? polkit.item.flow : null
+        }
+    }
     HandoffCover {}
 
     IpcHandler {
@@ -96,6 +127,18 @@ ShellRoot {
         function toggle(page: string): void { Ui.toggle(page); Ui.keysShown = true; }
         // The Simurvan menu (ADR 0188).
         function launcher(): void { Ui.launcher(); }
+        // ADR 0323: give up being the polkit agent (the watchdog, when the
+        // shell draws nothing); hyprpolkitagent asks instead.
+        function polkitAway(): void {
+            shellRoot.polkitHere = false;
+            polkitFallback.running = true;
+        }
+        // Be the agent again (the watchdog, once it has stopped the agent
+        // that stood in): the agent is made afresh and registers.
+        function polkitBack(): void {
+            shellRoot.polkitHere = false;
+            Qt.callLater(() => shellRoot.polkitHere = true);
+        }
         // A page inside the menu: appearance (ADR 0195).
         function menu(page: string): void {
             Ui.page = "";

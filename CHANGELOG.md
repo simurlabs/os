@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The shell asks for an administrator's password; ADR 0323)
+
+- An administrator's password is asked for by the shell itself: the screen dims and one card says what will be done and the exact action, shows who answers, and takes the password in the lock screen's field. hyprpolkitagent asks only while the shell cannot: when it is not the agent, while it is down, or when it was given up.
+- Tests: `tests/shell_logic_test.sh`, `tests/client_env_test.sh`, `tests/hypr_lua_check.py`.
+
 ### Added (The chosen screen's facts on the map card; ADR 0322)
 
 - With two or more screens, the Display panel's map card ends in one quiet row for the chosen screen: its resolution, its size in inches, its pixel density and its refresh rate.
