@@ -32,6 +32,9 @@ env	coreutils	base
 find	findutils	base
 findmnt	util-linux	base
 flock	util-linux	base
+fprintd-delete	fprintd	fprintd
+fprintd-enroll	fprintd	fprintd
+fprintd-list	fprintd	fprintd
 fwupdmgr	fwupd	fwupd
 getent	glibc	base
 greetd	greetd	greetd

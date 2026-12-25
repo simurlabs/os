@@ -751,6 +751,14 @@
    "group": "system"
   },
   {
+   "id": "shell:fingerprint",
+   "title": "Fingerprint",
+   "words": "fingerprint finger reader touch unlock biometric security",
+   "icon": "fingerprint",
+   "group": "system",
+   "when": "fingerprint"
+  },
+  {
    "id": "power:lock",
    "title": "Lock",
    "words": "lock screen",

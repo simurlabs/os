@@ -185,13 +185,13 @@ Singleton {
     onMenuPageChanged: if (!menuPage.startsWith("install") && menuPage !== "defaults") installBack = ""
     // The group the menu opens on ("" for the top; the IPC's `menu setup`).
     property string menuGroup: ""
-    onLauncherOpenChanged: { if (launcherOpen) themesOpen = false; else { menuPage = ""; menuGroup = ""; installWords = ""; installBack = ""; } }
+    onLauncherOpenChanged: { if (launcherOpen) { themesOpen = false; fingerprintOpen = false; } else { menuPage = ""; menuGroup = ""; installWords = ""; installBack = ""; } }
     // The Themes room is one surface among the others (ADR 0251): any of
     // them opening, by key, IPC or click, closes it (and puts back what it
     // was trying).
-    onBarModeChanged: if (barMode) themesOpen = false
-    onSwitcherChanged: if (switcher) themesOpen = false
-    onPageChanged: if (page !== "") themesOpen = false
+    onBarModeChanged: if (barMode) { themesOpen = false; fingerprintOpen = false; }
+    onSwitcherChanged: if (switcher) { themesOpen = false; fingerprintOpen = false; }
+    onPageChanged: if (page !== "") { themesOpen = false; fingerprintOpen = false; }
     function launcher() {
         root.themesOpen = false;
         root.page = "";
@@ -206,7 +206,21 @@ Singleton {
         root.switcher = false;
         root.barMode = false;
         root.launcherOpen = false;
+        root.fingerprintOpen = false;
         root.themesOpen = !root.themesOpen;
+    }
+    // The Fingerprint room (ADR 0325), from the menu's System group: one
+    // surface at a time, like the Themes room.
+    property bool fingerprintOpen: false
+    function fingerprint(on) {
+        if (on) {
+            root.page = "";
+            root.switcher = false;
+            root.barMode = false;
+            root.launcherOpen = false;
+            root.themesOpen = false;
+        }
+        root.fingerprintOpen = on;
     }
     function toggleSwitcher() {
         root.page = "";

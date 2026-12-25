@@ -72,6 +72,11 @@ ShellRoot {
         model: Quickshell.screens
         ThemeRoom {}
     }
+    // ADR 0325: the Fingerprint room, made once per screen like the Themes room.
+    Variants {
+        model: Quickshell.screens
+        FingerprintRoom {}
+    }
     // ADR 0193: what a key just changed, for a moment.
     Variants {
         model: shellRoot.drawNothing ? [] : Quickshell.screens

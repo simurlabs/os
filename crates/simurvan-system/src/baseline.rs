@@ -41,7 +41,7 @@ pub const BASE_KERNEL: [&str; 5] = [
 
 /// The rest of what is installed besides `installer/packages/base.txt`,
 /// after [`BASE_KERNEL`] and the CPU's microcode ([`base_packages`]).
-pub const BASE_TOOLS: [&str; 23] = [
+pub const BASE_TOOLS: [&str; 24] = [
     "btrfs-progs",
     "dosfstools",
     "cryptsetup",
@@ -93,6 +93,11 @@ pub const BASE_TOOLS: [&str; 23] = [
     // and unlock encrypted ones. Here, not in base.txt, until the aarch64
     // lock carries it (ADR 0224); with none the watcher waits.
     "udisks2",
+    // The fingerprint reader (ADR 0325): the Fingerprint room sets a
+    // finger with fprintd-enroll; libfprint drives the reader. Here, not in
+    // base.txt, until the aarch64 lock carries it (ADR 0224); with no
+    // reader the menu has no Fingerprint.
+    "fprintd",
 ];
 
 /// Packages installed besides `installer/packages/base.txt` on a machine
