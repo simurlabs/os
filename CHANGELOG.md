@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (README)
+
+- The README says what Simurvan is today, how to get it and what it needs, in a page; the list of every change lives here, in the changelog, and the old screenshots (from before the new desktop) are gone until new ones are taken.
+
 ### Added (The lock screen reads a finger; ADR 0326)
 
 - Once a finger is set (System, Fingerprint), the lock screen unlocks with it: a fingerprint glyph sits at the password field's right end, the line under the card reads "Type your password, or touch the reader" and then what the reader is doing, and a finger the reader does not know turns the field's edge to the danger colour with the reason. It is on only when fprintd answers within 2 seconds with a finger set, so a reader that hangs never holds the password field. Without a finger set nothing of it shows. The glyph is Simurvan Symbols, a small font drawn from the shell's own icon, so it takes the theme's colour. A failed unlock now gives hyprlock's reason (a finger, a password, a locked account) instead of always naming the password. A lock screen nobody changed takes the new look once; a changed one keeps its layout and still reads the finger. Caps Lock moves one line down.
