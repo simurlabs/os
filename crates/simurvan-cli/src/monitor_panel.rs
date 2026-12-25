@@ -81,6 +81,43 @@ pub struct Screen {
     pub turned_off: bool,
     /// Has the keyboard's focus now.
     pub focused: bool,
+    /// The screen's diagonal in inches, to a tenth (ADR 0321); `None`
+    /// when its EDID gives no size that fits its pixels.
+    pub inches: Option<f64>,
+    /// Its pixels per inch, whole, from its native mode and that size.
+    pub ppi: Option<u32>,
+}
+
+/// A screen's diagonal and pixel density (ADR 0321), from its native
+/// pixels `px` and its size `mm`, or `None` when the size cannot be the
+/// screen's: under 2 inches or over 400 diagonally (a projector, a
+/// placeholder), or a shape more than 10 % off its pixels' in either
+/// orientation (a size that is an aspect ratio, or a wrong timing). The
+/// pixels are taken as square, as every desktop screen's are.
+pub fn facts(px: (u32, u32), mm: (u32, u32)) -> Option<(f64, u32)> {
+    let (pw, ph) = (f64::from(px.0), f64::from(px.1));
+    let (mw, mh) = (f64::from(mm.0), f64::from(mm.1));
+    if pw <= 0.0 || ph <= 0.0 || mw <= 0.0 || mh <= 0.0 {
+        return None;
+    }
+    let inches = mw.hypot(mh) / 25.4;
+    if !(2.0..=400.0).contains(&inches) {
+        return None;
+    }
+    let shape = |a: f64, b: f64| (a / b) / (pw / ph);
+    let off = |r: f64| (r - 1.0).abs() <= 0.10;
+    if !off(shape(mw, mh)) && !off(shape(mh, mw)) {
+        return None;
+    }
+    let ppi = pw.hypot(ph) / inches;
+    // Whole tenths and whole dots; both far inside u32 and finite here.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a positive ppi under 100000, rounded"
+    )]
+    let ppi = ppi.round() as u32;
+    Some(((inches * 10.0).round() / 10.0, ppi))
 }
 
 /// A mode as hyprctl writes it: `2560x1440@143.97Hz`.
@@ -105,18 +142,15 @@ pub fn scales_for(w: u32, h: u32) -> Vec<u32> {
         .collect()
 }
 
-/// Each connected connector's native mode, from sysfs under `sys`
-/// (`class/drm/cardN-<connector>/modes`). The kernel sorts a connector's
+/// Each connected connector's native mode, from what sysfs shows
+/// ([`crate::machine::screens`]: `class/drm/cardN-<connector>/modes`). The kernel sorts a connector's
 /// modes with the preferred one first (`drm_mode_sort`): the panel's
 /// native timing on a real screen, the host window's size on a virtual
 /// GPU (vmwgfx, `virtio_gpu`), which also advertises standard modes far
 /// above it. A connector with no preferred mode lists its largest first,
 /// which caps nothing: the old behaviour.
-pub fn native_modes(sys: &Path) -> Vec<(String, (u32, u32))> {
-    crate::machine::screens(sys)
-        .into_iter()
-        .map(|s| (s.output, s.px))
-        .collect()
+pub fn native_modes(known: &[crate::machine::Screen]) -> Vec<(String, (u32, u32))> {
+    known.iter().map(|s| (s.output.clone(), s.px)).collect()
 }
 
 /// Whether a mode fits under the native one: neither side larger. Both
@@ -125,12 +159,67 @@ pub fn fits(w: u32, h: u32, native: (u32, u32)) -> bool {
     w <= native.0 && h <= native.1
 }
 
+/// A screen's modes for the panel: one per size and rate, capped at its
+/// native mode `nat` (ADR 0238) except the mode it has now, largest
+/// first; the mode now alone when hyprctl lists none.
+fn modes_of(m: &HyprMonitor, nat: Option<(u32, u32)>) -> Vec<Mode> {
+    let mut modes: Vec<Mode> = Vec::new();
+    for (w, h, hz) in m.available_modes.iter().filter_map(|s| parse_mode(s)) {
+        let hz = (hz * 100.0).round() / 100.0;
+        if modes
+            .iter()
+            .any(|x| x.width == w && x.height == h && (x.refresh - hz).abs() < 0.01)
+        {
+            continue;
+        }
+        modes.push(Mode {
+            width: w,
+            height: h,
+            refresh: hz,
+            scales: scales_for(w, h),
+        });
+    }
+    if let Some(n) = nat {
+        // The mode the screen has now stays listed even above the
+        // native one (a rule chosen before), so the panel shows it.
+        let now = |x: &Mode| {
+            x.width == m.width
+                && x.height == m.height
+                && (x.refresh - (m.refresh_rate * 100.0).round() / 100.0).abs() < 0.01
+        };
+        let capped: Vec<Mode> = modes
+            .iter()
+            .filter(|x| fits(x.width, x.height, n) || now(x))
+            .cloned()
+            .collect();
+        if capped.iter().any(|x| fits(x.width, x.height, n)) {
+            modes = capped;
+        }
+    }
+    if modes.is_empty() {
+        modes.push(Mode {
+            width: m.width,
+            height: m.height,
+            refresh: (m.refresh_rate * 100.0).round() / 100.0,
+            scales: scales_for(m.width, m.height),
+        });
+    }
+    modes.sort_by(|a, b| {
+        (u64::from(b.width) * u64::from(b.height))
+            .cmp(&(u64::from(a.width) * u64::from(a.height)))
+            .then(b.refresh.total_cmp(&a.refresh))
+    });
+    modes
+}
+
 /// The panel's view of hyprctl's screens: the modes deduplicated (one per
 /// size and rate), capped at each screen's native mode (ADR 0238, see
-/// [`native_modes`], read from `sys`), largest first, each with its
+/// [`native_modes`], read from `sys`, where each screen's EDID size is
+/// read too), largest first, each with its
 /// scales.
 pub fn screens(monitors: &[HyprMonitor], sys: &Path) -> Vec<Screen> {
-    let native = native_modes(sys);
+    let known = crate::machine::screens(sys);
+    let native = native_modes(&known);
     monitors
         .iter()
         .map(|m| {
@@ -139,52 +228,7 @@ pub fn screens(monitors: &[HyprMonitor], sys: &Path) -> Vec<Screen> {
                 .find(|(o, _)| *o == m.name)
                 .map(|(_, px)| *px)
                 .filter(|&(w, h)| w > 0 && h > 0);
-            let mut modes: Vec<Mode> = Vec::new();
-            for (w, h, hz) in m.available_modes.iter().filter_map(|s| parse_mode(s)) {
-                let hz = (hz * 100.0).round() / 100.0;
-                if modes
-                    .iter()
-                    .any(|x| x.width == w && x.height == h && (x.refresh - hz).abs() < 0.01)
-                {
-                    continue;
-                }
-                modes.push(Mode {
-                    width: w,
-                    height: h,
-                    refresh: hz,
-                    scales: scales_for(w, h),
-                });
-            }
-            if let Some(n) = nat {
-                // The mode the screen has now stays listed even above the
-                // native one (a rule chosen before), so the panel shows it.
-                let now = |x: &Mode| {
-                    x.width == m.width
-                        && x.height == m.height
-                        && (x.refresh - (m.refresh_rate * 100.0).round() / 100.0).abs() < 0.01
-                };
-                let capped: Vec<Mode> = modes
-                    .iter()
-                    .filter(|x| fits(x.width, x.height, n) || now(x))
-                    .cloned()
-                    .collect();
-                if capped.iter().any(|x| fits(x.width, x.height, n)) {
-                    modes = capped;
-                }
-            }
-            if modes.is_empty() {
-                modes.push(Mode {
-                    width: m.width,
-                    height: m.height,
-                    refresh: (m.refresh_rate * 100.0).round() / 100.0,
-                    scales: scales_for(m.width, m.height),
-                });
-            }
-            modes.sort_by(|a, b| {
-                (u64::from(b.width) * u64::from(b.height))
-                    .cmp(&(u64::from(a.width) * u64::from(a.height)))
-                    .then(b.refresh.total_cmp(&a.refresh))
-            });
+            let modes = modes_of(m, nat);
             // A screen that is off has no mode now (hyprctl gives 0x0):
             // the panel offers it back at its largest.
             let (width, height, refresh) = match modes.first() {
@@ -197,6 +241,13 @@ pub fn screens(monitors: &[HyprMonitor], sys: &Path) -> Vec<Screen> {
                 0 => 120,
                 s => s,
             };
+            // ADR 0321: the size from the connector's EDID, the pixels its
+            // native mode's (the screen's own), else the mode it has now.
+            let size = known
+                .iter()
+                .find(|s| s.output == m.name)
+                .and_then(|s| s.size)
+                .and_then(|mm| facts(nat.unwrap_or((m.width, m.height)), mm));
             let title = format!("{} {}", m.make.trim(), m.model.trim())
                 .trim()
                 .to_string();
@@ -228,6 +279,8 @@ pub fn screens(monitors: &[HyprMonitor], sys: &Path) -> Vec<Screen> {
                 main: false,
                 turned_off: false,
                 focused: m.focused,
+                inches: size.map(|f| f.0),
+                ppi: size.map(|f| f.1),
             }
         })
         .collect()
@@ -1398,6 +1451,59 @@ mod tests {
     /// A laptop with two screens beside it, as hyprctl 0.57 lists them:
     /// the laptop (id 0) at the left, a 4K screen in the middle that
     /// takes a variable rate and shows workspace 1, and a TV at the right.
+    /// An EDID whose base block says `cm` and whose first timing says
+    /// `mm` (ADR 0321).
+    fn edid(cm: (u8, u8), mm: (u16, u16)) -> Vec<u8> {
+        let mut e = vec![0u8; 128];
+        e[..8].copy_from_slice(&[0, 255, 255, 255, 255, 255, 255, 0]);
+        e[21] = cm.0;
+        e[22] = cm.1;
+        e[54] = 0x01;
+        e[55] = 0x1d;
+        let [wl, wh] = mm.0.to_le_bytes();
+        let [hl, hh] = mm.1.to_le_bytes();
+        e[66] = wl;
+        e[67] = hl;
+        e[68] = (wh << 4) | (hh & 0x0f);
+        e
+    }
+
+    #[test]
+    fn a_screen_s_diagonal_and_density_from_its_size_and_pixels() {
+        // ADR 0321: a 27-inch 4K screen (597 x 336 mm) is 163 ppi.
+        assert_eq!(facts((3840, 2160), (597, 336)), Some((27.0, 163)));
+        // A 14-inch 2880 x 1800 laptop panel (302 x 189 mm).
+        assert_eq!(facts((2880, 1800), (302, 189)), Some((14.0, 242)));
+        // Turned a quarter: the size read the other way round still fits.
+        assert_eq!(facts((2160, 3840), (597, 336)), Some((27.0, 163)));
+        // An aspect ratio in place of a size, or a shape that is not the
+        // pixels': none.
+        assert_eq!(facts((3840, 2160), (16, 9)), None);
+        assert_eq!(facts((3840, 2160), (400, 400)), None);
+        // A projector's nothing, and nonsense sizes.
+        assert_eq!(facts((1920, 1080), (0, 0)), None);
+        assert_eq!(facts((1920, 1080), (16000, 9000)), None);
+        assert_eq!(facts((0, 0), (597, 336)), None);
+    }
+
+    #[test]
+    fn the_panel_gets_each_screen_s_inches_and_ppi() {
+        let t = tempfile::tempdir().unwrap();
+        let sys = sys_with(t.path(), "DP-1", "3840x2160\n2560x1440\n");
+        std::fs::write(
+            t.path().join("class/drm/card0-DP-1/edid"),
+            edid((60, 34), (597, 336)),
+        )
+        .unwrap();
+        let all = screens(&mon(THREE), &sys);
+        let dp = all.iter().find(|s| s.name == "DP-1").unwrap();
+        assert_eq!((dp.inches, dp.ppi), (Some(27.0), Some(163)));
+        let tv = all.iter().find(|s| s.name == "HDMI-A-1").unwrap();
+        assert_eq!((tv.inches, tv.ppi), (None, None), "no EDID: no size said");
+        let json = serde_json::to_string(dp).unwrap();
+        assert!(json.contains("\"inches\":27.0") && json.contains("\"ppi\":163"));
+    }
+
     const THREE: &str = r#"[
       {"id":0,"name":"eDP-1","width":2880,"height":1800,"refreshRate":120.0,"x":0,"y":0,"scale":2.0,"availableModes":["2880x1800@120.00Hz","2880x1800@60.00Hz"],"mirrorOf":"none","activeWorkspace":{"id":3}},
       {"id":1,"name":"DP-1","make":"Dell","model":"U2723QE","width":3840,"height":2160,"refreshRate":60.0,"x":1440,"y":0,"scale":1.5,"availableModes":["3840x2160@60.00Hz","2560x1440@60.00Hz"],"mirrorOf":"none","vrr":true,"focused":true,"hardwareDetails":{"vrrCapable":true},"activeWorkspace":{"id":1}},
