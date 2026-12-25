@@ -83,6 +83,11 @@ pub const BASE_TOOLS: [&str; 22] = [
     // each only where it is installed.
     "bash-completion",
     "pkgfile",
+    // An external screen's brightness over DDC/CI (ADR 0314), asked on
+    // that screen's own bus only. Here, not in base.txt, until the aarch64
+    // lock carries it (ADR 0224); `simurvan monitors brightness` says so
+    // where it is missing.
+    "ddcutil",
     // Drives plugged in (ADR 0316): `simurvan drives watch` asks UDisks2
     // which drives may be mounted without asking and has it mount them
     // and unlock encrypted ones. Here, not in base.txt, until the aarch64

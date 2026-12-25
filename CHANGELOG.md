@@ -11,6 +11,15 @@ versioning: [SemVer](https://semver.org).
 - An encrypted stick waits for its passphrase; the shell asks for it (its prompt comes in a later change, with its design shown first). A wrong passphrase asks again.
 - `simurvan drives watch`, which the shell runs from its start; `udisks2` joins the base set.
 - Tests: `tests/drives_test.sh`; the watcher against a stand-in UDisks2 (`crates/simurvan-cli/tests/drives_bus.rs`).
+### Changed (The Keys sheet builds the rows in view; ADR 0315)
+
+- The Keys panel opens faster: it builds the keys you can see, and the rest as you scroll to them, instead of every key at once. It looks the same.
+- Tests: `tests/shell_keys_test.sh`; the list under Qt, `tests/keys_sheet_scroll_test.sh`.
+
+### Added (An external screen's brightness over DDC/CI; ADR 0314)
+
+- `simurvan monitors brightness DP-1` reads a screen's own brightness over its cable, and `… 40`, `+5` or `-5` sets it. Only that screen's bus is asked, never a scan; the person at the seat may open a graphics card's I2C buses only, never the chipset's. The Display panel's slider for it comes next.
+- Tests: `crates/simurvan-status/src/ddc.rs`, `tests/ddc_test.sh`.
 
 ### Added (Every panel opens within the budget; ADR 0313)
 
