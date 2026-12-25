@@ -29,6 +29,12 @@
 #   --root-image-mkfs says for PROFILE (release or fast, ADR 0037), SHIM
 #   preloaded into it and nothing else.
 #
+# root_programs TREE TABLE
+#   every program in TABLE (packaging/programs.tsv, ADR 0324) is in the
+#   built root TREE, in /usr/bin, so nothing the desktop runs is missing
+#   after an install without a network; prints each one that is not and
+#   fails.
+#
 # root_image_check OUT INSTALLER
 #   the image is a whole btrfs (btrfs check), labelled as step 4 labels
 #   the one it makes, with one subvolume for each the install mounts.
@@ -261,4 +267,18 @@ root_image_guard() {
         bad=1
     fi
     return "$bad"
+}
+
+root_programs() {
+    local tree=$1 table=$2 prog pkg by missing=0
+    [[ -d $tree/usr/bin ]] || { printf 'root-programs: no %s/usr/bin\n' "$tree" >&2; return 1; }
+    [[ -f $table ]] || { printf 'root-programs: no %s\n' "$table" >&2; return 1; }
+    while IFS=$'\t' read -r prog pkg by; do
+        [[ -z $prog || $prog == \#* ]] && continue
+        if [[ ! -x $tree/usr/bin/$prog ]]; then
+            printf 'root-programs: %s (from %s, through %s) is not in the built root\n' "$prog" "$pkg" "$by" >&2
+            missing=$((missing + 1))
+        fi
+    done <"$table"
+    ((missing == 0))
 }
