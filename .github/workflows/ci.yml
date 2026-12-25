@@ -559,6 +559,12 @@ jobs:
       # screen's words in its place, only while asked and Caps Lock is on.
       - name: The boot screen's Caps Lock hint (plymouthd in Xvfb, nine sizes)
         run: BOOT_CAPS_OUT=$PWD/boot-caps bash tests/boot_caps_test.sh
+      # ADR 0328: the boot screen's passphrase ask as Plymouth draws it: the
+      # ask's words and the keymap's letters (the initramfs hook run on a
+      # copy), a wrong passphrase, the disk opening until the root is
+      # mounted, another disk named.
+      - name: The boot screen's passphrase ask (plymouthd in Xvfb, five sizes)
+        run: BOOT_PASSPHRASE_OUT=$PWD/boot-passphrase bash tests/boot_passphrase_test.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -567,6 +573,7 @@ jobs:
             greeter.png
             boot-dots/*.png
             boot-caps/*.png
+            boot-passphrase/*.png
           if-no-files-found: ignore
       # setup-user (theme files, includes, migration) needs the binary too.
       - run: SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/iso_test.sh

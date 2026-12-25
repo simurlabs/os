@@ -14,7 +14,8 @@ saffron and in gilt, its halo, a mote of light, and the passphrase field
 (ADR 0072, 0179: the saffron hairline and its ember, and the login screen's
 dots drawn at every size a screen asks for; ADR 0091: its
 Caps Lock hint, in Inter from INTER_TTC, Inter 4.1's Inter.ttc as Arch's
-inter-font installs it); with GREETER_DIR (shell/greeter/art), the login
+inter-font installs it; ADR 0328: the ask's words and the console
+keymap's capitals, ask_art); with GREETER_DIR (shell/greeter/art), the login
 screen's images, the same bird and field (ADR 0072; no lock and no eye
 since 2026-12-10) and the bird and its halo in the light of each hour (ADR
 0082); and packaging/art/boot-art.sha256, which tests/boot_screen_test.sh
@@ -304,6 +305,7 @@ def plymouth(svg: Path, out: Path, inter: str) -> dict:
     for px, k in hint_ladder():
         words, _, _, _ = hint_words(inter, px, k * HINT_TRACK)
         one_colour(words, GILT).save(out / f"caps-{px}.png", optimize=True)
+    ask_art(out, inter)
     return {"simurgh.png": saffron, "gilt.png": gilt, "halo.png": halo, "mote.png": mote_img}
 
 
@@ -460,7 +462,7 @@ def hint_ladder() -> list:
     return sizes
 
 
-def hint_words(font_path: str, px: int, track: int) -> tuple:
+def hint_words(font_path: str, px: int, track: float, text: str = HINT_WORDS, colour=GILT) -> tuple:
     """The words as the login screen sets them: Inter Regular (`font_path`,
     Inter 4.1's Inter.ttc as Arch's inter-font installs it) at `px` pixels,
     shaped with HarfBuzz (Pillow's raqm layout, as Qt shapes: kerning), each
@@ -484,19 +486,142 @@ def hint_words(font_path: str, px: int, track: int) -> tuple:
     # rounded to a whole pixel (read at 2048 pixels, Inter's units per em,
     # where FreeType's rounding loses nothing).
     ascent = js_round(ImageFont.truetype(font_path, 2048, index=0).getmetrics()[0] * px / 2048)
-    pens = [big.getlength(HINT_WORDS[:i]) + i * track * HINT_SS for i in range(len(HINT_WORDS) + 1)]
+    pens = [big.getlength(text[:i]) + i * track * HINT_SS for i in range(len(text) + 1)]
     box_w = pens[-1] / HINT_SS
     pad = 2 * px
     canvas = Image.new("L", ((math.ceil(box_w) + 2 * pad) * HINT_SS, (2 * px + 2 * pad) * HINT_SS), 0)
     d = ImageDraw.Draw(canvas)
-    for i, c in enumerate(HINT_WORDS):
+    for i, c in enumerate(text):
         if c != " ":
             d.text((pad * HINT_SS + pens[i], (pad + ascent) * HINT_SS), c, font=big, fill=255, anchor="ls")
     alpha = canvas.reduce(HINT_SS)
     left, top, right, bottom = alpha.getbbox()
-    img = Image.new("RGBA", (right - left, bottom - top), GILT + (0,))
+    img = Image.new("RGBA", (right - left, bottom - top), colour + (0,))
     img.putalpha(alpha.crop((left, top, right, bottom)))
     return img, box_w, left - pad, top - pad
+
+
+# The boot screen's passphrase ask says what it asks and how it goes (ADR
+# 0328), in the login screen's two rows under the line (Hairline.qml): the
+# hint's row, gilt, says what is asked while nothing is typed ("Disk
+# passphrase", quieter than Caps Lock, which takes its place while on) and
+# "Opening" while the disk opens; the words' row, parchment, says a wrong
+# passphrase as the login screen says a wrong password, under the hint
+# when the hint shows. Drawn as the hint is, one image for each size.
+ASK_WORDS = "Disk passphrase"
+ASK_OPACITY = 0.55           # quieter than Caps Lock's 0.85: a word that waits
+OPEN_WORDS = "Opening"
+WRONG_WORDS = "Wrong passphrase"   # Conversation.js says "Wrong password"
+PARCHMENT = (0xB4, 0xAF, 0xA5)     # Zafaran.js parchment: the few words PAM says
+WORDS_SHARE = 1.55           # Hairline.qml: font.pixelSize Math.max(12, Math.round(dot * 1.55))
+WORDS_MIN = 12
+WORDS_TRACK = 0.5            # Hairline.qml: font.letterSpacing 0.5
+WORDS_OPACITY = 0.9          # Hairline.qml: opacity 0.9
+WORDS_GAP = 0.5              # Hairline.qml: the hint's height + Math.round(dot * 0.5) under it
+
+
+def words_geometry(width: int, height: int) -> dict:
+    """The words' row on a screen `width` x `height`, in its pixels, as
+    hint_geometry gives the hint's."""
+    k = hint_scale(height)
+    lay = greeter_layout(width / k, height / k)
+    return {"k": k, "px": k * max(WORDS_MIN, js_round(lay["dot"] * WORDS_SHARE)), "track": k * WORDS_TRACK,
+            "drop": k * js_round(lay["dot"] * HINT_DROP), "gap": k * js_round(lay["dot"] * WORDS_GAP)}
+
+
+def words_ladder() -> list:
+    """hint_ladder for the words' row."""
+    screens = [(h * 4, h) for h in SCREEN_HEIGHTS] + list(HINT_SCREENS)
+    sizes = sorted({(g["px"], g["k"]) for g in (words_geometry(w, h) for w, h in screens)})
+    if len({px for px, _ in sizes}) != len(sizes):
+        sys.exit("two of the words' sizes share a font size; wrong-<px>.png would not name one image")
+    return sizes
+
+
+def line_height(font_path: str, px: int) -> int:
+    """A line of Inter at `px` pixels as Qt sets a Text's height: the
+    font's ascent and descent, each rounded to a whole pixel (read at 2048
+    pixels, Inter's units per em)."""
+    asc, desc = ImageFont.truetype(font_path, 2048, index=0).getmetrics()
+    return js_round(asc * px / 2048) + js_round(desc * px / 2048)
+
+
+# The layout the boot types the passphrase in (ADR 0328): the console's
+# keymap (/etc/vconsole.conf KEYMAP, which Plymouth's own initramfs hook
+# copies in and types with), its name's letters in capitals at the line's
+# right end ("US", "DE"), gilt, one step quieter than the words. The
+# initramfs is built knowing it (simurvan-boot-keymap writes it into the
+# initramfs' copy of the script), so the script composes it from letters:
+# for each size, each capital in an image of its own (tag-<px>-<letter>.png),
+# a cell as wide as every other with its pen as far in, cut to the capitals'
+# height. One image each, not one sheet: Plymouth's Crop blends a sheet's
+# piece onto a blank image and darkens every edge pixel it copies.
+TAG_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+TAG_OPACITY = 0.5
+
+
+def tag_sheet(font_path: str, px: int, track: float) -> tuple:
+    """tag-<px>.png: TAG_LETTERS in Inter Regular at `px` pixels (as
+    hint_words draws), each at the left of a cell `cell` pixels wide, its
+    pen `pad` pixels in; every cell cropped to the capitals' ink, top to
+    bottom. Returns the sheet, the cell's width, the pad and each letter's
+    advance (with `track`), rounded to a whole pixel."""
+    big = ImageFont.truetype(font_path, px * HINT_SS, index=0, layout_engine=ImageFont.Layout.RAQM)
+    ascent = js_round(ImageFont.truetype(font_path, 2048, index=0).getmetrics()[0] * px / 2048)
+    pad = max(1, px // 4)
+    advances = [js_round(big.getlength(c) / HINT_SS + track) for c in TAG_LETTERS]
+    cell = max(advances) + 2 * pad
+    h = 2 * px
+    canvas = Image.new("L", (cell * len(TAG_LETTERS) * HINT_SS, h * HINT_SS), 0)
+    d = ImageDraw.Draw(canvas)
+    for i, c in enumerate(TAG_LETTERS):
+        d.text(((i * cell + pad) * HINT_SS, ascent * HINT_SS), c, font=big, fill=255, anchor="ls")
+    alpha = canvas.reduce(HINT_SS)
+    _, top, _, bottom = alpha.getbbox()
+    img = Image.new("RGBA", (alpha.width, bottom - top), GILT + (0,))
+    img.putalpha(alpha.crop((0, top, alpha.width, bottom)))
+    return img, cell, pad, advances
+
+
+def ask_art(out: Path, inter: str) -> None:
+    """The ask's words and the layout's letters (ADR 0328), at every size."""
+    for px, k in hint_ladder():
+        for name, text in (("ask", ASK_WORDS), ("opening", OPEN_WORDS)):
+            img, _, _, _ = hint_words(inter, px, k * HINT_TRACK, text)
+            one_colour(img, GILT).save(out / f"{name}-{px}.png", optimize=True)
+        sheet, cell, _, _ = tag_sheet(inter, px, k * HINT_TRACK)
+        for i, c in enumerate(TAG_LETTERS):
+            one_colour(sheet.crop((i * cell, 0, (i + 1) * cell, sheet.height)), GILT).save(
+                out / f"tag-{px}-{c}.png", optimize=True)
+    for px, k in words_ladder():
+        img, _, _, _ = hint_words(inter, px, k * WORDS_TRACK, WRONG_WORDS, PARCHMENT)
+        one_colour(img, PARCHMENT).save(out / f"wrong-{px}.png", optimize=True)
+
+
+def script_tables(inter: str) -> str:
+    """The lines simurvan.script holds for the ask's words and the
+    layout's letters (ADR 0328), from the images ask_art draws."""
+    lines = []
+    for i, (px, k) in enumerate(hint_ladder()):
+        row = []
+        for key, text in (("ASK", ASK_WORDS), ("OPEN", OPEN_WORDS)):
+            _, w, dx, dy = hint_words(inter, px, k * HINT_TRACK, text)
+            name = "ask" if key == "ASK" else "opening"
+            row.append(f"{key}_W[{i}] = {w!r}; {key}_DX[{i}] = {dx}; {key}_DY[{i}] = {dy}; "
+                       f"{key}_FILE[{i}] = \"{name}-{px}.png\";")
+        row.append(f"HINT_H[{i}] = {line_height(inter, px)};")
+        lines.append(" ".join(row))
+    for i, (px, k) in enumerate(hint_ladder()):
+        _, cell, pad, adv = tag_sheet(inter, px, k * HINT_TRACK)
+        lines.append(f"TAG_CELL[{i}] = {cell}; TAG_PAD[{i}] = {pad}; TAG_STEM[{i}] = \"tag-{px}-\";")
+        lines.append(" ".join(f"TAG_ADV[{i * len(TAG_LETTERS) + j}] = {a};" for j, a in enumerate(adv)))
+    ladder = words_ladder()
+    for i, (px, k) in enumerate(ladder):
+        _, w, dx, dy = hint_words(inter, px, k * WORDS_TRACK, WRONG_WORDS, PARCHMENT)
+        lines.append(f"WORDS_PX[{i}] = {px}; WORDS_K[{i}] = {k}; WRONG_W[{i}] = {w!r}; WRONG_DX[{i}] = {dx}; "
+                     f"WRONG_DY[{i}] = {dy}; WRONG_FILE[{i}] = \"wrong-{px}.png\";")
+    lines.append(f"WORDS_N = {len(ladder)};")
+    return "\n".join(lines) + "\n"
 
 
 def field_art() -> dict:

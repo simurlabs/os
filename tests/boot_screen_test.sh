@@ -131,7 +131,8 @@ allowed = {"fun password_callback(prompt, count) {", "typed = count;", "if (coun
 bad = [u for u in uses if u not in allowed]
 assert not bad, bad
 typed = [l.strip() for l in code.splitlines() if re.search(r"\btyped\b", l)]
-ok = {"typed = 0;", "typed = count;", "if (count != typed) {", "local.n = Math.Min(typed, dots_max);", "answered = typed > 0;"}
+ok = {"typed = 0;", "typed = count;", "if (count != typed) {", "local.n = Math.Min(typed, dots_max);", "answered = typed > 0;",
+      "} else if (asking && typed == 0 && !wrong && !hint_on) {"}
 bad = [u for u in typed if u not in ok]
 assert not bad, bad
 PY
@@ -161,7 +162,15 @@ check "the installed system lays the boot screen out in its own pixels too (Devi
 check "the real script in real Plymouth: tests/boot_dots_test.sh (its own job)" bash -c "
     test -x '$ROOT/tests/boot_dots_test.sh' && grep -qF 'bash tests/boot_dots_test.sh' '$ROOT/.github/workflows/ci.yml'"
 refuse "the theme draws no name, bar or text" \
-    grep -nE 'wordmark|Image\.Text|SetBootProgress.*bar|Image\("(light|thread)\.png"\)' "$PLY/simurvan.script"
+    grep -nE 'wordmark|SetBootProgress.*bar|Image\("(light|thread)\.png"\)' "$PLY/simurvan.script"
+# ADR 0328: Plymouth's font sets one thing, the name of a disk other than
+# Simurvan's root, which no image can carry; every other word is drawn.
+check "Plymouth's font sets only another disk's name" python3 - "$PLY/simurvan.script" <<'PY'
+import sys
+code = "\n".join(l.split("#", 1)[0] for l in open(sys.argv[1]).read().splitlines())
+uses = [l.strip() for l in code.splitlines() if "Image.Text" in l]
+assert uses == ['disk_image = Image.Text(disk, 0.941, 0.843, 0.612, 1, "Sans " + hint_px + "px");'], uses
+PY
 # ADR 0091: the login screen's Caps Lock hint, drawn for each size by
 # make-boot-art.py, asked only while a passphrase is asked and never once a
 # screen has gone (the keyboard Plymouth's script asks may have gone with
@@ -232,6 +241,105 @@ assert "hint.SetOpacity(HINT_OPACITY);" in show and "hint.SetOpacity(0);" in sho
 PY
 check "the real script in real Plymouth with Caps Lock: tests/boot_caps_test.sh (CI's Arch job)" bash -c "
     test -x '$ROOT/tests/boot_caps_test.sh' && grep -qF 'bash tests/boot_caps_test.sh' '$ROOT/.github/workflows/ci.yml'"
+# ADR 0328: the ask says what it asks ("Disk passphrase", quieter than
+# Caps Lock, which takes its row), the keymap it types in (its letters past
+# the line, written into the initramfs' copy by simurvan-boot-keymap), a
+# wrong passphrase in the login screen's words' row, and the disk opening
+# until the root is mounted.
+check "ADR 0328: the ask's words and the keymap's letters are make-boot-art.py's, at the sizes the script reads" python3 - "$ROOT" <<'PY'
+import importlib.util, re, struct, sys, glob, os
+root = sys.argv[1]
+spec = importlib.util.spec_from_file_location("a", root + "/packaging/art/make-boot-art.py")
+a = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(a)
+ply = root + "/system/usr/share/simurvan/boot/plymouth"
+script = open(ply + "/simurvan.script").read()
+hint = a.hint_ladder()
+words = a.words_ladder()
+def dims(f):
+    head = open(f"{ply}/{f}", "rb").read(24)
+    return struct.unpack(">II", head[16:24])
+for key, name in (("ASK", "ask"), ("OPEN", "opening")):
+    rows = re.findall(key + r'_W\[(\d+)\] = ([0-9.]+); ' + key + r'_DX\[\d+\] = (\d+); ' + key + r'_DY\[\d+\] = (\d+); '
+                      + key + r'_FILE\[\d+\] = "([^"]+)";', script)
+    assert [r[4] for r in rows] == [f"{name}-{px}.png" for px, _ in hint], (key, rows)
+    assert [int(r[0]) for r in rows] == list(range(len(hint)))
+    for r in rows:
+        w, h = dims(r[4])
+        assert int(r[2]) + w <= float(r[1]) + 1, r
+    assert sorted(os.path.basename(p) for p in glob.glob(f"{ply}/{name}-*.png")) == sorted(r[4] for r in rows)
+assert len(re.findall(r"HINT_H\[\d+\] = \d+;", script)) == len(hint)
+rows = re.findall(r'WORDS_PX\[(\d+)\] = (\d+); WORDS_K\[\d+\] = (\d+); WRONG_W\[\d+\] = ([0-9.]+); WRONG_DX\[\d+\] = (\d+); '
+                  r'WRONG_DY\[\d+\] = (\d+); WRONG_FILE\[\d+\] = "([^"]+)";', script)
+assert [(int(r[1]), int(r[2]), r[6]) for r in rows] == [(px, k, f"wrong-{px}.png") for px, k in words], rows
+assert f"WORDS_N = {len(rows)};" in script
+assert sorted(os.path.basename(p) for p in glob.glob(f"{ply}/wrong-*.png")) == sorted(r[6] for r in rows)
+stems = re.findall(r'TAG_CELL\[(\d+)\] = (\d+); TAG_PAD\[\d+\] = (\d+); TAG_STEM\[\d+\] = "([^"]+)";', script)
+assert [s[3] for s in stems] == [f"tag-{px}-" for px, _ in hint], stems
+for i, (_, cell, _, stem) in enumerate(stems):
+    for c in a.TAG_LETTERS:
+        w, h = dims(f"{stem}{c}.png")
+        assert w == int(cell), (stem, c, w, cell)
+assert len(re.findall(r"TAG_ADV\[\d+\] = \d+;", script)) == 26 * len(hint)
+assert len(glob.glob(f"{ply}/tag-*.png")) == 26 * len(hint)
+# The tests' sizes each have their words drawn.
+for size in ("1366x768", "1920x1080", "2560x1440", "3840x2160", "1200x1920"):
+    w, h = (int(v) for v in size.split("x"))
+    assert (a.words_geometry(w, h)["px"], a.words_geometry(w, h)["k"]) in words, size
+PY
+check "ADR 0328: the words and their light are the login screen's (Greeter.qml, Hairline.qml, Zafaran.js)" bash -c "
+    a='$ROOT/packaging/art/make-boot-art.py' f='$PLY/simurvan.script' q='$ROOT/shell/greeter/Hairline.qml' z='$ROOT/shell/greeter/Zafaran.js'
+    grep -qF ': \"Wrong password\";' '$ROOT/shell/greeter/Conversation.js' && grep -q '^WRONG_WORDS = \"Wrong passphrase\" ' \"\$a\" &&
+    grep -qF 'var parchment = \"#B4AFA5\";' \"\$z\" && grep -q '^PARCHMENT = (0xB4, 0xAF, 0xA5) ' \"\$a\" &&
+    grep -qF 'font.pixelSize: Math.max(12, Math.round(field.layout.dot * 1.55))' \"\$q\" && grep -q '^WORDS_SHARE = 1.55 ' \"\$a\" &&
+    grep -qF 'local.wpx = local.k * Math.Max(12, round(local.dot * 1.55));' \"\$f\" &&
+    grep -qF 'font.letterSpacing: 0.5' \"\$q\" && grep -q '^WORDS_TRACK = 0.5 ' \"\$a\" &&
+    grep -qF 'opacity: field.words !== \"\" && !field.going ? 0.9 : 0' \"\$q\" && grep -q '^WORDS_OPACITY = 0.9 ' \"\$a\" && grep -qx 'WORDS_OPACITY = 0.9;' \"\$f\" &&
+    grep -qF 'hint.height + Math.round(field.layout.dot * 0.5)' \"\$q\" && grep -qF 'words_gap = local.k * round(local.dot * 0.5);' \"\$f\" &&
+    grep -q '^ASK_OPACITY = 0.55 ' \"\$a\" && grep -qx 'SAYS_OPACITY = 0.55;' \"\$f\" &&
+    grep -q '^TAG_OPACITY = 0.5\$' \"\$a\" && grep -qx 'TAG_OPACITY = 0.5;' \"\$f\""
+check "ADR 0328: the root's ask is told by the volume the installer names (simurvan)" bash -c "
+    grep -qF 'pub const MAPPER: &str = \"simurvan\";' '$ROOT/crates/simurvan-install-core/src/steps.rs' &&
+    grep -qF 'if (prompt.SubString(local.open + 1, local.to - 1) == \"simurvan\") {' '$PLY/simurvan.script'"
+check "ADR 0328: the theme as packaged names no keymap (the initramfs' copy does)" \
+    test "$(grep -c '^BOOT_KEYMAP = ' "$PLY/simurvan.script")-$(grep -c '^BOOT_KEYMAP = "";$' "$PLY/simurvan.script")" = 1-1
+check "ADR 0328: the opening ends with the root mounted, another ask, or Plymouth quitting" python3 - "$PLY/simurvan.script" <<'PY'
+import re, sys
+code = "\n".join(l.split("#", 1)[0].rstrip() for l in open(sys.argv[1]).read().splitlines())
+assert "Plymouth.SetRootMountedFunction(root_mounted_callback);" in code
+rm = re.search(r"fun root_mounted_callback\(\) \{\n(.*?)\n\}", code, re.S).group(1)
+assert "opening_until = t;" in rm, rm
+pw = re.search(r"fun password_callback\(prompt, count\) \{\n(.*?)\n\}", code, re.S).group(1)
+assert re.search(r"if \(opening\) \{\s*opening = 0;\s*spark_hide\(\);", pw), pw
+q = re.search(r"fun quit_callback\(\) \{\n(.*?)\n\}", code, re.S).group(1)
+assert "opening = 0;" in q and "field_hide();" in q, q
+assert re.search(r"^OPEN_MAX = \d+;$", code, re.M)
+refresh = re.search(r"fun refresh_callback\(\) \{\n(.*?)\n\}", code, re.S).group(1)
+assert refresh.index("opening_draw();") < refresh.index("if (still) {"), refresh
+PY
+kh=$ROOT/system/etc/initcpio/install/simurvan-boot-keymap
+keymap_hook() {
+    local dir=$1 conf=$2 theme
+    theme=$dir/usr/share/plymouth/themes/simurvan
+    mkdir -p "$theme" && cp "$PLY/simurvan.script" "$theme/"
+    printf '%s' "$conf" >"$dir/vconsole.conf"
+    BUILDROOT=$dir SIMURVAN_VCONSOLE=$dir/vconsole.conf bash -c ". '$kh'; build" && grep '^BOOT_KEYMAP = ' "$theme/simurvan.script"
+}
+khd=$(mktemp -d)
+check "ADR 0328: simurvan-boot-keymap writes the console's keymap into the initramfs' copy" \
+    test "$(keymap_hook "$khd/a" $'FONT=simurvan\nKEYMAP=us\n')" = 'BOOT_KEYMAP = "us";'
+check "... the last KEYMAP=, quotes taken off" \
+    test "$(keymap_hook "$khd/b" $'KEYMAP=us\nKEYMAP="de-latin1"\n')" = 'BOOT_KEYMAP = "de-latin1";'
+check "... a keymap with other signs reaches the script as none" \
+    test "$(keymap_hook "$khd/c" $'KEYMAP=us";x="\n')" = 'BOOT_KEYMAP = "";'
+check "... no Plymouth theme in the image: nothing done" \
+    bash -c "mkdir -p '$khd/d' && BUILDROOT='$khd/d' bash -c \". '$kh'; build\" && test -z \"\$(ls -A '$khd/d')\""
+check "... the theme in the system untouched" grep -qx 'BOOT_KEYMAP = "";' "$PLY/simurvan.script"
+rm -rf -- "$khd"
+check "ADR 0328: mkinitcpio runs it after every hook, Plymouth's too (a drop-in read after simurvan.conf)" \
+    grep -qx 'HOOKS+=(simurvan-boot-keymap)' "$ROOT/system/etc/mkinitcpio.conf.d/zz-simurvan-boot-keymap.conf"
+check "ADR 0328: the real script in real Plymouth: tests/boot_passphrase_test.sh (CI's Arch job)" bash -c "
+    test -x '$ROOT/tests/boot_passphrase_test.sh' && grep -qF 'bash tests/boot_passphrase_test.sh' '$ROOT/.github/workflows/ci.yml'"
 check "the screen is Zafaran night, rgb(26, 29, 36)" bash -c "
     grep -qx 'Window.SetBackgroundTopColor(0.102, 0.114, 0.141);' '$PLY/simurvan.script' &&
     grep -qx 'Window.SetBackgroundBottomColor(0.102, 0.114, 0.141);' '$PLY/simurvan.script'"

@@ -30,6 +30,7 @@ The words are drawn from Inter 4.1's Inter.ttc (make-boot-art.py
 INTER_TTC_SHA256): BOOT_CAPS_INTER=FILE, else Arch's inter-font's.
 """
 import os
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -62,22 +63,37 @@ def check(name, ok, detail=""):
         print(f"FAIL {name}" + (f": {detail}" if detail else ""), flush=True)
 
 
-def expected(width, height):
+# Each of the boot screen's words (ADR 0091, 0328): its image's name, its
+# text, its opacity, its colour and its row (the hint's, or the words'
+# under it).
+KINDS = {
+    "caps": ("caps", art.HINT_WORDS, art.HINT_OPACITY, art.GILT, "hint"),
+    "ask": ("ask", art.ASK_WORDS, art.ASK_OPACITY, art.GILT, "hint"),
+    "opening": ("opening", art.OPEN_WORDS, art.ASK_OPACITY, art.GILT, "hint"),
+    "wrong": ("wrong", art.WRONG_WORDS, art.WORDS_OPACITY, art.PARCHMENT, "words"),
+}
+
+
+def expected(width, height, kind="caps", below_hint=False):
     """The words as the login screen places them on this screen, drawn as
     the boot screen draws them: the image the script picks, at the place
-    it puts it, mixed over the night at HINT_OPACITY."""
-    g = art.hint_geometry(width, height)
+    it puts it, mixed over the night at its opacity. `below_hint`: the
+    words' row while the hint shows, under it (Hairline.qml)."""
+    name, text, opacity, colour, row = KINDS[kind]
+    hint_g = art.hint_geometry(width, height)
+    g = hint_g if row == "hint" else art.words_geometry(width, height)
     # The field as the script lays it out: the login screen's at scale k,
     # every length k pixels a unit (boot_field).
     field = art.boot_field(width, height)
-    ladder = art.hint_ladder()
+    ladder = art.hint_ladder() if row == "hint" else art.words_ladder()
+    track = art.HINT_TRACK if row == "hint" else art.WORDS_TRACK
     pick = next((i for i, s in enumerate(ladder) if s == (g["px"], g["k"])), None)
     exact = pick is not None
     if not exact:
         pick = next((i for i, (px, _) in enumerate(ladder) if px >= g["px"]), len(ladder) - 1)
     px, k = ladder[pick]
-    _, box_w, dx, dy = art.hint_words(INTER, px, k * art.HINT_TRACK)
-    words = Image.open(ROOT / f"system/usr/share/simurvan/boot/plymouth/caps-{px}.png").convert("RGBA")
+    _, box_w, dx, dy = art.hint_words(INTER, px, k * track, text, colour)
+    words = Image.open(ROOT / f"system/usr/share/simurvan/boot/plymouth/{name}-{px}.png").convert("RGBA")
     if not exact:
         f = g["px"] / px
         words = words.resize((art.js_round(words.width * f), art.js_round(words.height * f)), Image.BILINEAR)
@@ -85,13 +101,15 @@ def expected(width, height):
     thick = field["thick"]
     x = art.js_round(width / 2 - box_w / 2) + dx
     y = field["lineY"] + g["drop"] + dy
+    if below_hint:
+        y += art.line_height(INTER, hint_g["px"]) + g["gap"]
     alpha = words.getchannel("A").load()
     mix = Image.new("RGB", words.size, NIGHT)
     px_ = mix.load()
     for j in range(words.height):
         for i in range(words.width):
-            a = alpha[i, j] / 255 * art.HINT_OPACITY
-            px_[i, j] = tuple(round(NIGHT[c] + (art.GILT[c] - NIGHT[c]) * a) for c in range(3))
+            a = alpha[i, j] / 255 * opacity
+            px_[i, j] = tuple(round(NIGHT[c] + (colour[c] - NIGHT[c]) * a) for c in range(3))
     return {"x": x, "y": y, "w": words.width, "h": words.height, "mix": mix, "exact": exact,
             "line_y": field["lineY"], "thick": thick, "g": g}
 
@@ -155,7 +173,10 @@ def run(width, height, out, preload):
         ply.key("Caps_Lock")
         ply.ask()
         off = ply.shot("c1-off")
-        check(f"{tag}: asked, Caps Lock off: nothing under the line", is_night(under_line(off, e)))
+        ask = expected(width, height, "ask")
+        # ADR 0328: what is asked, while nothing is typed and Caps Lock is off.
+        check(f"{tag}: asked, Caps Lock off: the ask's words under the line, pixel for pixel",
+              words_match(off, ask)[0], f"worst {words_match(off, ask)[1]}")
         check(f"{tag}: Caps Lock is asked while a passphrase is asked", asks(log) > 0)
         ply.key("Caps_Lock")
         on = ply.shot("c2-on")
@@ -170,9 +191,13 @@ def run(width, height, out, preload):
         else:
             check(f"{tag}: the words are centred (their ink within a pixel of the middle)", False, "no ink")
         changed = ImageChops.difference(on, off).getbbox()
-        inside = changed is not None and changed[0] >= e["x"] and changed[2] <= e["x"] + e["w"] \
-            and changed[1] >= e["y"] and changed[3] <= e["y"] + e["h"]
+        # Caps Lock takes the hint's row from the ask's words (ADR 0328).
+        left, top = min(e["x"], ask["x"]), min(e["y"], ask["y"])
+        right, bottom = max(e["x"] + e["w"], ask["x"] + ask["w"]), max(e["y"] + e["h"], ask["y"] + ask["h"])
+        inside = changed is not None and changed[0] >= left and changed[2] <= right \
+            and changed[1] >= top and changed[3] <= bottom
         check(f"{tag}: nothing but the words changed (the dots, the line, the bird)", inside, str(changed))
+        check(f"{tag}: Caps Lock on: the ask's words give way to it", not words_match(on, ask)[0])
         check(f"{tag}: the dots and the line are the same pixels",
               ImageChops.difference(on.crop(band_box), off.crop(band_box)).getbbox() is None)
         time.sleep(1.2)
@@ -189,7 +214,8 @@ def run(width, height, out, preload):
         time.sleep(1.2)
         ply.key("Caps_Lock")
         typed_off = ply.shot("c4-typed-off")
-        check(f"{tag}: Caps Lock off: the words gone", is_night(under_line(typed_off, e)))
+        check(f"{tag}: Caps Lock off: the words gone",
+              is_night(under_line(typed_off, e).crop((0, 0, e["x"] + e["w"] + 1, under_line(typed_off, e).height))))
         changed = ImageChops.difference(typed_off, ply.shot("c4-typed-off-again")).getbbox()
         check(f"{tag}: Caps Lock's key changes nothing else (no character, no dot)", changed is None, str(changed))
         check(f"{tag}: the dots as they were with them shown",
@@ -204,12 +230,19 @@ def run(width, height, out, preload):
         check(f"{tag}: wrong, Caps Lock on: no dot, the line ember",
               bw.dot_boxes(wrong, f) == [] and bw.line_extent(wrong, f, ember=True) is not None)
         check(f"{tag}: wrong, Caps Lock on: the words", words_match(wrong, e)[0])
+        below = expected(width, height, "wrong", below_hint=True)
+        check(f"{tag}: wrong, Caps Lock on: \"Wrong passphrase\" under them (ADR 0328)", words_match(wrong, below)[0],
+              f"worst {words_match(wrong, below)[1]}")
         # Given in: gone, and no longer asked.
         ply.type(1)
         ply.key("Return")
         time.sleep(0.4)
         gone = ply.shot("c6-answered")
-        check(f"{tag}: answered: nothing under the line, Caps Lock still on", is_night(under_line(gone, e)))
+        check(f"{tag}: answered: the Caps Lock words gone, Caps Lock still on", not words_match(gone, e)[0])
+        # The root mounted (ADR 0328): the opening fades and nothing stays.
+        subprocess.run(["plymouth", "update-root-fs", "--new-root-dir=/"], env=ply.env)
+        time.sleep(0.8)
+        check(f"{tag}: root mounted: nothing under the line", is_night(under_line(ply.shot("c6-mounted"), e)))
         n = asks(log)
         time.sleep(0.5)
         check(f"{tag}: answered: Caps Lock no longer asked", asks(log) == n, f"{n} then {asks(log)}")
