@@ -73,7 +73,8 @@ Learned from another project's watcher, and kept:
    reading of the reply it waits for), and nothing the worker knows
    changes under it: no look at a drive begun before an unlock or a
    removal finishes after it. A call UDisks2 never answers ends after
-   2 min.
+   2 min. The bus itself closing ends the watcher (exit 3), so the shell
+   starts it again.
 7. **The shell's part**, `Drives.qml`: holds the drives asking (`asks`:
    id, device, label), the last mounted and the last refusal, and sends
    answers; a cancel takes a question away. It shows nothing yet: the prompt for a passphrase, and any

@@ -215,6 +215,17 @@ impl Watch {
     fn quiet_for(&self, d: Duration) -> Option<serde_json::Value> {
         self.lines.recv_timeout(d).ok()
     }
+    /// Whether the watcher ended within `d`, and with what.
+    fn ends_within(&mut self, d: Duration) -> Option<std::process::ExitStatus> {
+        let until = std::time::Instant::now() + d;
+        while std::time::Instant::now() < until {
+            if let Ok(Some(st)) = self.child.try_wait() {
+                return Some(st);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        None
+    }
     fn say(&mut self, s: &str) {
         writeln!(self.stdin, "{s}").unwrap();
     }
@@ -257,7 +268,7 @@ fn plain(device: &str, label: &str, auto: bool, system: bool) -> Block {
 
 #[test]
 fn drives_are_mounted_and_unlocked_through_the_person() {
-    let Some((_bus, addr)) = bus() else {
+    let Some((daemon, addr)) = bus() else {
         eprintln!("skip: no dbus-daemon");
         return;
     };
@@ -452,4 +463,12 @@ fn drives_are_mounted_and_unlocked_through_the_person() {
             .count(),
         1
     );
+
+    // The bus itself closes (Greptile on #373): the watcher ends, so the
+    // shell starts it again, rather than waiting on nothing.
+    drop(daemon);
+    let st = w
+        .ends_within(Duration::from_secs(5))
+        .expect("the watcher ends");
+    assert!(!st.success(), "ends with an error: {st:?}");
 }

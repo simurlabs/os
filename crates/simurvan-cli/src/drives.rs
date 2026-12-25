@@ -390,6 +390,9 @@ enum Work {
     Scan,
     /// `UDisks2` left the bus.
     Gone,
+    /// The bus itself closed: the watcher ends, and the shell starts it
+    /// again (it waits for the bus to come back).
+    Closed,
 }
 
 /// `simurvan drives watch`.
@@ -444,9 +447,10 @@ pub fn run() -> ExitCode {
         std::thread::spawn(move || {
             for msg in events.flatten() {
                 if tx.send(Work::Signal(msg)).is_err() {
-                    break;
+                    return;
                 }
             }
+            let _ = tx.send(Work::Closed);
         });
     }
     {
@@ -460,9 +464,10 @@ pub fn run() -> ExitCode {
                     Work::Gone
                 };
                 if tx.send(w).is_err() {
-                    break;
+                    return;
                 }
             }
+            let _ = tx.send(Work::Closed);
         });
     }
     {
@@ -493,6 +498,10 @@ pub fn run() -> ExitCode {
                 out(&json!({"waiting": "udisks"}));
             }
             Work::Answer(a) => answer(&conn, a, &mut qs),
+            Work::Closed => {
+                eprintln!("error: the system bus closed");
+                return ExitCode::from(3);
+            }
         }
     }
     ExitCode::SUCCESS
