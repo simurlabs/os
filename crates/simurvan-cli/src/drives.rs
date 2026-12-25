@@ -75,6 +75,11 @@ pub struct Block {
     /// hints are the ones that count (the cleartext device has none of its
     /// own).
     pub backing: Option<String>,
+    /// What the card calls it: the drive's vendor and model (ADR 0318);
+    /// empty when `UDisks2` names no drive.
+    pub name: String,
+    /// The drive's size in bytes, else the block's; 0 when unknown.
+    pub size: u64,
 }
 
 /// What is done with a block.
@@ -187,7 +192,53 @@ pub fn block_of(ifaces: &HashMap<String, HashMap<String, OwnedValue>>) -> Option
         encrypted: crypt.is_some(),
         unlocked: crypt.and_then(|c| get_path(c, "CleartextDevice")).is_some(),
         backing: get_path(b, "CryptoBackingDevice"),
+        name: String::new(),
+        size: b
+            .get("Size")
+            .and_then(|v| u64::try_from(v.try_clone().ok()?).ok())
+            .unwrap_or(0),
     })
+}
+
+/// A drive's name from its vendor and model as `UDisks2` gives them
+/// (padded with spaces, often): both, one, or none.
+pub fn drive_name(vendor: &str, model: &str) -> String {
+    let words: Vec<&str> = vendor
+        .split_whitespace()
+        .chain(model.split_whitespace())
+        .collect();
+    words.join(" ")
+}
+
+const I_DRIVE: &str = "org.freedesktop.UDisks2.Drive";
+
+/// `block` named and sized by its drive in `all`, when it has one.
+fn with_drive(
+    mut block: Block,
+    ifaces: &HashMap<String, HashMap<String, OwnedValue>>,
+    all: &HashMap<String, HashMap<String, HashMap<String, OwnedValue>>>,
+) -> Block {
+    let drive = ifaces
+        .get(I_BLOCK)
+        .and_then(|b| get_path(b, "Drive"))
+        .and_then(|d| all.get(&d))
+        .and_then(|d| d.get(I_DRIVE));
+    if let Some(d) = drive {
+        let text = |k: &str| {
+            d.get(k)
+                .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
+                .unwrap_or_default()
+        };
+        block.name = drive_name(&text("Vendor"), &text("Model"));
+        let size = d
+            .get("Size")
+            .and_then(|v| u64::try_from(v.try_clone().ok()?).ok())
+            .unwrap_or(0);
+        if size > 0 {
+            block.size = size;
+        }
+    }
+    block
 }
 
 /// A line of stdin: `<id> unlock <passphrase>` or `<id> no`. The passphrase is
@@ -305,8 +356,12 @@ fn read_block(conn: &zbus::blocking::Connection, path: &str) -> Option<Block> {
         .build()
         .ok()?;
     let all = om.get_managed_objects().ok()?;
-    let (_, ifaces) = all.iter().find(|(p, _)| p.as_str() == path)?;
-    block_of(&props_of(ifaces))
+    let all: HashMap<String, HashMap<String, HashMap<String, OwnedValue>>> = all
+        .iter()
+        .map(|(p, i)| (p.as_str().to_owned(), props_of(i)))
+        .collect();
+    let ifaces = all.get(path)?;
+    block_of(ifaces).map(|b| with_drive(b, ifaces, &all))
 }
 
 /// The block whose hints count for `block` at `path`.
@@ -380,7 +435,15 @@ fn why(e: &zbus::Error) -> String {
     }
 }
 
-fn handle(conn: &zbus::blocking::Connection, path: &str, qs: &mut Questions) {
+/// A block looked at: mounted, asked about, or left. `refused_by`: the
+/// drive that just refused a passphrase at this path; the ask says
+/// `again` only while that same drive is the one read here (ADR 0318).
+fn handle(
+    conn: &zbus::blocking::Connection,
+    path: &str,
+    qs: &mut Questions,
+    refused_by: Option<&Block>,
+) {
     if !path.starts_with(BLOCKS) {
         return;
     }
@@ -394,8 +457,9 @@ fn handle(conn: &zbus::blocking::Connection, path: &str, qs: &mut Questions) {
         Action::Mount => mount(conn, path, &block),
         Action::AskUnlock => {
             if let Some(id) = qs.ask(path, &block) {
+                let again = asks_again(refused_by, &block);
                 out(
-                    &json!({"ask": "unlock", "id": id, "device": block.device, "label": block.label}),
+                    &json!({"ask": "unlock", "id": id, "device": block.device, "label": block.label, "name": block.name, "size": block.size, "again": again}),
                 );
             }
         }
@@ -403,9 +467,38 @@ fn handle(conn: &zbus::blocking::Connection, path: &str, qs: &mut Questions) {
     }
 }
 
-fn unlock(conn: &zbus::blocking::Connection, path: &str, block: &Block, pass: String) -> bool {
+/// How an Unlock ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tried {
+    Opened,
+    /// The drive refused the passphrase.
+    Refused,
+    /// Anything else: not allowed, no answer, no drive (review on #377:
+    /// only a refusal is said to be the passphrase's fault).
+    Failed,
+}
+
+/// `UDisks2`'s own word for an Unlock that ran and did not open the
+/// container: `Error.Failed` (cryptsetup's "No key available"). Not being
+/// allowed (`NotAuthorized…`), a cancel, or a call never answered is not
+/// a refusal of the passphrase.
+const REFUSED: &str = "org.freedesktop.UDisks2.Error.Failed";
+
+/// Whether an Unlock's error is the passphrase refused ([`REFUSED`]).
+fn refused(e: &zbus::Error) -> bool {
+    matches!(e, zbus::Error::MethodError(name, _, _) if name.as_str() == REFUSED)
+}
+
+/// Whether a new ask follows a refusal by this same drive: the drive that
+/// refused is still the one at the path (review on #377: a drive swapped
+/// in during the retry is asked as new).
+fn asks_again(refused_by: Option<&Block>, now: &Block) -> bool {
+    refused_by.is_some_and(|b| same_drive(b, Some(now)))
+}
+
+fn unlock(conn: &zbus::blocking::Connection, path: &str, block: &Block, pass: String) -> Tried {
     let Ok(p) = zbus::blocking::Proxy::new(conn, DEST, path.to_owned(), I_CRYPT) else {
-        return false;
+        return Tried::Failed;
     };
     let mut opts: HashMap<&str, zbus::zvariant::Value<'_>> = HashMap::new();
     opts.insert("auth.no_user_interaction", true.into());
@@ -418,10 +511,14 @@ fn unlock(conn: &zbus::blocking::Connection, path: &str, block: &Block, pass: St
     match r {
         // The cleartext device arrives as a new block; its own handling
         // mounts it (its hints are this block's).
-        Ok(_) => true,
+        Ok(_) => Tried::Opened,
         Err(e) => {
             out(&json!({"failed": {"device": block.device, "label": block.label, "why": why(&e)}}));
-            false
+            if refused(&e) {
+                Tried::Refused
+            } else {
+                Tried::Failed
+            }
         }
     }
 }
@@ -615,13 +712,13 @@ fn answer(conn: &zbus::blocking::Connection, a: Answer, qs: &mut Questions) {
         drop(pass);
         out(&json!({"cancel": id}));
         qs.forget(&path);
-        handle(conn, &path, qs);
+        handle(conn, &path, qs, None);
         return;
     }
-    if unlock(conn, &path, &block, pass) {
-        qs.opened(&path);
-    } else {
-        handle(conn, &path, qs);
+    match unlock(conn, &path, &block, pass) {
+        Tried::Opened => qs.opened(&path),
+        Tried::Refused => handle(conn, &path, qs, Some(&block)),
+        Tried::Failed => handle(conn, &path, qs, None),
     }
 }
 
@@ -635,7 +732,7 @@ fn event(conn: &zbus::blocking::Connection, msg: &zbus::Message, qs: &mut Questi
                 OwnedObjectPath,
                 HashMap<String, HashMap<String, OwnedValue>>,
             )>() {
-                handle(conn, path.as_str(), qs);
+                handle(conn, path.as_str(), qs, None);
             }
         }
         Some("InterfacesRemoved") => {
@@ -676,7 +773,7 @@ fn scan(conn: &zbus::blocking::Connection, qs: &mut Questions) {
     let mut paths: Vec<String> = all.keys().map(|p| p.as_str().to_owned()).collect();
     paths.sort();
     for p in paths {
-        handle(conn, &p, qs);
+        handle(conn, &p, qs, None);
     }
 }
 
@@ -891,6 +988,14 @@ mod tests {
     }
 
     #[test]
+    fn a_drive_is_named_by_its_vendor_and_model() {
+        assert_eq!(drive_name(" SanDisk", "Ultra  "), "SanDisk Ultra");
+        assert_eq!(drive_name("", "Cruzer  Blade"), "Cruzer Blade");
+        assert_eq!(drive_name("Kingston ", ""), "Kingston");
+        assert_eq!(drive_name("  ", ""), "");
+    }
+
+    #[test]
     fn only_the_owner_s_signals_count() {
         // Greptile on #373: a departed owner's queued removal, or a
         // signal anyone sends, cancels nothing.
@@ -1048,6 +1153,51 @@ mod tests {
             ..a.clone()
         };
         assert!(!same_drive(&a, Some(&renamed)));
+    }
+
+    fn method_error(name: &str) -> zbus::Error {
+        zbus::Error::MethodError(
+            zbus::names::OwnedErrorName::try_from(name).expect("name"),
+            None,
+            zbus::Message::method_call("/", "x")
+                .expect("msg")
+                .build(&())
+                .expect("msg"),
+        )
+    }
+
+    #[test]
+    fn only_udisks2_s_failed_is_a_refused_passphrase() {
+        // Review on #377: not being allowed is no wrong passphrase.
+        assert!(refused(&method_error(REFUSED)));
+        assert!(!refused(&method_error(CAN_OBTAIN)));
+        assert!(!refused(&method_error(
+            "org.freedesktop.UDisks2.Error.NotAuthorized"
+        )));
+        assert!(!refused(&method_error(
+            "org.freedesktop.UDisks2.Error.Cancelled"
+        )));
+        assert!(!refused(&method_error("org.freedesktop.DBus.Error.Failed")));
+        assert!(!refused(&zbus::Error::InputOutput(
+            std::io::Error::other("gone").into()
+        )));
+    }
+
+    #[test]
+    fn again_only_for_the_drive_that_refused() {
+        // Review on #377: a drive swapped in during the retry is new.
+        let a = Block {
+            uuid: "aaaa".into(),
+            encrypted: true,
+            ..usb_fs()
+        };
+        let b = Block {
+            uuid: "bbbb".into(),
+            ..a.clone()
+        };
+        assert!(asks_again(Some(&a), &a));
+        assert!(!asks_again(Some(&a), &b));
+        assert!(!asks_again(None, &a));
     }
 
     #[test]

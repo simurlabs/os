@@ -81,6 +81,11 @@ ShellRoot {
         model: shellRoot.drawNothing ? [] : Quickshell.screens
         Toasts {}
     }
+    // ADR 0318: a locked drive asks for its passphrase.
+    Variants {
+        model: shellRoot.drawNothing ? [] : Quickshell.screens
+        DriveAsk {}
+    }
     HandoffCover {}
 
     IpcHandler {

@@ -68,7 +68,7 @@ ok("the shell runs the watcher, again when it ends (the timer's handler starts i
 ok("  … from the shell's start", "Drives.ready;" in rd("shell/shell.qml"))
 ok("a passphrase goes on stdin as `<id> unlock <passphrase>`, refused with a line's end in it", 'proc.write(id + " unlock " + p + "\\n");' in qml and 'p.indexOf("\\n") >= 0' in qml)
 ok("a question taken away takes its prompt away (cancel, 0 for all)", "m.cancel !== undefined" in qml and "root.asks.filter(a => a.id !== m.cancel)" in qml)
-ok("  … and is not kept: asks hold id, device and label only", re.search(r"asks = root\.asks\.concat\(\[\{\s*id: m\.id,\s*device: m\.device,\s*label: m\.label\s*\}\]\)", qml) is not None and "passphrase" not in qml.split("function take")[1])
+ok("  … and is not kept: asks hold id, device, label, name, size and again only (ADR 0318)", re.search(r"asks = root\.asks\.concat\(\[\{\s*id: m\.id,\s*device: m\.device,\s*label: m\.label,\s*name: m\.name \|\| \"\",\s*size: Number\(m\.size\) \|\| 0,\s*again: m\.again === true\s*\}\]\)", qml) is not None and "passphrase" not in qml.split("function take")[1])
 ok("  … nor logged", "console." not in qml)
 
 ok("the stand-in UDisks2 test is there", "fn drives_are_mounted_and_unlocked_through_the_person" in rd("crates/simurvan-cli/tests/drives_bus.rs"))
@@ -83,6 +83,16 @@ ok("only the owner's signals count (from_owner, the owner set by each scan)", "h
 ok("the first scan is queued before any owner change is forwarded", 0 <= run.find("tx.send(Work::Scan(now))") < run.find("for change in owners {"))
 ok("an answer, a mount retry and an unlock retry go only to the drive meant (same_drive)", "if !same_drive(&block, read_block(conn, &path).as_ref())" in rs and rs.count("let still = || same_drive(block, read_block(conn, path).as_ref());") == 2)
 ok("CI runs this test", "bash tests/drives_test.sh" in rd(".github/workflows/ci.yml"))
+
+# ADR 0318: the card a locked drive asks on.
+card = rd("shell/bar/DriveAsk.qml")
+shellq = rd("shell/shell.qml")
+ok("ADR 0318: the shell draws the card on every screen, the one in use shows it", "DriveAsk {}" in shellq and "Hyprland.focusedMonitor.name === modelData.name" in card and "Drives.asks[0]" in card)
+ok("ADR 0318: the card takes the keyboard only once it is clicked", "WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand" in card and "Exclusive" not in card)
+ok("ADR 0318: the passphrase field is emptied when sent and when the question changes", card.count('pass.text = "";') >= 3 and "onAskChanged:" in card)
+ok("ADR 0318: answers go through Drives, Enter and Esc", "Drives.unlock(id, p)" in card and "Drives.leave(id)" in card and "onAccepted: win.unlock(-1)" in card and "Keys.onEscapePressed: win.leave(-1)" in card)
+ok("ADR 0318: the ask's name, size and again are kept", "name: m.name" in rd("shell/services/Drives.qml") and "size: Number(m.size)" in rd("shell/services/Drives.qml") and "again: m.again === true" in rd("shell/services/Drives.qml"))
+ok("ADR 0318: the watcher says them, read from the one look", '"name": block.name, "size": block.size, "again": again' in rs and "with_drive(b, ifaces, &all)" in rs and "Tried::Refused => handle(conn, &path, qs, Some(&block))" in rs and "let again = asks_again(refused_by, &block);" in rs and "zbus::Error::MethodError(name, _, _) if name.as_str() == REFUSED" in rs)
 
 print(f"drives: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)

@@ -8,7 +8,12 @@ Rectangle {
     property string icon: ""
     property bool primary: false
     property bool danger: false
-    signal clicked
+    // `pointer`: the click came from the pointer (after its own press), not
+    // a key or an assistive action (ADR 0318).
+    signal clicked(bool pointer)
+    // The pointer went down on it: a card can tie the click to what it
+    // showed then (ADR 0318).
+    signal pressed
 
     implicitHeight: 36
     implicitWidth: row.implicitWidth + 28
@@ -24,13 +29,13 @@ Rectangle {
     Accessible.role: Accessible.Button
     Accessible.name: label !== "" ? label : text
     Accessible.focusable: true
-    Accessible.onPressAction: root.clicked()
+    Accessible.onPressAction: root.clicked(false)
 
     readonly property color ink: primary ? Theme.accentInk : (danger ? Theme.danger : Theme.text)
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
-            root.clicked(); event.accepted = true;
+            root.clicked(false); event.accepted = true;
         }
     }
     Row {
@@ -40,6 +45,6 @@ Rectangle {
         Icon { anchors.verticalCenter: parent.verticalCenter; visible: root.icon !== ""; name: root.icon; size: 16; color: root.ink }
         Label { anchors.verticalCenter: parent.verticalCenter; text: root.text; strong: root.primary; color: root.ink }
     }
-    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.forceActiveFocus(); root.clicked(); } }
+    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onPressed: root.pressed(); onClicked: { root.forceActiveFocus(); root.clicked(true); } }
     FocusRing {}
 }

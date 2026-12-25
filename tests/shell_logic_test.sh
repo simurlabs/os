@@ -29,7 +29,9 @@ try { src = fs.readFileSync(process.argv[2], "utf8"); }
 catch (e) { console.log("FAIL cannot read " + process.argv[2]); process.exit(0); }
 const ctx = { console };
 vm.createContext(ctx);
-vm.runInContext(src.replace(/^\.pragma library\s*$/m, ""), ctx);
+// A library that does not load is one failed check, never none (review on #377).
+try { vm.runInContext(src.replace(/^\.pragma library\s*$/m, ""), ctx); }
+catch (e) { console.log("FAIL cannot load " + process.argv[2] + ": " + e); process.exit(0); }
 ctx.ok = (name, cond) => console.log((cond ? "PASS " : "FAIL ") + name);
 try { vm.runInContext(process.env.JS_CHECKS, ctx); }
 catch (e) { console.log("FAIL " + e); }
@@ -683,6 +685,39 @@ check "ADR 0322: the tiles keep their room above the facts" grep -qF 'readonly p
 # Saman (2026-12-25): the facts are read, never pointed at: no hover, no
 # tip, no pointer of their own.
 check "ADR 0322: the facts row takes no pointer (no MouseArea, HoverHandler or tip in it)" bash -c 'f=$1; b=$(sed -n "/id: factsRow/,/end of factsRow/p" "$f"); [ -n "$b" ] && ! grep -qE "MouseArea|HoverHandler|ToolTip|Tip \{|cursorShape|hoverEnabled" <<<"$b"' _ "$ROOT/shell/panels/pages/DisplayPage.qml"
+
+# ---- ADR 0318: what a locked drive's card says
+A=$ROOT/shell/services/DriveAsk.js
+tally < <(js "$A" '
+ok("0318: the drive by its name, else its label, else its device", title({ name: "SanDisk Ultra", label: "X", device: "/dev/sdc1" }) === "SanDisk Ultra" && title({ name: " ", label: "BACKUP", device: "/dev/sdd1" }) === "BACKUP" && title({ name: "", label: "", device: "/dev/sdc1" }) === "sdc1" && title(null) === "");
+ok("0318: sizes as the box says them, in powers of 1000", sizeText(30752000000) === "31 GB" && sizeText(2000398934016) === "2 TB" && sizeText(1500000000000) === "1.5 TB" && sizeText(7800000000) === "7.8 GB" && sizeText(512000000) === "512 MB" && sizeText(0) === "" && sizeText(-1) === "" && sizeText(undefined) === "");
+ok("0318: the first line is the name and the size, or the name alone", line({ name: "SanDisk Ultra", size: 30752000000 }) === "SanDisk Ultra · 31 GB" && line({ name: "SanDisk Ultra", size: 0 }) === "SanDisk Ultra");
+ok("0318: a refused passphrase is said so", note({ again: true }) === "That passphrase did not open it. Try again." && note({ again: false }).indexOf("encrypted") >= 0 && note(null).indexOf("encrypted") >= 0);
+ok("0318: the rest waiting, in words", more(1) === "" && more(2) === "1 more drive is waiting" && more(4) === "3 more drives are waiting" && more(0) === "");
+// Review on #377: two drives that read the same are told apart.
+const s1 = { id: 1, name: "SanDisk Ultra", label: "", device: "/dev/sdc1", size: 30752000000 };
+const s2 = { id: 2, name: "SanDisk Ultra", label: "WORK", device: "/dev/sdd1", size: 30752000000 };
+const s3 = { id: 3, name: "Kingston", device: "/dev/sde1", size: 64000000000 };
+ok("0318 (review on #377): alone, the name and size only", line(s1, [s1, s3]) === "SanDisk Ultra · 31 GB" && line(s1) === "SanDisk Ultra · 31 GB");
+ok("0318 (review on #377): two alike, each with its label and device", line(s1, [s1, s2]) === "SanDisk Ultra · 31 GB · sdc1" && line(s2, [s1, s2]) === "SanDisk Ultra · 31 GB · WORK · sdd1");
+ok("0318 (review on #377): a press answers the question it began on, a key the one shown", target(4, { id: 4 }) === 4 && target(4, { id: 5 }) === -1 && target(-1, { id: 5 }) === 5 && target(-1, null) === -1 && target(4, null) === -1);
+// Greptile on #377: the card sits beside the bar on every edge, at its
+// middle, a gap clear of it; on no edge it lies under the bar.
+const at = (e) => JSON.stringify(place(e, 34, 12));
+ok("0318 (Greptile on #377): a top bar: the card under it, centred across", at("top") === JSON.stringify({ top: true, bottom: false, left: false, right: false, mTop: 46, mBottom: 0, mLeft: 0, mRight: 0 }));
+ok("0318 (Greptile on #377): a bottom bar: the card over it", at("bottom") === JSON.stringify({ top: false, bottom: true, left: false, right: false, mTop: 0, mBottom: 46, mLeft: 0, mRight: 0 }));
+ok("0318 (Greptile on #377): a left bar: the card beside it, centred down", at("left") === JSON.stringify({ top: false, bottom: false, left: true, right: false, mTop: 0, mBottom: 0, mLeft: 46, mRight: 0 }));
+ok("0318 (Greptile on #377): a right bar: the card beside it", at("right") === JSON.stringify({ top: false, bottom: false, left: false, right: true, mTop: 0, mBottom: 0, mLeft: 0, mRight: 46 }));
+ok("0318 (Greptile on #377): an edge not known reads as the top", at("") === at("top") && at(undefined) === at("top"));
+')
+check "ADR 0318: the card reads its words from DriveAsk.js" grep -qF 'import "../services/DriveAsk.js" as DriveAsk' "$ROOT/shell/bar/DriveAsk.qml"
+check "ADR 0318 (review on #377): the buttons answer the question their press began on, the first line tells drives apart" bash -c 'f=$1; grep -qF "DriveAsk.target(held, win.ask)" "$f" && grep -qF "onPressed: win.held = win.ask ? win.ask.id : -1" "$f" && grep -qF "DriveAsk.line(win.ask, Drives.asks)" "$f"' _ "$ROOT/shell/bar/DriveAsk.qml"
+# Greptile on #377: a key never answers with a pointer's press; only a
+# click by the pointer carries the question its press began on.
+check "ADR 0318 (Greptile on #377): keys answer the question shown, a pointer's click the one it pressed on" bash -c 'f=$1; [ "$(grep -cF "win.unlock(-1)" "$f")" -ge 1 ] && [ "$(grep -cF "win.leave(-1)" "$f")" -ge 2 ] && grep -qF "onClicked: pointer => win.unlock(pointer ? win.held : -1)" "$f" && grep -qF "onClicked: pointer => win.leave(pointer ? win.held : -1)" "$f" && ! grep -qE "win\.(unlock|leave)\(\)" "$f"' _ "$ROOT/shell/bar/DriveAsk.qml"
+check "the Button says when it is pressed, and whether a click came from the pointer" bash -c 'f=$1; grep -qF "onPressed: root.pressed()" "$f" && grep -qF "signal clicked(bool pointer)" "$f" && grep -qF "root.clicked(true)" "$f" && [ "$(grep -cF "root.clicked(false)" "$f")" = 2 ] && ! grep -qF "root.clicked()" "$f"' _ "$ROOT/shell/components/Button.qml"
+check "a library that throws while it loads is a failed check" bash -c 'd=$(mktemp -d); echo "throw new Error(\"x\")" > "$d/bad.js"; out=$(ROOT="'"$ROOT"'" bash -c "source <(sed -n \"/^js()/,/^}/p\" \"'"$ROOT"'/tests/shell_logic_test.sh\"); js \"$d/bad.js\" \"ok(\\\"never\\\", true)\""); rm -rf "$d"; [ "$out" != "${out#FAIL cannot load}" ]'
+check "ADR 0318 (Greptile on #377): the card is placed by the bar's edge, never only top or bottom" bash -c 'f=$1; grep -qF "DriveAsk.place(Ui.barEdge, Ui.barThickness, 12)" "$f" && ! grep -q "barOnTop" "$f"' _ "$ROOT/shell/bar/DriveAsk.qml"
 
 check "ADR 0214: the Display page reads its words from Display.js" grep -qF 'import "../../services/Display.js" as Display' "$ROOT/shell/panels/pages/DisplayPage.qml"
 

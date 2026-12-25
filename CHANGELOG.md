@@ -10,6 +10,11 @@ versioning: [SemVer](https://semver.org).
 - With two or more screens, the Display panel's map card ends in one quiet row for the chosen screen: its resolution, its size in inches, its pixel density and its refresh rate.
 - Tests: `tests/shell_logic_test.sh`.
 
+### Added (A locked drive asks on a card; ADR 0318)
+
+- Plug in an encrypted stick and a card asks for its passphrase: "A drive is locked", with the drive by its name and size ("SanDisk Ultra · 31 GB"). A wrong passphrase says so and asks again; Leave locked, or Esc, leaves it. The card takes the keyboard only once you click it.
+- Tests: `crates/simurvan-cli/tests/drives_bus.rs`, `tests/shell_logic_test.sh`, `tests/drives_test.sh`.
+
 ### Added (A screen's size and pixel density, from its EDID; ADR 0321)
 
 - `simurvan monitors list` gives each screen its diagonal in inches and its pixels per inch, read to the millimetre from the screen's own EDID; nothing for a screen that gives no size that fits. The Display panel's facts row comes next.
