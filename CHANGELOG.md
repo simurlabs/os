@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The Keys sheet builds the rows in view; ADR 0315)
+
+- The Keys panel opens faster: it builds the keys you can see, and the rest as you scroll to them, instead of every key at once. It looks the same.
+- Tests: `tests/shell_keys_test.sh`; the list under Qt, `tests/keys_sheet_scroll_test.sh`.
+
 ### Added (An external screen's brightness over DDC/CI; ADR 0314)
 
 - `simurvan monitors brightness DP-1` reads a screen's own brightness over its cable, and `… 40`, `+5` or `-5` sets it. Only that screen's bus is asked, never a scan; the person at the seat may open a graphics card's I2C buses only, never the chipset's. The Display panel's slider for it comes next.
