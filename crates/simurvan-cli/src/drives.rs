@@ -15,11 +15,14 @@
 //! - `{"mounted":{"device","label","path"}}`;
 //! - `{"ask":"unlock","id":N,"device","label"}`: an encrypted drive waits
 //!   for its passphrase;
+//! - `{"cancel":N}`: that question is gone (its drive was pulled out);
+//!   `{"cancel":0}`: every question is gone (`UDisks2` left the bus);
 //! - `{"failed":{"device","label","why"}}`: a mount or an unlock refused
 //!   (a wrong passphrase among them, which asks again).
 //!
-//! Lines in, on stdin: `<id> <passphrase>` to unlock, `<id> no` to leave
-//! it locked. A passphrase is never on a command line, never in a log, and
+//! Lines in, on stdin: `<id> unlock <passphrase>` to unlock, `<id> no` to
+//! leave it locked; the word before the passphrase keeps a passphrase that
+//! is the word `no` a passphrase. A passphrase is never on a command line, never in a log, and
 //! never kept after the call that uses it.
 //!
 //! The decision is [`decide`], pure: what a block is, from its properties,
@@ -82,11 +85,15 @@ pub enum Action {
 /// The one decision. A block is acted on only when the block its hints
 /// come from (`hints`: itself, or for a cleartext device the encrypted
 /// block behind it) may be mounted without asking, is not hidden, and is
-/// not one of the machine's own disks; then a filesystem not mounted is
+/// not one of the machine's own disks (nor, for a block with no encrypted
+/// drive behind it, is the block itself); then a filesystem not mounted is
 /// mounted, and an encrypted container still locked asks for its
 /// passphrase. Everything else is left as it is.
 pub fn decide(block: &Block, hints: &Block) -> Action {
-    if !hints.auto || hints.ignore || hints.system || block.system {
+    // A cleartext device has no drive of its own, so UDisks2 calls it a
+    // system block; its encrypted drive's hints are the ones that count.
+    let own_system = block.system && block.backing.is_none();
+    if !hints.auto || hints.ignore || hints.system || own_system {
         return Action::Nothing;
     }
     if block.filesystem {
@@ -152,7 +159,7 @@ pub fn block_of(ifaces: &HashMap<String, HashMap<String, OwnedValue>>) -> Option
     })
 }
 
-/// A line of stdin: `<id> <passphrase>` or `<id> no`. The passphrase is
+/// A line of stdin: `<id> unlock <passphrase>` or `<id> no`. The passphrase is
 /// the rest of the line as it is (spaces are a passphrase's own), less
 /// the line's end.
 #[derive(Debug, PartialEq, Eq)]
@@ -169,7 +176,8 @@ pub fn parse_answer(line: &str) -> Option<Answer> {
     if rest == "no" {
         return Some(Answer::No(id));
     }
-    (!rest.is_empty()).then(|| Answer::Unlock(id, rest.to_owned()))
+    let pass = rest.strip_prefix("unlock ")?;
+    (!pass.is_empty()).then(|| Answer::Unlock(id, pass.to_owned()))
 }
 
 /// Keeps one encrypted block's question until it is answered.
@@ -177,19 +185,61 @@ pub fn parse_answer(line: &str) -> Option<Answer> {
 struct Questions {
     next: u64,
     open: HashMap<u64, (String, Block)>,
+    /// Blocks whose answer is being tried now: not asked about again
+    /// meanwhile (a signal about the same drive can arrive while its
+    /// Unlock runs).
+    busy: std::collections::HashSet<String>,
+    /// Blocks opened here, until they are pulled out: a look at the drive
+    /// begun before its Unlock, finished after it, asks nothing.
+    opened: std::collections::HashSet<String>,
 }
 
 impl Questions {
     /// Asks once per block: a block already asked about is not asked again
     /// until answered.
     fn ask(&mut self, path: &str, block: &Block) -> Option<u64> {
-        if self.open.values().any(|(p, _)| p == path) {
+        if self.busy.contains(path)
+            || self.opened.contains(path)
+            || self.open.values().any(|(p, _)| p == path)
+        {
             return None;
         }
         self.next += 1;
         self.open
             .insert(self.next, (path.to_owned(), block.clone()));
         Some(self.next)
+    }
+
+    /// The answer to question `id`, taken to be tried: its block is busy
+    /// until [`Questions::done`].
+    fn take(&mut self, id: u64) -> Option<(String, Block)> {
+        let (path, block) = self.open.remove(&id)?;
+        self.busy.insert(path.clone());
+        Some((path, block))
+    }
+
+    fn done(&mut self, path: &str, opened: bool) {
+        self.busy.remove(path);
+        if opened {
+            self.opened.insert(path.to_owned());
+        }
+    }
+
+    /// The questions about the block at `path`, taken away: its drive was
+    /// pulled out. Their ids, for the shell.
+    fn forget(&mut self, path: &str) -> Vec<u64> {
+        let mut ids: Vec<u64> = self
+            .open
+            .iter()
+            .filter(|(_, (p, _))| p == path)
+            .map(|(id, _)| *id)
+            .collect();
+        ids.sort_unstable();
+        for id in &ids {
+            self.open.remove(id);
+        }
+        self.opened.remove(path);
+        ids
     }
 }
 
@@ -239,43 +289,43 @@ fn hints_of(conn: &zbus::blocking::Connection, block: &Block) -> Option<Block> {
     }
 }
 
+const CAN_OBTAIN: &str = "org.freedesktop.UDisks2.Error.NotAuthorizedCanObtain";
+
+/// A call to `UDisks2`, tried again while it says the person could be
+/// allowed (`NotAuthorizedCanObtain`): it announces an unlocked cleartext
+/// device before it records who unlocked it, and refuses that person
+/// until then, and nothing says when the record is written. 25 tries,
+/// 200 ms apart; any other answer is the answer.
+fn with_retry<T>(mut call: impl FnMut() -> zbus::Result<T>) -> zbus::Result<T> {
+    let mut last = zbus::Error::Failure("not allowed".into());
+    for _ in 0..25 {
+        match call() {
+            Err(zbus::Error::MethodError(name, m, info)) if name.as_str() == CAN_OBTAIN => {
+                last = zbus::Error::MethodError(name, m, info);
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            other => return other,
+        }
+    }
+    Err(last)
+}
+
 fn mount(conn: &zbus::blocking::Connection, path: &str, block: &Block) {
     let Ok(p) = zbus::blocking::Proxy::new(conn, DEST, path.to_owned(), I_FS) else {
         return;
     };
     let mut opts: HashMap<&str, zbus::zvariant::Value<'_>> = HashMap::new();
     opts.insert("auth.no_user_interaction", true.into());
-    // UDisks2 announces an unlocked cleartext device before it records who
-    // unlocked it, and until then refuses that person's mount; nothing
-    // says when the record is written, so a refusal that could be granted
-    // is tried again for up to 5 s.
-    for _ in 0..25 {
-        match p.call::<_, _, String>("Mount", &(opts.clone(),)) {
-            Ok(at) => {
-                out(
-                    &json!({"mounted": {"device": block.device, "label": block.label, "path": at}}),
-                );
-                return;
-            }
-            Err(zbus::Error::MethodError(name, _, _))
-                if name.as_str() == "org.freedesktop.UDisks2.Error.NotAuthorizedCanObtain" =>
-            {
-                std::thread::sleep(Duration::from_millis(200));
-            }
-            Err(zbus::Error::MethodError(name, _, _))
-                if name.as_str() == "org.freedesktop.UDisks2.Error.AlreadyMounted" =>
-            {
-                return;
-            }
-            Err(e) => {
-                out(
-                    &json!({"failed": {"device": block.device, "label": block.label, "why": why(&e)}}),
-                );
-                return;
-            }
+    match with_retry(|| p.call::<_, _, String>("Mount", &(opts.clone(),))) {
+        Ok(at) => {
+            out(&json!({"mounted": {"device": block.device, "label": block.label, "path": at}}));
+        }
+        Err(zbus::Error::MethodError(name, _, _))
+            if name.as_str() == "org.freedesktop.UDisks2.Error.AlreadyMounted" => {}
+        Err(e) => {
+            out(&json!({"failed": {"device": block.device, "label": block.label, "why": why(&e)}}));
         }
     }
-    out(&json!({"failed": {"device": block.device, "label": block.label, "why": "not allowed"}}));
 }
 
 /// A refusal in a few words, never the passphrase or a path of ours.
@@ -321,7 +371,8 @@ fn unlock(conn: &zbus::blocking::Connection, path: &str, block: &Block, pass: St
     };
     let mut opts: HashMap<&str, zbus::zvariant::Value<'_>> = HashMap::new();
     opts.insert("auth.no_user_interaction", true.into());
-    let r = p.call::<_, _, OwnedObjectPath>("Unlock", &(pass.as_str(), opts));
+    let r =
+        with_retry(|| p.call::<_, _, OwnedObjectPath>("Unlock", &(pass.as_str(), opts.clone())));
     drop(pass);
     match r {
         // The cleartext device arrives as a new block; its own handling
@@ -363,13 +414,15 @@ pub fn run() -> ExitCode {
                     Answer::Unlock(id, p) => (id, Some(p)),
                     Answer::No(id) => (id, None),
                 };
-                let Some((path, block)) = qs.lock().ok().and_then(|mut q| q.open.remove(&id))
-                else {
+                let Some((path, block)) = qs.lock().ok().and_then(|mut q| q.take(id)) else {
                     continue;
                 };
-                if let Some(p) = pass
-                    && !unlock(&conn, &path, &block, p)
-                {
+                let tried = pass.is_some();
+                let opened = pass.is_some_and(|p| unlock(&conn, &path, &block, p));
+                if let Ok(mut q) = qs.lock() {
+                    q.done(&path, opened);
+                }
+                if tried && !opened {
                     // Asked again: a wrong passphrase is no reason to give up.
                     handle(&conn, &path, &qs);
                 }
@@ -378,41 +431,110 @@ pub fn run() -> ExitCode {
             std::process::exit(0);
         });
     }
-    loop {
-        let om = zbus::blocking::fdo::ObjectManagerProxy::builder(&conn)
-            .destination(DEST)
-            .and_then(|b| b.path(ROOT))
-            .and_then(zbus::blocking::proxy::Builder::build);
-        let Ok(om) = om else {
-            std::thread::sleep(Duration::from_secs(2));
-            continue;
-        };
-        // Listen first, then look: a drive plugged in between is never
-        // missed.
-        let Ok(added) = om.receive_interfaces_added() else {
+    // UDisks2 leaving the bus and coming back (an update, a crash): nothing
+    // it had before it took the name is announced again, so each new owner
+    // is looked at whole, as at the start.
+    let owners = zbus::blocking::fdo::DBusProxy::new(&conn)
+        .and_then(|d| d.receive_name_owner_changed_with_args(&[(0, DEST)]));
+    // A drive plugged in and a drive pulled out, in the order the bus
+    // gives them, on one stream: a stick pulled out and plugged straight
+    // back is forgotten before it is asked about again, never after. A
+    // signal only says where to look: what is done is read from UDisks2
+    // itself, so a signal sent by anyone else changes nothing but a
+    // question's going away. Listen first, then look: a drive plugged in
+    // between is never missed.
+    let rule = zbus::MatchRule::builder()
+        .msg_type(zbus::message::Type::Signal)
+        .interface("org.freedesktop.DBus.ObjectManager")
+        .and_then(|b| b.path(ROOT))
+        .map(zbus::match_rule::Builder::build);
+    let events = rule.and_then(|r| zbus::blocking::MessageIterator::for_match_rule(r, &conn, None));
+    let (Ok(owners), Ok(events)) = (owners, events) else {
+        eprintln!("error: could not listen to UDisks2");
+        return ExitCode::from(3);
+    };
+    {
+        let conn = conn.clone();
+        let qs = Arc::clone(&qs);
+        std::thread::spawn(move || {
+            for msg in events {
+                let Ok(msg) = msg else { continue };
+                event(&conn, &msg, &qs);
+            }
+        });
+    }
+    scan(&conn, &qs);
+    for change in owners {
+        let Ok(a) = change.args() else { continue };
+        if a.new_owner().is_some() {
+            scan(&conn, &qs);
+        } else {
+            if let Ok(mut q) = qs.lock() {
+                q.open.clear();
+            }
+            out(&json!({"cancel": 0}));
             out(&json!({"waiting": "udisks"}));
-            std::thread::sleep(Duration::from_secs(5));
-            continue;
-        };
-        let Ok(all) = om.get_managed_objects() else {
-            out(&json!({"waiting": "udisks"}));
-            std::thread::sleep(Duration::from_secs(5));
-            continue;
-        };
-        out(&json!({"ready": true}));
-        let mut paths: Vec<String> = all.keys().map(|p| p.as_str().to_owned()).collect();
-        paths.sort();
-        for p in paths {
-            handle(&conn, &p, &qs);
         }
-        for sig in added {
-            if let Ok(a) = sig.args() {
-                handle(&conn, a.object_path.as_str(), &qs);
+    }
+    ExitCode::SUCCESS
+}
+
+/// One `ObjectManager` signal: a block added is looked at; a block or an
+/// encrypted container removed takes its questions away.
+fn event(conn: &zbus::blocking::Connection, msg: &zbus::Message, qs: &Mutex<Questions>) {
+    let h = msg.header();
+    match h.member().map(zbus::names::MemberName::as_str) {
+        Some("InterfacesAdded") => {
+            if let Ok((path, _)) = msg.body().deserialize::<(
+                OwnedObjectPath,
+                HashMap<String, HashMap<String, OwnedValue>>,
+            )>() {
+                handle(conn, path.as_str(), qs);
             }
         }
-        // The signal stream ended; wait and listen again.
+        Some("InterfacesRemoved") => {
+            let Ok((path, ifaces)) = msg.body().deserialize::<(OwnedObjectPath, Vec<String>)>()
+            else {
+                return;
+            };
+            if !ifaces.iter().any(|i| i == I_BLOCK || i == I_CRYPT) {
+                return;
+            }
+            let ids = qs
+                .lock()
+                .map(|mut q| q.forget(path.as_str()))
+                .unwrap_or_default();
+            for id in ids {
+                out(&json!({"cancel": id}));
+            }
+        }
+        _ => {}
+    }
+}
+
+fn manager(
+    conn: &zbus::blocking::Connection,
+) -> zbus::Result<zbus::blocking::fdo::ObjectManagerProxy<'static>> {
+    zbus::blocking::fdo::ObjectManagerProxy::builder(conn)
+        .destination(DEST)?
+        .path(ROOT)?
+        .build()
+}
+
+/// Every block there now, looked at; `ready` once `UDisks2` answers,
+/// `waiting` while it does not (it is started on demand; the next owner
+/// change looks again).
+fn scan(conn: &zbus::blocking::Connection, qs: &Mutex<Questions>) {
+    let all = manager(conn).and_then(|om| om.get_managed_objects().map_err(Into::into));
+    let Ok(all) = all else {
         out(&json!({"waiting": "udisks"}));
-        std::thread::sleep(Duration::from_secs(2));
+        return;
+    };
+    out(&json!({"ready": true}));
+    let mut paths: Vec<String> = all.keys().map(|p| p.as_str().to_owned()).collect();
+    paths.sort();
+    for p in paths {
+        handle(conn, &p, qs);
     }
 }
 
@@ -503,9 +625,12 @@ mod tests {
     fn a_cleartext_device_takes_its_hints_from_the_encrypted_drive() {
         // The cleartext device of an unlocked USB drive says HintAuto
         // false; the drive behind it says true.
+        // UDisks2 calls it a system block too: it has no drive of its own
+        // (CodeRabbit on #373).
         let clear = Block {
             device: "/dev/dm-1".into(),
             filesystem: true,
+            system: true,
             backing: Some(format!("{BLOCKS}sdc1")),
             ..Block::default()
         };
@@ -620,15 +745,32 @@ mod tests {
     fn answers_are_read_and_a_passphrase_kept_whole() {
         assert_eq!(parse_answer("3 no"), Some(Answer::No(3)));
         assert_eq!(
-            parse_answer("3 correct horse  battery\n"),
+            parse_answer("3 unlock correct horse  battery\n"),
             Some(Answer::Unlock(3, "correct horse  battery".into()))
         );
         assert_eq!(
-            parse_answer("3  lead space"),
+            parse_answer("3 unlock  lead space"),
             Some(Answer::Unlock(3, " lead space".into()))
         );
+        // A passphrase that is the word no is a passphrase (Greptile on
+        // #373): only `<id> no` leaves the drive locked.
+        assert_eq!(
+            parse_answer("3 unlock no"),
+            Some(Answer::Unlock(3, "no".into()))
+        );
         assert_eq!(parse_answer("3 no\r\n"), Some(Answer::No(3)));
-        for bad in ["", "3", "3 ", "x pass", "-1 pass", " 3 pass"] {
+        for bad in [
+            "",
+            "3",
+            "3 ",
+            "x unlock pass",
+            "-1 unlock pass",
+            " 3 unlock pass",
+            "3 pass",
+            "3 unlock",
+            "3 unlock ",
+            "3 No",
+        ] {
             assert_eq!(parse_answer(bad), None, "{bad:?}");
         }
     }
@@ -642,5 +784,43 @@ mod tests {
         assert_eq!(q.ask("/b", &b), Some(2));
         q.open.remove(&1);
         assert_eq!(q.ask("/a", &b), Some(3));
+    }
+
+    #[test]
+    fn a_drive_is_not_asked_about_while_its_answer_is_tried() {
+        let mut q = Questions::default();
+        let b = usb_fs();
+        assert_eq!(q.ask("/a", &b), Some(1));
+        assert_eq!(q.take(1).map(|(p, _)| p), Some("/a".to_owned()));
+        assert_eq!(q.take(1), None, "an answer is tried once");
+        assert_eq!(q.ask("/a", &b), None, "busy while Unlock runs");
+        q.done("/a", false);
+        assert_eq!(q.ask("/a", &b), Some(2), "asked again after a refusal");
+        q.take(2);
+        q.done("/a", true);
+        assert_eq!(q.ask("/a", &b), None, "opened: a late look asks nothing");
+        q.forget("/a");
+        assert_eq!(
+            q.ask("/a", &b),
+            Some(3),
+            "pulled out and back: asked afresh"
+        );
+    }
+
+    #[test]
+    fn a_drive_pulled_out_takes_its_questions() {
+        let mut q = Questions::default();
+        let b = usb_fs();
+        q.ask("/a", &b);
+        q.ask("/b", &b);
+        assert_eq!(q.forget("/a"), vec![1]);
+        assert_eq!(q.forget("/a"), Vec::<u64>::new());
+        // Another stick at the same place is asked about afresh.
+        assert_eq!(q.ask("/a", &b), Some(3));
+        assert_eq!(q.open.keys().copied().max(), Some(3));
+        assert!(
+            q.open.contains_key(&2),
+            "the drive still there keeps its question"
+        );
     }
 }

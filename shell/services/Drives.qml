@@ -11,7 +11,8 @@ import Quickshell.Io
 // agent.
 //
 // `asks` holds the encrypted drives waiting for a passphrase, oldest
-// first; `unlock(id, passphrase)` or `leave(id)` answers one. The
+// first; `unlock(id, passphrase)` or `leave(id)` answers one, and a
+// drive pulled out takes its question away. The
 // passphrase goes to the watcher on its stdin, and is not kept here.
 // `mounted` is the last drive mounted ({device, label, path}).
 Singleton {
@@ -30,7 +31,7 @@ Singleton {
             return false;
         if (!root.asks.some(a => a.id === id))
             return false;
-        proc.write(id + " " + p + "\n");
+        proc.write(id + " unlock " + p + "\n");
         root.asks = root.asks.filter(a => a.id !== id);
         return true;
     }
@@ -59,6 +60,9 @@ Singleton {
                     device: m.device,
                     label: m.label
                 }]);
+        } else if (m.cancel !== undefined) {
+            // Its drive was pulled out (0: every question, UDisks2 left).
+            root.asks = m.cancel === 0 ? [] : root.asks.filter(a => a.id !== m.cancel);
         } else if (m.mounted) {
             root.mounted = m.mounted;
         } else if (m.failed) {

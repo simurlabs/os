@@ -5,6 +5,8 @@
 //! cleartext is mounted, and an internal encrypted disk is never asked
 //! about. Skipped where there is no `dbus-daemon`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+// One story, told in the order it happens on the bus.
+#![allow(clippy::too_many_lines)]
 // The stand-in's methods have the shapes D-Bus gives them.
 #![allow(
     clippy::needless_pass_by_value,
@@ -117,17 +119,26 @@ impl Fs {
 #[derive(Debug)]
 struct Crypt {
     log: Log,
+    pass: &'static str,
+    clear: &'static str,
+    open: Arc<Mutex<bool>>,
 }
 
 #[interface(name = "org.freedesktop.UDisks2.Encrypted")]
 impl Crypt {
     #[zbus(property, name = "CleartextDevice")]
     fn cleartext_device(&self) -> OwnedObjectPath {
-        none()
+        if *self.open.lock().unwrap() {
+            OwnedObjectPath::try_from(format!("{BLOCKS}{}", self.clear.replace('-', "_2d")))
+                .unwrap()
+        } else {
+            none()
+        }
     }
     async fn unlock(
         &self,
         #[zbus(object_server)] server: &zbus::ObjectServer,
+        #[zbus(header)] hdr: zbus::message::Header<'_>,
         passphrase: String,
         _options: HashMap<String, OwnedValue>,
     ) -> zbus::fdo::Result<OwnedObjectPath> {
@@ -135,28 +146,36 @@ impl Crypt {
             .lock()
             .unwrap()
             .push(format!("unlock {passphrase:?}"));
-        if passphrase != PASS {
+        if passphrase != self.pass {
             return Err(zbus::fdo::Error::Failed("wrong passphrase".into()));
         }
-        let path = format!("{BLOCKS}dm_2d1");
+        let path = format!("{BLOCKS}{}", self.clear.replace('-', "_2d"));
+        let backing = h_path(&hdr);
         let block = Block {
-            device: "/dev/dm-1".into(),
+            device: format!("/dev/{}", self.clear),
             label: "SECRET".into(),
-            // A cleartext device has no hints of its own.
+            // A cleartext device has no hints of its own, and no drive, so
+            // UDisks2 calls it a system block.
             auto: false,
-            system: false,
-            backing: OwnedObjectPath::try_from(format!("{BLOCKS}sdc1")).unwrap(),
+            system: true,
+            backing: OwnedObjectPath::try_from(backing).unwrap(),
         };
         let fs = Fs {
-            device: "/dev/dm-1".into(),
+            device: format!("/dev/{}", self.clear),
             label: "SECRET".into(),
             log: Arc::clone(&self.log),
             mounted: Mutex::new(false),
         };
+        // Open, as UDisks2 says it once the cleartext device is there.
+        *self.open.lock().unwrap() = true;
         server.at(path.as_str(), block).await?;
         server.at(path.as_str(), fs).await?;
         Ok(OwnedObjectPath::try_from(path).unwrap())
     }
+}
+
+fn h_path(h: &zbus::message::Header<'_>) -> String {
+    h.path().map(ToString::to_string).unwrap_or_default()
 }
 
 struct Bus(Child);
@@ -297,6 +316,9 @@ fn drives_are_mounted_and_unlocked_through_the_person() {
         format!("{BLOCKS}sdc1").as_str(),
         Crypt {
             log: Arc::clone(&log),
+            pass: PASS,
+            clear: "dm-1",
+            open: Arc::default(),
         },
     )
     .unwrap();
@@ -305,7 +327,7 @@ fn drives_are_mounted_and_unlocked_through_the_person() {
     assert_eq!(ask["device"], "/dev/sdc1");
 
     // A wrong passphrase: refused, and asked again.
-    w.say(&format!("{} wrong", ask["id"]));
+    w.say(&format!("{} unlock wrong", ask["id"]));
     let f = w.next();
     assert_eq!(f["failed"]["device"], "/dev/sdc1");
     assert!(
@@ -317,7 +339,7 @@ fn drives_are_mounted_and_unlocked_through_the_person() {
     assert_ne!(again["id"], ask["id"]);
 
     // The right one, spaces and all: opened, and its cleartext mounted.
-    w.say(&format!("{} {PASS}", again["id"]));
+    w.say(&format!("{} unlock {PASS}", again["id"]));
     let m = w.next();
     assert_eq!(m["mounted"]["device"], "/dev/dm-1");
     assert_eq!(m["mounted"]["path"], "/run/media/saman/SECRET");
@@ -341,9 +363,78 @@ fn drives_are_mounted_and_unlocked_through_the_person() {
         format!("{BLOCKS}nvme0n1p3").as_str(),
         Crypt {
             log: Arc::clone(&log),
+            pass: PASS,
+            clear: "dm-1",
+            open: Arc::default(),
         },
     )
     .unwrap();
     assert_eq!(w.quiet_for(Duration::from_millis(1500)), None);
     assert_eq!(log.lock().unwrap().len(), 4);
+
+    // A stick asking is pulled out: its question goes (review on #373),
+    // and plugged in again it is asked about afresh. Its passphrase is the
+    // word no, which unlocks it (Greptile on #373).
+    let sdd = format!("{BLOCKS}sdd1");
+    let plug = |os: &zbus::blocking::ObjectServer| {
+        os.at(sdd.as_str(), plain("/dev/sdd1", "", true, false))
+            .unwrap();
+        os.at(
+            sdd.as_str(),
+            Crypt {
+                log: Arc::clone(&log),
+                pass: "no",
+                clear: "dm-2",
+                open: Arc::default(),
+            },
+        )
+        .unwrap();
+    };
+    plug(&os);
+    let ask = w.next();
+    assert_eq!(ask["device"], "/dev/sdd1");
+    os.remove::<Crypt, _>(sdd.as_str()).unwrap();
+    os.remove::<Block, _>(sdd.as_str()).unwrap();
+    assert_eq!(w.next()["cancel"], ask["id"]);
+    w.say(&format!("{} unlock no", ask["id"]));
+    plug(&os);
+    let again = w.next();
+    assert_eq!(again["ask"], "unlock");
+    assert_ne!(again["id"], ask["id"]);
+    assert_eq!(
+        log.lock().unwrap().len(),
+        4,
+        "an answer to a question gone unlocks nothing"
+    );
+    w.say(&format!("{} unlock no", again["id"]));
+    let m = w.next();
+    assert_eq!(m["mounted"]["device"], "/dev/dm-2", "{m}");
+    assert_eq!(
+        log.lock().unwrap()[4..],
+        ["unlock \"no\"", "mount /dev/dm-2 quiet=true"]
+    );
+
+    // UDisks2 leaves the bus and comes back with a stick already there
+    // (CodeRabbit on #373): the watcher says it waits, then looks whole.
+    drop(os);
+    drop(udisks);
+    assert_eq!(w.next()["cancel"], 0);
+    assert_eq!(w.next()["waiting"], "udisks");
+    let _again = zbus::blocking::connection::Builder::address(addr.as_str())
+        .unwrap()
+        .serve_at(ROOT, zbus::fdo::ObjectManager)
+        .unwrap()
+        .serve_at(
+            format!("{BLOCKS}sde1"),
+            plain("/dev/sde1", "SANDISK", true, false),
+        )
+        .unwrap()
+        .serve_at(format!("{BLOCKS}sde1"), fs("/dev/sde1", "SANDISK"))
+        .unwrap()
+        .name("org.freedesktop.UDisks2")
+        .unwrap()
+        .build()
+        .unwrap();
+    assert_eq!(w.next()["ready"], true);
+    assert_eq!(w.next()["mounted"]["device"], "/dev/sde1");
 }

@@ -38,25 +38,38 @@ ok("simurvan drives watch", "Drives(DrivesCmd)" in main and "Command::Drives(Dri
 
 rs = rd("crates/simurvan-cli/src/drives.rs")
 dec = rs.split("pub fn decide")[1].split("\n}\n")[0] if "pub fn decide" in rs else ""
-ok("only HintAuto, never HintIgnore or HintSystem", "!hints.auto || hints.ignore || hints.system || block.system" in dec)
+ok("only HintAuto, never HintIgnore or HintSystem", "!hints.auto || hints.ignore || hints.system || own_system" in dec)
 ok("a cleartext device by its encrypted drive's hints", 'get_path(b, "CryptoBackingDevice")' in rs and "Some(b) => read_block(conn, b)" in rs)
 ok("mounted and unlocked without a polkit prompt of their own", rs.count('opts.insert("auth.no_user_interaction", true.into());') == 2)
 ok("a refusal that could be granted is tried again, 25 times 200 ms", "NotAuthorizedCanObtain" in rs and "for _ in 0..25" in rs and "Duration::from_millis(200)" in rs)
 run = rs.split("pub fn run()")[1] if "pub fn run()" in rs else ""
-ok("it listens before it looks: the stream first, then the scan", 0 <= run.find("receive_interfaces_added()") < run.find("get_managed_objects()"))
-ok("a drive is asked about once until answered", "if self.open.values().any(|(p, _)| p == path)" in rs)
-ok("the passphrase is never printed: no out() line carries it", not re.search(r'out\(&json!\([^;]*pass', rs))
+ok("it listens before it looks: the stream first, then the scan", 0 <= run.find("MessageIterator::for_match_rule(") < run.find("scan(&conn, &qs);"))
+ok("a drive is asked about once until answered, and not while its answer is tried", "if self.busy.contains(path) || self.open.values().any(|(p, _)| p == path)" in rs)
+ok("a drive pulled out takes its questions (InterfacesRemoved), UDisks2 coming back is looked at whole", 'Some("InterfacesRemoved")' in rs and 'Some("InterfacesAdded")' in rs and "q.forget(path.as_str())" in rs and '.interface("org.freedesktop.DBus.ObjectManager")' in rs and "receive_name_owner_changed_with_args(&[(0, DEST)])" in rs and "scan(&conn, &qs);" in rs)
+ok("Mount and Unlock both tried again while UDisks2 could allow", rs.count("with_retry(||") == 2)
+ok("a cleartext device's own system mark does not count, its drive's does", "let own_system = block.system && block.backing.is_none();" in rs)
+# No json! sent out carries the passphrase, however the call is laid out
+# (CodeRabbit on #373): the check is tried on a compact and a multiline
+# line that would print it, and on lines that do not.
+leak = re.compile(r"out\(\s*&\s*json!\s*\([^;]*?\bpass(?:phrase)?\b")
+ok("  … the check catches a passphrase printed, compact or laid out",
+   all(leak.search(x) for x in ['out(&json!({"p": pass}));', 'out(\n    &json!({\n        "passphrase": pass,\n    }),\n);', 'out( & json! ( {"x": passphrase} ) );'])
+   and not any(leak.search(x) for x in ['out(&json!({"device": block.device}));\nlet pass = 1;', 'out(&json!({"passes": 1}));']))
+ok("the passphrase is never printed: no out() line carries it", rs != "" and not leak.search(rs))
 ok("the passphrase is dropped after the call that uses it", "drop(pass);" in rs)
 
 qml = rd("shell/services/Drives.qml")
-ok("the shell runs the watcher, again when it ends", 'command: ["simurvan", "drives", "watch"]' in qml and "stdinEnabled: true" in qml and "again.start();" in qml)
+timer = re.search(r"Timer \{\s*id: again\b(.*?)\n    \}", qml, re.S)
+trig = re.search(r"onTriggered: \{(.*?)\}", timer.group(1), re.S) if timer else None
+ok("the shell runs the watcher, again when it ends (the timer's handler starts it)", 'command: ["simurvan", "drives", "watch"]' in qml and "stdinEnabled: true" in qml and re.search(r"onExited: \{[^}]*again\.start\(\);", qml) is not None and trig is not None and "proc.running = true;" in trig.group(1))
 ok("  … from the shell's start", "Drives.ready;" in rd("shell/shell.qml"))
-ok("a passphrase goes on stdin, refused with a line's end in it", 'proc.write(id + " " + p + "\\n");' in qml and 'p.indexOf("\\n") >= 0' in qml)
+ok("a passphrase goes on stdin as `<id> unlock <passphrase>`, refused with a line's end in it", 'proc.write(id + " unlock " + p + "\\n");' in qml and 'p.indexOf("\\n") >= 0' in qml)
+ok("a question taken away takes its prompt away (cancel, 0 for all)", "m.cancel !== undefined" in qml and "root.asks.filter(a => a.id !== m.cancel)" in qml)
 ok("  … and is not kept: asks hold id, device and label only", re.search(r"asks = root\.asks\.concat\(\[\{\s*id: m\.id,\s*device: m\.device,\s*label: m\.label\s*\}\]\)", qml) is not None and "passphrase" not in qml.split("function take")[1])
 ok("  … nor logged", "console." not in qml)
 
 ok("the stand-in UDisks2 test is there", "fn drives_are_mounted_and_unlocked_through_the_person" in rd("crates/simurvan-cli/tests/drives_bus.rs"))
-ok("CLI.md has the command", "`simurvan drives watch`" in rd("docs/CLI.md"))
+ok("CLI.md has the command and its answers", "`simurvan drives watch`" in rd("docs/CLI.md") and "`<id> unlock <passphrase>`" in rd("docs/CLI.md"))
 adr = rd("docs/adr/0316-drives-plugged-in-are-mounted.md")
 ok("ADR 0316 is there, proposed", "Status: proposed" in adr)
 ok("the ADR index has it", "0316-drives-plugged-in-are-mounted.md" in rd("docs/adr/README.md"))

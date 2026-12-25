@@ -34,27 +34,41 @@ Learned from another project's watcher, and kept:
 2. **One pure decision, `drives::decide`.** A block is acted on only when
    the block its hints come from (itself, or a cleartext device's
    encrypted drive) is `HintAuto`, not `HintIgnore`, not `HintSystem`, and
-   the block itself is not `HintSystem`. Then a filesystem not mounted is
+   a block with no encrypted drive behind it is not `HintSystem` itself.
+   A cleartext device has no drive of its own, so UDisks2 marks it a
+   system block; its own mark does not count, its drive's does (the
+   root's cleartext stays untouched: its drive is a system disk). Then a filesystem not mounted is
    mounted, and an encrypted container still locked asks for its
    passphrase. Nothing else is done: no partition of the machine's own
    disks, encrypted or not, is ever mounted or asked about.
 3. **Mount and unlock as the person, quietly**: `Filesystem.Mount` and
    `Encrypted.Unlock` with `auth.no_user_interaction`, so a refusal is a
    refusal, never a second password prompt from polkit. `AlreadyMounted`
-   is no failure; `NotAuthorizedCanObtain` is tried again, 25 times every
-   200 ms.
+   is no failure; `NotAuthorizedCanObtain` is tried again for both calls,
+   25 times every 200 ms.
 4. **The passphrase**: asked as `{"ask":"unlock","id":N,"device","label"}`,
-   answered on stdin with `<id> <passphrase>` (the rest of the line,
-   spaces its own) or `<id> no`. It is never on a command line, never in
+   answered on stdin with `<id> unlock <passphrase>` (the rest of the
+   line, spaces its own; the word before it keeps a passphrase that is
+   the word `no` a passphrase) or `<id> no`. It is never on a command line, never in
    a line out (a refusal says only UDisks2's error name), and dropped
    after the call. A wrong one asks again. Each drive is asked about once
-   until it is answered.
-5. **The shell's part**, `Drives.qml`: holds the drives asking (`asks`:
+   until it is answered, and not while its answer is being tried.
+5. **What comes and goes.** A drive plugged in and one pulled out arrive on
+   one stream, in the bus's order (`InterfacesAdded` and
+   `InterfacesRemoved` of UDisks2's object manager), so a stick pulled out
+   and plugged straight back is forgotten before it is asked about again.
+   A drive pulled out takes its questions (`{"cancel":N}`), and an answer
+   to a question gone unlocks nothing. A signal only says where to look:
+   what is done is read from UDisks2 itself. UDisks2 leaving the bus
+   cancels every question (`{"cancel":0}`) and says `waiting`; a new owner
+   is looked at whole, as at the start, since nothing it held before it
+   took the name is announced again.
+6. **The shell's part**, `Drives.qml`: holds the drives asking (`asks`:
    id, device, label), the last mounted and the last refusal, and sends
-   answers. It shows nothing yet: the prompt for a passphrase, and any
+   answers; a cancel takes a question away. It shows nothing yet: the prompt for a passphrase, and any
    word on a drive mounted, come in their own change, with renders first.
    Until then an encrypted drive stays locked, as before.
-6. **`udisks2`** joins the base set, in `BASE_TOOLS` until the aarch64
+7. **`udisks2`** joins the base set, in `BASE_TOOLS` until the aarch64
    copy carries it (ADR 0224). Without it the watcher waits.
 
 ## Tests
@@ -70,8 +84,12 @@ Learned from another project's watcher, and kept:
   mounted (quietly), the machine's own disk is not; an encrypted stick
   plugged in asks; a wrong passphrase is refused without it in the line
   and asks again with a new id; the right one, spaces and all, reaches
-  Unlock whole and the cleartext is mounted; an internal encrypted disk
-  appearing is never asked about.
+  Unlock whole and the cleartext (a system block, as UDisks2 marks it) is
+  mounted; an internal encrypted disk appearing is never asked about; a
+  stick asking pulled out takes its question, an answer to it unlocks
+  nothing, plugged back it is asked afresh, and its passphrase `no`
+  unlocks it; UDisks2 leaving cancels and waits, and coming back with a
+  stick already there mounts it.
 - `tests/drives_test.sh`: the files (base set, the command, the decision's
   line, quiet calls, the retry, listen before look, once per drive, the
   passphrase never printed or kept, the shell's start and restart, CLI.md,
@@ -79,5 +97,6 @@ Learned from another project's watcher, and kept:
 
 Not checked: a real USB stick, card reader or encrypted stick; NTFS and
 exFAT on a real drive (UDisks2's own drivers); polkit's rules on the
-installed system; a drive pulled out while mounted; UDisks2 restarting
-while the watcher runs.
+installed system (a cleartext device mounted as the person who unlocked
+it is UDisks2's own rule, which the retry waits for); a drive pulled out
+while mounted.
