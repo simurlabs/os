@@ -71,6 +71,11 @@ pub struct Block {
     /// hints are the ones that count (the cleartext device has none of its
     /// own).
     pub backing: Option<String>,
+    /// What the card calls it: the drive's vendor and model (ADR 0318);
+    /// empty when `UDisks2` names no drive.
+    pub name: String,
+    /// The drive's size in bytes, else the block's; 0 when unknown.
+    pub size: u64,
 }
 
 /// What is done with a block.
@@ -155,7 +160,53 @@ pub fn block_of(ifaces: &HashMap<String, HashMap<String, OwnedValue>>) -> Option
         encrypted: crypt.is_some(),
         unlocked: crypt.and_then(|c| get_path(c, "CleartextDevice")).is_some(),
         backing: get_path(b, "CryptoBackingDevice"),
+        name: String::new(),
+        size: b
+            .get("Size")
+            .and_then(|v| u64::try_from(v.try_clone().ok()?).ok())
+            .unwrap_or(0),
     })
+}
+
+/// A drive's name from its vendor and model as `UDisks2` gives them
+/// (padded with spaces, often): both, one, or none.
+pub fn drive_name(vendor: &str, model: &str) -> String {
+    let words: Vec<&str> = vendor
+        .split_whitespace()
+        .chain(model.split_whitespace())
+        .collect();
+    words.join(" ")
+}
+
+const I_DRIVE: &str = "org.freedesktop.UDisks2.Drive";
+
+/// `block` named and sized by its drive in `all`, when it has one.
+fn with_drive(
+    mut block: Block,
+    ifaces: &HashMap<String, HashMap<String, OwnedValue>>,
+    all: &HashMap<String, HashMap<String, HashMap<String, OwnedValue>>>,
+) -> Block {
+    let drive = ifaces
+        .get(I_BLOCK)
+        .and_then(|b| get_path(b, "Drive"))
+        .and_then(|d| all.get(&d))
+        .and_then(|d| d.get(I_DRIVE));
+    if let Some(d) = drive {
+        let text = |k: &str| {
+            d.get(k)
+                .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
+                .unwrap_or_default()
+        };
+        block.name = drive_name(&text("Vendor"), &text("Model"));
+        let size = d
+            .get("Size")
+            .and_then(|v| u64::try_from(v.try_clone().ok()?).ok())
+            .unwrap_or(0);
+        if size > 0 {
+            block.size = size;
+        }
+    }
+    block
 }
 
 /// A line of stdin: `<id> unlock <passphrase>` or `<id> no`. The passphrase is
@@ -273,8 +324,12 @@ fn read_block(conn: &zbus::blocking::Connection, path: &str) -> Option<Block> {
         .build()
         .ok()?;
     let all = om.get_managed_objects().ok()?;
-    let (_, ifaces) = all.iter().find(|(p, _)| p.as_str() == path)?;
-    block_of(&props_of(ifaces))
+    let all: HashMap<String, HashMap<String, HashMap<String, OwnedValue>>> = all
+        .iter()
+        .map(|(p, i)| (p.as_str().to_owned(), props_of(i)))
+        .collect();
+    let ifaces = all.get(path)?;
+    block_of(ifaces).map(|b| with_drive(b, ifaces, &all))
 }
 
 /// The block whose hints count for `block` at `path`.
@@ -337,7 +392,9 @@ fn why(e: &zbus::Error) -> String {
     }
 }
 
-fn handle(conn: &zbus::blocking::Connection, path: &str, qs: &mut Questions) {
+/// A block looked at: mounted, asked about, or left. `again`: the ask
+/// follows a passphrase this drive refused (the card says so, ADR 0318).
+fn handle(conn: &zbus::blocking::Connection, path: &str, qs: &mut Questions, again: bool) {
     if !path.starts_with(BLOCKS) {
         return;
     }
@@ -352,7 +409,7 @@ fn handle(conn: &zbus::blocking::Connection, path: &str, qs: &mut Questions) {
         Action::AskUnlock => {
             if let Some(id) = qs.ask(path, &block) {
                 out(
-                    &json!({"ask": "unlock", "id": id, "device": block.device, "label": block.label}),
+                    &json!({"ask": "unlock", "id": id, "device": block.device, "label": block.label, "name": block.name, "size": block.size, "again": again}),
                 );
             }
         }
@@ -523,7 +580,7 @@ fn answer(conn: &zbus::blocking::Connection, a: Answer, qs: &mut Questions) {
     if unlock(conn, &path, &block, pass) {
         qs.opened(&path);
     } else {
-        handle(conn, &path, qs);
+        handle(conn, &path, qs, true);
     }
 }
 
@@ -537,7 +594,7 @@ fn event(conn: &zbus::blocking::Connection, msg: &zbus::Message, qs: &mut Questi
                 OwnedObjectPath,
                 HashMap<String, HashMap<String, OwnedValue>>,
             )>() {
-                handle(conn, path.as_str(), qs);
+                handle(conn, path.as_str(), qs, false);
             }
         }
         Some("InterfacesRemoved") => {
@@ -578,7 +635,7 @@ fn scan(conn: &zbus::blocking::Connection, qs: &mut Questions) {
     let mut paths: Vec<String> = all.keys().map(|p| p.as_str().to_owned()).collect();
     paths.sort();
     for p in paths {
-        handle(conn, &p, qs);
+        handle(conn, &p, qs, false);
     }
 }
 
@@ -783,6 +840,14 @@ mod tests {
         assert!(l.encrypted && !l.unlocked && !l.filesystem);
         // No Block interface: a drive, a job, the manager.
         assert_eq!(block_of(&ifaces(vec![(I_FS, vec![])])), None);
+    }
+
+    #[test]
+    fn a_drive_is_named_by_its_vendor_and_model() {
+        assert_eq!(drive_name(" SanDisk", "Ultra  "), "SanDisk Ultra");
+        assert_eq!(drive_name("", "Cruzer  Blade"), "Cruzer Blade");
+        assert_eq!(drive_name("Kingston ", ""), "Kingston");
+        assert_eq!(drive_name("  ", ""), "");
     }
 
     #[test]

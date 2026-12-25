@@ -40,6 +40,31 @@ struct Block {
     auto: bool,
     system: bool,
     backing: OwnedObjectPath,
+    drive: OwnedObjectPath,
+    size: u64,
+}
+
+/// A drive, as `UDisks2` says it: who made it and how big it is.
+struct Drive {
+    vendor: String,
+    model: String,
+    size: u64,
+}
+
+#[interface(name = "org.freedesktop.UDisks2.Drive")]
+impl Drive {
+    #[zbus(property)]
+    fn vendor(&self) -> String {
+        self.vendor.clone()
+    }
+    #[zbus(property)]
+    fn model(&self) -> String {
+        self.model.clone()
+    }
+    #[zbus(property)]
+    fn size(&self) -> u64 {
+        self.size
+    }
 }
 
 #[interface(name = "org.freedesktop.UDisks2.Block")]
@@ -69,6 +94,14 @@ impl Block {
     #[zbus(property, name = "CryptoBackingDevice")]
     fn crypto_backing_device(&self) -> OwnedObjectPath {
         self.backing.clone()
+    }
+    #[zbus(property)]
+    fn drive(&self) -> OwnedObjectPath {
+        self.drive.clone()
+    }
+    #[zbus(property)]
+    fn size(&self) -> u64 {
+        self.size
     }
 }
 
@@ -159,6 +192,8 @@ impl Crypt {
             auto: false,
             system: true,
             backing: OwnedObjectPath::try_from(backing).unwrap(),
+            drive: none(),
+            size: 0,
         };
         let fs = Fs {
             device: format!("/dev/{}", self.clear),
@@ -263,6 +298,8 @@ fn plain(device: &str, label: &str, auto: bool, system: bool) -> Block {
         auto,
         system,
         backing: none(),
+        drive: none(),
+        size: 0,
     }
 }
 
@@ -318,9 +355,25 @@ fn drives_are_mounted_and_unlocked_through_the_person() {
 
     // An encrypted stick is plugged in.
     let os = udisks.object_server();
+    // Its drive, as UDisks2 names it: vendor and model padded, its size in
+    // bytes (a "32 GB" stick).
+    let stick = "/org/freedesktop/UDisks2/drives/SanDisk_Ultra_4C53";
+    os.at(
+        stick,
+        Drive {
+            vendor: " SanDisk".into(),
+            model: "Ultra  ".into(),
+            size: 30_752_000_000,
+        },
+    )
+    .unwrap();
     os.at(
         format!("{BLOCKS}sdc1").as_str(),
-        plain("/dev/sdc1", "", true, false),
+        Block {
+            drive: OwnedObjectPath::try_from(stick).unwrap(),
+            size: 30_750_000_000,
+            ..plain("/dev/sdc1", "", true, false)
+        },
     )
     .unwrap();
     os.at(
@@ -336,6 +389,11 @@ fn drives_are_mounted_and_unlocked_through_the_person() {
     let ask = w.next();
     assert_eq!(ask["ask"], "unlock");
     assert_eq!(ask["device"], "/dev/sdc1");
+    // What the card says: the drive's own name and the drive's size, and
+    // that this is the first ask.
+    assert_eq!(ask["name"], "SanDisk Ultra");
+    assert_eq!(ask["size"], 30_752_000_000_u64);
+    assert_eq!(ask["again"], false);
 
     // A wrong passphrase: refused, and asked again.
     w.say(&format!("{} unlock wrong", ask["id"]));
@@ -348,6 +406,7 @@ fn drives_are_mounted_and_unlocked_through_the_person() {
     let again = w.next();
     assert_eq!(again["ask"], "unlock");
     assert_ne!(again["id"], ask["id"]);
+    assert_eq!(again["again"], true, "asked again after a refusal");
 
     // The right one, spaces and all: opened, and its cleartext mounted.
     w.say(&format!("{} unlock {PASS}", again["id"]));
@@ -412,6 +471,8 @@ fn drives_are_mounted_and_unlocked_through_the_person() {
     let again = w.next();
     assert_eq!(again["ask"], "unlock");
     assert_ne!(again["id"], ask["id"]);
+    assert_eq!(again["again"], false, "plugged in again: a first ask");
+    assert_eq!(ask["name"], "", "no drive named: no name");
     assert_eq!(
         log.lock().unwrap().len(),
         4,

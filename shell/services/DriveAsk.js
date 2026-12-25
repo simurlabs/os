@@ -1,0 +1,54 @@
+.pragma library
+// What the card for a locked drive says (ADR 0318). Pure: Drives.qml
+// holds the questions, DriveAsk.qml draws the first.
+
+// The drive by the name a person knows it by: its maker and model, else
+// its label, else its device's last part (sdc1).
+function title(a) {
+    if (!a)
+        return "";
+    const n = String(a.name || "").trim();
+    if (n !== "")
+        return n;
+    const l = String(a.label || "").trim();
+    if (l !== "")
+        return l;
+    const d = String(a.device || "");
+    return d.slice(d.lastIndexOf("/") + 1);
+}
+
+// A size as the box says it, in powers of 1000: 30 752 000 000 bytes is
+// "31 GB", 2 000 398 934 016 is "2 TB", 1 500 000 000 000 is "1.5 TB".
+// Unknown (0) says nothing.
+function sizeText(bytes) {
+    const b = Number(bytes);
+    if (!Number.isFinite(b) || b <= 0)
+        return "";
+    const units = [["TB", 1e12], ["GB", 1e9], ["MB", 1e6]];
+    for (const [u, f] of units) {
+        if (b >= f) {
+            const v = b / f;
+            const r = v < 10 ? Math.round(v * 10) / 10 : Math.round(v);
+            return String(r) + " " + u;
+        }
+    }
+    return "1 MB";
+}
+
+// The card's first line: the name, then the size when known.
+function line(a) {
+    const s = sizeText(a ? a.size : 0);
+    const t = title(a);
+    return s === "" ? t : t + " · " + s;
+}
+
+// The line under it: what this is, or that the last passphrase did not
+// open it.
+function note(a) {
+    return a && a.again ? "That passphrase did not open it. Try again." : "It is encrypted. Its passphrase opens it until you take it out.";
+}
+
+// More than one drive waiting: the rest, in a few words, or nothing.
+function more(n) {
+    return n > 1 ? (n - 1 === 1 ? "1 more drive is waiting" : (n - 1) + " more drives are waiting") : "";
+}
