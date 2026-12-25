@@ -52,3 +52,22 @@ function note(a) {
 function more(n) {
     return n > 1 ? (n - 1 === 1 ? "1 more drive is waiting" : (n - 1) + " more drives are waiting") : "";
 }
+
+// Where the card sits (Greptile on #377): beside the bar on whichever edge
+// it is, at that edge's middle, `gap` clear of its `thickness`. Only the
+// bar's own edge is anchored, so the layer centres the card along it. An
+// edge not known reads as the top, the bar's first place.
+function place(edge, thickness, gap) {
+    const e = ["top", "bottom", "left", "right"].indexOf(edge) >= 0 ? edge : "top";
+    const m = thickness + gap;
+    return {
+        top: e === "top",
+        bottom: e === "bottom",
+        left: e === "left",
+        right: e === "right",
+        mTop: e === "top" ? m : 0,
+        mBottom: e === "bottom" ? m : 0,
+        mLeft: e === "left" ? m : 0,
+        mRight: e === "right" ? m : 0
+    };
+}

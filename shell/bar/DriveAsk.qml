@@ -8,7 +8,7 @@ import qs.components
 import "../services/DriveAsk.js" as DriveAsk
 
 // A locked drive asks for its passphrase (ADR 0318, after 0316): one card,
-// on the screen in use, at the middle of the bar's edge, clear of the
+// on the screen in use, beside the bar at the middle of its edge, clear of the
 // notifications' corner and the panels. It shows the oldest drive
 // waiting: its name and size, what it is, or that the last passphrase did
 // not open it. The card takes the keyboard only once it is clicked, so a
@@ -22,16 +22,21 @@ PanelWindow {
 
     readonly property bool onThisScreen: !Hyprland.focusedMonitor || Hyprland.focusedMonitor.name === modelData.name
     readonly property var ask: onThisScreen && Drives.asks.length > 0 ? Drives.asks[0] : null
-    readonly property int barHeight: Layers.bar.height || 34
+    // Beside the bar on every edge (Greptile on #377).
+    readonly property var at: DriveAsk.place(Ui.barEdge, Ui.barThickness, 12)
 
     WlrLayershell.namespace: "simurvan-drive-ask"
     WlrLayershell.layer: WlrLayer.Overlay
     WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand
     exclusionMode: ExclusionMode.Ignore
-    anchors.bottom: !Ui.barOnTop
-    anchors.top: Ui.barOnTop
-    margins.bottom: Ui.barOnTop ? 0 : barHeight + 12
-    margins.top: Ui.barOnTop ? barHeight + 12 : 0
+    anchors.top: at.top
+    anchors.bottom: at.bottom
+    anchors.left: at.left
+    anchors.right: at.right
+    margins.top: at.mTop
+    margins.bottom: at.mBottom
+    margins.left: at.mLeft
+    margins.right: at.mRight
     implicitWidth: 420
     implicitHeight: card.implicitHeight
     color: "transparent"

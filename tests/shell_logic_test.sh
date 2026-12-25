@@ -677,8 +677,17 @@ ok("0318: sizes as the box says them, in powers of 1000", sizeText(30752000000) 
 ok("0318: the first line is the name and the size, or the name alone", line({ name: "SanDisk Ultra", size: 30752000000 }) === "SanDisk Ultra · 31 GB" && line({ name: "SanDisk Ultra", size: 0 }) === "SanDisk Ultra");
 ok("0318: a refused passphrase is said so", note({ again: true }) === "That passphrase did not open it. Try again." && note({ again: false }).indexOf("encrypted") >= 0 && note(null).indexOf("encrypted") >= 0);
 ok("0318: the rest waiting, in words", more(1) === "" && more(2) === "1 more drive is waiting" && more(4) === "3 more drives are waiting" && more(0) === "");
+// Greptile on #377: the card sits beside the bar on every edge, at its
+// middle, a gap clear of it; on no edge it lies under the bar.
+const at = (e) => JSON.stringify(place(e, 34, 12));
+ok("0318 (Greptile on #377): a top bar: the card under it, centred across", at("top") === JSON.stringify({ top: true, bottom: false, left: false, right: false, mTop: 46, mBottom: 0, mLeft: 0, mRight: 0 }));
+ok("0318 (Greptile on #377): a bottom bar: the card over it", at("bottom") === JSON.stringify({ top: false, bottom: true, left: false, right: false, mTop: 0, mBottom: 46, mLeft: 0, mRight: 0 }));
+ok("0318 (Greptile on #377): a left bar: the card beside it, centred down", at("left") === JSON.stringify({ top: false, bottom: false, left: true, right: false, mTop: 0, mBottom: 0, mLeft: 46, mRight: 0 }));
+ok("0318 (Greptile on #377): a right bar: the card beside it", at("right") === JSON.stringify({ top: false, bottom: false, left: false, right: true, mTop: 0, mBottom: 0, mLeft: 0, mRight: 46 }));
+ok("0318 (Greptile on #377): an edge not known reads as the top", at("") === at("top") && at(undefined) === at("top"));
 ')
 check "ADR 0318: the card reads its words from DriveAsk.js" grep -qF 'import "../services/DriveAsk.js" as DriveAsk' "$ROOT/shell/bar/DriveAsk.qml"
+check "ADR 0318 (Greptile on #377): the card is placed by the bar's edge, never only top or bottom" bash -c 'f=$1; grep -qF "DriveAsk.place(Ui.barEdge, Ui.barThickness, 12)" "$f" && ! grep -q "barOnTop" "$f"' _ "$ROOT/shell/bar/DriveAsk.qml"
 
 check "ADR 0214: the Display page reads its words from Display.js" grep -qF 'import "../../services/Display.js" as Display' "$ROOT/shell/panels/pages/DisplayPage.qml"
 

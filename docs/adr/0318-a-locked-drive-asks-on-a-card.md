@@ -26,7 +26,9 @@ not by `/dev/sdc1`, and an encrypted container seldom has a label.
    read from the one `GetManagedObjects` the look already makes: no
    second call.
 2. **The card** (`DriveAsk.qml`) shows the oldest drive waiting, on the
-   screen in use, at the middle of the bar's edge: clear of the
+   screen in use, beside the bar at the middle of its edge, whichever
+   edge it is on (`DriveAsk.place`: only that edge anchored, the bar's
+   thickness and 12 px clear of it; Greptile on #377): clear of the
    notifications' corner and of the panels. Its words are `DriveAsk.js`
    (pure): the name, else the label, else the device's last part; the
    size in powers of 1000 as the box says it (31 GB, 2 TB, 1.5 TB); "That
