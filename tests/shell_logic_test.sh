@@ -713,6 +713,7 @@ check "ADR 0327: the card reads the flow's reader (Quickshell's AuthFlow, side-b
 check "ADR 0327: the password field is always there, never swapped for the reader" bash -c '! grep -qE "visible: !win\.reader|visible: win\.reader\.on" "$1" && grep -qF "visible: win.reader.glyph" "$1"' _ "$P"
 check "ADR 0327: the glyph breathes only while it waits, and never with reduced motion" grep -qF 'running: win.reader.glyph && !win.reader.wrong && !Theme.reducedMotion' "$P"
 check "ADR 0327: a finger not known holds the danger colour two seconds (pam_fprintd asks again at once)" bash -c 'grep -qF "interval: 2000" "$1" && grep -qF "readonly property var reader: hold.running && readerNow.glyph && readerHeld ? readerHeld : readerNow" "$1" && grep -qF "hold.stop();" "$1"' _ "$P"
+check "ADR 0327 (Greptile on #384): typed text stops short of the reader and the layout (Field.endInset)" bash -c 'grep -qF "anchors.rightMargin: 8 + root.endInset" "$1" && grep -qF "endInset: fieldEnd.width + 8" "$2" && grep -qF "id: fieldEnd" "$2" && [ "$(sed -n "/id: fieldEnd/,/^                    }/p" "$2" | grep -cE "name: \"fingerprint\"|Keyboard.currentShort")" = 2 ]' _ "$ROOT/shell/components/Field.qml" "$P"
 check "ADR 0327: a finger not known turns the field's edge the danger colour" grep -qF 'border.color: win.reader.wrong ? Theme.danger : pass.input.activeFocus ? Theme.accent : Theme.border' "$P"
 
 # ---- ADR 0322: the chosen screen's facts on the map card

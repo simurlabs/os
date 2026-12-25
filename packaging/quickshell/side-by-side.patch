@@ -1,8 +1,8 @@
 diff --git a/src/services/polkit/flow.cpp b/src/services/polkit/flow.cpp
-index 2a709eb..bda9517 100644
+index 2a709eb..e627339 100644
 --- a/src/services/polkit/flow.cpp
 +++ b/src/services/polkit/flow.cpp
-@@ -45,20 +45,25 @@ void AuthFlow::setSelectedIdentity(Identity* identity) {
+@@ -45,20 +45,27 @@ void AuthFlow::setSelectedIdentity(Identity* identity) {
  		return;
  	}
  	this->bSelectedIdentity = identity;
@@ -13,7 +13,9 @@ index 2a709eb..bda9517 100644
  
  void AuthFlow::cancelFromAgent() {
 -	if (!this->currentSession) return;
-+	if (this->sessions.isEmpty()) return;
++	// Even with no conversation running (between one and the next), a
++	// cancel ends the request (Greptile on #384).
++	if (this->bIsCompleted.value()) return;
  
  	qCDebug(logPolkitState) << "cancelling authentication request from agent";
  
@@ -31,12 +33,14 @@ index 2a709eb..bda9517 100644
  	Qt::endPropertyUpdateGroup();
  
  	emit this->authenticationRequestCancelled();
-@@ -81,39 +86,113 @@ void AuthFlow::submit(const QString& value) {
+@@ -81,39 +88,115 @@ void AuthFlow::submit(const QString& value) {
  }
  
  void AuthFlow::cancelAuthenticationRequest() {
 -	if (!this->currentSession) return;
-+	if (this->sessions.isEmpty()) return;
++	// Even with no conversation running (between one and the next), a
++	// cancel ends the request (Greptile on #384).
++	if (this->bIsCompleted.value()) return;
  
  	qCDebug(logPolkitState) << "cancelling authentication request by user request";
  
@@ -160,7 +164,7 @@ index 2a709eb..bda9517 100644
  	Qt::beginPropertyUpdateGroup();
  	this->bIsResponseRequired = true;
  	this->bInputPrompt = message;
-@@ -121,43 +200,46 @@ void AuthFlow::request(const QString& message, bool echo) {
+@@ -121,43 +204,46 @@ void AuthFlow::request(const QString& message, bool echo) {
  	Qt::endPropertyUpdateGroup();
  }
  
@@ -334,10 +338,10 @@ index d6d7bd4..9b07e56 100644
  } // namespace qs::service::polkit
 diff --git a/src/services/polkit/sidebyside.hpp b/src/services/polkit/sidebyside.hpp
 new file mode 100644
-index 0000000..36c4973
+index 0000000..6d08d12
 --- /dev/null
 +++ b/src/services/polkit/sidebyside.hpp
-@@ -0,0 +1,225 @@
+@@ -0,0 +1,242 @@
 +#pragma once
 +
 +// Side by side (Simurvan, ADR 0327): a fingerprint and a password at once.
@@ -362,6 +366,10 @@ index 0000000..36c4973
 +//    cancelled; if it never said an error (it timed out quietly), a new
 +//    probe reads again, at most kMaxProbes times in all; otherwise the
 +//    reader has stopped (a finger not known too often).
++//
++// Whatever happens, until the request is granted or cancelled, some
++// conversation will ask for the password (one for the password, or a probe
++// that becomes it), and there is never more than one reader.
 +//
 +// This is only the plan: which conversation to start, cancel or finish,
 +// and what each one is. AuthFlow carries it out with polkit sessions. It
@@ -415,16 +423,21 @@ index 0000000..36c4973
 +		std::vector<Action> out;
 +		auto& role = this->roleOf(id);
 +		if (role == Role::Probe) {
-+			if (this->readerId != 0 || this->stopped) {
-+				// Never two readers: the device is someone else's. This one
-+				// is spare; let it go.
++			if (this->readerId != 0) {
++				// Never two readers: the device is the other's. This one is
++				// spare; let it go (the password has its own conversation).
 +				role = Role::Ended;
 +				out.push_back({Action::Cancel, id});
 +				return out;
 +			}
++			// The reader, even after one stopped: a probe started for the
++			// password after a wrong one found the reader free again
++			// (Greptile on #384). It reads; the password gets a
++			// conversation of its own beside it.
 +			role = Role::Reader;
 +			this->readerId = id;
 +			this->readerErrors = false;
++			this->stopped = false;
 +			if (this->passwordId == 0) this->startPassword(out);
 +		}
 +		if (role == Role::Reader && error) this->readerErrors = true;
@@ -519,6 +532,14 @@ index 0000000..36c4973
 +	[[nodiscard]] int reader() const { return this->readerId; }
 +	[[nodiscard]] int password() const { return this->passwordId; }
 +	[[nodiscard]] bool readerStopped() const { return this->stopped; }
++	/// Whether some conversation will ask for the password: the password's
++	/// own, or a probe (which becomes it, or a reader beside a new one).
++	[[nodiscard]] bool passwordReachable() const {
++		if (this->passwordId != 0 && this->role(this->passwordId) == Role::Password) return true;
++		for (const auto& [id, r]: this->roles)
++			if (r == Role::Probe) return true;
++		return false;
++	}
 +	[[nodiscard]] std::size_t running() const {
 +		std::size_t n = 0;
 +		for (const auto& [id, r]: this->roles)

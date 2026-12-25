@@ -194,52 +194,56 @@ PanelWindow {
                     border.width: win.reader.wrong || pass.input.activeFocus ? 2 : 1
                     onAccepted: win.allow()
                     Keys.onEscapePressed: win.cancel()
-                    // The keyboard layout, inside the field at its end.
-                    Label {
-                        id: layoutTag
+                    // Typed text stops short of the reader and the layout.
+                    endInset: fieldEnd.width + 8
+                    // At the field's end, before the eye: the reader (a finger
+                    // works too), then the keyboard layout.
+                    Row {
+                        id: fieldEnd
                         anchors.right: parent.right
                         anchors.rightMargin: 40
                         anchors.verticalCenter: parent.verticalCenter
-                        text: Keyboard.currentShort
-                        font.pixelSize: 11
-                        font.weight: Font.DemiBold
-                        color: Theme.subtext
-                    }
-                    // The reader, beside the layout: a finger works too.
-                    Item {
-                        anchors.right: layoutTag.left
-                        anchors.rightMargin: 12
-                        anchors.verticalCenter: parent.verticalCenter
-                        implicitWidth: 20
-                        implicitHeight: 20
-                        visible: win.reader.glyph
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: 28
-                            height: 28
-                            radius: width / 2
-                            color: win.reader.wrong ? Theme.danger : Theme.accent
-                            opacity: 0
-                            SequentialAnimation on opacity {
-                                running: win.reader.glyph && !win.reader.wrong && !Theme.reducedMotion
-                                loops: Animation.Infinite
-                                NumberAnimation {
-                                    to: 0.16
-                                    duration: 900
-                                    easing.type: Easing.InOutSine
-                                }
-                                NumberAnimation {
-                                    to: 0
-                                    duration: 900
-                                    easing.type: Easing.InOutSine
+                        spacing: 12
+                        Item {
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 20
+                            height: 20
+                            visible: win.reader.glyph
+                            Rectangle {
+                                anchors.centerIn: parent
+                                width: 28
+                                height: 28
+                                radius: width / 2
+                                color: win.reader.wrong ? Theme.danger : Theme.accent
+                                opacity: 0
+                                SequentialAnimation on opacity {
+                                    running: win.reader.glyph && !win.reader.wrong && !Theme.reducedMotion
+                                    loops: Animation.Infinite
+                                    NumberAnimation {
+                                        to: 0.16
+                                        duration: 900
+                                        easing.type: Easing.InOutSine
+                                    }
+                                    NumberAnimation {
+                                        to: 0
+                                        duration: 900
+                                        easing.type: Easing.InOutSine
+                                    }
                                 }
                             }
+                            Icon {
+                                anchors.centerIn: parent
+                                name: "fingerprint"
+                                size: 20
+                                color: win.reader.wrong ? Theme.danger : Theme.accent
+                            }
                         }
-                        Icon {
-                            anchors.centerIn: parent
-                            name: "fingerprint"
-                            size: 20
-                            color: win.reader.wrong ? Theme.danger : Theme.accent
+                        Label {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Keyboard.currentShort
+                            font.pixelSize: 11
+                            font.weight: Font.DemiBold
+                            color: Theme.subtext
                         }
                     }
                 }

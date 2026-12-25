@@ -45,7 +45,13 @@ password.
    pam_fprintd's 30 s), a new probe reads again, at most four probes for a
    request (about two minutes); if it said one (a finger not known too
    often), the reader has stopped. A probe that finds no reader any more
-   is cancelled, and the reader has stopped too. Never two readers.
+   is cancelled, and the reader has stopped too. Never two readers. A
+   wrong password after the reader stopped starts a probe for the
+   password; if it finds the reader free again it reads, and the password
+   gets a conversation of its own beside it (Greptile on #384). Until the
+   request is granted or cancelled, some conversation will always ask for
+   the password; a cancel ends the request even between two
+   conversations.
 3. **The plan is its own code**: which conversation to start, cancel or
    finish is `sidebyside.hpp`, the standard library only; `AuthFlow` only
    carries it out with polkit sessions and keeps its properties. The
@@ -64,7 +70,8 @@ password.
    finger first, up to 30 s, then the password.
 5. **The card** (`PolkitAsk.qml`): the password field is always there and
    ready. With a reader, its glyph sits in the field beside the keyboard
-   layout, breathing in the accent while it waits (still with reduced
+   layout (typed text stops short of both: `Field.endInset`, Greptile on
+   #384), breathing in the accent while it waits (still with reduced
    motion), and the line under the field says "Type your password, or
    touch the reader". A finger not known turns the glyph, the field's edge
    and the line the danger colour ("Not recognised. Touch the reader
@@ -100,7 +107,9 @@ password.
   password first; a wrong password beside a reader; a reader timing out
   again and again, bounded; a finger not known too often; a reader's
   stack failing; the device gone; cancel; another identity; a stray
-  message never a second reader); the patch is the PKGBUILD's, by its
+  message never a second reader; a wrong password after the reader
+  stopped; 20,000 random orders of events, with the password always
+  reachable, never two readers and nothing left running); the patch is the PKGBUILD's, by its
   sum, applied in `prepare()`, touches the polkit service only, and gives
   QML the reader.
 - `tests/polkit_fingerprint_test.sh`: the PAM stack, line by line; kept on

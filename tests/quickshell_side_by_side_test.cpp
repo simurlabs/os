@@ -3,6 +3,7 @@
 // walked through each way a request can go. Built and run by
 // tests/quickshell_side_by_side_test.sh with the standard library alone.
 #include <cstdio>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -139,6 +140,90 @@ int main() {
 		p.begin();
 		ok("a probe refused before it asked anything: as a wrong password, and probe again",
 		   same(p.onCompleted(1, false, false), {{A::PasswordFailed, 1}, {A::Start, 2}}));
+	}
+	{
+		// Greptile on #384: the reader stopped, a wrong password, and the
+		// reader free again: the new probe reads, and the password gets a
+		// conversation of its own; the card never waits on nothing.
+		Plan p;
+		p.begin();
+		p.onMessage(1, false);
+		p.onRequest(2);
+		p.onMessage(1, true);
+		p.onRequest(1); // too many tries: stopped
+		ok("(Greptile on #384) the reader stopped", p.readerStopped() && p.password() == 2);
+		ok("... a wrong password: said, and a probe", same(p.onCompleted(2, false, false), {{A::PasswordFailed, 2}, {A::Start, 3}}));
+		ok("... the probe finds the reader free: it reads, and the password gets its own conversation",
+		   same(p.onMessage(3, false), {{A::Start, 4}}) && p.reader() == 3 && p.password() == 4 && !p.readerStopped());
+		ok("... so the password is asked", same(p.onRequest(4), {}) && p.role(4) == Role::Password && p.passwordReachable());
+	}
+	{
+		// Every order of events, at random: until the request is granted or
+		// cancelled, some conversation will ask for the password, never two
+		// readers, and nothing runs once it is over.
+		std::mt19937 rng(20261226);
+		int broken = 0, twoReaders = 0, leftRunning = 0, walks = 0;
+		for (int walk = 0; walk < 20000; walk++) {
+			Plan p;
+			std::vector<int> live;
+			auto apply = [&](const std::vector<A>& acts) {
+				for (const auto& a: acts) {
+					if (a.kind == A::Start) live.push_back(a.id);
+					if (a.kind == A::Cancel)
+						for (auto it = live.begin(); it != live.end(); ++it)
+							if (*it == a.id) {
+								live.erase(it);
+								break;
+							}
+				}
+			};
+			apply(p.begin());
+			bool over = false;
+			for (int step = 0; step < 40 && !over && !live.empty(); step++) {
+				const int id = live[rng() % live.size()];
+				const int ev = static_cast<int>(rng() % 6);
+				std::vector<A> acts;
+				if (ev == 0) acts = p.onMessage(id, false);
+				else if (ev == 1) acts = p.onMessage(id, true);
+				else if (ev == 2) acts = p.onRequest(id);
+				else if (ev == 3) {
+					// The conversation ends, refused: it is no longer live.
+					for (auto it = live.begin(); it != live.end(); ++it)
+						if (*it == id) {
+							live.erase(it);
+							break;
+						}
+					acts = p.onCompleted(id, false, false);
+				} else if (ev == 4 && rng() % 8 == 0) {
+					for (auto it = live.begin(); it != live.end(); ++it)
+						if (*it == id) {
+							live.erase(it);
+							break;
+						}
+					acts = p.onCompleted(id, true, false);
+					over = true;
+				} else if (ev == 5 && rng() % 16 == 0) {
+					acts = p.cancelAll();
+					over = true;
+				} else continue;
+				apply(acts);
+				if (over) {
+					if (p.running() != 0 || !live.empty()) leftRunning++;
+					break;
+				}
+				int readers = 0;
+				for (int x: live)
+					if (p.role(x) == Role::Reader) readers++;
+				if (readers > 1) twoReaders++;
+				if (!p.passwordReachable()) broken++;
+			}
+			walks++;
+		}
+		ok("random orders: the password can always be asked until the end", broken == 0);
+		ok("random orders: never two readers", twoReaders == 0);
+		ok("random orders: nothing left running once granted or cancelled", leftRunning == 0);
+		ok("random orders: walked", walks == 20000);
+		if (broken || twoReaders || leftRunning) std::printf("broken %d, two readers %d, left %d\n", broken, twoReaders, leftRunning);
 	}
 	std::printf("side by side: %d passed, %d failed\n", pass, fail);
 	return fail == 0 ? 0 : 1;
