@@ -21,7 +21,7 @@ system's units start is in a package of that list. A feature that starts
 a new program, or a package taken out of the list, would leave a button
 that does nothing on an offline machine, and no check would say so.
 
-Read against the pinned snapshot (2026/11/29) on 2026-12-25, all 92
+Read against the pinned snapshot (2026/11/29) on 2026-12-25, all 103
 programs found are installed today; this keeps it that way.
 
 ## Decision
@@ -37,16 +37,34 @@ programs found are installed today; this keeps it that way.
 2. **Found in the tree, not remembered** (`tests/offline_programs.py`):
    the programs the shell's processes start (`command:`, `command =`,
    `cmd =`, `execDetached(`, a page's `commands` map, and what an
-   `sh -c` script runs), the programs the crates start (`Command::new`
-   and the runners' first argument), the words in command position of
-   the session scripts (`system/usr/share/simurvan/bin`), a script's
-   program held in a variable it runs (`HYPRLOCK=${...:-hyprlock}`),
-   hypridle's commands, the desktop's keys and autostart
-   (`hypr/*.lua`), and the units' `Exec` lines. The installer and the
-   rescue (`simurvan-installer`, `simurvan-install-core`) run on the
-   live medium, whose own set carries them, and are not read. The few
-   words the rough reading of a script takes for a program (an awk
-   program's variables, a case's labels) are named, with why.
+   `sh -c` script runs: every string of its script argument, in either
+   quote style, each branch of a conditional), the programs the crates
+   start (`Command::new` and the runners' first argument), the programs
+   of the session scripts (`system/usr/share/simurvan/bin`), hypridle's
+   commands, the desktop's keys and autostart (`hypr/*.lua`), and the
+   units' `Exec` lines. The installer and the rescue
+   (`simurvan-installer`, `simurvan-install-core`) run on the live
+   medium, whose own set carries them, and are not read.
+
+   A bash script is read as bash reads it, not word by word: a line
+   continued with a backslash or inside an open quote is one command (a
+   multi-line awk program is one argument); a here-document's body is
+   text; quoted words are arguments, while a `$( )` inside double quotes
+   runs; arithmetic and a case's labels run nothing; a comment is cut at
+   a `#` that starts a word outside quotes. The programs are the words in
+   command position (at a line's start, after `;`, `|`, `&`, `$(`, a
+   group's `{`, a subshell's `(`, and after `if`, `elif`, `while`,
+   `until`, `then`, `do`, `else` and `!`; never an array's `=(` or a
+   `${ }`), the program after a command that runs another
+   (`exec -a NAME`, `timeout DURATION`, `setsid`, `nice`, `time`), a
+   program `command -v` looks for, a program held in a variable the
+   script runs (`HYPRLOCK=${...:-hyprlock}`, then `"$HYPRLOCK"`) and the
+   first word of an array the script runs in command position
+   (`run=(Hyprland)`, then `exec ... -- "${run[@]}"`), capitals kept.
+   Each of these is a case of the test, so the reading cannot narrow
+   unseen (Greptile and Graphite on #381: the capture controls'
+   single-quoted scripts, a plain double-quoted one, the session's array
+   and a program after `if` or `while` had escaped earlier readings).
 
 3. **Held in CI** (`tests/offline_programs_test.sh`, the Shell job): a
    program run anywhere without a row fails, naming the file; a row

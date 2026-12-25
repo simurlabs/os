@@ -8,7 +8,9 @@
 # desktop's keys to this list; every ISO build holds the built root to it.
 #
 # PROGRAM	PACKAGE	BROUGHT_BY
+Hyprland	hyprland	hyprland
 agetty	util-linux	base
+agreety	greetd-agreety	greetd
 awk	gawk	base
 bash	bash	base
 bootctl	systemd	base
@@ -39,6 +41,7 @@ fwupdmgr	fwupd	fwupd
 getent	glibc	base
 greetd	greetd	greetd
 grep	grep	base
+grim	grim	grim
 gsettings	glib2	base
 head	coreutils	base
 hyprctl	hyprland	hyprland
@@ -50,6 +53,7 @@ install	coreutils	base
 journalctl	systemd	base
 jq	jq	jq
 kill	util-linux	base
+ldd	glibc	base
 logger	util-linux	base
 loginctl	systemd	base
 lsattr	e2fsprogs	base
@@ -57,6 +61,7 @@ lsblk	util-linux	base
 lspci	pciutils	base
 makoctl	mako	mako
 mkdir	coreutils	base
+mkfifo	coreutils	base
 mktemp	coreutils	base
 mount	util-linux	base
 mv	coreutils	base
@@ -75,6 +80,7 @@ powerprofilesctl	power-profiles-daemon	power-profiles-daemon
 qrencode	qrencode	qrencode
 qs	quickshell	quickshell
 readlink	coreutils	base
+realpath	coreutils	base
 rm	coreutils	base
 sed	sed	base
 seq	coreutils	base
@@ -82,8 +88,10 @@ setsid	util-linux	base
 sh	bash	base
 sha256sum	coreutils	base
 sleep	coreutils	base
+slurp	slurp	slurp
 snapper	snapper	snapper
 sort	coreutils	base
+start-hyprland	hyprland	hyprland
 stat	coreutils	base
 sync	coreutils	base
 systemctl	systemd	base
@@ -100,6 +108,9 @@ tr	coreutils	base
 umount	util-linux	base
 userdbctl	systemd	base
 usermod	shadow	base
+wf-recorder	wf-recorder	wf-recorder
 wl-copy	wl-clipboard	wl-clipboard
 wpctl	wireplumber	wireplumber
+xargs	findutils	base
 xdg-open	xdg-utils	xdg-utils
+yes	coreutils	base
