@@ -15,7 +15,8 @@ window of its own, in its own look, saying polkit's sentence as it comes
 password dialog a person sees every day, and it looked like no other part
 of the desktop. Saman chose it (2026-12-25 16:38) as the first part of the
 alpha 3 lock and security item, approved the render at 16:41 and asked
-(16:42) for the person's picture beside their name instead of a letter.
+(16:42) for a person's mark beside their name instead of a letter, then
+(16:54) for the person glyph rather than a picture.
 
 Quickshell, already the shell, has a polkit agent service
 (`Quickshell.Services.Polkit`), built in Simurvan's package (`polkit` is a
@@ -39,11 +40,9 @@ dependency, the service on by default).
      trimmed), and under it, small and in the monospace face, the exact
      action asked for (`org.freedesktop.policykit.exec`), so what is
      allowed is never vaguer than what polkit was asked.
-   - Who answers: their picture, round, beside their name (the name they
-     go by, else the account). The picture is the one the system keeps
-     for the account (`/var/lib/AccountsService/icons/NAME`), then
-     `~/.face` when the account is the person at the seat; a group, or
-     an account with neither, shows the person glyph. Never a letter.
+   - Who answers: the person glyph in a soft accent circle beside their
+     name (the name they go by, else the account). Saman (16:54) chose the
+     glyph over the account's picture and over a letter.
    - The password field of the lock screen (ADR 0250): what is typed
      draws one accent line from the middle, and the keyboard layout sits
      in the field, since a password typed in the wrong layout is the
@@ -65,12 +64,11 @@ dependency, the service on by default).
   request and the program says so; the shell is the agent again on its
   next start.
 - Tests: `PolkitAsk.js` in `tests/shell_logic_test.sh` (the message as
-  the thing done, other messages kept, who, where the picture is looked
-  for, the wrong-password line) and source checks (the agent and its
-  card, the fallback and no start of hyprpolkitagent in the desktop, the
-  keyboard only while asking, Enter, Esc and the emptied field, picture
-  or glyph and no letter); `tests/hypr_lua_check.py` (the helpers the
-  desktop starts).
+  the thing done, other messages kept, who, the wrong-password line) and
+  source checks (the agent and its card, the fallback and no start of
+  hyprpolkitagent in the desktop, the keyboard only while asking, Enter,
+  Esc and the emptied field, the glyph and never a picture or letter);
+  `tests/hypr_lua_check.py` (the helpers the desktop starts).
 
 Not checked: a real polkit request on an installed system (the sandbox
 has no logind session, so the agent does not register there and the

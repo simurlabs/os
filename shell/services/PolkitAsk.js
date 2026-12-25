@@ -29,22 +29,6 @@ function who(identity) {
     return d !== "" ? d : String(identity.string || "");
 }
 
-// Where their picture may be, in the order looked: the one the system
-// keeps for the account (AccountsService), then ~/.face when the account
-// is the person at the seat (`me`, with home `home`). A group, or no
-// account name, has none: the person glyph stands in.
-function pictures(identity, me, home) {
-    if (!identity || identity.isGroup)
-        return [];
-    const n = String(identity.string || "").trim();
-    if (n === "" || n.indexOf("/") >= 0)
-        return [];
-    const out = ["/var/lib/AccountsService/icons/" + n];
-    if (home && n === me)
-        out.push(String(home).replace(/\/+$/, "") + "/.face");
-    return out;
-}
-
 // The line under the field: a wrong password said plainly; else what
 // polkit's PAM conversation said (a fingerprint reader asking for a finger),
 // else nothing.

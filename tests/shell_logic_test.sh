@@ -677,10 +677,6 @@ tally < <(js "$K" '
 ok("0323: the polkit message as the thing done", what("Authentication is required to update the system.") === "Update the system" && what("Authentication is needed for running a program as another user") === "Running a program as another user");
 ok("0323: another message kept, trimmed", what("  Manage   the drives! ") === "Manage the drives" && what("") === "Make a change to the system" && what(null) === "Make a change to the system");
 ok("0323: who answers by the name they go by, else the account", who({ displayName: "Saman Shirdel", string: "saman" }) === "Saman Shirdel" && who({ displayName: " ", string: "saman" }) === "saman" && who(null) === "");
-// Saman (2026-12-25 16:42): their picture beside their name, not a letter.
-ok("0323: the picture the system keeps, then ~/.face for the person at the seat", JSON.stringify(pictures({ string: "saman" }, "saman", "/home/saman/")) === JSON.stringify(["/var/lib/AccountsService/icons/saman", "/home/saman/.face"]));
-ok("0323: another admin: only the picture the system keeps for them", JSON.stringify(pictures({ string: "root" }, "saman", "/home/saman")) === JSON.stringify(["/var/lib/AccountsService/icons/root"]));
-ok("0323: a group, no name or a path: no picture", pictures({ string: "wheel", isGroup: true }, "saman", "/h").length === 0 && pictures({ string: "" }, "", "/h").length === 0 && pictures({ string: "../x" }, "", "").length === 0 && pictures(null, "", "").length === 0);
 ok("0323: a wrong password said plainly; else what PAM said", note(true, "", false) === "That password did not work. Try again." && note(false, "Place your finger on the reader", false) === "Place your finger on the reader" && note(false, "", false) === "");
 ')
 P=$ROOT/shell/bar/PolkitAsk.qml
@@ -688,7 +684,9 @@ check "ADR 0323: the shell is the polkit agent, its card on every screen" bash -
 check "ADR 0323: hyprpolkitagent only when the shell is not the agent" bash -c 'grep -qF "if (!polkit.isRegistered)" "$1" && grep -qF "\"start\", \"hyprpolkitagent\"]" "$1" && ! grep -q "start hyprpolkitagent" "$2"' _ "$ROOT/shell/shell.qml" "$ROOT/system/usr/share/simurvan/hypr/autostart.lua"
 check "ADR 0323: the card takes the keyboard while it asks, and only then" grep -qF 'WlrLayershell.keyboardFocus: asking ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None' "$P"
 check "ADR 0323: Enter allows, Esc cancels, the field empties on each" bash -c 'grep -qF "onAccepted: win.allow()" "$1" && grep -qF "Keys.onEscapePressed: win.cancel()" "$1" && [ "$(grep -c "pass.text = \"\"" "$1")" -ge 2 ] && grep -qF "win.flow.submit(p)" "$1" && grep -qF "cancelAuthenticationRequest()" "$1"' _ "$P"
-check "ADR 0323: their picture, else the person glyph; never a letter" bash -c 'grep -qF "PolkitAsk.pictures(" "$1" && grep -qF "name: \"user\"" "$1" && ! grep -q "initial(" "$1"' _ "$P"
+# Saman (2026-12-25 16:54): the person glyph beside the name, always; no
+# picture, no letter.
+check "ADR 0323: the person glyph beside the name, never a picture or a letter" bash -c 'grep -qF "name: \"user\"" "$1" && ! grep -qE "pictures\(|Image \{|initial\(" "$1" && ! grep -q "function pictures" "$2"' _ "$P" "$K"
 check "ADR 0323: the person glyph is drawn" grep -q '"user": "M' "$ROOT/shell/components/Icons.js"
 
 # ---- ADR 0322: the chosen screen's facts on the map card

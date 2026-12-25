@@ -3,7 +3,6 @@ import QtQuick.Layouts
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
-import Quickshell.Widgets
 import qs.services
 import qs.components
 import "../services/PolkitAsk.js" as PolkitAsk
@@ -109,34 +108,16 @@ PanelWindow {
                 }
             }
 
-            // Who answers: their picture (or the person glyph) and name.
+            // Who answers: the person glyph and their name.
             RowLayout {
                 spacing: 10
-                ClippingRectangle {
-                    id: face
-                    readonly property var tries: PolkitAsk.pictures(win.flow ? win.flow.selectedIdentity : null, Quickshell.env("USER"), Quickshell.env("HOME"))
-                    property int at: 0
-                    onTriesChanged: at = 0
+                Rectangle {
                     implicitWidth: 32
                     implicitHeight: 32
                     radius: 16
                     color: Theme.accentSoft
-                    Image {
-                        id: picture
-                        anchors.fill: parent
-                        source: face.at < face.tries.length ? "file://" + face.tries[face.at] : ""
-                        sourceSize: Qt.size(64, 64)
-                        fillMode: Image.PreserveAspectCrop
-                        asynchronous: true
-                        cache: false
-                        visible: status === Image.Ready
-                        // Not there: the next place, then the glyph.
-                        onStatusChanged: if (status === Image.Error)
-                            face.at += 1
-                    }
                     Icon {
                         anchors.centerIn: parent
-                        visible: picture.status !== Image.Ready
                         name: "user"
                         size: 18
                         color: Theme.accent

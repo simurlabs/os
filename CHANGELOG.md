@@ -7,7 +7,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Changed (The shell asks for an administrator's password; ADR 0323)
 
-- An administrator's password is asked for by the shell itself: the screen dims and one card says what will be done and the exact action, shows the person's picture and name, and takes the password in the lock screen's field. hyprpolkitagent starts only if the shell cannot be the agent.
+- An administrator's password is asked for by the shell itself: the screen dims and one card says what will be done and the exact action, shows who answers, and takes the password in the lock screen's field. hyprpolkitagent starts only if the shell cannot be the agent.
 - Tests: `tests/shell_logic_test.sh`, `tests/hypr_lua_check.py`.
 
 ### Added (The chosen screen's facts on the map card; ADR 0322)
