@@ -53,6 +53,10 @@ pub struct Block {
     /// `/dev/sdb1`.
     pub device: String,
     pub label: String,
+    /// `IdUUID`: the filesystem's or the encrypted container's own id,
+    /// which a stick pulled out and another put in its place does not
+    /// share (empty when it has none).
+    pub uuid: String,
     /// `HintAuto`: may be mounted without asking.
     pub auto: bool,
     /// `HintIgnore`: hidden from the person (a recovery partition).
@@ -108,6 +112,29 @@ pub fn decide(block: &Block, hints: &Block) -> Action {
     Action::Nothing
 }
 
+/// Whether the block read `now` at a path is still the drive `then` was
+/// read as (CodeRabbit on #373): the same device, label and id. A path is
+/// reused when a stick is pulled out and another plugged into the same
+/// port, before the removal is seen here; a passphrase or a mount meant for
+/// the first must never reach the second. Nothing read now is never it.
+pub fn same_drive(then: &Block, now: Option<&Block>) -> bool {
+    now.is_some_and(|n| n.device == then.device && n.uuid == then.uuid && n.label == then.label)
+}
+
+/// `UDisks2`'s name has a new owner (`new`), or its first: who counts from
+/// now on. A change from an owner the watcher had to another forgets every
+/// question and mark, as its leaving does (CodeRabbit on #373: an owner
+/// replaced at once sends no leaving), and says so: true when the shell is
+/// to be told `{"cancel":0}`.
+fn new_owner(owner: &mut Option<String>, new: Option<String>, qs: &mut Questions) -> bool {
+    let reset = owner.is_some() && *owner != new;
+    if reset {
+        qs.reset();
+    }
+    *owner = new;
+    reset
+}
+
 /// `UDisks2` gives a device as bytes ending in a NUL (`ay`).
 fn bytes_string(v: &OwnedValue) -> Option<String> {
     let bytes: Vec<u8> = v.try_clone().ok()?.try_into().ok()?;
@@ -138,6 +165,10 @@ pub fn block_of(ifaces: &HashMap<String, HashMap<String, OwnedValue>>) -> Option
         .get("IdLabel")
         .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
         .unwrap_or_default();
+    let uuid = b
+        .get("IdUUID")
+        .and_then(|v| String::try_from(v.try_clone().ok()?).ok())
+        .unwrap_or_default();
     let fs = ifaces.get(I_FS);
     let mounted = fs
         .and_then(|f| f.get("MountPoints"))
@@ -147,6 +178,7 @@ pub fn block_of(ifaces: &HashMap<String, HashMap<String, OwnedValue>>) -> Option
     Some(Block {
         device,
         label,
+        uuid,
         auto: get_bool(b, "HintAuto"),
         ignore: get_bool(b, "HintIgnore"),
         system: get_bool(b, "HintSystem"),
@@ -292,9 +324,19 @@ const CAN_OBTAIN: &str = "org.freedesktop.UDisks2.Error.NotAuthorizedCanObtain";
 /// device before it records who unlocked it, and refuses that person
 /// until then, and nothing says when the record is written. 25 tries,
 /// 200 ms apart; any other answer is the answer.
-fn with_retry<T>(mut call: impl FnMut() -> zbus::Result<T>) -> zbus::Result<T> {
+///
+/// Before each try after the first, `still` says whether the object at the
+/// path is still the drive the call was meant for (CodeRabbit on #373):
+/// when it is not, no more tries, and the refusal stands.
+fn with_retry<T>(
+    mut call: impl FnMut() -> zbus::Result<T>,
+    mut still: impl FnMut() -> bool,
+) -> zbus::Result<T> {
     let mut last = zbus::Error::Failure("not allowed".into());
-    for _ in 0..25 {
+    for i in 0..25 {
+        if i > 0 && !still() {
+            break;
+        }
         match call() {
             Err(zbus::Error::MethodError(name, m, info)) if name.as_str() == CAN_OBTAIN => {
                 last = zbus::Error::MethodError(name, m, info);
@@ -312,7 +354,8 @@ fn mount(conn: &zbus::blocking::Connection, path: &str, block: &Block) {
     };
     let mut opts: HashMap<&str, zbus::zvariant::Value<'_>> = HashMap::new();
     opts.insert("auth.no_user_interaction", true.into());
-    match with_retry(|| p.call::<_, _, String>("Mount", &(opts.clone(),))) {
+    let still = || same_drive(block, read_block(conn, path).as_ref());
+    match with_retry(|| p.call::<_, _, String>("Mount", &(opts.clone(),)), still) {
         Ok(at) => {
             out(&json!({"mounted": {"device": block.device, "label": block.label, "path": at}}));
         }
@@ -366,8 +409,11 @@ fn unlock(conn: &zbus::blocking::Connection, path: &str, block: &Block, pass: St
     };
     let mut opts: HashMap<&str, zbus::zvariant::Value<'_>> = HashMap::new();
     opts.insert("auth.no_user_interaction", true.into());
-    let r =
-        with_retry(|| p.call::<_, _, OwnedObjectPath>("Unlock", &(pass.as_str(), opts.clone())));
+    let still = || same_drive(block, read_block(conn, path).as_ref());
+    let r = with_retry(
+        || p.call::<_, _, OwnedObjectPath>("Unlock", &(pass.as_str(), opts.clone())),
+        still,
+    );
     drop(pass);
     match r {
         // The cleartext device arrives as a new block; its own handling
@@ -454,6 +500,16 @@ pub fn run() -> ExitCode {
             let _ = tx.send(Work::Closed);
         });
     }
+    // Who holds the name now; signals from anyone else are not looked at.
+    // Queued before the owner changes are forwarded (Greptile and
+    // CodeRabbit on #373): the stream of changes was opened above, so a
+    // change after this read waits in it and comes after this scan, never
+    // before it, and a newer owner is never overwritten by this one.
+    let now = zbus::blocking::fdo::DBusProxy::new(&conn)
+        .and_then(|d| d.get_name_owner(DEST.try_into()?).map_err(Into::into))
+        .ok()
+        .map(|o| o.to_string());
+    let _ = tx.send(Work::Scan(now));
     {
         let tx = tx.clone();
         std::thread::spawn(move || {
@@ -486,12 +542,6 @@ pub fn run() -> ExitCode {
             std::process::exit(0);
         });
     }
-    // Who holds the name now; signals from anyone else are not looked at.
-    let now = zbus::blocking::fdo::DBusProxy::new(&conn)
-        .and_then(|d| d.get_name_owner(DEST.try_into()?).map_err(Into::into))
-        .ok()
-        .map(|o| o.to_string());
-    let _ = tx.send(Work::Scan(now));
     drop(tx);
     work(&conn, &rx)
 }
@@ -517,7 +567,9 @@ fn work(conn: &zbus::blocking::Connection, rx: &std::sync::mpsc::Receiver<Work>)
                 }
             }
             Work::Scan(o) => {
-                owner = o;
+                if new_owner(&mut owner, o, &mut qs) {
+                    out(&json!({"cancel": 0}));
+                }
                 scan(conn, &mut qs);
             }
             Work::Gone => {
@@ -555,6 +607,17 @@ fn answer(conn: &zbus::blocking::Connection, a: Answer, qs: &mut Questions) {
         return;
     };
     let Some(pass) = pass else { return };
+    // The drive asked about may be gone, its path another's, before its
+    // removal is seen here (CodeRabbit on #373): the passphrase goes to
+    // no other drive. The question is gone; what is at the path now is
+    // looked at afresh.
+    if !same_drive(&block, read_block(conn, &path).as_ref()) {
+        drop(pass);
+        out(&json!({"cancel": id}));
+        qs.forget(&path);
+        handle(conn, &path, qs);
+        return;
+    }
     if unlock(conn, &path, &block, pass) {
         qs.opened(&path);
     } else {
@@ -755,6 +818,7 @@ mod tests {
                 vec![
                     ("Device", v(Value::from(b"/dev/sdb1\0".to_vec()))),
                     ("IdLabel", v(Value::from("KINGSTON"))),
+                    ("IdUUID", v(Value::from("1A2B-3C4D"))),
                     ("HintAuto", v(Value::from(true))),
                     ("HintIgnore", v(Value::from(false))),
                     ("HintSystem", v(Value::from(false))),
@@ -769,7 +833,13 @@ mod tests {
                 vec![("MountPoints", v(Value::from(Vec::<Vec<u8>>::new())))],
             ),
         ]);
-        assert_eq!(block_of(&fs), Some(usb_fs()));
+        assert_eq!(
+            block_of(&fs),
+            Some(Block {
+                uuid: "1A2B-3C4D".into(),
+                ..usb_fs()
+            })
+        );
         let mounted = ifaces(vec![
             (
                 I_BLOCK,
@@ -919,6 +989,110 @@ mod tests {
             "ids keep counting: an old answer matches nothing"
         );
         assert_eq!(q.take(2), None);
+    }
+
+    #[test]
+    fn a_new_owner_forgets_the_old_one_s_questions_and_marks() {
+        // CodeRabbit on #373: an owner replaced at once sends no leaving;
+        // its questions and marks must not outlive it.
+        let mut q = Questions::default();
+        let b = usb_fs();
+        let mut owner = None;
+        assert!(
+            !new_owner(&mut owner, Some(":1.5".into()), &mut q),
+            "the first owner cancels nothing"
+        );
+        q.ask("/a", &b);
+        q.ask("/b", &b);
+        q.take(2);
+        q.opened("/b");
+        assert!(
+            !new_owner(&mut owner, Some(":1.5".into()), &mut q),
+            "the same owner again cancels nothing"
+        );
+        assert_eq!(q.open.len(), 1);
+        assert!(
+            new_owner(&mut owner, Some(":1.9".into()), &mut q),
+            "another owner cancels all"
+        );
+        assert_eq!(owner.as_deref(), Some(":1.9"));
+        assert!(q.open.is_empty() && q.opened.is_empty());
+        assert_eq!(
+            q.ask("/b", &b),
+            Some(3),
+            "the drive at /b is asked about again"
+        );
+    }
+
+    #[test]
+    fn a_passphrase_or_a_mount_goes_only_to_the_drive_it_was_meant_for() {
+        // CodeRabbit on #373: a stick swapped for another at the same path
+        // before its removal is seen.
+        let a = Block {
+            uuid: "aaaa".into(),
+            encrypted: true,
+            ..usb_fs()
+        };
+        assert!(same_drive(&a, Some(&a.clone())));
+        assert!(!same_drive(&a, None), "gone");
+        let other = Block {
+            uuid: "bbbb".into(),
+            ..a.clone()
+        };
+        assert!(
+            !same_drive(&a, Some(&other)),
+            "another stick in the same port"
+        );
+        let renamed = Block {
+            device: "/dev/sdc1".into(),
+            ..a.clone()
+        };
+        assert!(!same_drive(&a, Some(&renamed)));
+    }
+
+    #[test]
+    fn a_retry_stops_once_the_drive_is_another() {
+        // CodeRabbit on #373: the tries after an authorization refusal
+        // look again at what the path holds.
+        let refused = || {
+            Err::<(), _>(zbus::Error::MethodError(
+                zbus::names::OwnedErrorName::try_from(CAN_OBTAIN).expect("name"),
+                None,
+                zbus::Message::method_call("/", "x")
+                    .expect("msg")
+                    .build(&())
+                    .expect("msg"),
+            ))
+        };
+        let mut calls = 0;
+        let mut looks = 0;
+        let r = with_retry(
+            || {
+                calls += 1;
+                refused()
+            },
+            || {
+                looks += 1;
+                looks < 2
+            },
+        );
+        assert!(r.is_err());
+        assert_eq!(
+            calls, 2,
+            "tried, looked (still it), tried, looked (another): stopped"
+        );
+        let mut n = 0;
+        assert!(
+            with_retry(
+                || {
+                    n += 1;
+                    if n < 3 { refused() } else { Ok(()) }
+                },
+                || true
+            )
+            .is_ok(),
+            "the same drive is tried until allowed"
+        );
     }
 
     #[test]

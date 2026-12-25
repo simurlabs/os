@@ -41,15 +41,15 @@ dec = rs.split("pub fn decide")[1].split("\n}\n")[0] if "pub fn decide" in rs el
 ok("only HintAuto, never HintIgnore or HintSystem", "!hints.auto || hints.ignore || hints.system || own_system" in dec)
 ok("a cleartext device by its encrypted drive's hints", 'get_path(b, "CryptoBackingDevice")' in rs and "Some(b) => read_block(conn, b)" in rs)
 ok("mounted and unlocked without a polkit prompt of their own", rs.count('opts.insert("auth.no_user_interaction", true.into());') == 2)
-ok("a refusal that could be granted is tried again, 25 times 200 ms", "NotAuthorizedCanObtain" in rs and "for _ in 0..25" in rs and "Duration::from_millis(200)" in rs)
+ok("a refusal that could be granted is tried again, 25 times 200 ms", "NotAuthorizedCanObtain" in rs and "for i in 0..25" in rs and "Duration::from_millis(200)" in rs)
 run = rs.split("pub fn run()")[1] if "pub fn run()" in rs else ""
 ok("it listens before it looks: the stream first, then the scan", 0 <= run.find("MessageIterator::for_match_rule(") < run.find("tx.send(Work::Scan(now))"))
 ok("one worker calls UDisks2; the threads that read signals, owners and answers only hand them on", "for w in rx {" in rs and "event(conn, &msg, &mut qs);" in rs.split("Work::Signal(msg) => {")[1][:400] and "Work::Answer(a) => answer(conn, a, &mut qs)" in rs and "tx.send(Work::Signal(msg))" in run)
 ok("a call UDisks2 never answers ends (method timeout)", run.count(".method_timeout(timeout)") == 2)
 ok("the bus closing ends the watcher, so the shell starts it again", run.count("let _ = tx.send(Work::Closed);") == 2 and "Work::Closed => {" in run and "return ExitCode::from(3);" in run.split("Work::Closed => {")[1][:200])
 ok("a drive is asked about once until answered, nor once opened here", "if self.opened.contains(path) || self.open.values().any(|(p, _)| p == path)" in rs)
-ok("a drive pulled out takes its questions (InterfacesRemoved), UDisks2 coming back is looked at whole", 'Some("InterfacesRemoved")' in rs and 'Some("InterfacesAdded")' in rs and "qs.forget(path.as_str())" in rs and '.interface("org.freedesktop.DBus.ObjectManager")' in rs and "receive_name_owner_changed_with_args(&[(0, DEST)])" in rs and "scan(conn, &mut qs);" in rs.split("Work::Scan(o) => {")[1][:120] and "qs.reset();" in rs)
-ok("Mount and Unlock both tried again while UDisks2 could allow", rs.count("with_retry(||") == 2)
+ok("a drive pulled out takes its questions (InterfacesRemoved), UDisks2 coming back is looked at whole", 'Some("InterfacesRemoved")' in rs and 'Some("InterfacesAdded")' in rs and "qs.forget(path.as_str())" in rs and '.interface("org.freedesktop.DBus.ObjectManager")' in rs and "receive_name_owner_changed_with_args(&[(0, DEST)])" in rs and "scan(conn, &mut qs);" in rs.split("Work::Scan(o) => {")[1][:220] and "qs.reset();" in rs)
+ok("Mount and Unlock both tried again while UDisks2 could allow", rs.split("#[cfg(test)]")[0].count("with_retry(") == 2)
 ok("a cleartext device's own system mark does not count, its drive's does", "let own_system = block.system && block.backing.is_none();" in rs)
 # No json! sent out carries the passphrase, however the call is laid out
 # (CodeRabbit on #373): the check is tried on a compact and a multiline
@@ -77,7 +77,11 @@ adr = rd("docs/adr/0316-drives-plugged-in-are-mounted.md")
 ok("ADR 0316 is there, proposed", "Status: proposed" in adr)
 ok("the ADR index has it", "0316-drives-plugged-in-are-mounted.md" in rd("docs/adr/README.md"))
 ok("the changelog has it", "ADR 0316)" in rd("CHANGELOG.md"))
-ok("only the owner's signals count (from_owner, the owner set by each scan)", "h.sender().map(zbus::names::UniqueName::as_str)" in rs and "owner.as_deref()" in rs and "Work::Scan(o) => {\n                owner = o;" in rs and "owner = None;" in rs)
+ok("only the owner's signals count (from_owner, the owner set by each scan)", "h.sender().map(zbus::names::UniqueName::as_str)" in rs and "owner.as_deref()" in rs and "new_owner(&mut owner, o, &mut qs)" in rs and "owner = None;" in rs)
+# Greptile and CodeRabbit on #373: the first scan is queued before the
+# owner changes are forwarded, so it never overwrites a newer owner.
+ok("the first scan is queued before any owner change is forwarded", 0 <= run.find("tx.send(Work::Scan(now))") < run.find("for change in owners {"))
+ok("an answer, a mount retry and an unlock retry go only to the drive meant (same_drive)", "if !same_drive(&block, read_block(conn, &path).as_ref())" in rs and rs.count("let still = || same_drive(block, read_block(conn, path).as_ref());") == 2)
 ok("CI runs this test", "bash tests/drives_test.sh" in rd(".github/workflows/ci.yml"))
 
 print(f"drives: {passed[0]} passed, {len(fails)} failed")
