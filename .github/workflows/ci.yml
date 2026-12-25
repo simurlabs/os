@@ -162,6 +162,8 @@ jobs:
       # quiet hours, the centre, the key, mako only as the fallback).
       - run: bash tests/shell_notifications_test.sh
       - run: bash tests/client_env_test.sh
+      # ADR 0324: every program the system runs is installed from the medium.
+      - run: bash tests/offline_programs_test.sh
       - run: bash tests/rollback_pending_hook_test.sh
       # ADR 0050: the login's safety net (the text login, the login watch).
       - run: bash tests/login_fallback_test.sh

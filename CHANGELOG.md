@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (Every program the system runs comes on the medium; ADR 0324)
+
+- `packaging/programs.tsv` names every program the shell, the `simurvan` commands, the session scripts, the desktop's keys and the system's units run, with the package that has it and the listed package that brings it. CI fails when a feature runs a program the table lacks or the install does not bring, and every ISO build checks each program is in the built root, so an install without a network never misses one.
+- Tests: `tests/offline_programs_test.sh`.
+
 ### Changed (The shell asks for an administrator's password; ADR 0323)
 
 - An administrator's password is asked for by the shell itself: the screen dims and one card says what will be done and the exact action, shows who answers, and takes the password in the lock screen's field. hyprpolkitagent asks only while the shell cannot: when it is not the agent, while it is down, or when it was given up.

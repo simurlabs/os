@@ -1,0 +1,102 @@
+# The programs Simurvan runs on the installed system, and the package that
+# has each (ADR 0324): its /usr/bin file comes from PACKAGE, which is listed
+# for the install (installer/packages/base.txt, BASE_KERNEL, BASE_TOOLS,
+# DEVELOPER, APPS_X86_64 in crates/simurvan-system/src/baseline.rs) or is
+# a dependency of BROUGHT_BY, which is. Read from the pinned snapshot's
+# files lists (packaging/snapshot.conf). tests/offline_programs_test.sh
+# holds the shell, the simurvan commands, the session scripts and the
+# desktop's keys to this list; every ISO build holds the built root to it.
+#
+# PROGRAM	PACKAGE	BROUGHT_BY
+agetty	util-linux	base
+awk	gawk	base
+bash	bash	base
+bootctl	systemd	base
+brightnessctl	brightnessctl	brightnessctl
+bsdtar	libarchive	base
+btrfs	btrfs-progs	btrfs-progs
+busctl	systemd	base
+cat	coreutils	base
+chattr	e2fsprogs	base
+chmod	coreutils	base
+cp	coreutils	base
+curl	curl	base
+cut	coreutils	base
+date	coreutils	base
+dbus-update-activation-environment	dbus	base
+ddcutil	ddcutil	ddcutil
+df	coreutils	base
+dirname	coreutils	base
+efibootmgr	efibootmgr	efibootmgr
+env	coreutils	base
+find	findutils	base
+findmnt	util-linux	base
+flock	util-linux	base
+fwupdmgr	fwupd	fwupd
+getent	glibc	base
+greetd	greetd	greetd
+grep	grep	base
+gsettings	glib2	base
+head	coreutils	base
+hyprctl	hyprland	hyprland
+hypridle	hypridle	hypridle
+hyprlock	hyprlock	hyprlock
+hyprsunset	hyprsunset	hyprsunset
+id	coreutils	base
+install	coreutils	base
+journalctl	systemd	base
+jq	jq	jq
+kill	util-linux	base
+logger	util-linux	base
+loginctl	systemd	base
+lsattr	e2fsprogs	base
+lsblk	util-linux	base
+lspci	pciutils	base
+makoctl	mako	mako
+mkdir	coreutils	base
+mktemp	coreutils	base
+mount	util-linux	base
+mv	coreutils	base
+nmcli	networkmanager	networkmanager
+notify-send	libnotify	libnotify
+od	coreutils	base
+pacman	pacman	base
+paste	coreutils	base
+pgrep	procps-ng	base
+ping	iputils	base
+pkexec	polkit	hyprpolkitagent
+pkill	procps-ng	base
+playerctl	playerctl	playerctl
+plymouth	plymouth	plymouth
+powerprofilesctl	power-profiles-daemon	power-profiles-daemon
+qrencode	qrencode	qrencode
+qs	quickshell	quickshell
+readlink	coreutils	base
+rm	coreutils	base
+sed	sed	base
+seq	coreutils	base
+setsid	util-linux	base
+sh	bash	base
+sha256sum	coreutils	base
+sleep	coreutils	base
+snapper	snapper	snapper
+sort	coreutils	base
+stat	coreutils	base
+sync	coreutils	base
+systemctl	systemd	base
+systemd-cat	systemd	base
+systemd-detect-virt	systemd	base
+systemd-inhibit	systemd	base
+systemd-run	systemd	base
+tail	coreutils	base
+tee	coreutils	base
+timedatectl	systemd	base
+timeout	coreutils	base
+touch	coreutils	base
+tr	coreutils	base
+umount	util-linux	base
+userdbctl	systemd	base
+usermod	shadow	base
+wl-copy	wl-clipboard	wl-clipboard
+wpctl	wireplumber	wireplumber
+xdg-open	xdg-utils	xdg-utils

@@ -174,6 +174,10 @@ rm -f -- "$listed" "$work/image-all" "$work/image-covered"
 # stays under its limit with it (ADR 0088; the archives above stay, the
 # install's fallback until S1d). SIMURVAN_ROOT_IMAGE=0 leaves it out;
 # SIMURVAN_ROOT_IMAGE_CARRY=0 builds it but leaves it off the medium.
+# Every program the desktop runs is in the built root (ADR 0324): the
+# install needs no network for any of them.
+root_programs "$tgt" "$HERE/../packaging/programs.tsv" ||
+    die "the built root is missing programs the desktop runs (packaging/programs.tsv)"
 if [[ ${SIMURVAN_ROOT_IMAGE:-1} != 0 ]]; then
     blk=$work/root.btrfs stage=$work/root-image-stage
     rm -rf -- "$stage" "$work/root-image-boot"
