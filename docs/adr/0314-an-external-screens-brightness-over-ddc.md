@@ -40,11 +40,13 @@ Three questions decide how:
    strictly (`VCP 10 C <current> <max>`, a continuous feature, a maximum
    above 0); anything else is "does not say its brightness", and a screen
    that does not say it is never written. ddcutil says `VCP 10 ERR` for a
-   screen without the feature and exits non-zero: that reply, kept from
-   its output, is unsupported too (a review on #371). A set or a step looks
-   the bus up once and writes to the bus it read, so a level worked out
-   from one screen never goes to another that took the connector between
-   the two. The level is in percent of the
+   screen without the feature and for an exchange that failed this once,
+   on a zero or a non-zero exit (its output is kept for that): it is
+   asked again once, and the same answer twice is unsupported (reviews
+   on #371). A set or a step looks the bus up once and writes to the bus
+   it read, never to another the connector names a moment later. That is
+   a bus, not a screen: a screen swapped on the same cable in the
+   milliseconds between the read and the write is not told apart. The level is in percent of the
    screen's own maximum (100, 255, 50: screens differ), read before each
    write. ddcutil is in BASE_TOOLS, not base.txt, until the aarch64 lock
    carries it (ADR 0224).
@@ -56,7 +58,12 @@ Three questions decide how:
    class 0c05 controller and stays root's. As with every `uaccess` device
    (sound, video, input), a seat change takes the ACL away for new opens;
    a bus a process of the former user still holds open stays open until
-   it closes it. Those buses talk to screens only.
+   it closes it. The rule matches every I2C adapter under a display
+   controller, not each channel's kind: on the GPU drivers in the base
+   set these are the connectors' DDC and DisplayPort AUX channels, but a
+   driver that puts another device (a sensor, a fan controller) on such
+   an adapter gives the seat user that device too. The seat user already
+   drives that GPU; the chipset's SMBus stays root's.
 4. **One command.** `simurvan monitors brightness OUTPUT [VALUE]` prints
    `{"output", "percent", "current", "max"}`: the level now, or after
    `40`, `+5` or `-5` (held between 0 and 100). A step is worked out on
@@ -83,9 +90,10 @@ connector two cards name), the brief reply read strictly, percent and
 raw against the screen's maximum, a step held between 0 and 100 (this
 found an overflow at `i16::MAX`), read and set on that bus only, nothing
 run without a bus, nothing written to a screen that does not say its
-level, `VCP 10 ERR` on a failing exit unsupported (any other failure
-kept), a step of 0 writing the level read, a set and a step writing to
-the bus they read though the connector's link moved between. The CLI's
+level, `VCP 10 ERR` asked again once and unsupported when it comes
+twice, on a zero or a failing exit (any other failure kept), a step of 0 writing the level read, a set and a step writing to
+the bus they read though the connector's link moved between (bus
+routing only). The CLI's
 parser takes `-5`, `+5`, `40` and nothing as the value (`try_parse_from`).
 `tests/ddc_test.sh`: ddcutil in the base set, i2c-dev at boot, the
 rule's class match (a GPU's class matches, a SMBus never does), no
