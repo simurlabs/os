@@ -1,0 +1,9 @@
+# An external screen's brightness over DDC/CI (ADR 0314). The person at the
+# seat may open an I2C bus only when the bus is a display controller's (a
+# PCI device of class 03: VGA, 3D, display), which is where a GPU driver
+# puts each connector's DDC channel. A machine's SMBus (memory, sensors)
+# hangs off another controller (class 0c05) and stays root's: a write there
+# can do harm. uaccess hands the bus to whoever holds the active seat, as
+# logind does for the GPU itself, and takes it back when they leave.
+# 70: before 73-seat-late.rules, which turns the uaccess tag into an ACL.
+SUBSYSTEM=="i2c-dev", KERNEL=="i2c-[0-9]*", SUBSYSTEMS=="pci", ATTRS{class}=="0x03*", TAG+="uaccess"

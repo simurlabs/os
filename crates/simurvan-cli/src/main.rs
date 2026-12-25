@@ -588,6 +588,15 @@ enum MonitorsCmd {
         #[arg(long, default_value_t = monitor_panel::TRIAL_SECONDS)]
         seconds: u64,
     },
+    /// An external screen's own brightness over DDC/CI, as JSON (ADR
+    /// 0314): the level now, or after `40`, `+5` or `-5`. Only the bus of
+    /// that screen's cable is asked.
+    Brightness {
+        /// The screen's connector (DP-1, HDMI-A-1).
+        output: String,
+        #[arg(allow_hyphen_values = true)]
+        value: Option<String>,
+    },
     /// Keep the change being tried: written to the panel's block of
     /// ~/.config/simurvan/monitors.lua.
     Keep,
@@ -930,6 +939,9 @@ fn monitors(c: MonitorsCmd) -> ExitCode {
             }
             _ => ExitCode::from(EXIT_USAGE),
         },
+        MonitorsCmd::Brightness { output, value } => {
+            shell_cmds::screen_brightness(&output, value.as_deref())
+        }
         MonitorsCmd::Keep => monitor_panel::keep(),
         MonitorsCmd::Revert { trial, after } => monitor_panel::revert(trial.as_deref(), after),
     }
@@ -3361,5 +3373,47 @@ mod project_add_tests {
         let text = with_project("", "app", Path::new(odd), Path::new(AT)).unwrap();
         let l = simurvan_config::load_str(&text, Path::new(AT)).unwrap();
         assert_eq!(l.config.projects[0].path, Path::new(odd));
+    }
+}
+
+#[cfg(test)]
+mod monitors_brightness_args_tests {
+    #![allow(
+        clippy::panic,
+        reason = "a test fails loudly on a parse it did not expect"
+    )]
+    use super::{Cli, Command, MonitorsCmd};
+    use clap::Parser;
+
+    fn value_of(args: &[&str]) -> Option<String> {
+        let cli = Cli::try_parse_from(args).unwrap_or_else(|e| panic!("{args:?}: {e}"));
+        match cli.command {
+            Command::Monitors(MonitorsCmd::Brightness { output, value }) => {
+                assert_eq!(output, "DP-1");
+                value
+            }
+            other => panic!("{args:?}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_step_down_is_a_value_not_an_option() {
+        // CodeRabbit on #371: `-5` reaches the command as the value.
+        assert_eq!(
+            value_of(&["simurvan", "monitors", "brightness", "DP-1", "-5"]).as_deref(),
+            Some("-5")
+        );
+        assert_eq!(
+            value_of(&["simurvan", "monitors", "brightness", "DP-1", "+5"]).as_deref(),
+            Some("+5")
+        );
+        assert_eq!(
+            value_of(&["simurvan", "monitors", "brightness", "DP-1", "40"]).as_deref(),
+            Some("40")
+        );
+        assert_eq!(
+            value_of(&["simurvan", "monitors", "brightness", "DP-1"]),
+            None
+        );
     }
 }

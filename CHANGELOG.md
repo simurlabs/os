@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (An external screen's brightness over DDC/CI; ADR 0314)
+
+- `simurvan monitors brightness DP-1` reads a screen's own brightness over its cable, and `… 40`, `+5` or `-5` sets it. Only that screen's bus is asked, never a scan; the person at the seat may open a graphics card's I2C buses only, never the chipset's. The Display panel's slider for it comes next.
+- Tests: `crates/simurvan-status/src/ddc.rs`, `tests/ddc_test.sh`.
+
 ### Added (Every panel opens within the budget; ADR 0313)
 
 - CI now times every panel the shell has, not only Wi-Fi: each is opened 10 times and its median time to the first frame is held to the same 100 ms as the menu. The list of panels is the shell's own, so a new panel is timed the day it is added.
