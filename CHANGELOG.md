@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Removed (Persian README)
+
+- The Persian README (docs/fa) is gone: the English README is the one page.
+
 ### Changed (README)
 
 - The README says what Simurvan is today, how to get it and what it needs, in a page; the list of every change lives here, in the changelog, and the old screenshots (from before the new desktop) are gone until new ones are taken.
