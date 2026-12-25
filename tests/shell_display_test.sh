@@ -35,6 +35,16 @@ page = rd("shell/panels/pages/DisplayPage.qml")
 mp = rd("crates/simurvan-cli/src/monitor_panel.rs")
 cli = rd("crates/simurvan-cli/src/main.rs")
 
+# ADR 0317: an external screen's own brightness, in its own section.
+sec = page.split("id: onRow")[1] if "id: onRow" in page else ""
+ok("ADR 0317: the screen's own Brightness row sits after Use this screen, before Main screen", "id: lightRow" in sec and sec.index("id: lightRow") < sec.index("id: mainRow"))
+lrow = page.split("id: lightRow")[1].split("\n            }")[0] if "id: lightRow" in page else ""
+ok("ADR 0317: it shows only once the screen said its level, and moves through the pacing", "visible: root.light >= 0" in lrow and "onMoved: v => root.moveLight(v)" in lrow and 'title: "Brightness"' in lrow)
+ok("ADR 0317: read after the screens are listed, once a screen, never during the open", "onLoadingChanged: if (!loading)" in page and "Qt.callLater(root.readLight)" in page and "root.loading || lightReader.running" in page and "root.lightAsked[root.cur.name]" in page)
+svc = rd("shell/services/ScreenLights.qml")
+ok("ADR 0317: every write goes through the ScreenLights service and ScreenLight.plan; the reply only through readResult", "ScreenLights.move(name, v)" in page and "ScreenLight.plan(root.plan, ev)" in svc and "ScreenLight.readResult(code, text, asked)" in page and page.count('"monitors", "brightness"') == 1 and svc.count('"monitors", "brightness"') == 1)
+ok("ADR 0317 (Greptile on #374): the writes outlive the page; a refused screen is read again once its writes settle", "pragma Singleton" in svc and "signal settled(string name)" in svc and "function onSettled(name)" in page and "function onRefused(name)" in page and "if (!ScreenLights.takesRead(root.cur.name))" in page)
+ok("ADR 0317: a refused write reads the screen again", "root.refused(name)" in svc and "root.forget(name)" in page.split("function onRefused(name)")[1][:200])
 ok("the old embedded page is gone", not os.path.exists(os.path.join(root, "shell/panels/pages/MonitorPage.qml")))
 # changed (ADR 0214): the screen's name is the large line; size, rate,
 # text size and space under it, or what a change waiting will change

@@ -636,6 +636,39 @@ const pa = { parent: null }, pb = { parent: pa }, pc = { parent: pb };
 ok("0287 (#341 review): an item is inside its container, or is it", isInside(pc, pa) && isInside(pa, pa) && !isInside(pa, pc) && !isInside(null, pa));
 ok("0287: text sizes in whole and quarter steps, and the one in use", niceScales([120, 150, 160, 180, 192, 200, 240, 288], [192]).join() === "120,150,180,192,240" && niceScales([120, 160], [160]).join() === "120,160" && niceScales(null, []).length === 0);
 ')
+# ---- ADR 0317: an external screen's own brightness, paced
+L=$ROOT/shell/services/ScreenLight.js
+tally < <(js "$L" '
+ok("0317: asked only for an external screen that is on", asks({ name: "DP-1" }) && !asks({ name: "eDP-1", internal: true }) && !asks({ name: "DP-1", disabled: true }) && !asks(null) && !asks({ name: "" }));
+ok("0317: the level only for the screen asked, as a whole percent", levelOf("{\"output\":\"DP-1\",\"percent\":64,\"current\":64,\"max\":100}\n", "DP-1") === 64 && levelOf("{\"output\":\"DP-2\",\"percent\":64}", "DP-1") === null && levelOf("{\"output\":\"DP-1\",\"percent\":101}", "DP-1") === null && levelOf("{\"output\":\"DP-1\",\"percent\":6.5}", "DP-1") === null && levelOf("VCP 10 ERR", "DP-1") === null && levelOf("", "DP-1") === null);
+ok("0317: exit 2 is unsupported, another failure says nothing", readResult(2, "", "DP-1").kind === "unsupported" && readResult(1, "", "DP-1").kind === "none" && readResult(0, "{\"output\":\"DP-1\",\"percent\":5}", "DP-1").percent === 5 && readResult(0, "junk", "DP-1").kind === "none");
+let r = plan(fresh(), { t: "move", name: "DP-1", percent: 40, now: 1000 });
+ok("0317: the first move writes at once", r.start && r.start.name === "DP-1" && r.start.percent === 40 && r.wait === 0);
+r = plan(r.st, { t: "move", name: "DP-1", percent: 45, now: 1050 });
+ok("0317: no second write while one runs", r.start === null);
+r = plan(r.st, { t: "move", name: "DP-1", percent: 52.4, now: 1080 });
+r = plan(r.st, { t: "done", now: 1100 });
+ok("0317: after a write, the next waits out the gap", r.start === null && r.wait === 100);
+r = plan(r.st, { t: "tick", now: 1200 });
+ok("0317: then only the last value is written", r.start && r.start.percent === 52 && r.st.wants.length === 0);
+r = plan(r.st, { t: "done", now: 1230 });
+ok("0317: nothing more to write once the hand stopped", r.start === null && r.wait === 0 && r.st.running === null);
+let q = fresh(), n = 0;
+for (let t = 0; t < 1000; t += 10) { const x = plan(q, { t: "move", name: "DP-1", percent: t / 10, now: t }); q = x.st; if (x.start) { n++; q = plan(q, { t: "done", now: t + 5 }).st; } }
+ok("0317: a second of dragging is at most 5 writes", n <= 5 && n >= 4);
+ok("0317: a move past the ends is held to 0..100", plan(fresh(), { t: "move", name: "DP-1", percent: 140, now: 0 }).start.percent === 100 && plan(fresh(), { t: "move", name: "DP-1", percent: -3, now: 0 }).start.percent === 0);
+let m = plan(fresh(), { t: "move", name: "DP-1", percent: 10, now: 0 });
+m = plan(m.st, { t: "move", name: "DP-1", percent: 30, now: 50 });
+m = plan(m.st, { t: "move", name: "HDMI-A-1", percent: 80, now: 60 });
+m = plan(m.st, { t: "done", now: 300 });
+const first = m.start;
+m = plan(m.st, { t: "done", now: 600 });
+ok("0317 (Greptile on #374): a move on another screen never takes one screen\x27s last value away", first && first.name === "DP-1" && first.percent === 30 && m.start && m.start.name === "HDMI-A-1" && m.start.percent === 80 && m.st.wants.length === 0);
+const busy = plan(fresh(), { t: "move", name: "DP-1", percent: 40, now: 0 }).st;
+ok("0317: a read is shown only while nothing for that screen waits or is written", !takesRead(busy, "DP-1") && takesRead(busy, "HDMI-A-1") && takesRead(fresh(), "DP-1"));
+')
+check "ADR 0317: the Display page paces its writes with ScreenLight.js" grep -qF 'import "../../services/ScreenLight.js" as ScreenLight' "$ROOT/shell/panels/pages/DisplayPage.qml"
+
 check "ADR 0214: the Display page reads its words from Display.js" grep -qF 'import "../../services/Display.js" as Display' "$ROOT/shell/panels/pages/DisplayPage.qml"
 
 # ---- ADR 0215: what the Battery panel says
