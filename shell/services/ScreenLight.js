@@ -42,36 +42,44 @@ function readResult(code, text, name) {
 }
 
 function fresh() {
-    return { want: null, running: null, last: -1e12 };
+    return { wants: [], running: null, last: -1e12 };
 }
 
-// The pacing of writes. Events: { t: "move", name, percent, now },
-// { t: "done", now } (the write ended), { t: "tick", now } (the wait
-// ended). Returns { st, start, wait }: `start` is the write to run now
-// ({ name, percent }) or null; `wait` the ms until a tick is due, or 0.
-// One write runs at a time, at most one starts per GAP, and the last
-// value asked is always written: a drag ends where the hand let go.
+// The pacing of writes, one writer for every screen. Events: { t: "move",
+// name, percent, now }, { t: "done", now } (the write ended), { t: "tick",
+// now } (the wait ended). Returns { st, start, wait }: `start` is the
+// write to run now ({ name, percent }) or null; `wait` the ms until a tick
+// is due, or 0. One write runs at a time and at most one starts per GAP.
+// Each screen keeps its own last value, in the order the screens were
+// moved, so a move on one screen never takes another's last value away
+// (Greptile on #374): every drag ends where the hand let go.
 function plan(st, ev) {
-    const s = { want: st.want, running: st.running, last: st.last };
-    if (ev.t === "move")
-        s.want = { name: ev.name, percent: Math.max(0, Math.min(100, Math.round(ev.percent))) };
-    else if (ev.t === "done")
+    const s = { wants: st.wants.slice(), running: st.running, last: st.last };
+    if (ev.t === "move") {
+        const w = { name: ev.name, percent: Math.max(0, Math.min(100, Math.round(ev.percent))) };
+        const at = s.wants.findIndex(x => x.name === ev.name);
+        if (at >= 0)
+            s.wants[at] = w;
+        else
+            s.wants.push(w);
+    } else if (ev.t === "done") {
         s.running = null;
-    if (s.running || !s.want)
+    }
+    if (s.running || s.wants.length === 0)
         return { st: s, start: null, wait: 0 };
     const gap = s.last + GAP - ev.now;
     if (gap > 0)
         return { st: s, start: null, wait: gap };
-    const start = s.want;
+    const start = s.wants.shift();
     s.running = start;
-    s.want = null;
     s.last = ev.now;
     return { st: s, start: start, wait: 0 };
 }
 
 // A level read from the screen is shown only while nothing for that
 // screen is waiting or being written: the hand's value wins over a reply
-// begun before it.
+// begun before it. Once this holds again after writes, the screen may be
+// read (`settled`).
 function takesRead(st, name) {
-    return !(st.want && st.want.name === name) && !(st.running && st.running.name === name);
+    return !st.wants.some(w => w.name === name) && !(st.running && st.running.name === name);
 }

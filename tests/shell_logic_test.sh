@@ -650,13 +650,20 @@ r = plan(r.st, { t: "move", name: "DP-1", percent: 52.4, now: 1080 });
 r = plan(r.st, { t: "done", now: 1100 });
 ok("0317: after a write, the next waits out the gap", r.start === null && r.wait === 100);
 r = plan(r.st, { t: "tick", now: 1200 });
-ok("0317: then only the last value is written", r.start && r.start.percent === 52 && r.st.want === null);
+ok("0317: then only the last value is written", r.start && r.start.percent === 52 && r.st.wants.length === 0);
 r = plan(r.st, { t: "done", now: 1230 });
 ok("0317: nothing more to write once the hand stopped", r.start === null && r.wait === 0 && r.st.running === null);
 let q = fresh(), n = 0;
 for (let t = 0; t < 1000; t += 10) { const x = plan(q, { t: "move", name: "DP-1", percent: t / 10, now: t }); q = x.st; if (x.start) { n++; q = plan(q, { t: "done", now: t + 5 }).st; } }
 ok("0317: a second of dragging is at most 5 writes", n <= 5 && n >= 4);
 ok("0317: a move past the ends is held to 0..100", plan(fresh(), { t: "move", name: "DP-1", percent: 140, now: 0 }).start.percent === 100 && plan(fresh(), { t: "move", name: "DP-1", percent: -3, now: 0 }).start.percent === 0);
+let m = plan(fresh(), { t: "move", name: "DP-1", percent: 10, now: 0 });
+m = plan(m.st, { t: "move", name: "DP-1", percent: 30, now: 50 });
+m = plan(m.st, { t: "move", name: "HDMI-A-1", percent: 80, now: 60 });
+m = plan(m.st, { t: "done", now: 300 });
+const first = m.start;
+m = plan(m.st, { t: "done", now: 600 });
+ok("0317 (Greptile on #374): a move on another screen never takes one screen\x27s last value away", first && first.name === "DP-1" && first.percent === 30 && m.start && m.start.name === "HDMI-A-1" && m.start.percent === 80 && m.st.wants.length === 0);
 const busy = plan(fresh(), { t: "move", name: "DP-1", percent: 40, now: 0 }).st;
 ok("0317: a read is shown only while nothing for that screen waits or is written", !takesRead(busy, "DP-1") && takesRead(busy, "HDMI-A-1") && takesRead(fresh(), "DP-1"));
 ')

@@ -3,7 +3,7 @@
 - Status: proposed (2026-12-25)
 - Date: 2026-12-25
 - Builds on: ADR 0314 (`simurvan monitors brightness`, DDC/CI on the connector's own bus), ADR 0254 and 0287 (the Display panel), ADR 0313 (every panel opens within 100 ms)
-- Changes files: `shell/services/ScreenLight.js` (new), `shell/panels/pages/DisplayPage.qml`; tests `tests/shell_logic_test.sh`, `tests/shell_display_test.sh`
+- Changes files: `shell/services/ScreenLight.js` (new), `shell/services/ScreenLights.qml` (new), `shell/panels/pages/DisplayPage.qml`; tests `tests/shell_logic_test.sh`, `tests/shell_display_test.sh`
 
 ## Context
 
@@ -33,12 +33,20 @@ moves 60 times a second.
    ever shows a level the screen did not give.
 3. **Writes are paced** (`ScreenLight.plan`, a pure reducer): one write at
    a time, at most one start per 200 ms, and the last value asked is
-   always written, so a drag ends where the hand let go. A second of
+   always written, so a drag ends where the hand let go. Each screen
+   keeps its own last value, in the order the screens were moved, so a
+   move on one screen never takes another's away (Greptile on #374). The
+   writer is a service (`ScreenLights`), not the page, which is unloaded
+   when the panel closes: a value let go just before closing is still
+   written (Greptile on #374). A second of
    dragging is at most 5 writes. The value shown follows the hand at
    once; a reply read while a write for that screen waits or runs is not
    shown over it (`ScreenLight.takesRead`).
-4. **A refused write reads the screen again**: the row then shows what
-   the screen says, or hides when it no longer answers.
+4. **A refused write reads the screen again**, once nothing more for that
+   screen waits or runs (`settled`); a read whose reply comes while a
+   write for it waits or runs is asked again then, so the row never stays
+   hidden after a refusal (Greptile on #374). The row then shows what the
+   screen says, or hides when it no longer answers.
 5. 0 % is allowed: an external screen's lowest level still lights it (no
    floor as for a backlight, ADR 0306).
 

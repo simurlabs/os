@@ -261,11 +261,10 @@ FocusScope {
     // ADR 0317: an external screen's own brightness, over its cable (ADR
     // 0314). Read once per screen while the panel is open, after it is
     // drawn and never in its way (ADR 0313); its row shows only once the
-    // screen said its level. Writes while dragged are paced by
-    // ScreenLight.plan: one at a time, at most one per 200 ms, the last
+    // screen said its level. Writes go to ScreenLights, which outlives the
+    // page: one at a time, at most one per 200 ms, each screen's last
     // value always written.
     property var lights: ({}) // name → percent; -1: cannot be set this way
-    property var lightPlan: ScreenLight.fresh()
     property var lightAsked: ({}) // names asked while the panel is open: each once
     readonly property int light: cur && ScreenLight.asks(cur) && lights[cur.name] !== undefined ? lights[cur.name] : -1
     onCurChanged: Qt.callLater(root.readLight)
@@ -279,8 +278,16 @@ FocusScope {
             m[name] = p;
         root.lights = m;
     }
+    function forget(name) {
+        const m = Object.assign({}, root.lightAsked);
+        delete m[name];
+        root.lightAsked = m;
+    }
     function readLight() {
         if (root.loading || lightReader.running || !ScreenLight.asks(root.cur) || root.lightAsked[root.cur.name])
+            return;
+        // A write for it waits or runs: read once it has settled.
+        if (!ScreenLights.takesRead(root.cur.name))
             return;
         root.lightAsked = Object.assign({}, root.lightAsked, {
             [root.cur.name]: true
@@ -291,29 +298,27 @@ FocusScope {
         lightReader.command = ["simurvan", "monitors", "brightness", root.cur.name];
         lightReader.running = true;
     }
-    function lightStep(ev) {
-        ev.now = Date.now();
-        const r = ScreenLight.plan(root.lightPlan, ev);
-        root.lightPlan = r.st;
-        if (r.start) {
-            lightWriter.target = r.start;
-            lightWriter.command = ["simurvan", "monitors", "brightness", r.start.name, String(r.start.percent)];
-            lightWriter.running = true;
-        } else if (r.wait > 0) {
-            lightTick.interval = r.wait;
-            lightTick.restart();
-        }
-    }
     function moveLight(v) {
         if (!root.cur)
             return;
         const name = root.cur.name;
         root.setLight(name, Math.max(0, Math.min(100, Math.round(v))));
-        root.lightStep({
-            t: "move",
-            name: name,
-            percent: v
-        });
+        ScreenLights.move(name, v);
+    }
+    Connections {
+        target: ScreenLights
+        // A write the screen refused: what it says is read again, once
+        // nothing more for it waits (Greptile on #374).
+        function onRefused(name) {
+            root.setLight(name, null);
+            root.forget(name);
+        }
+        function onSettled(name) {
+            if (root.lights[name] === undefined) {
+                root.forget(name);
+                Qt.callLater(root.readLight);
+            }
+        }
     }
     Process {
         id: lightReader
@@ -327,8 +332,11 @@ FocusScope {
             const r = ScreenLight.readResult(code, text, asked);
             if (r.kind === "unsupported")
                 root.setLight(asked, -1);
-            else if (r.kind === "level" && ScreenLight.takesRead(root.lightPlan, asked))
+            else if (r.kind === "level" && ScreenLights.takesRead(asked))
                 root.setLight(asked, r.percent);
+            else if (r.kind === "level")
+                // A write began meanwhile: its settling reads again.
+                root.forget(asked);
             Qt.callLater(root.readLight);
         }
         stdout: StdioCollector {
@@ -341,31 +349,6 @@ FocusScope {
             lightReader.code = c;
             lightReader.settle();
         }
-    }
-    Process {
-        id: lightWriter
-        property var target: null
-        onExited: c => {
-            // A write the screen refused: what it says is read again.
-            if (c !== 0 && target) {
-                root.setLight(target.name, null);
-                const m = Object.assign({}, root.lightAsked);
-                delete m[target.name];
-                root.lightAsked = m;
-            }
-            root.lightStep({
-                t: "done"
-            });
-            if (c !== 0)
-                Qt.callLater(root.readLight);
-        }
-    }
-    Timer {
-        id: lightTick
-        repeat: false
-        onTriggered: root.lightStep({
-            t: "tick"
-        })
     }
 
     Process {
