@@ -30,11 +30,24 @@ monitor_pid=
 trap '[[ -n $monitor_pid ]] && kill "$monitor_pid" 2>/dev/null; rm -rf -- "$work"' EXIT
 
 # The stand-in monitor: a greeting, an answer to each command, each
-# command kept in a file; a screendump writes its picture.
+# command kept in a file; a screendump writes its picture. A PPM one is
+# the next of SCREENS (black or light, comma-separated; light once they
+# run out, or black for ever with SCREENS_THEN=black).
 cat >"$work/monitor.py" <<'PY'
 import json
+import os
 import socket
 import sys
+
+screens = [k for k in os.environ.get("SCREENS", "").split(",") if k]
+then = os.environ.get("SCREENS_THEN", "light")
+
+
+def ppm(kind):
+    w, h = 64, 48
+    px = b"\x00\x00\x00" if kind == "black" else b"\xf0\xf0\xf0"
+    return b"P6\n%d %d\n255\n" % (w, h) + px * (w * h)
+
 
 path, record = sys.argv[1], sys.argv[2]
 server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -51,7 +64,10 @@ with open(record, "w") as out:
         out.flush()
         if command.get("execute") == "screendump":
             with open(command["arguments"]["filename"], "wb") as picture:
-                picture.write(b"screen")
+                if command["arguments"].get("format") == "ppm":
+                    picture.write(ppm(screens.pop(0) if screens else then))
+                else:
+                    picture.write(b"screen")
         stream.write(json.dumps({"return": {}}) + "\n")
         stream.flush()
 PY
@@ -121,6 +137,42 @@ if [[ -f $DIAG ]]; then
     ok "disks mode logs in on tty2 and asks the installer" grep -qx 'simurvan-installer --disks >/dev/ttyS0 2>/dev/ttyS0' "$work/typed2"
     ok "between its own marks" bash -c "grep -qx 'echo E2E-DISKS-BEGIN >/dev/ttyS0' '$work/typed2' && test \"\$(tail -n 1 '$work/typed2')\" = 'echo E2E-DISKS-END >/dev/ttyS0'"
     ok "disks mode leaves its own screen" test -f "$work/shots/ventoy-disks.png"
+    # ADR 0319: nothing is typed while the boot screen still holds tty1
+    # (Plymouth, its keyboard off): the screen is looked at until two in a
+    # row are the installer's, and only then Ctrl+Alt+F2.
+    SCREENS=black,black,light,black,black,light,light python3 "$work/monitor.py" "$work/qmp3.sock" "$work/record3" &
+    monitor_pid=$!
+    for _ in $(seq 50); do [[ -S $work/qmp3.sock ]] && break; sleep 0.1; done
+    QMP_DIAG_MODE=disks QMP_DIAG_PAUSE=0 timeout 30 python3 "$DIAG" "$work/qmp3.sock" "$work/shots" iso-file
+    rc=$?
+    wait "$monitor_pid" 2>/dev/null
+    monitor_pid=
+    ok "disks mode waits for the installer, then ends 0" test "$rc" -eq 0
+    # Seven screens (black black light black black light light): the keys
+    # come after the seventh look, and no look after the first key.
+    ok "no key before the installer's two screens in a row" python3 -c '
+import json, sys
+cmds = [json.loads(l) for l in open(sys.argv[1])]
+dumps = [i for i, c in enumerate(cmds) if c.get("execute") == "screendump" and c["arguments"].get("format") == "ppm"]
+keys = [i for i, c in enumerate(cmds) if c.get("execute") == "send-key"]
+sys.exit(0 if len(dumps) == 7 and keys and keys[0] > dumps[-1] else 1)
+' "$work/record3"
+    ok "the first key is Ctrl+Alt+F2" python3 -c '
+import json, sys
+cmds = [json.loads(l) for l in open(sys.argv[1])]
+k = next(c for c in cmds if c.get("execute") == "send-key")
+sys.exit(0 if [x["data"] for x in k["arguments"]["keys"]] == ["ctrl", "alt", "f2"] else 1)
+' "$work/record3"
+    SCREENS_THEN=black python3 "$work/monitor.py" "$work/qmp4.sock" "$work/record4" &
+    monitor_pid=$!
+    for _ in $(seq 50); do [[ -S $work/qmp4.sock ]] && break; sleep 0.1; done
+    QMP_DIAG_WAIT=0.3 QMP_DIAG_MODE=disks QMP_DIAG_PAUSE=0 timeout 30 python3 "$DIAG" "$work/qmp4.sock" "$work/shots" image 2>"$work/err4"
+    rc=$?
+    wait "$monitor_pid" 2>/dev/null
+    monitor_pid=
+    ok "a boot screen that never goes: bounded, ends 0" test "$rc" -eq 0
+    ok "and says so" grep -q 'did not take the screen' "$work/err4"
+    ok "and asks anyway" grep -q '"ctrl"' "$work/record4"
     start=$SECONDS
     QMP_DIAG_PAUSE=0 timeout 30 python3 "$DIAG" "$work/none.sock" "$work/shots" none 2>/dev/null
     rc=$?
@@ -141,7 +193,14 @@ ok "what the guest said is printed" grep -qF "sed -n '/E2E-DIAG-BEGIN/,/E2E-DIAG
 ok "a VM that came up is asked which disks it offers (ADR 0310)" grep -qF 'QMP_DIAG_MODE=disks python3 "$HERE/qmp_diag.py" "$diag" "$WORK/shots" "$name" || true' "$MEDIUM"
 ok "and the stick must be refused, the internal disk offered" grep -qF 'refused: the Simurvan ISO runs from this disk' "$MEDIUM"
 
-# 3. The ADR.
+# 3. The ADRs.
+B=$(find "$ROOT/docs/adr" -maxdepth 1 -name "0319-*.md" 2>/dev/null | sort | head -1)
+ok "ADR 0319 exists" test -n "$B"
+if [[ -n $B ]]; then
+    ok "ADR 0319 is proposed" grep -q '^- Status: proposed' "$B"
+    ok "ADR 0319 is indexed" grep -qF "[0319]($(basename "$B"))" "$ROOT/docs/adr/README.md"
+fi
+ok "the changelog names ADR 0319" grep -qF 'ADR 0319' "$ROOT/CHANGELOG.md"
 ok "the ADR exists" test -n "$A"
 if [[ -n $A ]]; then
     ok "it is proposed" grep -q '^- Status: proposed' "$A"
