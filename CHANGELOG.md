@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (The medium E2E's disk check waits for the installer; ADR 0319)
+
+- The USB-stick end-to-end test asked the live system which disks it offers while the boot screen still held the keyboard, so nothing was typed and every stick failed. It now waits until the installer has the screen (at most 150 s).
+- Tests: `tests/qmp_diag_test.sh`.
+
 ### Changed (The Keys sheet builds the rows in view; ADR 0315)
 
 - The Keys panel opens faster: it builds the keys you can see, and the rest as you scroll to them, instead of every key at once. It looks the same.
