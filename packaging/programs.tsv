@@ -31,6 +31,7 @@ df	coreutils	base
 dirname	coreutils	base
 efibootmgr	efibootmgr	efibootmgr
 env	coreutils	base
+fc-list	fontconfig	hyprland
 find	findutils	base
 findmnt	util-linux	base
 flock	util-linux	base

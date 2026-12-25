@@ -123,32 +123,55 @@ remember() {
     [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || return 0
     printf '%s %s\n' "$HYPRLAND_INSTANCE_SIGNATURE" "$1" >"$MODE_FILE.tmp" && mv -f -- "$MODE_FILE.tmp" "$MODE_FILE"
 }
-# In software: the person's lock screen without blur, as a copy (their
-# file is never written); its relative `source` lines made absolute, so
-# the copy reads what theirs reads. Prints the copy's path, or nothing
-# when their file has no blur. Blur in a file it sources is not seen.
-software_conf() {
+# The fingerprint (ADR 0326): a finger set with fprintd unlocks too;
+# hyprlock reads it itself. Asked once by the guard (lock-fingerprint
+# ready, bounded by its wait, so a reader that hangs never reaches the
+# lock screen) and put before the person's lock screen in its copy, so
+# their own `auth` settings, later, still win.
+FPRINT_BIN=${SIMURVAN_LOCK_FINGERPRINT_BIN:-$(dirname -- "$SELF")/lock-fingerprint}
+FPRINT_CONF='# The fingerprint (ADR 0326), from lock: a finger set unlocks too.
+auth {
+    fingerprint:enabled = true
+    fingerprint:ready_message = Type your password, or touch the reader
+    fingerprint:present_message = Reading your finger
+}
+
+'
+fprint=false
+# The person's lock screen as this start needs it (ADR 0243, ADR 0326): a
+# copy (their file is never written) when it changes anything, in
+# software without blur and with a finger set the fingerprint first; its
+# relative `source` lines made absolute, so the copy reads what theirs
+# reads. Prints the copy's path, or nothing for their file as it is. Blur
+# in a file it sources is not seen.
+lock_conf() {
+    local mode=$1
     local conf=${SIMURVAN_HYPRLOCK_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprlock.conf}
     [[ -r $conf ]] || return 0
-    grep -qE '^[[:space:]]*blur_passes[[:space:]]*=[[:space:]]*0*[1-9]' "$conf" || return 0
-    local dir out=$RUN/hyprlock-software.conf
+    local blur=false
+    [[ $mode == software ]] && grep -qE '^[[:space:]]*blur_passes[[:space:]]*=[[:space:]]*0*[1-9]' "$conf" && blur=true
+    $blur || $fprint || return 0
+    local dir out=$RUN/hyprlock-$mode.conf
     dir=$(readlink -f -- "$conf") || return 0 # unresolvable: no copy, their file as it is
     dir=$(dirname -- "$dir")
     dir=${dir//\\/\\\\}
     dir=${dir//&/\\&}
     dir=${dir//|/\\|}
-    sed -E -e 's/^([[:space:]]*blur_passes[[:space:]]*=[[:space:]]*)[0-9]+/\10/' \
-        -e "s|^([[:space:]]*source[[:space:]]*=[[:space:]]*)([^/~\$[:space:]][^[:space:]]*)|\\1$dir/\\2|" \
-        -- "$conf" >"$out.tmp" && mv -f -- "$out.tmp" "$out" && printf '%s\n' "$out"
+    local edits=(-e "s|^([[:space:]]*source[[:space:]]*=[[:space:]]*)([^/~\$[:space:]][^[:space:]]*)|\\1$dir/\\2|")
+    $blur && edits+=(-e 's/^([[:space:]]*blur_passes[[:space:]]*=[[:space:]]*)[0-9]+/\10/')
+    {
+        if $fprint; then printf '%s' "$FPRINT_CONF"; fi
+        sed -E "${edits[@]}" -- "$conf"
+    } >"$out.tmp" && mv -f -- "$out.tmp" "$out" && printf '%s\n' "$out"
 }
 # launch MODE: hyprlock in the foreground, drawing that way; its status.
 launch() {
+    local conf
+    conf=$(lock_conf "$1")
     if [[ $1 == software ]]; then
-        local conf
-        conf=$(software_conf)
         LIBGL_ALWAYS_SOFTWARE=1 "$HYPRLOCK" ${conf:+-c "$conf"} </dev/null
     else
-        env -u LIBGL_ALWAYS_SOFTWARE -u GALLIUM_DRIVER "$HYPRLOCK" </dev/null
+        env -u LIBGL_ALWAYS_SOFTWARE -u GALLIUM_DRIVER "$HYPRLOCK" ${conf:+-c "$conf"} </dev/null
     fi
 }
 
@@ -157,6 +180,14 @@ if $guard; then
     exec 9>"$GUARD" || exit 1
     flock -n 9 || exit 0 # another guard has the lock screen
     mode=$(first_mode)
+    # Once, for every start of this lock screen; the glyph and the words
+    # under the card follow SIMURVAN_LOCK_FINGERPRINT (lock-fingerprint).
+    if [[ -x $FPRINT_BIN ]] && "$FPRINT_BIN" ready; then
+        fprint=true
+        export SIMURVAN_LOCK_FINGERPRINT=1
+    else
+        unset SIMURVAN_LOCK_FINGERPRINT
+    fi
     for ((try = 1; ; try++)); do
         launch "$mode"
         rc=$?

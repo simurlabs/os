@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (The lock screen reads a finger; ADR 0326)
+
+- Once a finger is set (System, Fingerprint), the lock screen unlocks with it: a fingerprint glyph sits at the password field's right end, the line under the card reads "Type your password, or touch the reader" and then what the reader is doing, and a finger the reader does not know turns the field's edge to the danger colour with the reason. It is on only when fprintd answers within 2 seconds with a finger set, so a reader that hangs never holds the password field. Without a finger set nothing of it shows. The glyph is Simurvan Symbols, a small font drawn from the shell's own icon, so it takes the theme's colour. A failed unlock now gives hyprlock's reason (a finger, a password, a locked account) instead of always naming the password. A lock screen nobody changed takes the new look once; a changed one keeps its layout and still reads the finger. Caps Lock moves one line down.
+- Tests: `tests/lock_fingerprint_test.sh`, `tests/lock_test.sh`, `tests/package_test.sh`; `an_untouched_one_field_lock_screen_takes_the_fingerprint_once`.
+
 ### Added (The Fingerprint room; ADR 0325)
 
 - The menu's System group has Fingerprint on a machine with a reader. It opens a room over the whole screen: one print, natural, lit part by part in the accent as each side of the finger is laid on the reader, the next part glowing softly and the words saying which part and how. Once the print is read, Set keeps it and Read again starts over; leaving before Set keeps nothing. fprintd is installed from the medium.
