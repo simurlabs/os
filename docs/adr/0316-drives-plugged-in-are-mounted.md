@@ -52,7 +52,8 @@ Learned from another project's watcher, and kept:
    the word `no` a passphrase) or `<id> no`. It is never on a command line, never in
    a line out (a refusal says only UDisks2's error name), and dropped
    after the call. A wrong one asks again. Each drive is asked about once
-   until it is answered, and not while its answer is being tried.
+   until it is answered, and not again once opened here (until it is
+   pulled out or UDisks2 leaves).
 5. **What comes and goes.** A drive plugged in and one pulled out arrive on
    one stream, in the bus's order (`InterfacesAdded` and
    `InterfacesRemoved` of UDisks2's object manager), so a stick pulled out
@@ -62,13 +63,23 @@ Learned from another project's watcher, and kept:
    what is done is read from UDisks2 itself. UDisks2 leaving the bus
    cancels every question (`{"cancel":0}`) and says `waiting`; a new owner
    is looked at whole, as at the start, since nothing it held before it
-   took the name is announced again.
-6. **The shell's part**, `Drives.qml`: holds the drives asking (`asks`:
+   took the name is announced again. UDisks2 leaving also forgets every
+   drive opened here (one can be swapped while it is away); question ids
+   keep counting up, so an old answer never matches a new question.
+6. **One worker.** The signals, the owner changes and the shell's answers
+   are only handed, in the order they come, to one worker, which alone
+   calls UDisks2 and alone holds the questions. A thread that reads
+   signals never waits on a reply (a burst of signals cannot stall the
+   reading of the reply it waits for), and nothing the worker knows
+   changes under it: no look at a drive begun before an unlock or a
+   removal finishes after it. A call UDisks2 never answers ends after
+   2 min.
+7. **The shell's part**, `Drives.qml`: holds the drives asking (`asks`:
    id, device, label), the last mounted and the last refusal, and sends
    answers; a cancel takes a question away. It shows nothing yet: the prompt for a passphrase, and any
    word on a drive mounted, come in their own change, with renders first.
    Until then an encrypted drive stays locked, as before.
-7. **`udisks2`** joins the base set, in `BASE_TOOLS` until the aarch64
+8. **`udisks2`** joins the base set, in `BASE_TOOLS` until the aarch64
    copy carries it (ADR 0224). Without it the watcher waits.
 
 ## Tests

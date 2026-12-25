@@ -31,7 +31,6 @@
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 use std::process::ExitCode;
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -180,28 +179,22 @@ pub fn parse_answer(line: &str) -> Option<Answer> {
     (!pass.is_empty()).then(|| Answer::Unlock(id, pass.to_owned()))
 }
 
-/// Keeps one encrypted block's question until it is answered.
+/// The questions asked and the drives opened here. One thread holds it
+/// ([`run`]'s worker), so everything that changes it happens in one order.
 #[derive(Debug, Default)]
 struct Questions {
     next: u64,
     open: HashMap<u64, (String, Block)>,
-    /// Blocks whose answer is being tried now: not asked about again
-    /// meanwhile (a signal about the same drive can arrive while its
-    /// Unlock runs).
-    busy: std::collections::HashSet<String>,
-    /// Blocks opened here, until they are pulled out: a look at the drive
-    /// begun before its Unlock, finished after it, asks nothing.
+    /// Blocks opened here, until they are pulled out or `UDisks2` leaves:
+    /// a signal about the drive that arrives after its Unlock asks nothing.
     opened: std::collections::HashSet<String>,
 }
 
 impl Questions {
     /// Asks once per block: a block already asked about is not asked again
-    /// until answered.
+    /// until answered, nor once opened here.
     fn ask(&mut self, path: &str, block: &Block) -> Option<u64> {
-        if self.busy.contains(path)
-            || self.opened.contains(path)
-            || self.open.values().any(|(p, _)| p == path)
-        {
+        if self.opened.contains(path) || self.open.values().any(|(p, _)| p == path) {
             return None;
         }
         self.next += 1;
@@ -210,19 +203,22 @@ impl Questions {
         Some(self.next)
     }
 
-    /// The answer to question `id`, taken to be tried: its block is busy
-    /// until [`Questions::done`].
+    /// The question `id`, answered: taken away.
     fn take(&mut self, id: u64) -> Option<(String, Block)> {
-        let (path, block) = self.open.remove(&id)?;
-        self.busy.insert(path.clone());
-        Some((path, block))
+        self.open.remove(&id)
     }
 
-    fn done(&mut self, path: &str, opened: bool) {
-        self.busy.remove(path);
-        if opened {
-            self.opened.insert(path.to_owned());
-        }
+    fn opened(&mut self, path: &str) {
+        self.opened.insert(path.to_owned());
+    }
+
+    /// `UDisks2` left the bus: every question, every mark goes (a drive
+    /// can be pulled out and another put in its place while it is away,
+    /// with nobody to say so). Ids keep counting up, so an old answer
+    /// never matches a new question. Its new owner is looked at whole.
+    fn reset(&mut self) {
+        self.open.clear();
+        self.opened.clear();
     }
 
     /// The questions about the block at `path`, taken away: its drive was
@@ -341,7 +337,7 @@ fn why(e: &zbus::Error) -> String {
     }
 }
 
-fn handle(conn: &zbus::blocking::Connection, path: &str, qs: &Mutex<Questions>) {
+fn handle(conn: &zbus::blocking::Connection, path: &str, qs: &mut Questions) {
     if !path.starts_with(BLOCKS) {
         return;
     }
@@ -354,8 +350,7 @@ fn handle(conn: &zbus::blocking::Connection, path: &str, qs: &Mutex<Questions>) 
     match decide(&block, &hints) {
         Action::Mount => mount(conn, path, &block),
         Action::AskUnlock => {
-            let id = qs.lock().ok().and_then(|mut q| q.ask(path, &block));
-            if let Some(id) = id {
+            if let Some(id) = qs.ask(path, &block) {
                 out(
                     &json!({"ask": "unlock", "id": id, "device": block.device, "label": block.label}),
                 );
@@ -385,13 +380,30 @@ fn unlock(conn: &zbus::blocking::Connection, path: &str, block: &Block, pass: St
     }
 }
 
+/// What the worker does next, in the order it arrived.
+enum Work {
+    /// An `ObjectManager` signal from `UDisks2`'s root.
+    Signal(zbus::Message),
+    /// The shell's answer.
+    Answer(Answer),
+    /// `UDisks2` took the name (a new owner, or the start): look at all.
+    Scan,
+    /// `UDisks2` left the bus.
+    Gone,
+}
+
 /// `simurvan drives watch`.
 pub fn run() -> ExitCode {
-    let qs = Arc::new(Mutex::new(Questions::default()));
+    // A call UDisks2 never answers ends after 2 min (an Unlock of a slow
+    // key derivation takes seconds), so the watcher never stalls for good.
+    let timeout = Duration::from_secs(120);
     let conn = match std::env::var("SIMURVAN_DRIVES_BUS") {
         Ok(a) if !a.is_empty() => zbus::blocking::connection::Builder::address(a.as_str())
+            .map(|b| b.method_timeout(timeout))
             .and_then(zbus::blocking::connection::Builder::build),
-        _ => zbus::blocking::Connection::system(),
+        _ => zbus::blocking::connection::Builder::system()
+            .map(|b| b.method_timeout(timeout))
+            .and_then(zbus::blocking::connection::Builder::build),
     };
     let conn = match conn {
         Ok(c) => c,
@@ -400,37 +412,6 @@ pub fn run() -> ExitCode {
             return ExitCode::from(3);
         }
     };
-    // Answers from the shell.
-    {
-        let conn = conn.clone();
-        let qs = Arc::clone(&qs);
-        std::thread::spawn(move || {
-            for line in std::io::stdin().lock().lines() {
-                let Ok(line) = line else { break };
-                let Some(a) = parse_answer(&line) else {
-                    continue;
-                };
-                let (id, pass) = match a {
-                    Answer::Unlock(id, p) => (id, Some(p)),
-                    Answer::No(id) => (id, None),
-                };
-                let Some((path, block)) = qs.lock().ok().and_then(|mut q| q.take(id)) else {
-                    continue;
-                };
-                let tried = pass.is_some();
-                let opened = pass.is_some_and(|p| unlock(&conn, &path, &block, p));
-                if let Ok(mut q) = qs.lock() {
-                    q.done(&path, opened);
-                }
-                if tried && !opened {
-                    // Asked again: a wrong passphrase is no reason to give up.
-                    handle(&conn, &path, &qs);
-                }
-            }
-            // The shell closed our stdin: it is gone.
-            std::process::exit(0);
-        });
-    }
     // UDisks2 leaving the bus and coming back (an update, a crash): nothing
     // it had before it took the name is announced again, so each new owner
     // is looked at whole, as at the start.
@@ -453,35 +434,93 @@ pub fn run() -> ExitCode {
         eprintln!("error: could not listen to UDisks2");
         return ExitCode::from(3);
     };
+    // Every source only hands its news to one worker, which alone calls
+    // UDisks2: a thread that reads signals never waits on a reply, so a
+    // burst of signals cannot stall the reading of that reply, and nothing
+    // the worker knows changes under it.
+    let (tx, rx) = std::sync::mpsc::channel::<Work>();
     {
-        let conn = conn.clone();
-        let qs = Arc::clone(&qs);
+        let tx = tx.clone();
         std::thread::spawn(move || {
-            for msg in events {
-                let Ok(msg) = msg else { continue };
-                event(&conn, &msg, &qs);
+            for msg in events.flatten() {
+                if tx.send(Work::Signal(msg)).is_err() {
+                    break;
+                }
             }
         });
     }
-    scan(&conn, &qs);
-    for change in owners {
-        let Ok(a) = change.args() else { continue };
-        if a.new_owner().is_some() {
-            scan(&conn, &qs);
-        } else {
-            if let Ok(mut q) = qs.lock() {
-                q.open.clear();
+    {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            for change in owners {
+                let Ok(a) = change.args() else { continue };
+                let w = if a.new_owner().is_some() {
+                    Work::Scan
+                } else {
+                    Work::Gone
+                };
+                if tx.send(w).is_err() {
+                    break;
+                }
             }
-            out(&json!({"cancel": 0}));
-            out(&json!({"waiting": "udisks"}));
+        });
+    }
+    {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            for line in std::io::stdin().lock().lines() {
+                let Ok(line) = line else { break };
+                if let Some(a) = parse_answer(&line)
+                    && tx.send(Work::Answer(a)).is_err()
+                {
+                    break;
+                }
+            }
+            // The shell closed our stdin: it is gone.
+            std::process::exit(0);
+        });
+    }
+    let _ = tx.send(Work::Scan);
+    drop(tx);
+    let mut qs = Questions::default();
+    for w in rx {
+        match w {
+            Work::Signal(msg) => event(&conn, &msg, &mut qs),
+            Work::Scan => scan(&conn, &mut qs),
+            Work::Gone => {
+                qs.reset();
+                out(&json!({"cancel": 0}));
+                out(&json!({"waiting": "udisks"}));
+            }
+            Work::Answer(a) => answer(&conn, a, &mut qs),
         }
     }
     ExitCode::SUCCESS
 }
 
+/// The shell's answer to a question still open: `no` leaves the drive
+/// locked; a passphrase is tried, and a refusal asks again (a wrong
+/// passphrase is no reason to give up). An answer to a question gone does
+/// nothing.
+fn answer(conn: &zbus::blocking::Connection, a: Answer, qs: &mut Questions) {
+    let (id, pass) = match a {
+        Answer::Unlock(id, p) => (id, Some(p)),
+        Answer::No(id) => (id, None),
+    };
+    let Some((path, block)) = qs.take(id) else {
+        return;
+    };
+    let Some(pass) = pass else { return };
+    if unlock(conn, &path, &block, pass) {
+        qs.opened(&path);
+    } else {
+        handle(conn, &path, qs);
+    }
+}
+
 /// One `ObjectManager` signal: a block added is looked at; a block or an
 /// encrypted container removed takes its questions away.
-fn event(conn: &zbus::blocking::Connection, msg: &zbus::Message, qs: &Mutex<Questions>) {
+fn event(conn: &zbus::blocking::Connection, msg: &zbus::Message, qs: &mut Questions) {
     let h = msg.header();
     match h.member().map(zbus::names::MemberName::as_str) {
         Some("InterfacesAdded") => {
@@ -500,11 +539,7 @@ fn event(conn: &zbus::blocking::Connection, msg: &zbus::Message, qs: &Mutex<Ques
             if !ifaces.iter().any(|i| i == I_BLOCK || i == I_CRYPT) {
                 return;
             }
-            let ids = qs
-                .lock()
-                .map(|mut q| q.forget(path.as_str()))
-                .unwrap_or_default();
-            for id in ids {
+            for id in qs.forget(path.as_str()) {
                 out(&json!({"cancel": id}));
             }
         }
@@ -524,7 +559,7 @@ fn manager(
 /// Every block there now, looked at; `ready` once `UDisks2` answers,
 /// `waiting` while it does not (it is started on demand; the next owner
 /// change looks again).
-fn scan(conn: &zbus::blocking::Connection, qs: &Mutex<Questions>) {
+fn scan(conn: &zbus::blocking::Connection, qs: &mut Questions) {
     let all = manager(conn).and_then(|om| om.get_managed_objects().map_err(Into::into));
     let Ok(all) = all else {
         out(&json!({"waiting": "udisks"}));
@@ -787,24 +822,46 @@ mod tests {
     }
 
     #[test]
-    fn a_drive_is_not_asked_about_while_its_answer_is_tried() {
+    fn a_drive_opened_here_is_not_asked_about_until_pulled_out() {
         let mut q = Questions::default();
         let b = usb_fs();
         assert_eq!(q.ask("/a", &b), Some(1));
         assert_eq!(q.take(1).map(|(p, _)| p), Some("/a".to_owned()));
         assert_eq!(q.take(1), None, "an answer is tried once");
-        assert_eq!(q.ask("/a", &b), None, "busy while Unlock runs");
-        q.done("/a", false);
-        assert_eq!(q.ask("/a", &b), Some(2), "asked again after a refusal");
-        q.take(2);
-        q.done("/a", true);
-        assert_eq!(q.ask("/a", &b), None, "opened: a late look asks nothing");
+        q.opened("/a");
+        assert_eq!(q.ask("/a", &b), None, "opened: a late signal asks nothing");
         q.forget("/a");
         assert_eq!(
             q.ask("/a", &b),
-            Some(3),
+            Some(2),
             "pulled out and back: asked afresh"
         );
+    }
+
+    #[test]
+    fn udisks_leaving_forgets_every_question_and_mark() {
+        // Greptile and CodeRabbit on #373: opened here, UDisks2 leaves,
+        // the stick is swapped for a locked one at the same place while it
+        // is away; its new owner asks about it.
+        let mut q = Questions::default();
+        let b = usb_fs();
+        q.ask("/a", &b);
+        q.take(1);
+        q.opened("/a");
+        q.ask("/b", &b);
+        q.reset();
+        assert!(q.open.is_empty());
+        assert_eq!(
+            q.ask("/a", &b),
+            Some(3),
+            "the stick in its place is asked about"
+        );
+        assert_eq!(
+            q.ask("/b", &b),
+            Some(4),
+            "ids keep counting: an old answer matches nothing"
+        );
+        assert_eq!(q.take(2), None);
     }
 
     #[test]

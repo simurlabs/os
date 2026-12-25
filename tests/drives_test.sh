@@ -43,9 +43,11 @@ ok("a cleartext device by its encrypted drive's hints", 'get_path(b, "CryptoBack
 ok("mounted and unlocked without a polkit prompt of their own", rs.count('opts.insert("auth.no_user_interaction", true.into());') == 2)
 ok("a refusal that could be granted is tried again, 25 times 200 ms", "NotAuthorizedCanObtain" in rs and "for _ in 0..25" in rs and "Duration::from_millis(200)" in rs)
 run = rs.split("pub fn run()")[1] if "pub fn run()" in rs else ""
-ok("it listens before it looks: the stream first, then the scan", 0 <= run.find("MessageIterator::for_match_rule(") < run.find("scan(&conn, &qs);"))
-ok("a drive is asked about once until answered, not while its answer is tried, nor once opened", re.search(r"if self\.busy\.contains\(path\)\s*\|\| self\.opened\.contains\(path\)\s*\|\| self\.open\.values\(\)\.any\(\|\(p, _\)\| p == path\)", rs) is not None)
-ok("a drive pulled out takes its questions (InterfacesRemoved), UDisks2 coming back is looked at whole", 'Some("InterfacesRemoved")' in rs and 'Some("InterfacesAdded")' in rs and "q.forget(path.as_str())" in rs and '.interface("org.freedesktop.DBus.ObjectManager")' in rs and "receive_name_owner_changed_with_args(&[(0, DEST)])" in rs and "scan(&conn, &qs);" in rs)
+ok("it listens before it looks: the stream first, then the scan", 0 <= run.find("MessageIterator::for_match_rule(") < run.find("tx.send(Work::Scan)"))
+ok("one worker calls UDisks2; the threads that read signals, owners and answers only hand them on", "for w in rx {" in run and "Work::Signal(msg) => event(&conn, &msg, &mut qs)" in run and "Work::Answer(a) => answer(&conn, a, &mut qs)" in run and "tx.send(Work::Signal(msg))" in run)
+ok("a call UDisks2 never answers ends (method timeout)", run.count(".method_timeout(timeout)") == 2)
+ok("a drive is asked about once until answered, nor once opened here", "if self.opened.contains(path) || self.open.values().any(|(p, _)| p == path)" in rs)
+ok("a drive pulled out takes its questions (InterfacesRemoved), UDisks2 coming back is looked at whole", 'Some("InterfacesRemoved")' in rs and 'Some("InterfacesAdded")' in rs and "qs.forget(path.as_str())" in rs and '.interface("org.freedesktop.DBus.ObjectManager")' in rs and "receive_name_owner_changed_with_args(&[(0, DEST)])" in rs and "Work::Scan => scan(&conn, &mut qs)" in rs and "qs.reset();" in rs)
 ok("Mount and Unlock both tried again while UDisks2 could allow", rs.count("with_retry(||") == 2)
 ok("a cleartext device's own system mark does not count, its drive's does", "let own_system = block.system && block.backing.is_none();" in rs)
 # No json! sent out carries the passphrase, however the call is laid out

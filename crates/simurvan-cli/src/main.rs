@@ -494,7 +494,7 @@ fn on_off(s: &str) -> Result<bool, String> {
 enum DrivesCmd {
     /// Mount drives plugged in that may be mounted without asking, and ask
     /// for an encrypted one's passphrase (ADR 0316): JSON lines on stdout,
-    /// answers on stdin (`<id> <passphrase>`, `<id> no`). The shell runs it.
+    /// answers on stdin (`<id> unlock <passphrase>`, `<id> no`). The shell runs it.
     Watch,
 }
 

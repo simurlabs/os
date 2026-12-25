@@ -435,6 +435,21 @@ fn drives_are_mounted_and_unlocked_through_the_person() {
         .unwrap()
         .build()
         .unwrap();
-    assert_eq!(w.next()["ready"], true);
-    assert_eq!(w.next()["mounted"]["device"], "/dev/sde1");
+    // Its own announcement of the stick and the watcher's look at it all
+    // may come in either order: ready, and the stick mounted once.
+    let lines = [w.next(), w.next()];
+    assert!(lines.iter().any(|l| l["ready"] == true), "{lines:?}");
+    assert!(
+        lines.iter().any(|l| l["mounted"]["device"] == "/dev/sde1"),
+        "{lines:?}"
+    );
+    assert_eq!(w.quiet_for(Duration::from_millis(800)), None);
+    assert_eq!(
+        log.lock()
+            .unwrap()
+            .iter()
+            .filter(|l| l.starts_with("mount /dev/sde1"))
+            .count(),
+        1
+    );
 }
