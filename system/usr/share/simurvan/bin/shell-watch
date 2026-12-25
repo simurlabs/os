@@ -19,6 +19,12 @@
 # with a notification that says how to get the shell back. A shell started
 # again by someone else (within SIMURVAN_SHELL_GRACE seconds, 2) is left
 # alone; a session that ended ends this too.
+#
+# The shell is also the session's polkit agent (ADR 0323). While it is
+# down, hyprpolkitagent asks for administrators' passwords in its place:
+# started when the shell stops, stopped just before it starts again (so
+# the shell is the agent again), and left running when the shell is given
+# up or never drew.
 set -u
 
 WAIT=${SIMURVAN_SHELL_WAIT:-30}
@@ -62,6 +68,8 @@ record() { # record RESULT
 }
 running() { pgrep -u "$UID" -x -f "qs -p $SHELL_DIR" >/dev/null; }
 desktop_up() { hyprctl -j version >/dev/null 2>&1; }
+# agent start|stop: hyprpolkitagent, the agent while the shell is not.
+agent() { systemctl --user "$1" hyprpolkitagent.service >/dev/null 2>&1 || true; }
 start_shell() { # the shell, with this environment, its output to the journal
     if journal_ok; then
         setsid -f "$JOURNAL" -t simurvan-shell -- "$CLIENT_ENV" qs -p "$SHELL_DIR"
@@ -79,6 +87,7 @@ supervise() {
         sleep "$GRACE"
         running && continue
         desktop_up || return 0
+        agent start
         kept=()
         for t in "${starts[@]}"; do
             ((SECONDS - t < WINDOW)) && kept+=("$t")
@@ -95,6 +104,7 @@ supervise() {
         sleep "$delay"
         desktop_up || return 0
         running && continue
+        agent stop
         starts+=("$SECONDS")
         # The login's handoff is over: the shell started again draws no
         # second cover (HandoffCover.qml reads this mark).
@@ -121,6 +131,7 @@ if [[ ${SIMURVAN_CLIENT_SOFTWARE:-} == 1 ]]; then
     # Already in software: nothing left to try here.
     note "the desktop shell drew nothing, in software rendering too (GPU: $gpu)"
     record nothing
+    agent start
     exit 1
 fi
 note "the desktop shell drew nothing (GPU: $gpu); restarting it with software rendering"
@@ -148,4 +159,5 @@ if wait_shown "$WAIT"; then
 fi
 note "the desktop shell drew nothing in software rendering either (GPU: $gpu)"
 record nothing
+agent start
 exit 1

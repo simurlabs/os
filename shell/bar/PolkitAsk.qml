@@ -37,6 +37,31 @@ PanelWindow {
     color: "transparent"
     visible: asking
 
+    // Nothing of one request reaches the next (Greptile on #380): a request
+    // that begins, ends or is taken back empties the field and hides what
+    // it holds; one that asks gives the field the keyboard.
+    onFlowChanged: win.fresh()
+    onAskingChanged: win.fresh()
+    function fresh() {
+        pass.text = "";
+        pass.reveal = false;
+        if (win.asking)
+            pass.input.forceActiveFocus();
+    }
+    // A wrong password, or another question from PAM: back to the field.
+    Connections {
+        target: win.flow
+        ignoreUnknownSignals: true
+        function onFailedChanged() {
+            if (win.asking)
+                pass.input.forceActiveFocus();
+        }
+        function onIsResponseRequiredChanged() {
+            if (win.asking)
+                pass.input.forceActiveFocus();
+        }
+    }
+
     function allow() {
         if (!win.flow || pass.text === "")
             return;
@@ -114,7 +139,7 @@ PanelWindow {
                 Rectangle {
                     implicitWidth: 32
                     implicitHeight: 32
-                    radius: 16
+                    radius: height / 2
                     color: Theme.accentSoft
                     Icon {
                         anchors.centerIn: parent
@@ -141,7 +166,6 @@ PanelWindow {
                     placeholder: "Password"
                     onAccepted: win.allow()
                     Keys.onEscapePressed: win.cancel()
-                    Component.onCompleted: input.forceActiveFocus()
                     // The keyboard layout, inside the field at its end.
                     Label {
                         anchors.right: parent.right
@@ -158,7 +182,7 @@ PanelWindow {
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.bottom: parent.bottom
                     height: 2
-                    radius: 1
+                    radius: height / 2
                     width: Math.min(1, pass.text.length / 14) * (parent.width - 24)
                     color: Theme.accent
                     Behavior on width {

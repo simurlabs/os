@@ -29,6 +29,7 @@ done
 cat >"$bin/systemctl" <<'S'
 #!/usr/bin/env bash
 echo "$*" >>"$WORK/systemctl"
+echo "systemctl $*" >>"$WORK/order"
 for n in "${@:3}"; do echo "$n=${!n}" >>"$WORK/systemctl-env"; done
 S
 cat >"$bin/dbus-update-activation-environment" <<'S'
@@ -110,7 +111,7 @@ S
 chmod +x "$bin"/*
 
 fresh() {
-    rm -f -- "$work"/{systemctl,systemctl-env,dbus,child-env,hyprland-env,journal,journal-tags,layers,pkill,restarted,qs-env,notified,simurvan,simurvan-at-hyprland,entry-at-hyprland}
+    rm -f -- "$work"/{order,systemctl,systemctl-env,dbus,child-env,hyprland-env,journal,journal-tags,layers,pkill,restarted,qs-env,notified,simurvan,simurvan-at-hyprland,entry-at-hyprland}
 }
 E() { # E [VAR=value...] CMD...: with the stand-ins and nothing else
     env -i PATH="$bin:/usr/bin:/bin" WORK="$work" HOME="$work/home" SIMURVAN_SYS="$work/sys" \
@@ -311,6 +312,7 @@ check "shell on the screen: exit 0" test $? -eq 0
 check "nothing restarted" test ! -e "$work/restarted" -a ! -e "$work/pkill"
 check "the journal says when it showed, and nothing else" grep -qxE 'simurvan-shell-watch: the shell is on the screen \([0-9]+ s after the desktop started\)' "$work/journal"
 check "one line" test "$(wc -l <"$work/journal")" -eq 1
+check "0323: a shell on the screen is the polkit agent: no other agent started" bash -c '! grep -q hyprpolkitagent "$1/systemctl" 2>/dev/null' _ "$work"
 check "an old finding is over" test ! -e "$state"
 
 fresh
@@ -334,12 +336,14 @@ W
 check "nothing in software either: exit 1" test $? -eq 1
 check "says so" grep -q 'drew nothing in software rendering either' "$work/journal"
 check "kept as nothing" grep -qx "result	nothing" "$state"
+check "0323 (Greptile on #380): no shell: hyprpolkitagent asks for passwords" grep -qx -- "--user start hyprpolkitagent.service" "$work/systemctl"
 
 fresh
 W SIMURVAN_CLIENT_SOFTWARE=1
 check "started in software already and nothing: exit 1" test $? -eq 1
 check "not restarted again" test ! -e "$work/restarted" -a ! -e "$work/pkill"
 check "says it" grep -q 'drew nothing, in software rendering too' "$work/journal"
+check "0323 (Greptile on #380): ... and hyprpolkitagent asks for passwords" grep -qx -- "--user start hyprpolkitagent.service" "$work/systemctl"
 
 # ---- shell-watch keeps the shell up for the session (ADR 0161, audit
 # RX-UI-11). Stand-ins that keep state: the shell runs while $WORK/qs-up
@@ -387,12 +391,13 @@ S
 cat >"$sbin/qs" <<'S'
 #!/usr/bin/env bash
 echo "qs $*" >>"$WORK/starts"
+echo "qs" >>"$WORK/order"
 : >"$WORK/qs-up"
 S
 chmod +x "$sbin"/*
 up() { # up CRASHES: a fresh session, its shell up
     fresh
-    rm -rf -- "$work"/{sleeps,starts,crashes,qs-up,desktop-gone,other-start,run}
+    rm -rf -- "$work"/{sleeps,starts,crashes,qs-up,desktop-gone,other-start,run,order}
     mkdir -p "$work/run"
     echo "$1" >"$work/crashes"
     : >"$work/qs-up"
@@ -413,6 +418,9 @@ check "... once, through client-env, output to the journal" bash -c '[[ $(cat "$
 check "... after 1 s, and says so" bash -c '[[ $(grep -vxE "7|3|0\.5" "$1/sleeps") == 1 ]] && grep -qxF "simurvan-shell-watch: the desktop shell stopped; starting it again in 1 s" "$1/journal"' _ "$work"
 check "... with the login's handoff marked done (no second cover)" test -e "$work/run/simurvan-handoff-done"
 check "... and no notification" test ! -e "$work/notified"
+# Greptile on #380: while the shell is down, an agent outside it; stopped
+# again just before the shell starts, so the shell is the agent again.
+check "0323 (Greptile on #380): a stopped shell: hyprpolkitagent, then stopped just before the shell starts again" bash -c '[[ $(grep -E "hyprpolkitagent|^qs" "$1/order" | paste -sd ,) == "systemctl --user start hyprpolkitagent.service,systemctl --user stop hyprpolkitagent.service,qs" ]]' _ "$work"
 
 up 6
 SW
@@ -421,6 +429,7 @@ check "... after five starts" test "$(count starts)" -eq 5
 check "... 1, 2, 4, 8 and 16 s apart" test "$(delays)" = "1 2 4 8 16"
 check "... and a notification says so and how to get it back" grep -qF 'The desktop shell keeps stopping It stopped 6 times in a few minutes and is not started again. Log out and back in to start it.' "$work/notified"
 check "... and the journal" grep -qxF 'simurvan-shell-watch: the desktop shell stopped again after 5 starts in 600 s; it is not started again' "$work/journal"
+check "0323 (Greptile on #380): ... and hyprpolkitagent asks for passwords from then on" bash -c '[[ $(grep hyprpolkitagent "$1/order" | tail -1) == "systemctl --user start hyprpolkitagent.service" ]]' _ "$work"
 
 up 7
 SW SIMURVAN_SHELL_WINDOW=0

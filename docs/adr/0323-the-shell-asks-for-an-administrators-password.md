@@ -27,9 +27,16 @@ dependency, the service on by default).
 1. **The shell is the session's polkit agent.** `shell.qml` holds a
    `PolkitAgent`; its request (`flow`) is shown by `PolkitAsk` on every
    screen, drawn only on the screen in use.
-2. **Never no one to ask.** If, 5 s after the shell starts, it is not the
-   registered agent (another agent holds the session, or polkit refused
-   it), the shell starts `hyprpolkitagent` (still installed) in its place.
+2. **Never no one to ask.** hyprpolkitagent (still installed) asks in the
+   shell's place whenever the shell cannot:
+   - If, 5 s after the shell starts, it is not the registered agent
+     (another agent holds the session, or polkit refused it), the shell
+     starts hyprpolkitagent.
+   - The shell's watchdog, outside the shell (`bin/shell-watch`, ADR 0036,
+     0161; Greptile on #380): when the shell stops, it starts
+     hyprpolkitagent, and stops it just before it starts the shell again,
+     so the shell is the agent again; when it gives the shell up, or the
+     shell never drew, hyprpolkitagent is left running for the session.
    The desktop no longer starts hyprpolkitagent itself, and the login
    prewarm no longer reads it.
 3. **The card.** The screen in use dims; one card in its middle, the
@@ -54,20 +61,30 @@ dependency, the service on by default).
      empties on each; the password goes to polkit and is kept nowhere.
 4. **The keyboard is the card's only while it asks**
    (`WlrKeyboardFocus.Exclusive`, else `None`): a password is never typed
-   into the window behind it.
+   into the window behind it. The field has it whenever a password is
+   asked for: when a request opens, after a wrong password, and when PAM
+   asks again (Greptile on #380).
+5. **Nothing of one request reaches the next** (Greptile on #380): a
+   request that begins, ends, or is taken back by the program or polkit
+   empties the field and hides it again (Ctrl+H does not carry over).
 
 ## Consequences
 
 - One look and one way to type a password across the lock screen, a
   locked drive and an administrator's password.
-- If the shell is restarted while a request waits, polkit cancels the
-  request and the program says so; the shell is the agent again on its
-  next start.
+- If the shell stops while a request waits, polkit cancels the request
+  and the program says so; a request while it is down is asked by
+  hyprpolkitagent, and one asked by hyprpolkitagent when the shell starts
+  again is cancelled with it.
 - Tests: `PolkitAsk.js` in `tests/shell_logic_test.sh` (the message as
   the thing done, other messages kept, who, the wrong-password line) and
   source checks (the agent and its card, the fallback and no start of
-  hyprpolkitagent in the desktop, the keyboard only while asking, Enter,
-  Esc and the emptied field, the glyph and never a picture or letter);
+  hyprpolkitagent in the desktop, the keyboard only while asking and the
+  field's focus, Enter, Esc and the emptied field, a fresh field for each
+  request, the glyph and never a picture or letter);
+  `tests/client_env_test.sh` (the watchdog: no other agent while the
+  shell is up; hyprpolkitagent while it is down, stopped just before it
+  starts again; left running when it is given up or never drew);
   `tests/hypr_lua_check.py` (the helpers the desktop starts).
 
 Not checked: a real polkit request on an installed system (the sandbox
