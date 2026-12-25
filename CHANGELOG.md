@@ -10,6 +10,13 @@ versioning: [SemVer](https://semver.org).
 - The USB-stick end-to-end test asked the live system which disks it offers while the boot screen still held the keyboard, so nothing was typed and every stick failed. It now waits until the installer has the screen (at most 150 s).
 - Tests: `tests/qmp_diag_test.sh`.
 
+### Added (Drives plugged in are mounted; ADR 0316)
+
+- A USB stick or a memory card is mounted as soon as it is plugged in, and shows in Files. The machine's own disks are never touched.
+- An encrypted stick waits for its passphrase; the shell asks for it (its prompt comes in a later change, with its design shown first). A wrong passphrase asks again.
+- `simurvan drives watch`, which the shell runs from its start; `udisks2` joins the base set.
+- Tests: `tests/drives_test.sh`; the watcher against a stand-in UDisks2 (`crates/simurvan-cli/tests/drives_bus.rs`).
+
 ### Changed (The Keys sheet builds the rows in view; ADR 0315)
 
 - The Keys panel opens faster: it builds the keys you can see, and the rest as you scroll to them, instead of every key at once. It looks the same.
