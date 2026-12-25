@@ -138,8 +138,36 @@ int main() {
 	{
 		Plan p;
 		p.begin();
-		ok("a probe refused before it asked anything: as a wrong password, and probe again",
-		   same(p.onCompleted(1, false, false), {{A::PasswordFailed, 1}, {A::Start, 2}}));
+		ok("a probe refused before it asked anything: no wrong password said, and once more",
+		   same(p.onCompleted(1, false, false), {{A::Start, 2}}));
+		ok("... refused again before asking: PAM refuses the request, nothing more started (Greptile on #384)",
+		   same(p.onCompleted(2, false, false), {{A::Refused, 2}}) && p.refused() && p.running() == 0);
+	}
+	{
+		// Greptile on #384: a locked account (pam_faillock requisite) says
+		// why and ends, before any reader or question.
+		Plan p;
+		p.begin();
+		ok("(Greptile on #384) an error first is PAM saying why, never a reader",
+		   same(p.onMessage(1, true), {}) && p.role(1) == Role::Password && p.reader() == 0);
+		ok("... it ends with no question: once more", same(p.onCompleted(1, false, false), {{A::Start, 2}}));
+		p.onMessage(2, true);
+		ok("... and again: refused, nothing spins", same(p.onCompleted(2, false, false), {{A::Refused, 2}}) && p.running() == 0);
+	}
+	{
+		Plan p;
+		p.begin();
+		p.onCompleted(1, false, false); // a passing error: probe 2
+		p.onRequest(2);
+		ok("a silent refusal then a question: the next wrong password is only a wrong password",
+		   same(p.onCompleted(2, false, false), {{A::PasswordFailed, 2}, {A::Start, 3}}) && !p.refused());
+	}
+	{
+		Plan p;
+		p.begin();
+		p.onMessage(1, false);
+		ok("a reader beside a password refused twice before asking: everything cancelled, refused",
+		   same(p.onCompleted(2, false, false), {{A::Start, 3}}) && same(p.onCompleted(3, false, false), {{A::Cancel, 1}, {A::Refused, 3}}) && p.running() == 0);
 	}
 	{
 		// Greptile on #384: the reader stopped, a wrong password, and the
@@ -158,8 +186,8 @@ int main() {
 		ok("... so the password is asked", same(p.onRequest(4), {}) && p.role(4) == Role::Password && p.passwordReachable());
 	}
 	{
-		// Every order of events, at random: until the request is granted or
-		// cancelled, some conversation will ask for the password, never two
+		// Every order of events, at random: until the request is granted,
+		// cancelled or refused, some conversation will ask for the password, never two
 		// readers, and nothing runs once it is over.
 		std::mt19937 rng(20261226);
 		int broken = 0, twoReaders = 0, leftRunning = 0, walks = 0;
@@ -207,6 +235,8 @@ int main() {
 					over = true;
 				} else continue;
 				apply(acts);
+				for (const auto& a: acts)
+					if (a.kind == A::Refused) over = true;
 				if (over) {
 					if (p.running() != 0 || !live.empty()) leftRunning++;
 					break;
@@ -215,13 +245,13 @@ int main() {
 				for (int x: live)
 					if (p.role(x) == Role::Reader) readers++;
 				if (readers > 1) twoReaders++;
-				if (!p.passwordReachable()) broken++;
+				if (!p.passwordReachable() && !p.refused()) broken++;
 			}
 			walks++;
 		}
 		ok("random orders: the password can always be asked until the end", broken == 0);
 		ok("random orders: never two readers", twoReaders == 0);
-		ok("random orders: nothing left running once granted or cancelled", leftRunning == 0);
+		ok("random orders: nothing left running once granted, cancelled or refused", leftRunning == 0);
 		ok("random orders: walked", walks == 20000);
 		if (broken || twoReaders || leftRunning) std::printf("broken %d, two readers %d, left %d\n", broken, twoReaders, leftRunning);
 	}

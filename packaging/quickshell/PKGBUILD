@@ -67,7 +67,7 @@ _archive="$pkgname-$pkgver"
 source=("$_archive.tar.gz::$url/archive/v$pkgver.tar.gz"
         side-by-side.patch)
 sha256sums=('f14115a73c9fff6aa6399f924b632e88c3ce2cead2657f814a7825341f35baad'
-            'fe0f8ffdc0bc7a180a130d82fded588481442c7795c89bac4e5d40f2ec04ecdb')
+            'a5e67702874e0aaa508bb883b43ec6761a8ea421440a81a3d922640bb9e406f0')
 
 prepare() {
 	cd "$pkgname" || return 1

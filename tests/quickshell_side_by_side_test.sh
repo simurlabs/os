@@ -29,7 +29,7 @@ awk '
 ' "$PATCH" >"$work/sidebyside.hpp"
 check "the patch creates sidebyside.hpp" grep -q 'class Plan' "$work/sidebyside.hpp"
 check "... depending on the standard library alone" \
-    bash -c '! grep -E "^#include <" "$1" | grep -vE "<(cstddef|map|vector)>"' _ "$work/sidebyside.hpp"
+    bash -c '! grep -E "^#include <" "$1" | grep -vE "<(cstddef|map|set|vector)>"' _ "$work/sidebyside.hpp"
 CXX=${CXX:-g++}
 if "$CXX" -std=c++20 -Wall -Wextra -Werror -I"$work" -o "$work/plan" "$ROOT/tests/quickshell_side_by_side_test.cpp" 2>"$work/cc.log"; then
     PASS=$((PASS + 1))

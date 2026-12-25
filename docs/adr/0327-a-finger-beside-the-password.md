@@ -51,7 +51,11 @@ password.
    gets a conversation of its own beside it (Greptile on #384). Until the
    request is granted or cancelled, some conversation will always ask for
    the password; a cancel ends the request even between two
-   conversations.
+   conversations. An error before anything else is PAM saying why it
+   refuses, never a reader; a conversation refused before it asks anything
+   is started once more, and when that is refused too the request is
+   refused (`Refused`: PAM's words stay on the card, nothing more starts),
+   so a locked account never makes the agent spin.
 3. **The plan is its own code**: which conversation to start, cancel or
    finish is `sidebyside.hpp`, the standard library only; `AuthFlow` only
    carries it out with polkit sessions and keeps its properties. The
@@ -62,8 +66,8 @@ password.
 4. **polkit's PAM stack reads a finger first** (`/etc/pam.d/polkit-1`,
    ours; polkit's own is `/usr/lib/pam.d/polkit-1`, which an /etc file of
    the same name replaces, so no package file is touched): a lock check
-   (pam_faillock preauth: a locked account is refused before the reader as
-   before the password), `-auth sufficient pam_fprintd.so` (steps aside
+   (`requisite pam_faillock.so preauth`: a locked account is refused at
+   once, before the reader as before the password, Greptile on #384), `-auth sufficient pam_fprintd.so` (steps aside
    without a reader, a finger set or the module), then polkit's own stack.
    Kept on upgrade (`backup`). Another agent (hyprpolkitagent, which
    stands in when the shell draws nothing; pkttyagent) runs it once: the
@@ -108,7 +112,8 @@ password.
   again and again, bounded; a finger not known too often; a reader's
   stack failing; the device gone; cancel; another identity; a stray
   message never a second reader; a wrong password after the reader
-  stopped; 20,000 random orders of events, with the password always
+  stopped; a locked account, refused twice before asking; 20,000
+  random orders of events, with the password always
   reachable, never two readers and nothing left running); the patch is the PKGBUILD's, by its
   sum, applied in `prepare()`, touches the polkit service only, and gives
   QML the reader.

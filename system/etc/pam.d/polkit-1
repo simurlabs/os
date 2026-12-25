@@ -10,10 +10,11 @@
 # field is always ready and a finger works beside it. With no reader, no
 # finger set or fprintd not installed, pam_fprintd steps aside (`-auth`:
 # not even an error without the module) and this is polkit's stack as it
-# was. A locked account (pam_faillock) is refused before the reader, as
-# before the password. Another agent (hyprpolkitagent, pkttyagent) runs it
+# was. A locked account (pam_faillock) is refused at once, before the
+# reader as before the password (requisite: nothing after it runs; the
+# agent stops asking once PAM refuses twice before asking anything). Another agent (hyprpolkitagent, pkttyagent) runs it
 # once: the finger first, for up to pam_fprintd's 30 s, then the password.
-auth       required     pam_faillock.so preauth
+auth       requisite    pam_faillock.so preauth
 -auth      sufficient   pam_fprintd.so
 auth       include      system-auth
 account    include      system-auth

@@ -1,5 +1,5 @@
 diff --git a/src/services/polkit/flow.cpp b/src/services/polkit/flow.cpp
-index 2a709eb..e627339 100644
+index 2a709eb..91beb5f 100644
 --- a/src/services/polkit/flow.cpp
 +++ b/src/services/polkit/flow.cpp
 @@ -45,20 +45,27 @@ void AuthFlow::setSelectedIdentity(Identity* identity) {
@@ -33,7 +33,7 @@ index 2a709eb..e627339 100644
  	Qt::endPropertyUpdateGroup();
  
  	emit this->authenticationRequestCancelled();
-@@ -81,39 +88,115 @@ void AuthFlow::submit(const QString& value) {
+@@ -81,39 +88,125 @@ void AuthFlow::submit(const QString& value) {
  }
  
  void AuthFlow::cancelAuthenticationRequest() {
@@ -145,6 +145,16 @@ index 2a709eb..e627339 100644
 +			this->bFailed = true;
 +			emit this->authenticationFailed();
 +			break;
++		case Action::Refused:
++			// PAM refuses before asking anything (a locked account): its
++			// words stay (supplementaryMessage); nothing more is asked.
++			Qt::beginPropertyUpdateGroup();
++			this->bIsResponseRequired = false;
++			this->bInputPrompt = QString();
++			this->bReaderActive = false;
++			Qt::endPropertyUpdateGroup();
++			emit this->authenticationFailed();
++			break;
 +		case Action::ReaderStopped:
 +			Qt::beginPropertyUpdateGroup();
 +			this->bReaderActive = false;
@@ -164,7 +174,7 @@ index 2a709eb..e627339 100644
  	Qt::beginPropertyUpdateGroup();
  	this->bIsResponseRequired = true;
  	this->bInputPrompt = message;
-@@ -121,43 +204,46 @@ void AuthFlow::request(const QString& message, bool echo) {
+@@ -121,43 +214,46 @@ void AuthFlow::request(const QString& message, bool echo) {
  	Qt::endPropertyUpdateGroup();
  }
  
@@ -338,10 +348,10 @@ index d6d7bd4..9b07e56 100644
  } // namespace qs::service::polkit
 diff --git a/src/services/polkit/sidebyside.hpp b/src/services/polkit/sidebyside.hpp
 new file mode 100644
-index 0000000..6d08d12
+index 0000000..ab36a52
 --- /dev/null
 +++ b/src/services/polkit/sidebyside.hpp
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,289 @@
 +#pragma once
 +
 +// Side by side (Simurvan, ADR 0327): a fingerprint and a password at once.
@@ -367,7 +377,8 @@ index 0000000..6d08d12
 +//    probe reads again, at most kMaxProbes times in all; otherwise the
 +//    reader has stopped (a finger not known too often).
 +//
-+// Whatever happens, until the request is granted or cancelled, some
++// Whatever happens, until the request is granted, cancelled or refused by
++// PAM before it asks anything (twice in a row: a locked account), some
 +// conversation will ask for the password (one for the password, or a probe
 +// that becomes it), and there is never more than one reader.
 +//
@@ -377,6 +388,7 @@ index 0000000..6d08d12
 +
 +#include <cstddef>
 +#include <map>
++#include <set>
 +#include <vector>
 +
 +namespace qs::service::polkit::sidebyside {
@@ -395,6 +407,8 @@ index 0000000..6d08d12
 +		Succeed,        // the request is granted
 +		PasswordFailed, // the password was wrong (a new one is started too)
 +		ReaderStopped,  // no reader any more for this request
++		Refused,        // PAM refuses before asking anything (a locked
++		                // account): nothing more is started
 +	};
 +	Kind kind;
 +	int id = 0;
@@ -413,6 +427,9 @@ index 0000000..6d08d12
 +		this->readerId = 0;
 +		this->passwordId = 0;
 +		this->stopped = false;
++		this->asked.clear();
++		this->silent = 0;
++		this->refusedAll = false;
 +		std::vector<Action> out;
 +		this->startProbe(out);
 +		return out;
@@ -422,6 +439,20 @@ index 0000000..6d08d12
 +	std::vector<Action> onMessage(int id, bool error) {
 +		std::vector<Action> out;
 +		auto& role = this->roleOf(id);
++		if (role == Role::Probe && error) {
++			// An error before anything else is PAM saying why it refuses
++			// (pam_faillock: the account is locked), never a reader, which
++			// first asks for a finger (Greptile on #384).
++			if (this->passwordId == 0) {
++				role = Role::Password;
++				this->passwordId = id;
++			} else {
++				role = Role::Ended;
++				out.push_back({Action::Cancel, id});
++				this->stopReader(out);
++			}
++			return out;
++		}
 +		if (role == Role::Probe) {
 +			if (this->readerId != 0) {
 +				// Never two readers: the device is the other's. This one is
@@ -448,6 +479,8 @@ index 0000000..6d08d12
 +	std::vector<Action> onRequest(int id) {
 +		std::vector<Action> out;
 +		auto& role = this->roleOf(id);
++		this->asked.insert(id);
++		this->silent = 0;
 +		if (role == Role::Probe) {
 +			if (this->passwordId == 0) {
 +				// No reader: this is the one conversation, as before.
@@ -493,10 +526,29 @@ index 0000000..6d08d12
 +		}
 +		if (cancelled || was == Role::Ended) return out;
 +		if (was == Role::Password || (was == Role::Probe && this->passwordId == 0)) {
-+			// A wrong password (or a probe refused before it asked
-+			// anything): ask again; the reader keeps reading.
 +			if (this->passwordId == id) this->passwordId = 0;
-+			out.push_back({Action::PasswordFailed, id});
++			if (this->asked.count(id) == 0) {
++				// Refused before it asked anything (a locked account, with
++				// pam_faillock requisite): once more, in case it was a
++				// passing error; twice in a row, PAM refuses this request,
++				// and starting again would only spin (Greptile on #384).
++				if (++this->silent >= 2) {
++					for (auto& [other, r]: this->roles) {
++						if (r != Role::Ended) {
++							r = Role::Ended;
++							out.push_back({Action::Cancel, other});
++						}
++					}
++					this->readerId = 0;
++					this->refusedAll = true;
++					out.push_back({Action::Refused, id});
++					return out;
++				}
++			} else {
++				// A wrong password: said; the reader keeps reading.
++				out.push_back({Action::PasswordFailed, id});
++			}
++			// Ask again.
 +			if (this->readerId != 0) this->startPassword(out);
 +			else this->startProbe(out);
 +		} else if (was == Role::Reader) {
@@ -532,6 +584,8 @@ index 0000000..6d08d12
 +	[[nodiscard]] int reader() const { return this->readerId; }
 +	[[nodiscard]] int password() const { return this->passwordId; }
 +	[[nodiscard]] bool readerStopped() const { return this->stopped; }
++	/// PAM refused the request before asking anything, twice in a row.
++	[[nodiscard]] bool refused() const { return this->refusedAll; }
 +	/// Whether some conversation will ask for the password: the password's
 +	/// own, or a probe (which becomes it, or a reader beside a new one).
 +	[[nodiscard]] bool passwordReachable() const {
@@ -581,6 +635,9 @@ index 0000000..6d08d12
 +	int passwordId = 0;
 +	bool readerErrors = false;
 +	bool stopped = false;
++	std::set<int> asked;
++	int silent = 0;
++	bool refusedAll = false;
 +};
 +
 +} // namespace qs::service::polkit::sidebyside

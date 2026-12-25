@@ -15,7 +15,7 @@ check() {
     if "$@" >/dev/null 2>&1; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)) && printf 'FAIL %s\n' "$name"; fi
 }
 rules=$(grep -vE '^[[:space:]]*(#|$)' "$F" | tr -s ' \t' ' ')
-want='auth required pam_faillock.so preauth
+want='auth requisite pam_faillock.so preauth
 -auth sufficient pam_fprintd.so
 auth include system-auth
 account include system-auth
@@ -24,6 +24,7 @@ session include system-auth'
 check "polkit-1: a lock check, the reader, then polkit's own stack, nothing else" test "$rules" = "$want"
 check "... a PAM file" bash -c 'head -1 "$1" | grep -qx "#%PAM-1.0"' _ "$F"
 check "... the reader steps aside when its module is missing (-auth), and never refuses (sufficient)" grep -qE '^-auth[[:space:]]+sufficient[[:space:]]+pam_fprintd\.so$' "$F"
+check "... a locked account is refused at once, the reader never asked (requisite, Greptile on #384)" grep -qE '^auth[[:space:]]+requisite[[:space:]]+pam_faillock\.so preauth$' "$F"
 check "... a locked account is refused before the reader" bash -c 'grep -vE "^[[:space:]]*#" "$1" | grep -E "pam_faillock.so preauth|pam_fprintd" | head -1 | grep -q faillock' _ "$F"
 check "... no option that would hold the password back for good (timeout, max-tries)" bash -c '! grep -E "pam_fprintd" "$1" | grep -qE "timeout=|max-tries="' _ "$F"
 check "the package keeps a person's edit of it (backup)" grep -qE '^backup=\(.* etc/pam\.d/polkit-1( |\))' "$ROOT/packaging/simurvan/PKGBUILD"
