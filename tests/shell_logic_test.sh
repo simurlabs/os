@@ -684,6 +684,8 @@ check "ADR 0322: the facts sit at the bottom of the map card, from Display.facts
 check "ADR 0322: the tiles keep their room above the facts" grep -qF 'readonly property real desk: stage.height - (factsRow.visible ? factsRow.height : 0)' "$ROOT/shell/panels/pages/DisplayPage.qml"
 # Saman (2026-12-25): the facts are read, never pointed at: no hover, no
 # tip, no pointer of their own.
+# Saman (2026-12-25 15:44): every figure in one colour, the density too.
+check "ADR 0322: the facts' figures are all one colour (no accent in the row)" bash -c 'f=$1; b=$(sed -n "/id: factsRow/,/end of factsRow/p" "$f"); [ -n "$b" ] && ! grep -q "Theme.accent" <<<"$b"' _ "$ROOT/shell/panels/pages/DisplayPage.qml"
 check "ADR 0322: the facts row takes no pointer (no MouseArea, HoverHandler or tip in it)" bash -c 'f=$1; b=$(sed -n "/id: factsRow/,/end of factsRow/p" "$f"); [ -n "$b" ] && ! grep -qE "MouseArea|HoverHandler|ToolTip|Tip \{|cursorShape|hoverEnabled" <<<"$b"' _ "$ROOT/shell/panels/pages/DisplayPage.qml"
 
 # ---- ADR 0318: what a locked drive's card says

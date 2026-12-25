@@ -25,8 +25,9 @@ its own.
    `null` without a screen or a mode.
 2. **The row** sits inside the map card, under the tiles, 36 px at text
    scale 1: the resolution in the text colour at the left; then each
-   fact as its figure with a small quiet unit (`in`, `ppi`, `Hz`), the
-   density's figure in the accent, tabular figures throughout. A fact
+   fact as its figure with a small quiet unit (`in`, `ppi`, `Hz`), every
+   figure in the text colour (Saman, 2026-12-25 15:44: the density not
+   in the accent), tabular figures throughout. A fact
    that is empty is left out, not shown as a dash. It names no screen:
    the chosen tile already does.
 3. **The tiles keep their room.** The card grows by the row's height and

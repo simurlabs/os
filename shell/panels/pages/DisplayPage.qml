@@ -706,8 +706,8 @@ FocusScope {
                     }
 
                     // The chosen screen's facts (ADR 0322): its resolution
-                    // at the left; its size, pixel density (in the accent)
-                    // and refresh at the right, figures in tabular digits.
+                    // at the left; its size, pixel density and refresh at
+                    // the right, all in one colour, tabular digits.
                     // Read, never pointed at: no hover, no tip, no pointer
                     // of its own (Saman, 2026-12-25). It changes with the
                     // chosen screen and never repeats its name.
@@ -740,8 +740,8 @@ FocusScope {
                             spacing: 14
                             Repeater {
                                 // Each fact: its figure, then its unit, small
-                                // and quiet; the density in the accent.
-                                model: factsRow.facts ? [[factsRow.facts.inches, "in", false], [factsRow.facts.ppi, "ppi", true], [factsRow.facts.hz, "Hz", false]].filter(x => x[0] !== "") : []
+                                // and quiet.
+                                model: factsRow.facts ? [[factsRow.facts.inches, "in"], [factsRow.facts.ppi, "ppi"], [factsRow.facts.hz, "Hz"]].filter(x => x[0] !== "") : []
                                 Row {
                                     required property var modelData
                                     spacing: 3
@@ -752,7 +752,7 @@ FocusScope {
                                         font.features: {
                                             "tnum": 1
                                         }
-                                        color: parent.modelData[2] ? Theme.accent : Theme.text
+                                        color: Theme.text
                                     }
                                     Label {
                                         anchors.baseline: fig.baseline
