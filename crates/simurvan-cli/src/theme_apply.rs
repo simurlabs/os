@@ -55,10 +55,13 @@ pub(crate) const HYPRLOCK_SKEL: &str =
 /// The SHA-256 of each skel `hyprlock.conf` an earlier simurvan placed
 /// (ADR 0250): one of these, untouched, is replaced by the skel file now,
 /// so the new lock screen reaches everyone who never changed theirs; any
-/// other text is the person's and stays.
-const HYPRLOCK_EARLIER_SKELS: [&str; 2] = [
+/// other text is the person's and stays. Every version main ever held:
+/// ADR 0137's two and ADR 0250's one (the fingerprint, ADR 0326, came
+/// after it).
+const HYPRLOCK_EARLIER_SKELS: [&str; 3] = [
     "a2224a625e6c4a422a2c809a289c941a71665fe7808c68fb26577865a0b4d15d",
     "9947057e162dc67cc6f7507bedc71947cb97a0e9eec960a119b44b1f00521837",
+    "a4416c6e3559d5e6af1c905b8fad9fb3fe294d32ad3a6ced911600e9eff53ff5",
 ];
 
 /// The line by which a `hyprlock.conf` follows the theme.
@@ -869,6 +872,28 @@ mod tests {
         std::fs::write(lock(&fs), &changed).unwrap();
         let r = fs.run("lapis", true);
         assert_eq!(r.lock, None);
+        assert_eq!(std::fs::read_to_string(lock(&fs)).unwrap(), changed);
+    }
+
+    /// ADR 0326: ADR 0250's skel `hyprlock.conf`, untouched, takes the
+    /// fingerprint once; the skel now is never one of the earlier ones.
+    #[test]
+    fn an_untouched_one_field_lock_screen_takes_the_fingerprint_once() {
+        let fs = Fs::new();
+        fs.run("porcelain", false);
+        let earlier = include_str!("../tests/fixtures/hyprlock-0250.conf");
+        assert!(HYPRLOCK_EARLIER_SKELS.contains(&sha256(earlier.as_bytes()).as_str()));
+        assert!(!HYPRLOCK_EARLIER_SKELS.contains(&sha256(HYPRLOCK_SKEL.as_bytes()).as_str()));
+        assert!(!earlier.contains("lock-fingerprint"));
+        std::fs::write(lock(&fs), earlier).unwrap();
+        let r = fs.run("lapis", false);
+        assert_eq!(r.lock, Some((lock(&fs), LockConf::Renewed)));
+        let now = std::fs::read_to_string(lock(&fs)).unwrap();
+        assert_eq!(now, HYPRLOCK_SKEL);
+        assert!(now.contains("text = cmd[update:0] /usr/share/simurvan/bin/lock-fingerprint"));
+        let changed = format!("{earlier}\n# mine\n");
+        std::fs::write(lock(&fs), &changed).unwrap();
+        assert_eq!(fs.run("porcelain", true).lock, None);
         assert_eq!(std::fs::read_to_string(lock(&fs)).unwrap(), changed);
     }
 

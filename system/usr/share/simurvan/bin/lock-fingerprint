@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# The lock screen's fingerprint (ADR 0326): the glyph in the password
+# field, printed only when this person has a finger set with fprintd and
+# the glyph's font is there; otherwise nothing, and the field is as it
+# was. hyprlock runs it once as it starts (the field's label,
+# `cmd[update:0]`); hyprlock itself reads the finger (auth:fingerprint,
+# from simurvan-hyprlock-theme.conf) and says so under the card.
+#
+#   lock-fingerprint     the glyph (U+E000 of Simurvan Symbols), or nothing
+#
+# Never slow and never wrong: fprintd-list gets SIMURVAN_FPRINT_WAIT
+# seconds (a reader that does not answer shows no glyph), and only a line
+# naming a set finger (" - #0: right-index-finger") counts; fprintd's
+# "has no fingers enrolled", no reader, or no fprintd prints nothing.
+# Exit 0 always.
+set -u
+
+WAIT=${SIMURVAN_FPRINT_WAIT:-3}
+user=${USER:-}
+[[ -n $user ]] || user=$(id -un 2>/dev/null) || exit 0
+
+fc-list -q 'Simurvan Symbols' 2>/dev/null || exit 0
+# Its words count whatever its exit: a line naming a finger is a finger.
+listed=$(timeout "$WAIT" fprintd-list "$user" 2>/dev/null) || true
+if grep -qE '^[[:space:]]*-[[:space:]]*#[0-9]+:[[:space:]]*[a-z]+(-[a-z]+)+[[:space:]]*$' <<<"$listed"; then
+    printf '\xee\x80\x80'
+fi
+exit 0

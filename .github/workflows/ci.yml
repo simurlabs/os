@@ -166,6 +166,7 @@ jobs:
       - run: bash tests/offline_programs_test.sh
       # ADR 0325: the Fingerprint room (its logic, its print, its wiring).
       - run: bash tests/shell_fingerprint_test.sh
+      - run: bash tests/lock_fingerprint_test.sh
       - run: bash tests/rollback_pending_hook_test.sh
       # ADR 0050: the login's safety net (the text login, the login watch).
       - run: bash tests/login_fallback_test.sh

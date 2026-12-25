@@ -380,7 +380,8 @@ for f in /usr/lib/systemd/system/simurvan-update-recover.service \
     /usr/share/simurvan/skel/hypr/hyprland.lua /usr/share/simurvan/skel/simurvan/keys.lua \
     /usr/share/simurvan/boot/limine.png /usr/share/simurvan/boot/plymouth/simurvan.script \
     /usr/share/plymouth/themes/simurvan/simurvan.script \
-    /usr/share/simurvan/fonts/simurvan-16.psf.gz /usr/share/kbd/consolefonts/simurvan-16.psf.gz; do
+    /usr/share/simurvan/fonts/simurvan-16.psf.gz /usr/share/kbd/consolefonts/simurvan-16.psf.gz \
+    /usr/share/fonts/simurvan/simurvan-symbols.ttf /usr/share/simurvan/bin/lock-fingerprint; do
     check "ships $f" test -f "$f"
 done
 for s in monitors env input look apps autostart rules keys; do
@@ -405,12 +406,17 @@ fonts_copied() {
         c=/usr/share/kbd/consolefonts/${f##*/}
         test ! -L "$c" && cmp -s "$f" "$c" || return 1
     done
+    # ADR 0326: Simurvan Symbols where fontconfig finds it.
+    for f in /usr/share/simurvan/fonts/*.ttf; do
+        c=/usr/share/fonts/simurvan/${f##*/}
+        test ! -L "$c" && cmp -s "$f" "$c" || return 1
+    done
 }
 check "Simurvan's programs are executable and sealed" programs_sealed
 check "only the old links are left in /usr/lib/simurvan" only_old_links
 check "the old pacman.conf writer still runs through its link" bash -c 'bash /usr/lib/simurvan/pacman-repo.sh --print | grep -q "^# BEGIN simurvan repository"'
 check "the Plymouth theme is a real copy of its source" bash -c 'test ! -L /usr/share/plymouth/themes/simurvan/simurvan.script && cmp -s /usr/share/plymouth/themes/simurvan/simurvan.script /usr/share/simurvan/boot/plymouth/simurvan.script'
-check "the console fonts are real copies of their source" fonts_copied
+check "the console fonts and Simurvan Symbols are real copies of their source" fonts_copied
 check "greetd runs Simurvan's greeter from its one home" bash -c 'grep -qx "ExecStart=/usr/bin/greetd --config /usr/share/simurvan/config/greetd.toml" /usr/lib/systemd/system/greetd.service.d/simurvan.conf && grep -qx "command = \"/usr/share/simurvan/bin/greeter\"" /usr/share/simurvan/config/greetd.toml'
 check "the machine layer service is enabled (ADR 0028)" test -L /etc/systemd/system/multi-user.target.wants/simurvan-machine.service
 check "the recovery service is enabled" test -L /etc/systemd/system/multi-user.target.wants/simurvan-update-recover.service

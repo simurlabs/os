@@ -102,6 +102,11 @@ done
 for f in "$share"/fonts/*.psf.gz; do
     install -Dm644 -- "$f" "$DEST/usr/share/kbd/consolefonts/${f##*/}"
 done
+# Simurvan Symbols (ADR 0326), where fontconfig looks for every font: the
+# lock screen draws its fingerprint with it. A real copy, like the others.
+for f in "$share"/fonts/*.ttf; do
+    install -Dm644 -- "$f" "$DEST/usr/share/fonts/simurvan/${f##*/}"
+done
 
 # The old home of the programs, for one transition (ADR 0028 decision 3).
 install -d -- "$DEST/usr/lib/simurvan"
