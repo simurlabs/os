@@ -636,6 +636,17 @@ const pa = { parent: null }, pb = { parent: pa }, pc = { parent: pb };
 ok("0287 (#341 review): an item is inside its container, or is it", isInside(pc, pa) && isInside(pa, pa) && !isInside(pa, pc) && !isInside(null, pa));
 ok("0287: text sizes in whole and quarter steps, and the one in use", niceScales([120, 150, 160, 180, 192, 200, 240, 288], [192]).join() === "120,150,180,192,240" && niceScales([120, 160], [160]).join() === "120,160" && niceScales(null, []).length === 0);
 ')
+# ---- ADR 0318: what a locked drive's card says
+A=$ROOT/shell/services/DriveAsk.js
+tally < <(js "$A" '
+ok("0318: the drive by its name, else its label, else its device", title({ name: "SanDisk Ultra", label: "X", device: "/dev/sdc1" }) === "SanDisk Ultra" && title({ name: " ", label: "BACKUP", device: "/dev/sdd1" }) === "BACKUP" && title({ name: "", label: "", device: "/dev/sdc1" }) === "sdc1" && title(null) === "");
+ok("0318: sizes as the box says them, in powers of 1000", sizeText(30752000000) === "31 GB" && sizeText(2000398934016) === "2 TB" && sizeText(1500000000000) === "1.5 TB" && sizeText(7800000000) === "7.8 GB" && sizeText(512000000) === "512 MB" && sizeText(0) === "" && sizeText(-1) === "" && sizeText(undefined) === "");
+ok("0318: the first line is the name and the size, or the name alone", line({ name: "SanDisk Ultra", size: 30752000000 }) === "SanDisk Ultra · 31 GB" && line({ name: "SanDisk Ultra", size: 0 }) === "SanDisk Ultra");
+ok("0318: a refused passphrase is said so", note({ again: true }) === "That passphrase did not open it. Try again." && note({ again: false }).indexOf("encrypted") >= 0 && note(null).indexOf("encrypted") >= 0);
+ok("0318: the rest waiting, in words", more(1) === "" && more(2) === "1 more drive is waiting" && more(4) === "3 more drives are waiting" && more(0) === "");
+')
+check "ADR 0318: the card reads its words from DriveAsk.js" grep -qF 'import "../services/DriveAsk.js" as DriveAsk' "$ROOT/shell/bar/DriveAsk.qml"
+
 check "ADR 0214: the Display page reads its words from Display.js" grep -qF 'import "../../services/Display.js" as Display' "$ROOT/shell/panels/pages/DisplayPage.qml"
 
 # ---- ADR 0215: what the Battery panel says

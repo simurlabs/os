@@ -56,7 +56,7 @@ Singleton {
             root.asks = [];
         } else if (m.ask === "unlock") {
             // ADR 0318: what the card says (the drive's name and size, and
-            // whether its last passphrase was refused).
+            // whether its last try was refused).
             root.asks = root.asks.concat([{
                     id: m.id,
                     device: m.device,

@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (A locked drive asks on a card; ADR 0318)
+
+- Plug in an encrypted stick and a card asks for its passphrase: "A drive is locked", with the drive by its name and size ("SanDisk Ultra · 31 GB"). A wrong passphrase says so and asks again; Leave locked, or Esc, leaves it. The card takes the keyboard only once you click it.
+- Tests: `crates/simurvan-cli/tests/drives_bus.rs`, `tests/shell_logic_test.sh`, `tests/drives_test.sh`.
+
 ### Added (Drives plugged in are mounted; ADR 0316)
 
 - A USB stick or a memory card is mounted as soon as it is plugged in, and shows in Files. The machine's own disks are never touched.
