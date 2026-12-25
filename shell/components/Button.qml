@@ -9,6 +9,9 @@ Rectangle {
     property bool primary: false
     property bool danger: false
     signal clicked
+    // The pointer went down on it: a card can tie the click to what it
+    // showed then (ADR 0318).
+    signal pressed
 
     implicitHeight: 36
     implicitWidth: row.implicitWidth + 28
@@ -40,6 +43,6 @@ Rectangle {
         Icon { anchors.verticalCenter: parent.verticalCenter; visible: root.icon !== ""; name: root.icon; size: 16; color: root.ink }
         Label { anchors.verticalCenter: parent.verticalCenter; text: root.text; strong: root.primary; color: root.ink }
     }
-    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { root.forceActiveFocus(); root.clicked(); } }
+    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onPressed: root.pressed(); onClicked: { root.forceActiveFocus(); root.clicked(); } }
     FocusRing {}
 }

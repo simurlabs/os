@@ -111,6 +111,8 @@ enum UdisksError {
     #[zbus(error)]
     ZBus(zbus::Error),
     AlreadyMounted(String),
+    Failed(String),
+    NotAuthorized(String),
 }
 
 #[derive(Debug)]
@@ -174,13 +176,18 @@ impl Crypt {
         #[zbus(header)] hdr: zbus::message::Header<'_>,
         passphrase: String,
         _options: HashMap<String, OwnedValue>,
-    ) -> zbus::fdo::Result<OwnedObjectPath> {
+    ) -> Result<OwnedObjectPath, UdisksError> {
         self.log
             .lock()
             .unwrap()
             .push(format!("unlock {passphrase:?}"));
+        // Not allowed, as polkit says it: no word on the passphrase.
+        if passphrase == "denied" {
+            return Err(UdisksError::NotAuthorized("not allowed".into()));
+        }
+        // UDisks2's own word for a passphrase that opens nothing.
         if passphrase != self.pass {
-            return Err(zbus::fdo::Error::Failed("wrong passphrase".into()));
+            return Err(UdisksError::Failed("No key available".into()));
         }
         let path = format!("{BLOCKS}{}", self.clear.replace('-', "_2d"));
         let backing = h_path(&hdr);
@@ -395,6 +402,15 @@ fn drives_are_mounted_and_unlocked_through_the_person() {
     assert_eq!(ask["size"], 30_752_000_000_u64);
     assert_eq!(ask["again"], false);
 
+    // Not allowed (review on #377): asked again, but never as a wrong
+    // passphrase.
+    w.say(&format!("{} unlock denied", ask["id"]));
+    let f = w.next();
+    assert_eq!(f["failed"]["why"], "NotAuthorized");
+    let ask = w.next();
+    assert_eq!(ask["ask"], "unlock");
+    assert_eq!(ask["again"], false, "not allowed is no refusal");
+
     // A wrong passphrase: refused, and asked again.
     w.say(&format!("{} unlock wrong", ask["id"]));
     let f = w.next();
@@ -417,6 +433,7 @@ fn drives_are_mounted_and_unlocked_through_the_person() {
     assert_eq!(
         seen[1..],
         [
+            "unlock \"denied\"".to_owned(),
             "unlock \"wrong\"".to_owned(),
             format!("unlock {PASS:?}"),
             "mount /dev/dm-1 quiet=true".to_owned(),
@@ -472,7 +489,10 @@ fn drives_are_mounted_and_unlocked_through_the_person() {
     assert_eq!(again["ask"], "unlock");
     assert_ne!(again["id"], ask["id"]);
     assert_eq!(again["again"], false, "plugged in again: a first ask");
-    assert_eq!(ask["name"], "", "no drive named: no name");
+    assert_eq!(
+        again["name"], "",
+        "plugged in again with no drive named: no name"
+    );
     assert_eq!(
         log.lock().unwrap().len(),
         4,

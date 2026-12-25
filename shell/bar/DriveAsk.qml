@@ -49,19 +49,28 @@ PanelWindow {
         pass.reveal = false;
     }
 
+    // The question a button's press began on (review on #377): a click
+    // answers only that one, so a question that changed under a held
+    // pointer is never answered by its release. -1 after each answer, so
+    // a key answers the question shown.
+    property int held: -1
+
     function unlock() {
-        if (!win.ask || pass.text === "")
+        const id = DriveAsk.target(win.held, win.ask);
+        win.held = -1;
+        if (id < 0 || pass.text === "")
             return;
-        const id = win.ask.id;
         const p = pass.text;
         pass.text = "";
         Drives.unlock(id, p);
     }
     function leave() {
-        if (!win.ask)
+        const id = DriveAsk.target(win.held, win.ask);
+        win.held = -1;
+        if (id < 0)
             return;
         pass.text = "";
-        Drives.leave(win.ask.id);
+        Drives.leave(id);
     }
 
     Card {
@@ -122,7 +131,7 @@ PanelWindow {
 
                     Label {
                         Layout.fillWidth: true
-                        text: DriveAsk.line(win.ask)
+                        text: DriveAsk.line(win.ask, Drives.asks)
                         font.pixelSize: 14
                         font.weight: Font.DemiBold
                         font.features: {
@@ -152,10 +161,12 @@ PanelWindow {
                         Button {
                             text: "Unlock"
                             primary: true
+                            onPressed: win.held = win.ask ? win.ask.id : -1
                             onClicked: win.unlock()
                         }
                         Button {
                             text: "Leave locked"
+                            onPressed: win.held = win.ask ? win.ask.id : -1
                             onClicked: win.leave()
                         }
                     }

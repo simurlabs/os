@@ -435,9 +435,15 @@ fn why(e: &zbus::Error) -> String {
     }
 }
 
-/// A block looked at: mounted, asked about, or left. `again`: the ask
-/// follows a passphrase this drive refused (the card says so, ADR 0318).
-fn handle(conn: &zbus::blocking::Connection, path: &str, qs: &mut Questions, again: bool) {
+/// A block looked at: mounted, asked about, or left. `refused_by`: the
+/// drive that just refused a passphrase at this path; the ask says
+/// `again` only while that same drive is the one read here (ADR 0318).
+fn handle(
+    conn: &zbus::blocking::Connection,
+    path: &str,
+    qs: &mut Questions,
+    refused_by: Option<&Block>,
+) {
     if !path.starts_with(BLOCKS) {
         return;
     }
@@ -451,6 +457,7 @@ fn handle(conn: &zbus::blocking::Connection, path: &str, qs: &mut Questions, aga
         Action::Mount => mount(conn, path, &block),
         Action::AskUnlock => {
             if let Some(id) = qs.ask(path, &block) {
+                let again = asks_again(refused_by, &block);
                 out(
                     &json!({"ask": "unlock", "id": id, "device": block.device, "label": block.label, "name": block.name, "size": block.size, "again": again}),
                 );
@@ -460,9 +467,38 @@ fn handle(conn: &zbus::blocking::Connection, path: &str, qs: &mut Questions, aga
     }
 }
 
-fn unlock(conn: &zbus::blocking::Connection, path: &str, block: &Block, pass: String) -> bool {
+/// How an Unlock ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tried {
+    Opened,
+    /// The drive refused the passphrase.
+    Refused,
+    /// Anything else: not allowed, no answer, no drive (review on #377:
+    /// only a refusal is said to be the passphrase's fault).
+    Failed,
+}
+
+/// `UDisks2`'s own word for an Unlock that ran and did not open the
+/// container: `Error.Failed` (cryptsetup's "No key available"). Not being
+/// allowed (`NotAuthorized…`), a cancel, or a call never answered is not
+/// a refusal of the passphrase.
+const REFUSED: &str = "org.freedesktop.UDisks2.Error.Failed";
+
+/// Whether an Unlock's error is the passphrase refused ([`REFUSED`]).
+fn refused(e: &zbus::Error) -> bool {
+    matches!(e, zbus::Error::MethodError(name, _, _) if name.as_str() == REFUSED)
+}
+
+/// Whether a new ask follows a refusal by this same drive: the drive that
+/// refused is still the one at the path (review on #377: a drive swapped
+/// in during the retry is asked as new).
+fn asks_again(refused_by: Option<&Block>, now: &Block) -> bool {
+    refused_by.is_some_and(|b| same_drive(b, Some(now)))
+}
+
+fn unlock(conn: &zbus::blocking::Connection, path: &str, block: &Block, pass: String) -> Tried {
     let Ok(p) = zbus::blocking::Proxy::new(conn, DEST, path.to_owned(), I_CRYPT) else {
-        return false;
+        return Tried::Failed;
     };
     let mut opts: HashMap<&str, zbus::zvariant::Value<'_>> = HashMap::new();
     opts.insert("auth.no_user_interaction", true.into());
@@ -475,10 +511,14 @@ fn unlock(conn: &zbus::blocking::Connection, path: &str, block: &Block, pass: St
     match r {
         // The cleartext device arrives as a new block; its own handling
         // mounts it (its hints are this block's).
-        Ok(_) => true,
+        Ok(_) => Tried::Opened,
         Err(e) => {
             out(&json!({"failed": {"device": block.device, "label": block.label, "why": why(&e)}}));
-            false
+            if refused(&e) {
+                Tried::Refused
+            } else {
+                Tried::Failed
+            }
         }
     }
 }
@@ -672,13 +712,13 @@ fn answer(conn: &zbus::blocking::Connection, a: Answer, qs: &mut Questions) {
         drop(pass);
         out(&json!({"cancel": id}));
         qs.forget(&path);
-        handle(conn, &path, qs, false);
+        handle(conn, &path, qs, None);
         return;
     }
-    if unlock(conn, &path, &block, pass) {
-        qs.opened(&path);
-    } else {
-        handle(conn, &path, qs, true);
+    match unlock(conn, &path, &block, pass) {
+        Tried::Opened => qs.opened(&path),
+        Tried::Refused => handle(conn, &path, qs, Some(&block)),
+        Tried::Failed => handle(conn, &path, qs, None),
     }
 }
 
@@ -692,7 +732,7 @@ fn event(conn: &zbus::blocking::Connection, msg: &zbus::Message, qs: &mut Questi
                 OwnedObjectPath,
                 HashMap<String, HashMap<String, OwnedValue>>,
             )>() {
-                handle(conn, path.as_str(), qs, false);
+                handle(conn, path.as_str(), qs, None);
             }
         }
         Some("InterfacesRemoved") => {
@@ -733,7 +773,7 @@ fn scan(conn: &zbus::blocking::Connection, qs: &mut Questions) {
     let mut paths: Vec<String> = all.keys().map(|p| p.as_str().to_owned()).collect();
     paths.sort();
     for p in paths {
-        handle(conn, &p, qs, false);
+        handle(conn, &p, qs, None);
     }
 }
 
@@ -1113,6 +1153,51 @@ mod tests {
             ..a.clone()
         };
         assert!(!same_drive(&a, Some(&renamed)));
+    }
+
+    fn method_error(name: &str) -> zbus::Error {
+        zbus::Error::MethodError(
+            zbus::names::OwnedErrorName::try_from(name).expect("name"),
+            None,
+            zbus::Message::method_call("/", "x")
+                .expect("msg")
+                .build(&())
+                .expect("msg"),
+        )
+    }
+
+    #[test]
+    fn only_udisks2_s_failed_is_a_refused_passphrase() {
+        // Review on #377: not being allowed is no wrong passphrase.
+        assert!(refused(&method_error(REFUSED)));
+        assert!(!refused(&method_error(CAN_OBTAIN)));
+        assert!(!refused(&method_error(
+            "org.freedesktop.UDisks2.Error.NotAuthorized"
+        )));
+        assert!(!refused(&method_error(
+            "org.freedesktop.UDisks2.Error.Cancelled"
+        )));
+        assert!(!refused(&method_error("org.freedesktop.DBus.Error.Failed")));
+        assert!(!refused(&zbus::Error::InputOutput(
+            std::io::Error::other("gone").into()
+        )));
+    }
+
+    #[test]
+    fn again_only_for_the_drive_that_refused() {
+        // Review on #377: a drive swapped in during the retry is new.
+        let a = Block {
+            uuid: "aaaa".into(),
+            encrypted: true,
+            ..usb_fs()
+        };
+        let b = Block {
+            uuid: "bbbb".into(),
+            ..a.clone()
+        };
+        assert!(asks_again(Some(&a), &a));
+        assert!(!asks_again(Some(&a), &b));
+        assert!(!asks_again(None, &a));
     }
 
     #[test]

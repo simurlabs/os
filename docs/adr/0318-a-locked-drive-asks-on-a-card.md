@@ -22,7 +22,12 @@ not by `/dev/sdc1`, and an encrypted container seldom has a label.
    the drive's vendor and model as `UDisks2` gives them, padded spaces
    folded (`drives::drive_name`), empty when no drive is named; `size`,
    the drive's size in bytes, else the block's; and `again`, true only
-   when the ask follows a passphrase this drive just refused. All of it is
+   when the ask follows a passphrase this drive just refused: an Unlock
+   that ended in `UDisks2`'s own `Error.Failed` (cryptsetup's "No key
+   available"), and only while the drive read for the new ask is the one
+   that refused (`same_drive`). Not being allowed (`NotAuthorized…`), a
+   cancel or no answer asks again with `again: false`, and so does a
+   drive swapped in at the path during the retry (review on #377). All of it is
    read from the one `GetManagedObjects` the look already makes: no
    second call.
 2. **The card** (`DriveAsk.qml`) shows the oldest drive waiting, on the
@@ -33,7 +38,12 @@ not by `/dev/sdc1`, and an encrypted container seldom has a label.
    (pure): the name, else the label, else the device's last part; the
    size in powers of 1000 as the box says it (31 GB, 2 TB, 1.5 TB); "That
    passphrase did not open it. Try again." after a refusal; "1 more drive
-   is waiting" when there are more.
+   is waiting" when there are more. Two drives waiting that read the same
+   (one model and size, or two locked parts of one drive) each add their
+   label and device, so the passphrase is typed for the drive meant. A
+   button answers the question its press began on (`DriveAsk.target`),
+   never one that took its place under a held pointer; a key answers the
+   one shown (review on #377).
 3. **The keyboard only once it is clicked** (`OnDemand`): a drive plugged
    in while the person types elsewhere never takes the words typed.
    Enter unlocks, Esc leaves it locked, Ctrl+H shows the passphrase. The
@@ -50,8 +60,11 @@ with no drive named says no name, and asked afresh after being pulled
 out it is `again: false`. These failed before the change. `drives.rs`:
 `drive_name` (both, one, none). `tests/shell_logic_test.sh`: `DriveAsk.js`
 (the name's fallbacks, sizes, the two lines, the count of the rest).
-`tests/drives_test.sh`: the card is in the shell, takes the keyboard only
-when clicked, empties the field, and its answers go through `Drives`.
+`tests/drives_test.sh`: source-text checks of the QML and Rust (the card
+is in the shell, its focus, its field emptied, its answers through
+`Drives`); they read the files and click nothing, so a check can pass
+with its behaviour broken at run time. The card's behaviour is the pure
+`DriveAsk.js`, checked in `tests/shell_logic_test.sh`.
 Previews at scale 1 and 2, dark and light, the refused passphrase and
 two drives waiting, with a stand-in watcher.
 

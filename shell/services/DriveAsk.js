@@ -35,11 +35,36 @@ function sizeText(bytes) {
     return "1 MB";
 }
 
-// The card's first line: the name, then the size when known.
-function line(a) {
+// The name and the size, as one drive is told by them.
+function said(a) {
     const s = sizeText(a ? a.size : 0);
     const t = title(a);
     return s === "" ? t : t + " · " + s;
+}
+
+// The card's first line: the name, then the size when known. When another
+// drive waiting reads the same (two sticks of one model and size, or two
+// locked parts of one drive), its label and device are added, so a
+// passphrase is typed for the drive meant (review on #377).
+function line(a, all) {
+    const t = said(a);
+    if (!a || !Array.isArray(all) || !all.some(x => x && x.id !== a.id && said(x) === t))
+        return t;
+    const l = String(a.label || "").trim();
+    const d = String(a.device || "");
+    const dev = d.slice(d.lastIndexOf("/") + 1);
+    return [t, l, dev].filter(x => x !== "" && x !== title(a)).join(" · ");
+}
+
+// Which question a button's press answers (review on #377): the one shown
+// when the pointer went down (`held`), only while it is still the one
+// shown; a key's press (`held` < 0), the one shown now. -1: none.
+function target(held, ask) {
+    if (!ask)
+        return -1;
+    if (held < 0)
+        return ask.id;
+    return ask.id === held ? held : -1;
 }
 
 // The line under it: what this is, or that the last passphrase did not
