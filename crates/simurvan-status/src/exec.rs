@@ -104,6 +104,7 @@ impl Runner for System {
                 program: program.to_owned(),
                 code: status.code(),
                 stderr: stderr.trim().to_owned(),
+                stdout,
             })
         }
     }
@@ -388,6 +389,7 @@ pub(crate) mod fake {
                     program: format!("unexpected call: {cmdline}"),
                     code: None,
                     stderr: String::new(),
+                    stdout: String::new(),
                 });
             }
             let call = calls.remove(0);
@@ -396,12 +398,14 @@ pub(crate) mod fake {
                     program: format!("expected `{}`, got `{cmdline}`", call.cmdline),
                     code: None,
                     stderr: String::new(),
+                    stdout: String::new(),
                 });
             }
             call.result.map_err(|stderr| Error::Failed {
                 program: program.to_owned(),
                 code: Some(1),
                 stderr,
+                stdout: String::new(),
             })
         }
     }

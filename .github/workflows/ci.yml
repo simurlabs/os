@@ -152,6 +152,7 @@ jobs:
       - run: bash tests/terminal_test.sh
       # ADR 0221: firmware updates, silent on the network until asked.
       - run: bash tests/firmware_test.sh
+      - run: bash tests/ddc_test.sh
       # ADR 0222-0223: every machine gets the same base set, and what leaves
       # the base leaves every machine.
       - run: bash tests/baseline_test.sh
