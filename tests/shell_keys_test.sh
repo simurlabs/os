@@ -126,14 +126,16 @@ ok("All shows every key, Open and Window on the left", g("all") == [nkeyed, ["Op
 ok("All reads down the left column, then the right", g("allOrder") == ["shell:launcher", "app:terminal", "panel:keys"])
 ok("one group is split in two halves under one title", g("window") == [9, 6, 4, "Window", False])
 ok("a short group stays in one column", g("small") == [4, 0])
-ok("the list is as tall as the tallest group for every chip, All scrolls", g("tallest") == 10 and "KeysLogic.tallest(Actions.keysPanel.actions, Actions.keysPanel.keyGroups)" in kp and "Flickable {" in kp)
+ok("the list is as tall as the tallest group for every chip, All scrolls", g("tallest") == 10 and "KeysLogic.tallest(Actions.keysPanel.actions, Actions.keysPanel.keyGroups)" in kp and "NearColumns {" in kp and "Flickable {" in rd("shell/components/NearColumns.qml"))
 # ADR 0315: an open builds the rows in view, not every key.
 ok("each entry knows its height and its top before it is built (row 34, title 28, 2 between)", g("place") == [[[28, 0], [34, 30], [34, 66]], 0, True])
 ok("an entry is near the view within 120 px of it, on either side", g("near") == [False, True, True, True, False, True])
-ok("the page builds an entry once it comes near the view and keeps it", "height: entry.modelData.h" in kp and "readonly property bool near: KeysLogic.near(entry.modelData, flick.contentY, flick.height)" in kp and "onNearChanged: if (near) seen = true" in kp and "active: entry.seen || entry.near" in kp)
-ok("the chosen key is brought into view whether its row is built or not", "onOnChanged: if (on) Qt.callLater(() => flick.keepInView(entry))" in kp and "readonly property bool on: entry.on" in kp and "flick.keepInView(keyRow)" not in kp)
+nc = rd("shell/components/NearColumns.qml")
+ok("the sheet's list builds an entry once it comes near the view and keeps it", "height: entry.modelData.h" in nc and "readonly property bool near: KeysLogic.near(entry.modelData, flick.contentY, flick.height)" in nc and "onNearChanged: if (near) seen = true" in nc and "active: entry.seen || entry.near" in nc)
+ok("the chosen key is brought into view whether its row is built or not", "onOnChanged: if (on) Qt.callLater(() => flick.keepInView(entry))" in nc and 'chosen: root.selAction !== null && (root.answered || root.q !== "") ? root.selAction.id : ""' in kp and "readonly property bool on: entry ? entry.on : false" in kp)
+ok("the page draws its rows in that list (NearColumns), its behaviour tested under Qt (keys_sheet_scroll_test.sh, in CI)", "NearColumns {" in kp and "columns: [root.lay.left, root.lay.right]" in kp and "bash tests/keys_sheet_scroll_test.sh" in rd(".github/workflows/ci.yml"))
 ok("ADR 0315 is written and indexed", os.path.isfile(os.path.join(root, "docs/adr/0315-the-keys-sheet-builds-the-rows-in-view.md")) and "0315-the-keys-sheet-builds-the-rows-in-view.md" in open(os.path.join(root, "docs/adr/README.md")).read())
-ok("the page draws the two columns of KeysLogic.layout", "KeysLogic.layout(Actions.keysPanel.actions, Actions.keysPanel.keyGroups, root.group, root.q)" in kp and "model: [root.lay.left, root.lay.right]" in kp)
+ok("the page draws the two columns of KeysLogic.layout", "KeysLogic.layout(Actions.keysPanel.actions, Actions.keysPanel.keyGroups, root.group, root.q)" in kp and "columns: [root.lay.left, root.lay.right]" in kp)
 
 # 3. Search by a word, by a chord; move, run.
 ok("a word finds a key by title or key names, any case", g("match") == [True, True, True, False, True, True])

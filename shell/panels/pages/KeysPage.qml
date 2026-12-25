@@ -353,112 +353,63 @@ FocusScope {
         }
 
         // ---- The keys: two columns, read down the left, then the right.
-        Flickable {
+        NearColumns {
             id: flick
             Layout.fillWidth: true
-            // The selection is kept in view.
             // As tall as the tallest group, so a chip never moves what is
             // around it; All scrolls in it. Never taller than the screen
-            // leaves room for.
+            // leaves room for. Only the entries near the view are built
+            // (ADR 0315); the selection is kept in view.
             implicitHeight: Math.min(KeysLogic.tallest(Actions.keysPanel.actions, Actions.keysPanel.keyGroups) * 36 + 30, Math.max(240, root.Window.height - 470))
-            contentHeight: cols.implicitHeight
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            function keepInView(item) {
-                if (!item) return;
-                const p = item.mapToItem(cols, 0, 0);
-                if (p.y < contentY) contentY = p.y;
-                else if (p.y + item.height > contentY + height) contentY = p.y + item.height - height;
+            columns: [root.lay.left, root.lay.right]
+            chosen: root.selAction !== null && (root.answered || root.q !== "") ? root.selAction.id : ""
+            barColor: Theme.border
+            title: Component {
+                SectionTitle {
+                    readonly property Item entry: parent
+                    width: entry ? entry.width : 0
+                    text: entry ? entry.modelData.title : ""
+                }
             }
-            // Where the list is, when it is longer than its place.
-            Rectangle {
-                parent: flick
-                visible: flick.contentHeight > flick.height + 1
-                anchors.right: parent.right
-                width: 3
-                y: flick.height * flick.contentY / flick.contentHeight
-                height: flick.height * flick.height / flick.contentHeight
-                color: Theme.border
-            }
-            Row {
-                id: cols
-                width: Math.floor(flick.width - 8)
-                spacing: 28
-                Repeater {
-                    model: [root.lay.left, root.lay.right]
-                    Column {
-                        id: column
-                        required property var modelData
-                        width: Math.floor((cols.width - cols.spacing) / 2)
-                        spacing: 2
-                        Repeater {
-                            model: column.modelData
-                            Loader {
-                                id: entry
-                                required property var modelData
-                                width: column.width
-                                // ADR 0315: its place is known before it is
-                                // built; built once it comes near the view,
-                                // kept after, so an open builds the rows in
-                                // view, not every key.
-                                height: entry.modelData.h
-                                readonly property bool near: KeysLogic.near(entry.modelData, flick.contentY, flick.height)
-                                property bool seen: false
-                                onNearChanged: if (near) seen = true
-                                active: entry.seen || entry.near
-                                readonly property bool on: entry.modelData.action !== undefined && root.selAction !== null && root.selAction.id === entry.modelData.action.id && (root.answered || root.q !== "")
-                                // The entry, built or not, is brought into
-                                // view; it is built there.
-                                onOnChanged: if (on) Qt.callLater(() => flick.keepInView(entry))
-                                sourceComponent: entry.modelData.action ? rowComp : titleComp
-                                Component {
-                                    id: titleComp
-                                    SectionTitle { width: entry.width; text: entry.modelData.title }
-                                }
-                                Component {
-                                    id: rowComp
-                                    Rectangle {
-                                        id: keyRow
-                                        readonly property var a: entry.modelData.action
-                                        readonly property bool on: entry.on
-                                        width: entry.width
-                                        height: entry.height
-                                        radius: Theme.radiusSmall
-                                        color: on ? Theme.accentSoft : rowMouse.containsMouse ? Theme.glassHover : "transparent"
-                                        border.color: on ? Theme.accent : "transparent"
-                                        border.width: on ? 2 : 0
-                                        Accessible.role: Accessible.ListItem
-                                        Accessible.name: a.title + ", " + KeysLogic.said(a.key)
-                                        Label {
-                                            anchors.left: parent.left
-                                            anchors.leftMargin: 10
-                                            anchors.right: rowChord.left
-                                            anchors.rightMargin: 10
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            text: keyRow.a.title
-                                            font.pixelSize: Math.round(14 * Appearance.textScale)
-                                            strong: keyRow.on
-                                            color: Theme.text
-                                        }
-                                        KeyChord {
-                                            id: rowChord
-                                            anchors.right: parent.right
-                                            anchors.rightMargin: 6
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            keys: keyRow.a.key
-                                        }
-                                        MouseArea {
-                                            id: rowMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: root.select(keyRow.a)
-                                            onDoubleClicked: root.run(keyRow.a)
-                                        }
-                                    }
-                                }
-                            }
-                        }
+            row: Component {
+                Rectangle {
+                    id: keyRow
+                    readonly property Item entry: parent
+                    readonly property var a: entry ? entry.modelData.action : null
+                    readonly property bool on: entry ? entry.on : false
+                    width: entry ? entry.width : 0
+                    height: entry ? entry.height : 0
+                    radius: Theme.radiusSmall
+                    color: on ? Theme.accentSoft : rowMouse.containsMouse ? Theme.glassHover : "transparent"
+                    border.color: on ? Theme.accent : "transparent"
+                    border.width: on ? 2 : 0
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: a ? a.title + ", " + KeysLogic.said(a.key) : ""
+                    Label {
+                        anchors.left: parent.left
+                        anchors.leftMargin: 10
+                        anchors.right: rowChord.left
+                        anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: keyRow.a ? keyRow.a.title : ""
+                        font.pixelSize: Math.round(14 * Appearance.textScale)
+                        strong: keyRow.on
+                        color: Theme.text
+                    }
+                    KeyChord {
+                        id: rowChord
+                        anchors.right: parent.right
+                        anchors.rightMargin: 6
+                        anchors.verticalCenter: parent.verticalCenter
+                        keys: keyRow.a ? keyRow.a.key : []
+                    }
+                    MouseArea {
+                        id: rowMouse
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.select(keyRow.a)
+                        onDoubleClicked: root.run(keyRow.a)
                     }
                 }
             }

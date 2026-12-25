@@ -8,7 +8,7 @@ versioning: [SemVer](https://semver.org).
 ### Changed (The Keys sheet builds the rows in view; ADR 0315)
 
 - The Keys panel opens faster: it builds the keys you can see, and the rest as you scroll to them, instead of every key at once. It looks the same.
-- Tests: `tests/shell_keys_test.sh`.
+- Tests: `tests/shell_keys_test.sh`; the list under Qt, `tests/keys_sheet_scroll_test.sh`.
 
 ### Added (Every panel opens within the budget; ADR 0313)
 
