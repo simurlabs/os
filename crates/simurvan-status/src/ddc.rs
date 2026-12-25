@@ -124,6 +124,37 @@ fn ddcutil<R: Runner>(host: &Host<R>, bus: u32, args: &[&str]) -> Result<String,
     host.runner.run("ddcutil", &all, None, DDC_TIMEOUT)
 }
 
+/// Whether `ddcutil --brief getvcp` said the screen has no such feature
+/// (`VCP 10 ERR`).
+fn says_err(out: &str, feature: u8) -> bool {
+    let want = format!("{feature:02X}");
+    out.lines().any(|line| {
+        let f: Vec<&str> = line.split_whitespace().collect();
+        f.len() == 3 && f[0] == "VCP" && f[1].eq_ignore_ascii_case(&want) && f[2] == "ERR"
+    })
+}
+
+fn unsupported_feature(connector: &str) -> Error {
+    Error::Unsupported(format!(
+        "{connector}: the screen does not say its brightness"
+    ))
+}
+
+/// The brightness the screen on `bus` says. `ddcutil` says `VCP 10 ERR`
+/// for a feature the screen does not have and then exits non-zero
+/// (a review on #371): that reply is unsupported, as the same reply on
+/// a zero exit is; any other failure is the failure.
+fn read_on<R: Runner>(host: &Host<R>, bus: u32, connector: &str) -> Result<Level, Error> {
+    let out = match ddcutil(host, bus, &["getvcp", &format!("{BRIGHTNESS:02x}")]) {
+        Ok(out) => out,
+        Err(Error::Failed { stdout, .. }) if says_err(&stdout, BRIGHTNESS) => {
+            return Err(unsupported_feature(connector));
+        }
+        Err(e) => return Err(e),
+    };
+    parse_getvcp(&out, BRIGHTNESS).ok_or_else(|| unsupported_feature(connector))
+}
+
 /// `connector`'s brightness as its screen says it.
 ///
 /// # Errors
@@ -132,29 +163,26 @@ fn ddcutil<R: Runner>(host: &Host<R>, bus: u32, args: &[&str]) -> Result<String,
 /// answer feature 0x10; the error of `ddcutil` otherwise.
 pub fn read<R: Runner>(host: &Host<R>, connector: &str) -> Result<Level, Error> {
     let bus = bus(host, connector).ok_or_else(|| no_bus(connector))?;
-    let out = ddcutil(host, bus, &["getvcp", &format!("{BRIGHTNESS:02x}")])?;
-    parse_getvcp(&out, BRIGHTNESS).ok_or_else(|| {
-        Error::Unsupported(format!(
-            "{connector}: the screen does not say its brightness"
-        ))
-    })
+    read_on(host, bus, connector)
 }
 
 /// Sets `connector`'s brightness to `percent` of its screen's maximum and
 /// returns the level set. The maximum is read first (screens differ: 100,
 /// 255, 50), and the write is not read back (`--noverify`): a screen that
 /// takes the value but is slow to report it would otherwise be retried.
+/// The bus is looked up once, so the write goes to the screen whose
+/// reply it was worked out from (a review on #371).
 ///
 /// # Errors
 ///
 /// As [`read`], and the error of the write.
 pub fn set<R: Runner>(host: &Host<R>, connector: &str, percent: u8) -> Result<Level, Error> {
-    let now = read(host, connector)?;
-    write(host, connector, now, now.raw(percent))
+    let bus = bus(host, connector).ok_or_else(|| no_bus(connector))?;
+    let now = read_on(host, bus, connector)?;
+    write_on(host, bus, now, now.raw(percent))
 }
 
-fn write<R: Runner>(host: &Host<R>, connector: &str, now: Level, raw: u16) -> Result<Level, Error> {
-    let bus = bus(host, connector).ok_or_else(|| no_bus(connector))?;
+fn write_on<R: Runner>(host: &Host<R>, bus: u32, now: Level, raw: u16) -> Result<Level, Error> {
     ddcutil(
         host,
         bus,
@@ -184,9 +212,13 @@ pub fn stepped(percent: u8, delta: i16) -> u8 {
 /// The raw level `delta` percent points away from `now`: at least one raw
 /// level when `delta` is not zero and there is room, so a screen with few
 /// levels (50) still moves on `-1` (Greptile on #371), never past 0 or the
-/// screen's maximum.
+/// screen's maximum; a step of 0 keeps the level as it is, never rounded
+/// through a percent (a review on #371).
 pub fn step_raw(now: Level, delta: i16) -> u16 {
     let cur = now.current.min(now.max);
+    if delta == 0 {
+        return cur;
+    }
     let target = now.raw(stepped(now.percent(), delta));
     match delta.signum() {
         1 if target <= cur => cur.saturating_add(1).min(now.max),
@@ -196,14 +228,16 @@ pub fn step_raw(now: Level, delta: i16) -> u16 {
 }
 
 /// Moves `connector`'s brightness by `delta` percent points, from the level
-/// the screen says now, and returns the level set.
+/// the screen says now, and returns the level set; one bus lookup, as
+/// [`set`].
 ///
 /// # Errors
 ///
 /// As [`set`].
 pub fn step<R: Runner>(host: &Host<R>, connector: &str, delta: i16) -> Result<Level, Error> {
-    let now = read(host, connector)?;
-    write(host, connector, now, step_raw(now, delta))
+    let bus = bus(host, connector).ok_or_else(|| no_bus(connector))?;
+    let now = read_on(host, bus, connector)?;
+    write_on(host, bus, now, step_raw(now, delta))
 }
 
 fn no_bus(connector: &str) -> Error {
@@ -226,6 +260,11 @@ mod tests {
     struct Fake {
         calls: RefCell<Vec<Vec<String>>>,
         reply: String,
+        /// Exit non-zero, `reply` on stdout (ddcutil's `VCP 10 ERR`).
+        fail: bool,
+        /// A `ddc` link moved to bus 9 on the first call: another screen
+        /// on that connector between the read and the write.
+        swap: RefCell<Option<std::path::PathBuf>>,
     }
     impl Runner for &Fake {
         fn run(
@@ -240,6 +279,18 @@ mod tests {
             self.calls
                 .borrow_mut()
                 .push(args.iter().map(|s| (*s).to_owned()).collect());
+            if let Some(link) = self.swap.borrow_mut().take() {
+                std::fs::remove_file(&link).expect("old link");
+                symlink("../../i2c-9", &link).expect("new link");
+            }
+            if self.fail {
+                return Err(Error::Failed {
+                    program: program.to_owned(),
+                    code: Some(1),
+                    stderr: String::new(),
+                    stdout: self.reply.clone(),
+                });
+            }
             Ok(self.reply.clone())
         }
     }
@@ -362,6 +413,83 @@ mod tests {
             f.calls.borrow().last().expect("a call"),
             &["--bus", "7", "--brief", "--noverify", "setvcp", "10", "24"]
         );
+    }
+
+    #[test]
+    fn a_screen_without_the_feature_is_unsupported_though_ddcutil_fails() {
+        // ddcutil prints `VCP 10 ERR` and exits non-zero (CodeRabbit on
+        // #371): unsupported, exit 2, and never written.
+        let t = tempfile::tempdir().expect("temp dir");
+        connector(t.path(), "card1-DP-1", Some("../../i2c-7"));
+        let f = Fake {
+            reply: "VCP 10 ERR\n".into(),
+            fail: true,
+            ..Fake::default()
+        };
+        let h = host(t.path(), &f);
+        assert!(matches!(read(&h, "DP-1"), Err(Error::Unsupported(_))));
+        assert!(matches!(set(&h, "DP-1", 40), Err(Error::Unsupported(_))));
+        assert!(matches!(step(&h, "DP-1", 5), Err(Error::Unsupported(_))));
+        assert!(
+            f.calls
+                .borrow()
+                .iter()
+                .all(|c| !c.iter().any(|a| a == "setvcp"))
+        );
+        // Any other failure is the failure.
+        let g = Fake {
+            reply: String::new(),
+            fail: true,
+            ..Fake::default()
+        };
+        let h = host(t.path(), &g);
+        assert!(matches!(read(&h, "DP-1"), Err(Error::Failed { .. })));
+    }
+
+    #[test]
+    fn a_step_of_nothing_keeps_the_level() {
+        let now = Level {
+            current: 60,
+            max: 255,
+        };
+        assert_eq!(step_raw(now, 0), 60, "not rounded through 24 %");
+        let t = tempfile::tempdir().expect("temp dir");
+        connector(t.path(), "card1-DP-1", Some("../../i2c-7"));
+        let f = Fake {
+            reply: "VCP 10 C 60 255\n".into(),
+            ..Fake::default()
+        };
+        let h = host(t.path(), &f);
+        assert_eq!(step(&h, "DP-1", 0).expect("step").current, 60);
+    }
+
+    #[test]
+    fn the_write_goes_to_the_screen_that_was_read() {
+        // Another screen on the connector between the read and the write
+        // (a review on #371): the level read from bus 7 is written to bus
+        // 7, never to the bus the connector names a moment later.
+        let t = tempfile::tempdir().expect("temp dir");
+        connector(t.path(), "card1-DP-1", Some("../../i2c-7"));
+        let link = t.path().join("sys/class/drm/card1-DP-1/ddc");
+        for op in 0..2 {
+            let f = Fake {
+                reply: "VCP 10 C 50 100\n".into(),
+                swap: RefCell::new(Some(link.clone())),
+                ..Fake::default()
+            };
+            let h = host(t.path(), &f);
+            if op == 0 {
+                set(&h, "DP-1", 40).expect("set");
+            } else {
+                step(&h, "DP-1", 5).expect("step");
+            }
+            let calls = f.calls.borrow();
+            assert_eq!(calls.len(), 2);
+            assert!(calls.iter().all(|c| c[..2] == ["--bus", "7"]), "{calls:?}");
+            drop(calls);
+            std::fs::remove_file(&link).expect("link");
+            symlink("../../i2c-7", &link).expect("link back");
+        }
     }
 
     #[test]

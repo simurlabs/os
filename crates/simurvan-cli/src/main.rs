@@ -3375,3 +3375,45 @@ mod project_add_tests {
         assert_eq!(l.config.projects[0].path, Path::new(odd));
     }
 }
+
+#[cfg(test)]
+mod monitors_brightness_args_tests {
+    #![allow(
+        clippy::panic,
+        reason = "a test fails loudly on a parse it did not expect"
+    )]
+    use super::{Cli, Command, MonitorsCmd};
+    use clap::Parser;
+
+    fn value_of(args: &[&str]) -> Option<String> {
+        let cli = Cli::try_parse_from(args).unwrap_or_else(|e| panic!("{args:?}: {e}"));
+        match cli.command {
+            Command::Monitors(MonitorsCmd::Brightness { output, value }) => {
+                assert_eq!(output, "DP-1");
+                value
+            }
+            other => panic!("{args:?}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_step_down_is_a_value_not_an_option() {
+        // CodeRabbit on #371: `-5` reaches the command as the value.
+        assert_eq!(
+            value_of(&["simurvan", "monitors", "brightness", "DP-1", "-5"]).as_deref(),
+            Some("-5")
+        );
+        assert_eq!(
+            value_of(&["simurvan", "monitors", "brightness", "DP-1", "+5"]).as_deref(),
+            Some("+5")
+        );
+        assert_eq!(
+            value_of(&["simurvan", "monitors", "brightness", "DP-1", "40"]).as_deref(),
+            Some("40")
+        );
+        assert_eq!(
+            value_of(&["simurvan", "monitors", "brightness", "DP-1"]),
+            None
+        );
+    }
+}

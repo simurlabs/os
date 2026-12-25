@@ -39,7 +39,12 @@ Three questions decide how:
    `setvcp 10 V --noverify`, with a 4 s deadline. The brief reply is read
    strictly (`VCP 10 C <current> <max>`, a continuous feature, a maximum
    above 0); anything else is "does not say its brightness", and a screen
-   that does not say it is never written. The level is in percent of the
+   that does not say it is never written. ddcutil says `VCP 10 ERR` for a
+   screen without the feature and exits non-zero: that reply, kept from
+   its output, is unsupported too (a review on #371). A set or a step looks
+   the bus up once and writes to the bus it read, so a level worked out
+   from one screen never goes to another that took the connector between
+   the two. The level is in percent of the
    screen's own maximum (100, 255, 50: screens differ), read before each
    write. ddcutil is in BASE_TOOLS, not base.txt, until the aarch64 lock
    carries it (ADR 0224).
@@ -48,13 +53,16 @@ Three questions decide how:
    `uaccess` only under a PCI device of class 03 (VGA, 3D, display): where
    GPU drivers put their connectors' DDC channels. logind turns the tag
    into an ACL for whoever holds the active seat. A SMBus hangs off a
-   class 0c05 controller and stays root's.
+   class 0c05 controller and stays root's. As with every `uaccess` device
+   (sound, video, input), a seat change takes the ACL away for new opens;
+   a bus a process of the former user still holds open stays open until
+   it closes it. Those buses talk to screens only.
 4. **One command.** `simurvan monitors brightness OUTPUT [VALUE]` prints
    `{"output", "percent", "current", "max"}`: the level now, or after
    `40`, `+5` or `-5` (held between 0 and 100). A step is worked out on
    the screen's own levels and moves at least one when there is room: on
    a screen of 50 levels, 25 is 50 %, and 49 % rounds back to 25
-   (Greptile on #371). An unsupported screen exits 2, as every
+   (Greptile on #371); `+0` keeps the level as it is. An unsupported screen exits 2, as every
    unsupported device does. Not read by `monitors
    list`: a DDC exchange takes tens of milliseconds a screen and seconds
    for one that sleeps, and the Display panel's open is held to 100 ms
@@ -75,7 +83,11 @@ connector two cards name), the brief reply read strictly, percent and
 raw against the screen's maximum, a step held between 0 and 100 (this
 found an overflow at `i16::MAX`), read and set on that bus only, nothing
 run without a bus, nothing written to a screen that does not say its
-level. `tests/ddc_test.sh`: ddcutil in the base set, i2c-dev at boot, the
+level, `VCP 10 ERR` on a failing exit unsupported (any other failure
+kept), a step of 0 writing the level read, a set and a step writing to
+the bus they read though the connector's link moved between. The CLI's
+parser takes `-5`, `+5`, `40` and nothing as the value (`try_parse_from`).
+`tests/ddc_test.sh`: ddcutil in the base set, i2c-dev at boot, the
 rule's class match (a GPU's class matches, a SMBus never does), no
 display-number or scan options, the command wired.
 

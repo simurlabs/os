@@ -49,6 +49,9 @@ pub enum Error {
         program: String,
         code: Option<i32>,
         stderr: String,
+        /// What it printed before it failed: some programs say why there
+        /// (`ddcutil --brief`'s `VCP 10 ERR`). Empty when unknown.
+        stdout: String,
     },
     #[error("{0}")]
     Invalid(String),
