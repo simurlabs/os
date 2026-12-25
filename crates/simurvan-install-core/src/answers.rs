@@ -125,6 +125,8 @@ pub const RESERVED: &[&str] = &[
     "greeter",
     "groups",
     "http",
+    // ADR 0320: ddcutil's group for the I2C buses (ADR 0314).
+    "i2c",
     "input",
     "kmem",
     "kvm",
@@ -694,6 +696,8 @@ mod tests {
             // ADR 0221: the image's fwupd and passim users.
             "fwupd",
             "passim",
+            // ADR 0320: ddcutil's i2c group (ADR 0314).
+            "i2c",
         ] {
             assert!(check_username(u).is_err(), "{u}");
         }

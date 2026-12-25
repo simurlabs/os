@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (i2c is a name the system uses; ADR 0320)
+
+- The installer refuses `i2c` as a user name: since the brightness of external screens (ADR 0314) the system has a group of that name, and the ISO would not build.
+- Tests: `crates/simurvan-install-core/src/answers.rs`.
+
 ### Added (An external screen's brightness in the Display panel; ADR 0317)
 
 - Choose a screen on a cable in the Display panel and it has its own Brightness slider, under "Use this screen". It shows only once the screen said its level, and a drag sends at most five changes a second, ending exactly where you let go.
