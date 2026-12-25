@@ -133,6 +133,12 @@ ShellRoot {
             shellRoot.polkitHere = false;
             polkitFallback.running = true;
         }
+        // Be the agent again (the watchdog, once it has stopped the agent
+        // that stood in): the agent is made afresh and registers.
+        function polkitBack(): void {
+            shellRoot.polkitHere = false;
+            Qt.callLater(() => shellRoot.polkitHere = true);
+        }
         // A page inside the menu: appearance (ADR 0195).
         function menu(page: string): void {
             Ui.page = "";

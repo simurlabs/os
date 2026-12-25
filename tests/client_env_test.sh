@@ -387,11 +387,19 @@ case $1 in
             : >"$WORK/qs-up"
         fi
         ;;
+    1)
+        # Started from elsewhere during the back-off (Graphite on #380).
+        if [[ -e $WORK/late-start ]]; then
+            rm -f -- "$WORK/late-start"
+            : >"$WORK/qs-up"
+        fi
+        ;;
     *) ;;
 esac
 S
 cat >"$sbin/qs" <<'S'
 #!/usr/bin/env bash
+if [[ $* == *" ipc call "* ]]; then echo "qs $*" >>"$WORK/order"; exit 0; fi
 echo "qs $*" >>"$WORK/starts"
 echo "qs" >>"$WORK/order"
 : >"$WORK/qs-up"
@@ -399,7 +407,7 @@ S
 chmod +x "$sbin"/*
 up() { # up CRASHES: a fresh session, its shell up
     fresh
-    rm -rf -- "$work"/{sleeps,starts,crashes,qs-up,desktop-gone,other-start,run,order}
+    rm -rf -- "$work"/{sleeps,starts,crashes,qs-up,desktop-gone,other-start,late-start,run,order}
     mkdir -p "$work/run"
     echo "$1" >"$work/crashes"
     : >"$work/qs-up"
@@ -448,6 +456,15 @@ up 1
 : >"$work/other-start"
 SW
 check "RX-UI-11: a shell started again from elsewhere is left alone" bash -c '[[ ! -e $1/starts && ! -e $1/run/simurvan-handoff-done ]]' _ "$work"
+
+# Graphite on #380: a shell started from elsewhere during the back-off,
+# while hyprpolkitagent stood in: hyprpolkitagent stops and that shell is
+# asked to be the agent again (it may have tried while the other held it).
+up 1
+: >"$work/late-start"
+SW
+check "0323 (Graphite on #380): a shell started from elsewhere in the back-off is left alone" test ! -e "$work/starts"
+check "0323 (Graphite on #380): ... hyprpolkitagent stops and that shell is asked to be the agent again" bash -c '[[ $(grep -E "hyprpolkitagent|ipc call" "$1/order" | paste -sd ,) == "systemctl --user start hyprpolkitagent.service,systemctl --user stop hyprpolkitagent.service,qs -p /usr/share/simurvan/shell ipc call shell polkitBack" ]]' _ "$work"
 
 echo "$PASS passed, $FAIL failed"
 ((FAIL == 0))

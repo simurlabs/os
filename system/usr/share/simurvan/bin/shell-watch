@@ -111,8 +111,13 @@ supervise() {
         note "the desktop shell stopped; starting it again in $delay s"
         sleep "$delay"
         desktop_up || return 0
-        running && continue
         agent stop
+        if running; then
+            # Started from elsewhere meanwhile: it may have tried to be the
+            # agent while hyprpolkitagent was (Graphite on #380).
+            timeout 3 qs -p "$SHELL_DIR" ipc call shell polkitBack >/dev/null 2>&1 || true
+            continue
+        fi
         starts+=("$SECONDS")
         # The login's handoff is over: the shell started again draws no
         # second cover (HandoffCover.qml reads this mark).

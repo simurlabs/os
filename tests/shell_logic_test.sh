@@ -689,6 +689,7 @@ check "ADR 0323 (Greptile on #380): the field takes the keyboard when a password
 # Greptile on #380: a shell that runs but draws nothing is told by its
 # watchdog to give up being the agent, and hyprpolkitagent asks instead.
 check "ADR 0323 (Greptile on #380): the shell gives up being the agent when told (polkitAway)" bash -c 'grep -qF "active: shellRoot.polkitHere" "$1" && grep -qF "function polkitAway(): void" "$1" && grep -qF "shellRoot.polkitHere = false;" "$1"' _ "$ROOT/shell/shell.qml"
+check "ADR 0323 (Graphite on #380): the shell becomes the agent again when asked (polkitBack)" bash -c 'grep -qF "function polkitBack(): void" "$1" && grep -qF "Qt.callLater(() => shellRoot.polkitHere = true)" "$1"' _ "$ROOT/shell/shell.qml"
 check "ADR 0323: the card takes the keyboard while it asks, and only then" grep -qF 'WlrLayershell.keyboardFocus: asking ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None' "$P"
 check "ADR 0323: Enter allows, Esc cancels, the field empties on each" bash -c 'grep -qF "onAccepted: win.allow()" "$1" && grep -qF "Keys.onEscapePressed: win.cancel()" "$1" && [ "$(grep -c "pass.text = \"\"" "$1")" -ge 2 ] && grep -qF "win.flow.submit(p)" "$1" && grep -qF "cancelAuthenticationRequest()" "$1"' _ "$P"
 # Saman (2026-12-25 16:54): the person glyph beside the name, always; no

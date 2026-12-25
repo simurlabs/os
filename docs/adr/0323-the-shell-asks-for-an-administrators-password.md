@@ -37,6 +37,10 @@ dependency, the service on by default).
      hyprpolkitagent, and stops it just before it starts the shell again,
      so the shell is the agent again; when it gives the shell up, or the
      shell never drew, hyprpolkitagent is left running for the session.
+     A shell started from elsewhere during the watchdog's back-off may
+     have tried to be the agent while hyprpolkitagent was: the watchdog
+     stops hyprpolkitagent and asks that shell, by IPC (`polkitBack`), to
+     make its agent afresh (Graphite on #380).
    - A shell that runs but draws nothing (ADR 0036) would hold the agent
      and ask on a card no one sees: the watchdog first tells it, by IPC
      (`polkitAway`), to give up being the agent (the agent is made in a
@@ -87,11 +91,12 @@ dependency, the service on by default).
   source checks (the agent and its card, the fallback and no start of
   hyprpolkitagent in the desktop, the keyboard only while asking and the
   field's focus, Enter, Esc and the emptied field, a fresh field for each
-  request, `polkitAway`, the glyph and never a picture or letter);
+  request, `polkitAway` and `polkitBack`, the glyph and never a picture or letter);
   `tests/client_env_test.sh` (the watchdog: no other agent while the
   shell is up; hyprpolkitagent while it is down, stopped just before it
   starts again; left running when it is given up; a shell that never
-  drew told to give up being the agent first);
+  drew told to give up being the agent first; a shell started from
+  elsewhere in the back-off asked to be the agent again);
   `tests/hypr_lua_check.py` (the helpers the desktop starts).
 
 Not checked: a real polkit request on an installed system (the sandbox
