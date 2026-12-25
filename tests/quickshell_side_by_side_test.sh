@@ -53,8 +53,11 @@ check "the PKGBUILD carries this patch, by its sum" grep -q "'$sum'" "$PKGBUILD"
 check "... in its sources" grep -qE '^ +side-by-side\.patch\)$' "$PKGBUILD"
 check "... applied in prepare()" grep -qxF '	patch -Np1 --no-backup-if-mismatch -i ../side-by-side.patch' "$PKGBUILD"
 check "... with a new pkgrel (another build of 0.3.2)" grep -qx 'pkgrel=1.3' "$PKGBUILD"
+check "the source is the tag from git, never the forge's remade archive, with makepkg's sum for it" \
+    bash -c 'grep -qF "source=(\"\$pkgname::git+\$url.git#tag=v\$pkgver\"" "$1" && grep -qF "sha256sums=('"'"'eeef0482d592600f02d62b92f06656022ec8f1d86cfadd575fc76d222b93f4e8'"'"'" "$1" && ! grep -q "archive/v" "$1"' _ "$PKGBUILD"
+check "... git to fetch it" bash -c 'sed -n "/^makedepends=(/,/)/p" "$1" | grep -qw git' _ "$PKGBUILD"
 check "the flow exposes the reader to QML" \
-    bash -c 'for p in readerActive readerMessage readerIsError readerStopped; do grep -q "Q_PROPERTY(.* $p READ" "$1" || exit 1; done' _ "$PATCH"
+    bash -c 'for p in readerActive readerMessage readerIsError readerStopped isRefused; do grep -q "Q_PROPERTY(.* $p READ" "$1" || exit 1; done' _ "$PATCH"
 
 echo "quickshell side by side: $PASS passed, $FAIL failed"
 ((FAIL == 0))

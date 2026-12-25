@@ -54,8 +54,10 @@ password.
    conversations. An error before anything else is PAM saying why it
    refuses, never a reader; a conversation refused before it asks anything
    is started once more, and when that is refused too the request is
-   refused (`Refused`: PAM's words stay on the card, nothing more starts),
-   so a locked account never makes the agent spin.
+   refused (`Refused`, `AuthFlow.isRefused`: PAM's words stay on the card
+   in place of any old "That password did not work", Allow is off, nothing
+   more starts), so a locked account never makes the agent spin and never
+   asks for a retry it cannot take (Greptile on #384).
 3. **The plan is its own code**: which conversation to start, cancel or
    finish is `sidebyside.hpp`, the standard library only; `AuthFlow` only
    carries it out with polkit sessions and keeps its properties. The
@@ -97,6 +99,10 @@ password.
   the first moment; without one, nothing changes.
 - Two polkit-agent-helper processes run for a request while a reader
   reads.
+- Quickshell is built from its v0.3.2 tag in git, not the forge's archive:
+  the forge made that archive again (another top directory, another sum),
+  which stopped the aarch64 build; the tag's commit never changes, and its
+  sum is makepkg's for a tag.
 - The patch is Simurvan's to carry on each Quickshell update; its plan is
   tested on its own, the rest is checked by compiling the build.
 - Not checked: a real reader and polkitd (the sandbox has neither); the

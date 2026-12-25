@@ -58,16 +58,21 @@ depends=(cpptrace libcpptrace.so
          wayland libwayland-client.so)
 makedepends=(cli11
              cmake
+             git
              ninja
              qt6-shadertools
              spirv-tools
              vulkan-headers
              wayland-protocols)
-_archive="$pkgname-$pkgver"
-source=("$_archive.tar.gz::$url/archive/v$pkgver.tar.gz"
+# The tag, from git, not the forge's archive: its archive of v0.3.2 is
+# made again from time to time (another top directory, other bytes, so
+# another sum: the build stopped on it on 2026-12-26), while the tag is the
+# same commit for good (4f508be500dea6e5732cc3d50382a0048b17e7b1). Its sum
+# is makepkg's for a tag: sha256 of `git archive --format tar v0.3.2`.
+source=("$pkgname::git+$url.git#tag=v$pkgver"
         side-by-side.patch)
-sha256sums=('f14115a73c9fff6aa6399f924b632e88c3ce2cead2657f814a7825341f35baad'
-            'a5e67702874e0aaa508bb883b43ec6761a8ea421440a81a3d922640bb9e406f0')
+sha256sums=('eeef0482d592600f02d62b92f06656022ec8f1d86cfadd575fc76d222b93f4e8'
+            'd82267dfa113714e41371dbe35c0275a5ce84604fc08c1e284572a7929c4be17')
 
 prepare() {
 	cd "$pkgname" || return 1

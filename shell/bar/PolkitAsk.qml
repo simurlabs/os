@@ -270,10 +270,10 @@ PanelWindow {
                 visible: text !== ""
                 // A finger not known says so first; then a wrong password; then
                 // the reader's line; then what PAM said.
-                readonly property bool fromReader: win.reader.words !== "" && (win.reader.wrong || !(win.flow && win.flow.failed))
-                text: fromReader ? win.reader.words : win.flow ? PolkitAsk.note(win.flow.failed, win.flow.supplementaryMessage, win.flow.supplementaryIsError) : ""
+                readonly property bool fromReader: win.reader.words !== "" && !(win.flow && win.flow.isRefused) && (win.reader.wrong || !(win.flow && win.flow.failed))
+                text: fromReader ? win.reader.words : win.flow ? PolkitAsk.note(win.flow.failed, win.flow.supplementaryMessage, win.flow.supplementaryIsError, !!win.flow.isRefused) : ""
                 font.pixelSize: 12
-                color: (fromReader ? win.reader.wrong : win.flow && (win.flow.failed || win.flow.supplementaryIsError)) ? Theme.danger : Theme.subtext
+                color: (fromReader ? win.reader.wrong : win.flow && (win.flow.failed || win.flow.isRefused || win.flow.supplementaryIsError)) ? Theme.danger : Theme.subtext
                 wrapMode: Text.WordWrap
                 Accessible.role: Accessible.AlertMessage
             }
@@ -291,6 +291,8 @@ PanelWindow {
                 Button {
                     text: "Allow"
                     primary: true
+                    // Nothing to allow with once PAM refused (a locked account).
+                    enabled: !(win.flow && win.flow.isRefused)
                     onClicked: win.allow()
                 }
             }

@@ -678,6 +678,7 @@ ok("0323: the polkit message as the thing done", what("Authentication is require
 ok("0323: another message kept, trimmed", what("  Manage   the drives! ") === "Manage the drives" && what("") === "Make a change to the system" && what(null) === "Make a change to the system");
 ok("0323: who answers by the name they go by, else the account", who({ displayName: "Saman Shirdel", string: "saman" }) === "Saman Shirdel" && who({ displayName: " ", string: "saman" }) === "saman" && who(null) === "");
 ok("0323: a wrong password said plainly; else what PAM said", note(true, "", false) === "That password did not work. Try again." && note(false, "Place your finger on the reader", false) === "Place your finger on the reader" && note(false, "", false) === "");
+ok("0327 (Greptile on #384): PAM refused (a locked account): its words, never an old wrong password", note(true, "The account is locked due to 3 failed logins.", true, true) === "The account is locked due to 3 failed logins." && note(true, "", false, true) === "This account cannot allow changes right now." && note(true, "", false, false) === "That password did not work. Try again.");
 ')
 P=$ROOT/shell/bar/PolkitAsk.qml
 check "ADR 0323: the shell is the polkit agent, its card on every screen" bash -c 'grep -qF "sourceComponent: PolkitAgent {}" "$1" && grep -qF "flow: polkit.item ? polkit.item.flow : null" "$1"' _ "$ROOT/shell/shell.qml"
@@ -714,6 +715,7 @@ check "ADR 0327: the password field is always there, never swapped for the reade
 check "ADR 0327: the glyph breathes only while it waits, and never with reduced motion" grep -qF 'running: win.reader.glyph && !win.reader.wrong && !Theme.reducedMotion' "$P"
 check "ADR 0327: a finger not known holds the danger colour two seconds (pam_fprintd asks again at once)" bash -c 'grep -qF "interval: 2000" "$1" && grep -qF "readonly property var reader: hold.running && readerNow.glyph && readerHeld ? readerHeld : readerNow" "$1" && grep -qF "hold.stop();" "$1"' _ "$P"
 check "ADR 0327 (Greptile on #384): typed text stops short of the reader and the layout (Field.endInset)" bash -c 'grep -qF "anchors.rightMargin: 8 + root.endInset" "$1" && grep -qF "endInset: fieldEnd.width + 8" "$2" && grep -qF "id: fieldEnd" "$2" && [ "$(sed -n "/id: fieldEnd/,/^                    }/p" "$2" | grep -cE "name: \"fingerprint\"|Keyboard.currentShort")" = 2 ]' _ "$ROOT/shell/components/Field.qml" "$P"
+check "ADR 0327 (Greptile on #384): a refused request shows PAM's words, the reader's line gives way, and Allow is off" bash -c 'grep -qF "win.flow.supplementaryIsError, !!win.flow.isRefused)" "$1" && grep -qF "!(win.flow && win.flow.isRefused) && (win.reader.wrong" "$1" && grep -qF "enabled: !(win.flow && win.flow.isRefused)" "$1"' _ "$P"
 check "ADR 0327: a finger not known turns the field's edge the danger colour" grep -qF 'border.color: win.reader.wrong ? Theme.danger : pass.input.activeFocus ? Theme.accent : Theme.border' "$P"
 
 # ---- ADR 0322: the chosen screen's facts on the map card

@@ -29,13 +29,18 @@ function who(identity) {
     return d !== "" ? d : String(identity.string || "");
 }
 
-// The line under the field: a wrong password said plainly; else what
-// polkit's PAM conversation said (a fingerprint reader asking for a finger),
-// else nothing.
-function note(failed, message, isError) {
+// The line under the field: PAM's refusal when it refused before asking
+// anything; a wrong password said plainly; else what polkit's PAM
+// conversation said, else nothing.
+function note(failed, message, isError, refused) {
+    const m = String(message || "").trim();
+    // PAM refused before asking (a locked account, ADR 0327): its words,
+    // never an old wrong password's "Try again" (Greptile on #384).
+    if (refused)
+        return m !== "" ? m : "This account cannot allow changes right now.";
     if (failed)
         return "That password did not work. Try again.";
-    return String(message || "").trim();
+    return m;
 }
 
 // The fingerprint reader beside the password (ADR 0327). The agent reads a

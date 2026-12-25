@@ -1,5 +1,5 @@
 diff --git a/src/services/polkit/flow.cpp b/src/services/polkit/flow.cpp
-index 2a709eb..91beb5f 100644
+index 2a709eb..9e0e2dc 100644
 --- a/src/services/polkit/flow.cpp
 +++ b/src/services/polkit/flow.cpp
 @@ -45,20 +45,27 @@ void AuthFlow::setSelectedIdentity(Identity* identity) {
@@ -33,7 +33,7 @@ index 2a709eb..91beb5f 100644
  	Qt::endPropertyUpdateGroup();
  
  	emit this->authenticationRequestCancelled();
-@@ -81,39 +88,125 @@ void AuthFlow::submit(const QString& value) {
+@@ -81,39 +88,128 @@ void AuthFlow::submit(const QString& value) {
  }
  
  void AuthFlow::cancelAuthenticationRequest() {
@@ -81,6 +81,7 @@ index 2a709eb..91beb5f 100644
 +	this->bReaderMessage = QString();
 +	this->bReaderIsError = false;
 +	this->bReaderStopped = false;
++	this->bIsRefused = false;
 +	Qt::endPropertyUpdateGroup();
 +
 +	this->apply(this->plan.begin());
@@ -147,8 +148,10 @@ index 2a709eb..91beb5f 100644
 +			break;
 +		case Action::Refused:
 +			// PAM refuses before asking anything (a locked account): its
-+			// words stay (supplementaryMessage); nothing more is asked.
++			// words stay (supplementaryMessage), never an old wrong
++			// password's (Greptile on #384); nothing more is asked.
 +			Qt::beginPropertyUpdateGroup();
++			this->bIsRefused = true;
 +			this->bIsResponseRequired = false;
 +			this->bInputPrompt = QString();
 +			this->bReaderActive = false;
@@ -174,7 +177,7 @@ index 2a709eb..91beb5f 100644
  	Qt::beginPropertyUpdateGroup();
  	this->bIsResponseRequired = true;
  	this->bInputPrompt = message;
-@@ -121,43 +214,46 @@ void AuthFlow::request(const QString& message, bool echo) {
+@@ -121,43 +217,46 @@ void AuthFlow::request(const QString& message, bool echo) {
  	Qt::endPropertyUpdateGroup();
  }
  
@@ -250,7 +253,7 @@ index 2a709eb..91beb5f 100644
  }
  } // namespace qs::service::polkit
 diff --git a/src/services/polkit/flow.hpp b/src/services/polkit/flow.hpp
-index d6d7bd4..9b07e56 100644
+index d6d7bd4..45f42f9 100644
 --- a/src/services/polkit/flow.hpp
 +++ b/src/services/polkit/flow.hpp
 @@ -1,5 +1,6 @@
@@ -268,7 +271,7 @@ index d6d7bd4..9b07e56 100644
  
  namespace qs::service::polkit {
  class Session;
-@@ -82,6 +84,18 @@ class AuthFlow
+@@ -82,6 +84,22 @@ class AuthFlow
  
  	/// Indicates whether an authentication attempt has failed at least once during this authentication flow.
  	Q_PROPERTY(bool failed READ default NOTIFY failedChanged BINDABLE failed);
@@ -284,10 +287,14 @@ index d6d7bd4..9b07e56 100644
 +	/// True once a reader read for this request and has stopped (it gave up,
 +	/// or a finger was not known too often); the password still works.
 +	Q_PROPERTY(bool readerStopped READ default NOTIFY readerStoppedChanged BINDABLE readerStopped);
++	/// True once PAM refused this request before asking anything, twice in a
++	/// row (a locked account): nothing more is asked; @@supplementaryMessage
++	/// holds PAM's words, if it gave any.
++	Q_PROPERTY(bool isRefused READ default NOTIFY isRefusedChanged BINDABLE isRefused);
  	// clang-format on
  
  public:
-@@ -116,6 +130,10 @@ public:
+@@ -116,6 +134,11 @@ public:
  	[[nodiscard]] QBindable<bool> isSuccessful() { return &this->bIsSuccessful; };
  	[[nodiscard]] QBindable<bool> isCancelled() { return &this->bIsCancelled; };
  	[[nodiscard]] QBindable<bool> failed() { return &this->bFailed; };
@@ -295,10 +302,11 @@ index d6d7bd4..9b07e56 100644
 +	[[nodiscard]] QBindable<QString> readerMessage() { return &this->bReaderMessage; };
 +	[[nodiscard]] QBindable<bool> readerIsError() { return &this->bReaderIsError; };
 +	[[nodiscard]] QBindable<bool> readerStopped() { return &this->bReaderStopped; };
++	[[nodiscard]] QBindable<bool> isRefused() { return &this->bIsRefused; };
  
  	[[nodiscard]] AuthRequest* authRequest() const { return this->mRequest; };
  
-@@ -147,18 +165,27 @@ signals:
+@@ -147,18 +170,28 @@ signals:
  	void isSuccessfulChanged();
  	void isCancelledChanged();
  	void failedChanged();
@@ -313,6 +321,7 @@ index d6d7bd4..9b07e56 100644
 +	void readerMessageChanged();
 +	void readerIsErrorChanged();
 +	void readerStoppedChanged();
++	void isRefusedChanged();
  
  private:
 -	/// Start a session for the currently selected identity and the current request.
@@ -335,7 +344,7 @@ index d6d7bd4..9b07e56 100644
  	Session* currentSession = nullptr;
  	AuthRequest* mRequest = nullptr;
  	QList<Identity*> mIdentities;
-@@ -174,6 +201,10 @@ private:
+@@ -174,6 +207,11 @@ private:
  	Q_OBJECT_BINDABLE_PROPERTY(AuthFlow, bool, bIsSuccessful, &AuthFlow::isSuccessfulChanged);
  	Q_OBJECT_BINDABLE_PROPERTY(AuthFlow, bool, bIsCancelled, &AuthFlow::isCancelledChanged);
  	Q_OBJECT_BINDABLE_PROPERTY(AuthFlow, bool, bFailed, &AuthFlow::failedChanged);
@@ -343,6 +352,7 @@ index d6d7bd4..9b07e56 100644
 +	Q_OBJECT_BINDABLE_PROPERTY(AuthFlow, QString, bReaderMessage, &AuthFlow::readerMessageChanged);
 +	Q_OBJECT_BINDABLE_PROPERTY(AuthFlow, bool, bReaderIsError, &AuthFlow::readerIsErrorChanged);
 +	Q_OBJECT_BINDABLE_PROPERTY(AuthFlow, bool, bReaderStopped, &AuthFlow::readerStoppedChanged);
++	Q_OBJECT_BINDABLE_PROPERTY(AuthFlow, bool, bIsRefused, &AuthFlow::isRefusedChanged);
  	// clang-format on
  };
  } // namespace qs::service::polkit
