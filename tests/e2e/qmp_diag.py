@@ -22,6 +22,15 @@ used, as qmp_shots.py holds the first.
 With QMP_DIAG_MODE=disks (ADR 0310) it asks a live system that did come
 up which disks the install would offer: no D, and on tty2 only
 `simurvan-installer --disks` between E2E-DISKS-BEGIN and E2E-DISKS-END.
+It types nothing until the installer has the screen (ADR 0319): the
+live system is "up" at its first DHCP request, about ten seconds before
+the boot screen hands over (ADR 0070), and until then Plymouth holds tty1
+with its keyboard off (K_OFF), so Ctrl+Alt+F2 and every key after it went
+nowhere (ISO E2E on main bc78e1f1, run 51667357024: no E2E-DISKS-BEGIN on
+any stick). It looks at the screen every second (check_handoff.kind_of)
+until two screens in a row are neither the boot screen nor its night nor
+black, for at most QMP_DIAG_WAIT seconds (150: the boot screen's own
+watch hands over at 120), and says on stderr when that never came.
 
 Usage: qmp_diag.py SOCKET OUT_DIR PREFIX
 QMP_DIAG_PAUSE scales every wait (default 1; the tests use 0).
@@ -34,7 +43,39 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from check_handoff import kind_of, read_ppm  # noqa: E402
 from qmp_shots import keys_of  # noqa: E402
+
+# Screens that are still the boot (ADR 0070): the Simurgh (and its field),
+# its night, black, and the standard VGA's mode-set stripes.
+BOOT_KINDS = ("splash", "field", "night", "black", "modeset")
+
+
+def installer_up(kinds: list) -> bool:
+    """The installer has the screen (ADR 0319): the last two screens, in
+    order, are neither the boot screen nor its night nor black. One alone
+    could be a torn frame as the driver takes the screen."""
+    return len(kinds) >= 2 and all(k not in BOOT_KINDS for k in kinds[-2:])
+
+
+def wait_installer(call, tmp: str, limit: float, every: float = 1.0, clock=time.monotonic, sleep=time.sleep) -> list:
+    """Looks at the screen every `every` seconds until installer_up, for at
+    most `limit` seconds; returns the kinds seen. A screen that cannot be
+    read is left out: only screens seen decide."""
+    kinds = []
+    end = clock() + limit
+    while True:
+        r = call({"execute": "screendump", "arguments": {"filename": tmp, "format": "ppm"}})
+        if "return" in r:
+            try:
+                with open(tmp, "rb") as f:
+                    w, h, rgb = read_ppm(f.read())
+                kinds.append(kind_of(w, h, rgb)[0])
+            except (OSError, ValueError):
+                pass
+        if installer_up(kinds) or clock() >= end:
+            return kinds
+        sleep(every)
 
 # What is typed on tty2, one line each, every character one qmp_shots.py
 # can type on a US keyboard (no pipes, no semicolons).
@@ -108,6 +149,12 @@ def main() -> int:
 
         f.readline()  # greeting
         call({"execute": "qmp_capabilities"})
+        if mode == "disks":
+            wait = float(os.environ.get("QMP_DIAG_WAIT", "150"))
+            kinds = wait_installer(call, os.path.join(out, f"{prefix}-wait.ppm"), wait, every=1.0 if pause else 0.01)
+            if not installer_up(kinds):
+                last = kinds[-1] if kinds else "none read"
+                print(f"qmp_diag: the installer did not take the screen in {wait:g} s (last screen: {last}); asking anyway", file=sys.stderr)
         for cmd, wait in plan(pause, mode):
             if cmd["execute"] == "screendump":
                 name = cmd["arguments"]["filename"]

@@ -66,7 +66,25 @@ Learned from another project's watcher, and kept:
    took the name is announced again. UDisks2 leaving also forgets every
    drive opened here (one can be swapped while it is away); question ids
    keep counting up, so an old answer never matches a new question.
-6. **One worker.** The signals, the owner changes and the shell's answers
+   Only the signals of the owner looked at last count: the owner changes
+   and the signals come on two streams, so a departed owner's queued
+   removal could otherwise cancel its successor's question about a drive
+   at the same place, and anyone else on the bus could cancel one too
+   (Greptile on #373).
+   The owner found at the start is queued before any owner change is
+   forwarded (the stream of changes is opened first), so it never
+   overwrites a newer owner; an owner replaced at once, with no leaving
+   between, forgets every question and mark as a leaving does
+   (Greptile and CodeRabbit on #373).
+6. **Only the drive meant.** A path is reused when a stick is pulled out
+   and another plugged into the same port, before the removal is seen.
+   Each question keeps the drive as it was read (device, label and
+   `IdUUID`); an answer is used only while the path still holds that
+   drive, else its question is cancelled and the path looked at afresh.
+   A Mount or an Unlock tried again after `NotAuthorizedCanObtain` looks
+   first, and stops once the path holds another drive (CodeRabbit on
+   #373).
+7. **One worker.** The signals, the owner changes and the shell's answers
    are only handed, in the order they come, to one worker, which alone
    calls UDisks2 and alone holds the questions. A thread that reads
    signals never waits on a reply (a burst of signals cannot stall the
@@ -75,12 +93,12 @@ Learned from another project's watcher, and kept:
    removal finishes after it. A call UDisks2 never answers ends after
    2 min. The bus itself closing ends the watcher (exit 3), so the shell
    starts it again.
-7. **The shell's part**, `Drives.qml`: holds the drives asking (`asks`:
+8. **The shell's part**, `Drives.qml`: holds the drives asking (`asks`:
    id, device, label), the last mounted and the last refusal, and sends
    answers; a cancel takes a question away. It shows nothing yet: the prompt for a passphrase, and any
    word on a drive mounted, come in their own change, with renders first.
    Until then an encrypted drive stays locked, as before.
-8. **`udisks2`** joins the base set, in `BASE_TOOLS` until the aarch64
+9. **`udisks2`** joins the base set, in `BASE_TOOLS` until the aarch64
    copy carries it (ADR 0224). Without it the watcher waits.
 
 ## Tests
