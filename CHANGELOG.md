@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (README)
+
+- The README says what Simurvan is today, how to get it and what it needs, in a page; the list of every change lives here, in the changelog, and the old screenshots (from before the new desktop) are gone until new ones are taken.
+
 ### Added (A finger beside the password; ADR 0327)
 
 - Once a finger is set, the card that asks for an administrator's password also reads it, at the same time: the password field is ready from the first moment and the reader's glyph sits in it; whichever comes first allows the change. A finger the reader does not know turns the field's edge and the line under it to the danger colour; the password still works. Without a reader or a finger set, nothing changes. sudo in a terminal is as it was; `run0` gets the card.
