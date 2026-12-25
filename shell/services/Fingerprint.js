@@ -45,19 +45,34 @@ function next(done, stages) {
 // being taken away, a Read again after the room has closed): the service
 // only runs what step() returns.
 //
+// fprintd's own rules it keeps: enrolling a finger first deletes the print
+// that finger has (fprintd 1.94.5, fprint_device_enroll_start), so the
+// finger is chosen only from a list read just now, never one already set;
+// and a print can be saved before its last line reaches us, so whenever a
+// reading ends or is stopped without "completed", the list is read again
+// and a print found there is dealt with like any other.
+//
 // state:
 //   ""          closed
+//   "checking"  fprintd-list runs; then says why: "open" (to choose the
+//               finger), "ended" (the reading ended without completed),
+//               "leave" or "hidden" (it was stopped by Esc or by another
+//               surface)
+//   "unlisted"  the list could not be read on opening; nothing started
+//   "full"      every finger is set; nothing started
 //   "starting"  fprintd-enroll started, the reader not yet waiting
 //   "reading"   the reader waits for the next touch
 //   "retry"     the last touch was not used (why says why)
+//   "stopping"  fprintd-enroll is being stopped; then: "leave" or "hidden"
 //   "read"      the print is complete and saved by fprintd, not yet set
-//   "removing"  fprintd-delete runs for that print; then says what follows:
-//               "again" (read the finger again), "leave" (close once it is
-//               gone) or "hidden" (the room was closed by another surface)
+//   "removing"  fprintd-delete runs for that finger; then: "again" (read it
+//               again), "leave" (close once it is gone), "hidden" (the room
+//               was closed by another surface) or "ended" (a reading that
+//               ended unsure; the room says it stopped)
 //   "kept"      taking the print away failed: it is still saved
-//   "failed"    the reading ended without a print; nothing is saved
-// A state is { state, then, done, why }.
-var closed = { state: "", then: "", done: 0, why: "" };
+//   "failed"    the reading ended and no print is saved
+// A state is { state, then, done, why, finger }.
+var closed = { state: "", then: "", done: 0, why: "", finger: "" };
 
 function running(state) {
     return state === "starting" || state === "reading" || state === "retry";
@@ -65,21 +80,52 @@ function running(state) {
 
 // step(s, ev, stages): the next state and the actions to run, in order:
 // "show" (open the room), "close" (close it; only ever with state ""),
-// "enrol" (start fprintd-enroll), "stop" (stop it), "remove" (start
-// fprintd-delete for the print), "list" (read the fingers set again),
-// "warn" (say the print could not be taken away, the room being closed).
-// ev: { kind: "open" | "line" | "enrolEnded" | "set" | "again" | "leave"
-//       | "hidden" | "removed", line, ok }
+// "list" (run fprintd-list; its result comes back as "listed"), "enrol"
+// (start fprintd-enroll for s.finger), "stop" (stop it; its end comes back
+// as "enrolEnded"), "remove" (fprintd-delete for s.finger; "removed"),
+// "warn" (say a print could not be taken away, the room being closed).
+// ev: { kind: "open" | "listed" | "line" | "enrolEnded" | "set" | "again"
+//       | "leave" | "hidden" | "removed", fingers, line, ok }
 function step(s, ev, stages) {
     const n = Math.max(1, stages | 0);
     const st = s.state;
     const k = ev.kind;
-    const to = (state, extra) => Object.assign({ state: state, then: "", done: s.done, why: "" }, extra || {});
+    const to = (state, extra) => Object.assign({ state: state, then: "", done: s.done, why: "", finger: s.finger }, extra || {});
     const out = (next, actions) => ({ next: next, actions: actions || [] });
-    const reading = () => out(to("starting", { done: 0 }), ["enrol"]);
+    const shut = k === "leave" ? ["close"] : [];
+    // The way out of a state where nothing is saved and nothing runs.
+    const leaveNow = () => out(closed, shut);
 
     if (k === "open")
-        return st === "" ? out(to("starting", { done: 0 }), ["show", "enrol"]) : out(s);
+        return st === "" ? out(to("checking", { then: "open", done: 0, finger: "" }), ["show", "list"]) : out(s);
+
+    if (k === "listed") {
+        if (st !== "checking")
+            return out(s);
+        const ok = ev.ok === true;
+        const has = ok && (ev.fingers || []).indexOf(s.finger) >= 0;
+        if (s.then === "open") {
+            if (!ok)
+                return out(to("unlisted"));
+            const f = nextFinger(ev.fingers);
+            if (f === "")
+                return out(to("full"));
+            return out(to("starting", { done: 0, finger: f }), ["enrol"]);
+        }
+        if (s.then === "ended") {
+            if (has)
+                return out(to("read", { done: n }));
+            if (ok)
+                return out(to("failed", { why: s.why }));
+            // Unsure: take away whatever may be there, then say it stopped.
+            return out(to("removing", { then: "ended", why: s.why }), ["remove"]);
+        }
+        // Stopped by Esc or another surface: nothing may stay.
+        if (ok && !has)
+            return out(closed, s.then === "leave" ? ["close"] : []);
+        return out(to("removing", { then: s.then }), ["remove"]);
+    }
+
     if (k === "line") {
         if (!running(st))
             return out(s);
@@ -94,30 +140,49 @@ function step(s, ev, stages) {
             return out(to("retry", { why: e.why }));
         if (e.kind === "done")
             return out(to("read", { done: n }));
-        return out(to("failed", { why: e.why }));
+        // fprintd says it failed; whether a print stayed is read once the
+        // reading has ended.
+        return out(to(st, { why: e.why }));
     }
-    if (k === "enrolEnded")
-        return running(st) ? out(to("failed")) : out(s);
+
+    if (k === "enrolEnded") {
+        if (running(st))
+            return out(to("checking", { then: "ended", why: s.why }), ["list"]);
+        if (st === "stopping")
+            return out(to("checking", { then: s.then }), ["list"]);
+        return out(s);
+    }
+
     if (k === "set")
         return st === "read" || st === "kept" ? out(closed, ["close", "list"]) : out(s);
+
     if (k === "again") {
         if (st === "read" || st === "kept")
             return out(to("removing", { then: "again" }), ["remove"]);
         if (st === "failed")
-            return reading();
+            return out(to("starting", { done: 0 }), ["enrol"]);
+        if (st === "unlisted")
+            return out(to("checking", { then: "open", finger: "" }), ["list"]);
         return out(s);
     }
+
     if (k === "leave" || k === "hidden") {
+        const then = k === "leave" ? "leave" : "hidden";
         if (running(st))
-            return out(closed, k === "leave" ? ["stop", "close"] : ["stop"]);
+            return out(to("stopping", { then: then }), ["stop"]);
         if (st === "read" || st === "kept")
-            return out(to("removing", { then: k === "leave" ? "leave" : "hidden" }), ["remove"]);
-        if (st === "removing")
-            return k === "hidden" ? out(to("removing", { then: "hidden" })) : out(s);
-        if (st === "failed")
-            return out(closed, k === "leave" ? ["close"] : []);
+            return out(to("removing", { then: then }), ["remove"]);
+        if (st === "checking" && s.then === "open")
+            return leaveNow();
+        // Already on the way out, or waiting on a check or a removal: Esc
+        // waits; another surface only means the room will not come back.
+        if (st === "checking" || st === "stopping" || st === "removing")
+            return k === "hidden" ? out(to(st, { then: s.then === "again" || s.then === "ended" || s.then === "leave" ? "hidden" : s.then, why: s.why })) : out(s);
+        if (st === "failed" || st === "full" || st === "unlisted")
+            return leaveNow();
         return out(s);
     }
+
     if (k === "removed") {
         if (st !== "removing")
             return out(s);
@@ -125,6 +190,8 @@ function step(s, ev, stages) {
             return s.then === "hidden" ? out(closed, ["warn", "list"]) : out(to("kept", { done: n }), ["list"]);
         if (s.then === "again")
             return out(to("starting", { done: 0 }), ["list", "enrol"]);
+        if (s.then === "ended")
+            return out(to("failed", { why: s.why }), ["list"]);
         return out(closed, s.then === "leave" ? ["close", "list"] : ["list"]);
     }
     return out(s);
@@ -133,8 +200,14 @@ function step(s, ev, stages) {
 // The room's two lines for where it is: [heading, the line under it].
 function words(state, done, stages, why, finger) {
     const name = fingerName(finger);
-    if (state === "starting")
+    if (state === "starting" || state === "checking" && name === "")
         return ["Getting the reader ready", name];
+    if (state === "checking" || state === "stopping")
+        return ["Stopping the reader", name];
+    if (state === "unlisted")
+        return ["The prints set could not be read", "Nothing was started. Read again to ask once more"];
+    if (state === "full")
+        return ["Every finger is set", "All ten prints are kept"];
     if (state === "read")
         return ["Your whole print is read", name];
     if (state === "removing")

@@ -81,6 +81,19 @@ Approved on renders sent on 2026-12-25 (18:15 to 18:38).
    the room closed, and a new fprintd-enroll starts only after the one
    before has ended (Graphite and Greptile on #382).
 
+   fprintd's own rules are kept (CodeRabbit on #382). Enrolling a finger
+   first deletes the print that finger has (fprintd 1.94.5,
+   `fprint_device_enroll_start`), so the room chooses the finger only from
+   a list fprintd-list gives as it opens, never an older one, and a list
+   that fails starts nothing ("The prints set could not be read", Read
+   again asks once more); every finger set starts nothing either. And a
+   print can be saved before its last line reaches the room, so a reading
+   that ends without "completed", or is stopped by Esc or another surface,
+   is checked against the list once fprintd-enroll has ended: a print found
+   is read (Set or Read again) or, when leaving, taken away; with the list
+   unanswered, whatever may be there is taken away. The room's buttons
+   never keep the keyboard, so Enter is always Set and R always Read again.
+
    **Set and Read again**: once fprintd says the print is complete the two
    buttons show side by side (Enter sets, R reads again). Set keeps the
    print and closes the room. Read again takes the print just made away

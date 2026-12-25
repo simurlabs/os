@@ -181,18 +181,26 @@ PanelWindow {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 10
                     opacity: Fingerprint.canAgain ? 1 : 0
-                    enabled: opacity > 0
+                    enabled: Fingerprint.canAgain
                     Behavior on opacity {
                         enabled: !Theme.reducedMotion
                         NumberAnimation {
                             duration: Theme.motionFast
                         }
                     }
+                    // The room's keys are the room's (Enter sets, R reads
+                    // again, Esc leaves): a button never keeps the keyboard,
+                    // so Enter means Set whatever was clicked or tabbed
+                    // before (CodeRabbit on #382).
                     Button {
                         text: "Read again"
                         implicitWidth: 132
                         implicitHeight: 40
-                        onClicked: Fingerprint.again()
+                        activeFocusOnTab: false
+                        onClicked: {
+                            keys.forceActiveFocus();
+                            Fingerprint.again();
+                        }
                     }
                     Button {
                         text: "Set"
@@ -200,7 +208,11 @@ PanelWindow {
                         implicitWidth: 132
                         implicitHeight: 40
                         visible: Fingerprint.canSet
-                        onClicked: Fingerprint.set()
+                        activeFocusOnTab: false
+                        onClicked: {
+                            keys.forceActiveFocus();
+                            Fingerprint.set();
+                        }
                     }
                 }
             }

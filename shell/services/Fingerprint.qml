@@ -27,8 +27,8 @@ Singleton {
     // The room (Fingerprint.js's step() keeps it: one state, and only the
     // actions a step returns run): the finger being set, where it is, the
     // stages read, and why the last touch was not used.
-    property string finger: ""
     property var room: Logic.closed
+    readonly property string finger: room.finger
     readonly property string state: room.state
     readonly property int done: room.done
     readonly property string why: room.why
@@ -38,10 +38,11 @@ Singleton {
     readonly property var lines: Logic.words(state, done, steps, why, finger)
     // What the person can do now.
     readonly property bool canSet: state === "read" || state === "kept"
-    readonly property bool canAgain: state === "read" || state === "kept" || state === "failed"
+    readonly property bool canAgain: state === "read" || state === "kept" || state === "failed" || state === "unlisted"
 
     function dispatch(ev) {
-        const r = Logic.step(root.room, ev, root.steps);
+        const was = root.room;
+        const r = Logic.step(was, ev, root.steps);
         root.room = r.next;
         for (const a of r.actions) {
             if (a === "show")
@@ -57,18 +58,15 @@ Singleton {
             else if (a === "list")
                 root.list();
             else if (a === "warn")
-                Quickshell.execDetached(["notify-send", "--app-name=Simurvan", "The fingerprint is still kept", Logic.fingerName(root.finger) + " could not be taken away. fprintd-delete " + root.user + " -f " + root.finger + " removes it."]);
+                Quickshell.execDetached(["notify-send", "--app-name=Simurvan", "The fingerprint is still kept", Logic.fingerName(was.finger) + " could not be taken away. fprintd-delete " + root.user + " -f " + was.finger + " removes it."]);
         }
     }
 
-    // The room (Ui.fingerprintOpen): a new finger, the first not set.
+    // The room (Ui.fingerprintOpen): a new finger, the first not set in a
+    // list read now (step() chooses it once fprintd-list answers).
     function open() {
-        if (!root.hasReader || root.state !== "")
+        if (!root.hasReader)
             return;
-        const f = Logic.nextFinger(root.enrolled);
-        if (f === "")
-            return;
-        root.finger = f;
         root.dispatch({
             kind: "open"
         });
@@ -160,11 +158,23 @@ Singleton {
             id: listerOut
         }
         onExited: code => {
-            root.enrolled = code === 0 ? Logic.enrolled(listerOut.text) : [];
+            // Asked again while it ran: only the run after the last change
+            // counts, for the menu and for the room.
             if (root.listNext) {
                 root.listNext = false;
                 lister.running = true;
+                return;
             }
+            const ok = code === 0;
+            const set = ok ? Logic.enrolled(listerOut.text) : [];
+            // A list that failed says nothing: the fingers known stay.
+            if (ok)
+                root.enrolled = set;
+            root.dispatch({
+                kind: "listed",
+                ok: ok,
+                fingers: set
+            });
         }
     }
     Process {

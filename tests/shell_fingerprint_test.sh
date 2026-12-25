@@ -67,39 +67,89 @@ ok("0325: a finger already set, said plainly", words("failed", 2, 12, "duplicate
 
 // The steps of the room (step()): every action the room takes comes from one.
 const run = (evs, stages) => { let s = closed, acts = []; for (const e of evs) { const r = step(s, e, stages || 10); s = r.next; acts.push(r.actions.join(",")); } return { s: s, acts: acts }; };
+const last = (evs) => run(evs).acts.pop();
 const L = l => ({ kind: "line", line: "Enroll result: " + l });
-const toRead = [{ kind: "open" }, { kind: "line", line: "Enrolling right-index-finger finger." }].concat(Array(9).fill(L("enroll-stage-passed")), [L("enroll-completed")]);
+const listed = (f) => ({ kind: "listed", ok: true, fingers: f || [] });
+const unlisted = { kind: "listed", ok: false, fingers: [] };
+const opened = [{ kind: "open" }, listed([])];
+const toRead = opened.concat([{ kind: "line", line: "Enrolling right-index-finger finger." }], Array(9).fill(L("enroll-stage-passed")), [L("enroll-completed")]);
+const R = (more) => toRead.concat(more);
+
+// Opening: the finger comes from a list read now (CodeRabbit on #382:
+// fprintd deletes the print of a finger when enrolling it, so a set finger must
+// never be chosen from a list that is old, empty for want of an answer, or
+// failed).
 let r = run([{ kind: "open" }]);
-ok("0325: opening shows the room and starts the reader", r.s.state === "starting" && r.acts[0] === "show,enrol");
+ok("0325 (#382): opening shows the room and reads the list first, the reader not yet started", r.s.state === "checking" && r.acts[0] === "show,list" && r.s.finger === "");
+r = run([{ kind: "open" }, listed(["right-index-finger", "left-index-finger"])]);
+ok("0325 (#382): ... then reads the first finger not set", r.s.state === "starting" && r.s.finger === "right-thumb" && r.acts.pop() === "enrol");
+r = run([{ kind: "open" }, unlisted]);
+ok("0325 (#382): a list that failed starts nothing and says so", r.s.state === "unlisted" && r.acts.pop() === "" && words("unlisted", 0, 10, "", "")[0] === "The prints set could not be read");
+ok("0325 (#382): ... Read again asks once more; Esc leaves", last([{ kind: "open" }, unlisted, { kind: "again" }]) === "list" && last([{ kind: "open" }, unlisted, { kind: "leave" }]) === "close");
+ok("0325 (#382): every finger set: nothing starts", run([{ kind: "open" }, listed(fingers)]).s.state === "full" && last([{ kind: "open" }, listed(fingers)]) === "");
+ok("0325 (#382): a list that was not asked for changes nothing", run([listed([])]).s.state === "" && run(R([listed([])])).s.state === "read");
+ok("0325: Esc while the list is read: the room closes, nothing started", last([{ kind: "open" }, { kind: "leave" }]) === "close" && run([{ kind: "open" }, { kind: "leave" }, listed([])]).s.state === "");
+
 r = run(toRead);
 ok("0325: the stages lead to the print read, whole", r.s.state === "read" && r.s.done === 10 && read(r.s.done, 10) === 5);
-ok("0325: stages never complete the print before fprintd does", run([{ kind: "open" }].concat(Array(14).fill(L("enroll-stage-passed")))).s.done === 9);
-ok("0325: a touch not used: retry, then reading again", run([{ kind: "open" }, L("enroll-finger-not-centered")]).s.why === "finger-not-centered" && run([{ kind: "open" }, L("enroll-retry-scan"), L("enroll-stage-passed")]).s.state === "reading");
-ok("0325: the reader ending without a print: failed, nothing to take away", run([{ kind: "open" }, { kind: "enrolEnded" }]).s.state === "failed" && run([{ kind: "open" }, { kind: "enrolEnded" }, { kind: "leave" }]).acts.pop() === "close");
-ok("0325: Set keeps the print and closes", run(toRead.concat([{ kind: "set" }])).s.state === "" && run(toRead.concat([{ kind: "set" }])).acts.pop() === "close,list");
+ok("0325: stages never complete the print before fprintd does", run(opened.concat(Array(14).fill(L("enroll-stage-passed")))).s.done === 9);
+ok("0325: a touch not used: retry, then reading again", run(opened.concat([L("enroll-finger-not-centered")])).s.why === "finger-not-centered" && run(opened.concat([L("enroll-retry-scan"), L("enroll-stage-passed")])).s.state === "reading");
+
+// The reading ending without "completed" (CodeRabbit on #382: fprintd may
+// have saved the print before its line came): the list says which.
+r = run(opened.concat([L("enroll-stage-passed"), { kind: "enrolEnded" }]));
+ok("0325 (#382): a reading that ends is checked against the list", r.s.state === "checking" && r.s.then === "ended" && r.acts.pop() === "list");
+ok("0325 (#382): ... no print there: failed, Read again reads the same finger", run(opened.concat([{ kind: "enrolEnded" }, listed([])])).s.state === "failed" && last(opened.concat([{ kind: "enrolEnded" }, listed([]), { kind: "again" }])) === "enrol");
+ok("0325 (#382): ... the print there: it is read, Set or Read again", run(opened.concat([{ kind: "enrolEnded" }, listed(["right-index-finger"])])).s.state === "read");
+ok("0325 (#382): ... the list unanswered: whatever may be there is taken away, then it says it stopped", last(opened.concat([{ kind: "enrolEnded" }, unlisted])) === "remove" && run(opened.concat([{ kind: "enrolEnded" }, unlisted, { kind: "removed", ok: true }])).s.state === "failed");
+ok("0325: the failure fprintd gives keeps its reason through the check", run(opened.concat([L("enroll-data-full"), { kind: "enrolEnded" }, listed([])])).s.why === "data-full");
+
+// Leaving a reading: stopped, then checked, so nothing stays (CodeRabbit
+// on #382).
+r = run(opened.concat([{ kind: "leave" }]));
+ok("0325 (#382): Esc while reading stops the reader, the room open until it has stopped", r.s.state === "stopping" && r.s.then === "leave" && r.acts.pop() === "stop");
+ok("0325 (#382): ... stopped: the list is read", last(opened.concat([{ kind: "leave" }, { kind: "enrolEnded" }])) === "list");
+ok("0325 (#382): ... nothing saved: the room closes", last(opened.concat([{ kind: "leave" }, { kind: "enrolEnded" }, listed([])])) === "close" && run(opened.concat([{ kind: "leave" }, { kind: "enrolEnded" }, listed([])])).s.state === "");
+ok("0325 (#382): ... a print saved meanwhile: it is taken away before the room closes", last(opened.concat([{ kind: "leave" }, { kind: "enrolEnded" }, listed(["right-index-finger"])])) === "remove" && last(opened.concat([{ kind: "leave" }, { kind: "enrolEnded" }, listed(["right-index-finger"]), { kind: "removed", ok: true }])) === "close,list");
+ok("0325 (#382): another surface while reading: stopped and checked the same way, never closing twice", last(opened.concat([{ kind: "hidden" }])) === "stop" && last(opened.concat([{ kind: "hidden" }, { kind: "enrolEnded" }, listed([])])) === "");
+ok("0325: lines after the reader was asked to stop change nothing", run(opened.concat([{ kind: "leave" }, L("enroll-completed")])).s.state === "stopping");
+
+ok("0325: Set keeps the print and closes", run(R([{ kind: "set" }])).s.state === "" && last(R([{ kind: "set" }])) === "close,list");
 // Graphite and Greptile on #382: Read again, then Set before the print is
 // gone, must neither close the room nor start a reading out of view.
-r = run(toRead.concat([{ kind: "again" }, { kind: "set" }]));
+r = run(R([{ kind: "again" }, { kind: "set" }]));
 ok("0325 (#382): Read again takes the print away first; Set is refused meanwhile", r.s.state === "removing" && r.s.then === "again" && r.acts[r.acts.length - 2] === "remove" && r.acts[r.acts.length - 1] === "");
-ok("0325 (#382): ... and the same finger is read again once it is gone", run(toRead.concat([{ kind: "again" }, { kind: "set" }, { kind: "removed", ok: true }])).s.state === "starting" && run(toRead.concat([{ kind: "again" }, { kind: "removed", ok: true }])).acts.pop() === "list,enrol");
-ok("0325 (#382): Read again twice runs one removal", run(toRead.concat([{ kind: "again" }, { kind: "again" }])).acts.pop() === "");
-ok("0325 (#382): the room closed by another surface while removing: no reading starts", run(toRead.concat([{ kind: "again" }, { kind: "hidden" }, { kind: "removed", ok: true }])).s.state === "" && run(toRead.concat([{ kind: "again" }, { kind: "hidden" }, { kind: "removed", ok: true }])).acts.pop() === "list");
+ok("0325 (#382): ... and the same finger is read again once it is gone", run(R([{ kind: "again" }, { kind: "set" }, { kind: "removed", ok: true }])).s.state === "starting" && run(R([{ kind: "again" }, { kind: "removed", ok: true }])).s.finger === "right-index-finger" && last(R([{ kind: "again" }, { kind: "removed", ok: true }])) === "list,enrol");
+ok("0325 (#382): Read again twice runs one removal", last(R([{ kind: "again" }, { kind: "again" }])) === "");
+ok("0325 (#382): the room closed by another surface while removing: no reading starts", run(R([{ kind: "again" }, { kind: "hidden" }, { kind: "removed", ok: true }])).s.state === "" && last(R([{ kind: "again" }, { kind: "hidden" }, { kind: "removed", ok: true }])) === "list");
 // Greptile on #382: leaving before Set keeps nothing, and a removal that
 // fails is never silent.
-r = run(toRead.concat([{ kind: "leave" }]));
+r = run(R([{ kind: "leave" }]));
 ok("0325 (#382): leaving a read print takes it away, the room open until it is gone", r.s.state === "removing" && r.s.then === "leave" && r.acts.pop() === "remove");
-ok("0325 (#382): ... gone: the room closes", run(toRead.concat([{ kind: "leave" }, { kind: "removed", ok: true }])).acts.pop() === "close,list");
-r = run(toRead.concat([{ kind: "leave" }, { kind: "removed", ok: false }]));
+ok("0325 (#382): ... gone: the room closes", last(R([{ kind: "leave" }, { kind: "removed", ok: true }])) === "close,list");
+r = run(R([{ kind: "leave" }, { kind: "removed", ok: false }]));
 ok("0325 (#382): ... refused: the room stays and says the print is still kept", r.s.state === "kept" && r.acts.pop() === "list" && words("kept", 10, 10, "", "")[0] === "The print is still kept");
-ok("0325 (#382): from kept: Set keeps it, Read again takes it away again, leaving tries again", run(toRead.concat([{ kind: "leave" }, { kind: "removed", ok: false }, { kind: "set" }])).s.state === "" && run(toRead.concat([{ kind: "leave" }, { kind: "removed", ok: false }, { kind: "again" }])).s.state === "removing" && run(toRead.concat([{ kind: "leave" }, { kind: "removed", ok: false }, { kind: "leave" }])).s.then === "leave");
-ok("0325 (#382): closed by another surface and refused: said in a notification", run(toRead.concat([{ kind: "hidden" }, { kind: "removed", ok: false }])).acts.pop() === "warn,list" && run(toRead.concat([{ kind: "hidden" }, { kind: "removed", ok: false }])).s.state === "");
-ok("0325: leaving a reading stops it; another surface stops it without closing twice", run([{ kind: "open" }, { kind: "leave" }]).acts.pop() === "stop,close" && run([{ kind: "open" }, { kind: "hidden" }]).acts.pop() === "stop");
-ok("0325: the end of a stopped reading, and its lines, change nothing", run([{ kind: "open" }, { kind: "leave" }, { kind: "enrolEnded" }, L("enroll-completed")]).s.state === "" && run([{ kind: "open" }, { kind: "leave" }, { kind: "enrolEnded" }]).acts.pop() === "");
-ok("0325: the room opens only when closed (not while a print is taken away)", run(toRead.concat([{ kind: "hidden" }, { kind: "open" }])).s.state === "removing");
-ok("0325: the own close of the room is nothing to it", run(toRead.concat([{ kind: "set" }, { kind: "hidden" }])).acts.pop() === "");
+ok("0325 (#382): from kept: Set keeps it, Read again takes it away again, leaving tries again", run(R([{ kind: "leave" }, { kind: "removed", ok: false }, { kind: "set" }])).s.state === "" && run(R([{ kind: "leave" }, { kind: "removed", ok: false }, { kind: "again" }])).s.state === "removing" && run(R([{ kind: "leave" }, { kind: "removed", ok: false }, { kind: "leave" }])).s.then === "leave");
+ok("0325 (#382): closed by another surface and refused: said in a notification", last(R([{ kind: "hidden" }, { kind: "removed", ok: false }])) === "warn,list" && run(R([{ kind: "hidden" }, { kind: "removed", ok: false }])).s.state === "");
+ok("0325: the end of a stopped reading, after the room closed, changes nothing", run(opened.concat([{ kind: "leave" }, { kind: "enrolEnded" }, listed([]), { kind: "enrolEnded" }, L("enroll-completed")])).s.state === "");
+ok("0325: the room opens only when closed (not while a print is taken away)", run(R([{ kind: "hidden" }, { kind: "open" }])).s.state === "removing");
+ok("0325: the own close of the room is nothing to it", last(R([{ kind: "set" }, { kind: "hidden" }])) === "");
 ok("0325: a removal result with nothing being removed changes nothing", run([{ kind: "removed", ok: false }]).s.state === "");
-ok("0325: Esc while the print is being taken away waits", run(toRead.concat([{ kind: "again" }, { kind: "leave" }])).s.then === "again");
-ok("0325: only running states have a part to lay next", running("starting") && running("reading") && running("retry") && !running("read") && !running("removing") && !running("kept"));
+ok("0325: Esc while the print is being taken away waits", run(R([{ kind: "again" }, { kind: "leave" }])).s.then === "again");
+ok("0325: only running states have a part to lay next", running("starting") && running("reading") && running("retry") && !running("read") && !running("removing") && !running("kept") && !running("checking") && !running("stopping"));
+// Every state, every event: step() always answers with a state it knows
+// and only the actions it names, and "close" only with the room closed.
+const STATES = ["", "checking", "unlisted", "full", "starting", "reading", "retry", "stopping", "read", "removing", "kept", "failed"];
+const THENS = ["", "open", "ended", "leave", "hidden", "again"];
+const EVENTS = [{ kind: "open" }, listed([]), listed(["right-index-finger"]), unlisted, L("enroll-stage-passed"), L("enroll-completed"), L("enroll-failed"), { kind: "enrolEnded" }, { kind: "set" }, { kind: "again" }, { kind: "leave" }, { kind: "hidden" }, { kind: "removed", ok: true }, { kind: "removed", ok: false }];
+const ACTIONS = ["show", "close", "list", "enrol", "stop", "remove", "warn"];
+let total = true;
+for (const st of STATES) for (const th of THENS) for (const e of EVENTS) {
+    const r = step({ state: st, then: th, done: 3, why: "", finger: "right-index-finger" }, e, 10);
+    if (STATES.indexOf(r.next.state) < 0 || r.actions.some(a => ACTIONS.indexOf(a) < 0) || (r.actions.indexOf("close") >= 0 && r.next.state !== "") || (r.actions.indexOf("enrol") >= 0 && (r.next.state !== "starting" || r.next.finger === "")) || (r.actions.indexOf("remove") >= 0 && r.next.state !== "removing"))
+        total = false;
+}
+ok("0325: every state and event: a known state, known actions, close only closed, enrol only starting a finger, remove only removing", total);
 
 ok("0325: fingers by the names a person uses", fingerName("right-index-finger") === "Right index finger" && fingerName("left-thumb") === "Left thumb" && fingerName("left-little-finger") === "Left little finger" && fingerName("nose") === "");
 ok("0325: the fingers set, from fprintd-list", enrolled("Fingerprints for user saman on Goodix (press):\n - #0: right-index-finger\n - #1: left-thumb\n").join() === "right-index-finger,left-thumb" && enrolled("User saman has no fingers enrolled for Goodix.").length === 0);
@@ -137,7 +187,7 @@ check "0325: the room takes the keyboard only while open; Esc leaves, Enter sets
 check "0325: Set and Read again, side by side, once the print is read" \
     bash -c 'grep -qF "text: \"Read again\"" "$1" && grep -qF "text: \"Set\"" "$1" && grep -qF "visible: Fingerprint.canSet" "$1" && grep -qF "opacity: Fingerprint.canAgain ? 1 : 0" "$1"' _ "$R"
 check "0325 (#382): every change of the room goes through step(); only its actions run" \
-    bash -c 'grep -qF "const r = Logic.step(root.room, ev, root.steps);" "$1" && [ "$(grep -c "root.room = " "$1")" -eq 1 ] && ! grep -qE "root\.(state|done|why) = " "$1"' _ "$S"
+    bash -c 'grep -qF "const r = Logic.step(was, ev, root.steps);" "$1" && [ "$(grep -c "root.room = " "$1")" -eq 1 ] && ! grep -qE "root\.(state|done|why|finger) = " "$1"' _ "$S"
 check "0325 (#382): a removal reports whether the print is gone" has "$S" 'onExited: code => root.dispatch({ kind: "removed", ok: code === 0 })'
 check "0325 (#382): a new reading starts only after the one before has ended" \
     bash -c 'grep -qF "root.enrolNext = true;" "$1" && grep -qF "if (root.enrolNext) {" "$1"' _ "$S"
@@ -146,6 +196,11 @@ check "0325 (Greptile on #382): reduced motion: no breathing, no fades, a steady
     bash -c 'grep -qF "running: part.waiting && !Theme.reducedMotion" "$1" && [ "$(grep -c "enabled: !Theme.reducedMotion" "$1")" -ge 2 ] && grep -qF "waiting && Theme.reducedMotion ? 0.5 : 0" "$1" && grep -qF "enabled: !Theme.reducedMotion" "$2"' _ "$ROOT/shell/components/FingerprintPrint.qml" "$R"
 check "0325: the print lights part by part in the accent, the next part glowing softly" \
     bash -c 'grep -qF "import \"FingerprintPrint.js\" as Print" "$1" && grep -qF "OpacityAnimator" "$1" && grep -qF "ColorAnimation" "$1" && grep -qF "Theme.accent" "$1"' _ "$ROOT/shell/components/FingerprintPrint.qml"
+check "0325 (CodeRabbit on #382): the room's buttons never keep the keyboard; Enter is always Set" \
+    bash -c '[ "$(grep -c "activeFocusOnTab: false" "$1")" -eq 2 ] && [ "$(grep -c "keys.forceActiveFocus();" "$1")" -eq 2 ]' _ "$R"
+check "0325 (CodeRabbit on #382): the room reads the list it chooses from, a failed list keeps the fingers known" \
+    bash -c 'grep -qF "if (root.listNext) {" "$1" && grep -qF "if (ok)" "$1" && grep -qF "root.enrolled = set;" "$1" && ! grep -qF "Logic.nextFinger" "$1"' _ "$S"
+check "0325: the notification names the finger the print was for, read before the step" grep -qF 'Logic.fingerName(was.finger)' "$S"
 check "0325: any other surface opening closes the room, as the Themes room (one rule for both)" \
     bash -c 'grep -qF "onLauncherOpenChanged: { if (launcherOpen) closeRooms();" "$1" && grep -qF "onBarModeChanged: if (barMode) closeRooms()" "$1" && grep -qF "onSwitcherChanged: if (switcher) closeRooms()" "$1" && grep -qF "onPageChanged: if (page !== \"\") closeRooms()" "$1" && tr -s " \n" " " <"$1" | grep -qF "function closeRooms() { root.themesOpen = false; root.fingerprintOpen = false; }"' _ "$ROOT/shell/services/Ui.qml"
 check "0325: the Themes room closes the Fingerprint room" bash -c 'tr -s " \n" " " <"$1" | grep -qF "function themes() { root.fingerprintOpen = false;"' _ "$ROOT/shell/services/Ui.qml"
