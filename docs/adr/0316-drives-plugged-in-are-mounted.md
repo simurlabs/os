@@ -66,6 +66,11 @@ Learned from another project's watcher, and kept:
    took the name is announced again. UDisks2 leaving also forgets every
    drive opened here (one can be swapped while it is away); question ids
    keep counting up, so an old answer never matches a new question.
+   Only the signals of the owner looked at last count: the owner changes
+   and the signals come on two streams, so a departed owner's queued
+   removal could otherwise cancel its successor's question about a drive
+   at the same place, and anyone else on the bus could cancel one too
+   (Greptile on #373).
 6. **One worker.** The signals, the owner changes and the shell's answers
    are only handed, in the order they come, to one worker, which alone
    calls UDisks2 and alone holds the questions. A thread that reads

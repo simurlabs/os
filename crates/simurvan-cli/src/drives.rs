@@ -387,7 +387,8 @@ enum Work {
     /// The shell's answer.
     Answer(Answer),
     /// `UDisks2` took the name (a new owner, or the start): look at all.
-    Scan,
+    /// Its unique name, when known: only its signals count from then on.
+    Scan(Option<String>),
     /// `UDisks2` left the bus.
     Gone,
     /// The bus itself closed: the watcher ends, and the shell starts it
@@ -458,8 +459,8 @@ pub fn run() -> ExitCode {
         std::thread::spawn(move || {
             for change in owners {
                 let Ok(a) = change.args() else { continue };
-                let w = if a.new_owner().is_some() {
-                    Work::Scan
+                let w = if let Some(o) = a.new_owner().as_ref() {
+                    Work::Scan(Some(o.to_string()))
                 } else {
                     Work::Gone
                 };
@@ -485,19 +486,47 @@ pub fn run() -> ExitCode {
             std::process::exit(0);
         });
     }
-    let _ = tx.send(Work::Scan);
+    // Who holds the name now; signals from anyone else are not looked at.
+    let now = zbus::blocking::fdo::DBusProxy::new(&conn)
+        .and_then(|d| d.get_name_owner(DEST.try_into()?).map_err(Into::into))
+        .ok()
+        .map(|o| o.to_string());
+    let _ = tx.send(Work::Scan(now));
     drop(tx);
+    work(&conn, &rx)
+}
+
+/// The worker: everything that calls `UDisks2` or changes the questions,
+/// in the order it arrived.
+fn work(conn: &zbus::blocking::Connection, rx: &std::sync::mpsc::Receiver<Work>) -> ExitCode {
     let mut qs = Questions::default();
+    let mut owner: Option<String> = None;
     for w in rx {
         match w {
-            Work::Signal(msg) => event(&conn, &msg, &mut qs),
-            Work::Scan => scan(&conn, &mut qs),
+            // The signals and the owner changes come on two streams, so
+            // a departed owner's last signals can reach here after its
+            // successor was looked at whole: they are dropped, as is a
+            // signal anyone else sends (Greptile on #373).
+            Work::Signal(msg) => {
+                let h = msg.header();
+                if from_owner(
+                    h.sender().map(zbus::names::UniqueName::as_str),
+                    owner.as_deref(),
+                ) {
+                    event(conn, &msg, &mut qs);
+                }
+            }
+            Work::Scan(o) => {
+                owner = o;
+                scan(conn, &mut qs);
+            }
             Work::Gone => {
+                owner = None;
                 qs.reset();
                 out(&json!({"cancel": 0}));
                 out(&json!({"waiting": "udisks"}));
             }
-            Work::Answer(a) => answer(&conn, a, &mut qs),
+            Work::Answer(a) => answer(conn, a, &mut qs),
             Work::Closed => {
                 eprintln!("error: the system bus closed");
                 return ExitCode::from(3);
@@ -505,6 +534,12 @@ pub fn run() -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+/// Whether a signal from `sender` counts: only when it comes from the
+/// owner of `UDisks2`'s name the watcher looked at last.
+pub fn from_owner(sender: Option<&str>, owner: Option<&str>) -> bool {
+    matches!((sender, owner), (Some(s), Some(o)) if s == o)
 }
 
 /// The shell's answer to a question still open: `no` leaves the drive
@@ -783,6 +818,19 @@ mod tests {
         assert!(l.encrypted && !l.unlocked && !l.filesystem);
         // No Block interface: a drive, a job, the manager.
         assert_eq!(block_of(&ifaces(vec![(I_FS, vec![])])), None);
+    }
+
+    #[test]
+    fn only_the_owner_s_signals_count() {
+        // Greptile on #373: a departed owner's queued removal, or a
+        // signal anyone sends, cancels nothing.
+        assert!(from_owner(Some(":1.42"), Some(":1.42")));
+        assert!(
+            !from_owner(Some(":1.17"), Some(":1.42")),
+            "the owner before"
+        );
+        assert!(!from_owner(Some(":1.42"), None), "no owner now");
+        assert!(!from_owner(None, Some(":1.42")));
     }
 
     #[test]

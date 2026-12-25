@@ -417,6 +417,25 @@ fn drives_are_mounted_and_unlocked_through_the_person() {
         4,
         "an answer to a question gone unlocks nothing"
     );
+    // Anyone else on the bus saying the stick was pulled out (or an
+    // owner gone saying it late) cancels nothing (Greptile on #373).
+    let other = zbus::blocking::connection::Builder::address(addr.as_str())
+        .unwrap()
+        .build()
+        .unwrap();
+    other
+        .emit_signal(
+            None::<()>,
+            ROOT,
+            "org.freedesktop.DBus.ObjectManager",
+            "InterfacesRemoved",
+            &(
+                OwnedObjectPath::try_from(sdd.as_str()).unwrap(),
+                vec!["org.freedesktop.UDisks2.Block"],
+            ),
+        )
+        .unwrap();
+    assert_eq!(w.quiet_for(Duration::from_millis(800)), None);
     w.say(&format!("{} unlock no", again["id"]));
     let m = w.next();
     assert_eq!(m["mounted"]["device"], "/dev/dm-2", "{m}");
