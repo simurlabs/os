@@ -59,6 +59,12 @@ check "0324: a case's labels are no programs" says_words $'case $x in\n    broad
 check "0324: arithmetic is no program" says_words 'if ((h / px >= 45 && w / (px / 2) >= 120)); then pick=1; fi' ""
 check "0324: a \$( ) inside double quotes runs; the words around it do not" says_words 'echo "the $(date +%s) seconds" && mkdir -p "$(dirname "$1")"' "date dirname mkdir"
 check "0324: a comment is no program, a # inside quotes is no comment" says_words $'# run nothing here\ngrep -c "#x" f # nothing here either' "grep"
+# Graphite on #381: a program right after if, elif, while or until, or
+# opening a { } group or a ( ) subshell, is in command position.
+check "0324 (Graphite on #381): after if and elif" says_words $'if systemctl is-active x; then :\nelif timeout 2 busctl call y; then :; fi' "busctl systemctl timeout"
+check "0324 (Graphite on #381): after while and until" says_words $'while pgrep x; do sleep 1; done\nuntil findmnt /; do :; done' "findmnt pgrep sleep"
+check "0324 (Graphite on #381): opening a group or a subshell" says_words $'{ flock 9; } 9>f\n( cd / && tar -c . )' "flock tar"
+check "0324 (Graphite on #381): an array's ( and a \${ } start no command" says_words $'list=(alpha beta)\nx=${HOME}' ""
 check "0324: a line continued with a backslash is one command" says_words $'timeout 5 \\\n    busctl call x' "busctl timeout"
 
 # A copy of what the check reads, to change.
@@ -77,6 +83,11 @@ copy
 printf '\nProcess { command: ["fprintd-enroll", "-f", "right-index-finger"] }\n' >>"$tmp/t/shell/shell.qml"
 check "0324: a program the shell runs that the table lacks is refused" \
     says "fprintd-enroll (shell/shell.qml) is run but not in" python3 "$ROOT/tests/offline_programs.py" "$tmp/t"
+
+copy
+printf '\nProcess { command: ["sh", "-c", "nvme list"] }\n' >>"$tmp/t/shell/shell.qml"
+check "0324 (Greptile on #381): a program in a plain double-quoted sh -c script is refused" \
+    says "nvme (shell/shell.qml) is run but not in" python3 "$ROOT/tests/offline_programs.py" "$tmp/t"
 
 copy
 sed -i '1i fn more() { let _ = std::process::Command::new("nvme").status(); }' "$tmp/t/crates/simurvan-status/src/lib.rs"

@@ -21,7 +21,7 @@ system's units start is in a package of that list. A feature that starts
 a new program, or a package taken out of the list, would leave a button
 that does nothing on an offline machine, and no check would say so.
 
-Read against the pinned snapshot (2026/11/29) on 2026-12-25, all 101
+Read against the pinned snapshot (2026/11/29) on 2026-12-25, all 103
 programs found are installed today; this keeps it that way.
 
 ## Decision
@@ -52,15 +52,19 @@ programs found are installed today; this keeps it that way.
    text; quoted words are arguments, while a `$( )` inside double quotes
    runs; arithmetic and a case's labels run nothing; a comment is cut at
    a `#` that starts a word outside quotes. The programs are the words in
-   command position, the program after a command that runs another
+   command position (at a line's start, after `;`, `|`, `&`, `$(`, a
+   group's `{`, a subshell's `(`, and after `if`, `elif`, `while`,
+   `until`, `then`, `do`, `else` and `!`; never an array's `=(` or a
+   `${ }`), the program after a command that runs another
    (`exec -a NAME`, `timeout DURATION`, `setsid`, `nice`, `time`), a
    program `command -v` looks for, a program held in a variable the
    script runs (`HYPRLOCK=${...:-hyprlock}`, then `"$HYPRLOCK"`) and the
    first word of an array the script runs in command position
    (`run=(Hyprland)`, then `exec ... -- "${run[@]}"`), capitals kept.
    Each of these is a case of the test, so the reading cannot narrow
-   unseen (Greptile on #381: the capture controls' single-quoted scripts
-   and the session's array had escaped the first reading).
+   unseen (Greptile and Graphite on #381: the capture controls'
+   single-quoted scripts, a plain double-quoted one, the session's array
+   and a program after `if` or `while` had escaped earlier readings).
 
 3. **Held in CI** (`tests/offline_programs_test.sh`, the Shell job): a
    program run anywhere without a row fails, naming the file; a row

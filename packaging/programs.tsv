@@ -58,6 +58,7 @@ lsblk	util-linux	base
 lspci	pciutils	base
 makoctl	mako	mako
 mkdir	coreutils	base
+mkfifo	coreutils	base
 mktemp	coreutils	base
 mount	util-linux	base
 mv	coreutils	base
@@ -109,3 +110,4 @@ wl-copy	wl-clipboard	wl-clipboard
 wpctl	wireplumber	wireplumber
 xargs	findutils	base
 xdg-open	xdg-utils	xdg-utils
+yes	coreutils	base

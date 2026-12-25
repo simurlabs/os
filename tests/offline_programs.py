@@ -68,11 +68,7 @@ def js_array(text, at):
         else:
             cur += c
         i += 1
-    return [js_value(p) if re.fullmatch(r'"[^"\\]*"', p) else p for p in parts]
-
-
-def js_value(p):
-    return p[1:-1]
+    return parts
 
 
 def js_strings(expr):
@@ -98,7 +94,9 @@ def shell_programs():
             found.setdefault(prog, f"{f.relative_to(ROOT)}")
             if prog in ("sh", "bash"):
                 rest = js_array(text, text.rindex("[", 0, m.start(1)))
-                if rest[1:2] == ["-c"]:
+                # each element kept as its source, so a plain "..." script
+                # is read as a string like any other (Greptile on #381)
+                if len(rest) > 2 and js_strings(rest[1]) == ["-c"]:
                     # the script: every string of the argument after -c, in
                     # either quote style, each branch of a conditional
                     for script in js_strings(rest[2]):
@@ -130,7 +128,9 @@ BUILTINS = set(
     "if then else elif fi for while until do done case esac in function return local "
     "declare readonly export unset set shift trap wait exit echo printf read cd test true "
     "false break continue eval exec source command type mapfile readarray let pushd popd "
-    "builtin kill time select coproc compgen".split()
+    "builtin kill time select coproc compgen umask ulimit shopt getopts hash alias unalias "
+    "caller disown fg bg jobs suspend enable help logout times dirs complete compopt "
+    "typeset bind fc history".split()
 )
 
 
@@ -276,7 +276,14 @@ def script_words(text):
         cases += len(re.findall(r"\bcase\b.*\bin\b", line)) - len(re.findall(r"\besac\b", line))
         cases = max(cases, 0)
         for m in re.finditer(
-            r"(\$\(|^|[;|&]|\bthen\b|\bdo\b|\belse\b|!)\s*([A-Za-z][A-Za-z0-9_.+-]*)(\)|\s|$)", line
+            # what starts a command: a line, $( ), ; | &, a group's { or
+            # a subshell's ( (not an array's =( nor a ${ }), and the
+            # keywords before a command (Graphite on #381: if, elif, while
+            # and until were taken as the word and hid the program after)
+            r"(\$\(|^|[;|&]|(?<!=)\(|(?<!\$)\{|\b(?:then|do|else|if|elif|while|until)\b|!)\s*"
+            r"(?!(?:if|elif|while|until|then|do|else)(?![A-Za-z0-9_.+-]))"
+            r"([A-Za-z][A-Za-z0-9_.+-]*)(\)|\s|$)",
+            line
         ):
             lead, w, after = m.group(1), m.group(2), m.group(3)
             if after == ")" and lead != "$(":
