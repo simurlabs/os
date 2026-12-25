@@ -112,7 +112,8 @@ def build(out):
         g.recalcBounds(fb.font["glyf"])
     fb.font["head"].created = FIXED_TIME
     fb.font["head"].modified = FIXED_TIME
-    os.makedirs(os.path.dirname(out), exist_ok=True)
+    # A bare file name is in the current directory (CodeRabbit on #383).
+    os.makedirs(os.path.dirname(out) or ".", exist_ok=True)
     fb.font.save(out, reorderTables=True)
     # fontTools writes the modified date at save time when asked to
     # recalc it; set it again and write once more to keep it fixed.

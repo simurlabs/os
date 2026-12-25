@@ -46,13 +46,17 @@ cat >"$bin/id" <<'EOF'
 EOF
 chmod +x "$bin"/*
 
-# run [VAR=value...]: lock-fingerprint with the stand-ins; its output in
-# $out, its exit code in $rc, how long it took (tenths) in $took.
+# run [VAR=value...] -- ARGS: lock-fingerprint ARGS with the stand-ins;
+# its output in $out, its exit code in $rc, how long it took (tenths) in
+# $took.
 run() {
+    local vars=()
+    while (($#)) && [[ $1 != -- ]]; do vars+=("$1"); shift; done
+    shift
     rm -f -- "$work/calls"
     local t0 t1
     t0=$(date +%s%N)
-    out=$(env PATH="$bin:$PATH" USER=saman SIMURVAN_FPRINT_WAIT=1 "$@" bash "$PROG")
+    out=$(env PATH="$bin:$PATH" USER=saman SIMURVAN_FPRINT_WAIT=1 "${vars[@]}" bash "$PROG" "$@")
     rc=$?
     t1=$(date +%s%N)
     took=$(((t1 - t0) / 100000000))
@@ -61,67 +65,87 @@ reset() { rm -f -- "$work/no-font" "$work/list.txt" "$work/list.rc" "$work/list.
 set_list() { printf '%s\n' "$@" >"$work/list.txt"; }
 ENROLLED=("Using device /net/reactivated/Fprint/Device/0" "Fingerprints for user saman on Goodix MOC Fingerprint Sensor (press):" " - #0: right-index-finger")
 
+# ready: a finger set, asked of fprintd within the wait.
 reset
 set_list "${ENROLLED[@]}"
-run
-check "a finger set: the glyph, U+E000, and nothing else" test "$out" = "$GLYPH"
-check "... exit 0" test "$rc" -eq 0
+run -- ready
+check "ready: a finger set" test "$rc" -eq 0
 check "... asked for this person" grep -qx 'fprintd-list saman' "$work/calls"
+check "... and says nothing" test -z "$out"
 set_list "${ENROLLED[@]}" " - #1: left-index-finger"
-run
-check "two fingers set: one glyph" test "$out" = "$GLYPH"
-
+run -- ready
+check "ready: two fingers set" test "$rc" -eq 0
 set_list "Using device /net/reactivated/Fprint/Device/0" "User saman has no fingers enrolled for Goodix MOC Fingerprint Sensor."
-run
-check "no finger set: nothing" test -z "$out"
-check "... exit 0" test "$rc" -eq 0
-
+run -- ready
+check "not ready: no finger set" test "$rc" -ne 0
 set_list "No devices available"
 echo 1 >"$work/list.rc"
-run
-check "no reader (fprintd-list fails): nothing, exit 0" bash -c '[[ -z $1 && $2 == 0 ]]' _ "$out" "$rc"
-
+run -- ready
+check "not ready: no reader (fprintd-list fails)" test "$rc" -ne 0
 reset
 set_list "Fingerprints for user saman:" " - #0: right-index-finger"
 echo 1 >"$work/list.rc"
-run
-check "a finger listed, even with fprintd-list failing after: the glyph" test "$out" = "$GLYPH"
-
+run -- ready
+check "ready: a finger listed, even with fprintd-list failing after" test "$rc" -eq 0
 reset
 set_list "Fingerprints for user saman: - #0: right-index-finger is what you would see" "#0: right-index-finger"
-run
-check "only a line naming a set finger counts (not words around one)" test -z "$out"
-
-reset
-set_list "${ENROLLED[@]}"
-touch "$work/no-font"
-run
-check "the font missing: nothing (never a box in the field)" test -z "$out"
-check "... and fprintd is not asked" bash -c '! grep -q fprintd-list "$1"' _ "$work/calls"
-check "... the font asked for by its family" grep -qx 'fc-list -q Simurvan Symbols' "$work/calls"
-
+run -- ready
+check "not ready: only a line naming a set finger counts" test "$rc" -ne 0
 reset
 set_list "${ENROLLED[@]}"
 echo 10 >"$work/list.sleep"
-run
-check "a reader that does not answer: nothing, within the wait" bash -c '[[ -z $1 && $2 == 0 && $3 -lt 30 ]]' _ "$out" "$rc" "$took"
-
+run -- ready
+check "not ready: a reader that does not answer, within the wait" bash -c '[[ $1 != 0 && $2 -lt 30 ]]' _ "$rc" "$took"
 reset
 set_list "${ENROLLED[@]}"
-run USER=
-check "USER unset: the account's name from id" grep -qx 'fprintd-list fromid' "$work/calls"
+run USER= -- ready
+check "ready: USER unset, the account's name from id" grep -qx 'fprintd-list fromid' "$work/calls"
+mv -- "$bin/fprintd-list" "$work/fprintd-list.off"
+run PATH="$bin:/usr/bin:/bin" -- ready
+check "not ready: no fprintd at all" test "$rc" -ne 0
+mv -- "$work/fprintd-list.off" "$bin/fprintd-list"
 
-rm -f -- "$bin/fprintd-list"
+# glyph: only on a lock screen that reads a finger, and with its font.
 reset
-run PATH="$bin:/usr/bin:/bin"
-check "no fprintd at all: nothing, exit 0" bash -c '[[ -z $1 && $2 == 0 ]]' _ "$out" "$rc"
+run SIMURVAN_LOCK_FINGERPRINT=1 -- glyph
+check "glyph: a lock screen reading a finger: U+E000, and nothing else" test "$out" = "$GLYPH"
+check "... exit 0" test "$rc" -eq 0
+check "... the font asked for by its family" grep -qx 'fc-list -q Simurvan Symbols' "$work/calls"
+check "... and fprintd never asked (lock already did)" bash -c '! grep -q fprintd-list "$1"' _ "$work/calls"
+run -- glyph
+check "glyph: a lock screen not reading a finger: nothing" bash -c '[[ -z $1 && $2 == 0 ]]' _ "$out" "$rc"
+touch "$work/no-font"
+run SIMURVAN_LOCK_FINGERPRINT=1 -- glyph
+check "glyph: the font missing: nothing (never a box in the field)" bash -c '[[ -z $1 && $2 == 0 ]]' _ "$out" "$rc"
+
+# line: our words for each of hyprlock 0.9.7's (src/auth/Fingerprint.cpp).
+line_is() { # line_is PROMPT FAIL WANT
+    run -- line "$1" "$2"
+    [[ $out == "$3" && $rc == 0 ]]
+}
+check "line: nothing before hyprlock reads (no finger, no reader)" line_is '' '' ''
+check "line: waiting, our words as they are" line_is 'Type your password, or touch the reader' '' 'Type your password, or touch the reader'
+check "line: reading" line_is 'Reading your finger' '' 'Reading your finger'
+check "line: a finger not known, and reading again" line_is 'Could not match fingerprint. Try again.' 'Fingerprint did not match' 'Not recognised. Touch the reader again, or type your password'
+check "line: a poor read" line_is 'Please retry fingerprint scan' '' 'Touch the reader again'
+check "line: too quick" line_is 'Swipe too short - try again' '' 'Too quick. Touch the reader again'
+check "line: off centre" line_is 'Finger not centered - try again' '' 'Place your finger in the middle of the reader'
+check "line: lift and again" line_is 'Remove your finger and try again' '' 'Lift your finger, then touch the reader again'
+check "line: stopped after too many tries, never its last 'try again' (CodeRabbit on #383)" \
+    line_is 'Could not match fingerprint. Try again.' 'Fingerprint auth disabled (too many failed attempts)' 'Too many tries with a finger. Type your password'
+check "line: the reader gone" line_is 'Reading your finger' 'Fingerprint device disconnected' 'The reader is gone. Type your password'
+check "line: stopped for another reason" line_is 'Could not match fingerprint. Try again.' 'Fingerprint auth disabled (unknown error)' 'The reader stopped. Type your password'
+check "line: stopped, failing to start again" line_is 'Could not match fingerprint. Try again.' 'Fingerprint auth disabled (failed to restart)' 'The reader stopped. Type your password'
+check "line: words it does not know, as they are" line_is 'Something new' '' 'Something new'
+run -- bogus
+check "an unknown word is refused" test "$rc" -eq 2
 
 # The skel lock screen.
 block() { # block FILE TEXT: the block (from its header to its closing brace) holding TEXT
     awk -v want="$2" '/^[a-z-]+ \{/ { b = ""; inb = 1 } inb { b = b $0 "\n" } /^\}/ { if (inb && index(b, want)) printf "%s", b; inb = 0 }' "$1"
 }
-glyph=$(block "$SKEL" 'lock-fingerprint')
-check "lock: the glyph is a label run once from lock-fingerprint" grep -qx '    text = cmd\[update:0\] /usr/share/simurvan/bin/lock-fingerprint' <<<"$glyph"
+glyph=$(block "$SKEL" 'lock-fingerprint glyph')
+check "lock: the glyph is a label run once from lock-fingerprint" grep -qx '    text = cmd\[update:0\] /usr/share/simurvan/bin/lock-fingerprint glyph' <<<"$glyph"
 check "... in Simurvan Symbols, in the theme's colour" bash -c 'grep -qx "    font_family = Simurvan Symbols" <<<"$1" && grep -qx "    color = \$simurvan_subtext" <<<"$1"' _ "$glyph"
 field=$(block "$SKEL" 'placeholder_text')
 # Inside the field: on its row, its centre at least half a glyph inside the
@@ -143,8 +167,9 @@ sys.exit(0 if ok else 1)
 PY
 }
 check "... inside the field's right end, over it" inside "$glyph" "$field"
-prompt=$(block "$SKEL" '$FPRINTPROMPT')
-check "lock: the reader's own line under the card" bash -c '[[ -n $1 ]] && grep -qx "    text = \$FPRINTPROMPT" <<<"$1"' _ "$prompt"
+prompt=$(block "$SKEL" 'lock-fingerprint line')
+check "lock: the reader's line under the card, written again as hyprlock's words change" \
+    grep -qxF '    text = cmd[update:0:1] /usr/share/simurvan/bin/lock-fingerprint line "$FPRINTPROMPT" "$FPRINTFAIL"' <<<"$prompt"
 caps=$(block "$SKEL" 'Caps Lock is on')
 ypos() { sed -n 's/^    position = [-0-9]*, \(-\?[0-9]*\)$/\1/p' <<<"$1"; }
 foot=$(block "$SKEL" '$LAYOUT')
@@ -220,9 +245,20 @@ want = hashlib.sha256(("fingerprint=%s\n" % m.group(1)).encode()).hexdigest() if
 ok("font: drawn from the shell's fingerprint icon as it is now (make-symbols-font.py again when it changes)", names.get(5, "").endswith("icons sha256:" + want))
 PY
 }
+# Its verdicts counted, and it must reach its end: a font it cannot read
+# (missing, cut short) stops it early, with fewer verdicts or none and a
+# failing exit, and that fails too (Greptile on #383).
+font_out=$(font_checks 2>&1)
+font_rc=$?
 while read -r verdict name; do
-    if [[ $verdict == PASS ]]; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)) && printf 'FAIL %s\n' "$name"; fi
-done < <(font_checks)
+    case $verdict in
+        PASS) PASS=$((PASS + 1)) ;;
+        FAIL) FAIL=$((FAIL + 1)) && printf 'FAIL %s\n' "$name" ;;
+        *) ;;
+    esac
+done <<<"$font_out"
+check "font: every check reached (6 verdicts, exit 0)" \
+    bash -c '[[ $1 == 0 && $(grep -cE "^(PASS|FAIL) " <<<"$2") == 6 ]]' _ "$font_rc" "$font_out"
 
 check "font: shipped where fontconfig looks (stage.sh)" \
     grep -qF 'install -Dm644 -- "$f" "$DEST/usr/share/fonts/simurvan/${f##*/}"' "$ROOT/packaging/stage.sh"

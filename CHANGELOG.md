@@ -7,8 +7,8 @@ versioning: [SemVer](https://semver.org).
 
 ### Added (The lock screen reads a finger; ADR 0326)
 
-- Once a finger is set (System, Fingerprint), the lock screen unlocks with it: a fingerprint glyph sits at the password field's right end, the line under the card reads "Type your password, or touch the reader", and a finger the reader does not know turns the field's edge to the danger colour with the reason. Without a finger set nothing of it shows. The glyph is Simurvan Symbols, a small font drawn from the shell's own icon, so it takes the theme's colour. A failed unlock now gives hyprlock's reason (a finger, a password, a locked account) instead of always naming the password. A lock screen nobody changed takes the new look once; a changed one keeps its layout and still reads the finger. Caps Lock moves one line down.
-- Tests: `tests/lock_fingerprint_test.sh`, `tests/package_test.sh`; `the_lock_screen_file_reads_a_finger`, `an_untouched_one_field_lock_screen_takes_the_fingerprint_once`.
+- Once a finger is set (System, Fingerprint), the lock screen unlocks with it: a fingerprint glyph sits at the password field's right end, the line under the card reads "Type your password, or touch the reader" and then what the reader is doing, and a finger the reader does not know turns the field's edge to the danger colour with the reason. It is on only when fprintd answers within 2 seconds with a finger set, so a reader that hangs never holds the password field. Without a finger set nothing of it shows. The glyph is Simurvan Symbols, a small font drawn from the shell's own icon, so it takes the theme's colour. A failed unlock now gives hyprlock's reason (a finger, a password, a locked account) instead of always naming the password. A lock screen nobody changed takes the new look once; a changed one keeps its layout and still reads the finger. Caps Lock moves one line down.
+- Tests: `tests/lock_fingerprint_test.sh`, `tests/lock_test.sh`, `tests/package_test.sh`; `an_untouched_one_field_lock_screen_takes_the_fingerprint_once`.
 
 ### Added (The Fingerprint room; ADR 0325)
 

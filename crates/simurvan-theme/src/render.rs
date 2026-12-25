@@ -269,15 +269,9 @@ fn lock_scrim(t: &Theme) -> u8 {
 /// otherwise, and the person's `hyprlock.conf` sources this file first,
 /// so this reaches a file placed before the setting existed; a block of
 /// their own later in it still wins.
-///
-/// The fingerprint (ADR 0326) comes the same way: hyprlock reads the
-/// finger itself through fprintd ([`HYPRLOCK_FINGERPRINT`]), so it reaches
-/// every lock screen that sources this file, the person's own included; a
-/// `fingerprint:enabled = false` of their own later in it turns it off.
 pub fn for_person(theme: &Theme, target: Target, reduced_motion: bool) -> String {
     let mut s = render(theme, target);
     if target == Target::Hyprlock {
-        s.push_str(HYPRLOCK_FINGERPRINT);
         let _ = write!(
             s,
             "\n# Reduced motion (appearance.reduced_motion): {}.\nanimations {{\n    enabled = {}\n}}\n",
@@ -287,19 +281,6 @@ pub fn for_person(theme: &Theme, target: Target, reduced_motion: bool) -> String
     }
     s
 }
-
-/// The lock screen's fingerprint (ADR 0326): hyprlock asks fprintd's
-/// default reader for any finger set, beside the password. With no reader
-/// or no finger set fprintd refuses and nothing shows; the words are the
-/// ones under the card while the reader waits, and while it reads.
-pub const HYPRLOCK_FINGERPRINT: &str = "
-# The fingerprint (ADR 0326): a finger set with fprintd unlocks too.
-auth {
-    fingerprint:enabled = true
-    fingerprint:ready_message = Type your password, or touch the reader
-    fingerprint:present_message = Reading your finger
-}
-";
 
 /// `a` laid over `b` with opacity `alpha` (0..=1), as an opaque color.
 pub(crate) fn mix(a: crate::Rgb, b: crate::Rgb, alpha: f64) -> crate::Rgb {
@@ -579,52 +560,6 @@ mod tests {
                 assert_eq!(for_person(&th, t, true), render(&th, t), "{}", t.name());
             }
         }
-    }
-
-    /// ADR 0326: every lock screen that sources the theme's file reads a
-    /// finger through fprintd, with Simurvan's words under the card; the
-    /// render itself stays variables only (ADR 0137), and only the lock
-    /// screen's file has it.
-    #[test]
-    fn the_lock_screen_file_reads_a_finger() {
-        for th in all() {
-            for reduced in [true, false] {
-                let p = for_person(&th, Target::Hyprlock, reduced);
-                assert!(p.contains(HYPRLOCK_FINGERPRINT), "{}: {p}", th.name);
-                assert_eq!(p.matches("auth {").count(), 1, "{p}");
-            }
-            assert!(!render(&th, Target::Hyprlock).contains("auth {"));
-            for t in Target::ALL.into_iter().filter(|t| *t != Target::Hyprlock) {
-                assert!(
-                    !for_person(&th, t, false).contains("fingerprint"),
-                    "{}",
-                    t.name()
-                );
-            }
-        }
-        // hyprlock 0.9.7's own names (src/config/ConfigManager.cpp), each
-        // `name = value` on one line inside the block.
-        let block: Vec<&str> = HYPRLOCK_FINGERPRINT
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty() && !l.starts_with('#') && *l != "auth {" && *l != "}")
-            .collect();
-        let names: Vec<&str> = block
-            .iter()
-            .map(|l| l.split_once(" = ").expect("name = value").0)
-            .collect();
-        assert_eq!(
-            names,
-            [
-                "fingerprint:enabled",
-                "fingerprint:ready_message",
-                "fingerprint:present_message"
-            ]
-        );
-        assert!(block.contains(&"fingerprint:enabled = true"));
-        assert!(
-            block.contains(&"fingerprint:ready_message = Type your password, or touch the reader")
-        );
     }
 
     /// Audit RX-UI-12 (DESIGN.md: a state is never colour alone): Caps

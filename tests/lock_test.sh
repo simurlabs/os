@@ -110,13 +110,25 @@ if [[ ${HYPR_LOCKS:-yes} == yes && -e $WORK/hyprlock-up && $(cat -- "$WORK/hyprl
 fi
 printf '[{"id": 0, "name": "eDP-1", "description": "LOCK panel", "solitaryBlockedBy": %s, "tearingBlockedBy": null}]\n' "$blocked"
 S
+# fprintd-list: a finger set for this person while finger-set exists;
+# ADR 0326. (fc-list is not asked here: only the glyph asks.)
+cat >"$bin/fprintd-list" <<'S'
+#!/usr/bin/env bash
+echo "fprintd-list $*" >>"$WORK/calls"
+if [[ -e $WORK/finger-set ]]; then
+    printf 'Fingerprints for user %s on Goodix MOC Fingerprint Sensor (press):\n - #0: right-index-finger\n' "$1"
+else
+    printf 'User %s has no fingers enrolled for Goodix MOC Fingerprint Sensor.\n' "$1"
+fi
+S
 # logger: logs what the guard says.
 cat >"$bin/logger" <<'S'
 #!/usr/bin/env bash
 echo "logger $*" >>"$WORK/calls"
 S
 chmod +x "$bin"/*
-export XDG_RUNTIME_DIR=$work/xdg-run HYPRLAND_INSTANCE_SIGNATURE=sig1
+export XDG_RUNTIME_DIR=$work/xdg-run HYPRLAND_INSTANCE_SIGNATURE=sig1 USER=saman
+unset SIMURVAN_LOCK_FINGERPRINT
 mkdir -p "$XDG_RUNTIME_DIR"
 GUARD_FILE=$XDG_RUNTIME_DIR/simurvan/lock-guard
 MODE_FILE=$XDG_RUNTIME_DIR/simurvan/lock-mode
@@ -300,6 +312,7 @@ n=$(($(cat -- "$WORK/tries" 2>/dev/null || echo 0) + 1))
 echo "$n" >"$WORK/tries"
 how=gpu; [[ ${LIBGL_ALWAYS_SOFTWARE:-} == 1 ]] && how=software
 echo "start $n $how${*:+ $*}" >>"$WORK/calls"
+echo "finger ${SIMURVAN_LOCK_FINGERPRINT:-no}" >>"$WORK/calls"
 id -u >"$WORK/hyprlock-up"
 if [[ ${END_WITH:-} == 143 ]]; then exit 143; fi
 if [[ ${FAIL_STARTS:-} == all || " ${FAIL_STARTS:-} " == *" $n "* ]]; then
@@ -382,6 +395,36 @@ cp -- "$ROOT/system/usr/share/simurvan/skel/hypr/hyprlock.conf" "$hl_conf"
 SIMURVAN_HYPRLOCK_CONF=$hl_conf MACHINE=$work/machine-soft.txt flaky
 check "Simurvan's own lock screen: in software, a copy" test "$(starts)" = "software -c $copy;"
 check "... with no blur" bash -c '! grep -qE "^[[:space:]]*blur_passes[[:space:]]*=[[:space:]]*0*[1-9]" "$1" && grep -qx "    blur_passes = 0" "$1"' _ "$copy"
+
+# ADR 0326: with a finger set (fprintd answers, asked once by the guard),
+# the lock screen reads it: a copy of the person's file with the
+# fingerprint before it (their own settings, later, win), sources still
+# read from where theirs is, and the glyph and the line told so; without
+# one, their file as it is and nothing told.
+fingers() { grep -c '^fprintd-list saman$' <<<"$calls"; }
+printf 'source = simurvan-hyprlock-theme.conf\nauth {\n    fingerprint:enabled = false\n}\n' >"$hl_conf"
+cp -- "$hl_conf" "$work/hyprlock.conf.orig"
+fcopy=$XDG_RUNTIME_DIR/simurvan/hyprlock-gpu.conf
+SIMURVAN_HYPRLOCK_CONF=$hl_conf MACHINE=$work/machine-gpu.txt flaky
+check "ADR 0326: no finger set: their file as it is, nothing told" bash -c '[[ $1 == "gpu;" ]] && grep -qx "finger no" <<<"$2"' _ "$(starts)" "$calls"
+check "... fprintd asked once, for this person" test "$(fingers)" -eq 1
+touch "$work/finger-set"
+SIMURVAN_HYPRLOCK_CONF=$hl_conf MACHINE=$work/machine-gpu.txt flaky
+check "a finger set: a copy of their lock screen" test "$(starts)" = "gpu -c $fcopy;"
+check "... the fingerprint first, then their file, whose own auth wins" \
+    python3 -c 'import sys; c = open(sys.argv[1]).read(); i = c.index("fingerprint:enabled = true"); j = c.index("fingerprint:enabled = false"); sys.exit(0 if i < j and c.count("auth {") == 2 and "fingerprint:ready_message = Type your password, or touch the reader" in c else 1)' "$fcopy"
+check "... its source read from where theirs is" grep -qxF "source = $(readlink -f -- "$work/hypr")/simurvan-hyprlock-theme.conf" "$fcopy"
+check "... the glyph and the line told (SIMURVAN_LOCK_FINGERPRINT=1)" grep -qx 'finger 1' <<<"$calls"
+check "... their own file untouched" cmp -s "$hl_conf" "$work/hyprlock.conf.orig"
+FAIL_STARTS=1 SIMURVAN_HYPRLOCK_CONF=$hl_conf MACHINE=$work/machine-gpu.txt flaky
+check "... asked once for every start of one lock screen (it died once)" test "$(fingers)" -eq 1
+check "... and its start again in software reads it too" \
+    test "$(starts)" = "gpu -c $fcopy;software -c $XDG_RUNTIME_DIR/simurvan/hyprlock-software.conf;"
+cp -- "$ROOT/system/usr/share/simurvan/skel/hypr/hyprlock.conf" "$hl_conf"
+SIMURVAN_HYPRLOCK_CONF=$hl_conf MACHINE=$work/machine-soft.txt flaky
+check "Simurvan's own lock screen in software with a finger: one copy, no blur and the fingerprint" \
+    bash -c '[[ $1 == "software -c $2;" ]] && grep -qx "    blur_passes = 0" "$2" && grep -qx "    fingerprint:enabled = true" "$2" && ! grep -qE "^[[:space:]]*blur_passes[[:space:]]*=[[:space:]]*0*[1-9]" "$2"' _ "$(starts)" "$copy"
+rm -f -- "$work/finger-set"
 
 # One guard: while it runs (between two starts), lock starts no second one.
 mkdir -p "$XDG_RUNTIME_DIR/simurvan"

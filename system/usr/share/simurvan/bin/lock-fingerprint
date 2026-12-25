@@ -1,28 +1,86 @@
 #!/usr/bin/env bash
-# The lock screen's fingerprint (ADR 0326): the glyph in the password
-# field, printed only when this person has a finger set with fprintd and
-# the glyph's font is there; otherwise nothing, and the field is as it
-# was. hyprlock runs it once as it starts (the field's label,
-# `cmd[update:0]`); hyprlock itself reads the finger (auth:fingerprint,
-# from simurvan-hyprlock-theme.conf) and says so under the card.
+# The lock screen's fingerprint (ADR 0326).
 #
-#   lock-fingerprint     the glyph (U+E000 of Simurvan Symbols), or nothing
+#   lock-fingerprint ready         exit 0 when fprintd answers, within
+#                                  SIMURVAN_FPRINT_WAIT seconds (2), with a
+#                                  finger set for this person; lock (the
+#                                  guard) asks once before it starts the
+#                                  lock screen, and only then has hyprlock
+#                                  read a finger (SIMURVAN_LOCK_FINGERPRINT=1)
+#   lock-fingerprint glyph         the glyph in the password field (U+E000
+#                                  of Simurvan Symbols) when this lock screen
+#                                  reads a finger and the font is there;
+#                                  otherwise nothing
+#   lock-fingerprint line PROMPT FAIL
+#                                  the words under the card, from hyprlock's
+#                                  $FPRINTPROMPT and $FPRINTFAIL: ours for
+#                                  each of hyprlock 0.9.7's own (unknown
+#                                  ones as they are), and once hyprlock has
+#                                  stopped reading (too many tries, the
+#                                  reader gone), that it stopped, never its
+#                                  last "try again"
 #
-# Never slow and never wrong: fprintd-list gets SIMURVAN_FPRINT_WAIT
-# seconds (a reader that does not answer shows no glyph), and only a line
-# naming a set finger (" - #0: right-index-finger") counts; fprintd's
-# "has no fingers enrolled", no reader, or no fprintd prints nothing.
-# Exit 0 always.
+# hyprlock runs glyph once and line on each change of what it says; both
+# print one line or nothing, and exit 0 (they are a label's words). Only a
+# line naming a set finger (" - #0: right-index-finger") makes ready: no
+# reader, no fprintd, "has no fingers enrolled", or a reader that does not
+# answer in time leaves the lock screen as it was without one, so a
+# reader that hangs never stalls it.
 set -u
 
-WAIT=${SIMURVAN_FPRINT_WAIT:-3}
-user=${USER:-}
-[[ -n $user ]] || user=$(id -un 2>/dev/null) || exit 0
+GLYPH=$'\xee\x80\x80'
+WAIT=${SIMURVAN_FPRINT_WAIT:-2}
 
-fc-list -q 'Simurvan Symbols' 2>/dev/null || exit 0
-# Its words count whatever its exit: a line naming a finger is a finger.
-listed=$(timeout "$WAIT" fprintd-list "$user" 2>/dev/null) || true
-if grep -qE '^[[:space:]]*-[[:space:]]*#[0-9]+:[[:space:]]*[a-z]+(-[a-z]+)+[[:space:]]*$' <<<"$listed"; then
-    printf '\xee\x80\x80'
-fi
-exit 0
+ready() {
+    local user=${USER:-} listed
+    [[ -n $user ]] || user=$(id -un 2>/dev/null) || return 1
+    # Its words count whatever its exit: a line naming a finger is a finger.
+    listed=$(timeout "$WAIT" fprintd-list "$user" 2>/dev/null) || true
+    grep -qE '^[[:space:]]*-[[:space:]]*#[0-9]+:[[:space:]]*[a-z]+(-[a-z]+)+[[:space:]]*$' <<<"$listed"
+}
+
+glyph() {
+    [[ ${SIMURVAN_LOCK_FINGERPRINT:-} == 1 ]] || return 0
+    fc-list -q 'Simurvan Symbols' 2>/dev/null || return 0
+    printf '%s' "$GLYPH"
+}
+
+# hyprlock 0.9.7's words (src/auth/Fingerprint.cpp), each said our way.
+line() {
+    local prompt=${1:-} fail=${2:-}
+    case $fail in
+        'Fingerprint auth disabled (too many failed attempts)')
+            echo 'Too many tries with a finger. Type your password'
+            return 0
+            ;;
+        'Fingerprint device disconnected')
+            echo 'The reader is gone. Type your password'
+            return 0
+            ;;
+        'Fingerprint auth disabled'*)
+            echo 'The reader stopped. Type your password'
+            return 0
+            ;;
+        *) ;;
+    esac
+    case $prompt in
+        '') ;;
+        'Could not match fingerprint. Try again.') echo 'Not recognised. Touch the reader again, or type your password' ;;
+        'Please retry fingerprint scan') echo 'Touch the reader again' ;;
+        'Swipe too short - try again') echo 'Too quick. Touch the reader again' ;;
+        'Finger not centered - try again') echo 'Place your finger in the middle of the reader' ;;
+        'Remove your finger and try again') echo 'Lift your finger, then touch the reader again' ;;
+        *) printf '%s\n' "$prompt" ;;
+    esac
+    return 0
+}
+
+case ${1:-} in
+    ready) ready ;;
+    glyph) glyph ;;
+    line) line "${2:-}" "${3:-}" ;;
+    *)
+        printf 'usage: lock-fingerprint ready|glyph|line PROMPT FAIL\n' >&2
+        exit 2
+        ;;
+esac
