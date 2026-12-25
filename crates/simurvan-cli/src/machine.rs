@@ -118,12 +118,44 @@ pub fn edid_mm(edid: &[u8]) -> Option<(u32, u32)> {
     (w > 0 && h > 0).then_some((w, h))
 }
 
+/// The screen's size as exactly as its EDID gives it, in millimetres
+/// (ADR 0321), for what a person reads (its diagonal, its pixel density).
+/// The base block says centimetres (bytes 21 and 22); the first detailed
+/// timing says millimetres (bytes 66 to 68). The timing is the finer
+/// one, taken when it agrees with the base block to within that block's
+/// own centimetre (10 mm each way); when they disagree, the base block
+/// wins, as the kernel takes it (a timing's size is the one vendors leave
+/// wrong, a 16 x 9 aspect ratio in it among them). [`edid_mm`] stays the
+/// kernel's reading for everything that decides (the scale).
+pub fn edid_size(edid: &[u8]) -> Option<(u32, u32)> {
+    if edid.len() < 128 || edid[..8] != [0, 255, 255, 255, 255, 255, 255, 0] {
+        return None;
+    }
+    let base = (u32::from(edid[21]) * 10, u32::from(edid[22]) * 10);
+    let d = &edid[54..72];
+    let timing = (d[0] != 0 || d[1] != 0)
+        .then(|| {
+            (
+                u32::from(d[12]) | (u32::from(d[14] >> 4) << 8),
+                u32::from(d[13]) | (u32::from(d[14] & 0x0f) << 8),
+            )
+        })
+        .filter(|&(w, h)| w > 0 && h > 0);
+    match (base, timing) {
+        ((0, _) | (_, 0), t) => t,
+        (b, Some(t)) if b.0.abs_diff(t.0) <= 10 && b.1.abs_diff(t.1) <= 10 => Some(t),
+        (b, _) => Some(b),
+    }
+}
+
 /// One connected screen as sysfs shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Screen {
     pub output: String,
     pub px: (u32, u32),
     pub mm: Option<(u32, u32)>,
+    /// [`edid_size`]: the finer size, for what a person reads.
+    pub size: Option<(u32, u32)>,
 }
 
 fn parse_mode(line: &str) -> Option<(u32, u32)> {
@@ -165,11 +197,14 @@ pub fn screens(sys: &Path) -> Vec<Screen> {
         let Some(px) = modes.lines().next().and_then(parse_mode) else {
             continue;
         };
-        let mm = std::fs::read(d.join("edid")).ok().and_then(|e| edid_mm(&e));
+        let edid = std::fs::read(d.join("edid")).ok();
+        let mm = edid.as_deref().and_then(edid_mm);
+        let size = edid.as_deref().and_then(edid_size);
         out.push(Screen {
             output: output.to_owned(),
             px,
             mm,
+            size,
         });
     }
     out
@@ -1311,6 +1346,20 @@ mod tests {
         assert_eq!(edid_mm(&edid((0, 0), (597, 336))), Some((597, 336)));
         assert_eq!(edid_mm(&[0u8; 128]), None);
         assert_eq!(edid_mm(&[0u8; 10]), None);
+    }
+
+    #[test]
+    fn edid_size_takes_the_timing_s_millimetres_when_they_agree() {
+        // ADR 0321: a 27-inch 4K screen, 597 x 336 mm, says 60 x 34 cm.
+        assert_eq!(edid_size(&edid((60, 34), (597, 336))), Some((597, 336)));
+        // A timing that says an aspect ratio, not a size: the base block.
+        assert_eq!(edid_size(&edid((60, 34), (16, 9))), Some((600, 340)));
+        // No base size (a projector's 0 x 0, or an aspect ratio in it).
+        assert_eq!(edid_size(&edid((0, 0), (597, 336))), Some((597, 336)));
+        assert_eq!(edid_size(&edid((0, 0), (0, 0))), None);
+        assert_eq!(edid_size(&edid((60, 34), (0, 0))), Some((600, 340)));
+        assert_eq!(edid_size(&[0u8; 128]), None);
+        assert_eq!(edid_size(&[0u8; 10]), None);
     }
 
     fn fake_sys(
