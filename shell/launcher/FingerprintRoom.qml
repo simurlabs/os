@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Shapes
 import Quickshell
 import Quickshell.Wayland
 import Quickshell.Hyprland
@@ -129,39 +128,17 @@ PanelWindow {
                     width: printView.implicitWidth * middle.fit
                     height: printView.implicitHeight * middle.fit
 
-                    // A soft glow under the print, in the accent, growing as
+                    // A soft light under the print (Light, the shell's
+                    // radial light, held still), in the accent, growing as
                     // it is read; the danger colour after a touch not used.
-                    Shape {
-                        anchors.centerIn: parent
-                        width: 420 * middle.fit
-                        height: 420 * middle.fit
-                        layer.enabled: true
-                        layer.samples: 4
-                        ShapePath {
-                            strokeColor: "transparent"
-                            fillGradient: RadialGradient {
-                                centerX: 210 * middle.fit
-                                centerY: 210 * middle.fit
-                                centerRadius: 210 * middle.fit
-                                focalX: 210 * middle.fit
-                                focalY: 210 * middle.fit
-                                GradientStop {
-                                    position: 0
-                                    color: Qt.alpha(win.wrong ? Theme.danger : Theme.accent, win.wrong ? 0.2 : 0.06 + 0.032 * Fingerprint.partsRead)
-                                }
-                                GradientStop {
-                                    position: 1
-                                    color: "transparent"
-                                }
-                            }
-                            PathAngleArc {
-                                centerX: 210 * middle.fit
-                                centerY: 210 * middle.fit
-                                radiusX: 210 * middle.fit
-                                radiusY: 210 * middle.fit
-                                sweepAngle: 360
-                            }
-                        }
+                    Light {
+                        size: 420 * middle.fit
+                        cx: parent.width / 2
+                        cy: parent.height / 2
+                        drift: 0
+                        period: 0
+                        tint: win.wrong ? Theme.danger : Theme.accent
+                        strength: win.wrong ? 0.2 : 0.06 + 0.032 * Fingerprint.partsRead
                     }
                     FingerprintPrint {
                         id: printView

@@ -70,10 +70,11 @@ ok("closed, it is clear, under every window and takes no keys",
 # Greptile on #300: every other surface closes the room, however it opens
 # (bar mode, the switcher, the menu by IPC, a panel, the keyboard page).
 ok("any other surface opening closes the room",
-   "onLauncherOpenChanged: { if (launcherOpen) themesOpen = false;" in ui
-   and "onBarModeChanged: if (barMode) themesOpen = false" in ui
-   and "onSwitcherChanged: if (switcher) themesOpen = false" in ui
-   and 'onPageChanged: if (page !== "") themesOpen = false' in ui)
+   "onLauncherOpenChanged: { if (launcherOpen) closeRooms();" in ui
+   and "onBarModeChanged: if (barMode) closeRooms()" in ui
+   and "onSwitcherChanged: if (switcher) closeRooms()" in ui
+   and 'onPageChanged: if (page !== "") closeRooms()' in ui
+   and re.search(r"function closeRooms\(\) \{[^}]*root\.themesOpen = false;", ui) is not None)
 
 # Trying on, keeping, putting back.
 ok("Theme wears a theme tried on and keeps the one in use to put back",

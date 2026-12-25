@@ -9,7 +9,9 @@ import "FingerprintPrint.js" as Print
 // accent; the part to lay next glows softly, in the danger colour after a
 // touch that was not used; the rest are faint. With reduced motion
 // (Theme.reducedMotion) nothing moves: the parts change at once and the
-// next part holds a steady half light.
+// next part holds a steady half light. Drawn as every shape in the shell
+// is (ADR 0267): the geometry renderer, into a 4x multisampled layer on
+// the GPU, none under a software scene graph.
 Item {
     id: root
     // The parts read (0 to 5), the part to lay next (-1: none), and whether
@@ -28,8 +30,10 @@ Item {
     // Every ridge, faint: the whole print is there from the start.
     Shape {
         anchors.fill: parent
-        layer.enabled: true
+        preferredRendererType: Shape.GeometryRenderer
+        layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
         layer.samples: 4
+        layer.smooth: true
         ShapePath {
             strokeColor: Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.2)
             strokeWidth: root.stroke
@@ -49,8 +53,10 @@ Item {
             readonly property bool lit: index < root.read
             readonly property bool waiting: index === root.next
             anchors.fill: parent
-            layer.enabled: true
+            preferredRendererType: Shape.GeometryRenderer
+            layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
             layer.samples: 4
+            layer.smooth: true
             opacity: lit ? 1 : (waiting && Theme.reducedMotion ? 0.5 : 0)
             Behavior on opacity {
                 enabled: !Theme.reducedMotion

@@ -146,6 +146,9 @@ check "0325 (Greptile on #382): reduced motion: no breathing, no fades, a steady
     bash -c 'grep -qF "running: part.waiting && !Theme.reducedMotion" "$1" && [ "$(grep -c "enabled: !Theme.reducedMotion" "$1")" -ge 2 ] && grep -qF "waiting && Theme.reducedMotion ? 0.5 : 0" "$1" && grep -qF "enabled: !Theme.reducedMotion" "$2"' _ "$ROOT/shell/components/FingerprintPrint.qml" "$R"
 check "0325: the print lights part by part in the accent, the next part glowing softly" \
     bash -c 'grep -qF "import \"FingerprintPrint.js\" as Print" "$1" && grep -qF "OpacityAnimator" "$1" && grep -qF "ColorAnimation" "$1" && grep -qF "Theme.accent" "$1"' _ "$ROOT/shell/components/FingerprintPrint.qml"
+check "0325: any other surface opening closes the room, as the Themes room (one rule for both)" \
+    bash -c 'grep -qF "onLauncherOpenChanged: { if (launcherOpen) closeRooms();" "$1" && grep -qF "onBarModeChanged: if (barMode) closeRooms()" "$1" && grep -qF "onSwitcherChanged: if (switcher) closeRooms()" "$1" && grep -qF "onPageChanged: if (page !== \"\") closeRooms()" "$1" && tr -s " \n" " " <"$1" | grep -qF "function closeRooms() { root.themesOpen = false; root.fingerprintOpen = false; }"' _ "$ROOT/shell/services/Ui.qml"
+check "0325: the Themes room closes the Fingerprint room" bash -c 'tr -s " \n" " " <"$1" | grep -qF "function themes() { root.fingerprintOpen = false;"' _ "$ROOT/shell/services/Ui.qml"
 check "0325: the room is made on every screen" grep -qF 'FingerprintRoom {}' "$ROOT/shell/shell.qml"
 check "0325: the fingerprint glyph is drawn" grep -q '"fingerprint": "M' "$ROOT/shell/components/Icons.js"
 check "0325: fprintd comes on the medium (ADR 0324)" \

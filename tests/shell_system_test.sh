@@ -41,8 +41,9 @@ ok("Update and System are groups; Session is not", [g["id"] for g in doc.get("gr
 ok("Update holds the update, earlier systems, firmware, time, password and the restarts, in that order",
    group("update") == ["panel:updates", "shell:earlier", "panel:firmware", "sys:time-sync", "panel:time", "sys:password",
                        "sys:wifi-restart", "sys:bluetooth-restart", "sys:sound-restart", "sys:shell-restart"])
-ok("System holds About, the health check and the session, Shut down last",
-   group("system") == ["panel:about", "sys:doctor", "power:lock", "power:suspend", "power:hibernate",
+# ADR 0325: Fingerprint after the health check, shown only with a reader.
+ok("System holds About, the health check, Fingerprint and the session, Shut down last",
+   group("system") == ["panel:about", "sys:doctor", "shell:fingerprint", "power:lock", "power:suspend", "power:hibernate",
                        "power:logout", "power:reboot", "power:firmware", "power:poweroff"])
 ok("the Power panel is not in the menu, only on its key", "group" not in by.get("panel:power", {}) and by.get("panel:power", {}).get("key") == ["SUPER", "CTRL", "Esc"])
 ok("Hibernate and the firmware setup say when they show", by.get("power:hibernate", {}).get("when") == "hibernate" and by.get("power:firmware", {}).get("when") == "firmware")
