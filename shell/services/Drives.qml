@@ -55,10 +55,15 @@ Singleton {
             root.ready = false;
             root.asks = [];
         } else if (m.ask === "unlock") {
+            // ADR 0318: what the card says (the drive's name and size, and
+            // whether its last try was refused).
             root.asks = root.asks.concat([{
                     id: m.id,
                     device: m.device,
-                    label: m.label
+                    label: m.label,
+                    name: m.name || "",
+                    size: Number(m.size) || 0,
+                    again: m.again === true
                 }]);
         } else if (m.cancel !== undefined) {
             // Its drive was pulled out (0: every question, UDisks2 left).
