@@ -25,7 +25,7 @@ PanelWindow {
         return !m || !modelData || m.name === modelData.name;
     }
     readonly property bool open: Ui.fingerprintOpen && onThisScreen
-    readonly property bool wrong: Fingerprint.state === "retry" || Fingerprint.state === "failed"
+    readonly property bool wrong: Fingerprint.state === "retry" || Fingerprint.state === "failed" || Fingerprint.state === "kept"
 
     visible: true
     color: "transparent"
@@ -203,9 +203,10 @@ PanelWindow {
                 Row {
                     anchors.horizontalCenter: parent.horizontalCenter
                     spacing: 10
-                    opacity: Fingerprint.state === "read" || Fingerprint.state === "failed" ? 1 : 0
+                    opacity: Fingerprint.canAgain ? 1 : 0
                     enabled: opacity > 0
                     Behavior on opacity {
+                        enabled: !Theme.reducedMotion
                         NumberAnimation {
                             duration: Theme.motionFast
                         }
@@ -221,7 +222,7 @@ PanelWindow {
                         primary: true
                         implicitWidth: 132
                         implicitHeight: 40
-                        visible: Fingerprint.state === "read"
+                        visible: Fingerprint.canSet
                         onClicked: Fingerprint.set()
                     }
                 }
@@ -231,7 +232,7 @@ PanelWindow {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 48
-                text: Fingerprint.state === "read" ? "Enter to set    R to read again    Esc to leave" : "Esc to leave"
+                text: Fingerprint.canSet ? "Enter to set    R to read again    Esc to leave" : Fingerprint.canAgain ? "R to read again    Esc to leave" : Fingerprint.state === "removing" ? "" : "Esc to leave"
                 font.pixelSize: Math.round(13 * Appearance.textScale)
                 color: Theme.muted
             }

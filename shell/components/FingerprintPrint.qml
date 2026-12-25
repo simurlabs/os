@@ -7,7 +7,9 @@ import "FingerprintPrint.js" as Print
 // cut into five parts of the finger (FingerprintPrint.js, written by
 // packaging/art/make-fingerprint.py). The parts read are drawn in the
 // accent; the part to lay next glows softly, in the danger colour after a
-// touch that was not used; the rest are faint.
+// touch that was not used; the rest are faint. With reduced motion
+// (Theme.reducedMotion) nothing moves: the parts change at once and the
+// next part holds a steady half light.
 Item {
     id: root
     // The parts read (0 to 5), the part to lay next (-1: none), and whether
@@ -49,8 +51,9 @@ Item {
             anchors.fill: parent
             layer.enabled: true
             layer.samples: 4
-            opacity: lit ? 1 : 0
+            opacity: lit ? 1 : (waiting && Theme.reducedMotion ? 0.5 : 0)
             Behavior on opacity {
+                enabled: !Theme.reducedMotion
                 OpacityAnimator {
                     duration: 420
                     easing.type: Easing.OutCubic
@@ -59,6 +62,7 @@ Item {
             ShapePath {
                 strokeColor: part.waiting && root.wrong ? Theme.danger : Theme.accent
                 Behavior on strokeColor {
+                    enabled: !Theme.reducedMotion
                     ColorAnimation {
                         duration: 240
                     }
@@ -73,7 +77,7 @@ Item {
             }
             // The part to lay next breathes, between a third and two thirds.
             SequentialAnimation {
-                running: part.waiting
+                running: part.waiting && !Theme.reducedMotion
                 loops: Animation.Infinite
                 OpacityAnimator {
                     target: part
@@ -90,7 +94,7 @@ Item {
                     easing.type: Easing.InOutSine
                 }
                 onRunningChanged: if (!running)
-                    part.opacity = Qt.binding(() => part.lit ? 1 : 0)
+                    part.opacity = Qt.binding(() => part.lit ? 1 : (part.waiting && Theme.reducedMotion ? 0.5 : 0))
             }
         }
     }

@@ -29,6 +29,9 @@ try { vm.runInContext(process.env.JS_CHECKS, ctx); }
 catch (e) { console.log("FAIL " + e); }
 EOF
 }
+# has FILE TEXT: FILE holds TEXT, whitespace and line breaks taken as one
+# space in both (qmlformat lays an object over several lines).
+has() { tr -s ' \t\n' ' ' <"$1" | sed 's/{ /{/g; s/ }/}/g' | grep -qF -- "$(printf '%s' "$2" | tr -s ' \t\n' ' ' | sed 's/{ /{/g; s/ }/}/g')"; }
 tally() {
     local line
     while IFS= read -r line; do
@@ -62,6 +65,42 @@ ok("0325: a touch not used: try again, and what to change for that part", words(
 ok("0325: the whole print read", words("read", 12, 12, "", "left-thumb")[0] === "Your whole print is read" && words("read", 12, 12, "", "left-thumb")[1] === "Left thumb");
 ok("0325: a finger already set, said plainly", words("failed", 2, 12, "duplicate", "")[1] === "This finger is already set");
 
+// The steps of the room (step()): every action the room takes comes from one.
+const run = (evs, stages) => { let s = closed, acts = []; for (const e of evs) { const r = step(s, e, stages || 10); s = r.next; acts.push(r.actions.join(",")); } return { s: s, acts: acts }; };
+const L = l => ({ kind: "line", line: "Enroll result: " + l });
+const toRead = [{ kind: "open" }, { kind: "line", line: "Enrolling right-index-finger finger." }].concat(Array(9).fill(L("enroll-stage-passed")), [L("enroll-completed")]);
+let r = run([{ kind: "open" }]);
+ok("0325: opening shows the room and starts the reader", r.s.state === "starting" && r.acts[0] === "show,enrol");
+r = run(toRead);
+ok("0325: the stages lead to the print read, whole", r.s.state === "read" && r.s.done === 10 && read(r.s.done, 10) === 5);
+ok("0325: stages never complete the print before fprintd does", run([{ kind: "open" }].concat(Array(14).fill(L("enroll-stage-passed")))).s.done === 9);
+ok("0325: a touch not used: retry, then reading again", run([{ kind: "open" }, L("enroll-finger-not-centered")]).s.why === "finger-not-centered" && run([{ kind: "open" }, L("enroll-retry-scan"), L("enroll-stage-passed")]).s.state === "reading");
+ok("0325: the reader ending without a print: failed, nothing to take away", run([{ kind: "open" }, { kind: "enrolEnded" }]).s.state === "failed" && run([{ kind: "open" }, { kind: "enrolEnded" }, { kind: "leave" }]).acts.pop() === "close");
+ok("0325: Set keeps the print and closes", run(toRead.concat([{ kind: "set" }])).s.state === "" && run(toRead.concat([{ kind: "set" }])).acts.pop() === "close,list");
+// Graphite and Greptile on #382: Read again, then Set before the print is
+// gone, must neither close the room nor start a reading out of view.
+r = run(toRead.concat([{ kind: "again" }, { kind: "set" }]));
+ok("0325 (#382): Read again takes the print away first; Set is refused meanwhile", r.s.state === "removing" && r.s.then === "again" && r.acts[r.acts.length - 2] === "remove" && r.acts[r.acts.length - 1] === "");
+ok("0325 (#382): ... and the same finger is read again once it is gone", run(toRead.concat([{ kind: "again" }, { kind: "set" }, { kind: "removed", ok: true }])).s.state === "starting" && run(toRead.concat([{ kind: "again" }, { kind: "removed", ok: true }])).acts.pop() === "list,enrol");
+ok("0325 (#382): Read again twice runs one removal", run(toRead.concat([{ kind: "again" }, { kind: "again" }])).acts.pop() === "");
+ok("0325 (#382): the room closed by another surface while removing: no reading starts", run(toRead.concat([{ kind: "again" }, { kind: "hidden" }, { kind: "removed", ok: true }])).s.state === "" && run(toRead.concat([{ kind: "again" }, { kind: "hidden" }, { kind: "removed", ok: true }])).acts.pop() === "list");
+// Greptile on #382: leaving before Set keeps nothing, and a removal that
+// fails is never silent.
+r = run(toRead.concat([{ kind: "leave" }]));
+ok("0325 (#382): leaving a read print takes it away, the room open until it is gone", r.s.state === "removing" && r.s.then === "leave" && r.acts.pop() === "remove");
+ok("0325 (#382): ... gone: the room closes", run(toRead.concat([{ kind: "leave" }, { kind: "removed", ok: true }])).acts.pop() === "close,list");
+r = run(toRead.concat([{ kind: "leave" }, { kind: "removed", ok: false }]));
+ok("0325 (#382): ... refused: the room stays and says the print is still kept", r.s.state === "kept" && r.acts.pop() === "list" && words("kept", 10, 10, "", "")[0] === "The print is still kept");
+ok("0325 (#382): from kept: Set keeps it, Read again takes it away again, leaving tries again", run(toRead.concat([{ kind: "leave" }, { kind: "removed", ok: false }, { kind: "set" }])).s.state === "" && run(toRead.concat([{ kind: "leave" }, { kind: "removed", ok: false }, { kind: "again" }])).s.state === "removing" && run(toRead.concat([{ kind: "leave" }, { kind: "removed", ok: false }, { kind: "leave" }])).s.then === "leave");
+ok("0325 (#382): closed by another surface and refused: said in a notification", run(toRead.concat([{ kind: "hidden" }, { kind: "removed", ok: false }])).acts.pop() === "warn,list" && run(toRead.concat([{ kind: "hidden" }, { kind: "removed", ok: false }])).s.state === "");
+ok("0325: leaving a reading stops it; another surface stops it without closing twice", run([{ kind: "open" }, { kind: "leave" }]).acts.pop() === "stop,close" && run([{ kind: "open" }, { kind: "hidden" }]).acts.pop() === "stop");
+ok("0325: the end of a stopped reading, and its lines, change nothing", run([{ kind: "open" }, { kind: "leave" }, { kind: "enrolEnded" }, L("enroll-completed")]).s.state === "" && run([{ kind: "open" }, { kind: "leave" }, { kind: "enrolEnded" }]).acts.pop() === "");
+ok("0325: the room opens only when closed (not while a print is taken away)", run(toRead.concat([{ kind: "hidden" }, { kind: "open" }])).s.state === "removing");
+ok("0325: the own close of the room is nothing to it", run(toRead.concat([{ kind: "set" }, { kind: "hidden" }])).acts.pop() === "");
+ok("0325: a removal result with nothing being removed changes nothing", run([{ kind: "removed", ok: false }]).s.state === "");
+ok("0325: Esc while the print is being taken away waits", run(toRead.concat([{ kind: "again" }, { kind: "leave" }])).s.then === "again");
+ok("0325: only running states have a part to lay next", running("starting") && running("reading") && running("retry") && !running("read") && !running("removing") && !running("kept"));
+
 ok("0325: fingers by the names a person uses", fingerName("right-index-finger") === "Right index finger" && fingerName("left-thumb") === "Left thumb" && fingerName("left-little-finger") === "Left little finger" && fingerName("nose") === "");
 ok("0325: the fingers set, from fprintd-list", enrolled("Fingerprints for user saman on Goodix (press):\n - #0: right-index-finger\n - #1: left-thumb\n").join() === "right-index-finger,left-thumb" && enrolled("User saman has no fingers enrolled for Goodix.").length === 0);
 ok("0325: the next finger: the right index first, then the first not set", nextFinger([]) === "right-index-finger" && nextFinger(["right-index-finger"]) === "left-index-finger" && nextFinger(fingers) === "");
@@ -88,15 +127,23 @@ check "0325: the menu's System group has Fingerprint" \
     python3 -c 'import json,sys; a=[x for x in json.load(open(sys.argv[1]))["actions"] if x["id"]=="shell:fingerprint"]; sys.exit(not (a and a[0]["group"]=="system" and a[0]["when"]=="fingerprint" and a[0]["icon"]=="fingerprint"))' "$ROOT/system/usr/share/simurvan/actions.json"
 check "0325: the menu opens the room" grep -qF 'else if (kind === "shell" && name === "fingerprint") Fingerprint.open();' "$ROOT/shell/services/Menu.qml"
 check "0325: enrolment through fprintd-enroll, its lines read one by one" \
-    bash -c 'grep -qF "[\"fprintd-enroll\", \"-f\", root.finger]" "$1" && grep -qF "SplitParser" "$1" && grep -qF "Logic.event(" "$1"' _ "$S"
-check "0325: Read again takes the new print away first; leaving before Set does too" \
-    bash -c 'grep -qF "[\"fprintd-delete\", root.user, \"-f\", root.finger]" "$1" && grep -qF "function again()" "$1" && grep -qF "function cancel()" "$1"' _ "$S"
+    bash -c 'grep -qF "[\"fprintd-enroll\", \"-f\", root.finger]" "$1" && grep -qF "SplitParser" "$1"' _ "$S"
+check "0325: ... each line a step of the room" has "$S" 'root.dispatch({ kind: "line", line: line });'
+check "0325: the print is taken away with fprintd-delete, that finger only" grep -qF '["fprintd-delete", root.user, "-f", root.finger]' "$S"
 check "0325: the room is the whole screen over the veiled desktop, like the Themes room" \
     bash -c 'grep -qF "WlrLayershell.namespace: \"simurvan-fingerprint\"" "$1" && grep -qF "WlrLayer.Overlay" "$1" && grep -qF "Theme.dark ? 0.78 : 0.72" "$1"' _ "$R"
 check "0325: the room takes the keyboard only while open; Esc leaves, Enter sets, R reads again" \
     bash -c 'grep -qF "WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None" "$1" && grep -qF "Keys.onEscapePressed: Fingerprint.cancel()" "$1" && grep -qF "Fingerprint.set()" "$1" && grep -qF "Qt.Key_R" "$1"' _ "$R"
 check "0325: Set and Read again, side by side, once the print is read" \
-    bash -c 'grep -qF "text: \"Read again\"" "$1" && grep -qF "text: \"Set\"" "$1" && grep -qF "visible: Fingerprint.state === \"read\"" "$1"' _ "$R"
+    bash -c 'grep -qF "text: \"Read again\"" "$1" && grep -qF "text: \"Set\"" "$1" && grep -qF "visible: Fingerprint.canSet" "$1" && grep -qF "opacity: Fingerprint.canAgain ? 1 : 0" "$1"' _ "$R"
+check "0325 (#382): every change of the room goes through step(); only its actions run" \
+    bash -c 'grep -qF "const r = Logic.step(root.room, ev, root.steps);" "$1" && [ "$(grep -c "root.room = " "$1")" -eq 1 ] && ! grep -qE "root\.(state|done|why) = " "$1"' _ "$S"
+check "0325 (#382): a removal reports whether the print is gone" has "$S" 'onExited: code => root.dispatch({ kind: "removed", ok: code === 0 })'
+check "0325 (#382): a new reading starts only after the one before has ended" \
+    bash -c 'grep -qF "root.enrolNext = true;" "$1" && grep -qF "if (root.enrolNext) {" "$1"' _ "$S"
+check "0325 (#382): the fingers are read again after the last change, even when asked mid-read" grep -qF 'root.listNext = true;' "$S"
+check "0325 (Greptile on #382): reduced motion: no breathing, no fades, a steady half light" \
+    bash -c 'grep -qF "running: part.waiting && !Theme.reducedMotion" "$1" && [ "$(grep -c "enabled: !Theme.reducedMotion" "$1")" -ge 2 ] && grep -qF "waiting && Theme.reducedMotion ? 0.5 : 0" "$1" && grep -qF "enabled: !Theme.reducedMotion" "$2"' _ "$ROOT/shell/components/FingerprintPrint.qml" "$R"
 check "0325: the print lights part by part in the accent, the next part glowing softly" \
     bash -c 'grep -qF "import \"FingerprintPrint.js\" as Print" "$1" && grep -qF "OpacityAnimator" "$1" && grep -qF "ColorAnimation" "$1" && grep -qF "Theme.accent" "$1"' _ "$ROOT/shell/components/FingerprintPrint.qml"
 check "0325: the room is made on every screen" grep -qF 'FingerprintRoom {}' "$ROOT/shell/shell.qml"

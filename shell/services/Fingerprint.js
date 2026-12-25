@@ -40,14 +40,107 @@ function next(done, stages) {
     return r >= zones.length ? -1 : r;
 }
 
+// The room, as one state and the steps between them. Every change goes
+// through step(), so no two actions can cross (a Set while a print is
+// being taken away, a Read again after the room has closed): the service
+// only runs what step() returns.
+//
+// state:
+//   ""          closed
+//   "starting"  fprintd-enroll started, the reader not yet waiting
+//   "reading"   the reader waits for the next touch
+//   "retry"     the last touch was not used (why says why)
+//   "read"      the print is complete and saved by fprintd, not yet set
+//   "removing"  fprintd-delete runs for that print; then says what follows:
+//               "again" (read the finger again), "leave" (close once it is
+//               gone) or "hidden" (the room was closed by another surface)
+//   "kept"      taking the print away failed: it is still saved
+//   "failed"    the reading ended without a print; nothing is saved
+// A state is { state, then, done, why }.
+var closed = { state: "", then: "", done: 0, why: "" };
+
+function running(state) {
+    return state === "starting" || state === "reading" || state === "retry";
+}
+
+// step(s, ev, stages): the next state and the actions to run, in order:
+// "show" (open the room), "close" (close it; only ever with state ""),
+// "enrol" (start fprintd-enroll), "stop" (stop it), "remove" (start
+// fprintd-delete for the print), "list" (read the fingers set again),
+// "warn" (say the print could not be taken away, the room being closed).
+// ev: { kind: "open" | "line" | "enrolEnded" | "set" | "again" | "leave"
+//       | "hidden" | "removed", line, ok }
+function step(s, ev, stages) {
+    const n = Math.max(1, stages | 0);
+    const st = s.state;
+    const k = ev.kind;
+    const to = (state, extra) => Object.assign({ state: state, then: "", done: s.done, why: "" }, extra || {});
+    const out = (next, actions) => ({ next: next, actions: actions || [] });
+    const reading = () => out(to("starting", { done: 0 }), ["enrol"]);
+
+    if (k === "open")
+        return st === "" ? out(to("starting", { done: 0 }), ["show", "enrol"]) : out(s);
+    if (k === "line") {
+        if (!running(st))
+            return out(s);
+        if (/^Enrolling /.test(String(ev.line || "")) && st === "starting")
+            return out(to("reading"));
+        const e = event(ev.line);
+        if (!e)
+            return out(s);
+        if (e.kind === "passed")
+            return out(to("reading", { done: Math.min(s.done + 1, n - 1) }));
+        if (e.kind === "retry")
+            return out(to("retry", { why: e.why }));
+        if (e.kind === "done")
+            return out(to("read", { done: n }));
+        return out(to("failed", { why: e.why }));
+    }
+    if (k === "enrolEnded")
+        return running(st) ? out(to("failed")) : out(s);
+    if (k === "set")
+        return st === "read" || st === "kept" ? out(closed, ["close", "list"]) : out(s);
+    if (k === "again") {
+        if (st === "read" || st === "kept")
+            return out(to("removing", { then: "again" }), ["remove"]);
+        if (st === "failed")
+            return reading();
+        return out(s);
+    }
+    if (k === "leave" || k === "hidden") {
+        if (running(st))
+            return out(closed, k === "leave" ? ["stop", "close"] : ["stop"]);
+        if (st === "read" || st === "kept")
+            return out(to("removing", { then: k === "leave" ? "leave" : "hidden" }), ["remove"]);
+        if (st === "removing")
+            return k === "hidden" ? out(to("removing", { then: "hidden" })) : out(s);
+        if (st === "failed")
+            return out(closed, k === "leave" ? ["close"] : []);
+        return out(s);
+    }
+    if (k === "removed") {
+        if (st !== "removing")
+            return out(s);
+        if (!ev.ok)
+            return s.then === "hidden" ? out(closed, ["warn", "list"]) : out(to("kept", { done: n }), ["list"]);
+        if (s.then === "again")
+            return out(to("starting", { done: 0 }), ["list", "enrol"]);
+        return out(closed, s.then === "leave" ? ["close", "list"] : ["list"]);
+    }
+    return out(s);
+}
+
 // The room's two lines for where it is: [heading, the line under it].
-// state: "reading" | "retry" | "read" | "failed" | "starting".
 function words(state, done, stages, why, finger) {
     const name = fingerName(finger);
     if (state === "starting")
         return ["Getting the reader ready", name];
     if (state === "read")
         return ["Your whole print is read", name];
+    if (state === "removing")
+        return ["Taking the print away", name];
+    if (state === "kept")
+        return ["The print is still kept", "It could not be taken away. Read again, or set it"];
     if (state === "failed")
         return ["The reader stopped", failedWords(why)];
     const z = next(done, stages);

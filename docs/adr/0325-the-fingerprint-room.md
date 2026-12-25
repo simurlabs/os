@@ -68,13 +68,35 @@ Approved on renders sent on 2026-12-25 (18:15 to 18:38).
    each part and lights the part it asked for when the reader takes the
    touch.
 
-6. **Set and Read again**: once fprintd says the print is complete the
-   two buttons show side by side (Enter sets, R reads again). Set keeps
-   the print and closes the room. Read again deletes the print just made
-   (`fprintd-delete USER -f FINGER`) and reads the same finger from the
-   start. Leaving before Set (Esc, another surface) keeps nothing: a
-   reading under way stops, a print read but not set is deleted. After a
-   reader that stopped, Read again alone.
+6. **One state, and steps between them** (`step()` in
+   `Fingerprint.js`, pure, tested case by case): the room is closed,
+   starting, reading, retry, read (the print complete and saved by
+   fprintd), removing (fprintd-delete runs; what follows is read again,
+   leave or hidden), kept (taking it away failed) or failed (the reading
+   ended without a print). Every event (open, a line, the reader's end,
+   Set, Read again, Esc, another surface, the removal's result) goes
+   through `step()`, which returns the next state and the only actions to
+   run; the service holds nothing else. So no two actions cross: Set is
+   refused while a print is being taken away, a reading never starts with
+   the room closed, and a new fprintd-enroll starts only after the one
+   before has ended (Graphite and Greptile on #382).
+
+   **Set and Read again**: once fprintd says the print is complete the two
+   buttons show side by side (Enter sets, R reads again). Set keeps the
+   print and closes the room. Read again takes the print just made away
+   (`fprintd-delete USER -f FINGER`) and, once it is gone, reads the same
+   finger from the start. Leaving before Set keeps nothing: a reading
+   under way stops; a print read but not set is taken away, the room
+   staying open ("Taking the print away") until it is gone. A removal
+   fprintd refuses (a password declined, the reader gone) is never
+   silent: the room says the print is still kept, with Read again and Set;
+   when another surface had closed the room, a notification says so and
+   names the command that removes it. After a reader that stopped, Read
+   again alone.
+
+   **Reduced motion** (`SIMURVAN_REDUCED_MOTION=1`): nothing moves; the
+   parts change at once and the part to lay next holds a steady half
+   light (Greptile on #382).
 
 7. **The finger**: the first of fprintd's ten not yet set, the right
    index finger first; its name said as a person says it ("Right index

@@ -24,79 +24,107 @@ Singleton {
     property var enrolled: []
     readonly property string user: Quickshell.env("USER") || ""
 
-    // The room: the finger being set, where it is ("starting", "reading",
-    // "retry", "read", "failed"), the stages read, and why the last touch
-    // was not used.
+    // The room (Fingerprint.js's step() keeps it: one state, and only the
+    // actions a step returns run): the finger being set, where it is, the
+    // stages read, and why the last touch was not used.
     property string finger: ""
-    property string state: ""
-    property int done: 0
-    property string why: ""
+    property var room: Logic.closed
+    readonly property string state: room.state
+    readonly property int done: room.done
+    readonly property string why: room.why
     // What the room draws: the parts read and the part to lay next.
     readonly property int partsRead: Logic.read(done, steps)
-    readonly property int nextPart: state === "read" ? -1 : Logic.next(done, steps)
+    readonly property int nextPart: Logic.running(state) ? Logic.next(done, steps) : -1
     readonly property var lines: Logic.words(state, done, steps, why, finger)
+    // What the person can do now.
+    readonly property bool canSet: state === "read" || state === "kept"
+    readonly property bool canAgain: state === "read" || state === "kept" || state === "failed"
+
+    function dispatch(ev) {
+        const r = Logic.step(root.room, ev, root.steps);
+        root.room = r.next;
+        for (const a of r.actions) {
+            if (a === "show")
+                Ui.fingerprint(true);
+            else if (a === "close")
+                Ui.fingerprint(false);
+            else if (a === "enrol")
+                root.startEnrol();
+            else if (a === "stop")
+                root.stopEnrol();
+            else if (a === "remove")
+                forget.running = true;
+            else if (a === "list")
+                root.list();
+            else if (a === "warn")
+                Quickshell.execDetached(["notify-send", "--app-name=Simurvan", "The fingerprint is still kept", Logic.fingerName(root.finger) + " could not be taken away. fprintd-delete " + root.user + " -f " + root.finger + " removes it."]);
+        }
+    }
 
     // The room (Ui.fingerprintOpen): a new finger, the first not set.
     function open() {
-        if (!root.hasReader)
+        if (!root.hasReader || root.state !== "")
             return;
-        root.finger = Logic.nextFinger(root.enrolled);
-        if (root.finger === "")
+        const f = Logic.nextFinger(root.enrolled);
+        if (f === "")
             return;
-        Ui.fingerprint(true);
-        root.start();
+        root.finger = f;
+        root.dispatch({
+            kind: "open"
+        });
     }
-    function start() {
-        root.done = 0;
-        root.why = "";
-        root.state = "starting";
-        enrol.running = false;
-        enrol.running = true;
-    }
-    // Set: the print stays, the room closes.
     function set() {
-        if (root.state !== "read")
-            return;
-        root.state = "";
-        Ui.fingerprint(false);
-        root.list();
+        root.dispatch({
+            kind: "set"
+        });
     }
-    // Read again: the print just made goes, and the same finger is read
-    // from the start.
     function again() {
-        if (root.state !== "read" && root.state !== "failed")
-            return;
-        if (root.state === "read") {
-            root.afterDelete = "again";
-            forget.running = true;
-        } else {
-            root.start();
-        }
+        root.dispatch({
+            kind: "again"
+        });
     }
-    // Leaving the room before Set keeps nothing: a print read but not set
-    // goes, and a reading under way stops.
     function cancel() {
-        const was = root.state;
-        root.state = "";
-        enrol.running = false;
-        if (was === "read") {
-            root.afterDelete = "";
-            forget.running = true;
-        }
-        Ui.fingerprint(false);
+        root.dispatch({
+            kind: "leave"
+        });
     }
-    property string afterDelete: ""
-    // Another surface opening closes the room (ADR 0251's rule): as Esc.
+    // Another surface opening closes the room (ADR 0251's rule): the room's
+    // own close comes with the state already closed, so it is nothing here.
     Connections {
         target: Ui
         function onFingerprintOpenChanged() {
-            if (!Ui.fingerprintOpen && root.state !== "")
-                root.cancel();
+            if (!Ui.fingerprintOpen)
+                root.dispatch({
+                    kind: "hidden"
+                });
         }
     }
 
+    // fprintd-enroll: a new one starts only once the one before has ended,
+    // so the end of a stopped reading is never taken for the new one's.
+    property bool enrolNext: false
+    function startEnrol() {
+        if (enrol.running) {
+            root.enrolNext = true;
+            enrol.running = false;
+        } else {
+            enrol.running = true;
+        }
+    }
+    function stopEnrol() {
+        root.enrolNext = false;
+        enrol.running = false;
+    }
+
+    // fprintd-list; asked again while it runs, it runs once more after, so
+    // the list always ends up read after the last change.
+    property bool listNext: false
     function list() {
-        if (root.user !== "" && !lister.running)
+        if (root.user === "")
+            return;
+        if (lister.running)
+            root.listNext = true;
+        else
             lister.running = true;
     }
 
@@ -131,54 +159,45 @@ Singleton {
         stdout: StdioCollector {
             id: listerOut
         }
-        onExited: code => root.enrolled = code === 0 ? Logic.enrolled(listerOut.text) : []
+        onExited: code => {
+            root.enrolled = code === 0 ? Logic.enrolled(listerOut.text) : [];
+            if (root.listNext) {
+                root.listNext = false;
+                lister.running = true;
+            }
+        }
     }
     Process {
         id: enrol
         command: ["fprintd-enroll", "-f", root.finger]
         stdout: SplitParser {
-            onRead: line => root.take(line)
-        }
-        onExited: code => {
-            // Ended without a word on the print: the reader stopped.
-            if (root.state === "starting" || root.state === "reading" || root.state === "retry") {
-                root.state = "failed";
-                root.why = "";
+            onRead: line => {
+                if (!root.enrolNext)
+                    root.dispatch({
+                        kind: "line",
+                        line: line
+                    });
             }
         }
-    }
-    function take(line) {
-        if (/^Enrolling /.test(line) && root.state === "starting") {
-            root.state = "reading";
-            return;
-        }
-        const e = Logic.event(line);
-        if (!e || root.state === "")
-            return;
-        if (e.kind === "passed") {
-            root.done = Math.min(root.done + 1, root.steps - 1);
-            root.state = "reading";
-            root.why = "";
-        } else if (e.kind === "retry") {
-            root.state = "retry";
-            root.why = e.why;
-        } else if (e.kind === "done") {
-            root.done = root.steps;
-            root.state = "read";
-            root.why = "";
-        } else {
-            root.state = "failed";
-            root.why = e.why;
+        onExited: {
+            if (root.enrolNext) {
+                root.enrolNext = false;
+                enrol.running = true;
+                return;
+            }
+            root.dispatch({
+                kind: "enrolEnded"
+            });
         }
     }
+    // fprintd-delete: its exit code says whether the print is gone; a
+    // refused password or a reader gone leaves it kept, and the room says so.
     Process {
         id: forget
         command: ["fprintd-delete", root.user, "-f", root.finger]
-        onExited: {
-            if (root.afterDelete === "again")
-                root.start();
-            root.afterDelete = "";
-            root.list();
-        }
+        onExited: code => root.dispatch({
+                kind: "removed",
+                ok: code === 0
+            })
     }
 }
