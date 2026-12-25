@@ -5,6 +5,13 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (Drives plugged in are mounted; ADR 0316)
+
+- A USB stick or a memory card is mounted as soon as it is plugged in, and shows in Files. The machine's own disks are never touched.
+- An encrypted stick waits for its passphrase; the shell asks for it (its prompt comes in a later change, with its design shown first). A wrong passphrase asks again.
+- `simurvan drives watch`, which the shell runs from its start; `udisks2` joins the base set.
+- Tests: `tests/drives_test.sh`; the watcher against a stand-in UDisks2 (`crates/simurvan-cli/tests/drives_bus.rs`).
+
 ### Added (Every panel opens within the budget; ADR 0313)
 
 - CI now times every panel the shell has, not only Wi-Fi: each is opened 10 times and its median time to the first frame is held to the same 100 ms as the menu. The list of panels is the shell's own, so a new panel is timed the day it is added.

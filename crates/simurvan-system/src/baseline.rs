@@ -41,7 +41,7 @@ pub const BASE_KERNEL: [&str; 5] = [
 
 /// The rest of what is installed besides `installer/packages/base.txt`,
 /// after [`BASE_KERNEL`] and the CPU's microcode ([`base_packages`]).
-pub const BASE_TOOLS: [&str; 21] = [
+pub const BASE_TOOLS: [&str; 22] = [
     "btrfs-progs",
     "dosfstools",
     "cryptsetup",
@@ -83,6 +83,11 @@ pub const BASE_TOOLS: [&str; 21] = [
     // each only where it is installed.
     "bash-completion",
     "pkgfile",
+    // Drives plugged in (ADR 0316): `simurvan drives watch` asks UDisks2
+    // which drives may be mounted without asking and has it mount them
+    // and unlock encrypted ones. Here, not in base.txt, until the aarch64
+    // lock carries it (ADR 0224); with none the watcher waits.
+    "udisks2",
 ];
 
 /// Packages installed besides `installer/packages/base.txt` on a machine

@@ -40,6 +40,7 @@ mod apps;
 mod apps_live;
 mod bt_agent;
 mod defaults;
+mod drives;
 mod firmware_panel;
 mod here;
 mod keyboard_panel;
@@ -237,6 +238,10 @@ enum Command {
     /// The Simurvan menu's data (ADR 0303).
     #[command(subcommand)]
     Menu(MenuCmd),
+    /// Drives plugged in: mounted when they may be, encrypted ones asked
+    /// about (ADR 0316).
+    #[command(subcommand)]
+    Drives(DrivesCmd),
     /// Bluetooth pairing, for the shell (ADR 0264).
     #[command(subcommand)]
     Bluetooth(BluetoothCmd),
@@ -483,6 +488,14 @@ fn on_off(s: &str) -> Result<bool, String> {
         "off" => Ok(false),
         _ => Err("on or off".into()),
     }
+}
+
+#[derive(Debug, Subcommand)]
+enum DrivesCmd {
+    /// Mount drives plugged in that may be mounted without asking, and ask
+    /// for an encrypted one's passphrase (ADR 0316): JSON lines on stdout,
+    /// answers on stdin (`<id> <passphrase>`, `<id> no`). The shell runs it.
+    Watch,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1034,6 +1047,7 @@ fn main() -> ExitCode {
         Command::Keyboard(c) => keyboard(c),
         Command::Menu(c) => menu(c),
         Command::Bluetooth(BluetoothCmd::Agent) => bt_agent::run(),
+        Command::Drives(DrivesCmd::Watch) => drives::run(),
         Command::System(c) => system(c),
         Command::Firmware(c) => firmware(c),
         Command::Here { show, program } => here::run(show, &program),
