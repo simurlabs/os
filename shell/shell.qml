@@ -4,6 +4,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Services.Polkit
 import qs.services
 import qs.bar
 import qs.panels
@@ -85,6 +86,30 @@ ShellRoot {
     Variants {
         model: shellRoot.drawNothing ? [] : Quickshell.screens
         DriveAsk {}
+    }
+    // ADR 0323: the shell is the session's polkit agent: a program that
+    // asks for an administrator's password gets the shell's own card on the
+    // screen in use. Should the shell not become the agent (another agent
+    // holds the session), hyprpolkitagent is started in its place, so a
+    // password is never asked for with no one to ask it.
+    PolkitAgent {
+        id: polkit
+    }
+    Timer {
+        interval: 5000
+        running: !shellRoot.drawNothing
+        onTriggered: if (!polkit.isRegistered)
+            polkitFallback.running = true
+    }
+    Process {
+        id: polkitFallback
+        command: ["systemctl", "--user", "start", "hyprpolkitagent"]
+    }
+    Variants {
+        model: shellRoot.drawNothing ? [] : Quickshell.screens
+        PolkitAsk {
+            flow: polkit.flow
+        }
     }
     HandoffCover {}
 

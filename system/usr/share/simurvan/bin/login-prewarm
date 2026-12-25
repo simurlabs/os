@@ -2,8 +2,8 @@
 # While the login screen waits for a password, read what the desktop's
 # start reads first into the page cache (ADR 0074, speed): the shell's QML
 # and its art, the programs the desktop starts beside it (mako, hypridle,
-# hyprsunset, hyprpolkitagent, the portals) and the libraries only they
-# load, and the desktop's fonts. The login screen itself already brought
+# hyprsunset, the portals; the polkit agent is the shell, ADR 0323) and the
+# libraries only they load, and the desktop's fonts. The login screen itself already brought
 # Hyprland, Quickshell and Qt in. Run by simurvan-login-prewarm.service
 # (root, idle I/O and CPU, once a boot, wanted by greetd); a cold disk is
 # then no part of the time from Return to the desktop.
@@ -19,7 +19,7 @@ ROOT=${SIMURVAN_ROOT:-}
 MAX=$((${SIMURVAN_PREWARM_MAX_MIB:-256} * 1024 * 1024))
 
 PROGRAMS=(mako hypridle hyprsunset hyprctl
-    /usr/lib/hyprpolkitagent/hyprpolkitagent /usr/lib/xdg-desktop-portal-hyprland
+    /usr/lib/xdg-desktop-portal-hyprland
     /usr/lib/xdg-desktop-portal /usr/lib/xdg-desktop-portal-gtk)
 DIRS=(/usr/share/simurvan/shell /usr/share/simurvan/hypr /usr/share/fonts/inter
     /usr/share/fonts/vazirmatn /usr/share/fonts/TTF/JetBrainsMono-Regular.ttf)

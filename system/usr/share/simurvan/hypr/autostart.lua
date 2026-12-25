@@ -35,7 +35,8 @@ local function helpers()
     if rawget(_G, "simurvan_helpers_started") then return end
     _G.simurvan_helpers_started = true
     hl.exec_cmd("hyprsunset")
-    hl.exec_cmd("systemctl --user start hyprpolkitagent")
+    -- The polkit agent is the shell itself (ADR 0323); it starts
+    -- hyprpolkitagent only when it cannot be the agent.
     hl.exec_cmd("/usr/share/simurvan/bin/hardware-notice")
 end
 

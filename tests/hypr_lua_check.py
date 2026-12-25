@@ -662,8 +662,8 @@ def main():
                 "systemctl --user restart simurvan-hypridle.service")
         # ADR 0194: the shell shows notifications; D-Bus starts mako only
         # when nothing else answers, so the desktop never starts it.
-        helpers = ["hyprsunset",
-                   "systemctl --user start hyprpolkitagent", "/usr/share/simurvan/bin/hardware-notice"]
+        # ADR 0323: the shell is the polkit agent; the desktop starts none.
+        helpers = ["hyprsunset", "/usr/share/simurvan/bin/hardware-notice"]
 
         def execs(out):  # the desktop's own starts (other files exec other things)
             mine = set([idle, shell, watch] + helpers)
