@@ -457,7 +457,7 @@ fn drives_are_mounted_and_unlocked_through_the_person() {
     )
     .unwrap();
     assert_eq!(w.quiet_for(Duration::from_millis(1500)), None);
-    assert_eq!(log.lock().unwrap().len(), 4);
+    assert_eq!(log.lock().unwrap().len(), 5);
 
     // A stick asking is pulled out: its question goes (review on #373),
     // and plugged in again it is asked about afresh. Its passphrase is the
@@ -495,7 +495,7 @@ fn drives_are_mounted_and_unlocked_through_the_person() {
     );
     assert_eq!(
         log.lock().unwrap().len(),
-        4,
+        5,
         "an answer to a question gone unlocks nothing"
     );
     // Anyone else on the bus saying the stick was pulled out (or an
@@ -521,7 +521,7 @@ fn drives_are_mounted_and_unlocked_through_the_person() {
     let m = w.next();
     assert_eq!(m["mounted"]["device"], "/dev/dm-2", "{m}");
     assert_eq!(
-        log.lock().unwrap()[4..],
+        log.lock().unwrap()[5..],
         ["unlock \"no\"", "mount /dev/dm-2 quiet=true"]
     );
 

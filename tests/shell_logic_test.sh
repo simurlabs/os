@@ -696,8 +696,11 @@ ok("0318 (Greptile on #377): a right bar: the card beside it", at("right") === J
 ok("0318 (Greptile on #377): an edge not known reads as the top", at("") === at("top") && at(undefined) === at("top"));
 ')
 check "ADR 0318: the card reads its words from DriveAsk.js" grep -qF 'import "../services/DriveAsk.js" as DriveAsk' "$ROOT/shell/bar/DriveAsk.qml"
-check "ADR 0318 (review on #377): the buttons answer the question their press began on, the first line tells drives apart" bash -c 'f=$1; grep -qF "DriveAsk.target(win.held, win.ask)" "$f" && grep -qF "onPressed: win.held = win.ask ? win.ask.id : -1" "$f" && grep -qF "DriveAsk.line(win.ask, Drives.asks)" "$f"' _ "$ROOT/shell/bar/DriveAsk.qml"
-check "the Button says when it is pressed" grep -qF "onPressed: root.pressed()" "$ROOT/shell/components/Button.qml"
+check "ADR 0318 (review on #377): the buttons answer the question their press began on, the first line tells drives apart" bash -c 'f=$1; grep -qF "DriveAsk.target(held, win.ask)" "$f" && grep -qF "onPressed: win.held = win.ask ? win.ask.id : -1" "$f" && grep -qF "DriveAsk.line(win.ask, Drives.asks)" "$f"' _ "$ROOT/shell/bar/DriveAsk.qml"
+# Greptile on #377: a key never answers with a pointer's press; only a
+# click by the pointer carries the question its press began on.
+check "ADR 0318 (Greptile on #377): keys answer the question shown, a pointer's click the one it pressed on" bash -c 'f=$1; [ "$(grep -cF "win.unlock(-1)" "$f")" -ge 1 ] && [ "$(grep -cF "win.leave(-1)" "$f")" -ge 2 ] && grep -qF "onClicked: pointer => win.unlock(pointer ? win.held : -1)" "$f" && grep -qF "onClicked: pointer => win.leave(pointer ? win.held : -1)" "$f" && ! grep -qE "win\.(unlock|leave)\(\)" "$f"' _ "$ROOT/shell/bar/DriveAsk.qml"
+check "the Button says when it is pressed, and whether a click came from the pointer" bash -c 'f=$1; grep -qF "onPressed: root.pressed()" "$f" && grep -qF "signal clicked(bool pointer)" "$f" && grep -qF "root.clicked(true)" "$f" && [ "$(grep -cF "root.clicked(false)" "$f")" = 2 ] && ! grep -qF "root.clicked()" "$f"' _ "$ROOT/shell/components/Button.qml"
 check "a library that throws while it loads is a failed check" bash -c 'd=$(mktemp -d); echo "throw new Error(\"x\")" > "$d/bad.js"; out=$(ROOT="'"$ROOT"'" bash -c "source <(sed -n \"/^js()/,/^}/p\" \"'"$ROOT"'/tests/shell_logic_test.sh\"); js \"$d/bad.js\" \"ok(\\\"never\\\", true)\""); rm -rf "$d"; [ "$out" != "${out#FAIL cannot load}" ]'
 check "ADR 0318 (Greptile on #377): the card is placed by the bar's edge, never only top or bottom" bash -c 'f=$1; grep -qF "DriveAsk.place(Ui.barEdge, Ui.barThickness, 12)" "$f" && ! grep -q "barOnTop" "$f"' _ "$ROOT/shell/bar/DriveAsk.qml"
 

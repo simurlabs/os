@@ -51,22 +51,23 @@ PanelWindow {
 
     // The question a button's press began on (review on #377): a click
     // answers only that one, so a question that changed under a held
-    // pointer is never answered by its release. -1 after each answer, so
-    // a key answers the question shown.
+    // pointer is never answered by its release.
     property int held: -1
 
-    function unlock() {
-        const id = DriveAsk.target(win.held, win.ask);
-        win.held = -1;
+    // `held`: the question a pointer's press began on, or -1 for a key
+    // (Enter, Esc) or an assistive action, which answer the question shown
+    // (Greptile on #377: a press that ended without a click never lingers
+    // into a key's answer).
+    function unlock(held) {
+        const id = DriveAsk.target(held, win.ask);
         if (id < 0 || pass.text === "")
             return;
         const p = pass.text;
         pass.text = "";
         Drives.unlock(id, p);
     }
-    function leave() {
-        const id = DriveAsk.target(win.held, win.ask);
-        win.held = -1;
+    function leave(held) {
+        const id = DriveAsk.target(held, win.ask);
         if (id < 0)
             return;
         pass.text = "";
@@ -96,7 +97,7 @@ PanelWindow {
             anchors.margins: 16
             spacing: 12
 
-            Keys.onEscapePressed: win.leave()
+            Keys.onEscapePressed: win.leave(-1)
 
             RowLayout {
                 spacing: 12
@@ -153,8 +154,8 @@ PanelWindow {
                         Layout.fillWidth: true
                         secret: true
                         placeholder: "Passphrase"
-                        onAccepted: win.unlock()
-                        Keys.onEscapePressed: win.leave()
+                        onAccepted: win.unlock(-1)
+                        Keys.onEscapePressed: win.leave(-1)
                     }
                     RowLayout {
                         spacing: 8
@@ -162,12 +163,12 @@ PanelWindow {
                             text: "Unlock"
                             primary: true
                             onPressed: win.held = win.ask ? win.ask.id : -1
-                            onClicked: win.unlock()
+                            onClicked: pointer => win.unlock(pointer ? win.held : -1)
                         }
                         Button {
                             text: "Leave locked"
                             onPressed: win.held = win.ask ? win.ask.id : -1
-                            onClicked: win.leave()
+                            onClicked: pointer => win.leave(pointer ? win.held : -1)
                         }
                     }
                     Label {

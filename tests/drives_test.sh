@@ -90,7 +90,7 @@ shellq = rd("shell/shell.qml")
 ok("ADR 0318: the shell draws the card on every screen, the one in use shows it", "DriveAsk {}" in shellq and "Hyprland.focusedMonitor.name === modelData.name" in card and "Drives.asks[0]" in card)
 ok("ADR 0318: the card takes the keyboard only once it is clicked", "WlrLayershell.keyboardFocus: WlrKeyboardFocus.OnDemand" in card and "Exclusive" not in card)
 ok("ADR 0318: the passphrase field is emptied when sent and when the question changes", card.count('pass.text = "";') >= 3 and "onAskChanged:" in card)
-ok("ADR 0318: answers go through Drives, Enter and Esc", "Drives.unlock(id, p)" in card and "Drives.leave(id)" in card and "onAccepted: win.unlock()" in card and "Keys.onEscapePressed: win.leave()" in card)
+ok("ADR 0318: answers go through Drives, Enter and Esc", "Drives.unlock(id, p)" in card and "Drives.leave(id)" in card and "onAccepted: win.unlock(-1)" in card and "Keys.onEscapePressed: win.leave(-1)" in card)
 ok("ADR 0318: the ask's name, size and again are kept", "name: m.name" in rd("shell/services/Drives.qml") and "size: Number(m.size)" in rd("shell/services/Drives.qml") and "again: m.again === true" in rd("shell/services/Drives.qml"))
 ok("ADR 0318: the watcher says them, read from the one look", '"name": block.name, "size": block.size, "again": again' in rs and "with_drive(b, ifaces, &all)" in rs and "Tried::Refused => handle(conn, &path, qs, Some(&block))" in rs and "let again = asks_again(refused_by, &block);" in rs and "zbus::Error::MethodError(name, _, _) if name.as_str() == REFUSED" in rs)
 
