@@ -140,19 +140,31 @@ fn unsupported_feature(connector: &str) -> Error {
     ))
 }
 
+/// How many times `getvcp` is asked before its `VCP 10 ERR` is taken as
+/// the screen's answer.
+const READS: usize = 2;
+
 /// The brightness the screen on `bus` says. `ddcutil` says `VCP 10 ERR`
-/// for a feature the screen does not have and then exits non-zero
-/// (a review on #371): that reply is unsupported, as the same reply on
-/// a zero exit is; any other failure is the failure.
+/// both for a feature the screen does not have and for an exchange that
+/// failed this once (a screen waking, a busy bus), on a zero or a non-zero
+/// exit (reviews on #371). Asked again once: the same answer twice is the
+/// screen's (unsupported); a level on the second ask is the level. Any
+/// other failure is the failure.
 fn read_on<R: Runner>(host: &Host<R>, bus: u32, connector: &str) -> Result<Level, Error> {
-    let out = match ddcutil(host, bus, &["getvcp", &format!("{BRIGHTNESS:02x}")]) {
-        Ok(out) => out,
-        Err(Error::Failed { stdout, .. }) if says_err(&stdout, BRIGHTNESS) => {
-            return Err(unsupported_feature(connector));
+    for _ in 0..READS {
+        let out = match ddcutil(host, bus, &["getvcp", &format!("{BRIGHTNESS:02x}")]) {
+            Ok(out) => out,
+            Err(Error::Failed { stdout, .. }) if says_err(&stdout, BRIGHTNESS) => continue,
+            Err(e) => return Err(e),
+        };
+        if let Some(level) = parse_getvcp(&out, BRIGHTNESS) {
+            return Ok(level);
         }
-        Err(e) => return Err(e),
-    };
-    parse_getvcp(&out, BRIGHTNESS).ok_or_else(|| unsupported_feature(connector))
+        if !says_err(&out, BRIGHTNESS) {
+            break;
+        }
+    }
+    Err(unsupported_feature(connector))
 }
 
 /// `connector`'s brightness as its screen says it.
@@ -170,8 +182,11 @@ pub fn read<R: Runner>(host: &Host<R>, connector: &str) -> Result<Level, Error> 
 /// returns the level set. The maximum is read first (screens differ: 100,
 /// 255, 50), and the write is not read back (`--noverify`): a screen that
 /// takes the value but is slow to report it would otherwise be retried.
-/// The bus is looked up once, so the write goes to the screen whose
-/// reply it was worked out from (a review on #371).
+/// The bus is looked up once and the write goes to the bus that was read,
+/// never to another the connector names a moment later (a review on
+/// #371). That is a bus, not a screen: a screen swapped on the same
+/// cable in the milliseconds between the read and the write is not told
+/// apart.
 ///
 /// # Errors
 ///
@@ -228,8 +243,8 @@ pub fn step_raw(now: Level, delta: i16) -> u16 {
 }
 
 /// Moves `connector`'s brightness by `delta` percent points, from the level
-/// the screen says now, and returns the level set; one bus lookup, as
-/// [`set`].
+/// the screen says now, and returns the level set; one bus lookup, the
+/// write to the bus read, as [`set`].
 ///
 /// # Errors
 ///
@@ -262,6 +277,9 @@ mod tests {
         reply: String,
         /// Exit non-zero, `reply` on stdout (ddcutil's `VCP 10 ERR`).
         fail: bool,
+        /// The first this many calls exit non-zero with `VCP 10 ERR`, then
+        /// `reply` (an exchange that failed once).
+        fail_first: std::cell::Cell<u32>,
         /// A `ddc` link moved to bus 9 on the first call: another screen
         /// on that connector between the read and the write.
         swap: RefCell<Option<std::path::PathBuf>>,
@@ -282,6 +300,15 @@ mod tests {
             if let Some(link) = self.swap.borrow_mut().take() {
                 std::fs::remove_file(&link).expect("old link");
                 symlink("../../i2c-9", &link).expect("new link");
+            }
+            if self.fail_first.get() > 0 {
+                self.fail_first.set(self.fail_first.get() - 1);
+                return Err(Error::Failed {
+                    program: program.to_owned(),
+                    code: Some(1),
+                    stderr: String::new(),
+                    stdout: "VCP 10 ERR\n".to_owned(),
+                });
             }
             if self.fail {
                 return Err(Error::Failed {
@@ -447,6 +474,46 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_exchange_is_asked_again_once_before_it_is_unsupported() {
+        // A review on #371: `VCP 10 ERR` is also what a failed exchange
+        // says. Once is asked again; twice is the screen's answer.
+        let t = tempfile::tempdir().expect("temp dir");
+        connector(t.path(), "card1-DP-1", Some("../../i2c-7"));
+        let f = Fake {
+            reply: "VCP 10 C 50 100\n".into(),
+            fail_first: std::cell::Cell::new(1),
+            ..Fake::default()
+        };
+        let h = host(t.path(), &f);
+        assert_eq!(
+            read(&h, "DP-1").expect("the second ask answers"),
+            Level {
+                current: 50,
+                max: 100
+            }
+        );
+        assert_eq!(f.calls.borrow().len(), 2);
+        for fail in [true, false] {
+            let g = Fake {
+                reply: "VCP 10 ERR\n".into(),
+                fail,
+                ..Fake::default()
+            };
+            let h = host(t.path(), &g);
+            assert!(matches!(read(&h, "DP-1"), Err(Error::Unsupported(_))));
+            assert_eq!(g.calls.borrow().len(), READS, "asked twice, no more");
+        }
+        // A reply that is neither a level nor ERR is not asked again.
+        let k = Fake {
+            reply: "VCP 10 SNC x01\n".into(),
+            ..Fake::default()
+        };
+        let h = host(t.path(), &k);
+        assert!(matches!(read(&h, "DP-1"), Err(Error::Unsupported(_))));
+        assert_eq!(k.calls.borrow().len(), 1);
+    }
+
+    #[test]
     fn a_step_of_nothing_keeps_the_level() {
         let now = Level {
             current: 60,
@@ -464,10 +531,12 @@ mod tests {
     }
 
     #[test]
-    fn the_write_goes_to_the_screen_that_was_read() {
-        // Another screen on the connector between the read and the write
-        // (a review on #371): the level read from bus 7 is written to bus
-        // 7, never to the bus the connector names a moment later.
+    fn the_write_goes_to_the_bus_that_was_read() {
+        // The connector's link moves to another bus between the read and
+        // the write (a review on #371): bus 7 was read, bus 7 is written,
+        // never the bus the connector names a moment later. Bus routing
+        // only; the raw value for the read maximum is pinned by
+        // `read_and_set_ask_that_bus_only`.
         let t = tempfile::tempdir().expect("temp dir");
         connector(t.path(), "card1-DP-1", Some("../../i2c-7"));
         let link = t.path().join("sys/class/drm/card1-DP-1/ddc");
