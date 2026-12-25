@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (i2c is a name the system uses; ADR 0320)
+
+- The installer refuses `i2c` as a user name: since the brightness of external screens (ADR 0314) the system has a group of that name, and the ISO would not build.
+- Tests: `crates/simurvan-install-core/src/answers.rs`.
+
 ### Changed (The Keys sheet builds the rows in view; ADR 0315)
 
 - The Keys panel opens faster: it builds the keys you can see, and the rest as you scroll to them, instead of every key at once. It looks the same.
