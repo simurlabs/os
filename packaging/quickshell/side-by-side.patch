@@ -1,0 +1,565 @@
+diff --git a/src/services/polkit/flow.cpp b/src/services/polkit/flow.cpp
+index 2a709eb..bda9517 100644
+--- a/src/services/polkit/flow.cpp
++++ b/src/services/polkit/flow.cpp
+@@ -45,20 +45,25 @@ void AuthFlow::setSelectedIdentity(Identity* identity) {
+ 		return;
+ 	}
+ 	this->bSelectedIdentity = identity;
+-	this->currentSession->cancel();
++	this->cancelSessions();
+ 	this->setupSession();
+ }
+ 
+ void AuthFlow::cancelFromAgent() {
+-	if (!this->currentSession) return;
++	if (this->sessions.isEmpty()) return;
+ 
+ 	qCDebug(logPolkitState) << "cancelling authentication request from agent";
+ 
+ 	// Session cancel can immediately call the cancel handler, which also
+ 	// performs property updates.
++	// Each session is cancelled quietly (its completion is not heard), so
++	// the flow ends here.
+ 	Qt::beginPropertyUpdateGroup();
+ 	this->bIsCancelled = true;
+-	this->currentSession->cancel();
++	this->cancelSessions();
++	this->bIsCompleted = true;
++	this->bIsSuccessful = false;
++	this->bReaderActive = false;
+ 	Qt::endPropertyUpdateGroup();
+ 
+ 	emit this->authenticationRequestCancelled();
+@@ -81,39 +86,113 @@ void AuthFlow::submit(const QString& value) {
+ }
+ 
+ void AuthFlow::cancelAuthenticationRequest() {
+-	if (!this->currentSession) return;
++	if (this->sessions.isEmpty()) return;
+ 
+ 	qCDebug(logPolkitState) << "cancelling authentication request by user request";
+ 
+ 	// Session cancel can immediately call the cancel handler, which also
+ 	// performs property updates.
++	// Each session is cancelled quietly (its completion is not heard), so
++	// the flow ends here.
+ 	Qt::beginPropertyUpdateGroup();
+ 	this->bIsCancelled = true;
+-	this->currentSession->cancel();
++	this->cancelSessions();
++	this->bIsCompleted = true;
++	this->bIsSuccessful = false;
++	this->bReaderActive = false;
+ 	Qt::endPropertyUpdateGroup();
+ 
+ 	this->mRequest->cancel("Authentication request cancelled by user.");
+ }
+ 
+ void AuthFlow::setupSession() {
+-	delete this->currentSession;
+-
+ 	qCDebug(logPolkitState) << "setting up session for identity"
+ 	                        << this->bSelectedIdentity.value()->name();
+ 
+-	this->currentSession = new Session(
+-	    this->bSelectedIdentity.value()->polkitIdentity.get(),
+-	    this->mRequest->cookie,
+-	    this
+-	);
+-	QObject::connect(this->currentSession, &Session::request, this, &AuthFlow::request);
+-	QObject::connect(this->currentSession, &Session::completed, this, &AuthFlow::completed);
+-	QObject::connect(this->currentSession, &Session::showError, this, &AuthFlow::showError);
+-	QObject::connect(this->currentSession, &Session::showInfo, this, &AuthFlow::showInfo);
+-	this->currentSession->initiate();
++	Qt::beginPropertyUpdateGroup();
++	this->bReaderActive = false;
++	this->bReaderMessage = QString();
++	this->bReaderIsError = false;
++	this->bReaderStopped = false;
++	Qt::endPropertyUpdateGroup();
++
++	this->apply(this->plan.begin());
++}
++
++void AuthFlow::cancelSessions() { this->apply(this->plan.cancelAll()); }
++
++void AuthFlow::apply(const std::vector<sidebyside::Action>& actions) {
++	using sidebyside::Action;
++	for (const auto& action: actions) {
++		switch (action.kind) {
++		case Action::Start: {
++			auto* session = new Session(
++			    this->bSelectedIdentity.value()->polkitIdentity.get(),
++			    this->mRequest->cookie,
++			    this
++			);
++			const int id = action.id;
++			this->sessions.insert(id, session);
++			QObject::connect(session, &Session::request, this, [this, id](const QString& m, bool echo) {
++				this->request(id, m, echo);
++			});
++			QObject::connect(session, &Session::completed, this, [this, id](bool ok) {
++				this->completed(id, ok);
++			});
++			QObject::connect(session, &Session::showError, this, [this, id](const QString& m) {
++				this->showMessage(id, m, true);
++			});
++			QObject::connect(session, &Session::showInfo, this, [this, id](const QString& m) {
++				this->showMessage(id, m, false);
++			});
++			if (this->plan.role(id) == sidebyside::Role::Password) this->currentSession = session;
++			else if (this->plan.password() == 0) this->currentSession = session;
++			qCDebug(logPolkitState) << "starting session" << id;
++			session->initiate();
++			break;
++		}
++		case Action::Cancel: {
++			auto* session = this->sessions.take(action.id);
++			if (!session) break;
++			qCDebug(logPolkitState) << "cancelling session" << action.id;
++			if (this->currentSession == session) this->currentSession = nullptr;
++			// Its completion, if cancel calls it at once, finds it gone.
++			QObject::disconnect(session, nullptr, this, nullptr);
++			session->cancel();
++			session->deleteLater();
++			if (this->plan.reader() == 0) this->bReaderActive = false;
++			break;
++		}
++		case Action::Succeed:
++			Qt::beginPropertyUpdateGroup();
++			this->bIsCompleted = true;
++			this->bIsSuccessful = true;
++			this->bReaderActive = false;
++			Qt::endPropertyUpdateGroup();
++
++			this->mRequest->complete();
++
++			emit this->authenticationSucceeded();
++			break;
++		case Action::PasswordFailed:
++			this->bFailed = true;
++			emit this->authenticationFailed();
++			break;
++		case Action::ReaderStopped:
++			Qt::beginPropertyUpdateGroup();
++			this->bReaderActive = false;
++			this->bReaderStopped = true;
++			Qt::endPropertyUpdateGroup();
++			break;
++		}
++	}
+ }
+ 
+-void AuthFlow::request(const QString& message, bool echo) {
++void AuthFlow::request(int id, const QString& message, bool echo) {
++	this->apply(this->plan.onRequest(id));
++	if (this->plan.role(id) != sidebyside::Role::Password) return;
++	this->currentSession = this->sessions.value(id);
++
+ 	Qt::beginPropertyUpdateGroup();
+ 	this->bIsResponseRequired = true;
+ 	this->bInputPrompt = message;
+@@ -121,43 +200,46 @@ void AuthFlow::request(const QString& message, bool echo) {
+ 	Qt::endPropertyUpdateGroup();
+ }
+ 
+-void AuthFlow::completed(bool gainedAuthorization) {
+-	qCDebug(logPolkitState) << "authentication session completed, gainedAuthorization ="
+-	                        << gainedAuthorization << ", isCancelled =" << this->bIsCancelled.value();
+-
+-	if (gainedAuthorization) {
+-		Qt::beginPropertyUpdateGroup();
+-		this->bIsCompleted = true;
+-		this->bIsSuccessful = true;
+-		Qt::endPropertyUpdateGroup();
++void AuthFlow::completed(int id, bool gainedAuthorization) {
++	qCDebug(logPolkitState) << "authentication session" << id
++	                        << "completed, gainedAuthorization =" << gainedAuthorization
++	                        << ", isCancelled =" << this->bIsCancelled.value();
+ 
+-		this->mRequest->complete();
++	auto* session = this->sessions.take(id);
++	if (session) {
++		if (this->currentSession == session) this->currentSession = nullptr;
++		session->deleteLater();
++	}
+ 
+-		emit this->authenticationSucceeded();
+-	} else if (this->bIsCancelled.value()) {
++	if (!gainedAuthorization && this->bIsCancelled.value()) {
+ 		Qt::beginPropertyUpdateGroup();
+ 		this->bIsCompleted = true;
+ 		this->bIsSuccessful = false;
++		this->bReaderActive = false;
+ 		Qt::endPropertyUpdateGroup();
+-	} else {
+-		this->bFailed = true;
+-		emit this->authenticationFailed();
+-
+-		this->setupSession();
++		return;
+ 	}
+-}
+ 
+-void AuthFlow::showError(const QString& message) {
+-	Qt::beginPropertyUpdateGroup();
+-	this->bSupplementaryMessage = message;
+-	this->bSupplementaryIsError = true;
+-	Qt::endPropertyUpdateGroup();
++	this->apply(this->plan.onCompleted(id, gainedAuthorization, session == nullptr));
+ }
+ 
+-void AuthFlow::showInfo(const QString& message) {
+-	Qt::beginPropertyUpdateGroup();
+-	this->bSupplementaryMessage = message;
+-	this->bSupplementaryIsError = false;
+-	Qt::endPropertyUpdateGroup();
++void AuthFlow::showMessage(int id, const QString& message, bool error) {
++	this->apply(this->plan.onMessage(id, error));
++	switch (this->plan.role(id)) {
++	case sidebyside::Role::Reader:
++		Qt::beginPropertyUpdateGroup();
++		this->bReaderActive = true;
++		this->bReaderMessage = message;
++		this->bReaderIsError = error;
++		Qt::endPropertyUpdateGroup();
++		break;
++	case sidebyside::Role::Password:
++		Qt::beginPropertyUpdateGroup();
++		this->bSupplementaryMessage = message;
++		this->bSupplementaryIsError = error;
++		Qt::endPropertyUpdateGroup();
++		break;
++	default: break;
++	}
+ }
+ } // namespace qs::service::polkit
+diff --git a/src/services/polkit/flow.hpp b/src/services/polkit/flow.hpp
+index d6d7bd4..9b07e56 100644
+--- a/src/services/polkit/flow.hpp
++++ b/src/services/polkit/flow.hpp
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include <qmap.h>
+ #include <qobject.h>
+ #include <qproperty.h>
+ #include <qqmlintegration.h>
+@@ -7,6 +8,7 @@
+ #include "../../core/retainable.hpp"
+ #include "identity.hpp"
+ #include "listener.hpp"
++#include "sidebyside.hpp"
+ 
+ namespace qs::service::polkit {
+ class Session;
+@@ -82,6 +84,18 @@ class AuthFlow
+ 
+ 	/// Indicates whether an authentication attempt has failed at least once during this authentication flow.
+ 	Q_PROPERTY(bool failed READ default NOTIFY failedChanged BINDABLE failed);
++
++	/// Simurvan (ADR 0327): a second way in, read beside the password, such
++	/// as a fingerprint reader (pam_fprintd), whose conversation runs at the
++	/// same time as the password's. True while it reads.
++	Q_PROPERTY(bool readerActive READ default NOTIFY readerActiveChanged BINDABLE readerActive);
++	/// What the reader's conversation last said ("Place your finger on ...").
++	Q_PROPERTY(QString readerMessage READ default NOTIFY readerMessageChanged BINDABLE readerMessage);
++	/// Whether @@readerMessage is an error ("Failed to match fingerprint").
++	Q_PROPERTY(bool readerIsError READ default NOTIFY readerIsErrorChanged BINDABLE readerIsError);
++	/// True once a reader read for this request and has stopped (it gave up,
++	/// or a finger was not known too often); the password still works.
++	Q_PROPERTY(bool readerStopped READ default NOTIFY readerStoppedChanged BINDABLE readerStopped);
+ 	// clang-format on
+ 
+ public:
+@@ -116,6 +130,10 @@ public:
+ 	[[nodiscard]] QBindable<bool> isSuccessful() { return &this->bIsSuccessful; };
+ 	[[nodiscard]] QBindable<bool> isCancelled() { return &this->bIsCancelled; };
+ 	[[nodiscard]] QBindable<bool> failed() { return &this->bFailed; };
++	[[nodiscard]] QBindable<bool> readerActive() { return &this->bReaderActive; };
++	[[nodiscard]] QBindable<QString> readerMessage() { return &this->bReaderMessage; };
++	[[nodiscard]] QBindable<bool> readerIsError() { return &this->bReaderIsError; };
++	[[nodiscard]] QBindable<bool> readerStopped() { return &this->bReaderStopped; };
+ 
+ 	[[nodiscard]] AuthRequest* authRequest() const { return this->mRequest; };
+ 
+@@ -147,18 +165,27 @@ signals:
+ 	void isSuccessfulChanged();
+ 	void isCancelledChanged();
+ 	void failedChanged();
+-
+-private slots:
+-	// Signals received from session objects.
+-	void request(const QString& message, bool echo);
+-	void completed(bool gainedAuthorization);
+-	void showError(const QString& message);
+-	void showInfo(const QString& message);
++	void readerActiveChanged();
++	void readerMessageChanged();
++	void readerIsErrorChanged();
++	void readerStoppedChanged();
+ 
+ private:
+-	/// Start a session for the currently selected identity and the current request.
+-	void setupSession();
++	// Events from session `id`.
++	void request(int id, const QString& message, bool echo);
++	void completed(int id, bool gainedAuthorization);
++	void showMessage(int id, const QString& message, bool error);
+ 
++	/// Begin the plan for the currently selected identity: its first session.
++	void setupSession();
++	/// Carry out the plan's actions.
++	void apply(const std::vector<sidebyside::Action>& actions);
++	/// Cancel every session still running (the plan's cancelAll).
++	void cancelSessions();
++
++	sidebyside::Plan plan;
++	QMap<int, Session*> sessions;
++	/// The session the password goes to.
+ 	Session* currentSession = nullptr;
+ 	AuthRequest* mRequest = nullptr;
+ 	QList<Identity*> mIdentities;
+@@ -174,6 +201,10 @@ private:
+ 	Q_OBJECT_BINDABLE_PROPERTY(AuthFlow, bool, bIsSuccessful, &AuthFlow::isSuccessfulChanged);
+ 	Q_OBJECT_BINDABLE_PROPERTY(AuthFlow, bool, bIsCancelled, &AuthFlow::isCancelledChanged);
+ 	Q_OBJECT_BINDABLE_PROPERTY(AuthFlow, bool, bFailed, &AuthFlow::failedChanged);
++	Q_OBJECT_BINDABLE_PROPERTY(AuthFlow, bool, bReaderActive, &AuthFlow::readerActiveChanged);
++	Q_OBJECT_BINDABLE_PROPERTY(AuthFlow, QString, bReaderMessage, &AuthFlow::readerMessageChanged);
++	Q_OBJECT_BINDABLE_PROPERTY(AuthFlow, bool, bReaderIsError, &AuthFlow::readerIsErrorChanged);
++	Q_OBJECT_BINDABLE_PROPERTY(AuthFlow, bool, bReaderStopped, &AuthFlow::readerStoppedChanged);
+ 	// clang-format on
+ };
+ } // namespace qs::service::polkit
+diff --git a/src/services/polkit/sidebyside.hpp b/src/services/polkit/sidebyside.hpp
+new file mode 100644
+index 0000000..36c4973
+--- /dev/null
++++ b/src/services/polkit/sidebyside.hpp
+@@ -0,0 +1,225 @@
++#pragma once
++
++// Side by side (Simurvan, ADR 0327): a fingerprint and a password at once.
++//
++// A PAM stack runs one module at a time, so a stack that reads a finger
++// (pam_fprintd) holds the password back until the reader gives up
++// (pam_fprintd(8), LIMITATIONS: "It is up to the application using the PAM
++// services to implement separate PAM processes"). The agent therefore runs
++// two conversations for one request, as login managers do:
++//
++//  * the first, the probe, is started as usual. If its first word is a
++//    message (pam_fprintd asking for a finger) rather than a question, it
++//    is the reader; a second conversation is started for the password, and
++//    since the reader holds the device, that one's pam_fprintd cannot claim
++//    it and the stack goes on to the password at once. If the probe's
++//    first word is a question, there is no reader: one conversation, as
++//    before.
++//  * whichever succeeds first completes the request; the other is
++//    cancelled. A wrong password starts a new password conversation; the
++//    reader keeps reading.
++//  * a reader that gives up (its stack then asks for a password) is
++//    cancelled; if it never said an error (it timed out quietly), a new
++//    probe reads again, at most kMaxProbes times in all; otherwise the
++//    reader has stopped (a finger not known too often).
++//
++// This is only the plan: which conversation to start, cancel or finish,
++// and what each one is. AuthFlow carries it out with polkit sessions. It
++// depends on nothing but the standard library, so it is tested alone.
++
++#include <cstddef>
++#include <map>
++#include <vector>
++
++namespace qs::service::polkit::sidebyside {
++
++enum class Role {
++	Probe,    // started; not yet known
++	Reader,   // reads a finger
++	Password, // asks for the password
++	Ended,    // finished or cancelled
++};
++
++struct Action {
++	enum Kind {
++		Start,          // start conversation `id` (a probe, or for the password)
++		Cancel,         // cancel conversation `id`
++		Succeed,        // the request is granted
++		PasswordFailed, // the password was wrong (a new one is started too)
++		ReaderStopped,  // no reader any more for this request
++	};
++	Kind kind;
++	int id = 0;
++
++	bool operator==(const Action& o) const { return this->kind == o.kind && this->id == o.id; }
++};
++
++class Plan {
++public:
++	static constexpr int kMaxProbes = 4;
++
++	/// The first conversation, a probe.
++	std::vector<Action> begin() {
++		this->roles.clear();
++		this->probes = 0;
++		this->readerId = 0;
++		this->passwordId = 0;
++		this->stopped = false;
++		std::vector<Action> out;
++		this->startProbe(out);
++		return out;
++	}
++
++	/// Conversation `id` showed a message (an error when `error`).
++	std::vector<Action> onMessage(int id, bool error) {
++		std::vector<Action> out;
++		auto& role = this->roleOf(id);
++		if (role == Role::Probe) {
++			if (this->readerId != 0 || this->stopped) {
++				// Never two readers: the device is someone else's. This one
++				// is spare; let it go.
++				role = Role::Ended;
++				out.push_back({Action::Cancel, id});
++				return out;
++			}
++			role = Role::Reader;
++			this->readerId = id;
++			this->readerErrors = false;
++			if (this->passwordId == 0) this->startPassword(out);
++		}
++		if (role == Role::Reader && error) this->readerErrors = true;
++		return out;
++	}
++
++	/// Conversation `id` asked a question (the password).
++	std::vector<Action> onRequest(int id) {
++		std::vector<Action> out;
++		auto& role = this->roleOf(id);
++		if (role == Role::Probe) {
++			if (this->passwordId == 0) {
++				// No reader: this is the one conversation, as before.
++				role = Role::Password;
++				this->passwordId = id;
++			} else {
++				// A probe that found no reader while a password is asked
++				// for: nothing more to read.
++				role = Role::Ended;
++				out.push_back({Action::Cancel, id});
++				this->stopReader(out);
++			}
++		} else if (role == Role::Reader) {
++			// The reader gave up and its stack went on to the password.
++			role = Role::Ended;
++			this->readerId = 0;
++			out.push_back({Action::Cancel, id});
++			if (!this->readerErrors && this->probes < kMaxProbes) this->startProbe(out);
++			else this->stopReader(out);
++		}
++		return out;
++	}
++
++	/// Conversation `id` ended, granted or not. `cancelled` when this side
++	/// cancelled it (nothing more to do).
++	std::vector<Action> onCompleted(int id, bool granted, bool cancelled) {
++		std::vector<Action> out;
++		auto& role = this->roleOf(id);
++		const Role was = role;
++		role = Role::Ended;
++		if (granted) {
++			// The others first, then the request: nothing is left running.
++			for (auto& [other, r]: this->roles) {
++				if (other != id && r != Role::Ended) {
++					r = Role::Ended;
++					out.push_back({Action::Cancel, other});
++				}
++			}
++			this->readerId = 0;
++			this->passwordId = 0;
++			out.push_back({Action::Succeed, id});
++			return out;
++		}
++		if (cancelled || was == Role::Ended) return out;
++		if (was == Role::Password || (was == Role::Probe && this->passwordId == 0)) {
++			// A wrong password (or a probe refused before it asked
++			// anything): ask again; the reader keeps reading.
++			if (this->passwordId == id) this->passwordId = 0;
++			out.push_back({Action::PasswordFailed, id});
++			if (this->readerId != 0) this->startPassword(out);
++			else this->startProbe(out);
++		} else if (was == Role::Reader) {
++			// The reader's stack ended without a password (an error).
++			this->readerId = 0;
++			this->stopReader(out);
++			if (this->passwordId == 0) this->startPassword(out);
++		} else if (was == Role::Probe) {
++			// A spare probe ended on its own.
++			this->stopReader(out);
++		}
++		return out;
++	}
++
++	/// Everything still running, to cancel.
++	std::vector<Action> cancelAll() {
++		std::vector<Action> out;
++		for (auto& [id, r]: this->roles) {
++			if (r != Role::Ended) {
++				r = Role::Ended;
++				out.push_back({Action::Cancel, id});
++			}
++		}
++		this->readerId = 0;
++		this->passwordId = 0;
++		return out;
++	}
++
++	[[nodiscard]] Role role(int id) const {
++		auto it = this->roles.find(id);
++		return it == this->roles.end() ? Role::Ended : it->second;
++	}
++	[[nodiscard]] int reader() const { return this->readerId; }
++	[[nodiscard]] int password() const { return this->passwordId; }
++	[[nodiscard]] bool readerStopped() const { return this->stopped; }
++	[[nodiscard]] std::size_t running() const {
++		std::size_t n = 0;
++		for (const auto& [id, r]: this->roles)
++			if (r != Role::Ended) n++;
++		return n;
++	}
++
++private:
++	Role& roleOf(int id) {
++		auto it = this->roles.find(id);
++		if (it == this->roles.end()) it = this->roles.emplace(id, Role::Ended).first;
++		return it->second;
++	}
++
++	void startProbe(std::vector<Action>& out) {
++		const int id = this->nextId++;
++		this->probes++;
++		this->roles[id] = Role::Probe;
++		out.push_back({Action::Start, id});
++	}
++
++	void startPassword(std::vector<Action>& out) {
++		const int id = this->nextId++;
++		this->roles[id] = Role::Password;
++		this->passwordId = id;
++		out.push_back({Action::Start, id});
++	}
++
++	void stopReader(std::vector<Action>& out) {
++		if (this->stopped) return;
++		this->stopped = true;
++		out.push_back({Action::ReaderStopped, 0});
++	}
++
++	std::map<int, Role> roles;
++	int nextId = 1;
++	int probes = 0;
++	int readerId = 0;
++	int passwordId = 0;
++	bool readerErrors = false;
++	bool stopped = false;
++};
++
++} // namespace qs::service::polkit::sidebyside

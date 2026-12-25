@@ -13,10 +13,17 @@
 # (qt6-base=<version>, any pkgrel), so pacman never lets the two drift
 # apart. Moving the snapshot to another Qt means a new pkgrel here
 # (Packages refuses to republish a version with other contents).
+#
+# One patch of Simurvan's (ADR 0327), side-by-side.patch: the polkit
+# agent reads a fingerprint in a conversation of its own while the
+# password is asked for, the first to succeed wins (AuthFlow's
+# readerActive, readerMessage, readerIsError, readerStopped). With no
+# reader it is one conversation, as before. Its plan, sidebyside.hpp, is
+# tested alone by tests/quickshell_side_by_side_test.sh.
 
 pkgname=quickshell
 pkgver=0.3.2
-pkgrel=1.2
+pkgrel=1.3
 # The exact Qt this build links against: "qt6-base=6.12.1" (any pkgrel),
 # read when makepkg reads this file, after the build dependencies are in.
 _qt() {
@@ -57,8 +64,15 @@ makedepends=(cli11
              vulkan-headers
              wayland-protocols)
 _archive="$pkgname-$pkgver"
-source=("$_archive.tar.gz::$url/archive/v$pkgver.tar.gz")
-sha256sums=('f14115a73c9fff6aa6399f924b632e88c3ce2cead2657f814a7825341f35baad')
+source=("$_archive.tar.gz::$url/archive/v$pkgver.tar.gz"
+        side-by-side.patch)
+sha256sums=('f14115a73c9fff6aa6399f924b632e88c3ce2cead2657f814a7825341f35baad'
+            'b40d1b742dc4db27b8f0f71e2822cdb6293d995efb2d794d785e5d75a4bb93bb')
+
+prepare() {
+	cd "$pkgname" || return 1
+	patch -Np1 --no-backup-if-mismatch -i ../side-by-side.patch
+}
 
 
 build() {

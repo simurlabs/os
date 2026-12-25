@@ -1,0 +1,21 @@
+#%PAM-1.0
+# Simurvan's polkit PAM stack (ADR 0327): polkit's own
+# (/usr/lib/pam.d/polkit-1, kept as it is; this file, in /etc, is read
+# instead) with a fingerprint before the password.
+#
+# The shell's polkit agent (Quickshell, Simurvan's build) runs this stack
+# twice at once for one request: the first conversation reads the finger
+# here; the second, finding the reader held by the first, goes on to the
+# password at once. The first to succeed wins, so the card's password
+# field is always ready and a finger works beside it. With no reader, no
+# finger set or fprintd not installed, pam_fprintd steps aside (`-auth`:
+# not even an error without the module) and this is polkit's stack as it
+# was. A locked account (pam_faillock) is refused before the reader, as
+# before the password. Another agent (hyprpolkitagent, pkttyagent) runs it
+# once: the finger first, for up to pam_fprintd's 30 s, then the password.
+auth       required     pam_faillock.so preauth
+-auth      sufficient   pam_fprintd.so
+auth       include      system-auth
+account    include      system-auth
+password   include      system-auth
+session    include      system-auth

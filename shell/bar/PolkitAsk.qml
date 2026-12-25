@@ -16,6 +16,14 @@ import "../services/PolkitAsk.js" as PolkitAsk
 // and the keyboard layout sits in the field, since a password typed in the
 // wrong layout is the commonest wrong password. Enter allows, Esc cancels;
 // a wrong password says so under the field and the field empties.
+//
+// A fingerprint beside the password (ADR 0327): with a finger set, the
+// agent reads it at the same time as the password is asked for (two
+// conversations, the first to succeed wins), so the field is always ready
+// and the reader's glyph sits in it, breathing in the accent while it
+// waits; the line under the field says either works, a finger not known
+// turns the glyph and the line the danger colour, and a reader that
+// stopped says so. Without a reader nothing of it shows.
 PanelWindow {
     id: win
     required property var modelData
@@ -25,6 +33,22 @@ PanelWindow {
     property var flow: null
     readonly property bool onThisScreen: !Hyprland.focusedMonitor || Hyprland.focusedMonitor.name === modelData.name
     readonly property bool asking: flow !== null && !flow.isCompleted && onThisScreen
+    readonly property var readerNow: flow ? PolkitAsk.reader(!!flow.readerActive, flow.readerMessage, !!flow.readerIsError, !!flow.readerStopped) : PolkitAsk.reader(false, "", false, false)
+    // pam_fprintd asks for the finger again at once after one it did not
+    // know; the danger colour and its words are held two seconds, as the
+    // lock screen holds a failure, so they are seen.
+    property var readerHeld: null
+    onReaderNowChanged: {
+        if (readerNow.wrong) {
+            readerHeld = readerNow;
+            hold.restart();
+        }
+    }
+    Timer {
+        id: hold
+        interval: 2000
+    }
+    readonly property var reader: hold.running && readerNow.glyph && readerHeld ? readerHeld : readerNow
 
     WlrLayershell.namespace: "simurvan-polkit"
     WlrLayershell.layer: WlrLayer.Overlay
@@ -45,6 +69,7 @@ PanelWindow {
     function fresh() {
         pass.text = "";
         pass.reveal = false;
+        hold.stop();
         if (win.asking)
             pass.input.forceActiveFocus();
     }
@@ -163,10 +188,15 @@ PanelWindow {
                     implicitHeight: 48
                     secret: true
                     placeholder: "Password"
+                    // A finger not known: the edge in the danger colour, as on
+                    // the lock screen.
+                    border.color: win.reader.wrong ? Theme.danger : pass.input.activeFocus ? Theme.accent : Theme.border
+                    border.width: win.reader.wrong || pass.input.activeFocus ? 2 : 1
                     onAccepted: win.allow()
                     Keys.onEscapePressed: win.cancel()
                     // The keyboard layout, inside the field at its end.
                     Label {
+                        id: layoutTag
                         anchors.right: parent.right
                         anchors.rightMargin: 40
                         anchors.verticalCenter: parent.verticalCenter
@@ -174,6 +204,43 @@ PanelWindow {
                         font.pixelSize: 11
                         font.weight: Font.DemiBold
                         color: Theme.subtext
+                    }
+                    // The reader, beside the layout: a finger works too.
+                    Item {
+                        anchors.right: layoutTag.left
+                        anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        implicitWidth: 20
+                        implicitHeight: 20
+                        visible: win.reader.glyph
+                        Rectangle {
+                            anchors.centerIn: parent
+                            width: 28
+                            height: 28
+                            radius: width / 2
+                            color: win.reader.wrong ? Theme.danger : Theme.accent
+                            opacity: 0
+                            SequentialAnimation on opacity {
+                                running: win.reader.glyph && !win.reader.wrong && !Theme.reducedMotion
+                                loops: Animation.Infinite
+                                NumberAnimation {
+                                    to: 0.16
+                                    duration: 900
+                                    easing.type: Easing.InOutSine
+                                }
+                                NumberAnimation {
+                                    to: 0
+                                    duration: 900
+                                    easing.type: Easing.InOutSine
+                                }
+                            }
+                        }
+                        Icon {
+                            anchors.centerIn: parent
+                            name: "fingerprint"
+                            size: 20
+                            color: win.reader.wrong ? Theme.danger : Theme.accent
+                        }
                     }
                 }
                 // What is typed: one accent line, from the middle (ADR 0250).
@@ -197,9 +264,12 @@ PanelWindow {
                 Layout.fillWidth: true
                 Layout.topMargin: -8
                 visible: text !== ""
-                text: win.flow ? PolkitAsk.note(win.flow.failed, win.flow.supplementaryMessage, win.flow.supplementaryIsError) : ""
+                // A finger not known says so first; then a wrong password; then
+                // the reader's line; then what PAM said.
+                readonly property bool fromReader: win.reader.words !== "" && (win.reader.wrong || !(win.flow && win.flow.failed))
+                text: fromReader ? win.reader.words : win.flow ? PolkitAsk.note(win.flow.failed, win.flow.supplementaryMessage, win.flow.supplementaryIsError) : ""
                 font.pixelSize: 12
-                color: win.flow && (win.flow.failed || win.flow.supplementaryIsError) ? Theme.danger : Theme.subtext
+                color: (fromReader ? win.reader.wrong : win.flow && (win.flow.failed || win.flow.supplementaryIsError)) ? Theme.danger : Theme.subtext
                 wrapMode: Text.WordWrap
                 Accessible.role: Accessible.AlertMessage
             }
