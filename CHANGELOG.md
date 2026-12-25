@@ -5,9 +5,14 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (An external screen's brightness in the Display panel; ADR 0317)
+
+- Choose a screen on a cable in the Display panel and it has its own Brightness slider, under "Use this screen". It shows only once the screen said its level, and a drag sends at most five changes a second, ending exactly where you let go.
+- Tests: `tests/shell_logic_test.sh`, `tests/shell_display_test.sh`.
+
 ### Added (An external screen's brightness over DDC/CI; ADR 0314)
 
-- `simurvan monitors brightness DP-1` reads a screen's own brightness over its cable, and `… 40`, `+5` or `-5` sets it. Only that screen's bus is asked, never a scan; the person at the seat may open a graphics card's I2C buses only, never the chipset's. The Display panel's slider for it comes next.
+- `simurvan monitors brightness DP-1` reads a screen's own brightness over its cable, and `… 40`, `+5` or `-5` sets it. Only that screen's bus is asked, never a scan; the person at the seat may open a graphics card's I2C buses only, never the chipset's.
 - Tests: `crates/simurvan-status/src/ddc.rs`, `tests/ddc_test.sh`.
 
 ### Added (Every panel opens within the budget; ADR 0313)

@@ -8,6 +8,7 @@ import Quickshell.Wayland
 import qs.services
 import qs.components
 import "../../services/Display.js" as Display
+import "../../services/ScreenLight.js" as ScreenLight
 
 // Display (ADR 0254, after 0203, 0214): the screens as they are laid out
 // are the panel's picture. Every screen is drawn to its true proportion,
@@ -256,6 +257,116 @@ FocusScope {
     }
 
     Component.onCompleted: reload()
+
+    // ADR 0317: an external screen's own brightness, over its cable (ADR
+    // 0314). Read once per screen while the panel is open, after it is
+    // drawn and never in its way (ADR 0313); its row shows only once the
+    // screen said its level. Writes while dragged are paced by
+    // ScreenLight.plan: one at a time, at most one per 200 ms, the last
+    // value always written.
+    property var lights: ({}) // name → percent; -1: cannot be set this way
+    property var lightPlan: ScreenLight.fresh()
+    property var lightAsked: ({}) // names asked while the panel is open: each once
+    readonly property int light: cur && ScreenLight.asks(cur) && lights[cur.name] !== undefined ? lights[cur.name] : -1
+    onCurChanged: Qt.callLater(root.readLight)
+    onLoadingChanged: if (!loading)
+        Qt.callLater(root.readLight)
+    function setLight(name, p) {
+        const m = Object.assign({}, root.lights);
+        if (p === null)
+            delete m[name];
+        else
+            m[name] = p;
+        root.lights = m;
+    }
+    function readLight() {
+        if (root.loading || lightReader.running || !ScreenLight.asks(root.cur) || root.lightAsked[root.cur.name])
+            return;
+        root.lightAsked = Object.assign({}, root.lightAsked, {
+            [root.cur.name]: true
+        });
+        lightReader.asked = root.cur.name;
+        lightReader.code = -1;
+        lightReader.text = null;
+        lightReader.command = ["simurvan", "monitors", "brightness", root.cur.name];
+        lightReader.running = true;
+    }
+    function lightStep(ev) {
+        ev.now = Date.now();
+        const r = ScreenLight.plan(root.lightPlan, ev);
+        root.lightPlan = r.st;
+        if (r.start) {
+            lightWriter.target = r.start;
+            lightWriter.command = ["simurvan", "monitors", "brightness", r.start.name, String(r.start.percent)];
+            lightWriter.running = true;
+        } else if (r.wait > 0) {
+            lightTick.interval = r.wait;
+            lightTick.restart();
+        }
+    }
+    function moveLight(v) {
+        if (!root.cur)
+            return;
+        const name = root.cur.name;
+        root.setLight(name, Math.max(0, Math.min(100, Math.round(v))));
+        root.lightStep({
+            t: "move",
+            name: name,
+            percent: v
+        });
+    }
+    Process {
+        id: lightReader
+        property string asked: ""
+        property int code: -1
+        property var text: null
+        // The reply is read once both the exit and the whole output are in.
+        function settle() {
+            if (code < 0 || text === null)
+                return;
+            const r = ScreenLight.readResult(code, text, asked);
+            if (r.kind === "unsupported")
+                root.setLight(asked, -1);
+            else if (r.kind === "level" && ScreenLight.takesRead(root.lightPlan, asked))
+                root.setLight(asked, r.percent);
+            Qt.callLater(root.readLight);
+        }
+        stdout: StdioCollector {
+            onStreamFinished: {
+                lightReader.text = text;
+                lightReader.settle();
+            }
+        }
+        onExited: c => {
+            lightReader.code = c;
+            lightReader.settle();
+        }
+    }
+    Process {
+        id: lightWriter
+        property var target: null
+        onExited: c => {
+            // A write the screen refused: what it says is read again.
+            if (c !== 0 && target) {
+                root.setLight(target.name, null);
+                const m = Object.assign({}, root.lightAsked);
+                delete m[target.name];
+                root.lightAsked = m;
+            }
+            root.lightStep({
+                t: "done"
+            });
+            if (c !== 0)
+                Qt.callLater(root.readLight);
+        }
+    }
+    Timer {
+        id: lightTick
+        repeat: false
+        onTriggered: root.lightStep({
+            t: "tick"
+        })
+    }
 
     Process {
         id: lister
@@ -837,6 +948,16 @@ FocusScope {
                     onToggled: onRow.activated()
                 }
                 onActivated: root.setOn(!(root.d && root.d.enabled))
+            }
+            // ADR 0317: this screen's own brightness, once it said it.
+            VolumeRow {
+                id: lightRow
+                Layout.fillWidth: true
+                visible: root.light >= 0
+                icon: "sun"
+                title: "Brightness"
+                value: Math.max(0, root.light)
+                onMoved: v => root.moveLight(v)
             }
             PanelRow {
                 id: mainRow
