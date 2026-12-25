@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The Keys sheet builds the rows in view; ADR 0315)
+
+- The Keys panel opens faster: it builds the keys you can see, and the rest as you scroll to them, instead of every key at once. It looks the same.
+- Tests: `tests/shell_keys_test.sh`.
+
 ### Added (Every panel opens within the budget; ADR 0313)
 
 - CI now times every panel the shell has, not only Wi-Fi: each is opened 10 times and its median time to the first frame is held to the same 100 ms as the menu. The list of panels is the shell's own, so a new panel is timed the day it is added.

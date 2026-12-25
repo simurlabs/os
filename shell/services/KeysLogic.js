@@ -141,9 +141,31 @@ function layout(actions, keyGroups, group, query) {
             if (toLeft) n += sec.rows.length + 1;
         }
     }
+    place(left);
+    place(right);
     var flat = [];
     left.concat(right).forEach(function (it) { if (it.action) flat.push(it.action); });
     return { left: left, right: right, flat: flat };
+}
+
+// ADR 0315: each entry's height and its top in its column (a row 34 px, a
+// title 28, 2 between them, as the page draws them), so the page knows
+// where an entry is before it is built, and builds only those near the
+// view.
+var ROW_H = 34, TITLE_H = 28, GAP = 2, NEAR = 120;
+function place(col) {
+    var top = 0;
+    for (var i = 0; i < col.length; i++) {
+        col[i].h = col[i].action ? ROW_H : TITLE_H;
+        col[i].top = top;
+        top += col[i].h + GAP;
+    }
+}
+
+// Whether an entry is within NEAR px of the part of the list in view
+// (contentY to contentY + height).
+function near(entry, contentY, height) {
+    return entry.top + entry.h >= contentY - NEAR && entry.top <= contentY + height + NEAR;
 }
 
 // The Keys panel's whole sheet: { actions, keyGroups }, actions.json's

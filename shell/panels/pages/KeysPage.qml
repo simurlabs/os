@@ -397,6 +397,19 @@ FocusScope {
                                 id: entry
                                 required property var modelData
                                 width: column.width
+                                // ADR 0315: its place is known before it is
+                                // built; built once it comes near the view,
+                                // kept after, so an open builds the rows in
+                                // view, not every key.
+                                height: entry.modelData.h
+                                readonly property bool near: KeysLogic.near(entry.modelData, flick.contentY, flick.height)
+                                property bool seen: false
+                                onNearChanged: if (near) seen = true
+                                active: entry.seen || entry.near
+                                readonly property bool on: entry.modelData.action !== undefined && root.selAction !== null && root.selAction.id === entry.modelData.action.id && (root.answered || root.q !== "")
+                                // The entry, built or not, is brought into
+                                // view; it is built there.
+                                onOnChanged: if (on) Qt.callLater(() => flick.keepInView(entry))
                                 sourceComponent: entry.modelData.action ? rowComp : titleComp
                                 Component {
                                     id: titleComp
@@ -407,14 +420,13 @@ FocusScope {
                                     Rectangle {
                                         id: keyRow
                                         readonly property var a: entry.modelData.action
-                                        readonly property bool on: root.selAction !== null && root.selAction.id === a.id && (root.answered || root.q !== "")
+                                        readonly property bool on: entry.on
                                         width: entry.width
-                                        height: 34
+                                        height: entry.height
                                         radius: Theme.radiusSmall
                                         color: on ? Theme.accentSoft : rowMouse.containsMouse ? Theme.glassHover : "transparent"
                                         border.color: on ? Theme.accent : "transparent"
                                         border.width: on ? 2 : 0
-                                        onOnChanged: if (on) Qt.callLater(() => flick.keepInView(keyRow))
                                         Accessible.role: Accessible.ListItem
                                         Accessible.name: a.title + ", " + KeysLogic.said(a.key)
                                         Label {

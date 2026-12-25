@@ -65,6 +65,8 @@ t("allOrder", () => { const l = c.layout(A, G, "", ""); return ids(l.flat).slice
 t("window", () => { const l = c.layout(A, G, "window", ""); return [l.flat.length, l.left.length, l.right.length, l.left[0].title, l.right.some(x => x.title)]; });
 t("small", () => { const l = c.layout(A, G, "tools", ""); return [l.left.length, l.right.length]; });
 t("tallest", () => c.tallest(A, G));
+t("place", () => { const l = c.layout(A, G, "", ""); return [l.left.slice(0, 3).map(e => [e.h, e.top]), l.right[0].top, l.left.every((e, i) => i === 0 || e.top === l.left[i - 1].top + l.left[i - 1].h + 2)]; });
+t("near", () => { const r = { action: {}, h: 34, top: 1000 }; return [c.near(r, 0, 300), c.near(r, 600, 300), c.near(r, 800, 300), c.near(r, 1100, 300), c.near(r, 1160, 300), c.near({ h: 28, top: 0 }, 0, 0)]; });
 t("search", () => ids(c.layout(A, G, "open", "wi-fi").flat).concat(ids(c.layout(A, G, "", "wifi").flat)));
 t("searchKey", () => ids(c.layout(A, G, "", "ctrl w").flat));
 t("searchNone", () => c.layout(A, G, "", "zzzz").flat.length);
@@ -125,6 +127,12 @@ ok("All reads down the left column, then the right", g("allOrder") == ["shell:la
 ok("one group is split in two halves under one title", g("window") == [9, 6, 4, "Window", False])
 ok("a short group stays in one column", g("small") == [4, 0])
 ok("the list is as tall as the tallest group for every chip, All scrolls", g("tallest") == 10 and "KeysLogic.tallest(Actions.keysPanel.actions, Actions.keysPanel.keyGroups)" in kp and "Flickable {" in kp)
+# ADR 0315: an open builds the rows in view, not every key.
+ok("each entry knows its height and its top before it is built (row 34, title 28, 2 between)", g("place") == [[[28, 0], [34, 30], [34, 66]], 0, True])
+ok("an entry is near the view within 120 px of it, on either side", g("near") == [False, True, True, True, False, True])
+ok("the page builds an entry once it comes near the view and keeps it", "height: entry.modelData.h" in kp and "readonly property bool near: KeysLogic.near(entry.modelData, flick.contentY, flick.height)" in kp and "onNearChanged: if (near) seen = true" in kp and "active: entry.seen || entry.near" in kp)
+ok("the chosen key is brought into view whether its row is built or not", "onOnChanged: if (on) Qt.callLater(() => flick.keepInView(entry))" in kp and "readonly property bool on: entry.on" in kp and "flick.keepInView(keyRow)" not in kp)
+ok("ADR 0315 is written and indexed", os.path.isfile(os.path.join(root, "docs/adr/0315-the-keys-sheet-builds-the-rows-in-view.md")) and "0315-the-keys-sheet-builds-the-rows-in-view.md" in open(os.path.join(root, "docs/adr/README.md")).read())
 ok("the page draws the two columns of KeysLogic.layout", "KeysLogic.layout(Actions.keysPanel.actions, Actions.keysPanel.keyGroups, root.group, root.q)" in kp and "model: [root.lay.left, root.lay.right]" in kp)
 
 # 3. Search by a word, by a chord; move, run.
