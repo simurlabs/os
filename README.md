@@ -7,7 +7,7 @@
 A keyboard-first Linux desktop for developers, built on Arch Linux and Hyprland,
 designed around one rule: *it never breaks.*
 
-[Vision](docs/VISION.md) · [Install](docs/INSTALL.md) · [Keybindings](docs/KEYBINDINGS.md) · [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md) · [فارسی](docs/fa/README.md)
+[Vision](docs/VISION.md) · [Install](docs/INSTALL.md) · [Keybindings](docs/KEYBINDINGS.md) · [Roadmap](docs/ROADMAP.md) · [Changelog](CHANGELOG.md)
 
 </div>
 
