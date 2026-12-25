@@ -36,6 +36,8 @@ Singleton {
             return root.canHibernate;
         if (when === "firmware")
             return root.canFirmwareSetup;
+        if (when === "fingerprint")
+            return Fingerprint.hasReader;
         return false;
     }
 

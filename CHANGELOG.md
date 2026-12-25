@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (The Fingerprint room; ADR 0325)
+
+- The menu's System group has Fingerprint on a machine with a reader. It opens a room over the whole screen: one print, natural, lit part by part in the accent as each side of the finger is laid on the reader, the next part glowing softly and the words saying which part and how. Once the print is read, Set keeps it and Read again starts over; leaving before Set keeps nothing. fprintd is installed from the medium.
+- The room never loses or leaves a print by mistake: it chooses the finger from the list fprintd gives as it opens (enrolling a finger replaces its print), checks the list whenever a reading ends or is stopped, takes away a print read but not set before it closes, and says so when a print could not be taken away. It keeps the shell's reduced motion.
+- Tests: `tests/shell_fingerprint_test.sh`, `tests/actions_test.sh`, `tests/shell_themes_test.sh`, `tests/shell_system_test.sh`, `tests/offline_programs_test.sh`.
+
 ### Added (Every program the system runs comes on the medium; ADR 0324)
 
 - `packaging/programs.tsv` names every program the shell, the `simurvan` commands, the session scripts, the desktop's keys and the system's units run, with the package that has it and the listed package that brings it. CI fails when a feature runs a program the table lacks or the install does not bring, and every ISO build checks each program is in the built root, so an install without a network never misses one.

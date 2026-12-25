@@ -185,13 +185,19 @@ Singleton {
     onMenuPageChanged: if (!menuPage.startsWith("install") && menuPage !== "defaults") installBack = ""
     // The group the menu opens on ("" for the top; the IPC's `menu setup`).
     property string menuGroup: ""
-    onLauncherOpenChanged: { if (launcherOpen) themesOpen = false; else { menuPage = ""; menuGroup = ""; installWords = ""; installBack = ""; } }
+    onLauncherOpenChanged: { if (launcherOpen) closeRooms(); else { menuPage = ""; menuGroup = ""; installWords = ""; installBack = ""; } }
     // The Themes room is one surface among the others (ADR 0251): any of
     // them opening, by key, IPC or click, closes it (and puts back what it
     // was trying).
-    onBarModeChanged: if (barMode) themesOpen = false
-    onSwitcherChanged: if (switcher) themesOpen = false
-    onPageChanged: if (page !== "") themesOpen = false
+    onBarModeChanged: if (barMode) closeRooms()
+    onSwitcherChanged: if (switcher) closeRooms()
+    onPageChanged: if (page !== "") closeRooms()
+    // The rooms over the whole screen (the Themes room, ADR 0251; the
+    // Fingerprint room, ADR 0325): any other surface opening closes them.
+    function closeRooms() {
+        root.themesOpen = false;
+        root.fingerprintOpen = false;
+    }
     function launcher() {
         root.themesOpen = false;
         root.page = "";
@@ -202,11 +208,25 @@ Singleton {
     // theme tile. One surface at a time: the menu and a panel close.
     property bool themesOpen: false
     function themes() {
+        root.fingerprintOpen = false;
         root.page = "";
         root.switcher = false;
         root.barMode = false;
         root.launcherOpen = false;
         root.themesOpen = !root.themesOpen;
+    }
+    // The Fingerprint room (ADR 0325), from the menu's System group: one
+    // surface at a time, like the Themes room.
+    property bool fingerprintOpen: false
+    function fingerprint(on) {
+        if (on) {
+            root.page = "";
+            root.switcher = false;
+            root.barMode = false;
+            root.launcherOpen = false;
+            root.themesOpen = false;
+        }
+        root.fingerprintOpen = on;
     }
     function toggleSwitcher() {
         root.page = "";

@@ -80,9 +80,9 @@ says() { # says WORD CMD...: the command fails and says WORD
 }
 
 copy
-printf '\nProcess { command: ["fprintd-enroll", "-f", "right-index-finger"] }\n' >>"$tmp/t/shell/shell.qml"
+printf '\nProcess { command: ["lsusb", "-t"] }\n' >>"$tmp/t/shell/shell.qml"
 check "0324: a program the shell runs that the table lacks is refused" \
-    says "fprintd-enroll (shell/shell.qml) is run but not in" python3 "$ROOT/tests/offline_programs.py" "$tmp/t"
+    says "lsusb (shell/shell.qml) is run but not in" python3 "$ROOT/tests/offline_programs.py" "$tmp/t"
 
 copy
 printf '\nProcess { command: ["sh", "-c", "nvme list"] }\n' >>"$tmp/t/shell/shell.qml"

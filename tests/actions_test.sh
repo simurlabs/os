@@ -119,7 +119,7 @@ subs = {re.sub(r"(?<!^)([A-Z])", r"-\1", v).lower() for v in re.findall(r"^\s+([
 sysrun = rd("shell/services/System.qml")
 nosub = [a["id"] for a in acts if a["id"].startswith("sys:") and not (a["id"][4:] in subs and '"' + a["id"][4:] + '"' in sysrun)]
 ok("every sys: entry is a simurvan system subcommand the shell runs (" + ", ".join(nosub) + ")", acts and subs and not nosub)
-badwhen = [a["id"] for a in acts if "when" in a and not (a["when"] in ("hibernate", "firmware") and 'when === "' + a["when"] + '"' in sysrun)]
+badwhen = [a["id"] for a in acts if "when" in a and not (a["when"] in ("hibernate", "firmware", "fingerprint") and 'when === "' + a["when"] + '"' in sysrun)]
 ok("every when is one the menu tests (" + ", ".join(badwhen) + ")", acts and not badwhen)
 ok("the menu leaves out what the machine cannot do", "System.can(a.when)" in menu)
 icons = set(re.findall(r'^\s+"([a-z0-9-]+)": "', rd("shell/components/Icons.js"), re.M))
