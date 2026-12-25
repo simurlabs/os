@@ -678,6 +678,7 @@ ok("0323: the polkit message as the thing done", what("Authentication is require
 ok("0323: another message kept, trimmed", what("  Manage   the drives! ") === "Manage the drives" && what("") === "Make a change to the system" && what(null) === "Make a change to the system");
 ok("0323: who answers by the name they go by, else the account", who({ displayName: "Saman Shirdel", string: "saman" }) === "Saman Shirdel" && who({ displayName: " ", string: "saman" }) === "saman" && who(null) === "");
 ok("0323: a wrong password said plainly; else what PAM said", note(true, "", false) === "That password did not work. Try again." && note(false, "Place your finger on the reader", false) === "Place your finger on the reader" && note(false, "", false) === "");
+ok("0327 (Greptile on #384): PAM refused (a locked account): its words, never an old wrong password", note(true, "The account is locked due to 3 failed logins.", true, true) === "The account is locked due to 3 failed logins." && note(true, "", false, true) === "This account cannot allow changes right now." && note(true, "", false, false) === "That password did not work. Try again.");
 ')
 P=$ROOT/shell/bar/PolkitAsk.qml
 check "ADR 0323: the shell is the polkit agent, its card on every screen" bash -c 'grep -qF "sourceComponent: PolkitAgent {}" "$1" && grep -qF "flow: polkit.item ? polkit.item.flow : null" "$1"' _ "$ROOT/shell/shell.qml"
@@ -696,6 +697,26 @@ check "ADR 0323: Enter allows, Esc cancels, the field empties on each" bash -c '
 # picture, no letter.
 check "ADR 0323: the person glyph beside the name, never a picture or a letter" bash -c 'grep -qF "name: \"user\"" "$1" && ! grep -qE "pictures\(|Image \{|initial\(" "$1" && ! grep -q "function pictures" "$2"' _ "$P" "$K"
 check "ADR 0323: the person glyph is drawn" grep -q '"user": "M' "$ROOT/shell/components/Icons.js"
+
+# ---- ADR 0327: a fingerprint beside the password on the polkit card
+tally < <(js "$K" '
+const r = (a, m, e, st) => JSON.stringify(reader(a, m, e, st));
+const is = (got, glyph, wrong, words) => got === JSON.stringify({ glyph: glyph, wrong: wrong, words: words });
+ok("0327: no reader: nothing of it", is(r(false, "", false, false), false, false, "") && is(r(false, "Place your finger on the fingerprint reader", false, false), false, false, ""));
+ok("0327: waiting for a finger (pam_fprintd, any finger, any reader): the glyph, and either works", is(r(true, "Place your right index finger on the fingerprint reader", false, false), true, false, "Type your password, or touch the reader") && is(r(true, "Place your finger on Goodix MOC Fingerprint Sensor", false, false), true, false, "Type your password, or touch the reader"));
+ok("0327: a swipe reader asks for a swipe", is(r(true, "Swipe your left thumb across the fingerprint reader", false, false), true, false, "Type your password, or swipe your finger across the reader"));
+ok("0327: a finger not known: the danger colour, and either still works", is(r(true, "Failed to match fingerprint", true, false), true, true, "Not recognised. Touch the reader again, or type your password"));
+ok("0327: a poor read, too quick, off centre, lift: ours, never a danger", is(r(true, "Place your finger on the reader again", false, false), true, false, "Touch the reader again, or type your password") && is(r(true, "Swipe was too short, try again", false, false), true, false, "Too quick. Touch the reader again, or type your password") && is(r(true, "Finger scan was too fast, try again", false, false), true, false, "Too quick. Touch the reader again, or type your password") && is(r(true, "Your finger was not centered, try touching the sensor again", false, false), true, false, "Place your finger in the middle of the reader, or type your password") && is(r(true, "Remove your finger, and try touching the sensor again", false, false), true, false, "Lift your finger, then touch the reader again, or type your password"));
+ok("0327: the reader stopped: no glyph, the password only", is(r(false, "Failed to match fingerprint", true, true), false, false, "The reader stopped. Type your password"));
+ok("0327: words of a reader we do not know: the glyph, as they are, an error in the danger colour", is(r(true, "An unknown error occurred", true, false), true, true, "An unknown error occurred") && is(r(true, "Something new", false, false), true, false, "Something new"));
+')
+check "ADR 0327: the card reads the flow's reader (Quickshell's AuthFlow, side-by-side.patch)" grep -qF 'PolkitAsk.reader(!!flow.readerActive, flow.readerMessage, !!flow.readerIsError, !!flow.readerStopped)' "$P"
+check "ADR 0327: the password field is always there, never swapped for the reader" bash -c '! grep -qE "visible: !win\.reader|visible: win\.reader\.on" "$1" && grep -qF "visible: win.reader.glyph" "$1"' _ "$P"
+check "ADR 0327: the glyph breathes only while it waits, and never with reduced motion" grep -qF 'running: win.reader.glyph && !win.reader.wrong && !Theme.reducedMotion' "$P"
+check "ADR 0327: a finger not known holds the danger colour two seconds (pam_fprintd asks again at once)" bash -c 'grep -qF "interval: 2000" "$1" && grep -qF "readonly property var reader: hold.running && readerNow.glyph && readerHeld ? readerHeld : readerNow" "$1" && grep -qF "hold.stop();" "$1"' _ "$P"
+check "ADR 0327 (Greptile on #384): typed text stops short of the reader and the layout (Field.endInset)" bash -c 'grep -qF "anchors.rightMargin: 8 + root.endInset" "$1" && grep -qF "endInset: fieldEnd.width + 8" "$2" && grep -qF "id: fieldEnd" "$2" && [ "$(sed -n "/id: fieldEnd/,/^                    }/p" "$2" | grep -cE "name: \"fingerprint\"|Keyboard.currentShort")" = 2 ]' _ "$ROOT/shell/components/Field.qml" "$P"
+check "ADR 0327 (Greptile on #384): a refused request shows PAM's words, the reader's line gives way, and Allow is off" bash -c 'grep -qF "win.flow.supplementaryIsError, !!win.flow.isRefused)" "$1" && grep -qF "!(win.flow && win.flow.isRefused) && (win.reader.wrong" "$1" && grep -qF "enabled: !(win.flow && win.flow.isRefused)" "$1"' _ "$P"
+check "ADR 0327: a finger not known turns the field's edge the danger colour" grep -qF 'border.color: win.reader.wrong ? Theme.danger : pass.input.activeFocus ? Theme.accent : Theme.border' "$P"
 
 # ---- ADR 0322: the chosen screen's facts on the map card
 tally < <(js "$D" '

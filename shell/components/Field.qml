@@ -12,6 +12,10 @@ Rectangle {
     property bool plain: false
     // Items that see each key first (the menu's Up/Down/Esc).
     property var forwardKeys: []
+    // Room kept at the field's end, before the eye, for what its user puts
+    // there (the polkit card's keyboard layout and reader): typed text
+    // stops short of it (Greptile on #384).
+    property real endInset: 0
     signal accepted
     readonly property alias input: input
 
@@ -26,7 +30,7 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: eye.left
         anchors.leftMargin: 12
-        anchors.rightMargin: 8
+        anchors.rightMargin: 8 + root.endInset
         anchors.verticalCenter: parent.verticalCenter
         color: Theme.text
         selectionColor: Theme.accentSoft
