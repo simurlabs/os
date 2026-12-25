@@ -113,7 +113,7 @@ pub fn decide(block: &Block, hints: &Block) -> Action {
 }
 
 /// Whether the block read `now` at a path is still the drive `then` was
-/// read as (CodeRabbit on #373): the same device, label and id. A path is
+/// read as (review on #373): the same device, label and id. A path is
 /// reused when a stick is pulled out and another plugged into the same
 /// port, before the removal is seen here; a passphrase or a mount meant for
 /// the first must never reach the second. Nothing read now is never it.
@@ -123,7 +123,7 @@ pub fn same_drive(then: &Block, now: Option<&Block>) -> bool {
 
 /// `UDisks2`'s name has a new owner (`new`), or its first: who counts from
 /// now on. A change from an owner the watcher had to another forgets every
-/// question and mark, as its leaving does (CodeRabbit on #373: an owner
+/// question and mark, as its leaving does (review on #373: an owner
 /// replaced at once sends no leaving), and says so: true when the shell is
 /// to be told `{"cancel":0}`.
 fn new_owner(owner: &mut Option<String>, new: Option<String>, qs: &mut Questions) -> bool {
@@ -326,7 +326,7 @@ const CAN_OBTAIN: &str = "org.freedesktop.UDisks2.Error.NotAuthorizedCanObtain";
 /// 200 ms apart; any other answer is the answer.
 ///
 /// Before each try after the first, `still` says whether the object at the
-/// path is still the drive the call was meant for (CodeRabbit on #373):
+/// path is still the drive the call was meant for (review on #373):
 /// when it is not, no more tries, and the refusal stands.
 fn with_retry<T>(
     mut call: impl FnMut() -> zbus::Result<T>,
