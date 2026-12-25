@@ -7,6 +7,8 @@ fetched or missing after an offline install.
 
 Usage: offline_programs.py ROOT            check the table against the tree
        offline_programs.py ROOT --list     the programs found, and where
+       offline_programs.py ROOT --words     the programs in the bash script
+                                           on standard input
        offline_programs.py ROOT --table CORE.files EXTRA.files
                                            write the table from the pinned
                                            snapshot's files databases
@@ -20,15 +22,67 @@ ROOT = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else ".")
 # Words that are not programs: our own commands, and words the rough
 # reading of the scripts takes for one.
 OURS = {"simurvan"}
-NOT_PROGRAMS = {
-    # setup-user: variables of its awk program
-    "i", "l2", "l3", "found",
-    # console-font: arithmetic, w / (px / 2)
-    "w",
-    # hardware-notice: package names in a case's labels
-    "broadcom-wl-dkms", "dkms",
-}
+NOT_PROGRAMS = set()
 TABLE = "packaging/programs.tsv"
+# Commands that run the command after them, and what comes between: its
+# options (and their values), as a regex over what follows the word.
+WRAPPERS = {
+    "exec": r"(?:\s+-a\s+\S+|\s+-[cl]+)*",
+    "time": r"(?:\s+-p)?",
+    "timeout": r"(?:\s+-[ksv]\S*(?:\s+[0-9.]+[smhd]?)?|\s+--\S+)*\s+[0-9.]+[smhd]?",
+    "setsid": r"(?:\s+-[cfw]+)*",
+    "nice": r"(?:\s+-n\s+-?[0-9]+|\s+-[0-9]+)*",
+}
+
+
+def js_array(text, at):
+    """The elements of the JS array literal that opens at text[at] ("["),
+    each as its source text, split at the commas outside strings and
+    brackets."""
+    parts, cur, depth, i, quote = [], "", 0, at, ""
+    while i < len(text):
+        c = text[i]
+        if quote:
+            cur += c
+            if c == "\\" and i + 1 < len(text):
+                cur += text[i + 1]
+                i += 1
+            elif c == quote:
+                quote = ""
+        elif c in "\"'`":
+            quote = c
+            cur += c
+        elif c in "[({":
+            depth += 1
+            if depth > 1:
+                cur += c
+        elif c in "])}":
+            depth -= 1
+            if depth == 0:
+                parts.append(cur.strip())
+                break
+            cur += c
+        elif c == "," and depth == 1:
+            parts.append(cur.strip())
+            cur = ""
+        else:
+            cur += c
+        i += 1
+    return [js_value(p) if re.fullmatch(r'"[^"\\]*"', p) else p for p in parts]
+
+
+def js_value(p):
+    return p[1:-1]
+
+
+def js_strings(expr):
+    """Every string literal in a JS expression, '...', "..." or `...`,
+    with its escapes undone."""
+    out = []
+    for m in re.finditer(r"'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\"|`((?:[^`\\]|\\.)*)`", expr):
+        body = next(g for g in m.groups() if g is not None)
+        out.append(re.sub(r"\\(.)", r"\1", body))
+    return out
 
 
 def shell_programs():
@@ -37,18 +91,19 @@ def shell_programs():
         if f.suffix not in (".qml", ".js"):
             continue
         text = f.read_text(errors="replace")
-        for m in re.finditer(
-            r'(?:\bcommand\s*[:=]\s*|\bcmd\s*=\s*|execDetached\(\s*)\[\s*"([^"]+)"(?:\s*,\s*"([^"]*)"(?:\s*,\s*"([^"]*)")?)?',
-            text,
-            re.M,
-        ):
+        for m in re.finditer(r'(?:\bcommand\s*[:=]\s*|\bcmd\s*=\s*|execDetached\(\s*)\[\s*"([^"]+)"', text, re.M):
             prog = m.group(1)
             if prog.startswith("/"):
                 continue  # our own scripts, checked as scripts
-            if prog in ("sh", "bash") and m.group(2) == "-c" and m.group(3):
-                for word in script_words(m.group(3)):
-                    found.setdefault(word, f"{f.relative_to(ROOT)}")
             found.setdefault(prog, f"{f.relative_to(ROOT)}")
+            if prog in ("sh", "bash"):
+                rest = js_array(text, text.rindex("[", 0, m.start(1)))
+                if rest[1:2] == ["-c"]:
+                    # the script: every string of the argument after -c, in
+                    # either quote style, each branch of a conditional
+                    for script in js_strings(rest[2]):
+                        for word in script_words(script):
+                            found.setdefault(word, f"{f.relative_to(ROOT)}")
         # a map of commands the page runs (PowerPage's commands)
         for block in re.findall(r"\bcommands:\s*\(\{(.*?)\}\)", text, re.S):
             for prog in re.findall(r':\s*\[\s*"([a-z][a-z0-9_.+-]*)"', block):
@@ -79,31 +134,176 @@ BUILTINS = set(
 )
 
 
+def open_quote(line, quote=""):
+    """The quote a line of bash leaves open at its end ("", "'" or '"'),
+    given the one open at its start."""
+    i = 0
+    while i < len(line):
+        c = line[i]
+        if quote == "'":
+            if c == "'":
+                quote = ""
+        elif quote == '"':
+            if c == "\\":
+                i += 1
+            elif c == '"':
+                quote = ""
+        else:
+            if c == "\\":
+                i += 1
+            elif c == "#" and (i == 0 or line[i - 1] in " \t;|&("):
+                break
+            elif c in "'\"":
+                quote = c
+        i += 1
+    return quote
+
+
+def subshell(line, i):
+    """The body of the $( ... ) whose "(" is at line[i], and where it ends."""
+    depth, j, quote = 0, i, ""
+    while j < len(line):
+        c = line[j]
+        if quote:
+            if c == "\\" and quote == '"':
+                j += 1
+            elif c == quote:
+                quote = ""
+        elif c in "'\"":
+            quote = c
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+            if depth == 0:
+                return line[i + 1 : j], j + 1
+        j += 1
+    return line[i + 1 :], len(line)
+
+
+def unquote(line):
+    """A line with its quoted words emptied: '...' and "..." become '' and
+    "", except the $( ... ) inside double quotes, which run and are kept,
+    each as a command of its own."""
+    out, i = [], 0
+    while i < len(line):
+        c = line[i]
+        if c == "\\":
+            out.append(line[i : i + 2])
+            i += 2
+        elif c == "#" and (i == 0 or line[i - 1] in " \t;|&("):
+            break  # a comment
+        elif line.startswith("((", i) or line.startswith("$((", i):
+            # arithmetic: no program runs in it
+            j, depth = i + (1 if c == "$" else 0), 0
+            while j < len(line):
+                depth += {"(": 1, ")": -1}.get(line[j], 0)
+                j += 1
+                if depth == 0:
+                    break
+            out.append("0")
+            i = j
+        elif c == "'":
+            j = line.find("'", i + 1)
+            i = len(line) if j < 0 else j + 1
+            out.append("''")
+        elif c == '"':
+            i += 1
+            kept = []
+            while i < len(line) and line[i] != '"':
+                if line[i] == "\\":
+                    i += 2
+                elif line.startswith("$(", i) and not line.startswith("$((", i):
+                    body, i = subshell(line, i + 1)
+                    kept.append("$(" + unquote(body) + ")")
+                else:
+                    i += 1
+            i += 1
+            out.append(" ; ".join(kept) if kept else '""')
+        elif line.startswith("$(", i) and not line.startswith("$((", i):
+            body, i = subshell(line, i + 1)
+            out.append("$(" + unquote(body) + ")")
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def logical_lines(text):
+    """The script's lines as bash reads them: a line ending in a backslash,
+    or inside a quoted string, joined to the next (a multi-line awk program
+    is one argument), and a here-document's body, up to its end word, left
+    out."""
+    out, cur, quote, ending = [], "", "", None
+    for line in text.splitlines():
+        if ending is not None:
+            if line.strip() == ending:
+                ending = None
+            continue
+        if not quote and line.lstrip().startswith("#"):
+            continue
+        quote = open_quote(line, quote)
+        if quote:
+            cur += line + " "
+            continue
+        if line.endswith("\\"):
+            cur += line[:-1] + " "
+            continue
+        line = cur + line
+        cur = ""
+        out.append(line)
+        m = re.search(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?", line)
+        if m:
+            ending = m.group(1)
+    if cur:
+        out.append(cur)
+    return out
+
+
 def script_words(text):
     """The words in command position in a bash script: rough, but never
     mistakes a quoted word or arithmetic for a program."""
     funcs = set(re.findall(r"^\s*([a-zA-Z_][a-zA-Z0-9_-]*)\s*\(\)\s*\{", text, re.M))
     words = set()
-    for line in text.splitlines():
+    cases = 0
+    for line in logical_lines(text):
         if line.lstrip().startswith("#"):
             continue
-        line = re.sub(r"\s#.*$", "", line)
-        line = re.sub(r"\$?\(\([^)]*\)\)", "", line)
-        line = re.sub(r"'[^']*'", "''", line)
-        line = re.sub(
-            r'"((?:[^"\\]|\\.)*)"',
-            lambda m: " ; ".join("$(" + x + ")" for x in re.findall(r"\$\(([^)]*)\)", m.group(1))) or '""',
-            line,
-        )
+        line = unquote(line)
+        # inside a case, a line's patterns up to its ")" are not commands
+        if cases and re.match(r"^\s*\(?[^();]*\)", line) and not re.match(r"^\s*esac\b", line):
+            line = line[line.index(")") + 1 :]
+        cases += len(re.findall(r"\bcase\b.*\bin\b", line)) - len(re.findall(r"\besac\b", line))
+        cases = max(cases, 0)
         for m in re.finditer(
-            r"(\$\(|^|[;|&]|\bthen\b|\bdo\b|\belse\b|\bexec\b|!|\btimeout\s+[0-9.]+)\s*([a-z][a-z0-9_.+-]*)(\)|\s|$)", line
+            r"(\$\(|^|[;|&]|\bthen\b|\bdo\b|\belse\b|!)\s*([A-Za-z][A-Za-z0-9_.+-]*)(\)|\s|$)", line
         ):
             lead, w, after = m.group(1), m.group(2), m.group(3)
             if after == ")" and lead != "$(":
                 continue  # a case label
+            if w in WRAPPERS:
+                # a command that runs another: that one is run too, the
+                # first word after its options (exec -a NAME, timeout's
+                # duration)
+                if w not in BUILTINS:
+                    words.add(w)
+                nxt = re.match(WRAPPERS[w] + r"\s+([A-Za-z][A-Za-z0-9_.+-]*)", line[m.end(2) :])
+                if nxt and nxt.group(1) not in BUILTINS and nxt.group(1) not in funcs:
+                    words.add(nxt.group(1))
+                continue
             if w in BUILTINS or w in funcs:
                 continue
             words.add(w)
+        # command -v NAME: the program is looked for because it is run
+        for m in re.finditer(r"\bcommand\s+-v\s+(?:--\s+)?([A-Za-z][A-Za-z0-9_.+-]*)", line):
+            words.add(m.group(1))
+    # A program held in an array the script runs: NAME=(prog ...) and
+    # "${NAME[@]}" in command position (after exec, env, setsid or --).
+    for name in set(re.findall(r'"\$\{([A-Za-z_][A-Za-z0-9_]*)\[@\]\}"', text)):
+        lead = r'(?:^\s*|[;&|(]\s*|\b(?:exec|setsid|env)\s+|\s--\s+)"\$\{' + name + r'\[@\]\}"'
+        if re.search(lead, text, re.M):
+            for m in re.finditer(r"\b" + name + r"=\(\s*([A-Za-z][A-Za-z0-9_.+-]*)", text):
+                words.add(m.group(1))
     return words
 
 
@@ -115,7 +315,7 @@ def script_programs():
             for w in script_words(text):
                 found.setdefault(w, f"{f.relative_to(ROOT)}")
             # a program a script runs through a variable: X=${SIMURVAN_X:-prog}
-            for m in re.finditer(r"\b([A-Z_]+)=\$\{[A-Z_]+:-([a-z][a-z0-9_.+-]*)\}", text):
+            for m in re.finditer(r"\b([A-Z_]+)=\$\{[A-Z_]+:-([A-Za-z][A-Za-z0-9_.+-]*)\}", text):
                 # run as "$NAME" (after env, an assignment, setsid, ...)
                 lead = r'(?:^\s*|[;&|(]\s*|\b(?:exec|setsid(?:\s+-f)?|env(?:\s+-u\s+\S+)*|[A-Z_]+=\S*)\s+)'
                 if re.search(lead + rf'"\${m.group(1)}"', text, re.M):
@@ -280,6 +480,9 @@ def main():
         found = programs()
         for k in sorted(found):
             print(k, found[k])
+        return 0
+    if "--words" in sys.argv:
+        print(" ".join(sorted(script_words(sys.stdin.read()))))
         return 0
     if "--table" in sys.argv:
         return write_table(sys.argv[sys.argv.index("--table") + 1 :])
