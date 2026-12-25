@@ -10,6 +10,23 @@ versioning: [SemVer](https://semver.org).
 - Choose a screen on a cable in the Display panel and it has its own Brightness slider, under "Use this screen". It shows only once the screen said its level, and a drag sends at most five changes a second, ending exactly where you let go.
 - Tests: `tests/shell_logic_test.sh`, `tests/shell_display_test.sh`.
 
+### Fixed (The medium E2E's disk check waits for the installer; ADR 0319)
+
+- The USB-stick end-to-end test asked the live system which disks it offers while the boot screen still held the keyboard, so nothing was typed and every stick failed. It now waits until the installer has the screen (at most 150 s).
+- Tests: `tests/qmp_diag_test.sh`.
+
+### Added (Drives plugged in are mounted; ADR 0316)
+
+- A USB stick or a memory card is mounted as soon as it is plugged in, and shows in Files. The machine's own disks are never touched.
+- An encrypted stick waits for its passphrase; the shell asks for it (its prompt comes in a later change, with its design shown first). A wrong passphrase asks again.
+- `simurvan drives watch`, which the shell runs from its start; `udisks2` joins the base set.
+- Tests: `tests/drives_test.sh`; the watcher against a stand-in UDisks2 (`crates/simurvan-cli/tests/drives_bus.rs`).
+
+### Changed (The Keys sheet builds the rows in view; ADR 0315)
+
+- The Keys panel opens faster: it builds the keys you can see, and the rest as you scroll to them, instead of every key at once. It looks the same.
+- Tests: `tests/shell_keys_test.sh`; the list under Qt, `tests/keys_sheet_scroll_test.sh`.
+
 ### Added (An external screen's brightness over DDC/CI; ADR 0314)
 
 - `simurvan monitors brightness DP-1` reads a screen's own brightness over its cable, and `… 40`, `+5` or `-5` sets it. Only that screen's bus is asked, never a scan; the person at the seat may open a graphics card's I2C buses only, never the chipset's.

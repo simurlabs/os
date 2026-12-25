@@ -133,5 +133,7 @@ ShellRoot {
         // The Bluetooth pairing agent runs from the start (ADR 0264): a
         // phone can ask to pair while no panel is open.
         BtAgent.ready;
+        // Drives plugged in are mounted from the start (ADR 0316).
+        Drives.ready;
     }
 }

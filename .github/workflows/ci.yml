@@ -153,6 +153,8 @@ jobs:
       # ADR 0221: firmware updates, silent on the network until asked.
       - run: bash tests/firmware_test.sh
       - run: bash tests/ddc_test.sh
+      # ADR 0316: drives plugged in are mounted, encrypted ones asked about.
+      - run: bash tests/drives_test.sh
       # ADR 0222-0223: every machine gets the same base set, and what leaves
       # the base leaves every machine.
       - run: bash tests/baseline_test.sh
@@ -494,6 +496,10 @@ jobs:
       # the focused row (qmltestrunner, offscreen, software renderer).
       - name: One panel width and its scrolling (qmltestrunner)
         run: pacman -S --noconfirm --needed qt6-declarative && bash tests/shell_panel_size_test.sh
+      # ADR 0315: the Keys sheet builds the rows near the view and keeps
+      # them; the chosen key is scrolled to and built (qmltestrunner).
+      - name: The Keys sheet builds the rows in view (qmltestrunner)
+        run: pacman -S --noconfirm --needed qt6-declarative && bash tests/keys_sheet_scroll_test.sh
       # ADR 0304: a Wi-Fi row stays armed when the live signal makes the
       # rows again; the second Delete forgets (qmltestrunner, offscreen).
       - name: A Wi-Fi row stays armed (qmltestrunner)
