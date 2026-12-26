@@ -914,7 +914,7 @@ ok("0245: nothing typed or nothing found, nothing back; never more than asked", 
 ok("0245: the greeting by the hour", greeting(6) === "Good morning" && greeting(12) === "Good afternoon" && greeting(19) === "Good evening" && greeting(23) === "Good night" && greeting(3) === "Good night");
 const homed = groups.map(g => tabs.filter(t => t.groups.indexOf(g) >= 0).length);
 ok("0245: every group of actions.json lives in exactly one tab", groups.length > 0 && homed.every(n => n === 1) && tabs.every(t => t.groups.every(g => groups.indexOf(g) >= 0)));
-ok("0245: the tabs, in order", tabs.map(t => t.title).join() === "Apps,Settings,Switches,Install,Power" && tabOf("style") === "settings" && tabOf("system") === "power" && tabOf("nope") === "");
+ok("0245: the tabs, in order", tabs.map(t => t.title).join() === "Apps,Clipboard,Settings,Switches,Install,Power" && tabOf("style") === "settings" && tabOf("system") === "power" && tabOf("nope") === "");
 const rows = tabRows("settings", g => g === "setup" ? [{ id: "a", title: "A" }] : g === "style" ? [{ id: "b", title: "B" }, { id: "c", title: "C" }] : [], g => g.toUpperCase());
 ok("0245: a tab lists its groups as sections, empty ones left out", rows.map(r => r.kind === "Header" ? "#" + r.title + r.count : r.id).join() === "#SETUP1,a,#STYLE2,b,c");
 ok("0245: a tab of one group has no section name", tabRows("install", g => [{ id: "x" }], g => g).map(r => r.id).join() === "x" && tabRows("nope", g => [], g => g).length === 0);

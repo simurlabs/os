@@ -805,6 +805,7 @@ function greeting(hour) {
 // exactly one tab. The tab a group opens in, "" when none holds it.
 const tabs = [
     { id: "apps", title: "Apps", icon: "layout-grid", groups: ["apps"] },
+    { id: "clipboard", title: "Clipboard", icon: "clipboard", groups: [] },
     { id: "settings", title: "Settings", icon: "settings", groups: ["setup", "style", "projects", "update"] },
     { id: "switches", title: "Switches", icon: "toggle", groups: ["switches", "tools"] },
     { id: "install", title: "Install", icon: "download", groups: ["install"] },

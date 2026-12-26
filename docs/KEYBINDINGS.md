@@ -63,7 +63,7 @@ section, `~/.config/simurvan/apps.lua`, e.g. `simurvan.apps.browser =
 
 | Chord | Action id | Does |
 |---|---|---|
-| `SUPER+V` | `clipboard.history` | clipboard history (planned) |
+| `SUPER+V` | `menu:clipboard` | the menu's Clipboard tab: what you copied, newest first; Enter pastes it into the window in front (ADR 0329) |
 | — | `notifications.center` | notification center (planned; its chord is chosen when it exists, `SUPER+N` is the editor) |
 | `SUPER+M` | `focus.mode` | focus mode picker |
 | `SUPER+X` | `bar.mode` | bar mode: every bar cell shows its letter; press it to run it, 1-9 a workspace, Space the menu, Esc leaves |

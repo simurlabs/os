@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016  # literal $ in the bash -c checks and the node script
+# The clipboard's history (ADR 0329): the history's logic
+# (shell/services/ClipboardLogic.js) run with node, and the service, the
+# menu's Clipboard tab and SUPER+V checked to use it as the record says.
+# `simurvan clip capture` and `sweep` are tested by cargo (clip.rs).
+# Needs node; no display, no Quickshell.
+set -uo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+command -v node >/dev/null || { echo "missing: node"; exit 1; }
+PASS=0 FAIL=0
+check() { # check <name> <cmd...>
+    local name=$1
+    shift
+    if "$@"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL %s\n' "$name"; fi
+}
+js() {
+    JS_CHECKS=$2 node - "$1" <<'EOF'
+const fs = require("fs"), vm = require("vm");
+let src;
+try { src = fs.readFileSync(process.argv[2], "utf8"); }
+catch (e) { console.log("FAIL cannot read " + process.argv[2]); process.exit(0); }
+const ctx = { console, Date };
+vm.createContext(ctx);
+try { vm.runInContext(src.replace(/^\.pragma library\s*$/m, "") + "\nthis.LIMIT = LIMIT; this.PINS = PINS; this.SECRET_MS = SECRET_MS;", ctx); }
+catch (e) { console.log("FAIL cannot load " + process.argv[2] + ": " + e); process.exit(0); }
+ctx.ok = (name, cond) => console.log((cond ? "PASS " : "FAIL ") + name);
+try { vm.runInContext(process.env.JS_CHECKS, ctx); }
+catch (e) { console.log("FAIL " + e); }
+EOF
+}
+tally() {
+    local line
+    while IFS= read -r line; do
+        case $line in
+            "PASS "*) PASS=$((PASS + 1)) ;;
+            *) FAIL=$((FAIL + 1)); printf '%s\n' "$line" ;;
+        esac
+    done
+}
+
+L=$ROOT/shell/services/ClipboardLogic.js
+S=$ROOT/shell/services/Clipboard.qml
+V=$ROOT/shell/launcher/ClipboardView.qml
+LA=$ROOT/shell/launcher/Launcher.qml
+
+tally < <(TZ=Asia/Tehran js "$L" '
+const T0 = Date.UTC(2026, 11, 26, 8, 0, 0);   // 11:30 in Tehran
+const text = (t, kind, at) => fromCapture({ type: "text", kind: kind || "text", text: t }, at === undefined ? T0 : at, "Foot", 0);
+let n = 1;
+const mk = (t, kind, at) => Object.assign(text(t, kind, at), { id: n++ });
+
+// A copy becomes an entry; what is not one is nothing.
+const e = fromCapture({ type: "text", kind: "link", text: "https://github.com/x" }, T0, "Chromium", 7);
+ok("an entry from a capture line: its kind, words, app and time", e.kind === "link" && e.text === "https://github.com/x" && e.from === "Chromium" && e.at === T0 && e.id === 7 && e.pinned === false);
+const img = fromCapture({ type: "image", path: "/s/a.png", mime: "image/png", width: 1920, height: 1080, bytes: 421888 }, T0, "", 8);
+ok("a picture: its file, kind and size", img.kind === "image" && img.path === "/s/a.png" && img.width === 1920 && img.bytes === 421888);
+ok("not entries: sensitive, clear, skip, empty words, a picture with no file", [{ type: "sensitive" }, { type: "clear" }, { type: "skip", why: "large" }, { type: "text", text: "  " }, { type: "image" }, null].every(x => fromCapture(x, T0, "", 1) === null));
+
+// New on top; the same again moves up, keeping its pin and first app.
+let list = [];
+list = add(list, mk("one")).list;
+list = add(list, mk("two")).list;
+ok("newest first", list.map(x => x.text).join() === "two,one");
+list = togglePin(list, list[1].id, T0);
+const again = Object.assign(mk("one"), { from: "Telegram" });
+list = add(list, again).list;
+ok("copied again: moves up, once, keeps its pin, its id and the app it first came from", list.length === 2 && list[0].text === "one" && list[0].pinned && list[0].id === 1 && list[0].from === "Foot");
+
+// The limit takes the oldest unpinned; pins are never taken.
+let many = [];
+const pinned = mk("keep me");
+many = add(many, pinned).list;
+many = togglePin(many, pinned.id, T0);
+let dropped = [];
+for (let i = 0; i < LIMIT + 5; i++) {
+    const r = add(many, mk("n" + i));
+    many = r.list;
+    dropped = dropped.concat(r.dropped);
+}
+ok("two hundred kept, pins aside; the oldest go and are named", LIMIT === 200 && many.filter(x => !x.pinned).length === 200 && many.some(x => x.text === "keep me") && dropped.length === 5 && dropped[0].text === "n0" && !many.some(x => x.text === "n4") && many.some(x => x.text === "n5"));
+
+// Pins: nine, in the order pinned; a key is never pinned.
+let p = [];
+for (let i = 0; i < 10; i++) p = add(p, mk("p" + i)).list;
+for (let i = 0; i < 9; i++) p = togglePin(p, p[i].id, T0 + i);
+ok("nine pins, in the order they were pinned", PINS === 9 && pins(p).length === 9 && pins(p)[0].text === "p9" && pins(p)[8].text === "p1");
+ok("a tenth pin is refused", togglePin(p, p[9].id, T0) === null);
+ok("unpinning gives the place back", pins(togglePin(p, p[0].id, T0)).length === 8);
+const sk = mk("ghp_x", "secret");
+ok("a key is never pinned", togglePin(add([], sk).list, sk.id, T0) === null);
+
+// Forget one; forget all but the pins.
+ok("forget one", remove(list, list[0].id).length === 1);
+ok("forget all keeps the pins", clear(list).length === 1 && clear(list)[0].pinned);
+
+// The file: never a key; read back newest first, broken lines dropped.
+const withKey = add(list, mk("ghp_abc", "secret")).list;
+const f = toFile(withKey, true);
+ok("the file never holds a key", f.indexOf("ghp_abc") < 0 && JSON.parse(f).entries.length === 2 && JSON.parse(f).paused === true);
+const back = fromFile(JSON.stringify({ entries: [{ type: "text", text: "old", at: 1 }, { type: "text", text: "new", at: 5 }, { type: "text", kind: "secret", text: "k", at: 9 }, { type: "text", text: "" }, { type: "image" }, "x", { type: "text", text: "new", at: 4 }] }));
+ok("read back: newest first, once each, nothing broken, no key", back.list.map(x => x.text).join() === "new,old" && back.paused === false);
+ok("a file that does not read: an empty history", fromFile("{ broken").list.length === 0 && fromFile("").list.length === 0);
+
+// A key forgets itself after a minute and says how long it has.
+const k = mk("ghp_live", "secret", T0);
+ok("a key counts down", forgetIn(k, T0) === "1:00" && forgetIn(k, T0 + 18000) === "0:42" && forgetIn(k, T0 + 99000) === "0:00");
+ok("a key is gone after a minute, the rest stays", expire([k, mk("x")], T0 + 59000).length === 2 && expire([k, mk("x")], T0 + 60000).length === 1);
+
+// What a row says.
+ok("a link: its place then its path", label(mk("https://www.github.com/simurlabs/os?x=1", "link")) === "github.com/simurlabs/os?x=1" && linkParts("www.example.org").host === "example.org" && linkParts("http://a.io").rest === "");
+ok("files: the first name, and how many more", label(mk("file:///home/s/a%20b.md\nfile:///home/s/c.md", "file")) === "a b.md" && detail(mk("file:///a\nfile:///b\nfile:///c", "file")) === "and 2 more");
+ok("a picture: Image and its size", label(img) === "Image" && detail(img) === "1920 \u00d7 1080");
+ok("words on one line, lines counted", label(mk("a\n  b\tc")) === "a b c" && detail(mk("a\nb\nc")) === "3 lines" && detail(mk("one")) === "");
+ok("a key is never in the row", label(mk("ghp_secretvalue", "secret")) === "Key" && detail(mk("ghp_secretvalue", "secret")) === "");
+
+// A colour three ways.
+const c1 = color("#3FB6A8"), c2 = color("#fff"), c3 = color("rgb(63, 182, 168)"), c4 = color("hsl(173, 49%, 48%)");
+ok("a colour three ways", c1.hex === "#3FB6A8" && c1.rgb === "63, 182, 168" && c1.hsl === "173\u00b0, 49%, 48%");
+ok("short hex, rgb() and hsl() read as the same colours", c2.hex === "#FFFFFF" && c3.hex === "#3FB6A8" && Math.abs(parseInt(c4.hex.slice(1, 3), 16) - 63) <= 2);
+ok("not a colour", color("#12") === null && color("blue") === null);
+
+// Search: every word, in the words, the app or the kind.
+const s = [mk("git merge --no-ff", "code"), Object.assign(mk("https://github.com", "link"), { from: "Chromium" }), img, mk("ghp_hunter", "secret")];
+ok("search: every word must be found", search(s, "git merge").length === 1 && search(s, "git rebase").length === 0);
+ok("search: by the app, and by a kind", search(s, "chromium").length === 1 && search(s, "image").length === 1 && search(s, "link").length === 1 && search(s, "key").length === 1);
+ok("search: a key is found by its kind, never by its words", search(s, "hunter").length === 0);
+ok("search: no words is everything", search(s, "  ").length === 4);
+
+// Sections and ages, in local time.
+const min = 60000, hour = 60 * min, day = 24 * hour;
+ok("ages: now, minutes, a time today and yesterday, then a date", age(T0, T0) === "now" && age(T0 - 4 * min, T0) === "4 min" && age(T0 - 3 * hour, T0) === "08:30" && age(T0 - day, T0) === "11:30" && age(T0 - 3 * day, T0) === "23 Dec");
+const r = rows([mk("a", "text", T0 - min), mk("b", "text", T0 - 2 * hour), mk("c", "text", T0 - day), mk("d", "text", T0 - 5 * day)], T0);
+ok("sections: Just now, Today, Yesterday, Earlier, each once", r.filter(x => x.head).map(x => x.head).join() === "Just now,Today,Yesterday,Earlier" && r.length === 8);
+ok("how many are kept, said plainly", kept(0, false) === "Nothing kept yet" && kept(1, false) === "1 kept on this computer" && kept(142, false) === "142 kept on this computer" && kept(3, true) === "Paused: nothing new is kept");
+ok("a picture kind as people say it", pictureKind("image/png") === "PNG" && pictureKind("image/webp") === "WebP" && pictureKind("image/x-icon") === "Picture");
+ok("sizes", size(900) === "900 B" && size(421888) === "412 KB" && size(3 * 1024 * 1024) === "3.0 MB");
+')
+
+# ---- The service.
+check "the two watchers: words and pictures, each through simurvan clip capture" bash -c 'grep -qF "[\"wl-paste\", \"--type\", \"text\", \"--watch\", \"simurvan\", \"clip\", \"capture\", \"text\"]" "$1" && grep -qF "[\"wl-paste\", \"--type\", \"image\", \"--watch\", \"simurvan\", \"clip\", \"capture\", \"image\"]" "$1"' _ "$S"
+check "paused or not yet read: nothing is kept" grep -qF 'if (root.paused || !root.loaded)' "$S"
+check "the file is written whole (atomic) by the history's own writer, never with a key" bash -c 'grep -qF "atomicWrites: true" "$1" && grep -qF "store.setText(Logic.toFile(root.entries, root.paused)" "$1"' _ "$S"
+check "the history's folder is its owner's only" grep -qF 'mkdir -p \"$1\" && chmod 700 \"$1\"' "$S"
+check "words go back on the clipboard through standard input, never an argument" bash -c 'grep -qF "command: [\"wl-copy\", \"--type\", \"text/plain;charset=utf-8\"]" "$1" && grep -qF "putter.write(putter.text);" "$1" && ! grep -qE "\"wl-copy\", \"--\", e\\.text" "$1"' _ "$S"
+check "paste: Ctrl+Shift+V in a terminal, Ctrl+V elsewhere, after the menu lets go" bash -c 'grep -qF "\"CTRL SHIFT\" : \"CTRL\"" "$1" && grep -qF "hl.dsp.send_shortcut({ mods = " "$1" && grep -qF "Ui.launcherOpen = false;" "$1" && grep -qF "\"foot\"" "$1"' _ "$S"
+check "pictures the history no longer names are swept once the file is saved" bash -c 'grep -qF "command: [\"simurvan\", \"clip\", \"sweep\", root.file]" "$1" && grep -qF "onSaved: if (root.sweepAfter)" "$1"' _ "$S"
+check "the watchers start again, backing off" bash -c 'grep -qF "root.wait = Math.min(root.wait * 2, 300000);" "$1" && grep -qF "onExited: again.start()" "$1"' _ "$S"
+check "the shell keeps copies from its start" grep -qF 'Clipboard.ready;' "$ROOT/shell/shell.qml"
+
+# ---- The tab, its page and its keys.
+check "a Clipboard tab, which is its page" bash -c 'grep -qF "{ id: \"clipboard\", title: \"Clipboard\", icon: \"clipboard\", groups: [] }" "$1" && grep -qF "if (id === \"clipboard\")" "$2" && grep -qF "sourceComponent: ClipboardView {" "$2" && grep -qF "Ui.menuPage === \"clipboard\" ? \"clipboard\"" "$2"' _ "$ROOT/shell/services/MenuText.js" "$LA"
+check "the page's keys: Enter pastes, Shift+Enter copies, Alt+Enter opens, Ctrl+P pins, Delete forgets, Alt+1-9 pastes a pin" bash -c 'grep -qF "Clipboard.paste(root.cur);" "$1" && grep -qF "Clipboard.copy(root.cur);" "$1" && grep -qF "Clipboard.open(root.cur);" "$1" && grep -qF "Clipboard.togglePin(root.cur.id);" "$1" && grep -qF "root.pastePin(event.key - Qt.Key_0);" "$1" && grep -qF "root.forgetAll();" "$1"' _ "$V"
+check "forgetting all asks twice" bash -c 'grep -qF "if (!root.clearing) {" "$1" && grep -qF "\"Forget all but the pins\"" "$1"' _ "$V"
+check "a key is masked in its row and kept out of sight until asked" bash -c 'grep -qF "\"Kept out of sight\"" "$1" && grep -qF "show.kind !== \"secret\" || root.reveal" "$1" && grep -qF "row.e.kind === \"secret\" ? \"\\u2022" "$1"' _ "$V"
+check "words are shown as plain text, never as markup" bash -c '! grep -qE "textFormat: Text\\.(RichText|StyledText)" "$1" "$2"' _ "$V" "$ROOT/shell/launcher/KindTile.qml"
+check "SUPER+V opens the Clipboard tab, and the keys list says so" bash -c 'python3 -c "import json,sys; a=[x for x in json.load(open(sys.argv[1]))[\"actions\"] if x.get(\"id\")==\"menu:clipboard\"]; sys.exit(0 if a and a[0][\"key\"]==[\"SUPER\",\"V\"] and a[0][\"do\"]==\"shell:menu clipboard\" else 1)" "$1" && grep -qF "| \`SUPER+V\` | \`menu:clipboard\` |" "$2"' _ "$ROOT/system/usr/share/simurvan/actions.json" "$ROOT/docs/KEYBINDINGS.md"
+check "simurvan clip is a command" bash -c 'grep -qF "Clip(ClipCmd)," "$1" && grep -qF "ClipCmd::Capture { what } => clip::capture_cmd(&what)," "$1"' _ "$ROOT/crates/simurvan-cli/src/main.rs"
+check "ADR 0329: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0329-what-you-copied.md" ]] && grep -qF "0329-what-you-copied.md" "$1/docs/adr/README.md"' _ "$ROOT"
+
+echo "shell clipboard: $PASS passed, $FAIL failed"
+((FAIL == 0))

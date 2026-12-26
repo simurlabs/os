@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (What you copied; ADR 0329)
+
+- SUPER+V opens the menu's new Clipboard tab: what you copied, newest first, kept from the shell's start (words and pictures). Each copy says what it is (a link's place, a colour's swatch, a picture's thumbnail, files, code), the one chosen is shown large beside the list, Enter pastes it into the window in front, Shift+Enter copies, Alt+Enter opens, Ctrl+P pins (Alt+1 to Alt+9 pastes a pin), Delete forgets. Words that look like a key are masked, never written down and forgotten after a minute; a password manager's copies are never kept; Pause stops keeping copies.
+- `simurvan clip capture` and `simurvan clip sweep`.
+- Tests: `tests/shell_clipboard_test.sh`, cargo tests for `simurvan clip`.
+
 ### Added (The boot screen says what it asks; ADR 0328)
 
 - The boot screen's passphrase ask says "Disk passphrase" under the line while nothing is typed (a second encrypted disk by its own name), shows the keyboard the passphrase is typed in (the console keymap's letters, "US", past the line's end), says "Wrong passphrase" as the login screen says a wrong password, and after Enter says "Opening" with a light running along the line until the disk is open. Every word is drawn in Inter as the login screen sets it.

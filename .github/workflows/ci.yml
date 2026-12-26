@@ -97,6 +97,8 @@ jobs:
       # The shell's plain JavaScript (the login screen's PAM conversation,
       # the Wi-Fi panel's simurvan arguments), run with the runner's node.
       - run: bash tests/shell_logic_test.sh
+      # ADR 0329: the clipboard's history, its tab and SUPER+V.
+      - run: bash tests/shell_clipboard_test.sh
       # ADR 0185-0188: the bar, its panels, their keys and the menu agree.
       - run: bash tests/shell_bar_test.sh
       - run: bash tests/shell_appearance_test.sh
