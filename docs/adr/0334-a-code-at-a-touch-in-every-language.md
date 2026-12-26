@@ -43,6 +43,13 @@ clipboard's history like any words, written to its file.
    code word in a phrase that names something else ("tracking code",
    "national code", as whole words: never "border", never "Bank Melli")
    names that. So "OTP 482913. Tracking code 123456" offers only 482913.
+   A sentence that is only a code's label with no number ("Your
+   verification code is:") heads the next sentence when that one names
+   nothing, once: a carried heading is never renewed. A code word inside a
+   longer word of its own script (the Persian and Russian words for
+   barcode) is not one. The naming words are matched by one sorted pass
+   and binary search, so a long body costs time in its length, not in
+   words times words (176 KB of code and naming words: milliseconds).
    A parcel's tracking code, a national or postal code, an order, a bill
    or invoice, in Persian and English, is never offered; nor, beside the
    code, a card's last digits
@@ -54,8 +61,8 @@ clipboard's history like any words, written to its file.
    comes back from the clipboard within 5 s with the same words is kept
    as a secret (ADR 0329): masked, never written to the file, gone after
    a minute. Each Copy waits on its own until it comes back, so two codes
-   copied quickly are both secrets; a secret copied again (from the
-   history, or the same words within its minute) stays one. The same
+   copied quickly are both secrets; a secret copied again within its
+   minute (from the history, or the same words) stays one. The same
    words copied by hand after that are what they are.
 5. **The shell's own text stays English** (ADR 0190): the Persian and
    Arabic words are written as escapes in `Notify.js`.

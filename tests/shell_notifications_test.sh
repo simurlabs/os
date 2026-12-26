@@ -100,6 +100,17 @@ ok("0334: Xcode is a name, not a code word", c("", "Xcode build 20250 is ready")
 ok("0334: a summary that names a code heads only the body's first sentence", c("Security code", "Sent at 10:00. Order 482913") === "[]" && c("Bank Melli", "482913") === "[]");
 ok("0334: a code on the line below its label is offered (Greptile on #393)", c("Bank", "Your verification code is:\n482913") === '["482913"]' && c("", "کد تایید شما:\n۵۲۷۱۹۰") === '["527190"]');
 ok("0334: a label heads only the next line, and only when it names nothing", c("", "Your verification code is:\nOrder 77881234") === "[]" && c("", "Your code expires in 5 minutes\n77881234") === "[]");
+ok("0334: a heading carried in is not renewed by a sentence with no words (Greptile, Graphite, CodeRabbit on #393)", c("Security code", "Please contact support.\nCall 5551234") === "[]" && c("Security code", "Hello there. Your number is 482913") === "[]" && c("Security code", "Please wait while we prepare your requested information.\nCall us on 55512345") === "[]");
+ok("0334: a barcode is not a code, in Persian or Russian (CodeRabbit on #393)", c("", "بارکد: ۱۲۳۴۵۶۷۸") === "[]" && c("", "Штрихкод: 12345678") === "[]" && c("", "بار\u200cکد: ۱۲۳۴۵۶۷۸") === "[]");
+ok("0334: a Persian code word with its endings is still one", c("", "کدتان: ۴۸۲۹۱۳") === '["482913"]' && c("", "Ваш код: 482913") === '["482913"]');
+{
+    // A long body with many code words and naming words and no number
+    // (CodeRabbit on #393 measured 4.5 s at 176 KB before): bounded.
+    const big = "code tracking ".repeat(12600);
+    const t0 = Date.now();
+    const got = N.codes("", big);
+    ok("0334: a 176 KB body of code words and naming words is read in under 300 ms (" + (Date.now() - t0) + " ms)", got.length === 0 && Date.now() - t0 < 300);
+}
 ok("0334: Unicode is not a code word", c("", "Unicode 15.1 update 104512") === '[]');
 ok("0334: a tracking code after another code word is still not a code", c("", "OTP 482913. Tracking code 123456") === '["482913"]');
 ok("0334: ... in the same sentence too", c("", "OTP 482913 tracking code 123456") === '["482913"]');

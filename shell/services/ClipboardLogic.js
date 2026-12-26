@@ -75,9 +75,11 @@ function add(list, e, limit) {
     const k = key(e);
     const old = list.find(x => key(x) === k);
     const top = old ? Object.assign({}, e, { id: old.id, pinned: old.pinned, pinnedAt: old.pinnedAt, from: old.from || e.from }) : e;
-    // A secret copied again (from the history, or the same words within
-    // its minute) stays a secret: never written down (ADR 0334).
-    if (old && old.kind === "secret" && top.type === "text")
+    // A secret copied again within its minute (from the history, or the
+    // same words) stays a secret: never written down (ADR 0334).
+    // Only while the old one is still a secret: a copy by hand after its
+    // minute is what it is.
+    if (old && old.kind === "secret" && top.type === "text" && top.at - old.at < SECRET_MS)
         top.kind = "secret";
     // Files copied as a list stay files when the same words come again.
     if (old && old.mime && !top.mime)

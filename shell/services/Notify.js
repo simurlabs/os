@@ -143,6 +143,36 @@ function spans(re, s) {
     return out;
 }
 
+// Whether the letter at `at` continues a word of its own script: an
+// Arabic-script letter (or a zero-width non-joiner) or a Cyrillic letter
+// before it.
+function insideWord(s, at) {
+    if (at <= 0) return false;
+    var c = s.charCodeAt(at), d = s.charCodeAt(at - 1);
+    var arabic = function (x) { return (x >= 0x0620 && x <= 0x064A) || (x >= 0x066E && x <= 0x06D3) || (x >= 0x06FA && x <= 0x06FF) || x === 0x200C; };
+    var cyrillic = function (x) { return x >= 0x0400 && x <= 0x04FF; };
+    return (arabic(c) && arabic(d)) || (cyrillic(c) && cyrillic(d));
+}
+
+// In `list`, sorted by its field `f`: the last index whose field is at
+// most `v` (-1 when none), and the first whose field is at least `v`.
+function lastAtMost(list, f, v) {
+    var lo = 0, hi = list.length - 1, at = -1;
+    while (lo <= hi) {
+        var mid = (lo + hi) >> 1;
+        if (list[mid][f] <= v) { at = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    return at;
+}
+function firstAtLeast(list, f, v) {
+    var lo = 0, hi = list.length;
+    while (lo < hi) {
+        var mid = (lo + hi) >> 1;
+        if (list[mid][f] < v) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+}
+
 // ADR 0334: each number is named by the words of its own sentence (the
 // summary is a sentence of its own, so a sender's name never names the
 // body's numbers): by the nearest naming words before it, else the
@@ -161,44 +191,58 @@ function codes(summary, body) {
     var headed = false;
     for (var si = 0; si < sentences.length && out.length < 2; si++) {
         var s = sentences[si];
-        var names = [];   // [start, end, isCode]
         var nots = spans(NOT_A_CODE, s);
         var words = spans(CODE_WORDS, s);
+        var names = [];   // [start, end, isCode]
+        // The naming words, both lists sorted and each without overlaps:
+        // one pass with a pointer finds the naming word before each code
+        // word and the one at or after it, so a long body costs a line's
+        // time per word, never words times naming words.
+        var p = 0;
         for (var w = 0; w < words.length; w++) {
             var a = words[w][0], b = words[w][1];
+            // Inside a longer word of its own script it is not the word
+            // ("barcode" in Persian and Russian ends in theirs).
+            if (insideWord(s, a)) continue;
             if (/^Code$/.test(s.slice(a, b))) {
                 var before = s.slice(Math.max(0, a - 24), a);
                 if (/[A-Z][A-Za-z0-9]*\s+$/.test(before) && !/\b(?:[Yy]our|[Tt]he|[Uu]se|[Ee]nter|Ihr|Ihren|Dein|Deinen|Votre|Ton|Su|Tu|Seu|Il|Le|Uw|Je|Din)\s+$/.test(before)) continue;
             }
+            while (p < nots.length && nots[p][1] <= a) p++;
             // Its own phrase: a naming word touching it, with only spaces
             // between ("tracking code", "national code"), or overlapping it.
-            var named = nots.some(function (n) {
-                return (n[0] < b && n[1] > a) || (n[1] <= a && /^\s*$/.test(s.slice(n[1], a))) || (n[0] >= b && /^\s*$/.test(s.slice(b, n[0])));
-            });
+            var pb = p > 0 ? nots[p - 1] : null;
+            var pn = p < nots.length ? nots[p] : null;
+            var named = (pb !== null && /^\s*$/.test(s.slice(pb[1], a)))
+                || (pn !== null && pn[0] < b)
+                || (pn !== null && pn[0] >= b && /^\s*$/.test(s.slice(b, pn[0])));
             names.push([a, b, !named]);
         }
         for (var k = 0; k < nots.length; k++) names.push([nots[k][0], nots[k][1], false]);
         if (s.trim() !== "") {
+            // The next heading comes from this sentence's own words only:
+            // a heading carried in serves one sentence and is not renewed.
+            var heads = names.length > 0 && names.every(function (n) { return n[2]; }) && !/\d/.test(s);
             if (headed && names.length === 0)
                 names.push([0, 0, true]);
-            headed = names.length > 0 && names.every(function (n) { return n[2]; }) && !/\d/.test(s);
+            headed = heads;
         }
         if (!names.some(function (n) { return n[2]; })) continue;
+        var byEnd = names.slice().sort(function (x, y) { return x[1] - y[1]; });
+        var byStart = names.slice().sort(function (x, y) { return x[0] - y[0]; });
         var re = /(?:^|[^A-Za-z0-9-])((?:[A-Z]-)?\d{3}[ -]\d{3}|(?:[A-Z]-)?\d{4,8}|(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6,8})(?![A-Za-z0-9])/g;
         var c;
-        while ((c = re.exec(s)) !== null) {
+        while ((c = re.exec(s)) !== null && out.length < 2) {
             var raw = c[1];
             var from = c.index + c[0].length - raw.length;
             var to = from + raw.length;
             // A number the words beside it name: a card's last digits, an
             // amount, a time ("card 5678", "**5678", "20000 rials").
             if (NOT_A_NUMBER_BEFORE.test(s.slice(Math.max(0, from - 14), from)) || NOT_A_NUMBER_AFTER.test(s.slice(to, to + 10))) continue;
-            var prev = null, next = null;
-            for (var q = 0; q < names.length; q++) {
-                var n = names[q];
-                if (n[1] <= from && (!prev || n[1] > prev[1])) prev = n;
-                if (n[0] >= to && (!next || n[0] < next[0])) next = n;
-            }
+            var pi = lastAtMost(byEnd, 1, from);
+            var ni = firstAtLeast(byStart, 0, to);
+            var prev = pi >= 0 ? byEnd[pi] : null;
+            var next = ni < byStart.length ? byStart[ni] : null;
             var by = prev && from - prev[1] <= 40 ? prev : (next && next[0] - to <= 40 ? next : null);
             if (!by || !by[2]) continue;
             var val = raw.replace(/^[A-Z]-/, "").replace(/[ -]/g, "");
