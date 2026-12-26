@@ -95,19 +95,27 @@ Singleton {
     // process) and holds it against the theme applied, the one the theme
     // file says (ADR 0332): the backend is asked only when they differ, so
     // at the hour the theme changes, and once at the start when the shell
-    // was not running across that hour. A swap that did not take is not
-    // asked again every minute.
+    // was not running across that hour. A swap that did not take (a tick
+    // that failed, a theme file not changed) is asked again after 2 min,
+    // then twice as long each time up to an hour, never every minute.
     property string askedFor: ""
+    property real retryAt: 0
+    property real retryMs: 0
     function byHour() {
         if (root.choice.by_hour !== true || !Theme.ready)
             return;
         const d = new Date();
         const now = d.getHours() * 60 + d.getMinutes();
         const applied = Theme.data.name || "";
-        if (Logic.themeAt(root.choice, now) === applied)
+        const want = Logic.themeAt(root.choice, now);
+        if (want === applied) {
             root.askedFor = "";
-        else if (Logic.tickDue(root.choice, applied, now, root.askedFor) && !ticker.running) {
-            root.askedFor = Logic.themeAt(root.choice, now);
+            root.retryAt = 0;
+            root.retryMs = 0;
+        } else if (Logic.tickDue(root.choice, applied, now, root.askedFor, d.getTime(), root.retryAt) && !ticker.running) {
+            root.retryMs = want === root.askedFor ? Logic.retryWait(root.retryMs) : Logic.retryWait(0);
+            root.retryAt = d.getTime() + root.retryMs;
+            root.askedFor = want;
             ticker.running = true;
         }
     }

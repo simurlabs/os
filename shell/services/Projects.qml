@@ -118,19 +118,52 @@ Singleton {
     property string gitDir: ""
     onCurrentChanged: {
         root.gitDir = "";
-        if (root.current !== null) {
-            // Set here, not bound: a binding may not have caught up with
-            // the new project when this handler runs.
-            gitDirProc.command = ["git", "-C", root.current.path, "rev-parse", "--absolute-git-dir"];
-            gitDirProc.running = true;
-        }
+        findGitDir();
         refreshGit();
+    }
+    property bool gitDirAgain: false
+    property string gitDirAsked: ""
+    function findGitDir() {
+        if (root.current === null)
+            return;
+        if (gitDirProc.running) {
+            root.gitDirAgain = true;
+            return;
+        }
+        // Set here, not bound: a binding may not have caught up with the
+        // new project when the handler that asks runs.
+        root.gitDirAsked = root.current.path;
+        gitDirProc.command = ["git", "-C", root.current.path, "rev-parse", "--absolute-git-dir"];
+        gitDirProc.running = true;
     }
     Process {
         id: gitDirProc
-        stdout: StdioCollector {
-            onStreamFinished: root.gitDir = text.trim()
+        onExited: if (root.gitDirAgain) {
+            root.gitDirAgain = false;
+            root.findGitDir();
         }
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const dir = text.trim();
+                // An answer for the project before this one is dropped.
+                if (root.current === null || root.current.path !== root.gitDirAsked)
+                    return;
+                if (dir !== root.gitDir) {
+                    root.gitDir = dir;
+                    if (dir !== "")
+                        root.refreshGit();
+                }
+            }
+        }
+    }
+    // A project that is not a repository yet: its folder is watched for
+    // `.git` to appear (a `git init`, a clone into it), and git is asked
+    // again where it keeps HEAD and the index.
+    FileView {
+        path: root.current && root.gitDir === "" ? root.current.path + "/.git" : ""
+        watchChanges: true
+        printErrors: false
+        onFileChanged: root.findGitDir()
     }
     FileView {
         path: root.gitDir !== "" ? root.gitDir + "/HEAD" : ""

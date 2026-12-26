@@ -16,7 +16,7 @@
 //! Networking), and this reading is its fallback.
 
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const NETWORK_MANAGER: &str = "org.freedesktop.NetworkManager";
 const NM_PATH: &str = "/org/freedesktop/NetworkManager";
@@ -83,10 +83,30 @@ pub fn helpers_due(woken: bool, polling: bool, since: Duration, every: Duration)
     woken || (polling && since >= every)
 }
 
+/// The system bus being listened to: the signals, and the connection to
+/// ask who is on it.
+pub struct Wake {
+    pub rx: Receiver<()>,
+    conn: zbus::blocking::Connection,
+}
+
+impl Wake {
+    /// Whether `name` has an owner on the bus now: a daemon that is there.
+    #[must_use]
+    pub fn owned(&self, name: &str) -> bool {
+        let Ok(name) = zbus::names::BusName::try_from(name) else {
+            return false;
+        };
+        zbus::blocking::fdo::DBusProxy::new(&self.conn)
+            .and_then(|d| d.name_has_owner(name).map_err(Into::into))
+            .unwrap_or(false)
+    }
+}
+
 /// Listen on the system bus. `None` when there is no bus (a container, a
 /// test run); the watch then falls back to reading on a clock.
 #[must_use]
-pub fn listen() -> Option<Receiver<()>> {
+pub fn listen() -> Option<Wake> {
     let address = std::env::var("SIMURVAN_STATUS_BUS")
         .ok()
         .filter(|a| !a.is_empty());
@@ -101,7 +121,49 @@ pub fn listen() -> Option<Receiver<()>> {
         let events = zbus::blocking::MessageIterator::for_match_rule(rule, &conn, None).ok()?;
         forward(events, tx.clone());
     }
-    Some(rx)
+    Some(Wake { rx, conn })
+}
+
+/// A read that came back empty while its daemon is on the bus (it timed
+/// out, it was still starting) is tried again, after 2 s, then twice as
+/// long each time up to 5 min, and no more once a read comes back whole.
+/// A part whose daemon is not on the bus is not tried again: the daemon
+/// coming is a signal of its own. So idle stays without a process once
+/// every part has been read, or its daemon is simply not there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Retry {
+    backoff: Duration,
+    at: Option<Instant>,
+}
+
+impl Default for Retry {
+    fn default() -> Self {
+        Self {
+            backoff: Self::FIRST,
+            at: None,
+        }
+    }
+}
+
+impl Retry {
+    pub const FIRST: Duration = Duration::from_secs(2);
+    pub const MOST: Duration = Duration::from_secs(300);
+
+    /// After a read: `failed` when a part came back empty while its daemon
+    /// is on the bus.
+    pub fn after_read(&mut self, failed: bool, now: Instant) {
+        if failed {
+            self.at = Some(now + self.backoff);
+            self.backoff = (self.backoff * 2).min(Self::MOST);
+        } else {
+            *self = Self::default();
+        }
+    }
+
+    #[must_use]
+    pub fn due(&self, now: Instant) -> bool {
+        self.at.is_some_and(|t| now >= t)
+    }
 }
 
 fn forward(events: zbus::blocking::MessageIterator, tx: Sender<()>) {
@@ -116,13 +178,22 @@ fn forward(events: zbus::blocking::MessageIterator, tx: Sender<()>) {
 
 /// Wait up to `tick` for a signal; `Some(true)` woken, `Some(false)` the
 /// tick passed, `None` the bus went away. Signals arriving within
-/// [`SETTLE`] of the first are taken with it.
+/// [`SETTLE`] of the first are taken with it, and no longer.
 #[must_use]
 pub fn wait(rx: &Receiver<()>, tick: Duration) -> Option<bool> {
     use std::sync::mpsc::RecvTimeoutError;
     match rx.recv_timeout(tick) {
         Ok(()) => {
-            while rx.recv_timeout(SETTLE).is_ok() {}
+            // Until a deadline from the first signal, never until silence:
+            // a steady stream of signals must not hold the file reads and
+            // the parent check back.
+            let end = Instant::now() + SETTLE;
+            loop {
+                let left = end.saturating_duration_since(Instant::now());
+                if left.is_zero() || rx.recv_timeout(left).is_err() {
+                    break;
+                }
+            }
             Some(true)
         }
         Err(RecvTimeoutError::Timeout) => Some(false),
@@ -191,5 +262,53 @@ mod tests {
         assert_eq!(wait(&rx, Duration::from_millis(10)), Some(false));
         drop(tx);
         assert_eq!(wait(&rx, Duration::from_millis(10)), None);
+    }
+
+    #[test]
+    fn a_steady_stream_of_signals_does_not_hold_the_watch() {
+        let (tx, rx) = channel();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let s = std::sync::Arc::clone(&stop);
+        let sender = std::thread::spawn(move || {
+            while !s.load(std::sync::atomic::Ordering::Relaxed) {
+                if tx.send(()).is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let t = Instant::now();
+        assert_eq!(wait(&rx, Duration::from_secs(1)), Some(true));
+        let took = t.elapsed();
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        sender.join().expect("sender");
+        assert!(
+            took < SETTLE + Duration::from_millis(200),
+            "held for {took:?}"
+        );
+    }
+
+    #[test]
+    fn a_read_left_empty_by_a_daemon_that_is_there_is_tried_again_with_a_growing_wait() {
+        let t0 = Instant::now();
+        let mut r = Retry::default();
+        assert!(
+            !r.due(t0 + Duration::from_secs(3600)),
+            "nothing failed: never"
+        );
+        r.after_read(true, t0);
+        assert!(!r.due(t0 + Duration::from_secs(1)));
+        assert!(r.due(t0 + Retry::FIRST));
+        r.after_read(true, t0);
+        assert!(!r.due(t0 + Retry::FIRST), "the second wait is longer");
+        assert!(r.due(t0 + Retry::FIRST * 2));
+        for _ in 0..20 {
+            r.after_read(true, t0);
+        }
+        assert!(r.due(t0 + Retry::MOST), "capped at 5 min");
+        // A whole read: no more tries, and the next failure starts at 2 s.
+        r.after_read(false, t0);
+        assert_eq!(r, Retry::default());
+        assert!(!r.due(t0 + Duration::from_secs(3600)));
     }
 }

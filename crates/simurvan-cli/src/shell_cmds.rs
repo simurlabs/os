@@ -154,9 +154,10 @@ pub fn status(watch: bool, interval: u64, helper_interval: u64) -> ExitCode {
     let helper_every = Duration::from_secs(helper_interval.clamp(5, 3600));
     // Listen first, then read: a change between the two is not missed.
     let mut wake = crate::status_wake::listen();
-    let mut helpers = simurvan_status::read_helpers(&h);
+    let mut helpers = simurvan_status::Helpers::default();
     let mut helpers_at = std::time::Instant::now();
-    let mut woken = false;
+    let mut retry = crate::status_wake::Retry::default();
+    let mut woken = true;
     let mut last = String::new();
     let stdout = std::io::stdout();
     // The shell that started us. A line is written only on a change, so
@@ -167,14 +168,25 @@ pub fn status(watch: bool, interval: u64, helper_interval: u64) -> ExitCode {
         if std::os::unix::process::parent_id() != parent {
             return ExitCode::SUCCESS;
         }
+        let now = std::time::Instant::now();
         if crate::status_wake::helpers_due(
-            woken,
+            woken || retry.due(now),
             wake.is_none(),
             helpers_at.elapsed(),
             helper_every,
         ) {
             helpers = simurvan_status::read_helpers(&h);
             helpers_at = std::time::Instant::now();
+            // A part left empty while its daemon is on the bus is tried
+            // again; one whose daemon is not there waits for it to come.
+            let failed = wake.as_ref().is_some_and(|w| {
+                (helpers.wifi.is_none() && w.owned(crate::status_wake::NETWORK_MANAGER))
+                    || (helpers.power_profile.is_none()
+                        && crate::status_wake::POWER_PROFILES
+                            .iter()
+                            .any(|n| w.owned(n)))
+            });
+            retry.after_read(failed, helpers_at);
         }
         let Ok(line) = serde_json::to_string(&simurvan_status::read_with(&h, &helpers)) else {
             return ExitCode::from(EXIT_FAILED);
@@ -189,7 +201,7 @@ pub fn status(watch: bool, interval: u64, helper_interval: u64) -> ExitCode {
         }
         woken = match wake
             .as_ref()
-            .map(|rx| crate::status_wake::wait(rx, interval))
+            .map(|w| crate::status_wake::wait(&w.rx, interval))
         {
             Some(Some(w)) => w,
             // The bus connection ended: the clock, as with no bus at all.
