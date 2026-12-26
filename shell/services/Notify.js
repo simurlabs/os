@@ -143,15 +143,23 @@ function spans(re, s) {
     return out;
 }
 
-// Whether the letter at `at` continues a word of its own script: an
-// Arabic-script letter (or a zero-width non-joiner) or a Cyrillic letter
-// before it.
+// Whether the word at `at` is the end of a longer word of its own script
+// (the Persian and Russian words for barcode end in theirs): the letters
+// of that script just before it (Arabic-script letters and the zero-width
+// non-joiner, or Cyrillic letters). The Arabic article and the
+// prepositions joined to it are not such a word: al-ramz, bil-kod and
+// lil-ramz are the word itself ("\u0627\u0644\u0631\u0645\u0632: 482913").
+var ARABIC_ARTICLE = ["\u0627\u0644", "\u0628\u0627\u0644", "\u0648\u0627\u0644", "\u0641\u0627\u0644", "\u0643\u0627\u0644", "\u0644\u0644", "\u0648\u0628\u0627\u0644", "\u0641\u0628\u0627\u0644"];
 function insideWord(s, at) {
-    if (at <= 0) return false;
-    var c = s.charCodeAt(at), d = s.charCodeAt(at - 1);
     var arabic = function (x) { return (x >= 0x0620 && x <= 0x064A) || (x >= 0x066E && x <= 0x06D3) || (x >= 0x06FA && x <= 0x06FF) || x === 0x200C; };
     var cyrillic = function (x) { return x >= 0x0400 && x <= 0x04FF; };
-    return (arabic(c) && arabic(d)) || (cyrillic(c) && cyrillic(d));
+    var c = s.charCodeAt(at);
+    var same = arabic(c) ? arabic : (cyrillic(c) ? cyrillic : null);
+    if (!same) return false;
+    var from = at;
+    while (from > 0 && same(s.charCodeAt(from - 1))) from--;
+    if (from === at) return false;
+    return !(same === arabic && ARABIC_ARTICLE.indexOf(s.slice(from, at)) >= 0);
 }
 
 // In `list`, sorted by its field `f`: the last index whose field is at

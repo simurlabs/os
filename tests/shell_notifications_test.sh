@@ -103,6 +103,7 @@ ok("0334: a label heads only the next line, and only when it names nothing", c("
 ok("0334: a heading carried in is not renewed by a sentence with no words (Greptile, Graphite, CodeRabbit on #393)", c("Security code", "Please contact support.\nCall 5551234") === "[]" && c("Security code", "Hello there. Your number is 482913") === "[]" && c("Security code", "Please wait while we prepare your requested information.\nCall us on 55512345") === "[]");
 ok("0334: a barcode is not a code, in Persian or Russian (CodeRabbit on #393)", c("", "بارکد: ۱۲۳۴۵۶۷۸") === "[]" && c("", "Штрихкод: 12345678") === "[]" && c("", "بار\u200cکد: ۱۲۳۴۵۶۷۸") === "[]");
 ok("0334: a Persian code word with its endings is still one", c("", "کدتان: ۴۸۲۹۱۳") === '["482913"]' && c("", "Ваш код: 482913") === '["482913"]');
+ok("0334: an Arabic code word after its article is one (Greptile on #393)", c("", "الرمز: ٤٨٢٩١٣") === '["482913"]' && c("", "الكود: ٤٨٢٩١٣") === '["482913"]' && c("", "رمز التحقق الخاص بك: ٤٨٢٩١٣") === '["482913"]' && c("", "أدخل الرمز ٤٨٢٩١٣ للدخول") === '["482913"]');
 {
     // A long body with many code words and naming words and no number
     // (CodeRabbit on #393 measured 4.5 s at 176 KB before): bounded.

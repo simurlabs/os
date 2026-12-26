@@ -47,7 +47,8 @@ clipboard's history like any words, written to its file.
    verification code is:") heads the next sentence when that one names
    nothing, once: a carried heading is never renewed. A code word inside a
    longer word of its own script (the Persian and Russian words for
-   barcode) is not one. The naming words are matched by one sorted pass
+   barcode) is not one; the Arabic article and the prepositions joined to
+   it are not a longer word (al-ramz, al-kod are the word). The naming words are matched by one sorted pass
    and binary search, so a long body costs time in its length, not in
    words times words (176 KB of code and naming words: milliseconds).
    A parcel's tracking code, a national or postal code, an order, a bill
