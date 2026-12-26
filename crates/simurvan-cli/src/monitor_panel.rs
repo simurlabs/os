@@ -128,14 +128,23 @@ pub fn parse_mode(s: &str) -> Option<(u32, u32, f64)> {
     Some((w.parse().ok()?, h.parse().ok()?, hz))
 }
 
-/// The scales a mode can take: every Hyprland step that keeps it whole
-/// pixels, and never one that leaves a logical side under 720 (nothing
-/// fits then).
+/// The steps past 3 the panel offers by hand (ADR 0337): 2.75, 3.25, 3.5,
+/// 3.75 and 4. Detection never picks them ([`STEPS`] stays its list).
+const HAND_STEPS: [u32; 5] = [330, 390, 420, 450, 480];
+
+/// The fewest logical pixels a screen's short side keeps (ADR 0337): a
+/// 4K screen goes to 4, a 1080p one to 2.
+const MIN_LOGICAL: u64 = 540;
+
+/// The scales a mode can take: every Hyprland step up to 4 that keeps it
+/// whole pixels, and never one that leaves its short side under
+/// [`MIN_LOGICAL`] logical pixels.
 pub fn scales_for(w: u32, h: u32) -> Vec<u32> {
     STEPS
         .iter()
+        .chain(HAND_STEPS.iter())
         .copied()
-        .filter(|&s| valid((w, h), s) && u64::from(w.min(h)) * 120 / u64::from(s) >= 720)
+        .filter(|&s| valid((w, h), s) && u64::from(w.min(h)) * 120 / u64::from(s) >= MIN_LOGICAL)
         .chain(std::iter::once(120))
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
@@ -1335,16 +1344,21 @@ mod tests {
     #[test]
     fn only_scales_that_keep_whole_pixels_are_offered() {
         // 1920x1080: 1.25 (1536x864) yes, 1.6 (1200x675) yes, 4/3 (1440x810) yes,
-        // 1.75 no, and nothing that leaves less than 720 logical pixels.
+        // 1.75 no; 2 (960x540) is the most (ADR 0337), 2.4 (800x450) too far.
         let s = scales_for(1920, 1080);
         assert!(s.contains(&120) && s.contains(&150) && s.contains(&160) && s.contains(&180));
         assert!(!s.contains(&210), "{s:?}");
-        assert!(!s.contains(&240), "540 logical rows is too few: {s:?}");
+        assert!(s.contains(&240), "{s:?}");
+        assert!(!s.contains(&288), "450 logical rows is too few: {s:?}");
         for &st in &s {
             assert!(valid((1920, 1080), st));
         }
-        // A 4K screen takes 2.
-        assert!(scales_for(3840, 2160).contains(&240));
+        // ADR 0337: a 4K screen goes up to 4, through 2, 2.5 and 3.
+        let k = scales_for(3840, 2160);
+        assert!(k.contains(&240) && k.contains(&300) && k.contains(&360) && k.contains(&480), "{k:?}");
+        assert_eq!(k.last(), Some(&480));
+        // 1440p goes to 8/3 (960x540), never past.
+        assert_eq!(scales_for(2560, 1440).last(), Some(&320));
     }
 
     #[test]

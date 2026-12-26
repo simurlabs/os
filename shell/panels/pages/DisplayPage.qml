@@ -88,8 +88,6 @@ FocusScope {
     // it, so the panel itself is the screens and the light.
     property bool cardOpen: false
 
-    property bool trying: false
-    property int secondsLeft: 0
     property bool applying: false
     property bool identifying: false
 
@@ -185,7 +183,7 @@ FocusScope {
     // whole again (Display.settle), so the drawing is always a layout that
     // can be tried. `keep` names the screen that keeps its place.
     function edit(fn, keep) {
-        if (root.trying || root.at < 0)
+        if (root.applying || root.at < 0)
             return;
         const copy = root.drafts.map(x => Object.assign({}, x));
         fn(copy[root.at], copy);
@@ -194,17 +192,9 @@ FocusScope {
             const n = root.drafts.find(x => Display.shows(x));
             root.main = n ? n.name : "";
         }
-    }
-    function undo() {
-        root.drafts = root.screens.map(s => Display.draftOf(s));
-        root.main = root.nowMain;
+        Qt.callLater(root.apply);
     }
 
-    function stepScale(by) {
-        const i = root.scales.indexOf(root.d.step) + by;
-        if (i >= 0 && i < root.scales.length)
-            setScale(root.scales[i]);
-    }
     function setScale(v) {
         edit(x => x.step = v, root.at);
     }
@@ -259,14 +249,14 @@ FocusScope {
     function makeMain(i) {
         const j = i === undefined ? root.at : i;
         const x = j >= 0 && j < root.drafts.length ? root.drafts[j] : null;
-        if (root.trying || root.applying || !x || !Display.shows(x) || root.main === x.name)
+        if (root.applying || !x || !Display.shows(x) || root.main === x.name)
             return;
         pick(j);
         root.main = x.name;
         apply();
     }
     function move(dir) {
-        if (root.trying || !root.d || !Display.shows(root.d))
+        if (root.applying || !root.d || !Display.shows(root.d))
             return;
         const p = Display.nudge(root.drafts, root.at, dir);
         if (p)
@@ -284,35 +274,13 @@ FocusScope {
         }, i);
     }
 
+    // ADR 0337: every choice is set the moment it is made.
     function apply() {
-        // While a change is tried, Enter keeps it.
-        if (root.trying) {
-            keep();
-            return;
-        }
         if (!root.changed || root.applying)
             return;
         root.applying = true;
         tryer.command = ["simurvan", "monitors", "try", "--layout", Display.layoutJson(root.screens, root.drafts, root.main)];
         tryer.running = true;
-    }
-    function keep() {
-        if (!root.trying)
-            return;
-        countdown.stop();
-        root.trying = false;
-        Quickshell.execDetached(["simurvan", "monitors", "keep"]);
-        summary.say("Kept");
-        Qt.callLater(reload);
-    }
-    function revert() {
-        if (!root.trying)
-            return;
-        countdown.stop();
-        root.trying = false;
-        Quickshell.execDetached(["simurvan", "monitors", "revert"]);
-        summary.say("Put back");
-        revertDone.restart();
     }
     function identify() {
         root.identifying = true;
@@ -453,32 +421,19 @@ FocusScope {
         onExited: code => {
             root.applying = false;
             if (code === 0) {
-                root.trying = true;
-                root.secondsLeft = 15;
-                countdown.restart();
+                // ADR 0337: set at once, no trial: kept the moment it shows.
+                Quickshell.execDetached(["simurvan", "monitors", "keep"]);
                 root.error = "";
+                settleRead.restart();
             } else {
                 root.error = tryErr.text.replace(/^error: /, "").trim() || "That change could not be made.";
             }
         }
     }
+    // Read the screens again once the keep is written.
     Timer {
-        id: countdown
-        interval: 1000
-        repeat: true
-        onTriggered: {
-            root.secondsLeft -= 1;
-            if (root.secondsLeft <= 0) {
-                stop();
-                root.trying = false;   // the revert process put it back
-                summary.say("Put back");
-                revertDone.restart();
-            }
-        }
-    }
-    Timer {
-        id: revertDone
-        interval: 800
+        id: settleRead
+        interval: 500
         onTriggered: root.reload()
     }
     Timer {
@@ -491,7 +446,7 @@ FocusScope {
     Timer {
         id: relist
         interval: 400
-        onTriggered: if (!root.trying && !root.applying)
+        onTriggered: if (!root.applying)
             root.reload()
     }
     Connections {
@@ -505,20 +460,8 @@ FocusScope {
 
     Keys.onPressed: event => {
         const k = event.key;
-        if (root.trying && (k === Qt.Key_Return || k === Qt.Key_Enter)) {
-            keep();
-            event.accepted = true;
-        } else if (root.trying && k === Qt.Key_Escape) {
-            revert();
-            event.accepted = true;
-        } else if (k === Qt.Key_Escape && root.cardOpen) {
+        if (k === Qt.Key_Escape && root.cardOpen) {
             closeCard();
-            event.accepted = true;
-        } else if (!root.trying && k === Qt.Key_A && root.changed) {
-            apply();
-            event.accepted = true;
-        } else if (!root.trying && k === Qt.Key_Backspace && root.changed) {
-            undo();
             event.accepted = true;
         } else if (k === Qt.Key_I && root.many) {
             identify();
@@ -588,7 +531,7 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.bottomMargin: 4
                 implicitHeight: sumCol.implicitHeight
-                visible: root.cur !== null && (summary.said !== "" || root.changed || (root.d !== null && !Display.shows(root.d)))
+                visible: root.cur !== null && (summary.said !== "" || root.applying || (root.d !== null && !Display.shows(root.d)))
                 Accessible.role: Accessible.StaticText
                 // What the line says; the screen's numbers are on the page.
                 Accessible.name: sumText.text
@@ -609,7 +552,7 @@ FocusScope {
                     Label {
                         id: sumText
                         width: parent.width
-                        text: summary.said !== "" ? "✓ " + summary.said : !root.cur ? "" : root.pending !== "" ? root.pending + (root.trying ? ". Enter keeps it, Esc puts it back." : ". Enter tries it.") : root.d && !Display.shows(root.d) ? Display.stateLine(root.cur, root.d, root.screens, root.drafts) : Display.summary(root.cur.width, root.cur.height, root.cur.refresh, root.cur.scale, root.cur.transform || 0)
+                        text: summary.said !== "" ? "✓ " + summary.said : !root.cur ? "" : root.applying && root.pending !== "" ? root.pending : root.d && !Display.shows(root.d) ? Display.stateLine(root.cur, root.d, root.screens, root.drafts) : Display.summary(root.cur.width, root.cur.height, root.cur.refresh, root.cur.scale, root.cur.transform || 0)
                         small: true
                         wrapMode: Text.WordWrap
                         elide: Text.ElideNone
@@ -717,12 +660,9 @@ FocusScope {
                         root.openCard(root.at);
                     } else if (k === Qt.Key_M) {
                         root.makeMain();
-                    } else if ((k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) && !root.trying) {
-                        // A change waiting is tried; else the screen opens.
-                        if (root.changed)
-                            root.apply();
-                        else
-                            root.openCard(root.at);
+                    } else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
+                        // Every change is already set (ADR 0337): Enter opens the screen.
+                        root.openCard(root.at);
                     } else {
                         return;
                     }
@@ -1033,15 +973,14 @@ FocusScope {
                         inUse: root.cur ? String(Display.rateKey(root.cur.refresh)) : ""
                         onPicked: v => root.setRate(Number(v))
                     }
-                    ChoiceRow {
+                    StepRow {
                         id: scaleRow
                         Layout.fillWidth: true
                         visible: root.d !== null && Display.shows(root.d)
-                        title: "Text size"
-                        options: Display.niceScales(root.scales, [root.cur ? root.cur.scale : 0, root.d ? root.d.step : 0]).map(x => [String(x), root.scaleText(x)])
-                        chosen: root.d ? String(root.d.step) : ""
-                        inUse: root.cur ? String(root.cur.scale) : ""
-                        onPicked: v => root.setScale(Number(v))
+                        title: "Scale"
+                        steps: Display.niceScales(root.scales, [root.cur ? root.cur.scale : 0, root.d ? root.d.step : 0])
+                        value: root.d ? root.d.step : 0
+                        onPicked: v => root.setScale(v)
                     }
                     ChoiceRow {
                         id: turnRow
@@ -1095,87 +1034,6 @@ FocusScope {
                 }
             }
 
-            // Try, keep, put back: only while a change waits or is tried.
-            Item {
-                id: strip
-                Layout.fillWidth: true
-                Layout.topMargin: 8
-                implicitHeight: 40
-                visible: root.screens.length > 0 && (root.trying || root.applying || root.changed)
-                // The time left, as a line that empties on the render thread.
-                Item {
-                    id: track
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 3
-                    visible: root.trying
-                    clip: true
-                    Rectangle {
-                        anchors.fill: parent
-                        color: Theme.border
-                    }
-                    Rectangle {
-                        id: fill
-                        width: track.width
-                        height: parent.height
-                        color: Theme.accent
-                    }
-                    XAnimator {
-                        id: drain
-                        target: fill
-                        from: 0
-                        to: (track.LayoutMirroring.enabled ? 1 : -1) * track.width
-                        duration: 15000
-                    }
-                    Connections {
-                        target: root
-                        function onTryingChanged() {
-                            if (root.trying)
-                                drain.restart();
-                            else {
-                                drain.stop();
-                                fill.x = 0;
-                            }
-                        }
-                    }
-                }
-                Label {
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.verticalCenterOffset: -2
-                    width: parent.width - buttons.width - 12
-                    text: root.trying ? "Keep this? It goes back in " + root.secondsLeft + " s" : root.applying ? "Trying…" : "Nothing changes until you try it"
-                    font.features: {
-                        "tnum": 1
-                    }
-                    color: root.trying ? Theme.text : Theme.muted
-                    small: !root.trying
-                }
-                Row {
-                    id: buttons
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.verticalCenterOffset: -2
-                    spacing: 8
-                    Button {
-                        visible: root.trying || root.changed
-                        text: root.trying ? "Put back" : "Undo"
-                        implicitHeight: 30
-                        activeFocusOnTab: false
-                        onClicked: root.trying ? root.revert() : root.undo()
-                    }
-                    Button {
-                        visible: root.trying || root.changed
-                        primary: true
-                        text: root.trying ? "Keep" : "Try"
-                        implicitHeight: 30
-                        activeFocusOnTab: false
-                        onClicked: root.apply()
-                    }
-                }
-            }
-
             Item {
                 Layout.fillWidth: true
                 implicitHeight: 6
@@ -1214,10 +1072,6 @@ FocusScope {
                     onToggled: nightRow.activated()
                 }
                 onActivated: {
-                    if (root.trying) {
-                        root.keep();
-                        return;
-                    }
                     const on = !Status.nightLight;
                     Status.setNightLight(on);
                     say(on ? "On" : "Off");
@@ -1517,7 +1371,7 @@ FocusScope {
                 id: markMouse
                 anchors.fill: parent
                 anchors.margins: -4
-                enabled: !mainMark.isMain && !root.trying
+                enabled: !mainMark.isMain && !root.applying
                 onClicked: root.makeMain(tile.index)
             }
         }
@@ -1559,8 +1413,8 @@ FocusScope {
             anchors.fill: parent
             hoverEnabled: true
             property bool wasChosen: false
-            cursorShape: root.many && !root.trying ? (drag.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.PointingHandCursor
-            drag.target: root.many && !root.trying ? tile : null
+            cursorShape: root.many && !root.applying ? (drag.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.PointingHandCursor
+            drag.target: root.many && !root.applying ? tile : null
             drag.threshold: 4
             // The rows' scrolling never takes a drag from a screen.
             preventStealing: true
@@ -1597,6 +1451,100 @@ FocusScope {
         }
     }
 
+    // ADR 0337: one value stepped through its list on one line: the name
+    // at the start, then less, the value, more. Left and Right (or - and +)
+    // step; each step is set at once.
+    component StepRow: FocusScope {
+        id: sr
+        property string title: ""
+        property var steps: []
+        property int value: 0
+        readonly property int at: steps.indexOf(value)
+        readonly property bool selected: activeFocus
+        signal picked(int value)
+        function step(by) {
+            const i = sr.at + by;
+            if (sr.at >= 0 && i >= 0 && i < sr.steps.length)
+                sr.picked(sr.steps[i]);
+        }
+        activeFocusOnTab: true
+        implicitHeight: 44
+        Accessible.role: Accessible.SpinBox
+        Accessible.name: title
+        Accessible.description: root.scaleText(sr.value)
+        Accessible.focusable: true
+        Keys.onPressed: event => {
+            const k = event.key;
+            if (k === Qt.Key_Left || k === Qt.Key_H || k === Qt.Key_Minus) {
+                sr.step(-1);
+                event.accepted = true;
+            } else if (k === Qt.Key_Right || k === Qt.Key_L || k === Qt.Key_Plus || k === Qt.Key_Equal) {
+                sr.step(1);
+                event.accepted = true;
+            }
+        }
+        Feel {
+            selected: sr.selected
+            anchors.topMargin: -1
+            anchors.bottomMargin: 1
+        }
+        Label {
+            anchors.left: parent.left
+            anchors.leftMargin: 0
+            anchors.verticalCenter: parent.verticalCenter
+            width: 112
+            text: sr.title
+            color: sr.selected ? Theme.text : Theme.subtext
+        }
+        Row {
+            anchors.left: parent.left
+            anchors.leftMargin: 120
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 6
+            IconButton {
+                anchors.verticalCenter: parent.verticalCenter
+                name: "minus"
+                label: "Smaller"
+                enabled: sr.at > 0
+                opacity: enabled ? 1 : 0.35
+                onClicked: {
+                    sr.forceActiveFocus();
+                    sr.step(-1);
+                }
+            }
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(64, stepValue.implicitWidth + 24)
+                height: 30
+                radius: Theme.radiusSmall
+                color: Theme.accentSoft
+                border.width: 1
+                border.color: Theme.accent
+                Label {
+                    id: stepValue
+                    anchors.centerIn: parent
+                    text: root.scaleText(sr.value)
+                    strong: true
+                    font.features: {
+                        "tnum": 1
+                    }
+                    color: Theme.accent
+                }
+            }
+            IconButton {
+                anchors.verticalCenter: parent.verticalCenter
+                name: "plus"
+                label: "Larger"
+                enabled: sr.at >= 0 && sr.at < sr.steps.length - 1
+                opacity: enabled ? 1 : 0.35
+                onClicked: {
+                    sr.forceActiveFocus();
+                    sr.step(1);
+                }
+            }
+        }
+    }
+
     // One setting with all its choices as chips (ADR 0214), its name at
     // the start and the chips beside it. The chip in use has the accent
     // edge; the one chosen to try is filled. Left and Right move the
@@ -1623,9 +1571,6 @@ FocusScope {
                 const i = cr.at + ((k === Qt.Key_Left || k === Qt.Key_H) ? -1 : 1);
                 if (i >= 0 && i < cr.options.length)
                     cr.picked(cr.options[i][0]);
-                event.accepted = true;
-            } else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
-                root.apply();
                 event.accepted = true;
             }
         }
@@ -1736,9 +1681,7 @@ FocusScope {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             cr.forceActiveFocus();
-                            if (parent.isChosen)
-                                root.apply();
-                            else
+                            if (!parent.isChosen)
                                 cr.picked(parent.modelData[0]);
                         }
                     }

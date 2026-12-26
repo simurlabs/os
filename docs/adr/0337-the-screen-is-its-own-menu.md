@@ -3,8 +3,8 @@
 - Status: proposed (2026-12-27)
 - Date: 2026-12-27
 - Builds on: ADR 0254 (the layout drawn to scale), ADR 0287 (the Display panel, minimal), ADR 0317 (an external screen's own brightness)
-- Revisits: ADR 0275 (no resolution or refresh choice), ADR 0287 (the map only with two or more screens; variable refresh as a row)
-- Changes: `shell/panels/pages/DisplayPage.qml` (the card, `cardOpen`, `openCard`, `closeCard`, `setSize`, `setRate`, `answerAsk`, `sizes`), `shell/services/Display.js` (`sizeName`, `sizesOf`, `ratesOf`, `rateKey`, `rateLabel`, `modeFor`, `cardLine`), `shell/services/Ui.qml` (`askScreen`, `openScreen`), `shell/bar/Wallpaper.qml` (a right click), `tests/shell_display_test.sh`, `tests/shell_logic_test.sh`
+- Revisits: ADR 0254 (every change tried for 15 s, then kept or put back), ADR 0275 (no resolution or refresh choice), ADR 0287 (the map only with two or more screens; variable refresh as a row)
+- Changes: `crates/simurvan-cli/src/monitor_panel.rs` (`HAND_STEPS`, `MIN_LOGICAL`, `scales_for`), `shell/components/Icons.js` (`minus`), `shell/panels/pages/DisplayPage.qml` (no trial; `StepRow`; the card, `cardOpen`, `openCard`, `closeCard`, `setSize`, `setRate`, `answerAsk`, `sizes`), `shell/services/Display.js` (`sizeName`, `sizesOf`, `ratesOf`, `rateKey`, `rateLabel`, `modeFor`, `cardLine`), `shell/services/Ui.qml` (`askScreen`, `openScreen`), `shell/bar/Wallpaper.qml` (a right click), `tests/shell_display_test.sh`, `tests/shell_logic_test.sh`
 
 ## Context
 
@@ -26,16 +26,16 @@ right click on it.
    already chosen, or Menu or Shift+F10 on the map opens that screen's
    card under the map, its notch pointing at the tile. It names the
    screen and says what it will be ("1440p · 120 Hz · 27 in"), then its
-   settings in this order: Resolution, Refresh rate, Text size,
+   settings in this order: Resolution, Refresh rate, Scale,
    Rotation, then (with two or more screens) Use this screen, its own
    Brightness, Shows. Esc, its x, or another click on the
    tile closes it. It takes the keyboard on its first row when it opens.
    By keyboard: Enter (when no change waits), Menu or Shift+F10 on the
-   map opens it; Down and Tab walk its rows, Left and Right pick, Enter
-   tries, Esc closes it and gives the keys back to the map.
+   map opens it; Down and Tab walk its rows, Left and Right (or - and +
+   on Scale) pick, Esc closes it and gives the keys back to the map.
 8. **The main screen is chosen on the map.** Every screen's tile carries
    a round home mark at its top right corner, filled on the main one; a
-   click on another's mark (or M on the map) makes it main and tries it at
+   click on another's mark (or M on the map) makes it main at
    once, with the same keep or put back. The Main screen row is gone.
 7. **Every choice on one line.** A chip is as wide as its word; when the
    words do not fit, the chips share the line and a long word is cut
@@ -54,17 +54,32 @@ right click on it.
 6. **No variable refresh choice.** It is a detail most people never
    touch; a try keeps the screen's own setting.
 
-Every change still goes through one try of the whole layout with the
-15 second keep or put back (ADR 0254).
+9. **Set at once, no trial.** Every choice (a chip, a step, a drag, the
+   main mark) is set the moment it is made and kept: the layout goes
+   through `simurvan monitors try --layout` and `keep` at once. No
+   countdown, no Keep or Put back, no Try strip, no A, Backspace or
+   revert keys. While one change is being set the next waits.
+10. **Scale, in ×, up to 4, as a stepper.** Less, the value, more, on one
+   line, through the sharp whole and quarter steps (`HAND_STEPS` adds
+   2.75 and 3.25 to 4 by hand; detection keeps its own list). A screen's
+   short side keeps at least 540 logical pixels (`MIN_LOGICAL`, was
+   720): 4K goes to 4, 1440p to 8/3, 1080p to 2.
+11. **Text size in pixels is not a screen's.** A font size is one for
+   the whole desktop (fonts are not drawn per screen), so it belongs in
+   Appearance with the font chooser, not in a screen's card.
 
 ## Consequences
 
 - The panel opens short; settings appear only for the screen asked for.
 - A person can pick 1080p for a projector or a game, and back.
 - Variable refresh is set only from the configuration now.
+- With no trial, a mode a screen lists but cannot show stays until it is
+  changed back from another screen or the configuration; modes come from
+  the screen's own list, so this is rare.
 
 ## Not checked
 
+- The keep that follows a try at once, on Hyprland itself.
 - On Hyprland itself: renders come from the sway harness with a fake
   `simurvan monitors list`; a real mode switch, and a right click on a
   real desktop under Hyprland, are unchecked.
