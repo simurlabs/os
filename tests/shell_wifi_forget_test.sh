@@ -42,6 +42,7 @@ singleton Appearance 1.0 Appearance.qml
 singleton Status 1.0 Status.qml
 singleton Format 1.0 Format.qml
 singleton Ui 1.0 Ui.qml
+singleton Portal 1.0 Portal.qml
 Q
 cat >"$work/qs/services/Theme.qml" <<'Q'
 pragma Singleton
@@ -85,6 +86,15 @@ cat >"$work/qs/services/Format.qml" <<'Q'
 pragma Singleton
 import QtQuick
 QtObject { function security(n) { return ""; } }
+Q
+# Sign-in pages (ADR 0331): no network here asks for one.
+cat >"$work/qs/services/Portal.qml" <<'Q'
+pragma Singleton
+import QtQuick
+QtObject {
+    property bool needsSignIn: false
+    function open() {}
+}
 Q
 cat >"$work/qs/services/Ui.qml" <<'Q'
 pragma Singleton

@@ -104,6 +104,9 @@ Singleton {
     // What NetworkManager said when it refused a band, shown under the
     // control until the next choice or another network.
     property string bandError: ""
+    // The network a band change was asked for: what comes back is said
+    // only while that network is still the one in use.
+    property string bandFor: ""
     readonly property string bandPin: root.wantBand !== "" ? root.wantBand : (root.link && root.link.band_pin ? root.link.band_pin : "auto")
     readonly property var bandOptions: root.link ? Logic.bandOptions(root.link.card_bands, root.link.network_bands, root.bandPin) : []
     readonly property string bandNote: Logic.bandNote(root.bandPin)
@@ -116,6 +119,7 @@ Singleton {
             return;
         root.wantBand = arg;
         root.bandError = "";
+        root.bandFor = root.ssid;
         bandProc.command = ["simurvan", "net", "band", arg];
         bandProc.running = true;
     }
@@ -169,6 +173,7 @@ Singleton {
         root.internetPing = null;
         root.speed = null;
         root.bandError = "";
+        root.wantBand = "";
         root.speedError = "";
         connectSettle.restart();
     }
@@ -315,7 +320,10 @@ Singleton {
         // Done: the choice stays shown until the next reading says it;
         // refused: the reading as it was, at once, and why.
         stderr: StdioCollector {
-            onStreamFinished: root.bandError = text.trim().replace(/^error: /, "")
+            onStreamFinished: {
+                if (root.bandFor === root.ssid)
+                    root.bandError = text.trim().replace(/^error: /, "");
+            }
         }
         onExited: code => {
             if (code !== 0)

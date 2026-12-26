@@ -157,7 +157,8 @@ the panel then reads Auto; `simurvan net band auto --network NAME` undoes a
 pin out of reach too. The pin is cleared only when that join
 succeeds; otherwise it is put back and the first error is said. A band
 NetworkManager refuses is said under the control, in the danger colour,
-until the next choice or another network. The old Band and Channel cells of Details become one
+until the next choice or another network; an answer that comes back
+after another network is in use is not said under it. The old Band and Channel cells of Details become one
 Rate cell. Which bands are offered and what is written are pure functions
 in PortalLogic.js and net.rs, both tested.
 

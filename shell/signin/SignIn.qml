@@ -103,6 +103,11 @@ Window {
 
     component Glyph: Item {
         id: g
+        // Smooth edges as the shell's icons have them (ADR 0267): a 4x
+        // multisampled layer on the GPU; software already antialiases.
+        layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
+        layer.samples: 4
+        layer.smooth: true
         property string name: ""
         property color color: root.muted
         property real size: 16
