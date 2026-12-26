@@ -290,8 +290,8 @@ enum ClipCmd {
     /// Read one copy from standard input (`text` or `image`) and print it
     /// as one line of JSON; a picture is kept under its own hash.
     Capture {
-        /// `text` or `image`.
-        #[arg(value_parser = ["text", "image"])]
+        /// `text`, `image`, or `files` (the text/uri-list watcher).
+        #[arg(value_parser = ["text", "image", "files"])]
         what: String,
     },
     /// Take away the kept pictures the history file no longer names.

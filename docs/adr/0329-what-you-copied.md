@@ -28,8 +28,10 @@ so the keys list and the menu show the key bound). Like Install (ADR 0258),
 the tab is its page: a search field with the keys, the pins, the list and,
 beside it, the one chosen.
 
-**Kept from the start.** The shell runs two `wl-paste --watch` from its
-start (services/Clipboard.qml), one for words and one for pictures. Each
+**Kept from the start.** The shell runs three `wl-paste --watch` from its
+start (services/Clipboard.qml): words, pictures, and files a file manager
+copied as a `text/uri-list` (kept with that type, so they go back as
+files; words that only look like file links stay words). Each
 copy goes through `simurvan clip capture`, which reads at most 1 MiB of
 words or 32 MiB of a picture and prints one line of JSON:
 
@@ -74,7 +76,8 @@ it came from (the app in front when it was copied), when, and its size.
 **Doing.** Enter pastes: the entry goes back on the clipboard (words
 through wl-copy's standard input, never an argument; files as a
 `text/uri-list`, so a file manager pastes the files), the menu closes, and
-once wl-copy has set the clipboard Hyprland sends the window in front Ctrl+Shift+V when it is a terminal and
+once its own wl-copy has set the clipboard (one wl-copy at a time, the
+newest request waiting) Hyprland sends the window in front Ctrl+Shift+V when it is a terminal and
 Ctrl+V otherwise (`hl.dsp.send_shortcut`). Shift+Enter only copies.
 Alt+Enter opens a link in the browser, a picture or a file with its app,
 an address in mail. Ctrl+P pins (nine, in the order pinned, each pasted

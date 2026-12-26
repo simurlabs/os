@@ -7,8 +7,8 @@ import Quickshell.Wayland
 import Quickshell.Hyprland
 import "ClipboardLogic.js" as Logic
 
-// The clipboard's history (ADR 0329). Two `wl-paste --watch` run from the
-// shell's start, one for words and one for pictures; each copy goes
+// The clipboard's history (ADR 0329). Three `wl-paste --watch` run from the
+// shell's start, for words, pictures and files copied as a list; each copy goes
 // through `simurvan clip capture`, which says what it is (a link, a
 // colour, a key...) and keeps a picture under its own hash. The history
 // lives here, newest first, and in ~/.local/state/simurvan/clipboard/
@@ -33,15 +33,18 @@ Singleton {
     property bool paused: false
     property bool loaded: false
     // Both watchers are running.
-    readonly property bool ready: textWatch.running && imageWatch.running
+    readonly property bool ready: textWatch.running && imageWatch.running && filesWatch.running
     // Now, to the second while a secret counts down; else to the minute.
     property real now: Date.now()
     readonly property var pins: Logic.pins(root.entries)
     readonly property string kept: Logic.kept(root.entries.filter(e => e.kind !== "secret").length, root.paused)
     property int nextId: 1
 
+    // The minute: the sections move on with it, so the list is made again
+    // once a minute at most, never on each second of a key's countdown.
+    readonly property real minute: Math.floor(root.now / 60000) * 60000
     function rows(query) {
-        return Logic.rows(Logic.search(root.entries, query), root.now);
+        return Logic.rows(Logic.search(root.entries, query), root.minute);
     }
 
     // ---- What a copy turns into.
@@ -86,7 +89,11 @@ Singleton {
         const next = Logic.togglePin(root.entries, id, Date.now());
         if (next === null)
             return false;
-        root.entries = next;
+        // An unpinned one may be one past the limit (CodeRabbit on #388).
+        const r = Logic.trim(next);
+        root.entries = r.list;
+        if (r.dropped.some(x => x.type === "image"))
+            root.sweepAfter = true;
         root.save();
         return true;
     }
@@ -100,29 +107,22 @@ Singleton {
     function watch() {
         textWatch.running = !root.paused;
         imageWatch.running = !root.paused;
+        filesWatch.running = !root.paused;
     }
 
     // ---- Back on the clipboard, and pasted.
-    // Back on the clipboard: a picture from its file, files as a
-    // text/uri-list (so a file manager pastes the files), words as plain
-    // text, always through standard input, never an argument.
+    // Back on the clipboard: a picture from its file, files copied as a
+    // list as a text/uri-list again (so a file manager pastes the files),
+    // words as plain text; always through standard input, never an
+    // argument. One wl-copy at a time: a request made while one runs waits
+    // and replaces any other waiting, so the clipboard always ends with the
+    // newest, and a paste presses its keys only once its own entry is on
+    // the clipboard (Greptile on #388).
     function copy(e) {
         if (!e)
             return;
-        root.pasteAfter = false;
+        root.pasteSeq = -1;
         root.put(e);
-    }
-    function put(e) {
-        if (e.type === "image") {
-            imagePutter.command = ["sh", "-c", "exec wl-copy --type \"$1\" < \"$2\"", "sh", e.mime, e.path];
-            imagePutter.running = false;
-            imagePutter.running = true;
-            return;
-        }
-        putter.mime = e.kind === "file" ? "text/uri-list" : "text/plain;charset=utf-8";
-        putter.text = e.text;
-        putter.running = false;
-        putter.running = true;
     }
     function paste(e) {
         if (!e)
@@ -130,17 +130,60 @@ Singleton {
         const t = ToplevelManager.activeToplevel;
         root.pasteKeys = t && root.terminals.indexOf(String(t.appId).toLowerCase()) >= 0 ? "CTRL SHIFT" : "CTRL";
         Ui.launcherOpen = false;
-        // The keys are pressed only once wl-copy has set the clipboard (it
-        // leaves its first process then), and a moment after the menu let
-        // go of the keyboard: never the clipboard before (Greptile on #388).
-        root.pasteAfter = true;
-        root.put(e);
+        root.pasteSeq = root.put(e);
     }
-    property bool pasteAfter: false
-    function copied(code) {
-        if (root.pasteAfter && code === 0)
-            presser.restart();
-        root.pasteAfter = false;
+    property int seq: 0
+    property int pasteSeq: -1
+    property var waiting: null
+    // The request for an entry, and its number.
+    function put(e) {
+        root.seq++;
+        let req;
+        if (e.type === "image")
+            req = {
+                seq: root.seq,
+                command: ["sh", "-c", "exec wl-copy --type \"$1\" < \"$2\"", "sh", e.mime, e.path],
+                data: null
+            };
+        else if (e.mime === "text/uri-list")
+            req = {
+                seq: root.seq,
+                command: ["wl-copy", "--type", "text/uri-list"],
+                data: e.text.replace(/\r?\n/g, "\r\n")
+            };
+        else
+            req = {
+                seq: root.seq,
+                command: ["wl-copy", "--type", "text/plain;charset=utf-8"],
+                data: e.text
+            };
+        if (writer.running)
+            root.waiting = req;
+        else
+            root.write(req);
+        return root.seq;
+    }
+    function write(req) {
+        writer.seq = req.seq;
+        writer.data = req.data;
+        writer.command = req.command;
+        writer.stdinEnabled = req.data !== null;
+        writer.running = true;
+    }
+    // A wl-copy is done (it leaves its first process once the clipboard
+    // is set): a paste waiting on this one presses its keys, a moment
+    // after the menu let go of the keyboard; then the next request.
+    function written(seq, code) {
+        if (root.pasteSeq === seq) {
+            root.pasteSeq = -1;
+            if (code === 0)
+                presser.restart();
+        }
+        if (root.waiting !== null) {
+            const next = root.waiting;
+            root.waiting = null;
+            root.write(next);
+        }
     }
     // The terminals that paste with Ctrl+Shift+V.
     readonly property var terminals: ["foot", "footclient", "kitty", "alacritty", "org.wezfurlong.wezterm", "com.mitchellh.ghostty", "xterm", "org.gnome.console", "org.gnome.ptyxis", "konsole"]
@@ -151,26 +194,17 @@ Singleton {
         onTriggered: Hyprland.dispatch("hl.dsp.send_shortcut({ mods = \"" + root.pasteKeys + "\", key = \"V\" })")
     }
     Process {
-        id: putter
-        property string text: ""
-        property string mime: "text/plain;charset=utf-8"
-        command: ["wl-copy", "--type", putter.mime]
-        stdinEnabled: true
-        onStarted: {
-            putter.write(putter.text);
-            // Not kept here once written: a key copied back must not outlive
-            // its minute in this property (Greptile on #388).
-            putter.text = "";
-            putter.stdinEnabled = false;
+        id: writer
+        property int seq: 0
+        property var data: null
+        onStarted: if (writer.data !== null) {
+            writer.write(writer.data);
+            // Not kept here once written: a key copied back must not
+            // outlive its minute in this property (Greptile on #388).
+            writer.data = null;
+            writer.stdinEnabled = false;
         }
-        onExited: code => {
-            putter.stdinEnabled = true;
-            root.copied(code);
-        }
-    }
-    Process {
-        id: imagePutter
-        onExited: code => root.copied(code)
+        onExited: code => root.written(writer.seq, code)
     }
 
     // Opened with the app for it: a link in the browser, a picture or a
@@ -255,7 +289,7 @@ Singleton {
         }
     }
 
-    // ---- The two watchers, started again a moment after either stops
+    // ---- The three watchers, started again a moment after one stops
     // (3 s, doubling to 5 minutes while they fail at once).
     Process {
         id: textWatch
@@ -269,6 +303,17 @@ Singleton {
     Process {
         id: imageWatch
         command: ["wl-paste", "--type", "image", "--watch", "simurvan", "clip", "capture", "image"]
+        stdout: SplitParser {
+            onRead: line => root.take(line)
+        }
+        onExited: if (!root.paused)
+            again.start()
+    }
+    // Files a file manager copied, as the list it offered, so they go
+    // back as files (CodeRabbit on #388).
+    Process {
+        id: filesWatch
+        command: ["wl-paste", "--type", "text/uri-list", "--watch", "simurvan", "clip", "capture", "files"]
         stdout: SplitParser {
             onRead: line => root.take(line)
         }

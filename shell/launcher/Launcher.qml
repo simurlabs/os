@@ -414,6 +414,12 @@ PanelWindow {
     // The IPC's `menu <group>` while the menu is open: that group's tab.
     Connections {
         target: Ui
+        // SUPER+V while the menu is open: its tab is Clipboard too, so
+        // Ctrl+Tab goes on from there (CodeRabbit on #388).
+        function onMenuPageChanged() {
+            if (win.open && Ui.menuPage === "clipboard")
+                win.tab = "clipboard";
+        }
         function onMenuGroupChanged() {
             if (!win.open || Ui.menuGroup === "")
                 return;

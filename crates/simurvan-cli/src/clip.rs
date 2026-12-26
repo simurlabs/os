@@ -167,15 +167,22 @@ pub fn is_secret(t: &str) -> bool {
     if t.contains("-----BEGIN") && t.contains("PRIVATE KEY-----") {
         return true;
     }
-    if t.contains(char::is_whitespace) || t.len() < 20 || t.len() > 1024 {
+    if t.contains(char::is_whitespace) || t.len() < 20 {
+        return false;
+    }
+    // A JSON Web Token: three dot-separated base64url parts, the first a
+    // JSON object ("eyJ"), at any length (CodeRabbit on #388).
+    if t.starts_with("eyJ")
+        && t.split('.').count() == 3
+        && t.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.=".contains(c))
+    {
+        return true;
+    }
+    if t.len() > 1024 {
         return false;
     }
     if PREFIXES.iter().any(|p| t.starts_with(p)) {
-        return true;
-    }
-    // A JSON Web Token: three dot-separated base64url parts, the first a
-    // JSON object ("eyJ").
-    if t.starts_with("eyJ") && t.split('.').count() == 3 {
         return true;
     }
     // A link, an address, a path or a plain number is not a key.
@@ -349,11 +356,26 @@ pub fn capture(what: &str, state: &str, input: &mut dyn Read, dir: &Path) -> ser
     if what == "image" {
         return keep_image(&bytes, dir);
     }
-    let text = String::from_utf8_lossy(&bytes).replace('\0', "");
+    let mut text = String::from_utf8_lossy(&bytes).replace('\0', "");
     if text.trim().is_empty() {
         return json!({ "type": "skip", "why": "empty" });
     }
-    json!({ "type": "text", "kind": kind(&text), "text": text })
+    let k = kind(&text);
+    // Files are kept one per line (text/uri-list writes CRLF), so the copy
+    // a file manager offers as a list and as words is one entry.
+    if k == "file" {
+        text = text.replace("\r\n", "\n");
+    }
+    // `files` is the watcher for text/uri-list: the copy was files, and
+    // goes back as files (CodeRabbit on #388). Words that only look like
+    // file links stay words.
+    if what == "files" {
+        if k != "file" {
+            return json!({ "type": "skip", "why": "not-files" });
+        }
+        return json!({ "type": "text", "kind": k, "mime": "text/uri-list", "text": text });
+    }
+    json!({ "type": "text", "kind": k, "text": text })
 }
 
 fn keep_image(bytes: &[u8], dir: &Path) -> serde_json::Value {
@@ -386,18 +408,31 @@ fn write_private(dir: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         .create(dir)?;
     std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
     if path.exists() {
-        return Ok(());
+        // The same picture again: new to the sweep, which leaves alone what
+        // is younger than a minute, until the history names it again
+        // (CodeRabbit on #388).
+        return std::fs::File::options()
+            .write(true)
+            .open(path)?
+            .set_modified(std::time::SystemTime::now());
     }
     let tmp = dir.join(format!(".{}.part", std::process::id()));
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
-        .open(&tmp)?;
-    f.write_all(bytes)?;
-    f.sync_all()?;
-    std::fs::rename(&tmp, path)
+    let written = (|| {
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)
+    })();
+    // A picture not written whole leaves nothing behind (CodeRabbit on #388).
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
 }
 
 /// The pictures in `dir` that `history` (the shell's history file) no
@@ -494,6 +529,13 @@ mod tests {
         assert!(is_secret(
             "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl"
         ));
+        // CodeRabbit on #388: a long token is still a token.
+        let long = format!(
+            "eyJhbGciOiJSUzI1NiJ9.{}.{}",
+            "eyJ".repeat(400),
+            "c2ln".repeat(100)
+        );
+        assert!(long.len() > 1024 && is_secret(&long));
         assert!(is_secret(
             "-----BEGIN OPENSSH PRIVATE KEY-----\nb3Blbg==\n-----END OPENSSH PRIVATE KEY-----"
         ));
@@ -574,9 +616,50 @@ mod tests {
             std::fs::metadata(&images)?.permissions().mode() & 0o777,
             0o700
         );
-        // The same picture twice is one file.
+        // The same picture twice is one file, and new again to the sweep.
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(600);
+        std::fs::File::options()
+            .write(true)
+            .open(&path)?
+            .set_modified(old)?;
         assert_eq!(line("image", "data", &png)["path"], img["path"]);
         assert_eq!(std::fs::read_dir(&images)?.count(), 1);
+        assert!(std::fs::metadata(&path)?.modified()?.elapsed()?.as_secs() < 60);
+        // Files from the uri-list watcher go back as files, one per line;
+        // words that are not files are not taken by it.
+        let f = line(
+            "files",
+            "data",
+            b"file:///home/s/a.md\r\nfile:///home/s/b.md\r\n",
+        );
+        assert_eq!(
+            (f["kind"].as_str(), f["mime"].as_str()),
+            (Some("file"), Some("text/uri-list"))
+        );
+        assert_eq!(f["text"], "file:///home/s/a.md\nfile:///home/s/b.md\n");
+        assert_eq!(line("files", "data", b"just words")["why"], "not-files");
+        let w = line(
+            "text",
+            "data",
+            b"file:///home/s/a.md\r\nfile:///home/s/b.md\r\n",
+        );
+        assert_eq!(w["text"], f["text"]);
+        assert!(w.get("mime").is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn a_failed_write_leaves_nothing() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempfile::tempdir()?;
+        // The target's folder is a file: the rename fails after the part
+        // was written.
+        std::fs::write(dir.path().join("y.png"), b"x")?;
+        assert!(write_private(dir.path(), &dir.path().join("y.png/z"), b"data").is_err());
+        let parts = std::fs::read_dir(dir.path())?
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".part"))
+            .count();
+        assert_eq!(parts, 0);
         Ok(())
     }
 

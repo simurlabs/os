@@ -24,6 +24,8 @@ function fromCapture(line, now, from, id) {
     if (!line || (line.type !== "text" && line.type !== "image"))
         return null;
     const e = { id: id, type: line.type, at: now, from: from || "", pinned: false, pinnedAt: 0 };
+    if (line.mime === "text/uri-list")
+        e.mime = "text/uri-list";
     if (line.type === "image") {
         if (!line.path)
             return null;
@@ -50,11 +52,19 @@ function add(list, e, limit) {
     const k = key(e);
     const old = list.find(x => key(x) === k);
     const top = old ? Object.assign({}, e, { id: old.id, pinned: old.pinned, pinnedAt: old.pinnedAt, from: old.from || e.from }) : e;
-    const rest = list.filter(x => key(x) !== k);
-    const out = [top];
+    // Files copied as a list stay files when the same words come again.
+    if (old && old.mime && !top.mime)
+        top.mime = old.mime;
+    return trim([top].concat(list.filter(x => key(x) !== k)), max);
+}
+
+// The oldest unpinned past the limit go; returns { list, dropped }.
+function trim(list, limit) {
+    const max = limit === undefined ? LIMIT : limit;
+    const out = [];
     const dropped = [];
-    let unpinned = top.pinned ? 0 : 1;
-    for (const x of rest) {
+    let unpinned = 0;
+    for (const x of list) {
         if (x.pinned || unpinned < max) {
             out.push(x);
             if (!x.pinned)
@@ -78,6 +88,7 @@ function clear(list) {
 function pins(list) {
     return list.filter(x => x.pinned).sort((a, b) => a.pinnedAt - b.pinnedAt);
 }
+// The caller trims after an unpin: one more unpinned may pass the limit.
 function togglePin(list, id, now) {
     const e = list.find(x => x.id === id);
     if (!e || e.kind === "secret")
@@ -116,7 +127,7 @@ function fromFile(text) {
         list.push(x);
     }
     list.sort((a, b) => (b.at || 0) - (a.at || 0));
-    return { list: list, paused: !!(v && v.paused) };
+    return { list: trim(list).list, paused: !!(v && v.paused) };
 }
 
 // Secrets older than SECRET_MS gone.

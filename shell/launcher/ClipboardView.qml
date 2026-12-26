@@ -31,8 +31,11 @@ FocusScope {
 
     readonly property string words: field.text.trim()
     readonly property var rows: Clipboard.rows(root.words)
-    // The row chosen: an index into `rows`, never a section's head.
-    property int at: root.firstEntry(0, 1)
+    // The entry chosen, by its id, and its row in `rows` (never a section's
+    // head): a copy arriving above it, or a key forgotten, moves the row,
+    // never the choice (CodeRabbit and Graphite on #388).
+    property var chosen: null
+    property int at: -1
     readonly property var cur: root.at >= 0 && root.at < root.rows.length && root.rows[root.at].entry ? root.rows[root.at].entry : null
     property bool reveal: false
     // Shift+Delete once arms forgetting all; again does it.
@@ -41,9 +44,23 @@ FocusScope {
         root.reveal = false;
         root.clearing = false;
     }
-    onRowsChanged: {
-        if (root.at >= root.rows.length || root.at < 0 || !root.rows[root.at].entry)
-            root.at = root.firstEntry(Math.min(Math.max(root.at, 0), root.rows.length - 1), 1);
+    onRowsChanged: root.place()
+    Component.onCompleted: root.place()
+    // The chosen entry's row again; when it is gone, the one now nearest
+    // where it was. The list keeps it in view.
+    function place() {
+        let i = root.chosen === null ? -1 : root.rows.findIndex(r => r.entry && r.entry.id === root.chosen);
+        if (i < 0)
+            i = root.firstEntry(Math.min(Math.max(root.at, 0), root.rows.length - 1), 1);
+        root.choose(i);
+        Qt.callLater(() => {
+            if (root.at >= 0)
+                list.positionViewAtIndex(root.at, ListView.Contain);
+        });
+    }
+    function choose(i) {
+        root.at = i;
+        root.chosen = i >= 0 && i < root.rows.length && root.rows[i].entry ? root.rows[i].entry.id : null;
     }
 
     function focusField() {
@@ -68,7 +85,7 @@ FocusScope {
                 break;
             i = j;
         }
-        root.at = i;
+        root.choose(i);
         list.positionViewAtIndex(Math.max(0, i), ListView.Contain);
     }
     // A pin's number pressed with Alt.
@@ -96,6 +113,12 @@ FocusScope {
         const ctrl = event.modifiers & Qt.ControlModifier;
         const alt = event.modifiers & Qt.AltModifier;
         Ui.keysShown = true;
+        // Forgetting never repeats while the key is held: one press, one
+        // entry; all of them takes two presses (CodeRabbit on #388).
+        if (event.key === Qt.Key_Delete && event.isAutoRepeat) {
+            event.accepted = true;
+            return;
+        }
         if (alt && event.key >= Qt.Key_1 && event.key <= Qt.Key_9) {
             root.pastePin(event.key - Qt.Key_0);
         } else if (event.key === Qt.Key_Up) {
@@ -184,9 +207,21 @@ FocusScope {
                 anchors.verticalCenter: parent.verticalCenter
                 width: pauseRow.implicitWidth
                 height: 28
+                // A control of its own: Tab reaches it, Enter or Space turns
+                // it, the ring shows it has the keys (CodeRabbit on #388).
+                activeFocusOnTab: true
+                readonly property int radius: Theme.radiusSmall
                 Accessible.role: Accessible.Button
                 Accessible.name: Clipboard.paused ? "Resume keeping copies" : "Pause keeping copies"
+                Accessible.focusable: true
                 Accessible.onPressAction: Clipboard.setPaused(!Clipboard.paused)
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
+                        Clipboard.setPaused(!Clipboard.paused);
+                        event.accepted = true;
+                    }
+                }
+                FocusRing {}
                 Row {
                     id: pauseRow
                     anchors.verticalCenter: parent.verticalCenter
@@ -363,7 +398,7 @@ FocusScope {
                 enabled: !!row.e
                 hoverEnabled: true
                 onClicked: {
-                    root.at = row.index;
+                    root.choose(row.index);
                     root.done();
                 }
                 onDoubleClicked: Clipboard.paste(row.e)
