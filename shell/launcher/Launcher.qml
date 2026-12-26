@@ -173,9 +173,9 @@ PanelWindow {
         // list's apps and any package of the repositories.
         if (id === "install" && !Ui.menuPage.startsWith("install"))
             Ui.menuPage = "install";
-        // The Clipboard tab is its page too (ADR 0329).
-        if (id === "clipboard")
-            Ui.menuPage = "clipboard";
+        // The Clipboard and Emoji tabs are their pages too (ADR 0329, 0330).
+        if (id === "clipboard" || id === "emoji")
+            Ui.menuPage = id;
     }
     function stepTab(step) {
         const n = Menu.tabs.length;
@@ -222,7 +222,7 @@ PanelWindow {
     }
     // The page open inside the card, if any.
     function pageItem() {
-        return Ui.menuPage === "clipboard" ? clipboardView.item : Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
+        return Ui.menuPage === "clipboard" ? clipboardView.item : Ui.menuPage === "emoji" ? emojiView.item : Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
     }
     // The keys go to a place of the menu (ADR 0255).
     function goZone(z) {
@@ -267,9 +267,9 @@ PanelWindow {
     // Back from a page inside the card to the menu's search.
     function closePage() {
         Ui.menuPage = "";
-        // Back from the Install or Clipboard tab's page: home, not an
-        // empty tab.
-        if (win.tab === "install" || win.tab === "clipboard")
+        // Back from the Install, Clipboard or Emoji tab's page: home, not
+        // an empty tab.
+        if (win.tab === "install" || win.tab === "clipboard" || win.tab === "emoji")
             win.showTab("apps");
         win.zone = "search";
         field.input.forceActiveFocus();
@@ -417,8 +417,8 @@ PanelWindow {
         // SUPER+V while the menu is open: its tab is Clipboard too, so
         // Ctrl+Tab goes on from there (CodeRabbit on #388).
         function onMenuPageChanged() {
-            if (win.open && Ui.menuPage === "clipboard")
-                win.tab = "clipboard";
+            if (win.open && (Ui.menuPage === "clipboard" || Ui.menuPage === "emoji"))
+                win.tab = Ui.menuPage;
         }
         function onMenuGroupChanged() {
             if (!win.open || Ui.menuGroup === "")
@@ -439,8 +439,8 @@ PanelWindow {
         win.allApps = g === "apps";
         if (win.tab === "install" && Ui.menuPage === "")
             Ui.menuPage = "install";
-        if (Ui.menuPage === "clipboard")
-            win.tab = "clipboard";
+        if (Ui.menuPage === "clipboard" || Ui.menuPage === "emoji")
+            win.tab = Ui.menuPage;
         win.homeAt = 0;
         win.zone = "search";
         // The keys' ring and hints show once a key moves (ADR 0208).
@@ -652,6 +652,18 @@ PanelWindow {
                     active: Ui.menuPage === "clipboard" && win.onThisScreen
                     visible: active
                     sourceComponent: ClipboardView {
+                        focus: true
+                        avail: pageScroll.height
+                        onBack: win.closePage()
+                        Component.onCompleted: focusField()
+                    }
+                }
+                Loader {
+                    id: emojiView
+                    width: parent.width
+                    active: Ui.menuPage === "emoji" && win.onThisScreen
+                    visible: active
+                    sourceComponent: EmojiView {
                         focus: true
                         avail: pageScroll.height
                         onBack: win.closePage()
@@ -1265,7 +1277,7 @@ PanelWindow {
     }
 
     // The tab lit while a page inside the card is open.
-    readonly property string pageTab: Ui.menuPage === "clipboard" ? "clipboard" : Ui.menuPage.startsWith("install") ? "install" : Ui.menuPage === "" ? "" : "settings"
+    readonly property string pageTab: Ui.menuPage === "clipboard" || Ui.menuPage === "emoji" ? Ui.menuPage : Ui.menuPage.startsWith("install") ? "install" : Ui.menuPage === "" ? "" : "settings"
 
     Component {
         id: wifiTile

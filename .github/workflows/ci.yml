@@ -99,6 +99,8 @@ jobs:
       - run: bash tests/shell_logic_test.sh
       # ADR 0329: the clipboard's history, its tab and SUPER+V.
       - run: bash tests/shell_clipboard_test.sh
+      # ADR 0330: the Emoji tab, its search and SUPER+.
+      - run: bash tests/shell_emoji_test.sh
       # ADR 0185-0188: the bar, its panels, their keys and the menu agree.
       - run: bash tests/shell_bar_test.sh
       - run: bash tests/shell_appearance_test.sh

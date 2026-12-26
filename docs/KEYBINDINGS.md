@@ -64,6 +64,7 @@ section, `~/.config/simurvan/apps.lua`, e.g. `simurvan.apps.browser =
 | Chord | Action id | Does |
 |---|---|---|
 | `SUPER+V` | `menu:clipboard` | the menu's Clipboard tab: what you copied, newest first; Enter pastes it into the window in front (ADR 0329) |
+| `SUPER+.` | `menu:emoji` | the menu's Emoji tab: every emoji, found by its name in English and in your keyboards' languages; Enter types it into the window in front (ADR 0330) |
 | — | `notifications.center` | notification center (planned; its chord is chosen when it exists, `SUPER+N` is the editor) |
 | `SUPER+M` | `focus.mode` | focus mode picker |
 | `SUPER+X` | `bar.mode` | bar mode: every bar cell shows its letter; press it to run it, 1-9 a workspace, Space the menu, Esc leaves |
@@ -141,6 +142,10 @@ when the menu answers a key that is not here.
 | `Delete` | Clipboard: forget the one chosen |
 | `Shift+Delete` | Clipboard: forget all but the pins, press twice |
 | `Alt+1–9` | Clipboard: paste a pin |
+| `Enter` | Emoji: type it into the window in front |
+| `Shift+Enter` | Emoji: copy it |
+| `Ctrl+←→` | Emoji: group before, after |
+| `Ctrl+1–6` | Emoji: skin tone |
 
 ## Login screen
 
