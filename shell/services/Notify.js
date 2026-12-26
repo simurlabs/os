@@ -346,13 +346,15 @@ function decks(rows) {
 // digits followed by "is your code" is English. A right-to-left letter is Hebrew, Arabic-script
 // (Persian, Arabic, Urdu...), Syriac or Thaana; a left-to-right one is a
 // letter of the Latin, Greek, Cyrillic, Armenian, Georgian, Indic, Thai
-// and Lao, Hangul, kana or CJK scripts. A card writes right-to-left words
+// and Lao, Hangul, kana or CJK scripts. Marks and punctuation inside those
+// blocks (the Syriac vowel marks and its superscript alaph, the kana voicing
+// marks and middle dot) are not letters (ADR 0336). A card writes right-to-left words
 // from the right, in the Persian type.
 function rtlLetter(c) {
     return (c >= 0x05D0 && c <= 0x05EA) || (c >= 0x05EF && c <= 0x05F2)
         || (c >= 0x0620 && c <= 0x064A) || c === 0x066E || c === 0x066F || (c >= 0x0671 && c <= 0x06D3) || c === 0x06D5
         || c === 0x06E5 || c === 0x06E6 || c === 0x06EE || c === 0x06EF || (c >= 0x06FA && c <= 0x06FC) || c === 0x06FF
-        || (c >= 0x0710 && c <= 0x072F) || (c >= 0x074D && c <= 0x07A5) || c === 0x07B1
+        || c === 0x0710 || (c >= 0x0712 && c <= 0x072F) || (c >= 0x074D && c <= 0x07A5) || c === 0x07B1
         || (c >= 0x0860 && c <= 0x086A) || (c >= 0x08A0 && c <= 0x08C9)
         || (c >= 0xFB1D && c <= 0xFB4F && c !== 0xFB1E && c !== 0xFB29) || (c >= 0xFB50 && c <= 0xFD3D) || (c >= 0xFD50 && c <= 0xFDFB) || (c >= 0xFE70 && c <= 0xFEFC);
 }
@@ -364,7 +366,7 @@ function ltrLetter(c) {
         || (c >= 0x0904 && c <= 0x0939) || (c >= 0x0958 && c <= 0x0961) || (c >= 0x0985 && c <= 0x09B9) || (c >= 0x0A05 && c <= 0x0A39) || (c >= 0x0A85 && c <= 0x0AB9) || (c >= 0x0B05 && c <= 0x0B39) || (c >= 0x0B85 && c <= 0x0BB9) || (c >= 0x0C05 && c <= 0x0C39) || (c >= 0x0C85 && c <= 0x0CB9) || (c >= 0x0D05 && c <= 0x0D3A) || (c >= 0x0D85 && c <= 0x0DC6)
         || (c >= 0x0E01 && c <= 0x0E30) || (c >= 0x0E81 && c <= 0x0EB0)
         || (c >= 0x10A0 && c <= 0x10FF) || (c >= 0x1100 && c <= 0x11FF) || (c >= 0x1E00 && c <= 0x1FFF)
-        || (c >= 0x3041 && c <= 0x30FF) || (c >= 0x3400 && c <= 0x4DBF) || (c >= 0x4E00 && c <= 0x9FFF) || (c >= 0xAC00 && c <= 0xD7AF) || (c >= 0xF900 && c <= 0xFAFF);
+        || (c >= 0x3041 && c <= 0x3096) || (c >= 0x309D && c <= 0x309F) || (c >= 0x30A1 && c <= 0x30FA) || (c >= 0x30FC && c <= 0x30FF) || (c >= 0x3400 && c <= 0x4DBF) || (c >= 0x4E00 && c <= 0x9FFF) || (c >= 0xAC00 && c <= 0xD7AF) || (c >= 0xF900 && c <= 0xFAFF);
 }
 function rtl(text) {
     var t = plain(text);
@@ -400,6 +402,110 @@ function syncList(model, items, role) {
         }
     }
     if (model.count > items.length) model.remove(items.length, model.count - items.length);
+}
+
+// ADR 0336: how one deck lies. `heights` are its cards' own heights,
+// newest first; `room` the most it may take; `gap` between cards; `line`
+// the height of its "N more" line; `peek` how much of each card behind
+// shows when closed; `reply` the card whose reply has the keys, or -1.
+// Closed, the newest is in front and two edges show behind it. Otherwise
+// the cards that fit lie one after another, newest first; when not all
+// fit, the line goes at the far end and the card being answered is kept
+// (`keep`), the cards before it giving way. No card is drawn taller than
+// the room leaves it (`sizes`), so the deck never passes its room.
+// Returns {fits, keep, shown, offsets, sizes, height, overflows}.
+function deckLayout(o) {
+    var h = o.heights || [];
+    var n = h.length;
+    var i, out = { fits: n, keep: -1, shown: [], offsets: [], sizes: [], height: 0, overflows: false };
+    if (n === 0) return out;
+    if (o.closed) {
+        for (i = 0; i < n; i++) {
+            out.shown.push(true);
+            out.offsets.push(Math.min(i, 2) * o.peek);
+            out.sizes.push(h[0]);
+        }
+        out.height = h[0] + (Math.min(n, 3) - 1) * o.peek;
+        return out;
+    }
+    var count = function (space) {
+        var y = 0, k = 0;
+        for (var j = 0; j < n; j++) {
+            var need = h[j] + (j > 0 ? o.gap : 0);
+            if (y + need > space) break;
+            y += need;
+            k++;
+        }
+        return k;
+    };
+    var full = 0;
+    for (i = 0; i < n; i++) full += h[i] + (i > 0 ? o.gap : 0);
+    var fits = n, keep = -1;
+    if (full > o.room) {
+        var space = o.room - o.line - o.gap;
+        var k = count(space);
+        if (o.reply >= 0 && o.reply < n && o.reply >= k) {
+            keep = o.reply;
+            fits = Math.min(count(space - h[keep] - o.gap), keep);
+        } else {
+            fits = Math.max(1, k);
+        }
+    }
+    var shownCount = 0;
+    for (i = 0; i < n; i++) {
+        out.shown.push(i < fits || i === keep);
+        if (out.shown[i]) shownCount++;
+    }
+    out.overflows = shownCount < n;
+    // The most the shown cards may take, and each one's size within it.
+    var limit = o.room - (out.overflows ? o.line + o.gap : 0);
+    var used = 0, last = -1;
+    for (i = 0; i < n; i++) {
+        if (!out.shown[i]) { out.sizes.push(h[i]); continue; }
+        var room = Math.max(0, limit - used - (last >= 0 ? o.gap : 0));
+        out.sizes.push(Math.min(h[i], room));
+        used += (last >= 0 ? o.gap : 0) + out.sizes[i];
+        last = i;
+    }
+    var y = 0, at = 0;
+    for (i = 0; i < n; i++) {
+        if (out.shown[i]) {
+            out.offsets.push(y);
+            at = y;
+            y += out.sizes[i] + o.gap;
+        } else {
+            out.offsets.push(at);
+        }
+    }
+    out.fits = fits;
+    out.keep = keep;
+    out.height = used + (out.overflows ? o.gap + o.line : 0);
+    return out;
+}
+
+// ADR 0336: which decks the corner draws. `heights` in the order they are
+// placed (the one that leads first, then from the bar outward): the lead
+// at its laid-out height, the others at rest. As many as fit `avail`, the
+// lead always. Returns how many.
+function drawnCount(heights, avail, spacing) {
+    var used = 0, k = 0;
+    for (var i = 0; i < heights.length; i++) {
+        var need = heights[i] + (k > 0 ? spacing : 0);
+        if (k > 0 && used + need > avail) break;
+        used += need;
+        k++;
+    }
+    return k;
+}
+
+// ADR 0336: the room the line to the centre needs, kept free whenever it
+// may show: when decks wait past the three, or when the decks at their
+// natural heights (`naturals`: open or two-card decks whole, a closed one
+// at rest) do not all fit `avail`. It never depends on what is drawn.
+function lineReserve(naturals, waiting, avail, line, spacing) {
+    var total = 0;
+    for (var i = 0; i < naturals.length; i++) total += naturals[i] + (i > 0 ? spacing : 0);
+    return waiting > 0 || total > avail ? line : 0;
 }
 
 // The history kept to `max` rows, newest first, and the cards left

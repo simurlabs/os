@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (The notification corner never leaves the screen; ADR 0336)
+
+- On a small screen the notification corner shows the decks that fit and counts the rest in its line; a deck of tall cards shows what fits and a line to the centre; the card you are answering always stays in view; a leading kana middle dot or Syriac mark no longer picks the text's direction.
+
 ### Changed (A notification stays until you close it; ADR 0335)
 
 - A notification card stays in the corner until you close it (right click, its close button or its action); only a card its sender marks as passing goes by itself, and no line counts down. The close button shows when the pointer is on the card. The card has the windows' border, the accent under the pointer. Persian and Arabic words are written from the right in Vazirmatn, English from the left in Inter. More than two cards from one app lie one on another as a deck; the pointer opens it and it slides shut a moment after the pointer leaves.

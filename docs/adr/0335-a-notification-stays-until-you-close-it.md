@@ -28,7 +28,10 @@ word.
    it down. Only a card its sender marks transient (a passing note it
    asks not to be kept: a track change, a volume step) goes by itself,
    after the time ADR 0194 gave it, held while the pointer is on it.
-   Three cards show at most, with the line for the rest, as before.
+   Three decks show at most (point 5), with the line for the rest; the
+   corner is bounded to the screen by ADR 0336. The one other way a card
+   goes: the history keeps a hundred rows, and a card whose row leaves it
+   expires with it (point 7).
 2. **The close button shows while the pointer is on the card**, fading
    in; its place is kept, so nothing moves.
 3. **The windows' border.** The card's edge is the theme's inactive
@@ -54,4 +57,5 @@ word.
   closed, opened under the pointer and shut again, with the bar at the
   bottom and on top, were reviewed.
 - Not checked: real hardware; a sender that floods transient-less cards
-  (the three-card limit and the line for the rest hold the corner).
+  (the three-deck limit, the line for the rest and ADR 0336's bound hold
+  the corner).
