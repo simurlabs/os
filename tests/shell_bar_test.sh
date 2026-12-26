@@ -80,7 +80,8 @@ ok("0187: SUPER+/ opens the keys panel", byid.get("panel:keys", {}).get("bind") 
 ok("0187: no key opens a file in a terminal", re.search(r'-e (less|nvim|vi|nano) /', lua) is None)
 shellqml = open(os.path.join(shell, "shell.qml")).read()
 ok("0188: the shell answers `launcher`", "function launcher(): void { Ui.launcher(); }" in shellqml)
-ok("0188: the menu is made on every screen", re.search(r'Variants \{\s*model: Quickshell\.screens\s*Launcher \{\}', shellqml) is not None)
+# ADR 0333: on every screen, once the bar has drawn (shellRoot.rest).
+ok("0188: the menu is made on every screen", re.search(r'Variants \{\s*model: shellRoot\.rest \? Quickshell\.screens : \[\]\s*Launcher \{\}', shellqml) is not None)
 
 # SUPER, never MOD, where a person reads a key.
 seen = []
