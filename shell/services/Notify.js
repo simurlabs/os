@@ -154,8 +154,10 @@ function codes(summary, body) {
     var text = asciiDigits(plain(summary) + "\n" + plain(body));
     var out = [];
     var sentences = text.split(/[\n.!?\u061F\u3002\uFF01\uFF1F]+/);
-    // A summary that is itself a code's name ("Security code") heads the
-    // body: the body's first sentence, when it names nothing, is its.
+    // A sentence that is only a code's name, with no number in it (a
+    // summary "Security code", a line "Your verification code is:"), heads
+    // the next sentence when that one names nothing: the code on the line
+    // below its label is its code.
     var headed = false;
     for (var si = 0; si < sentences.length && out.length < 2; si++) {
         var s = sentences[si];
@@ -176,13 +178,10 @@ function codes(summary, body) {
             names.push([a, b, !named]);
         }
         for (var k = 0; k < nots.length; k++) names.push([nots[k][0], nots[k][1], false]);
-        if (si === 0) {
+        if (s.trim() !== "") {
+            if (headed && names.length === 0)
+                names.push([0, 0, true]);
             headed = names.length > 0 && names.every(function (n) { return n[2]; }) && !/\d/.test(s);
-        } else if (headed && names.length === 0 && s.trim() !== "") {
-            names.push([0, 0, true]);
-            headed = false;
-        } else if (s.trim() !== "") {
-            headed = false;
         }
         if (!names.some(function (n) { return n[2]; })) continue;
         var re = /(?:^|[^A-Za-z0-9-])((?:[A-Z]-)?\d{3}[ -]\d{3}|(?:[A-Z]-)?\d{4,8}|(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6,8})(?![A-Za-z0-9])/g;

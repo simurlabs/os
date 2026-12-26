@@ -98,6 +98,8 @@ ok("0334: National Bank in the words does not hide the code", c("Bank", "Nationa
 ok("0334: VSCode is a name, not a code word", c("", "VSCode build 104512 is ready") === '[]');
 ok("0334: Xcode is a name, not a code word", c("", "Xcode build 20250 is ready") === '[]');
 ok("0334: a summary that names a code heads only the body's first sentence", c("Security code", "Sent at 10:00. Order 482913") === "[]" && c("Bank Melli", "482913") === "[]");
+ok("0334: a code on the line below its label is offered (Greptile on #393)", c("Bank", "Your verification code is:\n482913") === '["482913"]' && c("", "کد تایید شما:\n۵۲۷۱۹۰") === '["527190"]');
+ok("0334: a label heads only the next line, and only when it names nothing", c("", "Your verification code is:\nOrder 77881234") === "[]" && c("", "Your code expires in 5 minutes\n77881234") === "[]");
 ok("0334: Unicode is not a code word", c("", "Unicode 15.1 update 104512") === '[]');
 ok("0334: a tracking code after another code word is still not a code", c("", "OTP 482913. Tracking code 123456") === '["482913"]');
 ok("0334: ... in the same sentence too", c("", "OTP 482913 tracking code 123456") === '["482913"]');
