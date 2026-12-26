@@ -220,9 +220,19 @@ Singleton {
             root.replace(row.key, row);
         } else {
             root.live[key] = n;
-            root.rows = [row].concat(root.rows).slice(0, root.max);
-            if (root.quietReason(row) === "")
-                root.cards = [key].concat(root.cards);
+            const cards = root.quietReason(row) === "" ? [key].concat(root.cards) : root.cards;
+            // Past the history's limit the oldest rows go, and their cards
+            // and live notifications with them (ADR 0335: cards stay until
+            // closed, so a card may outlive a hundred newer rows).
+            const t = Notify.trimRows([row].concat(root.rows), cards, root.max);
+            // A row that left the history has expired: its sender is told so.
+            for (const g of t.gone) {
+                const o = root.live[g];
+                delete root.live[g];
+                if (o) o.expire();
+            }
+            root.rows = t.rows;
+            root.cards = t.cards;
         }
         // A sender may change a notification in place (replaces_id).
         const k = row.key;
