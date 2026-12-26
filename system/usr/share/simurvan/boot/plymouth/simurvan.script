@@ -6,12 +6,15 @@
 # disk (ADR 0024, 0034) is asked under it, in the login screen's field
 # (ADR 0072): a calm row of dots over a still hairline (ADR 0179), with the
 # login screen's "Caps Lock" under it while Caps Lock is on (ADR 0091).
+# It says what it asks, the layout it types in, a wrong passphrase and the
+# disk opening (ADR 0328), in the login screen's rows under the line.
 # Once a passphrase is asked the screen is still (ADR 0179): the bird
 # whole, its halo steady, no sheen, no mote, no light across it at a key;
 # on an installed system Plymouth shows nothing before that ask
 # (ShowDelay), so the field is the first thing drawn.
-# Every image is drawn by packaging/art/make-boot-art.py, the words too, so
-# no font is needed in the initramfs.
+# Every image is drawn by packaging/art/make-boot-art.py, the words too;
+# Plymouth's own font (its hook puts one in the initramfs) sets only the
+# name of a disk other than Simurvan's root, which no image can know.
 #
 # The bird is not a progress bar. Plymouth's progress has no history on a
 # live ISO and stalls near a quarter (ply-progress.c, DEFAULT_BOOT_DURATION
@@ -285,6 +288,7 @@ fun refresh_callback() {
     }
     fit();
     caps_hint();
+    opening_draw();
     if (still) {
         hold();
         return;
@@ -329,6 +333,8 @@ fun quit_callback() {
     fit();
     hold();
     hint_show(0);
+    opening = 0;
+    field_hide();
 }
 Plymouth.SetQuitFunction(quit_callback);
 
@@ -378,6 +384,177 @@ HINT_N = 13;
 hint = Sprite();
 hint.SetOpacity(0);
 hint_on = 0;
+
+# What the ask says (ADR 0328), drawn by make-boot-art.py (ask_art,
+# script_tables) as the hint is, at the hint's sizes (index i as HINT_*):
+# in the hint's row, "Disk passphrase" while nothing is typed (ASK_*) and
+# "Opening" while the disk opens (OPEN_*), gilt at SAYS_OPACITY, quieter
+# than Caps Lock, which takes the row while it is on; HINT_H[i], the hint's
+# line, which the words' row stands under when the hint shows. In the
+# words' row, parchment at WORDS_OPACITY (the login screen's "Wrong
+# password"), "Wrong passphrase" (WRONG_*, at its own sizes WORDS_PX[j]).
+# The layout's letters (TAG_*): at size i, each capital in an image of its
+# own, TAG_STEM[i] + the letter + ".png", a cell TAG_CELL[i] wide with its
+# pen TAG_PAD[i] in, advancing TAG_ADV[26 i + letter].
+SAYS_OPACITY = 0.55;
+WORDS_OPACITY = 0.9;
+TAG_OPACITY = 0.5;
+ASK_W[0] = 93.140625; ASK_DX[0] = 0; ASK_DY[0] = 2; ASK_FILE[0] = "ask-10.png"; OPEN_W[0] = 46.970703125; OPEN_DX[0] = 0; OPEN_DY[0] = 2; OPEN_FILE[0] = "opening-10.png"; HINT_H[0] = 12;
+ASK_W[1] = 100.955078125; ASK_DX[1] = 0; ASK_DY[1] = 2; ASK_FILE[1] = "ask-11.png"; OPEN_W[1] = 50.97265625; OPEN_DX[1] = 0; OPEN_DY[1] = 2; OPEN_FILE[1] = "opening-11.png"; HINT_H[1] = 14;
+ASK_W[2] = 108.76171875; ASK_DX[2] = 1; ASK_DY[2] = 3; ASK_FILE[2] = "ask-12.png"; OPEN_W[2] = 54.96484375; OPEN_DX[2] = 0; OPEN_DY[2] = 3; OPEN_FILE[2] = "opening-12.png"; HINT_H[2] = 15;
+ASK_W[3] = 124.39453125; ASK_DX[3] = 1; ASK_DY[3] = 3; ASK_FILE[3] = "ask-14.png"; OPEN_W[3] = 62.958984375; OPEN_DX[3] = 0; OPEN_DY[3] = 3; OPEN_FILE[3] = "opening-14.png"; HINT_H[3] = 17;
+ASK_W[4] = 132.208984375; ASK_DX[4] = 1; ASK_DY[4] = 3; ASK_FILE[4] = "ask-15.png"; OPEN_W[4] = 66.9609375; OPEN_DX[4] = 0; OPEN_DY[4] = 3; OPEN_FILE[4] = "opening-15.png"; HINT_H[4] = 19;
+ASK_W[5] = 140.015625; ASK_DX[5] = 1; ASK_DY[5] = 3; ASK_FILE[5] = "ask-16.png"; OPEN_W[5] = 70.953125; OPEN_DX[5] = 0; OPEN_DY[5] = 3; OPEN_FILE[5] = "opening-16.png"; HINT_H[5] = 20;
+ASK_W[6] = 155.6484375; ASK_DX[6] = 1; ASK_DY[6] = 3; ASK_FILE[6] = "ask-18.png"; OPEN_W[6] = 78.947265625; OPEN_DX[6] = 1; OPEN_DY[6] = 3; OPEN_FILE[6] = "opening-18.png"; HINT_H[6] = 21;
+ASK_W[7] = 171.26953125; ASK_DX[7] = 1; ASK_DY[7] = 3; ASK_FILE[7] = "ask-20.png"; OPEN_W[7] = 86.94140625; OPEN_DX[7] = 1; OPEN_DY[7] = 3; OPEN_FILE[7] = "opening-20.png"; HINT_H[7] = 24;
+ASK_W[8] = 201.90234375; ASK_DX[8] = 1; ASK_DY[8] = 4; ASK_FILE[8] = "ask-22.png"; OPEN_W[8] = 101.935546875; OPEN_DX[8] = 1; OPEN_DY[8] = 4; OPEN_FILE[8] = "opening-22.png"; HINT_H[8] = 26;
+ASK_W[9] = 217.5234375; ASK_DX[9] = 2; ASK_DY[9] = 5; ASK_FILE[9] = "ask-24.png"; OPEN_W[9] = 109.9296875; OPEN_DX[9] = 1; OPEN_DY[9] = 5; OPEN_FILE[9] = "opening-24.png"; HINT_H[9] = 29;
+ASK_W[10] = 248.77734375; ASK_DX[10] = 2; ASK_DY[10] = 5; ASK_FILE[10] = "ask-28.png"; OPEN_W[10] = 125.91796875; OPEN_DX[10] = 1; OPEN_DY[10] = 5; OPEN_FILE[10] = "opening-28.png"; HINT_H[10] = 34;
+ASK_W[11] = 264.41015625; ASK_DX[11] = 2; ASK_DY[11] = 6; ASK_FILE[11] = "ask-30.png"; OPEN_W[11] = 133.912109375; OPEN_DX[11] = 1; OPEN_DY[11] = 6; OPEN_FILE[11] = "opening-30.png"; HINT_H[11] = 36;
+ASK_W[12] = 326.28515625; ASK_DX[12] = 3; ASK_DY[12] = 7; ASK_FILE[12] = "ask-36.png"; OPEN_W[12] = 164.89453125; OPEN_DX[12] = 2; OPEN_DY[12] = 7; OPEN_FILE[12] = "opening-36.png"; HINT_H[12] = 44;
+TAG_CELL[0] = 15; TAG_PAD[0] = 2; TAG_STEM[0] = "tag-10-";
+TAG_ADV[0] = 8; TAG_ADV[1] = 8; TAG_ADV[2] = 8; TAG_ADV[3] = 8; TAG_ADV[4] = 7; TAG_ADV[5] = 7; TAG_ADV[6] = 8; TAG_ADV[7] = 8; TAG_ADV[8] = 4; TAG_ADV[9] = 7; TAG_ADV[10] = 8; TAG_ADV[11] = 7; TAG_ADV[12] = 10; TAG_ADV[13] = 9; TAG_ADV[14] = 9; TAG_ADV[15] = 7; TAG_ADV[16] = 9; TAG_ADV[17] = 7; TAG_ADV[18] = 7; TAG_ADV[19] = 7; TAG_ADV[20] = 8; TAG_ADV[21] = 8; TAG_ADV[22] = 11; TAG_ADV[23] = 8; TAG_ADV[24] = 8; TAG_ADV[25] = 7;
+TAG_CELL[1] = 16; TAG_PAD[1] = 2; TAG_STEM[1] = "tag-11-";
+TAG_ADV[26] = 9; TAG_ADV[27] = 8; TAG_ADV[28] = 9; TAG_ADV[29] = 9; TAG_ADV[30] = 8; TAG_ADV[31] = 7; TAG_ADV[32] = 9; TAG_ADV[33] = 9; TAG_ADV[34] = 4; TAG_ADV[35] = 7; TAG_ADV[36] = 8; TAG_ADV[37] = 7; TAG_ADV[38] = 11; TAG_ADV[39] = 9; TAG_ADV[40] = 9; TAG_ADV[41] = 8; TAG_ADV[42] = 9; TAG_ADV[43] = 8; TAG_ADV[44] = 8; TAG_ADV[45] = 8; TAG_ADV[46] = 9; TAG_ADV[47] = 9; TAG_ADV[48] = 12; TAG_ADV[49] = 9; TAG_ADV[50] = 8; TAG_ADV[51] = 8;
+TAG_CELL[2] = 19; TAG_PAD[2] = 3; TAG_STEM[2] = "tag-12-";
+TAG_ADV[52] = 9; TAG_ADV[53] = 9; TAG_ADV[54] = 10; TAG_ADV[55] = 10; TAG_ADV[56] = 8; TAG_ADV[57] = 8; TAG_ADV[58] = 10; TAG_ADV[59] = 10; TAG_ADV[60] = 4; TAG_ADV[61] = 8; TAG_ADV[62] = 9; TAG_ADV[63] = 8; TAG_ADV[64] = 12; TAG_ADV[65] = 10; TAG_ADV[66] = 10; TAG_ADV[67] = 9; TAG_ADV[68] = 10; TAG_ADV[69] = 9; TAG_ADV[70] = 9; TAG_ADV[71] = 9; TAG_ADV[72] = 10; TAG_ADV[73] = 9; TAG_ADV[74] = 13; TAG_ADV[75] = 9; TAG_ADV[76] = 9; TAG_ADV[77] = 9;
+TAG_CELL[3] = 21; TAG_PAD[3] = 3; TAG_STEM[3] = "tag-14-";
+TAG_ADV[78] = 11; TAG_ADV[79] = 10; TAG_ADV[80] = 11; TAG_ADV[81] = 11; TAG_ADV[82] = 9; TAG_ADV[83] = 9; TAG_ADV[84] = 11; TAG_ADV[85] = 11; TAG_ADV[86] = 5; TAG_ADV[87] = 9; TAG_ADV[88] = 10; TAG_ADV[89] = 9; TAG_ADV[90] = 14; TAG_ADV[91] = 12; TAG_ADV[92] = 12; TAG_ADV[93] = 10; TAG_ADV[94] = 12; TAG_ADV[95] = 10; TAG_ADV[96] = 10; TAG_ADV[97] = 10; TAG_ADV[98] = 11; TAG_ADV[99] = 11; TAG_ADV[100] = 15; TAG_ADV[101] = 11; TAG_ADV[102] = 11; TAG_ADV[103] = 10;
+TAG_CELL[4] = 22; TAG_PAD[4] = 3; TAG_STEM[4] = "tag-15-";
+TAG_ADV[104] = 11; TAG_ADV[105] = 11; TAG_ADV[106] = 12; TAG_ADV[107] = 12; TAG_ADV[108] = 10; TAG_ADV[109] = 10; TAG_ADV[110] = 12; TAG_ADV[111] = 12; TAG_ADV[112] = 5; TAG_ADV[113] = 10; TAG_ADV[114] = 11; TAG_ADV[115] = 9; TAG_ADV[116] = 15; TAG_ADV[117] = 12; TAG_ADV[118] = 12; TAG_ADV[119] = 11; TAG_ADV[120] = 12; TAG_ADV[121] = 11; TAG_ADV[122] = 11; TAG_ADV[123] = 11; TAG_ADV[124] = 12; TAG_ADV[125] = 11; TAG_ADV[126] = 16; TAG_ADV[127] = 11; TAG_ADV[128] = 11; TAG_ADV[129] = 10;
+TAG_CELL[5] = 25; TAG_PAD[5] = 4; TAG_STEM[5] = "tag-16-";
+TAG_ADV[130] = 12; TAG_ADV[131] = 11; TAG_ADV[132] = 13; TAG_ADV[133] = 13; TAG_ADV[134] = 11; TAG_ADV[135] = 10; TAG_ADV[136] = 13; TAG_ADV[137] = 13; TAG_ADV[138] = 5; TAG_ADV[139] = 10; TAG_ADV[140] = 12; TAG_ADV[141] = 10; TAG_ADV[142] = 15; TAG_ADV[143] = 13; TAG_ADV[144] = 13; TAG_ADV[145] = 11; TAG_ADV[146] = 13; TAG_ADV[147] = 11; TAG_ADV[148] = 11; TAG_ADV[149] = 11; TAG_ADV[150] = 13; TAG_ADV[151] = 12; TAG_ADV[152] = 17; TAG_ADV[153] = 12; TAG_ADV[154] = 12; TAG_ADV[155] = 11;
+TAG_CELL[6] = 27; TAG_PAD[6] = 4; TAG_STEM[6] = "tag-18-";
+TAG_ADV[156] = 13; TAG_ADV[157] = 13; TAG_ADV[158] = 14; TAG_ADV[159] = 14; TAG_ADV[160] = 12; TAG_ADV[161] = 12; TAG_ADV[162] = 14; TAG_ADV[163] = 14; TAG_ADV[164] = 6; TAG_ADV[165] = 11; TAG_ADV[166] = 13; TAG_ADV[167] = 11; TAG_ADV[168] = 17; TAG_ADV[169] = 15; TAG_ADV[170] = 15; TAG_ADV[171] = 12; TAG_ADV[172] = 15; TAG_ADV[173] = 13; TAG_ADV[174] = 13; TAG_ADV[175] = 13; TAG_ADV[176] = 14; TAG_ADV[177] = 13; TAG_ADV[178] = 19; TAG_ADV[179] = 13; TAG_ADV[180] = 13; TAG_ADV[181] = 12;
+TAG_CELL[7] = 31; TAG_PAD[7] = 5; TAG_STEM[7] = "tag-20-";
+TAG_ADV[182] = 15; TAG_ADV[183] = 14; TAG_ADV[184] = 16; TAG_ADV[185] = 15; TAG_ADV[186] = 13; TAG_ADV[187] = 13; TAG_ADV[188] = 16; TAG_ADV[189] = 16; TAG_ADV[190] = 6; TAG_ADV[191] = 12; TAG_ADV[192] = 14; TAG_ADV[193] = 12; TAG_ADV[194] = 19; TAG_ADV[195] = 16; TAG_ADV[196] = 16; TAG_ADV[197] = 14; TAG_ADV[198] = 16; TAG_ADV[199] = 14; TAG_ADV[200] = 14; TAG_ADV[201] = 14; TAG_ADV[202] = 16; TAG_ADV[203] = 15; TAG_ADV[204] = 21; TAG_ADV[205] = 15; TAG_ADV[206] = 15; TAG_ADV[207] = 14;
+TAG_CELL[8] = 34; TAG_PAD[8] = 5; TAG_STEM[8] = "tag-22-";
+TAG_ADV[208] = 17; TAG_ADV[209] = 16; TAG_ADV[210] = 18; TAG_ADV[211] = 18; TAG_ADV[212] = 15; TAG_ADV[213] = 15; TAG_ADV[214] = 18; TAG_ADV[215] = 18; TAG_ADV[216] = 8; TAG_ADV[217] = 15; TAG_ADV[218] = 17; TAG_ADV[219] = 14; TAG_ADV[220] = 22; TAG_ADV[221] = 19; TAG_ADV[222] = 19; TAG_ADV[223] = 16; TAG_ADV[224] = 19; TAG_ADV[225] = 16; TAG_ADV[226] = 16; TAG_ADV[227] = 16; TAG_ADV[228] = 18; TAG_ADV[229] = 17; TAG_ADV[230] = 24; TAG_ADV[231] = 17; TAG_ADV[232] = 17; TAG_ADV[233] = 16;
+TAG_CELL[9] = 38; TAG_PAD[9] = 6; TAG_STEM[9] = "tag-24-";
+TAG_ADV[234] = 19; TAG_ADV[235] = 18; TAG_ADV[236] = 20; TAG_ADV[237] = 19; TAG_ADV[238] = 16; TAG_ADV[239] = 16; TAG_ADV[240] = 20; TAG_ADV[241] = 20; TAG_ADV[242] = 8; TAG_ADV[243] = 16; TAG_ADV[244] = 18; TAG_ADV[245] = 16; TAG_ADV[246] = 24; TAG_ADV[247] = 20; TAG_ADV[248] = 20; TAG_ADV[249] = 17; TAG_ADV[250] = 20; TAG_ADV[251] = 17; TAG_ADV[252] = 17; TAG_ADV[253] = 17; TAG_ADV[254] = 20; TAG_ADV[255] = 19; TAG_ADV[256] = 26; TAG_ADV[257] = 18; TAG_ADV[258] = 18; TAG_ADV[259] = 17;
+TAG_CELL[10] = 44; TAG_PAD[10] = 7; TAG_STEM[10] = "tag-28-";
+TAG_ADV[260] = 21; TAG_ADV[261] = 20; TAG_ADV[262] = 22; TAG_ADV[263] = 22; TAG_ADV[264] = 19; TAG_ADV[265] = 19; TAG_ADV[266] = 23; TAG_ADV[267] = 23; TAG_ADV[268] = 10; TAG_ADV[269] = 18; TAG_ADV[270] = 21; TAG_ADV[271] = 18; TAG_ADV[272] = 27; TAG_ADV[273] = 23; TAG_ADV[274] = 23; TAG_ADV[275] = 20; TAG_ADV[276] = 23; TAG_ADV[277] = 20; TAG_ADV[278] = 20; TAG_ADV[279] = 20; TAG_ADV[280] = 23; TAG_ADV[281] = 21; TAG_ADV[282] = 30; TAG_ADV[283] = 21; TAG_ADV[284] = 21; TAG_ADV[285] = 20;
+TAG_CELL[11] = 46; TAG_PAD[11] = 7; TAG_STEM[11] = "tag-30-";
+TAG_ADV[286] = 23; TAG_ADV[287] = 22; TAG_ADV[288] = 24; TAG_ADV[289] = 24; TAG_ADV[290] = 20; TAG_ADV[291] = 20; TAG_ADV[292] = 24; TAG_ADV[293] = 24; TAG_ADV[294] = 10; TAG_ADV[295] = 19; TAG_ADV[296] = 22; TAG_ADV[297] = 19; TAG_ADV[298] = 29; TAG_ADV[299] = 25; TAG_ADV[300] = 25; TAG_ADV[301] = 21; TAG_ADV[302] = 25; TAG_ADV[303] = 21; TAG_ADV[304] = 21; TAG_ADV[305] = 21; TAG_ADV[306] = 24; TAG_ADV[307] = 23; TAG_ADV[308] = 32; TAG_ADV[309] = 22; TAG_ADV[310] = 22; TAG_ADV[311] = 21;
+TAG_CELL[12] = 56; TAG_PAD[12] = 9; TAG_STEM[12] = "tag-36-";
+TAG_ADV[312] = 28; TAG_ADV[313] = 27; TAG_ADV[314] = 29; TAG_ADV[315] = 29; TAG_ADV[316] = 25; TAG_ADV[317] = 24; TAG_ADV[318] = 30; TAG_ADV[319] = 30; TAG_ADV[320] = 13; TAG_ADV[321] = 24; TAG_ADV[322] = 27; TAG_ADV[323] = 23; TAG_ADV[324] = 36; TAG_ADV[325] = 30; TAG_ADV[326] = 31; TAG_ADV[327] = 26; TAG_ADV[328] = 31; TAG_ADV[329] = 26; TAG_ADV[330] = 26; TAG_ADV[331] = 26; TAG_ADV[332] = 30; TAG_ADV[333] = 28; TAG_ADV[334] = 38; TAG_ADV[335] = 28; TAG_ADV[336] = 27; TAG_ADV[337] = 26;
+WORDS_PX[0] = 12; WORDS_K[0] = 1; WRONG_W[0] = 114.65234375; WRONG_DX[0] = 0; WRONG_DY[0] = 3; WRONG_FILE[0] = "wrong-12.png";
+WORDS_PX[1] = 14; WORDS_K[1] = 1; WRONG_W[1] = 132.43359375; WRONG_DX[1] = 0; WRONG_DY[1] = 3; WRONG_FILE[1] = "wrong-14.png";
+WORDS_PX[2] = 16; WORDS_K[2] = 1; WRONG_W[2] = 150.203125; WRONG_DX[2] = 0; WRONG_DY[2] = 4; WRONG_FILE[2] = "wrong-16.png";
+WORDS_PX[3] = 17; WORDS_K[3] = 1; WRONG_W[3] = 159.099609375; WRONG_DX[3] = 0; WRONG_DY[3] = 3; WRONG_FILE[3] = "wrong-17.png";
+WORDS_PX[4] = 19; WORDS_K[4] = 1; WRONG_W[4] = 176.875; WRONG_DX[4] = 0; WRONG_DY[4] = 4; WRONG_FILE[4] = "wrong-19.png";
+WORDS_PX[5] = 20; WORDS_K[5] = 1; WRONG_W[5] = 185.75390625; WRONG_DX[5] = 0; WRONG_DY[5] = 4; WRONG_FILE[5] = "wrong-20.png";
+WORDS_PX[6] = 23; WORDS_K[6] = 1; WRONG_W[6] = 212.42578125; WRONG_DX[6] = 0; WRONG_DY[6] = 5; WRONG_FILE[6] = "wrong-23.png";
+WORDS_PX[7] = 24; WORDS_K[7] = 2; WRONG_W[7] = 229.3046875; WRONG_DX[7] = 0; WRONG_DY[7] = 5; WRONG_FILE[7] = "wrong-24.png";
+WORDS_PX[8] = 28; WORDS_K[8] = 2; WRONG_W[8] = 264.85546875; WRONG_DX[8] = 0; WRONG_DY[8] = 6; WRONG_FILE[8] = "wrong-28.png";
+WORDS_PX[9] = 32; WORDS_K[9] = 2; WRONG_W[9] = 300.40625; WRONG_DX[9] = 0; WRONG_DY[9] = 7; WRONG_FILE[9] = "wrong-32.png";
+WORDS_PX[10] = 34; WORDS_K[10] = 2; WRONG_W[10] = 318.1875; WRONG_DX[10] = 0; WRONG_DY[10] = 8; WRONG_FILE[10] = "wrong-34.png";
+WORDS_PX[11] = 42; WORDS_K[11] = 3; WRONG_W[11] = 397.2890625; WRONG_DX[11] = 1; WRONG_DY[11] = 10; WRONG_FILE[11] = "wrong-42.png";
+WORDS_N = 12;
+
+says = Sprite();
+says.SetOpacity(0);
+wrong_words = Sprite();
+wrong_words.SetOpacity(0);
+TAG_MAX = 6;
+for (i = 0; i < TAG_MAX; i++) {
+    tag_sprite[i] = Sprite();
+    tag_sprite[i].SetOpacity(0);
+}
+SPARK_SLICES = 9;
+for (i = 0; i < SPARK_SLICES; i++) {
+    spark[i] = Sprite();
+    spark[i].SetOpacity(0);
+}
+glow = Sprite();
+glow.SetOpacity(0);
+
+# The console's keymap, which the passphrase is typed in: written here in
+# the initramfs' copy of this script by its hook (simurvan-boot-keymap,
+# from /etc/vconsole.conf), empty in the theme itself (no letters shown).
+BOOT_KEYMAP = "";
+ALPHA_LOWER = "abcdefghijklmnopqrstuvwxyz";
+ALPHA_UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+# The keymap's letters as capitals, up to its first sign that is not a
+# letter ("de-latin1" is DE), at most TAG_MAX: each one's place in A to Z.
+fun keymap_letters(keymap) {
+    local.out.n = 0;
+    local.stop = 0;
+    for (i = 0; i < keymap.Length() && !local.stop; i++) {
+        local.c = keymap.CharAt(i);
+        local.at = -1;
+        for (j = 0; j < 26; j++) {
+            if (ALPHA_LOWER.CharAt(j) == local.c || ALPHA_UPPER.CharAt(j) == local.c) {
+                local.at = j;
+            }
+        }
+        if (local.at < 0 || local.out.n >= TAG_MAX) {
+            local.stop = 1;
+        } else {
+            local.out[local.out.n] = local.at;
+            local.out.n = local.out.n + 1;
+        }
+    }
+    return local.out;
+}
+tag = keymap_letters(BOOT_KEYMAP);
+
+# The disk an ask is for, as systemd-cryptsetup asks it ("Please enter
+# passphrase for disk NAME (VOLUME):"): "" for Simurvan's own root (the
+# volume named simurvan, steps.rs MAPPER), which the field calls "Disk
+# passphrase"; else the disk's NAME, which the field names.
+fun disk_of(prompt) {
+    local.n = prompt.Length();
+    local.from = -1;
+    for (i = 0; i + 9 <= local.n && local.from < 0; i++) {
+        if (prompt.SubString(i, i + 9) == "for disk ") {
+            local.from = i + 9;
+        }
+    }
+    if (local.from < 0) {
+        return "";
+    }
+    local.to = local.n;
+    if (local.to > local.from && prompt.CharAt(local.to - 1) == ":") {
+        local.to = local.to - 1;
+    }
+    local.name_to = local.to;
+    if (local.to > local.from && prompt.CharAt(local.to - 1) == ")") {
+        local.open = -1;
+        for (i = local.to - 2; i >= local.from && local.open < 0; i--) {
+            if (prompt.CharAt(i) == "(") {
+                local.open = i;
+            }
+        }
+        if (local.open >= 0) {
+            if (prompt.SubString(local.open + 1, local.to - 1) == "simurvan") {
+                return "";
+            }
+            local.name_to = local.open;
+            if (local.name_to > local.from && prompt.CharAt(local.name_to - 1) == " ") {
+                local.name_to = local.name_to - 1;
+            }
+        }
+    }
+    if (local.name_to <= local.from) {
+        return "";
+    }
+    return prompt.SubString(local.from, local.name_to);
+}
+disk = "";
+
+# The disk opening (ADR 0328): from the passphrase given in until the root
+# is mounted (Plymouth.SetRootMountedFunction), another ask, or Plymouth
+# quitting, at most OPEN_MAX s: "Opening" in the hint's row and a light
+# running along the still line, left to right every OPEN_PERIOD s, rising
+# and falling with its run; it fades in OPEN_FADE s.
+OPEN_PERIOD = 1.6;
+OPEN_MAX = 60;
+OPEN_FADE = 0.4;
+opening = 0;
+opening_from = 0;
+opening_until = -1;
 # Plymouth.GetCapslockState asks the keyboard Plymouth had when this script
 # started, which goes when its screen's renderer goes (a graphics driver
 # taking the screen from the firmware's framebuffer). The script is told of
@@ -431,6 +608,25 @@ line_y = 0;
 # A variable first set inside a function is that function's own in
 # Plymouth's script: everything the field keeps is made here first.
 dot_image = dots_source;
+hint_drop = 0;
+hint_h = 0;
+hint_px = 10;
+ask_image = dots_source;
+open_image = dots_source;
+disk_image = NULL;
+ask_x = 0;
+ask_y = 0;
+open_x = 0;
+open_y = 0;
+wrong_x = 0;
+wrong_dy = 0;
+words_gap = 0;
+line_x = 0;
+line_len = 1;
+line_k = 1;
+spark_w = 2;
+spark_image = dots_source;
+glow_size = 6;
 
 # Math.round, for a number that is not negative.
 fun round(x) {
@@ -512,6 +708,81 @@ fun field_layout() {
     }
     hint.SetImage(local.words);
     hint.SetPosition(screen_x + round(screen_w / 2 - local.iw / 2) + local.ddx, line_y + local.drop + local.ddy, 7);
+
+    # The ask's words, at the hint's size and place (ADR 0328).
+    local.f = 1;
+    if (!local.words_exact) {
+        local.f = local.px / HINT_PX[local.hp];
+    }
+    hint_drop = line_y + local.drop;
+    hint_h = round(HINT_H[local.hp] * local.f);
+    hint_px = local.px;
+    ask_image = Image(ASK_FILE[local.hp]);
+    open_image = Image(OPEN_FILE[local.hp]);
+    if (!local.words_exact) {
+        ask_image = ask_image.Scale(round(ask_image.GetWidth() * local.f), round(ask_image.GetHeight() * local.f));
+        open_image = open_image.Scale(round(open_image.GetWidth() * local.f), round(open_image.GetHeight() * local.f));
+    }
+    ask_x = screen_x + round(screen_w / 2 - ASK_W[local.hp] * local.f / 2) + round(ASK_DX[local.hp] * local.f);
+    ask_y = hint_drop + round(ASK_DY[local.hp] * local.f);
+    open_x = screen_x + round(screen_w / 2 - OPEN_W[local.hp] * local.f / 2) + round(OPEN_DX[local.hp] * local.f);
+    open_y = hint_drop + round(OPEN_DY[local.hp] * local.f);
+    disk_image = NULL;
+
+    # "Wrong passphrase", the login screen's words' row, at its size.
+    local.wpx = local.k * Math.Max(12, round(local.dot * 1.55));
+    local.wp = -1;
+    for (i = 0; i < WORDS_N; i++) {
+        if (local.wp < 0 && WORDS_PX[i] == local.wpx && WORDS_K[i] == local.k) {
+            local.wp = i;
+        }
+    }
+    local.wf = 1;
+    if (local.wp < 0) {
+        local.wp = WORDS_N - 1;
+        for (i = WORDS_N - 1; i >= 0; i--) {
+            if (WORDS_PX[i] >= local.wpx) {
+                local.wp = i;
+            }
+        }
+        local.wf = local.wpx / WORDS_PX[local.wp];
+    }
+    local.wi = Image(WRONG_FILE[local.wp]);
+    if (local.wf != 1) {
+        local.wi = local.wi.Scale(round(local.wi.GetWidth() * local.wf), round(local.wi.GetHeight() * local.wf));
+    }
+    wrong_words.SetImage(local.wi);
+    wrong_x = screen_x + round(screen_w / 2 - WRONG_W[local.wp] * local.wf / 2) + round(WRONG_DX[local.wp] * local.wf);
+    wrong_dy = round(WRONG_DY[local.wp] * local.wf);
+    words_gap = local.k * round(local.dot * 0.5);
+
+    # The layout's letters: past the line's right end by a dot, their
+    # capitals centred on the line.
+    local.pen = local.lx + local.k * local.lw + local.k * local.dot;
+    for (i = 0; i < TAG_MAX; i++) {
+        if (i < tag.n) {
+            local.c = tag[i];
+            local.li = Image(TAG_STEM[local.hp] + ALPHA_UPPER.CharAt(local.c) + ".png");
+            if (!local.words_exact) {
+                local.li = local.li.Scale(round(local.li.GetWidth() * local.f), round(local.li.GetHeight() * local.f));
+            }
+            local.ty = line_y + Math.Int(local.k / 2) - Math.Int(local.li.GetHeight() / 2);
+            tag_sprite[i].SetImage(local.li);
+            tag_sprite[i].SetPosition(local.pen - round(TAG_PAD[local.hp] * local.f), local.ty, 7);
+            local.pen = local.pen + round(TAG_ADV[local.hp * 26 + local.c] * local.f);
+        }
+    }
+
+    # The opening's light: a brighter run of the line and a mote on it.
+    line_x = local.lx;
+    line_len = local.k * local.lw;
+    line_k = local.k;
+    spark_w = Math.Int(Math.Max(2, line_len * 0.025));
+    # Cropped from the whole line drawn at its length, so a slice is the
+    # line's own pixels (a line scaled to a slice's width fades at its ends).
+    spark_image = line_source.Scale(line_len, local.k);
+    glow_size = Math.Int(Math.Max(6, 2 * local.k * local.dot));
+    glow.SetImage(mote_source.Scale(glow_size, glow_size));
 }
 
 # What the field shows: a dot for each character, as many as the line
@@ -535,10 +806,61 @@ fun field_draw() {
         line.SetOpacity(LINE_ALPHA);
         line_ember.SetOpacity(0);
     }
+    says_draw();
+    for (i = 0; i < TAG_MAX; i++) {
+        if (i < tag.n) {
+            tag_sprite[i].SetOpacity(TAG_OPACITY);
+        } else {
+            tag_sprite[i].SetOpacity(0);
+        }
+    }
+}
+
+# The rows under the line (ADR 0328), the login screen's: the hint's row
+# says Caps Lock while it is on (hint), else what is asked while nothing is
+# typed and the passphrase is not refused, or "Opening"; the words' row,
+# "Wrong passphrase" until the next key, under the hint while it shows.
+fun says_draw() {
+    if (opening) {
+        says.SetImage(open_image);
+        says.SetPosition(open_x, open_y, 7);
+        says.SetOpacity(SAYS_OPACITY);
+    } else if (asking && typed == 0 && !wrong && !hint_on) {
+        if (disk == "") {
+            says.SetImage(ask_image);
+            says.SetPosition(ask_x, ask_y, 7);
+        } else {
+            # Another disk: its name, which only Plymouth's own font can set.
+            if (!disk_image) {
+                disk_image = Image.Text(disk, 0.941, 0.843, 0.612, 1, "Sans " + hint_px + "px");
+            }
+            says.SetImage(disk_image);
+            says.SetPosition(screen_x + round(screen_w / 2 - disk_image.GetWidth() / 2), hint_drop, 7);
+        }
+        says.SetOpacity(SAYS_OPACITY);
+    } else {
+        says.SetOpacity(0);
+    }
+    if (asking && wrong) {
+        local.y = hint_drop + wrong_dy;
+        if (hint_on) {
+            local.y = local.y + hint_h + words_gap;
+        }
+        wrong_words.SetPosition(wrong_x, local.y, 7);
+        wrong_words.SetOpacity(WORDS_OPACITY);
+    } else {
+        wrong_words.SetOpacity(0);
+    }
 }
 
 fun field_hide() {
     hint_show(0);
+    says.SetOpacity(0);
+    wrong_words.SetOpacity(0);
+    for (i = 0; i < TAG_MAX; i++) {
+        tag_sprite[i].SetOpacity(0);
+    }
+    spark_hide();
     line.SetOpacity(0);
     line_ember.SetOpacity(0);
     for (i = 0; i < DOTS_CAP; i++) {
@@ -554,6 +876,64 @@ fun hint_show(on) {
     } else {
         hint.SetOpacity(0);
     }
+    if (asking) {
+        says_draw();
+    }
+}
+
+fun spark_hide() {
+    for (i = 0; i < SPARK_SLICES; i++) {
+        spark[i].SetOpacity(0);
+    }
+    glow.SetOpacity(0);
+}
+
+# The opening's frame: the light's place on its run and its strength,
+# everything faded by `fade` once it ends (root mounted, OPEN_MAX).
+fun opening_draw() {
+    if (!opening) {
+        return;
+    }
+    if (field_w != screen_w || field_h != screen_h) {
+        # Another screen took over (a graphics driver after the firmware's
+        # framebuffer): the line and its words move with the bird (fit).
+        field_layout();
+        says_draw();
+    }
+    local.age = t - opening_from;
+    if (opening_until < 0 && local.age >= OPEN_MAX) {
+        opening_until = t;
+    }
+    local.fade = 1;
+    if (opening_until >= 0) {
+        local.fade = 1 - (t - opening_until) / OPEN_FADE;
+        if (local.fade <= 0) {
+            opening = 0;
+            field_hide();
+            return;
+        }
+    }
+    local.phase = frac(local.age / OPEN_PERIOD);
+    local.x = line_x + ease(local.phase) * line_len;
+    local.power = Math.Sin(local.phase * Math.Pi) * local.fade;
+    local.mid = (SPARK_SLICES - 1) / 2;
+    for (i = 0; i < SPARK_SLICES; i++) {
+        local.sx = Math.Int(local.x + (i - local.mid - 0.5) * spark_w);
+        local.a = local.power * (1 - Math.Abs(i - local.mid) / (local.mid + 1));
+        local.from = Math.Max(local.sx, line_x);
+        local.to = Math.Min(local.sx + spark_w, line_x + line_len);
+        if (local.to - local.from >= 1 && local.a > 0) {
+            spark[i].SetImage(spark_image.Crop(local.from - line_x, 0, local.to - local.from, line_k));
+            spark[i].SetPosition(local.from, line_y, 8);
+            spark[i].SetOpacity(local.a);
+        } else {
+            spark[i].SetOpacity(0);
+        }
+    }
+    glow.SetPosition(Math.Int(local.x - glow_size / 2), Math.Int(line_y + line_k / 2 - glow_size / 2), 8);
+    glow.SetOpacity(0.8 * local.power);
+    line.SetOpacity(LINE_ALPHA * local.fade);
+    says.SetOpacity(SAYS_OPACITY * local.fade);
 }
 
 # Caps Lock asked, only while a passphrase is asked and while the keyboard
@@ -579,9 +959,29 @@ fun password_callback(prompt, count) {
     if (field_w != screen_w || field_h != screen_h) {
         field_layout();
     }
+    if (asking && prompt != asking_for) {
+        # Another disk's ask, shown right after an answer with no return to
+        # the normal screen in between (Plymouth shows the next queued ask
+        # at once, and systemd asks every disk at the same time): the
+        # passphrase before it was given in.
+        answered = typed > 0;
+        answered_for = asking_for;
+        asking = 0;
+        wrong = 0;
+        typed = 0;
+    }
     if (!asking) {
         # A new ask. The same prompt again right after an answer to it:
-        # that answer was wrong (systemd asks the same disk again).
+        # that answer was wrong (systemd asks the same disk again). It
+        # ends a disk's opening at once.
+        if (opening) {
+            opening = 0;
+            spark_hide();
+        }
+        if (prompt != asking_for) {
+            disk = disk_of(prompt);
+            disk_image = NULL;
+        }
         asking = 1;
         still = 1;
         hold();
@@ -605,10 +1005,26 @@ fun normal_callback() {
         # in case the same disk is asked again.
         answered = typed > 0;
         answered_for = asking_for;
-        field_hide();
         asking = 0;
         wrong = 0;
         typed = 0;
+        field_hide();
+        if (answered) {
+            # Given in: the disk opens (ADR 0328), the line stays.
+            opening = 1;
+            opening_from = t;
+            opening_until = -1;
+            line.SetOpacity(LINE_ALPHA);
+            says_draw();
+        }
     }
 }
 Plymouth.SetDisplayNormalFunction(normal_callback);
+
+# The root is mounted: whatever was opening has opened.
+fun root_mounted_callback() {
+    if (opening && opening_until < 0) {
+        opening_until = t;
+    }
+}
+Plymouth.SetRootMountedFunction(root_mounted_callback);

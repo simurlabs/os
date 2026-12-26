@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# The layout the boot screen types a disk's passphrase in (ADR 0328): the
+# console's keymap, /etc/vconsole.conf's KEYMAP (which Plymouth's own hook
+# copies into the initramfs and types with), written into the initramfs'
+# copy of Simurvan's boot screen, which shows its letters at the end of the
+# passphrase's line ("us" shows US). Plymouth's script reads no file, so the
+# image is built knowing it. Runs after the plymouth hook
+# (/etc/mkinitcpio.conf.d/zz-simurvan-boot-keymap.conf appends it); with no
+# Plymouth or another theme in the image it does nothing. Here, not in
+# /usr/lib/initcpio: a file there rebuilds every image on each upgrade of
+# the package that ships it.
+build() {
+    local script="$BUILDROOT/usr/share/plymouth/themes/simurvan/simurvan.script" keymap=""
+    [[ -f $script ]] || return 0
+    local line
+    if [[ -r ${SIMURVAN_VCONSOLE:-/etc/vconsole.conf} ]]; then
+        # The last KEYMAP= wins, as systemd reads it; quotes taken off.
+        while IFS= read -r line || [[ -n $line ]]; do
+            line=${line#"${line%%[![:space:]]*}"}
+            if [[ $line == KEYMAP=* ]]; then
+                keymap=${line#KEYMAP=}
+            fi
+        done <"${SIMURVAN_VCONSOLE:-/etc/vconsole.conf}"
+        keymap=${keymap//\"/}
+        keymap=${keymap//\'/}
+    fi
+    # A keymap's name is letters, digits, - and _: nothing else reaches the
+    # script's string.
+    [[ $keymap =~ ^[A-Za-z0-9_-]*$ ]] || keymap=""
+    sed -i "s/^BOOT_KEYMAP = \"\";\$/BOOT_KEYMAP = \"$keymap\";/" "$script"
+}
+
+help() {
+    cat <<HELPEOF
+Writes the console's keymap into the initramfs' copy of Simurvan's boot
+screen, which shows the layout a disk's passphrase is typed in.
+HELPEOF
+}

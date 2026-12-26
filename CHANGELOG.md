@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (The boot screen says what it asks; ADR 0328)
+
+- The boot screen's passphrase ask says "Disk passphrase" under the line while nothing is typed (a second encrypted disk by its own name), shows the keyboard the passphrase is typed in (the console keymap's letters, "US", past the line's end), says "Wrong passphrase" as the login screen says a wrong password, and after Enter says "Opening" with a light running along the line until the disk is open. Every word is drawn in Inter as the login screen sets it.
+- Tests: `tests/boot_passphrase_test.sh`, `tests/boot_caps_test.sh`, `tests/boot_dots_test.sh`, `tests/boot_screen_test.sh`.
+
 ### Removed (Persian README)
 
 - The Persian README (docs/fa) is gone: the English README is the one page.

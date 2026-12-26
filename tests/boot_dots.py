@@ -18,8 +18,9 @@ What it holds, at every size:
     than a third of its height), centred, whole on the screen;
   - nothing typed: no dot, the line drawn, still;
   - n typed: n dots (as many as the line holds, no more), each the dot of
-    dots.png at its place, a centred row; every pixel a key changed is
-    inside a dot's place;
+    dots.png at its place, a centred row; every pixel a key changed above
+    the line is inside a dot's place (under it the ask's words go with the
+    first key, ADR 0328);
   - once a passphrase is asked nothing moves: two pictures 0.5 s apart are
     the same, the bird whole and its halo steady, no light across it at a
     key (the bird's pixels are the same before and after keys);
@@ -47,7 +48,8 @@ _spec.loader.exec_module(art)
 
 NIGHT = (0x1A, 0x1D, 0x24)
 LENGTHS = (1, 2, 5, 6, 8, 13, 24, 40)
-PROMPT = "Please enter passphrase for disk root (cryptroot):"
+# As systemd-cryptsetup asks for Simurvan's root (the volume simurvan).
+PROMPT = "Please enter passphrase for disk QEMU HARDDISK (simurvan):"
 THEME = "simurvan-dots-test"
 DISPLAY = ":73"
 
@@ -203,6 +205,29 @@ def expected(width, height):
     return f
 
 
+def ask_box(width, height):
+    """Where "Disk passphrase" stands (ADR 0328): its image's place as the
+    script gives it (ASK_W, ASK_DX, ASK_DY at the hint's size), from the
+    script's own table and the image's size, as (left, top, right, bottom)."""
+    import re
+    import struct
+    g = art.hint_geometry(width, height)
+    ladder = [px for px, _ in art.hint_ladder()]
+    # As the script picks: the size's own image, else the next larger one
+    # brought down (the last one when none is larger).
+    i = ladder.index(g["px"]) if g["px"] in ladder else next(
+        (j for j, px in enumerate(ladder) if px >= g["px"]), len(ladder) - 1)
+    f = 1 if ladder[i] == g["px"] else g["px"] / ladder[i]
+    script = (PLY / "simurvan.script").read_text()
+    w, dx, dy = re.search(rf"ASK_W\[{i}\] = ([0-9.]+); ASK_DX\[{i}\] = (\d+); ASK_DY\[{i}\] = (\d+);", script).groups()
+    iw, ih = struct.unpack(">II", (PLY / f"ask-{ladder[i]}.png").read_bytes()[16:24])
+    iw, ih = art.js_round(iw * f), art.js_round(ih * f)
+    x = art.js_round(width / 2 - float(w) * f / 2) + art.js_round(int(dx) * f)
+    y = art.boot_field(width, height)["lineY"] + g["drop"] + art.js_round(int(dy) * f)
+    # A brought-down image may land a pixel either way: one pixel of room.
+    return (x - 1, y - 1, x + iw + 1, y + ih + 1)
+
+
 def lit(p):
     """A pixel of saffron light over the night."""
     return p[0] - NIGHT[0] > 60 and p[0] - p[2] > 40
@@ -281,8 +306,11 @@ def run(width, height, out):
             if n == 6:
                 # Every pixel a key changed is a dot's, drawn as dots.png
                 # draws it: the dots are where they should be, to the pixel.
+                # Under the line the ask's words go with the first key (ADR
+                # 0328, tests/boot_caps.py and boot_passphrase.py).
                 diff = ImageChops.difference(img, idle).convert("L").point(lambda v: 255 if v > 6 else 0)
                 boxes = [(x, f["dotTop"], x + d, f["dotTop"] + d) for x in want]
+                boxes.append(ask_box(width, height))
                 dp = diff.load()
                 stray = [(x, y) for y in range(height) for x in range(width)
                          if dp[x, y] and not any(b[0] <= x < b[2] and b[1] <= y < b[3] for b in boxes)]
