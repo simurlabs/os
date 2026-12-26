@@ -33,6 +33,9 @@ PanelWindow {
     // shown keeps its delegate when others come, go or change, so a reply
     // being typed is never lost to another app's update.
     property int waiting: 0
+    // The one deck open (its app), and the deck whose reply has the keys.
+    property string openApp: ""
+    property string heldBy: ""
     ListModel { id: deckModel }
     function syncDecks() {
         const all = win.onThisScreen ? Notify.decks(Notifications.cards.map(k => Notifications.find(k)).filter(r => r !== null)) : [];
@@ -41,6 +44,11 @@ PanelWindow {
         // Newest nearest the bar: at the bottom when the bar is at the bottom.
         const order = Ui.barOnTop ? shown : shown.slice().reverse();
         Notify.syncList(deckModel, order.map(d => ({ app: d.app, keys: d.keys.join(",") })), "app");
+        // A deck that left takes its open drawer and its hold with it.
+        if (win.openApp !== "" && !shown.some(d => d.app === win.openApp))
+            win.openApp = "";
+        if (win.heldBy !== "" && !shown.some(d => d.app === win.heldBy))
+            win.heldBy = "";
     }
     Connections {
         target: Notifications
@@ -149,7 +157,10 @@ PanelWindow {
         readonly property var keyList: keys === "" ? [] : keys.split(",").map(Number)
         readonly property int n: keyList.length
         readonly property bool stacked: n > 2
-        property bool open: false
+        // One drawer at a time (the window's `openApp`), so the room an
+        // open deck counts on, the window less the others at rest, is
+        // always there.
+        readonly property bool open: win.openApp === deck.app
         readonly property bool closed: stacked && !open
         readonly property int peek: 8
         readonly property int gap: 8
@@ -228,26 +239,35 @@ PanelWindow {
         HoverHandler {
             id: over
             onHoveredChanged: {
-                if (!deck.stacked)
-                    return;
                 if (hovered) {
                     shut.stop();
-                    deck.open = true;
-                } else {
+                    deck.tryOpen();
+                } else if (deck.open) {
                     shut.restart();
                 }
             }
+        }
+        // Opening this deck shuts any other at once, unless a reply is being
+        // typed in the other: then this one stays closed (its front card
+        // still in reach) until the reply is done.
+        function tryOpen() {
+            if (!deck.stacked || deck.open)
+                return;
+            if (win.heldBy !== "" && win.heldBy === win.openApp)
+                return;
+            win.openApp = deck.app;
         }
         // A moment before closing, so crossing the gap between two cards
         // never shuts the drawer.
         Timer {
             id: shut
             interval: 350
-            onTriggered: if (!deck.replying) deck.open = false
+            onTriggered: if (deck.open && !deck.replying) win.openApp = ""
         }
         // A reply being typed in one of its cards holds the deck open, so
-        // the field never fades away under the keys; once it is done, the
-        // deck shuts as usual if the pointer has left.
+        // the field never fades away under the keys, and holds the others
+        // shut; once it is done, the deck shuts as usual if the pointer has
+        // left, and a deck under the pointer opens.
         readonly property bool replying: {
             for (let j = 0; j < rep.count; j++) {
                 const it = rep.itemAt(j);
@@ -256,15 +276,31 @@ PanelWindow {
             }
             return false;
         }
-        onReplyingChanged: if (!replying && deck.open && !over.hovered) shut.restart()
+        onReplyingChanged: {
+            if (replying) {
+                win.heldBy = deck.app;
+            } else if (win.heldBy === deck.app) {
+                win.heldBy = "";
+                if (deck.open && !over.hovered)
+                    shut.restart();
+            }
+        }
+        Connections {
+            target: win
+            function onHeldByChanged() {
+                if (win.heldBy === "" && over.hovered)
+                    deck.tryOpen();
+            }
+        }
         // A deck that becomes stacked under the pointer (its third card came
         // while the pointer was on it) opens at once.
         onStackedChanged: {
             if (!stacked) {
-                open = false;
+                if (deck.open)
+                    win.openApp = "";
             } else if (over.hovered) {
                 shut.stop();
-                open = true;
+                deck.tryOpen();
             }
         }
 
