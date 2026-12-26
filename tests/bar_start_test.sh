@@ -16,8 +16,8 @@
 #     first (which reads the files from the disk): the median within
 #     BAR_START_BUDGET ms (default 1500) and the slowest within
 #     BAR_START_WORST ms (default 2500), so a start is never fast one time
-#     and slow the next. CI runs the time in its own step that only warns
-#     on a pull request (ADR 0265), as the menu's speed.
+#     and slow the next. CI runs the time in the speed step, which only
+#     warns on a pull request (ADR 0265), beside the menu's speed.
 #
 #   tests/bar_start_test.sh                 # 1
 #   BAR_START_LIVE=1 tests/bar_start_test.sh target/debug/simurvan
@@ -57,7 +57,7 @@ assert {"Menu", "ChargeOnce", "Net", "BtAgent", "Drives", "Portal", "Clipboard"}
 PY
 check "the bar says when its first frame is on the screen (SIMURVAN_PERF only)" grep -qF 'PerfProbe { name: "bar"; armed: true }' "$B"
 check "the record is written and indexed, and the CHANGELOG says it" bash -c 'ls "$1"/docs/adr/0333-*.md >/dev/null 2>&1 && grep -qF "0333-" "$1/docs/adr/README.md" && grep -qF "ADR 0333" "$1/CHANGELOG.md"' _ "$ROOT"
-check "run by CI: the order in a step of its own, the time in one that warns on a pull request" bash -c 'grep -qF "bash tests/bar_start_test.sh" "$1" && grep -qF "BAR_START_LIVE=1 BAR_START_ORDER_ONLY=1 bash tests/bar_start_test.sh target/debug/simurvan" "$1" && grep -B3 -F "BAR_START_LIVE=1 BAR_START_TIME_ONLY=1 bash tests/bar_start_test.sh target/debug/simurvan" "$1" | grep -qF "continue-on-error: \${{ github.event_name == '"'"'pull_request'"'"' }}"' _ "$ROOT/.github/workflows/ci.yml"
+check "run by CI: the order in a step of its own, the time in the speed step that warns on a pull request (ADR 0265)" bash -c 'grep -qF "bash tests/bar_start_test.sh" "$1" && grep -qF "run: BAR_START_LIVE=1 BAR_START_ORDER_ONLY=1 bash tests/bar_start_test.sh target/debug/simurvan" "$1" && grep -A8 -F "id: speed" "$1" | grep -qF "BAR_START_LIVE=1 BAR_START_TIME_ONLY=1 bash tests/bar_start_test.sh target/debug/simurvan || rc=1"' _ "$ROOT/.github/workflows/ci.yml"
 
 # ---- 2. Live
 if [[ ${BAR_START_LIVE:-0} == 1 ]]; then

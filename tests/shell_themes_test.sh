@@ -61,7 +61,8 @@ ok("one surface at a time: the room closes the menu and a panel, and they close 
    and 'root.themesOpen = false; root.page = "";' in ui and "root.themesOpen = false; root.page = name;" in ui)
 
 # Made once, shown.
-ok("the room is made once on every screen", re.search(r'Variants \{\s*model: Quickshell\.screens\s*ThemeRoom \{\}', shell) is not None)
+# ADR 0333: on every screen, once the bar has drawn (shellRoot.rest).
+ok("the room is made once on every screen", re.search(r'Variants \{\s*model: shellRoot\.rest \? Quickshell\.screens : \[\]\s*ThemeRoom \{\}', shell) is not None)
 ok("closed, it is clear, under every window and takes no keys",
    "visible: true" in room and "mask: open ? null : closedMask" in room
    and "layer: open ? WlrLayer.Overlay : WlrLayer.Background" in room

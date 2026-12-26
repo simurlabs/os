@@ -53,8 +53,9 @@ clipboard) in the same go.
    rest must be made after the bar's first frame (an order, so it fails a
    pull request too); then, over the starts after the first, the median
    within 1500 ms and the slowest within 2500 ms on the runner, so a start
-   is never fast one time and slow the next. The time is its own step that
-   only warns on a pull request, as the menu's speed (ADR 0265).
+   is never fast one time and slow the next. The time runs in the speed
+   step beside the menu's, under its gate: it only warns on a pull request
+   (ADR 0265), and stays the one step allowed to.
 
 ## Results
 
