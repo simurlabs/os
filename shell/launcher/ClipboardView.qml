@@ -103,9 +103,9 @@ FocusScope {
         } else if (event.key === Qt.Key_Down) {
             root.move(1);
         } else if (event.key === Qt.Key_PageUp) {
-            root.move(-6);
+            root.move(-8);
         } else if (event.key === Qt.Key_PageDown) {
-            root.move(6);
+            root.move(8);
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
             if (alt)
                 Clipboard.open(root.cur);
@@ -132,6 +132,21 @@ FocusScope {
         } else
             return;
         event.accepted = true;
+    }
+
+    // A key that reaches the page itself (a button had the keys) does the
+    // same, and one that types goes back to the search (Greptile on #388).
+    Keys.onPressed: event => {
+        root.keys(event);
+        if (!event.accepted && event.text !== "" && event.text.charCodeAt(0) >= 32 && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
+            root.focusField();
+            field.input.insert(field.input.cursorPosition, event.text);
+            event.accepted = true;
+        }
+    }
+    // A button pressed gives the keys back to the search.
+    function done() {
+        root.focusField();
     }
 
     // ---- The search, and how much is kept.
@@ -194,7 +209,10 @@ FocusScope {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: Clipboard.setPaused(!Clipboard.paused)
+                    onClicked: {
+                        Clipboard.setPaused(!Clipboard.paused);
+                        root.done();
+                    }
                 }
             }
         }
@@ -344,7 +362,10 @@ FocusScope {
                 anchors.fill: parent
                 enabled: !!row.e
                 hoverEnabled: true
-                onClicked: root.at = row.index
+                onClicked: {
+                    root.at = row.index;
+                    root.done();
+                }
                 onDoubleClicked: Clipboard.paste(row.e)
             }
         }
@@ -515,7 +536,8 @@ FocusScope {
             // and a key once shown.
             Flickable {
                 id: words
-                visible: show.kind !== "" && show.kind !== "image" && show.kind !== "link" && show.kind !== "color" && (show.kind !== "secret" || root.reveal)
+                // A colour that does not read shows its words (Greptile on #388).
+                visible: show.kind !== "" && show.kind !== "image" && show.kind !== "link" && !(show.kind === "color" && swatch.c !== null) && (show.kind !== "secret" || root.reveal)
                 anchors.fill: parent
                 contentHeight: wordsText.implicitHeight
                 clip: true
@@ -569,7 +591,10 @@ FocusScope {
             anchors.bottomMargin: 16 + (36 - height) / 2
             name: "x"
             label: "Forget this"
-            onClicked: root.forget()
+            onClicked: {
+                root.forget();
+                root.done();
+            }
         }
         Flow {
             id: acts
@@ -585,7 +610,10 @@ FocusScope {
             }
             Button {
                 text: "Copy"
-                onClicked: Clipboard.copy(root.cur)
+                onClicked: {
+                    Clipboard.copy(root.cur);
+                    root.done();
+                }
             }
             Button {
                 visible: Clipboard.canOpen(root.cur)
@@ -595,12 +623,18 @@ FocusScope {
             Button {
                 visible: root.cur !== null && root.cur.kind === "secret"
                 text: root.reveal ? "Hide" : "Show"
-                onClicked: root.reveal = !root.reveal
+                onClicked: {
+                    root.reveal = !root.reveal;
+                    root.done();
+                }
             }
             Button {
                 visible: root.cur !== null && root.cur.kind !== "secret"
                 text: root.cur && root.cur.pinned ? "Unpin" : "Pin"
-                onClicked: Clipboard.togglePin(root.cur.id)
+                onClicked: {
+                    Clipboard.togglePin(root.cur.id);
+                    root.done();
+                }
             }
         }
     }

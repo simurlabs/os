@@ -90,19 +90,36 @@ Singleton {
         root.save();
         return true;
     }
+    // Paused, the watchers stop: nothing is read, and no picture is
+    // written, until Resume (Greptile on #388).
     function setPaused(on) {
         root.paused = on;
+        root.watch();
         root.save();
+    }
+    function watch() {
+        textWatch.running = !root.paused;
+        imageWatch.running = !root.paused;
     }
 
     // ---- Back on the clipboard, and pasted.
+    // Back on the clipboard: a picture from its file, files as a
+    // text/uri-list (so a file manager pastes the files), words as plain
+    // text, always through standard input, never an argument.
     function copy(e) {
         if (!e)
             return;
+        root.pasteAfter = false;
+        root.put(e);
+    }
+    function put(e) {
         if (e.type === "image") {
-            Quickshell.execDetached(["sh", "-c", "exec wl-copy --type \"$1\" < \"$2\"", "sh", e.mime, e.path]);
+            imagePutter.command = ["sh", "-c", "exec wl-copy --type \"$1\" < \"$2\"", "sh", e.mime, e.path];
+            imagePutter.running = false;
+            imagePutter.running = true;
             return;
         }
+        putter.mime = e.kind === "file" ? "text/uri-list" : "text/plain;charset=utf-8";
         putter.text = e.text;
         putter.running = false;
         putter.running = true;
@@ -112,11 +129,18 @@ Singleton {
             return;
         const t = ToplevelManager.activeToplevel;
         root.pasteKeys = t && root.terminals.indexOf(String(t.appId).toLowerCase()) >= 0 ? "CTRL SHIFT" : "CTRL";
-        root.copy(e);
         Ui.launcherOpen = false;
-        // The menu lets go of the keyboard first, then the window in front
-        // gets the keys.
-        presser.restart();
+        // The keys are pressed only once wl-copy has set the clipboard (it
+        // leaves its first process then), and a moment after the menu let
+        // go of the keyboard: never the clipboard before (Greptile on #388).
+        root.pasteAfter = true;
+        root.put(e);
+    }
+    property bool pasteAfter: false
+    function copied(code) {
+        if (root.pasteAfter && code === 0)
+            presser.restart();
+        root.pasteAfter = false;
     }
     // The terminals that paste with Ctrl+Shift+V.
     readonly property var terminals: ["foot", "footclient", "kitty", "alacritty", "org.wezfurlong.wezterm", "com.mitchellh.ghostty", "xterm", "org.gnome.console", "org.gnome.ptyxis", "konsole"]
@@ -129,13 +153,24 @@ Singleton {
     Process {
         id: putter
         property string text: ""
-        command: ["wl-copy", "--type", "text/plain;charset=utf-8"]
+        property string mime: "text/plain;charset=utf-8"
+        command: ["wl-copy", "--type", putter.mime]
         stdinEnabled: true
         onStarted: {
             putter.write(putter.text);
+            // Not kept here once written: a key copied back must not outlive
+            // its minute in this property (Greptile on #388).
+            putter.text = "";
             putter.stdinEnabled = false;
         }
-        onExited: putter.stdinEnabled = true
+        onExited: code => {
+            putter.stdinEnabled = true;
+            root.copied(code);
+        }
+    }
+    Process {
+        id: imagePutter
+        onExited: code => root.copied(code)
     }
 
     // Opened with the app for it: a link in the browser, a picture or a
@@ -175,6 +210,11 @@ Singleton {
         id: sweeper
         command: ["simurvan", "clip", "sweep", root.file]
     }
+    Timer {
+        id: lateSweep
+        interval: 61000
+        onTriggered: sweeper.running = true
+    }
     FileView {
         id: store
         path: root.file
@@ -186,11 +226,18 @@ Singleton {
             root.paused = r.paused;
             root.nextId = r.list.reduce((m, e) => Math.max(m, Number(e.id) || 0), 0) + 1;
             root.loaded = true;
+            root.watch();
         }
-        onLoadFailed: root.loaded = true
+        onLoadFailed: {
+            root.loaded = true;
+            root.watch();
+        }
         onSaved: if (root.sweepAfter) {
             root.sweepAfter = false;
             sweeper.running = true;
+            // A picture forgotten within its first minute is younger than
+            // the sweep takes; once more after the minute (Greptile on #388).
+            lateSweep.restart();
         }
     }
 
@@ -216,7 +263,8 @@ Singleton {
         stdout: SplitParser {
             onRead: line => root.take(line)
         }
-        onExited: again.start()
+        onExited: if (!root.paused)
+            again.start()
     }
     Process {
         id: imageWatch
@@ -224,15 +272,15 @@ Singleton {
         stdout: SplitParser {
             onRead: line => root.take(line)
         }
-        onExited: again.start()
+        onExited: if (!root.paused)
+            again.start()
     }
     property int wait: 3000
     Timer {
         id: again
         interval: root.wait
         onTriggered: {
-            textWatch.running = true;
-            imageWatch.running = true;
+            root.watch();
             root.wait = Math.min(root.wait * 2, 300000);
         }
     }
@@ -243,8 +291,7 @@ Singleton {
         onTriggered: root.wait = 3000
     }
     Component.onCompleted: {
+        // The watchers start once the history is read, paused or not.
         Quickshell.execDetached(["sh", "-c", "mkdir -p \"$1\" && chmod 700 \"$1\"", "sh", root.dir]);
-        textWatch.running = true;
-        imageWatch.running = true;
     }
 }

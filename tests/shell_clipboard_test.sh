@@ -120,6 +120,7 @@ const c1 = color("#3FB6A8"), c2 = color("#fff"), c3 = color("rgb(63, 182, 168)")
 ok("a colour three ways", c1.hex === "#3FB6A8" && c1.rgb === "63, 182, 168" && c1.hsl === "173\u00b0, 49%, 48%");
 ok("short hex, rgb() and hsl() read as the same colours", c2.hex === "#FFFFFF" && c3.hex === "#3FB6A8" && Math.abs(parseInt(c4.hex.slice(1, 3), 16) - 63) <= 2);
 ok("not a colour", color("#12") === null && color("blue") === null);
+ok("Greptile on #388: rgb() in percentages and a hue below zero read too", color("rgb(100%, 0%, 0%)").hex === "#FF0000" && color("rgb(50%, 100%, 0%)").hex === "#80FF00" && color("hsl(-60, 100%, 50%)").hex === "#FF00FF" && color("hsl(420deg, 100%, 50%)").hex === "#FFFF00");
 
 // Search: every word, in the words, the app or the kind.
 const s = [mk("git merge --no-ff", "code"), Object.assign(mk("https://github.com", "link"), { from: "Chromium" }), img, mk("ghp_hunter", "secret")];
@@ -143,15 +144,21 @@ check "the two watchers: words and pictures, each through simurvan clip capture"
 check "paused or not yet read: nothing is kept" grep -qF 'if (root.paused || !root.loaded)' "$S"
 check "the file is written whole (atomic) by the history's own writer, never with a key" bash -c 'grep -qF "atomicWrites: true" "$1" && grep -qF "store.setText(Logic.toFile(root.entries, root.paused)" "$1"' _ "$S"
 check "the history's folder is its owner's only" grep -qF 'mkdir -p \"$1\" && chmod 700 \"$1\"' "$S"
-check "words go back on the clipboard through standard input, never an argument" bash -c 'grep -qF "command: [\"wl-copy\", \"--type\", \"text/plain;charset=utf-8\"]" "$1" && grep -qF "putter.write(putter.text);" "$1" && ! grep -qE "\"wl-copy\", \"--\", e\\.text" "$1"' _ "$S"
+check "words go back on the clipboard through standard input, never an argument" bash -c 'grep -qF "command: [\"wl-copy\", \"--type\", putter.mime]" "$1" && grep -qF "putter.write(putter.text);" "$1" && ! grep -qE "\"wl-copy\", \"--\", e\\.text" "$1"' _ "$S"
+check "Greptile on #388: files go back as a text/uri-list, so a file manager pastes the files" grep -qF 'putter.mime = e.kind === "file" ? "text/uri-list" : "text/plain;charset=utf-8";' "$S"
+check "Greptile on #388: the text written is not kept in the writer afterwards" bash -c 'grep -A3 -F "putter.write(putter.text);" "$1" | grep -qF "putter.text = \"\";"' _ "$S"
+check "Greptile on #388: paused, the watchers stop (no picture written) and are not started again" bash -c 'grep -qF "textWatch.running = !root.paused;" "$1" && grep -qF "imageWatch.running = !root.paused;" "$1" && [[ $(grep -cF "onExited: if (!root.paused)" "$1") == 2 ]] && ! grep -qE "^\s*(text|image)Watch\.running = true;" "$1"' _ "$S"
+check "Greptile on #388: paste presses the keys only after wl-copy set the clipboard" bash -c 'grep -qF "root.pasteAfter = true;" "$1" && grep -qF "if (root.pasteAfter && code === 0)" "$1" && sed -n "/function paste(e)/,/^    }/p" "$1" | grep -vqF "presser.restart()" && [[ $(grep -cF "root.copied(code)" "$1") == 2 ]]' _ "$S"
+check "Greptile on #388: a picture forgotten in its first minute is swept once more after it" bash -c 'grep -qF "lateSweep.restart();" "$1" && grep -A2 -F "id: lateSweep" "$1" | grep -qF "interval: 61000"' _ "$S"
 check "paste: Ctrl+Shift+V in a terminal, Ctrl+V elsewhere, after the menu lets go" bash -c 'grep -qF "\"CTRL SHIFT\" : \"CTRL\"" "$1" && grep -qF "hl.dsp.send_shortcut({ mods = " "$1" && grep -qF "Ui.launcherOpen = false;" "$1" && grep -qF "\"foot\"" "$1"' _ "$S"
 check "pictures the history no longer names are swept once the file is saved" bash -c 'grep -qF "command: [\"simurvan\", \"clip\", \"sweep\", root.file]" "$1" && grep -qF "onSaved: if (root.sweepAfter)" "$1"' _ "$S"
-check "the watchers start again, backing off" bash -c 'grep -qF "root.wait = Math.min(root.wait * 2, 300000);" "$1" && grep -qF "onExited: again.start()" "$1"' _ "$S"
+check "the watchers start again, backing off" bash -c 'grep -qF "root.wait = Math.min(root.wait * 2, 300000);" "$1" && grep -qF "onExited: if (!root.paused)" "$1"' _ "$S"
 check "the shell keeps copies from its start" grep -qF 'Clipboard.ready;' "$ROOT/shell/shell.qml"
 
 # ---- The tab, its page and its keys.
 check "a Clipboard tab, which is its page" bash -c 'grep -qF "{ id: \"clipboard\", title: \"Clipboard\", icon: \"clipboard\", groups: [] }" "$1" && grep -qF "if (id === \"clipboard\")" "$2" && grep -qF "sourceComponent: ClipboardView {" "$2" && grep -qF "Ui.menuPage === \"clipboard\" ? \"clipboard\"" "$2"' _ "$ROOT/shell/services/MenuText.js" "$LA"
 check "the page's keys: Enter pastes, Shift+Enter copies, Alt+Enter opens, Ctrl+P pins, Delete forgets, Alt+1-9 pastes a pin" bash -c 'grep -qF "Clipboard.paste(root.cur);" "$1" && grep -qF "Clipboard.copy(root.cur);" "$1" && grep -qF "Clipboard.open(root.cur);" "$1" && grep -qF "Clipboard.togglePin(root.cur.id);" "$1" && grep -qF "root.pastePin(event.key - Qt.Key_0);" "$1" && grep -qF "root.forgetAll();" "$1"' _ "$V"
+check "Greptile on #388: a key that reaches the page (a button had the keys) works, typing goes back to the search" bash -c 'grep -qF "    Keys.onPressed: event => {" "$1" && grep -qF "field.input.insert(field.input.cursorPosition, event.text);" "$1" && [[ $(grep -cF "root.done();" "$1") -ge 6 ]]' _ "$V"
 check "forgetting all asks twice" bash -c 'grep -qF "if (!root.clearing) {" "$1" && grep -qF "\"Forget all but the pins\"" "$1"' _ "$V"
 check "a key is masked in its row and kept out of sight until asked" bash -c 'grep -qF "\"Kept out of sight\"" "$1" && grep -qF "show.kind !== \"secret\" || root.reveal" "$1" && grep -qF "row.e.kind === \"secret\" ? \"\\u2022" "$1"' _ "$V"
 check "words are shown as plain text, never as markup" bash -c '! grep -qE "textFormat: Text\\.(RichText|StyledText)" "$1" "$2"' _ "$V" "$ROOT/shell/launcher/KindTile.qml"

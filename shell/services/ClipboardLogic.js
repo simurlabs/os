@@ -190,12 +190,15 @@ function color(text) {
         r = parseInt(h.slice(0, 2), 16);
         g = parseInt(h.slice(2, 4), 16);
         b = parseInt(h.slice(4, 6), 16);
-    } else if ((m = t.match(/^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)/))) {
-        r = Math.min(255, +m[1]);
-        g = Math.min(255, +m[2]);
-        b = Math.min(255, +m[3]);
-    } else if ((m = t.match(/^hsla?\(\s*([\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%/))) {
-        const hh = (+m[1] % 360) / 360, s = Math.min(100, +m[2]) / 100, l = Math.min(100, +m[3]) / 100;
+    } else if ((m = t.match(/^rgba?\(\s*([\d.]+%?)[\s,]+([\d.]+%?)[\s,]+([\d.]+%?)/))) {
+        // Each channel 0 to 255, or a percentage of it.
+        const ch = v => Math.round(Math.min(255, v.endsWith("%") ? parseFloat(v) * 255 / 100 : parseFloat(v)));
+        r = ch(m[1]);
+        g = ch(m[2]);
+        b = ch(m[3]);
+    } else if ((m = t.match(/^hsla?\(\s*(-?[\d.]+)(?:deg)?[\s,]+([\d.]+)%[\s,]+([\d.]+)%/))) {
+        // A hue past a turn, or below zero, is the same hue.
+        const hh = ((+m[1] % 360) + 360) % 360 / 360, s = Math.min(100, +m[2]) / 100, l = Math.min(100, +m[3]) / 100;
         const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
         const f = x => {
             x = (x + 1) % 1;

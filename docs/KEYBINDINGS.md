@@ -133,6 +133,14 @@ when the menu answers a key that is not here.
 | `K` | Keyboard, Default apps: the row before, as ↑ |
 | `Delete` | Keyboard: remove, press twice |
 | `Alt+↑↓` | Keyboard: move a layout |
+| `Enter` | Clipboard: paste into the window in front |
+| `Shift+Enter` | Clipboard: copy only |
+| `Alt+Enter` | Clipboard: open a link, a picture, a file |
+| `Ctrl+P` | Clipboard: pin or unpin |
+| `Ctrl+H` | Clipboard: show a key |
+| `Delete` | Clipboard: forget the one chosen |
+| `Shift+Delete` | Clipboard: forget all but the pins, press twice |
+| `Alt+1–9` | Clipboard: paste a pin |
 
 ## Login screen
 

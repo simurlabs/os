@@ -58,7 +58,8 @@ least every third character, so a name like `simurvan_clipboard_history_v1`,
 a commit hash or a path is not one). A secret is shown masked, is never
 written to the file, cannot be pinned, is not found by its words, and
 forgets itself after a minute, its row counting down. Ctrl+H shows it.
-Pause stops keeping copies until Resume.
+Pause stops both watchers until Resume, so nothing is read and no
+picture is written while paused.
 
 **Each copy says what it is.** A row's tile is a picture's own thumbnail,
 a colour's swatch, or a glyph (a link, an address, a phone, code, files, a
@@ -71,8 +72,9 @@ words as they are (code in the mono face), a key's warning. Under it where
 it came from (the app in front when it was copied), when, and its size.
 
 **Doing.** Enter pastes: the entry goes back on the clipboard (words
-through wl-copy's standard input, never an argument), the menu closes, and
-Hyprland sends the window in front Ctrl+Shift+V when it is a terminal and
+through wl-copy's standard input, never an argument; files as a
+`text/uri-list`, so a file manager pastes the files), the menu closes, and
+once wl-copy has set the clipboard Hyprland sends the window in front Ctrl+Shift+V when it is a terminal and
 Ctrl+V otherwise (`hl.dsp.send_shortcut`). Shift+Enter only copies.
 Alt+Enter opens a link in the browser, a picture or a file with its app,
 an address in mail. Ctrl+P pins (nine, in the order pinned, each pasted
