@@ -203,7 +203,10 @@ function codes(summary, body) {
     // below its label is its code.
     var headed = false;
     for (var si = 0; si < sentences.length && out.length < 2; si++) {
-        var s = sentences[si];
+        // Spaces as one: a run of them (a laid-out message, "Tracking
+        // code") is one gap, so two words are next to each other whatever
+        // the spaces between, and that is read without scanning the run.
+        var s = sentences[si].replace(/\s+/g, " ");
         var nots = spans(NOT_A_CODE, s);
         var words = spans(CODE_WORDS, s);
         var names = [];   // [start, end, isCode]
@@ -226,10 +229,10 @@ function codes(summary, body) {
             // between ("tracking code", "national code"), or overlapping it.
             var pb = p > 0 ? nots[p - 1] : null;
             var pn = p < nots.length ? nots[p] : null;
-            // (Spaces between are a few at most: the slice read is bounded.)
-            var named = (pb !== null && a - pb[1] <= 8 && /^\s*$/.test(s.slice(pb[1], a)))
+            // (With spaces as one, "touching" is no gap or a single space.)
+            var named = (pb !== null && (a === pb[1] || (a - pb[1] === 1 && s.charAt(pb[1]) === " ")))
                 || (pn !== null && pn[0] < b)
-                || (pn !== null && pn[0] >= b && pn[0] - b <= 8 && /^\s*$/.test(s.slice(b, pn[0])));
+                || (pn !== null && (pn[0] === b || (pn[0] - b === 1 && s.charAt(b) === " ")));
             names.push([a, b, !named]);
         }
         for (var k = 0; k < nots.length; k++) names.push([nots[k][0], nots[k][1], false]);

@@ -93,6 +93,8 @@ ok("0334: Japanese, full-width digits", c("", "コード：４８２９１３") 
 ok("0334: Chinese", c("", "您的验证码是482913") === '["482913"]');
 ok("0334: Korean", c("", "인증번호 [482913]") === '["482913"]');
 ok("0334: an English tracking code is not a code", c("Shop", "Your tracking code 48291301") === '[]');
+ok("0334: a tracking code laid out with many spaces or a tab is still not a code (Greptile on #393)", c("", "Tracking         code 123456") === "[]" && c("", "Tracking\t\tcode 123456") === "[]" && c("", "کد        رهگیری ۱۲۳۴۵۶۷۸") === "[]");
+ok("0334: a code spaced out is still offered", c("", "Your code:      482   913") === '["482913"]');
 ok("0334: a bank named Melli in the summary does not hide its code", c("بانک ملی", "رمز پویا: ۴۸۲۹۱۳") === '["482913"]');
 ok("0334: National Bank in the words does not hide the code", c("Bank", "National Bank: your code is 482913") === '["482913"]');
 ok("0334: VSCode is a name, not a code word", c("", "VSCode build 104512 is ready") === '[]');
