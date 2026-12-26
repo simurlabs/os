@@ -167,13 +167,12 @@ pub struct Status {
 }
 
 /// The parts of [`Status`] that come from helper programs (`nmcli`,
-/// `powerprofilesctl`, `makoctl`). Each read starts processes, so a watch
-/// refreshes these far less often than the file-backed parts.
+/// `powerprofilesctl`). Each read starts processes, so a watch reads these
+/// only when the bus says they changed (ADR 0332), never on a clock.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Helpers {
     pub wifi: Option<wifi::WifiStatus>,
     pub power_profile: Option<String>,
-    pub dnd: Option<bool>,
 }
 
 /// Read the helper-backed parts. Never fails; unreadable parts are `None`.
@@ -181,12 +180,12 @@ pub fn read_helpers<R: Runner>(host: &Host<R>) -> Helpers {
     Helpers {
         wifi: wifi::status(host).ok(),
         power_profile: prefs::power_profile(host).ok(),
-        dnd: prefs::dnd(host).ok(),
     }
 }
 
-/// Combine fresh file-backed parts (battery, backlight, night light: plain
-/// file reads, no processes) with the given helper-backed parts.
+/// Combine fresh file-backed parts (battery, backlight, night light, do
+/// not disturb: plain file reads, no processes) with the given
+/// helper-backed parts.
 pub fn read_with<R: Runner>(host: &Host<R>, helpers: &Helpers) -> Status {
     let battery = battery::read(host);
     Status {
@@ -195,7 +194,7 @@ pub fn read_with<R: Runner>(host: &Host<R>, helpers: &Helpers) -> Status {
         battery,
         brightness: backlight::read(host).map(backlight::Backlight::percent),
         power_profile: helpers.power_profile.clone(),
-        dnd: helpers.dnd,
+        dnd: prefs::dnd(host).ok(),
         night_light: prefs::night_light(host),
     }
 }
@@ -284,11 +283,11 @@ mod tests {
             state_dir: t.path().join("s"),
             runtime_dir: Some(t.path().to_owned()),
         };
-        let helpers = Helpers {
-            dnd: Some(true),
-            ..Helpers::default()
-        };
-        let s = read_with(&h, &helpers);
+        // Do not disturb is a file of ours (ADR 0194): read on the fast
+        // tick, so a change shows within it and starts nothing (ADR 0332).
+        std::fs::create_dir_all(&h.state_dir).expect("state dir");
+        std::fs::write(h.state_dir.join("dnd"), "on\n").expect("dnd file");
+        let s = read_with(&h, &Helpers::default());
         assert_eq!(s.dnd, Some(true));
         // No battery: nothing to say about automatic power profiles.
         assert_eq!(s.power_auto, None);

@@ -3,12 +3,13 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "AppearanceLogic.js" as Logic
 
 // Appearance (ADR 0195): the page's choices, read and kept by `simurvan
 // appearance`. The theme, the accent and the border arrive through the
 // theme file like any theme change; the shell itself reads the text size
-// and the wallpaper from here. With By hour on, a tick each minute lets
-// the backend swap Porcelain and Night at the hours chosen.
+// and the wallpaper from here. With By hour on, the backend swaps
+// Porcelain and Night at the hours chosen, asked only when one is due.
 Singleton {
     id: root
 
@@ -90,10 +91,23 @@ Singleton {
         onFileChanged: root.refresh()
     }
     Process { id: ticker; command: ["simurvan", "appearance", "tick"]; onExited: root.refresh() }
+    // Each minute the shell itself works out which theme is due (no
+    // process); the backend is asked only at the hour the theme changes
+    // (ADR 0332).
+    property string askedFor: ""
     Timer {
         interval: 60000
         repeat: true
         running: root.choice.by_hour === true
-        onTriggered: if (!ticker.running) ticker.running = true
+        onTriggered: {
+            const d = new Date();
+            const now = d.getHours() * 60 + d.getMinutes();
+            if (Logic.themeAt(root.choice, now) === root.showing)
+                root.askedFor = "";
+            else if (Logic.tickDue(root.choice, root.showing, now, root.askedFor) && !ticker.running) {
+                root.askedFor = Logic.themeAt(root.choice, now);
+                ticker.running = true;
+            }
+        }
     }
 }

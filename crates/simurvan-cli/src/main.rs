@@ -54,6 +54,7 @@ mod pointer_panel;
 mod project_panel;
 mod repo;
 mod shell_cmds;
+mod status_wake;
 mod sys_cmds;
 mod system_panel;
 mod theme_apply;
@@ -98,8 +99,9 @@ enum Command {
         /// (1..=60). These are file reads only.
         #[arg(long, default_value_t = 2)]
         interval: u64,
-        /// Seconds between reads of Wi-Fi, power profile and do not disturb
-        /// with --watch (5..=3600). These start helper programs.
+        /// Seconds between reads of Wi-Fi and the power profile with
+        /// --watch (5..=3600), only where there is no system bus; with one
+        /// they are read when the bus says they changed (ADR 0332).
         #[arg(long, default_value_t = 30)]
         helper_interval: u64,
     },

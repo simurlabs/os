@@ -68,8 +68,10 @@ Singleton {
     // Branch and the number of changed files, for the island.
     // --no-optional-locks: a background status must never take the index
     // lock, or the user's own `git commit` can fail with "index.lock exists"
-    // (git-status(1), "Background refresh"). A Process takes no shell, so a
-    // path with spaces or quotes is passed as one argument.
+    // (git-status(1), "Background refresh"). It also never writes the index,
+    // so the read below never wakes the watch on the index (ADR 0332). A
+    // Process takes no shell, so a path with spaces or quotes is passed as
+    // one argument.
     Process {
         id: git
         command: root.current ? ["git", "--no-optional-locks", "-C", root.current.path, "status", "--porcelain=v1", "--branch"] : ["true"]
@@ -81,15 +83,57 @@ Singleton {
                 root.changes = Math.max(0, lines.length - 1);
             }
         }
-        onExited: code => { if (code !== 0) { root.branch = ""; root.changes = 0; } }
+        onExited: code => {
+            if (code !== 0) {
+                root.branch = "";
+                root.changes = 0;
+            }
+            if (root.gitAgain) {
+                root.gitAgain = false;
+                root.refreshGit();
+            }
+        }
     }
-    // Every 5 s, and never two at once: on a large repository a status can
-    // take longer than the interval.
+    // Read when something happened, never on a clock (ADR 0332): the
+    // project changed, git itself wrote HEAD or the index (a commit, a
+    // checkout, a stage), or the person did something on the desktop (a
+    // window focused, a title changed as an editor saved, a workspace
+    // changed), which is when files edited in place are worth counting
+    // again. Left alone, nothing runs. Never two at once: on a large
+    // repository a status can take longer than the next event.
+    property bool gitAgain: false
+    function refreshGit() {
+        if (root.current === null)
+            return;
+        if (git.running)
+            root.gitAgain = true;
+        else
+            git.running = true;
+    }
+    onCurrentChanged: refreshGit()
+    FileView {
+        path: root.current ? root.current.path + "/.git/HEAD" : ""
+        watchChanges: true
+        printErrors: false
+        onFileChanged: settle.restart()
+    }
+    FileView {
+        path: root.current ? root.current.path + "/.git/index" : ""
+        watchChanges: true
+        printErrors: false
+        onFileChanged: settle.restart()
+    }
+    Connections {
+        target: Hyprland
+        function onRawEvent(event) {
+            if (["activewindowv2", "windowtitlev2", "workspacev2"].indexOf(event.name) >= 0)
+                settle.restart();
+        }
+    }
+    // A burst of events (typing in a terminal retitles it) is one read.
     Timer {
-        interval: 5000
-        repeat: true
-        running: root.current !== null
-        triggeredOnStart: true
-        onTriggered: if (!git.running) git.running = true
+        id: settle
+        interval: 400
+        onTriggered: root.refreshGit()
     }
 }

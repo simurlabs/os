@@ -5,6 +5,14 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The shell left alone starts nothing; ADR 0332)
+
+- Left alone, the shell starts no program. Wi-Fi and the power profile are read again when NetworkManager or power-profiles-daemon says on the system bus that they changed, instead of every 30 s; do not disturb is read with the battery, from its file.
+- A project's branch and changed files are read when git writes HEAD or the index, or when something happens on the desktop (a window focused, a title changed, a workspace changed), instead of every 5 s.
+- By hour works out the theme for each minute in the shell and asks the backend only when the theme is due, instead of every minute.
+- `simurvan status --watch --helper-interval` applies only where there is no system bus. A status watch now leaves when the shell that started it exits, instead of lingering until something changed.
+- Tests: `tests/shell_idle_test.sh`, with a live gate in CI (the real shell 35 s under strace must start nothing), and cargo tests for the bus rules.
+
 ### Added (Sign-in pages, and the band a network is on; ADR 0331)
 
 - A Wi-Fi network that asks for a sign-in first (a hotel's, an airport's, a café's page) is noticed: the Wi-Fi panel says "Not online yet", shows a "Sign in to use the internet" card with the page's address, and the network's row says "Sign in". One notice per join, with a Sign in button.
