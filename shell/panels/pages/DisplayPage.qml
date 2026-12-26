@@ -211,9 +211,6 @@ FocusScope {
     function setTurn(v) {
         edit(x => x.turn = ((v % 4) + 4) % 4, root.at);
     }
-    function setVrr(v) {
-        edit(x => x.vrr = v, root.at);
-    }
 
     // On and off: never the last screen with a picture of its own, and
     // never a built-in screen under a closed lid.
@@ -1026,6 +1023,26 @@ FocusScope {
                         inUse: root.cur ? String(Display.rateKey(root.cur.refresh)) : ""
                         onPicked: v => root.setRate(Number(v))
                     }
+                    ChoiceRow {
+                        id: scaleRow
+                        Layout.fillWidth: true
+                        visible: root.d !== null && Display.shows(root.d)
+                        title: "Text size"
+                        options: Display.niceScales(root.scales, [root.cur ? root.cur.scale : 0, root.d ? root.d.step : 0]).map(x => [String(x), root.scaleText(x)])
+                        chosen: root.d ? String(root.d.step) : ""
+                        inUse: root.cur ? String(root.cur.scale) : ""
+                        onPicked: v => root.setScale(Number(v))
+                    }
+                    ChoiceRow {
+                        id: turnRow
+                        Layout.fillWidth: true
+                        visible: root.d !== null && Display.shows(root.d)
+                        title: "Rotation"
+                        options: [0, 1, 2, 3].map(t => [String(t), Display.turnShort(t)])
+                        chosen: root.d ? String(root.d.turn) : ""
+                        inUse: root.cur ? String(root.cur.transform || 0) : ""
+                        onPicked: v => root.setTurn(Number(v))
+                    }
                     PanelRow {
                         id: onRow
                         Layout.fillWidth: true
@@ -1081,37 +1098,6 @@ FocusScope {
                         onPicked: v => root.setMirror(v)
                     }
 
-                    ChoiceRow {
-                        id: scaleRow
-                        Layout.fillWidth: true
-                        visible: root.d !== null && Display.shows(root.d)
-                        title: "Text size"
-                        options: Display.niceScales(root.scales, [root.cur ? root.cur.scale : 0, root.d ? root.d.step : 0]).map(x => [String(x), root.scaleText(x)])
-                        chosen: root.d ? String(root.d.step) : ""
-                        inUse: root.cur ? String(root.cur.scale) : ""
-                        onPicked: v => root.setScale(Number(v))
-                    }
-                    ChoiceRow {
-                        id: turnRow
-                        Layout.fillWidth: true
-                        visible: root.d !== null && Display.shows(root.d)
-                        title: "Rotation"
-                        options: [0, 1, 2, 3].map(t => [String(t), Display.turnShort(t)])
-                        chosen: root.d ? String(root.d.turn) : ""
-                        inUse: root.cur ? String(root.cur.transform || 0) : ""
-                        onPicked: v => root.setTurn(Number(v))
-                    }
-                    // Variable refresh, only where the screen and its cable take it.
-                    ChoiceRow {
-                        id: vrrRow
-                        Layout.fillWidth: true
-                        visible: root.cur !== null && root.cur.vrr_capable === true && root.d !== null && root.d.enabled
-                        title: "Variable refresh"
-                        options: [0, 1, 2].map(v => [String(v), Display.vrrWord(v)])
-                        chosen: root.d ? String(root.d.vrr) : ""
-                        inUse: root.cur ? String(root.cur.vrr || 0) : ""
-                        onPicked: v => root.setVrr(Number(v))
-                    }
                 }
             }
 

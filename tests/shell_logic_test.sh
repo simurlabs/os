@@ -644,13 +644,23 @@ const modes = [
   { width: 1920, height: 1080, refresh: 60, scales: [120, 150] },
   { width: 2560, height: 1440, refresh: 165.08, scales: [120, 150, 180] },
   { width: 2560, height: 1440, refresh: 120, scales: [120, 150, 180] },
+  { width: 2560, height: 1440, refresh: 60, scales: [120, 150, 180] },
+  { width: 2560, height: 1440, refresh: 100, scales: [120, 150, 180] },
   { width: 1920, height: 1200, refresh: 60, scales: [120] },
+  { width: 2560, height: 1080, refresh: 60, scales: [120] },
+  { width: 1600, height: 900, refresh: 60, scales: [120] },
+  { width: 1280, height: 720, refresh: 60, scales: [120] },
+  { width: 1024, height: 576, refresh: 60, scales: [120] },
   { width: 1920, height: 1080, refresh: 120, scales: [120, 150] }];
+ok("0337: sizes by the names people use", sizeName(3840, 2160) === "4K" && sizeName(5120, 2880) === "5K" && sizeName(2560, 1440) === "1440p" && sizeName(1920, 1080) === "1080p" && sizeName(2880, 1800) === "1800p");
 const z = sizesOf(modes, [2560, 1440]);
-ok("0337: sizes once each, largest first, the native one said", z.map(x => x.key).join() === "2560x1440,1920x1200,1920x1080" && z[0].label === "2560 × 1440 native" && z[0].native && z[1].label === "1920 × 1200" && !z[1].native);
-ok("0337: no native known: no size says so", sizesOf(modes, null).every(x => !x.native) && sizesOf(null, null).length === 0);
-ok("0337: a size'"'"'s rates, fastest first, to a hundredth, each once", ratesOf(modes, "2560x1440").join() === "165.08,120,59.95" && ratesOf(modes, "1920x1080").join() === "120,60" && ratesOf(modes, "800x600").length === 0);
-ok("0337: rates in words", rateLabel(144) === "144 Hz" && rateLabel(59.951) === "59.95 Hz" && rateLabel(60.004) === "60 Hz" && rateLabel(165.08) === "165.08 Hz");
+ok("0337: the native size and smaller ones of its shape, largest first, at most four", z.map(x => x.label).join() === "1440p,1080p,900p,720p" && z[0].native && z[0].key === "2560x1440" && z[1].key === "1920x1080" && !z[1].native);
+ok("0337: another shape (1920 × 1200, an ultrawide) is not offered beside a 16:9 screen", !z.some(x => x.key === "1920x1200" || x.key === "2560x1080"));
+const u = sizesOf(modes, null);
+ok("0337: no native known: every shape, each name once (the largest keeps it), at most four", u.length === 4 && u[0].key === "2560x1440" && u.filter(x => x.label === "1080p").length === 1 && u.find(x => x.label === "1080p").key === "2560x1080" && sizesOf(null, null).length === 0);
+ok("0337: a size'"'"'s rates, fastest first, one per whole Hz, at most three", ratesOf(modes, "2560x1440").join() === "165.08,120,100" && ratesOf(modes, "1920x1080").join() === "120,60" && ratesOf(modes, "800x600").length === 0);
+ok("0337: 59.95 and 60 are one rate, the faster kept", ratesOf([{ width: 1, height: 1, refresh: 59.951 }, { width: 1, height: 1, refresh: 60 }], "1x1").join() === "60");
+ok("0337: rates in words, whole", rateLabel(144) === "144 Hz" && rateLabel(59.951) === "60 Hz" && rateLabel(165.08) === "165 Hz");
 let m = modeFor(modes, "2560x1440", 0, 150);
 ok("0337: a size at its fastest rate keeps a sharp text size", m.width === 2560 && m.refresh === 165.08 && m.step === 150);
 m = modeFor(modes, "1920x1200", 0, 180);
@@ -659,7 +669,7 @@ m = modeFor(modes, "1920x1080", 60, 150);
 ok("0337: a rate picks that mode", m.refresh === 60 && m.step === 150);
 ok("0337: a rate or a size the screen lacks: nothing", modeFor(modes, "1920x1080", 75, 120) === null && modeFor(modes, "800x600", 0, 120) === null);
 const sc = { inches: 27 };
-ok("0337: the card line: size, rate, diagonal as it will be; off, or a copy", cardLine(sc, { w: 2560, h: 1440, refresh: 120, enabled: true, mirror: "" }) === "2560 × 1440 · 120 Hz · 27 in" && cardLine({}, { w: 1920, h: 1080, refresh: 59.951, enabled: true, mirror: "" }) === "1920 × 1080 · 59.95 Hz" && cardLine(sc, { w: 1, h: 1, refresh: 60, enabled: false, mirror: "" }) === "Off" && cardLine(sc, { w: 1, h: 1, refresh: 60, enabled: true, mirror: "eDP-1" }) === "Showing a copy" && cardLine(null, null) === "");
+ok("0337: the card line: size by name, rate, diagonal as it will be; off, or a copy", cardLine(sc, { w: 2560, h: 1440, refresh: 120, enabled: true, mirror: "" }) === "1440p · 120 Hz · 27 in" && cardLine({}, { w: 1920, h: 1080, refresh: 59.951, enabled: true, mirror: "" }) === "1080p · 60 Hz" && cardLine(sc, { w: 1, h: 1, refresh: 60, enabled: false, mirror: "" }) === "Off" && cardLine(sc, { w: 1, h: 1, refresh: 60, enabled: true, mirror: "eDP-1" }) === "Showing a copy" && cardLine(null, null) === "");
 ')
 # ---- ADR 0317: an external screen's own brightness, paced
 L=$ROOT/shell/services/ScreenLight.js

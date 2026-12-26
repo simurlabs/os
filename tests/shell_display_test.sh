@@ -68,19 +68,19 @@ for row in ["scaleRow", "turnRow"]:
 # resolution and fastest rate there, said in the line under its name.
 for row in ["sizeRow", "rateRow"]:
     ok("ADR 0275: no " + row, "id: " + row not in page)
-ok("ADR 0337 (after 0275): Resolution and Refresh rate are back, in the screen's card only; a size goes to its fastest rate with a sharp text size", page.count('title: "Resolution"') == 1 and page.count('title: "Refresh rate"') == 1 and "Display.modeFor(root.cur ? root.cur.modes : [], k, 0, root.d ? root.d.step : 120)" in page and "options: root.sizes.map(z => [z.key, z.label])" in page and "Display.rateLabel(hz)" in page)
+ok("ADR 0337 (after 0275): Resolution and Refresh rate are back, in the screen's card only; a size goes to its fastest rate with a sharp text size", page.count('title: "Resolution"') == 1 and page.count('title: "Refresh rate"') == 1 and "Display.modeFor(root.cur ? root.cur.modes : [], k, 0, root.d ? root.d.step : 120)" in page and "options: root.sizes.map(z => [z.key, z.label])" in page and "Display.rateLabel(hz)" in page and page.index("id: resRow") < page.index("id: hzRow") < page.index("id: scaleRow") < page.index("id: turnRow") < page.index("id: onRow"))
 ok("ADR 0275: the panel says the rate is set for you", "ADR 0275" in page)
 # changed (ADR 0214): rotation names are short chips, scale is Text size
 disp = rd("shell/services/Display.js")
 ok("rotation has four plain names", '"Normal", "Right", "Upside down", "Left"' in disp and "Display.turnShort(t)" in page)
 ok("ADR 0287: text size offers whole and quarter steps, and the one in use", 'title: "Text size"' in page and "Display.niceScales(root.scales, [root.cur ? root.cur.scale : 0, root.d ? root.d.step : 0])" in page and '"space of "' not in page)
-ok("ADR 0214: every choice shows as a chip", "component ChoiceRow" in page and page.count("ChoiceRow {") == 6)
+ok("ADR 0214: every choice shows as a chip", "component ChoiceRow" in page and page.count("ChoiceRow {") == 5)
 # changed (ADR 0287): the chip in use is the accent pill; one chosen to try wears the accent's edge.
 ok("ADR 0287: the chip in use is the pill, the chosen one the accent's edge", "readonly property bool pill: isChosen && isInUse" in page and "gradient: pill ? pillFill : null" in page and "isChosen ? Theme.accent" in page and "Theme.accentSoft" in page)
 ok("ADR 0214: Left and Right move the choice, Enter tries it", "cr.picked(cr.options[i][0])" in page and "root.apply();" in page)
 ok("ADR 0214: night light is a switch", 'label: "Night light"' in page and "on: Status.nightLight" in page)
 ok("ADR 0287: a tile shows its name; no size or rate on it", "Display.sizeText(tile.dd.w, tile.dd.h)" not in page and "Display.screenWord(tile.ss)" in page)
-ok("ADR 0287: variable refresh shows only where the screen says it takes it", "root.cur.vrr_capable === true" in page)
+ok("ADR 0337 (after 0287): no variable refresh choice in the panel; a try keeps the screen's own", "Variable refresh" not in page)
 ok("ADR 0287: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0287-the-display-panel-only-what-is-needed.md"))
    and "0287-the-display-panel-only-what-is-needed.md" in rd("docs/adr/README.md"))
 ok("a change shows in the accent", page.count("? Theme.accent :") >= 5)
@@ -103,7 +103,7 @@ ok("0254: the drawing is never mirrored", "LayoutMirroring.enabled: false" in pa
 ok("0254: off and copies in a tray under the drawing", "id: tray" in page and "Display.stateLine(" in page)
 ok("0254: never the last screen off", '"One screen always stays on"' in page and "root.shownCount <= 1" in page)
 ok("0254: the lid owns a built-in screen it turned off", "function lidOff(" in page and '"Off while the lid is closed"' in disp)
-ok("0254: main screen, copy and variable refresh rows", "id: mainRow" in page and "id: mirrorRow" in page and "id: vrrRow" in page and "root.cur.vrr_capable" in page)
+ok("0254: main screen and copy rows; ADR 0337: no variable refresh row (a detail; the screen keeps its own)", "id: mainRow" in page and "id: mirrorRow" in page and "id: vrrRow" not in page and "setVrr" not in page)
 ok("0254: identify shows each screen's number on it, only while asked", "model: root.identifying ? Quickshell.screens : []" in page and '"simurvan-identify"' in page and "mask: Region {}" in page)
 ok("0254: one try for the whole layout", '"monitors", "try", "--layout", Display.layoutJson(root.screens, root.drafts, root.main)' in page)
 ok("0254: the time left empties on the render thread", "id: drain" in page and "duration: 15000" in page)
@@ -113,7 +113,7 @@ ok("0254: the CLI takes a whole layout and checks it", "pub fn plan_layout(" in 
 
 # ADR 0337: the screen is its own menu.
 cardSec = page.split("id: card\n")[1].split("// Try, keep, put back")[0] if "id: card\n" in page else ""
-ok("ADR 0337: every per-screen setting lives in the card, none in the panel", all(("id: " + r) in cardSec for r in ["resRow", "hzRow", "onRow", "lightRow", "mainRow", "mirrorRow", "scaleRow", "turnRow", "vrrRow"]) and page.count("id: scaleRow") == 1 and "SectionTitle" not in page)
+ok("ADR 0337: every per-screen setting lives in the card, none in the panel", all(("id: " + r) in cardSec for r in ["resRow", "hzRow", "onRow", "lightRow", "mainRow", "mirrorRow", "scaleRow", "turnRow"]) and page.count("id: scaleRow") == 1 and "SectionTitle" not in page)
 ok("ADR 0337: closed, the panel is the screens, brightness and night light", "visible: root.cardOpen && root.cur !== null" in page and "property bool cardOpen: false" in page and page.index("id: card\n") < page.index("id: bright") and page.index("id: map") < page.index("id: card\n"))
 ok("ADR 0337: a right click on a tile, a click on the chosen one, or Menu / Shift+F10 opens it; Esc or its x closes it", "acceptedButtons: Qt.RightButton\n            onTapped: root.openCard(tile.index)" in page and "else if (wasChosen)" in page and "k === Qt.Key_Menu || (k === Qt.Key_F10 && shift)" in page and "k === Qt.Key_Escape && root.cardOpen" in page and "onClicked: root.closeCard()" in page)
 ok("ADR 0337: its notch points at its tile, its line says what it will be", "readonly property real aim:" in page and "map.ox + (root.d.x + z.w / 2) * map.k" in page and "Display.cardLine(root.cur, root.d)" in page)

@@ -493,43 +493,68 @@ function facts(s) {
 
 // ---- ADR 0337: the screen's card.
 
-// A rate as a key and as words: to a hundredth (59.94), whole when it is
-// whole within a hundredth (144).
+// A rate as a key, to a hundredth (59.94), and in words, whole (60 Hz).
 function rateKey(hz) {
     return Math.round(Number(hz) * 100) / 100;
 }
 function rateLabel(hz) {
-    const k = rateKey(hz), r = Math.round(k);
-    return (Math.abs(k - r) < 0.011 ? String(r) : k.toFixed(2)) + " Hz";
+    return Math.round(rateKey(hz)) + " Hz";
 }
 
-// The sizes a screen offers, each once, largest first: { key "WxH",
-// label "W × H", native }. The native one says so.
+// A size by the name people use for it (Saman, 2026-12-27): 4K, 1440p,
+// 1080p; 5K for 5120 × 2880; else its height and p.
+function sizeName(w, h) {
+    if (h === 2160)
+        return "4K";
+    if (w === 5120 && h === 2880)
+        return "5K";
+    return h + "p";
+}
+
+// The sizes worth offering, largest first, at most four: the native one
+// and the smaller ones of its shape (within 2 %), each name once (the
+// first, the largest, keeps it); every shape when the native size is not
+// known. { key "WxH", label, native }.
 function sizesOf(modes, native) {
-    const seen = {}, out = [];
+    const all = [];
+    const seen = {};
     for (const m of modes || []) {
         const key = m.width + "x" + m.height;
         if (seen[key])
             continue;
         seen[key] = true;
-        const nat = !!native && native[0] === m.width && native[1] === m.height;
-        out.push({ key: key, label: sizeText(m.width, m.height) + (nat ? " native" : ""), native: nat, area: m.width * m.height, w: m.width });
+        all.push({ key: key, w: m.width, h: m.height });
     }
-    out.sort((a, b) => b.area - a.area || b.w - a.w);
-    return out.map(x => ({ key: x.key, label: x.label, native: x.native }));
+    all.sort((a, b) => b.w * b.h - a.w * a.h || b.w - a.w);
+    const shape = native && native[1] > 0 ? native[0] / native[1] : 0;
+    const names = {}, out = [];
+    for (const z of all) {
+        const nat = !!native && native[0] === z.w && native[1] === z.h;
+        if (shape > 0 && !nat && (z.w > native[0] || Math.abs(z.w / z.h - shape) / shape > 0.02))
+            continue;
+        const label = sizeName(z.w, z.h);
+        if (names[label])
+            continue;
+        names[label] = true;
+        out.push({ key: z.key, label: label, native: nat });
+        if (out.length === 4)
+            break;
+    }
+    return out;
 }
 
-// The rates a size offers, fastest first, each once (to a hundredth).
+// The rates worth offering for a size, fastest first, at most three, one
+// per whole Hz (59.95 and 60 are one: the faster stays).
 function ratesOf(modes, key) {
-    const out = [];
+    const byWhole = {};
     for (const m of modes || []) {
         if (m.width + "x" + m.height !== key)
             continue;
-        const k = rateKey(m.refresh);
-        if (out.indexOf(k) < 0)
-            out.push(k);
+        const k = rateKey(m.refresh), r = Math.round(k);
+        if (!(r in byWhole) || k > byWhole[r])
+            byWhole[r] = k;
     }
-    return out.sort((a, b) => b - a);
+    return Object.keys(byWhole).map(r => byWhole[r]).sort((a, b) => b - a).slice(0, 3);
 }
 
 // The mode for a size and a rate (0: the fastest the size offers), with
@@ -555,11 +580,11 @@ function modeFor(modes, key, hz, step) {
 }
 
 // The line under the card's name: its size, rate and diagonal as it will
-// be (the draft), "2560 × 1440 · 120 Hz · 27 in".
+// be (the draft), "1440p · 120 Hz · 27 in".
 function cardLine(s, d) {
     if (!s || !d)
         return "";
-    const parts = [sizeText(d.w, d.h), rateLabel(d.refresh)];
+    const parts = [sizeName(d.w, d.h), rateLabel(d.refresh)];
     if (Number(s.inches) > 0)
         parts.push(inchText(s.inches) + " in");
     if (!d.enabled)
