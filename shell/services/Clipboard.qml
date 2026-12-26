@@ -31,11 +31,13 @@ Singleton {
 
     property var entries: []
     property bool paused: false
-    // ADR 0334: the one-time code a notification's Copy just put on the
-    // clipboard ({ text, at }): kept here as a secret, never on disk.
-    property var codeCopied: null
+    // ADR 0334: the one-time codes a notification's Copy just put on the
+    // clipboard, one { text, at } each until it comes back or 5 s pass:
+    // each kept here as a secret, never on disk.
+    property var codesCopied: []
     function expectCode(text) {
-        root.codeCopied = { text: String(text), at: Date.now() };
+        const now = Date.now();
+        root.codesCopied = Logic.pendingAfter(root.codesCopied, null, now).concat([{ text: String(text), at: now }]);
     }
     property bool loaded: false
     // Both watchers are running.
@@ -66,7 +68,11 @@ Singleton {
         const t = ToplevelManager.activeToplevel;
         const app = t ? DesktopEntries.heuristicLookup(t.appId) : null;
         const from = app ? app.name : (t ? t.appId : "");
-        const e = Logic.asCode(Logic.fromCapture(v, Date.now(), from, root.nextId++), root.codeCopied, Date.now());
+        const now = Date.now();
+        const got = Logic.fromCapture(v, now, from, root.nextId++);
+        const e = Logic.asCode(got, root.codesCopied, now);
+        if (root.codesCopied.length > 0)
+            root.codesCopied = Logic.pendingAfter(root.codesCopied, got, now);
         if (!e)
             return;
         const r = Logic.add(root.entries, e);

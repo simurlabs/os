@@ -25,14 +25,27 @@ clipboard's history like any words, written to its file.
    German and Dutch compounds ending in -code, the Scandinavian and
    Turkish kod forms, Spanish and Portuguese codigo, Italian codice,
    French code, Russian kod and parol, Chinese, Japanese and Korean
-   (验证码, コード, 인증번호 and their kin). "Ihr Code", "Votre code",
-   "Tu codigo" are codes; "VS Code" is still a name.
+   (验证码, コード, 인증번호 and their kin). The German, Dutch and
+   Scandinavian compounds are a fixed list of the ones that mean a code to
+   type, never any word ending in -code (Xcode, VSCode, Unicode, a
+   barcode). "Ihr Code", "Votre code", "Tu codigo" are codes; "VS Code"
+   is still a name.
 2. **The digits as they are written.** Persian, Arabic-Indic and
    full-width digits are read as 0 to 9 before looking, and the code
    copied is always the plain digits a sign-in field takes.
-3. **A number the words name as something else is never offered.** A
-   parcel's tracking code, a national or postal code, an order, a bill,
-   in Persian and English; and, beside the code, a card's last digits
+3. **Each number is named by its own sentence.** The summary is a
+   sentence of its own, so a sender's name (Bank Melli, National Bank)
+   never decides the body's numbers; a summary that is only a code's name
+   ("Security code") heads the body's first sentence when that names
+   nothing. A number is named by the nearest naming words before it in
+   its sentence, else the nearest after it ("G-482913 is your code"),
+   within 40 characters; it is a code only when those are code words. A
+   code word in a phrase that names something else ("tracking code",
+   "national code", as whole words: never "border", never "Bank Melli")
+   names that. So "OTP 482913. Tracking code 123456" offers only 482913.
+   A parcel's tracking code, a national or postal code, an order, a bill
+   or invoice, in Persian and English, is never offered; nor, beside the
+   code, a card's last digits
    ("card 5678", "**5678", "ending 5678"), an amount (before a rial, a
    toman, a dollar sign) or a time. A wrong guess is still worse than
    none (ADR 0194), and at most two codes are offered.
@@ -40,7 +53,10 @@ clipboard's history like any words, written to its file.
    Copy tells the history first (`Clipboard.expectCode`); the copy that
    comes back from the clipboard within 5 s with the same words is kept
    as a secret (ADR 0329): masked, never written to the file, gone after
-   a minute. The same words copied later by hand are what they are.
+   a minute. Each Copy waits on its own until it comes back, so two codes
+   copied quickly are both secrets; a secret copied again (from the
+   history, or the same words within its minute) stays one. The same
+   words copied by hand after that are what they are.
 5. **The shell's own text stays English** (ADR 0190): the Persian and
    Arabic words are written as escapes in `Notify.js`.
 

@@ -60,11 +60,23 @@ ok("not entries: sensitive, clear, skip, empty words, a picture with no file", [
 
 // ADR 0334: a one-time code a notification just copied is kept as a secret.
 const otp = fromCapture({ type: "text", kind: "text", text: "482913" }, T0, "", 9);
-ok("a code the shell just copied comes back as a secret", asCode(otp, { text: "482913", at: T0 - 300 }, T0).kind === "secret");
-ok("its words are kept as they are", asCode(otp, { text: "482913", at: T0 - 300 }, T0).text === "482913");
-ok("other words copied then are what they are", asCode(otp, { text: "111111", at: T0 - 300 }, T0).kind === "text");
-ok("the same words copied later by hand are what they are", asCode(otp, { text: "482913", at: T0 - 6000 }, T0).kind === "text");
-ok("nothing expected, nothing changes; a picture is never a code", asCode(otp, null, T0) === otp && asCode(img, { text: "482913", at: T0 }, T0) === img);
+const P = (t, at) => [{ text: t, at: at }];
+ok("a code the shell just copied comes back as a secret", asCode(otp, P("482913", T0 - 300), T0).kind === "secret");
+ok("its words are kept as they are", asCode(otp, P("482913", T0 - 300), T0).text === "482913");
+ok("other words copied then are what they are", asCode(otp, P("111111", T0 - 300), T0).kind === "text");
+ok("the same words copied later by hand are what they are", asCode(otp, P("482913", T0 - 6000), T0).kind === "text");
+ok("nothing expected, nothing changes; a picture is never a code", asCode(otp, [], T0) === otp && asCode(otp, null, T0) === otp && asCode(img, P("482913", T0), T0) === img);
+// Two copies before the first comes back (Greptile on #393): both stay secrets.
+const two = [{ text: "482913", at: T0 - 400 }, { text: "731940", at: T0 - 200 }];
+const otp2 = fromCapture({ type: "text", kind: "text", text: "731940" }, T0, "", 10);
+ok("two codes copied one after the other both come back as secrets", asCode(otp, two, T0).kind === "secret" && asCode(otp2, pendingAfter(two, otp, T0), T0).kind === "secret");
+ok("the one that came back leaves the list, the other waits", pendingAfter(two, otp, T0).map(p => p.text).join(",") === "731940");
+ok("copies older than 5 s leave the list", pendingAfter([{ text: "1", at: T0 - 6000 }, { text: "2", at: T0 - 10 }], null, T0).length === 1);
+// A secret copied again from the history stays a secret (Greptile on #393).
+const kept1 = add([], asCode(otp, P("482913", T0 - 300), T0)).list;
+const reCopy = fromCapture({ type: "text", kind: "text", text: "482913" }, T0 + 20000, "", 11);
+const kept2 = add(kept1, reCopy).list;
+ok("a code copied again from the history stays a secret, and is never written down", kept2.length === 1 && kept2[0].kind === "secret" && toFile(kept2, false).indexOf("482913") < 0);
 
 // New on top; the same again moves up, keeping its pin and first app.
 let list = [];
@@ -184,7 +196,7 @@ check "a key is masked in its row and kept out of sight until asked" bash -c 'gr
 check "words are shown as plain text, never as markup" bash -c '! grep -qE "textFormat: Text\\.(RichText|StyledText)" "$1" "$2"' _ "$V" "$ROOT/shell/launcher/KindTile.qml"
 check "SUPER+V opens the Clipboard tab, and the keys list says so" bash -c 'python3 -c "import json,sys; a=[x for x in json.load(open(sys.argv[1]))[\"actions\"] if x.get(\"id\")==\"menu:clipboard\"]; sys.exit(0 if a and a[0][\"key\"]==[\"SUPER\",\"V\"] and a[0][\"do\"]==\"shell:menu clipboard\" else 1)" "$1" && grep -qF "| \`SUPER+V\` | \`menu:clipboard\` |" "$2"' _ "$ROOT/system/usr/share/simurvan/actions.json" "$ROOT/docs/KEYBINDINGS.md"
 check "simurvan clip is a command" bash -c 'grep -qF "Clip(ClipCmd)," "$1" && grep -qF "ClipCmd::Capture { what } => clip::capture_cmd(&what)," "$1"' _ "$ROOT/crates/simurvan-cli/src/main.rs"
-check "ADR 0334: a notification's Copy tells the history first, and the history keeps that copy as a secret" bash -c 'grep -A3 -F "function copy(text) {" "$1" | grep -qF "Clipboard.expectCode(text);" && grep -qF "const e = Logic.asCode(Logic.fromCapture(v, Date.now(), from, root.nextId++), root.codeCopied, Date.now());" "$2" && grep -qF "root.codeCopied = { text: String(text), at: Date.now() };" "$2"' _ "$ROOT/shell/services/Notifications.qml" "$S"
+check "ADR 0334: a notification's Copy tells the history first, and the history keeps each such copy as a secret" bash -c 'grep -A3 -F "function copy(text) {" "$1" | grep -qF "Clipboard.expectCode(text);" && grep -qF "const e = Logic.asCode(got, root.codesCopied, now);" "$2" && grep -qF "root.codesCopied = Logic.pendingAfter(root.codesCopied, got, now);" "$2" && grep -qF ".concat([{ text: String(text), at: now }]);" "$2"' _ "$ROOT/shell/services/Notifications.qml" "$S"
 check "ADR 0334: the record is written and indexed, and the CHANGELOG says it" bash -c 'ls "$1"/docs/adr/0334-*.md >/dev/null 2>&1 && grep -qF "0334-" "$1/docs/adr/README.md" && grep -qF "ADR 0334" "$1/CHANGELOG.md"' _ "$ROOT"
 check "ADR 0329: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0329-what-you-copied.md" ]] && grep -qF "0329-what-you-copied.md" "$1/docs/adr/README.md"' _ "$ROOT"
 

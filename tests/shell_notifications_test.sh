@@ -93,6 +93,18 @@ ok("0334: Japanese, full-width digits", c("", "コード：４８２９１３") 
 ok("0334: Chinese", c("", "您的验证码是482913") === '["482913"]');
 ok("0334: Korean", c("", "인증번호 [482913]") === '["482913"]');
 ok("0334: an English tracking code is not a code", c("Shop", "Your tracking code 48291301") === '[]');
+ok("0334: a bank named Melli in the summary does not hide its code", c("بانک ملی", "رمز پویا: ۴۸۲۹۱۳") === '["482913"]');
+ok("0334: National Bank in the words does not hide the code", c("Bank", "National Bank: your code is 482913") === '["482913"]');
+ok("0334: VSCode is a name, not a code word", c("", "VSCode build 104512 is ready") === '[]');
+ok("0334: Xcode is a name, not a code word", c("", "Xcode build 20250 is ready") === '[]');
+ok("0334: a summary that names a code heads only the body's first sentence", c("Security code", "Sent at 10:00. Order 482913") === "[]" && c("Bank Melli", "482913") === "[]");
+ok("0334: Unicode is not a code word", c("", "Unicode 15.1 update 104512") === '[]');
+ok("0334: a tracking code after another code word is still not a code", c("", "OTP 482913. Tracking code 123456") === '["482913"]');
+ok("0334: ... in the same sentence too", c("", "OTP 482913 tracking code 123456") === '["482913"]');
+ok("0334: an English bill code is not a code", c("", "Bill code 482913") === '[]');
+ok("0334: border is not order", c("", "Your border code is 482913") === '["482913"]');
+ok("0334: a Persian national code is not a code", c("", "کد ملی ۰۰۱۲۳۴۵۶") === '[]');
+ok("0334: an order number beside a code is not the code", c("Ali", "Order 77881234 shipped, code 482913") === '["482913"]');
 
 // When a card waits.
 const st = (o) => Object.assign({ dnd: false, scheduleOn: false, from: "22:00", to: "07:00", now: 12 * 60, fullscreen: false }, o);

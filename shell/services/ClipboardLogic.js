@@ -46,15 +46,25 @@ function fromCapture(line, now, from, id) {
 
 // ADR 0334: a one-time code the shell itself just copied (a notification's
 // Copy) is a secret here: shown masked, never written down, gone after a
-// minute. `expect` is { text, at } from Notifications.copy; the copy that
-// comes back from the clipboard within CODE_MS with the same words is it.
+// minute. `pending` is the list of { text, at } that Notifications.copy
+// left, one per copy, so a second copy never takes the first one's place;
+// the copy that comes back from the clipboard within CODE_MS with the same
+// words is one of them.
 const CODE_MS = 5000;
-function asCode(e, expect, now) {
-    if (!e || e.type !== "text" || !expect || typeof expect.text !== "string" || expect.text === "")
-        return e;
-    if (e.text.trim() !== expect.text || now - expect.at > CODE_MS || now < expect.at)
-        return e;
-    return Object.assign({}, e, { kind: "secret" });
+function codeFor(e, pending, now) {
+    if (!e || e.type !== "text" || !Array.isArray(pending))
+        return -1;
+    const t = e.text.trim();
+    return pending.findIndex(p => p && typeof p.text === "string" && p.text !== "" && p.text === t && now >= p.at && now - p.at <= CODE_MS);
+}
+function asCode(e, pending, now) {
+    return codeFor(e, pending, now) < 0 ? e : Object.assign({}, e, { kind: "secret" });
+}
+// The copies still on their way after `e` came back: the one it was, and
+// any older than CODE_MS, are gone.
+function pendingAfter(pending, e, now) {
+    const i = codeFor(e, pending, now);
+    return (pending || []).filter((p, j) => j !== i && p && now >= p.at && now - p.at <= CODE_MS);
 }
 
 // A new copy on top. The same thing copied again moves up, keeping its pin.
@@ -65,6 +75,10 @@ function add(list, e, limit) {
     const k = key(e);
     const old = list.find(x => key(x) === k);
     const top = old ? Object.assign({}, e, { id: old.id, pinned: old.pinned, pinnedAt: old.pinnedAt, from: old.from || e.from }) : e;
+    // A secret copied again (from the history, or the same words within
+    // its minute) stays a secret: never written down (ADR 0334).
+    if (old && old.kind === "secret" && top.type === "text")
+        top.kind = "secret";
     // Files copied as a list stay files when the same words come again.
     if (old && old.mime && !top.mime)
         top.mime = old.mime;
