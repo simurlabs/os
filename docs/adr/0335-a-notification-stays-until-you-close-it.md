@@ -49,6 +49,7 @@ word.
   rest, as before.
 - Real renders at scale 1 (night) and 2 (porcelain), with a Persian and
   an English card, hovered and not, and a deck of four Telegram cards
-  closed, opened under the pointer and shut again, were reviewed.
+  closed, opened under the pointer and shut again, with the bar at the
+  bottom and on top, were reviewed.
 - Not checked: real hardware; a sender that floods transient-less cards
   (the three-card limit and the line for the rest hold the corner).

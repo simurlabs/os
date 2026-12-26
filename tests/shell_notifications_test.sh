@@ -214,6 +214,7 @@ ok("0335: a closed deck: the newest in front, two edges behind it, the rest not 
 ok("0335: cards slide between closed and open (y, width and the deck's height animate)", toasts.count("NumberAnimation { duration: Theme.motion * 2; easing.type: Easing.OutCubic }") >= 3)
 ok("0335: a tucked card takes no click, and the card pointed at is read in the window's coordinates against where it is now", "enabled: !card.tucked" in toasts and "deck.inside(over.point.scenePosition, x, y, width, height)" in toasts)
 ok("0335: the window keeps the corner's whole height, so its own corner never moves under a still pointer; only the cards take the pointer", "implicitHeight: Math.max(1, modelData.height - barHeight - 24)" in toasts and "mask: Region { item: stack }" in toasts)
+ok("0335: with the bar on top the decks hang from the top and open downward, newest nearest the bar", "y: Ui.barOnTop ? offset : deck.height - offset - height" in toasts and "y: Ui.barOnTop ? 0 : parent.height - height" in toasts and "readonly property var order: Ui.barOnTop ? win.shown : win.shown.slice().reverse()" in toasts)
 ok("0335: the record is written and indexed, and the CHANGELOG says it", any(n.startswith("0335-") for n in os.listdir(os.path.join(root, "docs/adr"))) and "0335-" in read("docs/adr/README.md") and "ADR 0335" in read("CHANGELOG.md"))
 page = read("shell/panels/pages/NotificationsPage.qml")
 ok("0207: the answer first: how many are new, large, and from how many apps", '" new"' in page and "22 * Appearance.textScale" in page and '" from " + root.appCount' in page)
