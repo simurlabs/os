@@ -40,6 +40,7 @@ fprintd-enroll	fprintd	fprintd
 fprintd-list	fprintd	fprintd
 fwupdmgr	fwupd	fwupd
 getent	glibc	base
+git	git	git
 greetd	greetd	greetd
 grep	grep	base
 grim	grim	grim

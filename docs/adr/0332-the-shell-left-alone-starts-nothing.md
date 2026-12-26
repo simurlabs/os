@@ -3,7 +3,7 @@
 - Status: proposed (2026-12-26)
 - Date: 2026-12-26
 - Builds on: ADR 0312 (the menu starts no program on open), ADR 0036 (live Wi-Fi and power profile in the shell), ADR 0195 (Appearance, By hour)
-- Changes: `crates/simurvan-cli/src/status_wake.rs` (new), `crates/simurvan-cli/src/shell_cmds.rs` (`status`), `crates/simurvan-status/src/lib.rs` (`Helpers`, `read_with`), `shell/services/Projects.qml`, `shell/services/Appearance.qml`, `shell/services/AppearanceLogic.js` (new), `tests/shell_idle_test.sh` (new), `.github/workflows/ci.yml`
+- Changes: `crates/simurvan-cli/src/status_wake.rs` (new), `crates/simurvan-cli/src/shell_cmds.rs` (`status`), `crates/simurvan-status/src/lib.rs` (`Helpers`, `read_with`), `shell/services/Projects.qml`, `shell/services/Appearance.qml`, `shell/services/AppearanceLogic.js` (new), `tests/shell_idle_test.sh` (new), `.github/workflows/ci.yml`, `packaging/programs.tsv` (git, from the install's developer set, now that the shell asks it where a project keeps HEAD)
 
 ## Context
 
