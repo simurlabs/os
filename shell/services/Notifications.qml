@@ -317,9 +317,12 @@ Singleton {
         root.markRead(key);
         root.expireCard(key);
     }
-    // A code goes to the clipboard; the card says it is copied.
+    // A code goes to the clipboard; the card says it is copied. The
+    // clipboard's history keeps it as a secret (ADR 0334): masked, never
+    // written down, gone after a minute, as a code should be.
     property string copied: ""
     function copy(text) {
+        Clipboard.expectCode(text);
         Quickshell.execDetached(["wl-copy", "--", text]);
         root.copied = text;
         copiedReset.restart();

@@ -81,25 +81,187 @@ function plain(markup) {
 // A number with no such word near it (an order, a port, "412 passed") is
 // never offered: a wrong guess is worse than none. "VS Code" and other
 // names ending in a capital "Code" are names, not a code.
-var CODE_WORDS = /(verification code|security code|login code|sign-in code|one-time (?:pass)?code|passcode|confirmation code|auth(?:entication)? code|\bOTP\b|\bPIN\b|\bcode\b)/gi;
+//
+// ADR 0334: the words in the languages people get codes in, not English
+// alone (Persian and Arabic first, and the larger European and Asian
+// ones), and the digits as they are written there: Persian, Arabic and
+// full-width digits are read as the plain 0 to 9 (U+06F0, U+0660, U+FF10
+// onwards), and the
+// code copied is always the plain digits a sign-in field takes. A number
+// a word names as something else (a parcel's tracking code, a national
+// or postal code, an order) is never offered.
+var CODE_WORDS = new RegExp([
+    // English.
+    "verification code", "security code", "login code", "sign-in code", "one-time (?:pass)?code",
+    "one-time password", "passcode", "confirmation code", "auth(?:entication)? code", "\\bOTP\\b", "\\bPIN\\b", "\\b2FA\\b", "\\bcode\\b",
+    // Persian and Arabic: "code" with either kaf, and "ramz" (a bank's
+    // dynamic password is "ramz-e pouya"), as escapes: the shell's own text
+    // is English (ADR 0190).
+    "\u06A9\u062F", "\u0643\u062F", "\u0631\u0645\u0632", "\u0643\u0648\u062F",
+    // German, Dutch and Scandinavian compounds, only those that mean a
+    // code to type (never any word ending in -code: Xcode, Unicode, a
+    // barcode are not one), and Turkish and Polish kod.
+    "\\b(?:verifizierungs|bestätigungs|sicherheits|authentifizierungs|anmelde|einmal|login|verificatie|bevestigings|beveiligings|inlog|eenmalige ?)code\\b",
+    "\\b(?:verifierings|bekräftelse|engångs|säkerhets|bekreftelses|engangs|sikkerhets|sikkerheds|bekræftelses|verifikations|login)kod(?:e|en)?\\b",
+    "\\b[Kk]od(?:e|en|u|unuz|unuzu)?\\b",
+    // Spanish, Portuguese, Italian, French (the word "code" itself is above).
+    "c[óo]digo", "\\bcodice\\b",
+    // Russian and the Cyrillic ones.
+    "код", "пароль",
+    // Chinese, Japanese, Korean.
+    "验证码", "驗證碼", "校验码", "动态码", "认证码", "コード", "確認番号", "認証番号", "인증번호", "인증 번호", "인증코드"
+].join("|"), "gi");
 
-function codes(summary, body) {
-    var text = plain(summary) + "\n" + plain(body);
+// Words that name a number as something other than a code to type, as
+// whole words: in Persian tracking, follow-up, national (only as "code" or
+// "number" of it: Bank Melli is a bank), postal, order, parcel, bill,
+// subscription; and the English ones (only "national id", never National
+// Bank; "order", never "border").
+var NOT_A_CODE = /(\u0631\u0647\u06AF\u06CC\u0631\u06CC|\u067E\u06CC\u06AF\u06CC\u0631\u06CC|(?:\u06A9\u062F|\u0634\u0645\u0627\u0631\u0647)\s*\u0645\u0644\u06CC|\u067E\u0633\u062A\u06CC|\u0633\u0641\u0627\u0631\u0634|\u0645\u0631\u0633\u0648\u0644\u0647|\u0642\u0628\u0636|\u0627\u0634\u062A\u0631\u0627\u06A9|\b(?:tracking|postal|post ?code|zip|order|bill|billing|invoice|reference|ref|parcel|shipment|customer|national (?:id|code|number|insurance))\b)/gi;
+
+// Persian card, account and amount; Persian and Arabic rial, toman.
+var NOT_A_NUMBER_BEFORE = /(\u06A9\u0627\u0631\u062A|\u062D\u0633\u0627\u0628|\u0645\u0628\u0644\u063A|card|account|ending(?: in)?|amount|\*{2,}|[x×]{2,}|[$€£])\s*[:：]?\s*$/i;
+var NOT_A_NUMBER_AFTER = /^\s*(\u0631\u06CC\u0627\u0644|\u062A\u0648\u0645\u0627\u0646|\u0631\u064A\u0627\u0644|rial|toman|usd|eur|dollars?|[$€£]|:\d\d)/i;
+
+// Persian, Arabic and full-width digits as the plain digits 0 to 9.
+function asciiDigits(text) {
+    return String(text).replace(/[\u06F0-\u06F9\u0660-\u0669\uFF10-\uFF19]/g, function (d) {
+        var c = d.charCodeAt(0);
+        return String.fromCharCode(48 + (c >= 0xFF10 ? c - 0xFF10 : c >= 0x06F0 ? c - 0x06F0 : c - 0x0660));
+    });
+}
+
+// Every match of `re` in `s` as [start, end].
+function spans(re, s) {
     var out = [];
     var m;
-    CODE_WORDS.lastIndex = 0;
-    while ((m = CODE_WORDS.exec(text)) !== null) {
-        var at = m.index;
-        var word = m[0];
-        if (/^Code$/.test(word)) {
-            var before = text.slice(Math.max(0, at - 24), at);
-            if (/[A-Z][A-Za-z0-9]*\s+$/.test(before) && !/\b(?:[Yy]our|[Tt]he|[Uu]se|[Ee]nter)\s+$/.test(before)) continue;
+    re.lastIndex = 0;
+    while ((m = re.exec(s)) !== null) {
+        if (m[0] === "") { re.lastIndex++; continue; }
+        out.push([m.index, m.index + m[0].length]);
+    }
+    return out;
+}
+
+// Whether the word at `at` is the end of a longer word of its own script
+// (the Persian and Russian words for barcode end in theirs): the letters
+// of that script just before it (Arabic-script letters and the zero-width
+// non-joiner, or Cyrillic letters). The Arabic article and the
+// prepositions joined to it are not such a word: al-ramz, bil-kod and
+// lil-ramz are the word itself ("\u0627\u0644\u0631\u0645\u0632: 482913").
+var ARABIC_ARTICLE = ["\u0627\u0644", "\u0628\u0627\u0644", "\u0648\u0627\u0644", "\u0641\u0627\u0644", "\u0643\u0627\u0644", "\u0644\u0644", "\u0648\u0628\u0627\u0644", "\u0641\u0628\u0627\u0644"];
+var ARTICLE_MAX = ARABIC_ARTICLE.reduce(function (m, a) { return Math.max(m, a.length); }, 0);
+function insideWord(s, at) {
+    var arabic = function (x) { return (x >= 0x0620 && x <= 0x064A) || (x >= 0x066E && x <= 0x06D3) || (x >= 0x06FA && x <= 0x06FF) || x === 0x200C; };
+    var cyrillic = function (x) { return x >= 0x0400 && x <= 0x04FF; };
+    var c = s.charCodeAt(at);
+    var same = arabic(c) ? arabic : (cyrillic(c) ? cyrillic : null);
+    if (!same) return false;
+    // Back at most one letter past the longest article form: a longer run
+    // is a longer word whatever it holds, so the walk never grows with
+    // the text (one word of 20,000 code words is read at once).
+    var from = at;
+    while (from > 0 && at - from <= ARTICLE_MAX && same(s.charCodeAt(from - 1))) from--;
+    if (from === at) return false;
+    if (at - from > ARTICLE_MAX) return true;
+    return !(same === arabic && ARABIC_ARTICLE.indexOf(s.slice(from, at)) >= 0);
+}
+
+// In `list`, sorted by its field `f`: the last index whose field is at
+// most `v` (-1 when none), and the first whose field is at least `v`.
+function lastAtMost(list, f, v) {
+    var lo = 0, hi = list.length - 1, at = -1;
+    while (lo <= hi) {
+        var mid = (lo + hi) >> 1;
+        if (list[mid][f] <= v) { at = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    return at;
+}
+function firstAtLeast(list, f, v) {
+    var lo = 0, hi = list.length;
+    while (lo < hi) {
+        var mid = (lo + hi) >> 1;
+        if (list[mid][f] < v) lo = mid + 1; else hi = mid;
+    }
+    return lo;
+}
+
+// ADR 0334: each number is named by the words of its own sentence (the
+// summary is a sentence of its own, so a sender's name never names the
+// body's numbers): by the nearest naming words before it, else the
+// nearest after it ("G-482913 is your code"). It is a code only when
+// those are code words, within 40 characters. A code word in a phrase
+// that names something else ("tracking code", "national code") names
+// that, not a code.
+function codes(summary, body) {
+    var text = asciiDigits(plain(summary) + "\n" + plain(body));
+    var out = [];
+    var sentences = text.split(/[\n.!?\u061F\u3002\uFF01\uFF1F]+/);
+    // A sentence that is only a code's name, with no number in it (a
+    // summary "Security code", a line "Your verification code is:"), heads
+    // the next sentence when that one names nothing: the code on the line
+    // below its label is its code.
+    var headed = false;
+    for (var si = 0; si < sentences.length && out.length < 2; si++) {
+        // Spaces as one: a run of them (a laid-out message, "Tracking
+        // code") is one gap, so two words are next to each other whatever
+        // the spaces between, and that is read without scanning the run.
+        var s = sentences[si].replace(/\s+/g, " ");
+        var nots = spans(NOT_A_CODE, s);
+        var words = spans(CODE_WORDS, s);
+        var names = [];   // [start, end, isCode]
+        // The naming words, both lists sorted and each without overlaps:
+        // one pass with a pointer finds the naming word before each code
+        // word and the one at or after it, so a long body costs a line's
+        // time per word, never words times naming words.
+        var p = 0;
+        for (var w = 0; w < words.length; w++) {
+            var a = words[w][0], b = words[w][1];
+            // Inside a longer word of its own script it is not the word
+            // ("barcode" in Persian and Russian ends in theirs).
+            if (insideWord(s, a)) continue;
+            if (/^Code$/.test(s.slice(a, b))) {
+                var before = s.slice(Math.max(0, a - 24), a);
+                if (/[A-Z][A-Za-z0-9]*\s+$/.test(before) && !/\b(?:[Yy]our|[Tt]he|[Uu]se|[Ee]nter|Ihr|Ihren|Dein|Deinen|Votre|Ton|Su|Tu|Seu|Il|Le|Uw|Je|Din)\s+$/.test(before)) continue;
+            }
+            while (p < nots.length && nots[p][1] <= a) p++;
+            // Its own phrase: a naming word touching it, with only spaces
+            // between ("tracking code", "national code"), or overlapping it.
+            var pb = p > 0 ? nots[p - 1] : null;
+            var pn = p < nots.length ? nots[p] : null;
+            // (With spaces as one, "touching" is no gap or a single space.)
+            var named = (pb !== null && (a === pb[1] || (a - pb[1] === 1 && s.charAt(pb[1]) === " ")))
+                || (pn !== null && pn[0] < b)
+                || (pn !== null && (pn[0] === b || (pn[0] - b === 1 && s.charAt(b) === " ")));
+            names.push([a, b, !named]);
         }
-        var near = text.slice(Math.max(0, at - 40), Math.min(text.length, at + word.length + 40));
+        for (var k = 0; k < nots.length; k++) names.push([nots[k][0], nots[k][1], false]);
+        if (s.trim() !== "") {
+            // The next heading comes from this sentence's own words only:
+            // a heading carried in serves one sentence and is not renewed.
+            var heads = names.length > 0 && names.every(function (n) { return n[2]; }) && !/\d/.test(s);
+            if (headed && names.length === 0)
+                names.push([0, 0, true]);
+            headed = heads;
+        }
+        if (!names.some(function (n) { return n[2]; })) continue;
+        var byEnd = names.slice().sort(function (x, y) { return x[1] - y[1]; });
+        var byStart = names.slice().sort(function (x, y) { return x[0] - y[0]; });
         var re = /(?:^|[^A-Za-z0-9-])((?:[A-Z]-)?\d{3}[ -]\d{3}|(?:[A-Z]-)?\d{4,8}|(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6,8})(?![A-Za-z0-9])/g;
         var c;
-        while ((c = re.exec(near)) !== null) {
+        while ((c = re.exec(s)) !== null && out.length < 2) {
             var raw = c[1];
+            var from = c.index + c[0].length - raw.length;
+            var to = from + raw.length;
+            // A number the words beside it name: a card's last digits, an
+            // amount, a time ("card 5678", "**5678", "20000 rials").
+            if (NOT_A_NUMBER_BEFORE.test(s.slice(Math.max(0, from - 14), from)) || NOT_A_NUMBER_AFTER.test(s.slice(to, to + 10))) continue;
+            var pi = lastAtMost(byEnd, 1, from);
+            var ni = firstAtLeast(byStart, 0, to);
+            var prev = pi >= 0 ? byEnd[pi] : null;
+            var next = ni < byStart.length ? byStart[ni] : null;
+            var by = prev && from - prev[1] <= 40 ? prev : (next && next[0] - to <= 40 ? next : null);
+            if (!by || !by[2]) continue;
             var val = raw.replace(/^[A-Z]-/, "").replace(/[ -]/g, "");
             // A year next to the word is a date, not a code.
             if (/^(19|20)\d\d$/.test(val)) continue;
