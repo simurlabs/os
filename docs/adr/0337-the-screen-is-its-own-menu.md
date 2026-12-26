@@ -30,6 +30,12 @@ right click on it.
    Rotation, then (with two or more screens) Use this screen, its own
    Brightness, Main screen, Shows. Esc, its x, or another click on the
    tile closes it. It takes the keyboard on its first row when it opens.
+   By keyboard: Enter (when no change waits), Menu or Shift+F10 on the
+   map opens it; Down and Tab walk its rows, Left and Right pick, Enter
+   tries, Esc closes it and gives the keys back to the map.
+7. **Every choice on one line.** A chip is as wide as its word; when the
+   words do not fit, the chips share the line and a long word is cut
+   short. Rotation reads Normal, Right, Flipped, Left.
 3. **A right click on a screen's empty desktop opens that screen's card.**
    Only the right button; every other click on the desktop stays the
    compositor's.
