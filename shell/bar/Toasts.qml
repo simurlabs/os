@@ -12,10 +12,15 @@ import "../services/Notify.js" as Notify
 // rest. A square card: the app's icon, its name and when, the summary, the
 // body (bold, italic, links; nothing else is drawn), a code to copy when
 // the words say it is a code, the sender's buttons and its reply field.
-// A line along the edge runs out with the card's time; hovering holds it.
-// Click: the sender's own action; right click: close. Critical cards stay
-// until closed, with a red edge. Everything here is also in the centre
-// (SUPER+CTRL+I), which the keyboard reaches.
+// ADR 0335: a card stays until it is closed: right click, its close
+// button (shown while the pointer is on the card), its action, or the
+// sender closing it; only a transient one goes by itself, with no line
+// counting down. Its edge is the windows' border (the theme's inactive
+// window colour at the window border's width), the accent while the
+// pointer is on it, as a window takes focus; red when critical. Words
+// that read right to left are written from the right, in the Persian
+// type. Click: the sender's own action. Everything here is also in the
+// centre (SUPER+CTRL+I), which the keyboard reaches.
 PanelWindow {
     id: win
     required property var modelData
@@ -95,16 +100,17 @@ PanelWindow {
         property int key: -1
         readonly property var row: Notifications.find(key)
         readonly property bool critical: !!row && row.urgency === 2
-        readonly property int life: row ? Notify.timeoutFor(row) : 5000
-        // 1 when it arrives, 0 when its time is up.
-        property real remaining: 1
+        readonly property int life: row ? Notify.timeoutFor(row) : 0
 
         visible: row !== null
         implicitHeight: body.implicitHeight + 28
         color: Theme.surface
-        // No line around it (ADR 0247); a line of danger only when critical.
-        border.color: Theme.danger
-        border.width: critical ? 2 : 0
+        // The windows' own border (ADR 0335): the inactive window colour at
+        // the window border's width, the accent under the pointer, red when
+        // critical.
+        border.color: critical ? Theme.danger : (hover.hovered ? Theme.accent : Theme.border)
+        border.width: Theme.windowBorder
+        Behavior on border.color { ColorAnimation { duration: Theme.motion } }
         Accessible.role: Accessible.AlertMessage
         Accessible.name: row ? row.app + ": " + row.summary + ". " + row.text : ""
 
@@ -112,15 +118,14 @@ PanelWindow {
         Component.onCompleted: opacity = 1
         Behavior on opacity { NumberAnimation { duration: Theme.motion } }
 
-        NumberAnimation on remaining {
-            id: countdown
+        // A transient card goes by itself; the pointer on it or its reply
+        // field in use holds it. No line counts it down.
+        Timer {
+            id: passing
+            interval: Math.max(1, card.life)
             running: card.life > 0 && !hover.hovered && !reply.input.activeFocus
-            from: 1
-            to: 0
-            duration: card.life
-            onFinished: if (card.remaining <= 0) Notifications.expireCard(card.key)
+            onTriggered: Notifications.expireCard(card.key)
         }
-        onLifeChanged: { remaining = 1; countdown.restart(); }
 
         HoverHandler { id: hover }
         MouseArea {
@@ -131,16 +136,6 @@ PanelWindow {
                 if (m.button === Qt.RightButton) Notifications.dismiss(card.key);
                 else Notifications.activate(card.key);
             }
-        }
-
-        // The time left, along the edge on the bar's side.
-        Rectangle {
-            visible: card.life > 0
-            x: 0
-            y: Ui.barOnTop ? 0 : parent.height - height
-            height: 2
-            width: parent.width * card.remaining
-            color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0.55)
         }
 
         Item {
@@ -182,15 +177,21 @@ PanelWindow {
                         color: Theme.muted
                     }
                     Item { width: parent.width - appName.width - when.width - close.width - 18; height: 1 }
+                    // Shown while the pointer is on the card; its place is
+                    // kept, so nothing moves when it shows.
                     IconButton {
                         id: close
                         name: "x"
                         size: 14
                         label: "Close"
+                        opacity: hover.hovered ? 1 : 0
+                        enabled: hover.hovered
+                        Behavior on opacity { NumberAnimation { duration: Theme.motion } }
                         onClicked: Notifications.dismiss(card.key)
                     }
                 }
                 Label {
+                    readonly property bool rtl: Notify.rtl(text)
                     width: parent.width
                     visible: text !== ""
                     text: card.row ? card.row.summary : ""
@@ -198,9 +199,12 @@ PanelWindow {
                     wrapMode: Text.Wrap
                     maximumLineCount: 2
                     elide: Text.ElideRight
+                    font.family: rtl ? Theme.fontFa : Theme.font
+                    horizontalAlignment: rtl ? Text.AlignRight : Text.AlignLeft
                     color: card.critical ? Theme.danger : Theme.text
                 }
                 Text {
+                    readonly property bool rtl: card.row !== null && Notify.rtl(card.row.text)
                     width: parent.width
                     visible: text !== ""
                     text: card.row ? card.row.html : ""
@@ -208,8 +212,10 @@ PanelWindow {
                     wrapMode: Text.Wrap
                     maximumLineCount: 4
                     elide: Text.ElideRight
-                    font.family: Theme.font
+                    font.family: rtl ? Theme.fontFa : Theme.font
                     font.pixelSize: 13
+                    lineHeight: rtl ? 1.15 : 1
+                    horizontalAlignment: rtl ? Text.AlignRight : Text.AlignLeft
                     color: Theme.subtext
                     linkColor: Theme.accent
                     onLinkActivated: link => Notifications.openLink(Notify.safeUrl(link))

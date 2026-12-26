@@ -86,10 +86,14 @@ ok("0194: a full-screen app holds a card", N.quietReason({ urgency: 1 }, st({ fu
 ok("0194: critical shows over a full-screen app", N.quietReason({ urgency: 2 }, st({ fullscreen: true })) === "");
 
 // How long a card stays.
-ok("0194: critical stays until dismissed", N.timeoutFor({ urgency: 2, summary: "", body: "", expire: 3000 }) === 0);
-ok("0194: a short card stays 5 s", N.timeoutFor({ urgency: 1, summary: "Hi", body: "", expire: -1 }) === 5000);
-ok("0194: a long card stays longer, at most 12 s", N.timeoutFor({ urgency: 1, summary: "", body: "x".repeat(500), expire: -1 }) === 12000);
-ok("0194: a sender's timeout is kept between 2 and 30 s", N.timeoutFor({ urgency: 1, summary: "", body: "", expire: 500 }) === 2000 && N.timeoutFor({ urgency: 1, summary: "", body: "", expire: 90000 }) === 30000);
+ok("0335: a card stays until it is closed, whatever its sender's time", N.timeoutFor({ urgency: 1, summary: "Hi", body: "", expire: 5000 }) === 0 && N.timeoutFor({ urgency: 1, summary: "Hi", body: "", expire: -1 }) === 0);
+ok("0335: critical stays until dismissed", N.timeoutFor({ urgency: 2, transient: true, summary: "", body: "", expire: 3000 }) === 0);
+ok("0335: a transient card goes: 5 s when short, longer when long, at most 12 s", N.timeoutFor({ urgency: 1, transient: true, summary: "Hi", body: "", expire: -1 }) === 5000 && N.timeoutFor({ urgency: 1, transient: true, summary: "", body: "x".repeat(500), expire: -1 }) === 12000);
+ok("0335: a transient card's sender time is kept between 2 and 30 s", N.timeoutFor({ urgency: 1, transient: true, summary: "", body: "", expire: 500 }) === 2000 && N.timeoutFor({ urgency: 1, transient: true, summary: "", body: "", expire: 90000 }) === 30000);
+ok("0335: Persian and Arabic words read right to left", N.rtl("کد تایید شما ۴۸۲۹۱۳") && N.rtl("رمز التحقق") && N.rtl("  ۱۲۳ پرداخت"));
+ok("0335: English and other left-to-right words do not", !N.rtl("Your build passed") && !N.rtl("Привет") && !N.rtl("確認コード"));
+ok("0335: the first letter decides; numbers and marks do not", N.rtl("123 — سلام Hello") && !N.rtl("123 — Hello سلام") && !N.rtl("123 456") && !N.rtl(""));
+ok("0335: markup is not a letter", N.rtl("<b>سلام</b>"));
 
 // The centre.
 const r = (k, app, t, extra) => Object.assign({ key: k, app, summary: "s", body: "b", urgency: 1, time: t, read: false }, extra || {});
@@ -193,6 +197,12 @@ toasts = read("shell/bar/Toasts.qml")
 ok("0194: cards draw the body as StyledText (no images, no HTML beyond Notify.js)", "Text.StyledText" in toasts and "Notify.bodyHtml" in svc)
 ok("0194: a card's link goes through the safe check", "Notify.safeUrl(" in toasts)
 ok("0194: no corner is rounded in the cards or the centre", not re.search(r'radius:\s*[1-9]', toasts + read("shell/panels/pages/NotificationsPage.qml")))
+ok("0335: no line counts a card down, and only a transient card goes by itself", "NumberAnimation on remaining" not in toasts and "card.remaining" not in toasts and "running: card.life > 0 && !hover.hovered && !reply.input.activeFocus" in toasts and "onTriggered: Notifications.expireCard(card.key)" in toasts)
+ok("0335: right click closes a card", "if (m.button === Qt.RightButton) Notifications.dismiss(card.key);" in toasts)
+ok("0335: the close button shows only while the pointer is on the card, keeping its place", "opacity: hover.hovered ? 1 : 0" in toasts and "enabled: hover.hovered" in toasts)
+ok("0335: the edge is the windows' border: inactive colour at the window border's width, accent under the pointer, red when critical", "border.color: critical ? Theme.danger : (hover.hovered ? Theme.accent : Theme.border)" in toasts and "border.width: Theme.windowBorder" in toasts)
+ok("0335: words that read right to left are written from the right in the Persian type", toasts.count("horizontalAlignment: rtl ? Text.AlignRight : Text.AlignLeft") == 2 and toasts.count("font.family: rtl ? Theme.fontFa : Theme.font") == 2)
+ok("0335: the record is written and indexed, and the CHANGELOG says it", any(n.startswith("0335-") for n in os.listdir(os.path.join(root, "docs/adr"))) and "0335-" in read("docs/adr/README.md") and "ADR 0335" in read("CHANGELOG.md"))
 page = read("shell/panels/pages/NotificationsPage.qml")
 ok("0207: the answer first: how many are new, large, and from how many apps", '" new"' in page and "22 * Appearance.textScale" in page and '" from " + root.appCount' in page)
 ok("0207: the summary says why cards wait (do not disturb, quiet hours, full screen)", '"dnd": "Do not disturb is on' in page and '"quiet hours":' in page and '"full screen":' in page)

@@ -141,14 +141,31 @@ function quietReason(row, state) {
     return "";
 }
 
-// How long a card stays (ms); 0 is until dismissed. Critical stays. A
-// sender's own timeout is kept between 2 and 30 s; otherwise long enough
-// to read: 5 s, and 50 ms more per character past 60, up to 12 s.
+// How long a card stays (ms); 0 is until dismissed. ADR 0335: a card
+// stays until it is closed (a right click, its close button, its action,
+// or the sender closing it), so a message is never gone before it was
+// read. Only a card its sender marks transient (a passing note it asks
+// not to be kept: a track change, a volume step) goes by itself: after
+// its sender's time, kept between 2 and 30 s, or long enough to read:
+// 5 s, and 50 ms more per character past 60, up to 12 s.
 function timeoutFor(row) {
-    if (row.urgency === 2) return 0;
+    if (!row.transient || row.urgency === 2) return 0;
     if (row.expire > 0) return Math.max(2000, Math.min(30000, row.expire));
     var len = plain(row.summary).length + plain(row.body).length;
     return Math.min(12000, 5000 + Math.max(0, len - 60) * 50);
+}
+
+// ADR 0335: whether words read right to left: their first letter that has
+// a direction is Arabic-script or Hebrew. A card writes such words from
+// the right, in the Persian type; numbers, marks and spaces decide nothing.
+function rtl(text) {
+    var t = plain(text);
+    for (var i = 0; i < t.length; i++) {
+        var c = t.charCodeAt(i);
+        if ((c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF)) return true;
+        if ((c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A) || (c >= 0xC0 && c <= 0x024F) || (c >= 0x0370 && c <= 0x052F) || (c >= 0x3040 && c <= 0x9FFF) || (c >= 0xAC00 && c <= 0xD7AF)) return false;
+    }
+    return false;
 }
 
 // ------------------------------------------------------------ the centre

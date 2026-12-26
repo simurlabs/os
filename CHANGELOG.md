@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (A notification stays until you close it; ADR 0335)
+
+- A notification card stays in the corner until you close it (right click, its close button or its action); only a card its sender marks as passing goes by itself, and no line counts down. The close button shows when the pointer is on the card. The card has the windows' border, the accent under the pointer. Persian and Arabic words are written from the right in Vazirmatn, English from the left in Inter.
+
 ### Changed (The bar first; ADR 0333)
 
 - The bar comes first after the login: the panels, the menu, the rooms, the OSD, the notification cards and the drive and password asks are made once the bar and the rail are on every screen (and the desktop's cover has gone), with the services that work unseen. In a headless compositor the bar's first frame comes in about 595 ms instead of 900 ms, with a narrower spread.
