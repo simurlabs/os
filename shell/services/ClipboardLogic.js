@@ -44,6 +44,19 @@ function fromCapture(line, now, from, id) {
     return e;
 }
 
+// ADR 0334: a one-time code the shell itself just copied (a notification's
+// Copy) is a secret here: shown masked, never written down, gone after a
+// minute. `expect` is { text, at } from Notifications.copy; the copy that
+// comes back from the clipboard within CODE_MS with the same words is it.
+const CODE_MS = 5000;
+function asCode(e, expect, now) {
+    if (!e || e.type !== "text" || !expect || typeof expect.text !== "string" || expect.text === "")
+        return e;
+    if (e.text.trim() !== expect.text || now - expect.at > CODE_MS || now < expect.at)
+        return e;
+    return Object.assign({}, e, { kind: "secret" });
+}
+
 // A new copy on top. The same thing copied again moves up, keeping its pin.
 // Past the limit the oldest unpinned go. Returns { list, dropped } where
 // `dropped` are the entries that left (their pictures may be swept).

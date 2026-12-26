@@ -81,10 +81,52 @@ function plain(markup) {
 // A number with no such word near it (an order, a port, "412 passed") is
 // never offered: a wrong guess is worse than none. "VS Code" and other
 // names ending in a capital "Code" are names, not a code.
-var CODE_WORDS = /(verification code|security code|login code|sign-in code|one-time (?:pass)?code|passcode|confirmation code|auth(?:entication)? code|\bOTP\b|\bPIN\b|\bcode\b)/gi;
+//
+// ADR 0334: the words in the languages people get codes in, not English
+// alone (Persian and Arabic first, and the larger European and Asian
+// ones), and the digits as they are written there: Persian, Arabic and
+// full-width digits are read as the plain 0 to 9 (U+06F0, U+0660, U+FF10
+// onwards), and the
+// code copied is always the plain digits a sign-in field takes. A number
+// a word names as something else (a parcel's tracking code, a national
+// or postal code, an order) is never offered.
+var CODE_WORDS = new RegExp([
+    // English.
+    "verification code", "security code", "login code", "sign-in code", "one-time (?:pass)?code",
+    "one-time password", "passcode", "confirmation code", "auth(?:entication)? code", "\\bOTP\\b", "\\bPIN\\b", "\\b2FA\\b", "\\bcode\\b",
+    // Persian and Arabic: "code" with either kaf, and "ramz" (a bank's
+    // dynamic password is "ramz-e pouya"), as escapes: the shell's own text
+    // is English (ADR 0190).
+    "\u06A9\u062F", "\u0643\u062F", "\u0631\u0645\u0632", "\u0643\u0648\u062F",
+    // German, Dutch, Scandinavian: words ending in -code or -kod(e).
+    "[A-Za-zÄÖÜäöüß]+code\\b", "\\bCode\\b", "\\b[Kk]od(?:e|en|u|unuz|unuzu)?\\b", "[A-Za-zåäöæø]+kod(?:e|en)?\\b",
+    // Spanish, Portuguese, Italian, French (the word "code" itself is above).
+    "c[óo]digo", "\\bcodice\\b",
+    // Russian and the Cyrillic ones.
+    "код", "пароль",
+    // Chinese, Japanese, Korean.
+    "验证码", "驗證碼", "校验码", "动态码", "认证码", "コード", "確認番号", "認証番号", "인증번호", "인증 번호", "인증코드"
+].join("|"), "gi");
+
+// Words that name a number as something other than a code to type: in
+// Persian tracking, follow-up, national, postal, order, parcel, bill,
+// subscription; and the English ones.
+var NOT_A_CODE = /(\u0631\u0647\u06AF\u06CC\u0631\u06CC|\u067E\u06CC\u06AF\u06CC\u0631\u06CC|\u0645\u0644\u06CC|\u067E\u0633\u062A\u06CC|\u0633\u0641\u0627\u0631\u0634|\u0645\u0631\u0633\u0648\u0644\u0647|\u0642\u0628\u0636|\u0627\u0634\u062A\u0631\u0627\u06A9|tracking|postal|zip|order|national|parcel|shipment)/i;
+
+// Persian card, account and amount; Persian and Arabic rial, toman.
+var NOT_A_NUMBER_BEFORE = /(\u06A9\u0627\u0631\u062A|\u062D\u0633\u0627\u0628|\u0645\u0628\u0644\u063A|card|account|ending(?: in)?|amount|\*{2,}|[x×]{2,}|[$€£])\s*[:：]?\s*$/i;
+var NOT_A_NUMBER_AFTER = /^\s*(\u0631\u06CC\u0627\u0644|\u062A\u0648\u0645\u0627\u0646|\u0631\u064A\u0627\u0644|rial|toman|usd|eur|dollars?|[$€£]|:\d\d)/i;
+
+// Persian, Arabic and full-width digits as the plain digits 0 to 9.
+function asciiDigits(text) {
+    return String(text).replace(/[\u06F0-\u06F9\u0660-\u0669\uFF10-\uFF19]/g, function (d) {
+        var c = d.charCodeAt(0);
+        return String.fromCharCode(48 + (c >= 0xFF10 ? c - 0xFF10 : c >= 0x06F0 ? c - 0x06F0 : c - 0x0660));
+    });
+}
 
 function codes(summary, body) {
-    var text = plain(summary) + "\n" + plain(body);
+    var text = asciiDigits(plain(summary) + "\n" + plain(body));
     var out = [];
     var m;
     CODE_WORDS.lastIndex = 0;
@@ -93,13 +135,22 @@ function codes(summary, body) {
         var word = m[0];
         if (/^Code$/.test(word)) {
             var before = text.slice(Math.max(0, at - 24), at);
-            if (/[A-Z][A-Za-z0-9]*\s+$/.test(before) && !/\b(?:[Yy]our|[Tt]he|[Uu]se|[Ee]nter)\s+$/.test(before)) continue;
+            if (/[A-Z][A-Za-z0-9]*\s+$/.test(before) && !/\b(?:[Yy]our|[Tt]he|[Uu]se|[Ee]nter|Ihr|Ihren|Dein|Deinen|Votre|Ton|Su|Tu|Seu|Il|Le|Uw|Je|Din)\s+$/.test(before)) continue;
         }
+        // The word and the few after it: "tracking code", in any of them.
+        var around = text.slice(Math.max(0, at - 16), Math.min(text.length, at + word.length + 12));
+        if (NOT_A_CODE.test(around)) continue;
         var near = text.slice(Math.max(0, at - 40), Math.min(text.length, at + word.length + 40));
         var re = /(?:^|[^A-Za-z0-9-])((?:[A-Z]-)?\d{3}[ -]\d{3}|(?:[A-Z]-)?\d{4,8}|(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6,8})(?![A-Za-z0-9])/g;
         var c;
         while ((c = re.exec(near)) !== null) {
             var raw = c[1];
+            // A number the words beside it name: a card's last digits, an
+            // amount, a time ("card 5678", "**5678", "20000 rials").
+            var from = c.index + c[0].length - raw.length;
+            var pre = near.slice(Math.max(0, from - 14), from);
+            var post = near.slice(from + raw.length, from + raw.length + 10);
+            if (NOT_A_NUMBER_BEFORE.test(pre) || NOT_A_NUMBER_AFTER.test(post)) continue;
             var val = raw.replace(/^[A-Z]-/, "").replace(/[ -]/g, "");
             // A year next to the word is a date, not a code.
             if (/^(19|20)\d\d$/.test(val)) continue;

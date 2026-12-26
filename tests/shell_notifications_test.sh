@@ -69,6 +69,30 @@ ok("0194: VS Code's build number is not a code", c("VS Code", "Update 104512 is 
 ok("0194: a year next to the word is not a code", c("", "Your code of conduct for 2026") === "[]");
 ok("0194: a PIN is offered", c("", "Your PIN: 7731") === '["7731"]');
 ok("0194: at most two codes", N.codes("", "code 111111 code 222222 code 333333").length === 2);
+// ADR 0334: codes in the languages people get them in, and their digits.
+ok("0334: a bank's dynamic password in Persian digits", c("بانک ملت", "رمز پویا: ۴۸۲۹۱۳") === '["482913"]');
+ok("0334: a Persian verification code", c("دیجی\u200cکالا", "کد تایید شما ۵۲۷۱۹۰ است") === '["527190"]');
+ok("0334: کد تأیید with plain digits", c("", "کد تأیید: 123456") === '["123456"]');
+ok("0334: an Arabic code in Arabic digits", c("", "رمز التحقق الخاص بك هو ٤٨٢٩١٣") === '["482913"]');
+ok("0334: a parcel's tracking code is not a code", c("پست", "کد رهگیری ۱۲۳۴۵۶۷۸") === '[]');
+ok("0334: a postal code is not a code", c("", "کد پستی ۱۲۳۴۵") === '[]');
+ok("0334: a card's last four beside a dynamic password are not the code", c("بانک", "رمز پویا کارت ۵۶۷۸: ۴۸۲۹۱۳") === '["482913"]');
+ok("0334: an amount beside the code is not the code", c("بانک", "رمز دوم پویا 482913 مبلغ 200000 ریال") === '["482913"]');
+ok("0334: a card ending beside the code is not the code", c("Bank", "Your code for card ending 5678 is 482913") === '["482913"]');
+ok("0334: German, one word", c("", "Ihr Bestätigungscode lautet 482913") === '["482913"]');
+ok("0334: German, Ihr Code is a code (not a name)", c("", "Ihr Code: 482913") === '["482913"]');
+ok("0334: Spanish", c("", "Tu código de verificación es 482913") === '["482913"]');
+ok("0334: Portuguese", c("", "Seu código é 482913") === '["482913"]');
+ok("0334: French", c("", "Votre code de vérification : 482913") === '["482913"]');
+ok("0334: Italian", c("", "Il tuo codice è 482913") === '["482913"]');
+ok("0334: Dutch", c("", "Uw verificatiecode is 482913") === '["482913"]');
+ok("0334: Russian", c("", "Ваш код подтверждения: 482913") === '["482913"]');
+ok("0334: Turkish", c("", "Doğrulama kodunuz: 482913") === '["482913"]');
+ok("0334: a one-time password", c("", "Your one-time password is 48291302") === '["48291302"]');
+ok("0334: Japanese, full-width digits", c("", "コード：４８２９１３") === '["482913"]');
+ok("0334: Chinese", c("", "您的验证码是482913") === '["482913"]');
+ok("0334: Korean", c("", "인증번호 [482913]") === '["482913"]');
+ok("0334: an English tracking code is not a code", c("Shop", "Your tracking code 48291301") === '[]');
 
 // When a card waits.
 const st = (o) => Object.assign({ dnd: false, scheduleOn: false, from: "22:00", to: "07:00", now: 12 * 60, fullscreen: false }, o);
