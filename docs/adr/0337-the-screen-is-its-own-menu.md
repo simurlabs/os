@@ -30,12 +30,9 @@ right click on it.
    Rotation, then (with two or more screens) Use this screen, its own
    Brightness, Shows. Esc, its x, or another click on the
    tile closes it. It takes the keyboard on its first row when it opens.
-   By keyboard: Enter (when no change waits), Menu or Shift+F10 on the
+   By keyboard: Enter, Menu or Shift+F10 on the
    map opens it; Down and Tab walk its rows, Left and Right (or - and +
    on Scale) pick, Esc closes it and gives the keys back to the map.
-7. **Every choice on one line.** A chip is as wide as its word; when the
-   words do not fit, the chips share the line and a long word is cut
-   short. Rotation reads Normal, Right, Flipped, Left.
 3. **A right click on a screen's empty desktop opens that screen's card.**
    Only the right button; every other click on the desktop stays the
    compositor's.
@@ -48,7 +45,10 @@ right click on it.
 5. **Rates as whole Hz, at most three, fastest first;** 59.95 and 60 are
    one rate and the faster is kept.
 6. **No variable refresh choice.** It is a detail most people never
-   touch; a try keeps the screen's own setting.
+   touch; a change keeps the screen's own setting.
+7. **Every choice on one line.** A chip is as wide as its word; when the
+   words do not fit, the chips share the line and a long word is cut
+   short. Rotation reads Normal, Right, Flipped, Left.
 8. **The main screen is chosen on the map.** Every screen's tile carries
    a round home mark at its top right corner, filled on the main one; a
    click on another's mark (or M on the map) makes it main at once. The
