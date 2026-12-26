@@ -214,8 +214,7 @@ def run(width, height, out, preload):
         time.sleep(1.2)
         ply.key("Caps_Lock")
         typed_off = ply.shot("c4-typed-off")
-        check(f"{tag}: Caps Lock off: the words gone",
-              is_night(under_line(typed_off, e).crop((0, 0, e["x"] + e["w"] + 1, under_line(typed_off, e).height))))
+        check(f"{tag}: Caps Lock off: the words gone", is_night(under_line(typed_off, e)))
         changed = ImageChops.difference(typed_off, ply.shot("c4-typed-off-again")).getbbox()
         check(f"{tag}: Caps Lock's key changes nothing else (no character, no dot)", changed is None, str(changed))
         check(f"{tag}: the dots as they were with them shown",

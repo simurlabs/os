@@ -306,6 +306,7 @@ def plymouth(svg: Path, out: Path, inter: str) -> dict:
         words, _, _, _ = hint_words(inter, px, k * HINT_TRACK)
         one_colour(words, GILT).save(out / f"caps-{px}.png", optimize=True)
     ask_art(out, inter)
+    write_script_tables(out / "simurvan.script", inter)
     return {"simurgh.png": saffron, "gilt.png": gilt, "halo.png": halo, "mote.png": mote_img}
 
 
@@ -622,6 +623,18 @@ def script_tables(inter: str) -> str:
                      f"WRONG_DY[{i}] = {dy}; WRONG_FILE[{i}] = \"wrong-{px}.png\";")
     lines.append(f"WORDS_N = {len(ladder)};")
     return "\n".join(lines) + "\n"
+
+
+def write_script_tables(script: Path, inter: str) -> None:
+    """Writes script_tables into simurvan.script in place of the lines it
+    holds for them (from ASK_W[0] to WORDS_N), so the images and the places
+    the script gives them change together; tests/boot_passphrase.py holds
+    the committed script to the same lines."""
+    text = script.read_text()
+    m = re.search(r"^ASK_W\[0\] = .*?^WORDS_N = \d+;\n", text, re.M | re.S)
+    if not m:
+        sys.exit(f"{script}: no ASK_W[0] ... WORDS_N lines to write the ask's tables in")
+    script.write_text(text[:m.start()] + script_tables(inter) + text[m.end():])
 
 
 def field_art() -> dict:

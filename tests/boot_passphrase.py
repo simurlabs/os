@@ -46,6 +46,7 @@ NIGHT = bc.NIGHT
 TOLERANCE = bc.TOLERANCE
 ROOT_PROMPT = "Please enter passphrase for disk QEMU HARDDISK (simurvan):"
 OTHER_PROMPT = "Please enter passphrase for disk Elements 2TB (data):"
+THIRD_PROMPT = "Please enter passphrase for disk Archive (backup):"
 HOOK = ROOT / "system/etc/initcpio/install/simurvan-boot-keymap"
 # The theme as packaged, whatever bw.PLY points at for a run.
 THEME = bw.PLY
@@ -63,9 +64,10 @@ def check(name, ok, detail=""):
         print(f"FAIL {name}" + (f": {detail}" if detail else ""), flush=True)
 
 
-def theme_with(keymap, out):
+def theme_with(keymap, out, open_max=None):
     """The theme as an initramfs built with /etc/vconsole.conf's KEYMAP=
-    `keymap` carries it: copied, the hook run on the copy."""
+    `keymap` carries it: copied, the hook run on the copy; `open_max`, the
+    opening's limit made that short in the copy (to see it reached)."""
     build = out / f"buildroot-{keymap or 'none'}"
     shutil.rmtree(build, ignore_errors=True)
     theme = build / "usr/share/plymouth/themes/simurvan"
@@ -74,7 +76,31 @@ def theme_with(keymap, out):
     vconsole.write_text(f"KEYMAP={keymap}\nFONT=simurvan\n" if keymap else "FONT=simurvan\n")
     subprocess.run(["bash", "-c", f'. "{HOOK}"; build'], check=True,
                    env=dict(os.environ, BUILDROOT=str(build), SIMURVAN_VCONSOLE=str(vconsole)))
+    if open_max is not None:
+        script = theme / "simurvan.script"
+        text = script.read_text()
+        assert text.count("\nOPEN_MAX = 60;\n") == 1
+        script.write_text(text.replace("\nOPEN_MAX = 60;\n", f"\nOPEN_MAX = {open_max};\n"))
     return theme
+
+
+def name_width(name, width, height):
+    """How wide Plymouth's own font sets a disk's name at the hint's size
+    ("Sans <px>px"), measured with the same font file fontconfig gives
+    Plymouth (fc-match Sans): its ink."""
+    from PIL import ImageFont
+    font = subprocess.run(["fc-match", "-f", "%{file}", "Sans"], capture_output=True, text=True).stdout
+    px = art.hint_geometry(width, height)["px"]
+    left, _, right, _ = ImageFont.truetype(font, px).getbbox(name)
+    return right - left
+
+
+def under(img, width, height):
+    """The ink under the line, the screen's width, below the keymap's
+    letters (centred on the line, less than a dot tall either side)."""
+    f = art.boot_field(width, height)
+    return img.crop((0, f["lineY"] + f["dot"], width, height)).getchannel("R").point(
+        lambda v: 255 if v > NIGHT[0] + 6 else 0).getbbox()
 
 
 def tag_expected(width, height, letters):
@@ -130,6 +156,8 @@ def run(width, height, out, preload):
     caps = bc.expected(width, height, "caps")
     letters = tag_expected(width, height, "DE")
     check(f"{tag}: the ask's words are drawn for this size", ask["exact"] and opening["exact"] and wrong["exact"])
+    check(f"{tag}: the script's tables are make-boot-art.py's (script_tables)",
+          art.script_tables(bc.INTER) in (THEME / "simurvan.script").read_text())
     check(f"{tag}: the letters are whole on the screen and clear of the line's end",
           letters["x"] + letters["w"] <= width and letters["x"] > f["lineX"] + f["lineW"])
     bw.PLY = theme_with("de-latin1", out)
@@ -207,13 +235,41 @@ def run(width, height, out, preload):
         mounted = ply.shot("p8-mounted")
         check(f"{tag}: root mounted: the field gone, the night under the bird",
               night(mounted, (0, f["lineY"] - f["dot"] * 2, width, height)))
-        # Another disk: named.
+        # Another disk: named, by its own name (two names, two widths).
         ply.ask(OTHER_PROMPT)
         other = ply.shot("p9-other")
         check(f"{tag}: another disk: not \"Disk passphrase\"", not bc.words_match(other, ask)[0])
-        ink = other.crop(field_box(width, height)).getchannel("R").point(lambda v: 255 if v > NIGHT[0] + 6 else 0).getbbox()
-        check(f"{tag}: another disk: its name under the line, centred",
-              ink is not None and abs(ink[0] + ink[2] - width) <= 3, str(ink))
+        ink = under(other, width, height)
+        want = name_width("Elements 2TB", width, height)
+        check(f"{tag}: another disk: its name under the line, centred, as wide as Plymouth's font sets it",
+              ink is not None and abs(ink[0] + ink[2] - width) <= 3 and abs((ink[2] - ink[0]) - want) <= max(3, want * 0.12),
+              f"{ink} want width {want}")
+        # Queued: systemd asks every disk at once, and Plymouth shows the
+        # next ask right after an answer, with no normal screen between.
+        ply.type(2)
+        ply.ask(THIRD_PROMPT)
+        ply.key("Return")
+        time.sleep(0.4)
+        third = ply.shot("p9-queued")
+        ink = under(third, width, height)
+        want = name_width("Archive", width, height)
+        check(f"{tag}: the next disk's ask right after an answer: its own name, no ember",
+              ink is not None and abs((ink[2] - ink[0]) - want) <= max(3, want * 0.12)
+              and bw.line_extent(third, f, ember=True) is None and bw.line_extent(third, f) is not None,
+              f"{ink} want width {want}")
+    # The opening's limit, made 2 s in a copy: reached, the field fades out.
+    bw.PLY = theme_with("us", out, open_max=2)
+    with bw.Plymouth(width, height, out, preload=preload) as ply:
+        ply.ask(ROOT_PROMPT)
+        ply.type(3)
+        ply.key("Return")
+        time.sleep(0.6)
+        check(f"{tag}: opening, before its limit: the light on the line",
+              bc.words_match(ply.shot("p11-before-limit"), opening)[0])
+        time.sleep(2.2)
+        ended = ply.shot("p11-limit")
+        check(f"{tag}: the opening's limit reached: the field gone, the night under the bird",
+              night(ended, (0, f["lineY"] - f["dot"] * 2, width, height)))
     # The theme as packaged: no keymap, no letters.
     bw.PLY = theme_with("", out)
     with bw.Plymouth(width, height, out, preload=preload) as ply:

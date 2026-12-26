@@ -894,6 +894,12 @@ fun opening_draw() {
     if (!opening) {
         return;
     }
+    if (field_w != screen_w || field_h != screen_h) {
+        # Another screen took over (a graphics driver after the firmware's
+        # framebuffer): the line and its words move with the bird (fit).
+        field_layout();
+        says_draw();
+    }
     local.age = t - opening_from;
     if (opening_until < 0 && local.age >= OPEN_MAX) {
         opening_until = t;
@@ -952,6 +958,17 @@ fun password_callback(prompt, count) {
     fit();
     if (field_w != screen_w || field_h != screen_h) {
         field_layout();
+    }
+    if (asking && prompt != asking_for) {
+        # Another disk's ask, shown right after an answer with no return to
+        # the normal screen in between (Plymouth shows the next queued ask
+        # at once, and systemd asks every disk at the same time): the
+        # passphrase before it was given in.
+        answered = typed > 0;
+        answered_for = asking_for;
+        asking = 0;
+        wrong = 0;
+        typed = 0;
     }
     if (!asking) {
         # A new ask. The same prompt again right after an answer to it:

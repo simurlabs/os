@@ -205,6 +205,22 @@ def expected(width, height):
     return f
 
 
+def ask_box(width, height):
+    """Where "Disk passphrase" stands (ADR 0328): its image's place as the
+    script gives it (ASK_W, ASK_DX, ASK_DY at the hint's size), from the
+    script's own table and the image's size, as (left, top, right, bottom)."""
+    import re
+    import struct
+    g = art.hint_geometry(width, height)
+    i = [px for px, _ in art.hint_ladder()].index(g["px"])
+    script = (PLY / "simurvan.script").read_text()
+    w, dx, dy = re.search(rf"ASK_W\[{i}\] = ([0-9.]+); ASK_DX\[{i}\] = (\d+); ASK_DY\[{i}\] = (\d+);", script).groups()
+    iw, ih = struct.unpack(">II", (PLY / f"ask-{g['px']}.png").read_bytes()[16:24])
+    x = art.js_round(width / 2 - float(w) / 2) + int(dx)
+    y = art.boot_field(width, height)["lineY"] + g["drop"] + int(dy)
+    return (x, y, x + iw, y + ih)
+
+
 def lit(p):
     """A pixel of saffron light over the night."""
     return p[0] - NIGHT[0] > 60 and p[0] - p[2] > 40
@@ -287,7 +303,7 @@ def run(width, height, out):
                 # 0328, tests/boot_caps.py and boot_passphrase.py).
                 diff = ImageChops.difference(img, idle).convert("L").point(lambda v: 255 if v > 6 else 0)
                 boxes = [(x, f["dotTop"], x + d, f["dotTop"] + d) for x in want]
-                boxes.append((0, f["lineY"] + f["thick"], width, height))
+                boxes.append(ask_box(width, height))
                 dp = diff.load()
                 stray = [(x, y) for y in range(height) for x in range(width)
                          if dp[x, y] and not any(b[0] <= x < b[2] and b[1] <= y < b[3] for b in boxes)]

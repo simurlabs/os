@@ -313,7 +313,15 @@ pw = re.search(r"fun password_callback\(prompt, count\) \{\n(.*?)\n\}", code, re
 assert re.search(r"if \(opening\) \{\s*opening = 0;\s*spark_hide\(\);", pw), pw
 q = re.search(r"fun quit_callback\(\) \{\n(.*?)\n\}", code, re.S).group(1)
 assert "opening = 0;" in q and "field_hide();" in q, q
-assert re.search(r"^OPEN_MAX = \d+;$", code, re.M)
+assert re.search(r"^OPEN_MAX = 60;$", code, re.M) and re.search(r"^OPEN_FADE = 0.4;$", code, re.M)
+od = re.search(r"fun opening_draw\(\) \{\n(.*?)\n\}", code, re.S).group(1)
+assert re.search(r"if \(opening_until < 0 && local\.age >= OPEN_MAX\) \{\s*opening_until = t;", od), od
+assert "local.fade = 1 - (t - opening_until) / OPEN_FADE;" in od, od
+# Another screen while it opens: the line and its words laid out again.
+assert re.search(r"if \(field_w != screen_w \|\| field_h != screen_h\) \{\s*field_layout\(\);\s*says_draw\(\);", od), od
+# The next disk's ask right after an answer (no normal screen between):
+# the passphrase before it counts as given in, never as wrong.
+assert re.search(r"if \(asking && prompt != asking_for\) \{\s*answered = typed > 0;\s*answered_for = asking_for;\s*asking = 0;", pw), pw
 refresh = re.search(r"fun refresh_callback\(\) \{\n(.*?)\n\}", code, re.S).group(1)
 assert refresh.index("opening_draw();") < refresh.index("if (still) {"), refresh
 PY
