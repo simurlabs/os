@@ -169,7 +169,8 @@ auto = read("system/usr/share/simurvan/hypr/autostart.lua")
 ok("0194: the desktop no longer starts mako itself (D-Bus starts it when the shell is not there)",
    auto != "" and re.search(r'exec_cmd\([^)]*"mako"\)', auto) is None)
 shell = read("shell/shell.qml")
-ok("0194: the cards are made on every screen", re.search(r'Variants \{\s*model: shellRoot\.drawNothing \? \[\] : Quickshell\.screens\s*Toasts \{\}', shell) is not None)
+# ADR 0333: on every screen, once the bar has drawn (shellRoot.rest).
+ok("0194: the cards are made on every screen", re.search(r'Variants \{\s*model: shellRoot\.drawNothing \|\| !shellRoot\.rest \? \[\] : Quickshell\.screens\s*Toasts \{\}', shell) is not None)
 ok("0194: the shell answers `notifications`", "function notifications(): void" in shell)
 ui = read("shell/services/Ui.qml")
 ok("0194: the centre is a panel", '"notifications"' in re.search(r'readonly property var pages: \[([^\]]*)\]', ui).group(1) if ui else False)

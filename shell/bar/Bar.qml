@@ -54,6 +54,9 @@ PanelWindow {
     // it on every screen): once its window has swapped its first frame,
     // never when it is only made (audit UI-14).
     FirstFrame { onDrawn: Ui.handoffScreen("island") }
+    // tests/bar_start_test.sh (SIMURVAN_PERF=1, ADR 0333): when the bar's
+    // first frame is on the screen.
+    PerfProbe { name: "bar"; armed: true }
 
     readonly property var sink: Pipewire.defaultAudioSink
     PwObjectTracker { objects: [win.sink] }
