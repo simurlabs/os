@@ -243,9 +243,30 @@ PanelWindow {
         Timer {
             id: shut
             interval: 350
-            onTriggered: deck.open = false
+            onTriggered: if (!deck.replying) deck.open = false
         }
-        onStackedChanged: if (!stacked) open = false
+        // A reply being typed in one of its cards holds the deck open, so
+        // the field never fades away under the keys; once it is done, the
+        // deck shuts as usual if the pointer has left.
+        readonly property bool replying: {
+            for (let j = 0; j < rep.count; j++) {
+                const it = rep.itemAt(j);
+                if (it && it.replying)
+                    return true;
+            }
+            return false;
+        }
+        onReplyingChanged: if (!replying && deck.open && !over.hovered) shut.restart()
+        // A deck that becomes stacked under the pointer (its third card came
+        // while the pointer was on it) opens at once.
+        onStackedChanged: {
+            if (!stacked) {
+                open = false;
+            } else if (over.hovered) {
+                shut.stop();
+                open = true;
+            }
+        }
 
         Repeater {
             id: rep
@@ -342,9 +363,13 @@ PanelWindow {
         // read against where the card is now, so a card sliding out from
         // under the pointer stops being the one pointed at.
         property bool pointed: false
+        // Its reply field has the keys.
+        readonly property bool replying: reply.input.activeFocus
+        // Under another card, nothing in it is in reach, the keys included:
+        // its reply, its buttons and its click (ADR 0335).
+        enabled: !tucked && !hiddenUnder
         MouseArea {
             anchors.fill: parent
-            enabled: !card.tucked && !card.hiddenUnder
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             cursorShape: Qt.PointingHandCursor
             onClicked: m => {
