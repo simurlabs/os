@@ -404,6 +404,110 @@ function syncList(model, items, role) {
     if (model.count > items.length) model.remove(items.length, model.count - items.length);
 }
 
+// ADR 0336: how one deck lies. `heights` are its cards' own heights,
+// newest first; `room` the most it may take; `gap` between cards; `line`
+// the height of its "N more" line; `peek` how much of each card behind
+// shows when closed; `reply` the card whose reply has the keys, or -1.
+// Closed, the newest is in front and two edges show behind it. Otherwise
+// the cards that fit lie one after another, newest first; when not all
+// fit, the line goes at the far end and the card being answered is kept
+// (`keep`), the cards before it giving way. No card is drawn taller than
+// the room leaves it (`sizes`), so the deck never passes its room.
+// Returns {fits, keep, shown, offsets, sizes, height, overflows}.
+function deckLayout(o) {
+    var h = o.heights || [];
+    var n = h.length;
+    var i, out = { fits: n, keep: -1, shown: [], offsets: [], sizes: [], height: 0, overflows: false };
+    if (n === 0) return out;
+    if (o.closed) {
+        for (i = 0; i < n; i++) {
+            out.shown.push(true);
+            out.offsets.push(Math.min(i, 2) * o.peek);
+            out.sizes.push(h[0]);
+        }
+        out.height = h[0] + (Math.min(n, 3) - 1) * o.peek;
+        return out;
+    }
+    var count = function (space) {
+        var y = 0, k = 0;
+        for (var j = 0; j < n; j++) {
+            var need = h[j] + (j > 0 ? o.gap : 0);
+            if (y + need > space) break;
+            y += need;
+            k++;
+        }
+        return k;
+    };
+    var full = 0;
+    for (i = 0; i < n; i++) full += h[i] + (i > 0 ? o.gap : 0);
+    var fits = n, keep = -1;
+    if (full > o.room) {
+        var space = o.room - o.line - o.gap;
+        var k = count(space);
+        if (o.reply >= 0 && o.reply < n && o.reply >= k) {
+            keep = o.reply;
+            fits = Math.min(count(space - h[keep] - o.gap), keep);
+        } else {
+            fits = Math.max(1, k);
+        }
+    }
+    var shownCount = 0;
+    for (i = 0; i < n; i++) {
+        out.shown.push(i < fits || i === keep);
+        if (out.shown[i]) shownCount++;
+    }
+    out.overflows = shownCount < n;
+    // The most the shown cards may take, and each one's size within it.
+    var limit = o.room - (out.overflows ? o.line + o.gap : 0);
+    var used = 0, last = -1;
+    for (i = 0; i < n; i++) {
+        if (!out.shown[i]) { out.sizes.push(h[i]); continue; }
+        var room = Math.max(0, limit - used - (last >= 0 ? o.gap : 0));
+        out.sizes.push(Math.min(h[i], room));
+        used += (last >= 0 ? o.gap : 0) + out.sizes[i];
+        last = i;
+    }
+    var y = 0, at = 0;
+    for (i = 0; i < n; i++) {
+        if (out.shown[i]) {
+            out.offsets.push(y);
+            at = y;
+            y += out.sizes[i] + o.gap;
+        } else {
+            out.offsets.push(at);
+        }
+    }
+    out.fits = fits;
+    out.keep = keep;
+    out.height = used + (out.overflows ? o.gap + o.line : 0);
+    return out;
+}
+
+// ADR 0336: which decks the corner draws. `heights` in the order they are
+// placed (the one that leads first, then from the bar outward): the lead
+// at its laid-out height, the others at rest. As many as fit `avail`, the
+// lead always. Returns how many.
+function drawnCount(heights, avail, spacing) {
+    var used = 0, k = 0;
+    for (var i = 0; i < heights.length; i++) {
+        var need = heights[i] + (k > 0 ? spacing : 0);
+        if (k > 0 && used + need > avail) break;
+        used += need;
+        k++;
+    }
+    return k;
+}
+
+// ADR 0336: the room the line to the centre needs, kept free whenever it
+// may show: when decks wait past the three, or when the decks at their
+// natural heights (`naturals`: open or two-card decks whole, a closed one
+// at rest) do not all fit `avail`. It never depends on what is drawn.
+function lineReserve(naturals, waiting, avail, line, spacing) {
+    var total = 0;
+    for (var i = 0; i < naturals.length; i++) total += naturals[i] + (i > 0 ? spacing : 0);
+    return waiting > 0 || total > avail ? line : 0;
+}
+
 // The history kept to `max` rows, newest first, and the cards left
 // showing: a card whose row left the history leaves the corner with it
 // (it could no longer be drawn, yet would still be counted). `gone` are

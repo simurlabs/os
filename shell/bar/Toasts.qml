@@ -91,39 +91,36 @@ PanelWindow {
         width: parent.width
         y: Ui.barOnTop ? 0 : parent.height - height
         spacing: 8
-        // Which decks are drawn: as many as fit the window at rest, from the
-        // bar outward, the deck whose reply has the keys first (ADR 0336).
-        // The rest are counted in the line to the centre; they keep their
-        // delegates, hidden, so nothing in them is made again. A deck's rest
-        // height never depends on any deck being open or drawn, so this
-        // never waits on itself.
-        readonly property var fitted: {
+        // Which decks are drawn (ADR 0336). The lead goes first: the deck
+        // whose reply has the keys, else the open one, else the one nearest
+        // the bar; then the others from the bar outward, while they fit at
+        // rest. The lead may take the whole window less the line; it is
+        // drawn at its laid-out height, which never passes that room. The
+        // decks not drawn are hidden, keep their delegates, and are counted
+        // in the line. Nothing here depends on what is drawn, so it never
+        // waits on itself.
+        readonly property var order: {
             const items = [];
             for (let i = 0; i < decksRep.count; i++) {
                 const d = decksRep.itemAt(i);
                 if (d)
                     items.push(d);
             }
-            const order = Ui.barOnTop ? items : items.reverse();
-            const held = order.findIndex(d => d.app === win.heldBy);
-            if (held > 0)
-                order.unshift(order.splice(held, 1)[0]);
-            const pass = reserve => {
-                const set = {};
-                let used = 0, n = 0;
-                for (const d of order) {
-                    const need = d.restHeight + (n > 0 ? stack.spacing : 0);
-                    if (n > 0 && used + need > win.height - reserve)
-                        break;
-                    set[d.app] = true;
-                    used += need;
-                    n++;
-                }
-                return { set: set, all: n === order.length };
-            };
-            const line = stack.lineHeight + stack.spacing;
-            const first = pass(win.waiting > 0 ? line : 0);
-            return first.all || win.waiting > 0 ? first.set : pass(line).set;
+            const list = Ui.barOnTop ? items : items.reverse();
+            const lead = list.findIndex(d => d.app === (win.heldBy !== "" ? win.heldBy : win.openApp));
+            if (lead > 0)
+                list.unshift(list.splice(lead, 1)[0]);
+            return list;
+        }
+        readonly property real reserve: Notify.lineReserve(stack.order.map(d => d.naturalHeight), win.waiting, win.height, stack.lineHeight + stack.spacing, stack.spacing)
+        readonly property real deckRoom: win.height - stack.reserve
+        readonly property var fitted: {
+            const list = stack.order;
+            const k = Notify.drawnCount(list.map((d, i) => i === 0 ? d.implicitHeight : d.restHeight), stack.deckRoom, stack.spacing);
+            const set = Object.create(null);
+            for (let i = 0; i < k; i++)
+                set[list[i].app] = true;
+            return set;
         }
         // Cards of the decks not drawn.
         readonly property int spareCards: {
@@ -137,17 +134,6 @@ PanelWindow {
         }
         readonly property int moreCount: win.waiting + spareCards
         readonly property int lineHeight: 28
-        // The height the drawn decks take at rest, which an open deck reads
-        // to know the room it has.
-        readonly property real restTotal: {
-            let t = 0;
-            for (let i = 0; i < decksRep.count; i++) {
-                const d = decksRep.itemAt(i);
-                t += d && !d.spare ? d.restHeight + stack.spacing : 0;
-            }
-            return t;
-        }
-
         Rectangle {
             visible: stack.moreCount > 0 && !Ui.barOnTop
             width: parent.width
@@ -169,7 +155,7 @@ PanelWindow {
                 width: stack.width
                 // The window's height less what the other decks and the line
                 // for the rest take at rest.
-                room: win.height - (stack.restTotal - restHeight - stack.spacing) - (stack.moreCount > 0 ? stack.lineHeight + stack.spacing : 0)
+                room: stack.deckRoom
                 // No room at rest: hidden, counted in the line (ADR 0336).
                 spare: stack.fitted[app] !== true
                 visible: !spare
@@ -233,10 +219,10 @@ PanelWindow {
                 y += deck.heightOf(j) + (j > 0 ? deck.gap : 0);
             return y;
         }
+        // At rest: closed, or two cards whole.
         readonly property real restHeight: rep.count === 0 ? 0 : (deck.stacked ? deck.frontHeight + (Math.min(deck.n, 3) - 1) * deck.peek : deck.fullHeight)
-        // Open, the cards that fit in the room, newest first; the rest are
-        // in the centre, which the line at the deck's far end opens. Never
-        // fewer than the newest.
+        // As it would lie with all the room in the world.
+        readonly property real naturalHeight: deck.closed ? deck.restHeight : deck.fullHeight
         // The card whose reply has the keys, or -1.
         readonly property int replyIndex: {
             for (let j = 0; j < rep.count; j++) {
@@ -246,68 +232,35 @@ PanelWindow {
             }
             return -1;
         }
-        // Out of the closed stack, the cards that fit in the room, newest
-        // first, whether the deck is open or two cards at rest (ADR 0336);
-        // the rest are in the centre, which the line at the deck's far end
-        // opens. The card being answered is always kept (`keep`), the
-        // cards before it giving way; never fewer than one card.
-        readonly property int fits: {
-            if (deck.closed || deck.fullHeight <= deck.room)
-                return rep.count;
-            const count = space => {
-                let y = 0, k = 0;
-                for (let j = 0; j < rep.count; j++) {
-                    const h = deck.heightOf(j) + (j > 0 ? deck.gap : 0);
-                    if (y + h > space)
-                        break;
-                    y += h;
-                    k++;
-                }
-                return k;
-            };
-            const space = deck.room - deck.lineHeight - deck.gap;
-            const k = count(space);
-            if (deck.replyIndex >= k)
-                return Math.min(count(space - deck.heightOf(deck.replyIndex) - deck.gap), deck.replyIndex);
-            return Math.max(1, k);
+        // How the cards lie (Notify.deckLayout, ADR 0336): the ones that fit
+        // the room, newest first, the card being answered always kept, none
+        // drawn taller than the room leaves it, and the line for the rest.
+        readonly property var layout: {
+            const heights = [];
+            for (let j = 0; j < rep.count; j++)
+                heights.push(deck.heightOf(j));
+            return Notify.deckLayout({
+                heights: heights,
+                room: deck.room,
+                gap: deck.gap,
+                line: deck.lineHeight,
+                peek: deck.peek,
+                closed: deck.closed,
+                reply: deck.replyIndex
+            });
         }
-        readonly property int keep: deck.replyIndex >= deck.fits ? deck.replyIndex : -1
+        readonly property bool overflows: deck.layout.overflows
+        readonly property int shownCount: deck.layout.shown.filter(x => x).length
         function isShown(i) {
-            return deck.closed || i < deck.fits || i === deck.keep;
+            return deck.layout.shown[i] === true;
         }
-        readonly property int shownCount: deck.closed ? rep.count : deck.fits + (deck.keep >= 0 ? 1 : 0)
-        readonly property bool overflows: !deck.closed && deck.shownCount < rep.count
 
         // Whether a point in the window falls on the card at (x, y) here.
         function inside(p, cx, cy, cw, ch) {
             const ox = stack.x + deck.x + cx, oy = stack.y + deck.y + cy;
             return p.x >= ox && p.x < ox + cw && p.y >= oy && p.y < oy + ch;
         }
-        // Where card i stands, from the bar's side: under the front when
-        // closed; else after the cards before it, a card past the room
-        // under the last that fits.
-        function offsetOf(i) {
-            if (deck.closed)
-                return Math.min(i, 2) * deck.peek;
-            // After the shown cards before it; a card not shown lies under
-            // the last shown one before it.
-            let y = 0, last = 0;
-            for (let j = 0; j < i && j < rep.count; j++) {
-                if (deck.isShown(j)) {
-                    last = y;
-                    y += deck.heightOf(j) + deck.gap;
-                }
-            }
-            return deck.isShown(i) ? y : last;
-        }
-        implicitHeight: {
-            if (rep.count === 0)
-                return 0;
-            if (deck.closed)
-                return deck.restHeight;
-            const last = deck.keep >= 0 ? deck.keep : deck.fits - 1;
-            return deck.offsetOf(last) + deck.heightOf(last) + (deck.overflows ? deck.gap + deck.lineHeight : 0);
-        }
+        implicitHeight: deck.layout.height
         height: implicitHeight
         Behavior on height {
             NumberAnimation { duration: Theme.motion * 2; easing.type: Easing.OutCubic }
@@ -327,12 +280,13 @@ PanelWindow {
             }
         }
         // Opening this deck shuts any other at once, unless a reply is being
-        // typed in the other: then this one stays closed (its front card
-        // still in reach) until the reply is done.
+        // typed in another deck: then this one stays closed (its front card
+        // still in reach) until the reply is done, so the deck being
+        // answered stays the one that leads.
         function tryOpen() {
             if (!deck.stacked || deck.open)
                 return;
-            if (win.heldBy !== "" && win.heldBy === win.openApp)
+            if (win.heldBy !== "" && win.heldBy !== deck.app)
                 return;
             win.openApp = deck.app;
         }
@@ -358,6 +312,9 @@ PanelWindow {
         onReplyingChanged: {
             if (replying) {
                 win.heldBy = deck.app;
+                // One lead: an answer here shuts any other open deck.
+                if (win.openApp !== "" && win.openApp !== deck.app)
+                    win.openApp = "";
             } else if (win.heldBy === deck.app) {
                 win.heldBy = "";
                 if (deck.open && !over.hovered)
@@ -395,12 +352,14 @@ PanelWindow {
                 z: -index
                 width: deck.width - (deck.closed ? Math.min(index, 2) * 16 : 0)
                 x: (deck.width - width) / 2
-                height: tucked ? deck.frontHeight : implicitHeight
+                height: tucked ? deck.frontHeight : (deck.layout.sizes[index] ?? implicitHeight)
+                // A card the room cuts short shows what fits (ADR 0336).
+                clip: true
                 hiddenUnder: (deck.closed && index > 2) || !deck.isShown(index)
                 // In the window's own coordinates: the pointer there does not
                 // move when the deck grows, the deck's own corner does.
                 pointed: over.hovered && !tucked && !hiddenUnder && deck.inside(over.point.scenePosition, x, y, width, height)
-                readonly property real offset: deck.offsetOf(index)
+                readonly property real offset: deck.layout.offsets[index] ?? 0
                 y: Ui.barOnTop ? offset : deck.height - offset - height
                 Behavior on y {
                     NumberAnimation { duration: Theme.motion * 2; easing.type: Easing.OutCubic }
