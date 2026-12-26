@@ -111,6 +111,20 @@ ok("0334: an Arabic code word after its article is one (Greptile on #393)", c(""
     const t0 = Date.now();
     const got = N.codes("", big);
     ok("0334: a 176 KB body of code words and naming words is read in under 300 ms (" + (Date.now() - t0) + " ms)", got.length === 0 && Date.now() - t0 < 300);
+    // One word of 20,000 code words (Greptile on #393): the look back
+    // for a longer word is bounded, so it is read at once too.
+    {
+        // One naming word, then 20,000 code words: each look for spaces
+        // between is a few characters, never back to that word.
+        const t2 = Date.now();
+        const got2 = N.codes("", "tracking " + "code ".repeat(20000));
+        ok("0334: one naming word before 20,000 code words is read in under 300 ms (" + (Date.now() - t2) + " ms)", got2.length === 0 && Date.now() - t2 < 300);
+    }
+    for (const one of ["код".repeat(20000), "الرمز".repeat(20000)]) {
+        const t1 = Date.now();
+        const none = N.codes("", one + " 482913");
+        ok("0334: one word of 20,000 code words is read in under 300 ms (" + (Date.now() - t1) + " ms)", none.length === 0 && Date.now() - t1 < 300);
+    }
 }
 ok("0334: Unicode is not a code word", c("", "Unicode 15.1 update 104512") === '[]');
 ok("0334: a tracking code after another code word is still not a code", c("", "OTP 482913. Tracking code 123456") === '["482913"]');

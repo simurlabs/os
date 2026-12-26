@@ -150,15 +150,20 @@ function spans(re, s) {
 // prepositions joined to it are not such a word: al-ramz, bil-kod and
 // lil-ramz are the word itself ("\u0627\u0644\u0631\u0645\u0632: 482913").
 var ARABIC_ARTICLE = ["\u0627\u0644", "\u0628\u0627\u0644", "\u0648\u0627\u0644", "\u0641\u0627\u0644", "\u0643\u0627\u0644", "\u0644\u0644", "\u0648\u0628\u0627\u0644", "\u0641\u0628\u0627\u0644"];
+var ARTICLE_MAX = ARABIC_ARTICLE.reduce(function (m, a) { return Math.max(m, a.length); }, 0);
 function insideWord(s, at) {
     var arabic = function (x) { return (x >= 0x0620 && x <= 0x064A) || (x >= 0x066E && x <= 0x06D3) || (x >= 0x06FA && x <= 0x06FF) || x === 0x200C; };
     var cyrillic = function (x) { return x >= 0x0400 && x <= 0x04FF; };
     var c = s.charCodeAt(at);
     var same = arabic(c) ? arabic : (cyrillic(c) ? cyrillic : null);
     if (!same) return false;
+    // Back at most one letter past the longest article form: a longer run
+    // is a longer word whatever it holds, so the walk never grows with
+    // the text (one word of 20,000 code words is read at once).
     var from = at;
-    while (from > 0 && same(s.charCodeAt(from - 1))) from--;
+    while (from > 0 && at - from <= ARTICLE_MAX && same(s.charCodeAt(from - 1))) from--;
     if (from === at) return false;
+    if (at - from > ARTICLE_MAX) return true;
     return !(same === arabic && ARABIC_ARTICLE.indexOf(s.slice(from, at)) >= 0);
 }
 
@@ -221,9 +226,10 @@ function codes(summary, body) {
             // between ("tracking code", "national code"), or overlapping it.
             var pb = p > 0 ? nots[p - 1] : null;
             var pn = p < nots.length ? nots[p] : null;
-            var named = (pb !== null && /^\s*$/.test(s.slice(pb[1], a)))
+            // (Spaces between are a few at most: the slice read is bounded.)
+            var named = (pb !== null && a - pb[1] <= 8 && /^\s*$/.test(s.slice(pb[1], a)))
                 || (pn !== null && pn[0] < b)
-                || (pn !== null && pn[0] >= b && /^\s*$/.test(s.slice(b, pn[0])));
+                || (pn !== null && pn[0] >= b && pn[0] - b <= 8 && /^\s*$/.test(s.slice(b, pn[0])));
             names.push([a, b, !named]);
         }
         for (var k = 0; k < nots.length; k++) names.push([nots[k][0], nots[k][1], false]);
