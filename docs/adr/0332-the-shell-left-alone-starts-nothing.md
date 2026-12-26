@@ -42,8 +42,14 @@ is no system bus at all, behind a growing wait.
    and `NameOwnerChanged` for each of those names (a daemon started late,
    restarted or gone). A signal only says "read again": what is shown is
    what the programs then say, so a signal from anyone else costs one
-   read, never a wrong value. Signals within 250 ms of each other are one
-   read. Only where there is no system bus, or the connection ends, does
+   read, never a wrong value. Signals within 250 ms of the first are one
+   read, and no more than that: the window ends at a deadline, never at
+   silence, so a steady stream cannot hold back the file reads. A part
+   left empty while its daemon owns its name on the bus (a call that timed
+   out, a daemon still starting) is read again after 2 s, then twice as
+   long each time up to 5 min, until a read comes back whole; a part whose
+   daemon is not on the bus is not tried again, since its coming is a
+   signal of its own. Only where there is no system bus, or the connection ends, does
    it fall back to `--helper-interval`. The signal strength of the network
    in use is not followed here; the shell reads it live (Quickshell's
    Networking), and this reading is its fallback. Do not disturb, a file of
@@ -60,7 +66,11 @@ is no system bus at all, behind a growing wait.
    something happened (Hyprland's `activewindowv2`, `windowtitlev2`,
    `workspacev2`: a window focused, an editor's title changing as it
    saves, another workspace), which is when files edited in place are
-   worth counting again. A burst is one read (400 ms), never two at once.
+   worth counting again. A burst is one read (400 ms), never two at once. A project
+   that is not a repository yet has its folder watched for `.git` to
+   appear. Simurvan's Neovim puts `+` in its title while a file has unsaved
+   changes (`%t%( %M%) — Neovim`), so editing and saving are title
+   events.
    `--no-optional-locks` keeps the read from writing the index, so it
    never wakes its own watch.
 3. **By hour is decided in the shell.** `AppearanceLogic.js` holds the
@@ -70,7 +80,10 @@ is no system bus at all, behind a growing wait.
    the one applied (the theme file's own name, never the backend's
    "showing", which is worked out from the clock too), so at the hour it
    changes and once at the start when the shell was not running across
-   that hour; a swap that did not take is not asked again every minute.
+   that hour; a swap that did not take is asked again after 2 min, then
+   twice as long each time up to an hour, never every minute. A saved time
+   is read as the backend reads it (`8:030` is 08:30), so both agree on
+   the hour.
 4. **A live gate.** `tests/shell_idle_test.sh` (`SHELL_IDLE_LIVE=1`, its
    own CI step that fails on a pull request too) runs the real shell in a
    headless compositor, on a bus of its own standing for the system bus,

@@ -9,7 +9,8 @@ versioning: [SemVer](https://semver.org).
 
 - Left alone, the shell starts no program. Wi-Fi and the power profile are read again when NetworkManager or power-profiles-daemon says on the system bus that they changed, instead of every 30 s; do not disturb is read with the battery, from its file.
 - A project's branch and changed files are read when git writes HEAD or the index, or when something happens on the desktop (a window focused, a title changed, a workspace changed), instead of every 5 s.
-- By hour works out the theme for each minute in the shell and asks the backend only when the theme is due, instead of every minute.
+- By hour works out the theme for each minute in the shell and asks the backend only when the theme due is not the one applied (once at the start too), retrying a swap that did not take after a growing wait, instead of every minute.
+- Neovim's title shows `+` while a file has unsaved changes.
 - `simurvan status --watch --helper-interval` applies only where there is no system bus. A status watch now leaves when the shell that started it exits, instead of lingering until something changed.
 - Tests: `tests/shell_idle_test.sh`, with a live gate in CI (the real shell 35 s under strace must start nothing), and cargo tests for the bus rules.
 
