@@ -219,7 +219,18 @@ check "ADR 0313: the live check reads the panels from the shell's own list (Ui.p
 check "ADR 0313: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0313-every-panel-opens-within-the-budget.md" ]] && grep -qF "0313-every-panel-opens-within-the-budget.md" "$1/docs/adr/README.md"' _ "$ROOT"
 check "ADR 0312: CI counts the programs 50 opens start, in a step that fails on a pull request too" bash -c 'grep -B1 -F "pacman -S --noconfirm --needed strace && MENU_PERF_EXEC=1 bash tests/menu_perf_test.sh target/debug/simurvan" "$1" | grep -qF "name: The menu starts no program on open"' _ "$ROOT/.github/workflows/ci.yml"
 check "ADR 0312: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0312-the-menu-starts-no-program-on-open.md" ]] && grep -qF "0312-the-menu-starts-no-program-on-open.md" "$1/docs/adr/README.md"' _ "$ROOT"
-check "CI's live run has node for the timed search" bash -c 'grep -qF "pacman -S --noconfirm --needed nodejs && MENU_PERF_LIVE=1 bash tests/menu_perf_test.sh" "$1"' _ "$ROOT/.github/workflows/ci.yml"
+# The speed step (ADR 0265; the bar's start beside it since ADR 0333):
+# node is installed before the timed search runs, in the same step.
+check "CI's live run has node for the timed search" python3 - "$ROOT/.github/workflows/ci.yml" <<'PY'
+import re, sys
+ci = open(sys.argv[1]).read()
+step = [st for st in re.split(r"\n      - ", ci) if "id: speed" in st]
+assert len(step) == 1, len(step)
+st = step[0]
+node = st.find("pacman -S --noconfirm --needed nodejs")
+menu = st.find("MENU_PERF_LIVE=1 bash tests/menu_perf_test.sh target/debug/simurvan")
+assert 0 <= node < menu, (node, menu)
+PY
 
 # ---- 2. The search, timed
 if command -v node >/dev/null; then
