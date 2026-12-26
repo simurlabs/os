@@ -450,14 +450,33 @@ FocusScope {
             anchors.bottomMargin: 12
             readonly property string kind: root.cur ? root.cur.kind : ""
 
+            // The whole picture, in the middle of the pane with room around
+            // it, never larger than it is; sharp at the screen's pixels and
+            // framed where it is drawn.
             Image {
+                id: picture
                 visible: show.kind === "image"
-                anchors.fill: parent
+                anchors.centerIn: parent
+                readonly property real w: show.kind === "image" && root.cur.width ? root.cur.width : parent.width
+                readonly property real h: show.kind === "image" && root.cur.height ? root.cur.height : parent.height
+                readonly property real fit: Math.min(1, parent.width * 0.84 / Math.max(1, w), parent.height * 0.84 / Math.max(1, h))
+                width: Math.round(w * fit)
+                height: Math.round(h * fit)
                 source: show.kind === "image" ? "file://" + root.cur.path : ""
                 fillMode: Image.PreserveAspectFit
                 asynchronous: true
-                sourceSize.width: 720
-                sourceSize.height: 720
+                smooth: true
+                mipmap: true
+                sourceSize.width: Math.ceil(width * Screen.devicePixelRatio)
+                sourceSize.height: Math.ceil(height * Screen.devicePixelRatio)
+                Rectangle {
+                    anchors.centerIn: parent
+                    width: picture.paintedWidth
+                    height: picture.paintedHeight
+                    color: "transparent"
+                    border.width: 1
+                    border.color: Qt.alpha(Theme.text, 0.10)
+                }
             }
             Column {
                 visible: show.kind === "link"

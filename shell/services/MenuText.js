@@ -806,6 +806,7 @@ function greeting(hour) {
 const tabs = [
     { id: "apps", title: "Apps", icon: "layout-grid", groups: ["apps"] },
     { id: "clipboard", title: "Clipboard", icon: "clipboard", groups: [] },
+    { id: "emoji", title: "Emoji", icon: "smile", groups: [] },
     { id: "settings", title: "Settings", icon: "settings", groups: ["setup", "style", "projects", "update"] },
     { id: "switches", title: "Switches", icon: "toggle", groups: ["switches", "tools"] },
     { id: "install", title: "Install", icon: "download", groups: ["install"] },
@@ -999,5 +1000,9 @@ var keys = [
     { key: ["CTRL", "H"], title: "Clipboard: show a key" },
     { key: ["Delete"], title: "Clipboard: forget the one chosen" },
     { key: ["SHIFT", "Delete"], title: "Clipboard: forget all but the pins, press twice" },
-    { key: ["ALT", "1–9"], title: "Clipboard: paste a pin" }
+    { key: ["ALT", "1–9"], title: "Clipboard: paste a pin" },
+    { key: ["Enter"], title: "Emoji: type it into the window in front" },
+    { key: ["SHIFT", "Enter"], title: "Emoji: copy it" },
+    { key: ["CTRL", "←→"], title: "Emoji: group before, after" },
+    { key: ["CTRL", "1–6"], title: "Emoji: skin tone" }
 ];

@@ -41,7 +41,7 @@ pub const BASE_KERNEL: [&str; 5] = [
 
 /// The rest of what is installed besides `installer/packages/base.txt`,
 /// after [`BASE_KERNEL`] and the CPU's microcode ([`base_packages`]).
-pub const BASE_TOOLS: [&str; 24] = [
+pub const BASE_TOOLS: [&str; 27] = [
     "btrfs-progs",
     "dosfstools",
     "cryptsetup",
@@ -98,6 +98,12 @@ pub const BASE_TOOLS: [&str; 24] = [
     // base.txt, until the aarch64 lock carries it (ADR 0224); with no
     // reader the menu has no Fingerprint.
     "fprintd",
+    // The menu's Emoji tab (ADR 0330): the emoji list, the words for them
+    // in every language, and the typing of one into the window in front.
+    // Here, not in base.txt, until the aarch64 lock carries them.
+    "unicode-emoji",
+    "unicode-cldr-annotations",
+    "wtype",
 ];
 
 /// Packages installed besides `installer/packages/base.txt` on a machine

@@ -173,9 +173,9 @@ PanelWindow {
         // list's apps and any package of the repositories.
         if (id === "install" && !Ui.menuPage.startsWith("install"))
             Ui.menuPage = "install";
-        // The Clipboard tab is its page too (ADR 0329).
-        if (id === "clipboard")
-            Ui.menuPage = "clipboard";
+        // The Clipboard and Emoji tabs are their pages too (ADR 0329, 0330).
+        if (id === "clipboard" || id === "emoji")
+            Ui.menuPage = id;
     }
     function stepTab(step) {
         const n = Menu.tabs.length;
@@ -222,7 +222,7 @@ PanelWindow {
     }
     // The page open inside the card, if any.
     function pageItem() {
-        return Ui.menuPage === "clipboard" ? clipboardView.item : Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
+        return Ui.menuPage === "clipboard" ? clipboardView.item : Ui.menuPage === "emoji" ? emojiView.item : Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
     }
     // The keys go to a place of the menu (ADR 0255).
     function goZone(z) {
@@ -266,16 +266,24 @@ PanelWindow {
     }
     // Back from a page inside the card to the menu's search.
     function closePage() {
+        // Alone, back is away: the page was all that opened.
+        if (Ui.menuAlone) {
+            Ui.launcherOpen = false;
+            return;
+        }
         Ui.menuPage = "";
-        // Back from the Install or Clipboard tab's page: home, not an
-        // empty tab.
-        if (win.tab === "install" || win.tab === "clipboard")
+        // Back from the Install, Clipboard or Emoji tab's page: home, not
+        // an empty tab.
+        if (win.tab === "install" || win.tab === "clipboard" || win.tab === "emoji")
             win.showTab("apps");
         win.zone = "search";
         field.input.forceActiveFocus();
     }
     // A key on a tab of the strip.
     function railKey(event) {
+        // Alone, the strip is hidden: never its keys (review on #389).
+        if (Ui.menuAlone)
+            return;
         const name = win.keyName(event);
         const ctrl = event.modifiers & Qt.ControlModifier;
         Ui.keysShown = true;
@@ -417,8 +425,18 @@ PanelWindow {
         // SUPER+V while the menu is open: its tab is Clipboard too, so
         // Ctrl+Tab goes on from there (CodeRabbit on #388).
         function onMenuPageChanged() {
-            if (win.open && Ui.menuPage === "clipboard")
-                win.tab = "clipboard";
+            if (win.open && (Ui.menuPage === "clipboard" || Ui.menuPage === "emoji"))
+                win.tab = Ui.menuPage;
+        }
+        // SUPER+V or SUPER+. while a tab of the strip has the keys: the
+        // strip hides, so the keys go to the page (review on #389).
+        function onMenuAloneChanged() {
+            if (!Ui.menuAlone)
+                return;
+            win.zone = "body";
+            const page = win.pageItem();
+            if (page && page.focusField)
+                page.focusField();
         }
         function onMenuGroupChanged() {
             if (!win.open || Ui.menuGroup === "")
@@ -439,8 +457,8 @@ PanelWindow {
         win.allApps = g === "apps";
         if (win.tab === "install" && Ui.menuPage === "")
             Ui.menuPage = "install";
-        if (Ui.menuPage === "clipboard")
-            win.tab = "clipboard";
+        if (Ui.menuPage === "clipboard" || Ui.menuPage === "emoji")
+            win.tab = Ui.menuPage;
         win.homeAt = 0;
         win.zone = "search";
         // The keys' ring and hints show once a key moves (ADR 0208).
@@ -512,7 +530,8 @@ PanelWindow {
     Surface {
         id: card
         visible: win.open
-        width: Math.min(980, win.width - 64)
+        // Alone (SUPER+V, SUPER+.), the page without the strip of tabs.
+        width: Math.min(Ui.menuAlone ? 876 : 980, win.width - 64)
         height: Math.min(600, win.height - 96)
         anchors.centerIn: parent
         LayoutMirroring.enabled: Ui.rightToLeft
@@ -524,7 +543,8 @@ PanelWindow {
         // The strip of tabs on the starting edge.
         Item {
             id: rail
-            width: 104
+            visible: !Ui.menuAlone
+            width: visible ? 104 : 0
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.left: parent.left
@@ -585,7 +605,7 @@ PanelWindow {
             // On a page inside the card: Ctrl+Tab and Ctrl+Shift+Tab still
             // move between the tabs (ADR 0255).
             Keys.onPressed: event => {
-                if (Ui.menuPage === "" || !(event.modifiers & Qt.ControlModifier) || (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab))
+                if (Ui.menuAlone || Ui.menuPage === "" || !(event.modifiers & Qt.ControlModifier) || (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab))
                     return;
                 Ui.menuPage = "";
                 win.stepTab(event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier) ? -1 : 1);
@@ -652,6 +672,18 @@ PanelWindow {
                     active: Ui.menuPage === "clipboard" && win.onThisScreen
                     visible: active
                     sourceComponent: ClipboardView {
+                        focus: true
+                        avail: pageScroll.height
+                        onBack: win.closePage()
+                        Component.onCompleted: focusField()
+                    }
+                }
+                Loader {
+                    id: emojiView
+                    width: parent.width
+                    active: Ui.menuPage === "emoji" && win.onThisScreen
+                    visible: active
+                    sourceComponent: EmojiView {
                         focus: true
                         avail: pageScroll.height
                         onBack: win.closePage()
@@ -1265,7 +1297,7 @@ PanelWindow {
     }
 
     // The tab lit while a page inside the card is open.
-    readonly property string pageTab: Ui.menuPage === "clipboard" ? "clipboard" : Ui.menuPage.startsWith("install") ? "install" : Ui.menuPage === "" ? "" : "settings"
+    readonly property string pageTab: Ui.menuPage === "clipboard" || Ui.menuPage === "emoji" ? Ui.menuPage : Ui.menuPage.startsWith("install") ? "install" : Ui.menuPage === "" ? "" : "settings"
 
     Component {
         id: wifiTile

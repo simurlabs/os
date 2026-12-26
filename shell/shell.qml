@@ -145,11 +145,19 @@ ShellRoot {
             Qt.callLater(() => shellRoot.polkitHere = true);
         }
         // A page inside the menu: appearance (ADR 0195).
+        // Clipboard and Emoji open alone, without the menu (ADR 0330); the
+        // same key again closes them.
         function menu(page: string): void {
+            const alone = page === "clipboard" || page === "emoji";
+            if (alone && Ui.launcherOpen && Ui.menuAlone && Ui.menuPage === page) {
+                Ui.launcherOpen = false;
+                return;
+            }
             Ui.page = "";
             const group = Menu.groups.some(g => g[0] === page);
             Ui.menuGroup = group ? page : "";
             Ui.menuPage = group ? "" : page;
+            Ui.menuAlone = alone;
             Ui.launcherOpen = true;
         }
         // Bar mode (ADR 0190): every bar cell answers to its letter.

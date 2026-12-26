@@ -60,7 +60,7 @@ ok("it is found by the words people use", {"default", "browser", "terminal", "ed
 ok("its icon is a line icon of the kit", ('"' + a.get("icon", "?") + '":') in icons)
 ok("it opens inside the card, built only while open", 'active: Ui.menuPage === "defaults" && win.onThisScreen' in la and "sourceComponent: DefaultsView {" in la)
 ok("the keys go to it like the other pages", 'Ui.menuPage === "defaults" ? defaultsView.item' in la)
-ok("the Settings tab stays lit while it is open", 'readonly property string pageTab: Ui.menuPage === "clipboard" ? "clipboard" : Ui.menuPage.startsWith("install") ? "install" : Ui.menuPage === "" ? "" : "settings"' in la)
+ok("the Settings tab stays lit while it is open", 'readonly property string pageTab: Ui.menuPage === "clipboard" || Ui.menuPage === "emoji" ? Ui.menuPage : Ui.menuPage.startsWith("install") ? "install" : Ui.menuPage === "" ? "" : "settings"' in la)
 
 # The work is the CLI's.
 ok("the list is `simurvan defaults list --json`", '["simurvan", "defaults", "list", "--json"]' in svc)

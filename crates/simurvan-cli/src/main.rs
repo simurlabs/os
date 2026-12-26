@@ -42,6 +42,7 @@ mod bt_agent;
 mod clip;
 mod defaults;
 mod drives;
+mod emoji;
 mod firmware_panel;
 mod here;
 mod keyboard_panel;
@@ -268,13 +269,18 @@ enum Command {
     /// (ADR 0259). The keys and "open in terminal" follow it.
     #[command(subcommand)]
     Defaults(DefaultsCmd),
-    /// Start a program in the folder of the window in front: the folder
-    /// Files shows, or the one the terminal's shell is in; else home
-    /// (ADR 0219). `--show` also gives the folder as the last argument.
     /// The clipboard's history (ADR 0329): what `wl-paste --watch` runs
     /// on every copy, and the pictures it no longer names taken away.
     #[command(subcommand)]
     Clip(ClipCmd),
+    /// Every emoji the system's font draws, with its English name, its
+    /// skin tones and its words in your languages, as JSON for the menu's
+    /// Emoji tab (ADR 0330).
+    #[command(subcommand)]
+    Emoji(EmojiCmd),
+    /// Start a program in the folder of the window in front: the folder
+    /// Files shows, or the one the terminal's shell is in; else home
+    /// (ADR 0219). `--show` also gives the folder as the last argument.
     Here {
         /// Also give the folder as the program's last argument (Files).
         #[arg(long)]
@@ -287,7 +293,7 @@ enum Command {
 
 #[derive(Debug, Subcommand)]
 enum ClipCmd {
-    /// Read one copy from standard input (`text` or `image`) and print it
+    /// Read one copy from standard input (`text`, `image`, `files`) and print it
     /// as one line of JSON; a picture is kept under its own hash.
     Capture {
         /// `text`, `image`, or `files` (the text/uri-list watcher).
@@ -298,6 +304,18 @@ enum ClipCmd {
     Sweep {
         /// The shell's history file.
         history: PathBuf,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum EmojiCmd {
+    /// The emoji, their groups, tones and words, as one line of JSON; a
+    /// missing unicode-emoji package is `{"missing":"unicode-emoji"}`.
+    Index {
+        /// A keyboard layout of yours (`ir`, `de`): its language's words
+        /// are searched too. Repeat for each.
+        #[arg(long = "layout")]
+        layouts: Vec<String>,
     },
 }
 
@@ -1092,6 +1110,7 @@ fn main() -> ExitCode {
         Command::Firmware(c) => firmware(c),
         Command::Here { show, program } => here::run(show, &program),
         Command::Clip(c) => clip(c),
+        Command::Emoji(EmojiCmd::Index { layouts }) => emoji::index_cmd(&layouts),
         Command::Defaults(c) => match c {
             DefaultsCmd::List { json } => defaults::list_cmd(json),
             DefaultsCmd::Set { kind, app } => defaults::set_cmd(&kind, &app),

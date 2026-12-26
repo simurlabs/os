@@ -551,6 +551,20 @@
    "keys": "tools"
   },
   {
+   "id": "menu:emoji",
+   "title": "Emoji",
+   "words": "emoji emojis smiley smileys emoticon face faces symbols",
+   "icon": "smile",
+   "group": "tools",
+   "key": [
+    "SUPER",
+    "."
+   ],
+   "bind": "period",
+   "do": "shell:menu emoji",
+   "keys": "tools"
+  },
+  {
    "id": "shell:focus",
    "title": "Focus timer",
    "words": "focus timer pomodoro",

@@ -113,6 +113,7 @@ wf-recorder	wf-recorder	wf-recorder
 wl-copy	wl-clipboard	wl-clipboard
 wl-paste	wl-clipboard	wl-clipboard
 wpctl	wireplumber	wireplumber
+wtype	wtype	wtype
 xargs	findutils	base
 xdg-open	xdg-utils	xdg-utils
 yes	coreutils	base

@@ -5,6 +5,14 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (Every emoji, in your words; ADR 0330)
+
+- SUPER+. opens the menu's new Emoji tab: every emoji the font draws, in Unicode's groups, found by its name in English and by the words for it in the languages of your keyboard layouts (from the system's Unicode and CLDR data); the word an emoji was found by is shown with it. Enter types the emoji into the window in front without touching the clipboard, Shift+Enter copies it, Ctrl+1 to Ctrl+6 picks the skin tone, Ctrl+Left and Ctrl+Right move between groups; the tone and the emoji used lately are kept.
+- SUPER+V and SUPER+. open Clipboard and Emoji alone, without the menu around them; the same key again or Esc closes them. A copied picture is shown whole in the middle of Clipboard's preview, never larger than it is, sharp at the screen's pixels.
+- Copying an emoji keeps the one chosen and your place in the grid; a name that starts with your words ranks above a keyword that is them; the Persian heh with yeh above finds heh; Left and Right with words selected stay in the search; an emoji or tone chosen while the menu is starting is kept; changing keyboard layouts reads the words again.
+- `simurvan emoji index`; unicode-emoji, unicode-cldr-annotations and wtype are installed.
+- Tests: `tests/shell_emoji_test.sh`, cargo tests for `simurvan emoji`.
+
 ### Added (What you copied; ADR 0329)
 
 - SUPER+V opens the menu's new Clipboard tab: what you copied, newest first, kept from the shell's start (words and pictures). Each copy says what it is (a link's place, a colour's swatch, a picture's thumbnail, files, code), the one chosen is shown large beside the list, Enter pastes it into the window in front, Shift+Enter copies, Alt+Enter opens, Ctrl+P pins (Alt+1 to Alt+9 pastes a pin), Delete forgets. Words that look like a key are masked, never written down and forgotten after a minute; a password manager's copies are never kept; Pause stops keeping copies.

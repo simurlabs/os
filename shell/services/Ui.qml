@@ -185,7 +185,10 @@ Singleton {
     onMenuPageChanged: if (!menuPage.startsWith("install") && menuPage !== "defaults") installBack = ""
     // The group the menu opens on ("" for the top; the IPC's `menu setup`).
     property string menuGroup: ""
-    onLauncherOpenChanged: { if (launcherOpen) closeRooms(); else { menuPage = ""; menuGroup = ""; installWords = ""; installBack = ""; } }
+    // Opened by its own key (SUPER+V, SUPER+.): Clipboard or Emoji alone,
+    // without the menu around it (ADR 0330); Esc closes it.
+    property bool menuAlone: false
+    onLauncherOpenChanged: { if (launcherOpen) closeRooms(); else { menuPage = ""; menuGroup = ""; installWords = ""; installBack = ""; menuAlone = false; } }
     // The Themes room is one surface among the others (ADR 0251): any of
     // them opening, by key, IPC or click, closes it (and puts back what it
     // was trying).
@@ -202,6 +205,7 @@ Singleton {
         root.themesOpen = false;
         root.page = "";
         root.switcher = false;
+        root.menuAlone = false;
         root.launcherOpen = !root.launcherOpen;
     }
     // The Themes room (ADR 0251): SUPER+SHIFT+T, the menu's Themes or the
