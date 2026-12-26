@@ -254,10 +254,16 @@ FocusScope {
                     o.mirror = "";
         });
     }
-    function makeMain() {
-        if (root.trying || !root.d || !Display.shows(root.d))
+    // ADR 0337: the main screen is chosen on the map, by the mark at each
+    // screen's top right corner (or M on the map), and tried at once.
+    function makeMain(i) {
+        const j = i === undefined ? root.at : i;
+        const x = j >= 0 && j < root.drafts.length ? root.drafts[j] : null;
+        if (root.trying || root.applying || !x || !Display.shows(x) || root.main === x.name)
             return;
-        root.main = root.d.name;
+        pick(j);
+        root.main = x.name;
+        apply();
     }
     function move(dir) {
         if (root.trying || !root.d || !Display.shows(root.d))
@@ -1075,22 +1081,6 @@ FocusScope {
                         value: Math.max(0, root.light)
                         onMoved: v => root.moveLight(v)
                     }
-                    PanelRow {
-                        id: mainRow
-                        Layout.fillWidth: true
-                        visible: root.many && root.d !== null && Display.shows(root.d)
-                        icon: "home"
-                        title: "Main screen"
-                        Toggle {
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            label: "Main screen"
-                            activeFocusOnTab: false
-                            on: root.d ? root.main === root.d.name : false
-                            onToggled: mainRow.activated()
-                        }
-                        onActivated: root.makeMain()
-                    }
                     ChoiceRow {
                         id: mirrorRow
                         Layout.fillWidth: true
@@ -1482,32 +1472,53 @@ FocusScope {
             strong: true
             color: tile.ink
         }
-        // Main.
+        // ADR 0337: the main screen's mark, at every screen's top right
+        // corner: filled on the main one; a click on another makes it main.
         Rectangle {
-            visible: tile.dd !== null && root.main === tile.dd.name && root.many && tile.big
+            id: mainMark
+            // Over the tile's own pointer area, so a click here never drags.
+            z: 5
+            readonly property bool isMain: tile.dd !== null && root.main === tile.dd.name
+            visible: root.many && tile.width > 56 && tile.height > 40
             anchors.right: parent.right
-            anchors.rightMargin: 8
-            y: num.y
-            height: 22
-            width: mainRow2.implicitWidth + 14
+            anchors.rightMargin: Ui.barEdge === "right" ? Math.max(6, Math.min(tile.width, tile.height) * 0.06 + 4) : 6
+            y: Ui.barOnTop ? Math.max(6, tile.height * 0.06 + 4) : 6
+            width: 24
+            height: 24
             radius: height / 2
-            color: (tile.pictured ? Qt.rgba(1, 1, 1, 0.16) : Theme.raised)
-            Row {
-                id: mainRow2
+            color: isMain ? Theme.accent : markHover.hovered ? (tile.pictured ? Qt.rgba(1, 1, 1, 0.30) : Theme.surface) : (tile.pictured ? Qt.rgba(1, 1, 1, 0.14) : Qt.alpha(Theme.raised, 0.8))
+            border.width: isMain ? 0 : 1
+            border.color: tile.pictured ? Qt.rgba(1, 1, 1, 0.22) : Theme.border
+            scale: markMouse.pressed ? 0.9 : 1
+            Accessible.role: Accessible.Button
+            Accessible.name: tile.ss ? (isMain ? Display.screenWord(tile.ss) + " is the main screen" : "Make " + Display.screenWord(tile.ss) + " the main screen") : ""
+            Behavior on color {
+                ColorAnimation {
+                    duration: Theme.motionFast
+                }
+            }
+            Behavior on scale {
+                ScaleAnimator {
+                    duration: Theme.motionFast
+                    easing.type: Theme.curve
+                }
+            }
+            Icon {
                 anchors.centerIn: parent
-                spacing: 4
-                Icon {
-                    anchors.verticalCenter: parent.verticalCenter
-                    name: "home"
-                    size: 12
-                    color: tile.ink
-                }
-                Label {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "Main"
-                    small: true
-                    color: tile.ink
-                }
+                name: "home"
+                size: 13
+                color: mainMark.isMain ? Theme.base : (markHover.hovered ? tile.ink : tile.inkSoft)
+            }
+            HoverHandler {
+                id: markHover
+                cursorShape: mainMark.isMain ? Qt.ArrowCursor : Qt.PointingHandCursor
+            }
+            MouseArea {
+                id: markMouse
+                anchors.fill: parent
+                anchors.margins: -4
+                enabled: !mainMark.isMain && !root.trying
+                onClicked: root.makeMain(tile.index)
             }
         }
         // Name, size and rate; what changes waits in the accent.

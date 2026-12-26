@@ -7,7 +7,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Added (The screen is its own menu; ADR 0337)
 
-- Right-click a screen in the Display panel, or its empty desktop, to open that screen's card: resolution by name (4K, 1440p, 1080p), refresh rate, text size, rotation, and with two screens on/off, brightness, main and copy. Closed, the panel is just the screens, brightness and night light. The variable refresh row is gone.
+- Right-click a screen in the Display panel, or its empty desktop, to open that screen's card: resolution by name (4K, 1440p, 1080p), refresh rate, text size, rotation, and with two screens on/off, brightness and copy. Each screen on the map has a home mark at its top right; click it to make that screen the main one. Closed, the panel is just the screens, brightness and night light. The variable refresh row is gone.
 
 ### Fixed (The notification corner never leaves the screen; ADR 0336)
 
