@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (A one-time code at a touch, in every language; ADR 0334)
+
+- A notification offers its code to copy in Persian and Arabic (with their digits) and the larger European and Asian languages, not only English; a parcel's tracking code, a card's last digits and an amount beside the code are never offered. The code is always copied as plain digits, and the clipboard's history keeps it as a secret: masked, never written down, gone after a minute.
+
 ### Changed (The bar first; ADR 0333)
 
 - The bar comes first after the login: the panels, the menu, the rooms, the OSD, the notification cards and the drive and password asks are made once the bar and the rail are on every screen (and the desktop's cover has gone), with the services that work unseen. In a headless compositor the bar's first frame comes in about 595 ms instead of 900 ms, with a narrower spread.

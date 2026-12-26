@@ -69,6 +69,72 @@ ok("0194: VS Code's build number is not a code", c("VS Code", "Update 104512 is 
 ok("0194: a year next to the word is not a code", c("", "Your code of conduct for 2026") === "[]");
 ok("0194: a PIN is offered", c("", "Your PIN: 7731") === '["7731"]');
 ok("0194: at most two codes", N.codes("", "code 111111 code 222222 code 333333").length === 2);
+// ADR 0334: codes in the languages people get them in, and their digits.
+ok("0334: a bank's dynamic password in Persian digits", c("بانک ملت", "رمز پویا: ۴۸۲۹۱۳") === '["482913"]');
+ok("0334: a Persian verification code", c("دیجی\u200cکالا", "کد تایید شما ۵۲۷۱۹۰ است") === '["527190"]');
+ok("0334: کد تأیید with plain digits", c("", "کد تأیید: 123456") === '["123456"]');
+ok("0334: an Arabic code in Arabic digits", c("", "رمز التحقق الخاص بك هو ٤٨٢٩١٣") === '["482913"]');
+ok("0334: a parcel's tracking code is not a code", c("پست", "کد رهگیری ۱۲۳۴۵۶۷۸") === '[]');
+ok("0334: a postal code is not a code", c("", "کد پستی ۱۲۳۴۵") === '[]');
+ok("0334: a card's last four beside a dynamic password are not the code", c("بانک", "رمز پویا کارت ۵۶۷۸: ۴۸۲۹۱۳") === '["482913"]');
+ok("0334: an amount beside the code is not the code", c("بانک", "رمز دوم پویا 482913 مبلغ 200000 ریال") === '["482913"]');
+ok("0334: a card ending beside the code is not the code", c("Bank", "Your code for card ending 5678 is 482913") === '["482913"]');
+ok("0334: German, one word", c("", "Ihr Bestätigungscode lautet 482913") === '["482913"]');
+ok("0334: German, Ihr Code is a code (not a name)", c("", "Ihr Code: 482913") === '["482913"]');
+ok("0334: Spanish", c("", "Tu código de verificación es 482913") === '["482913"]');
+ok("0334: Portuguese", c("", "Seu código é 482913") === '["482913"]');
+ok("0334: French", c("", "Votre code de vérification : 482913") === '["482913"]');
+ok("0334: Italian", c("", "Il tuo codice è 482913") === '["482913"]');
+ok("0334: Dutch", c("", "Uw verificatiecode is 482913") === '["482913"]');
+ok("0334: Russian", c("", "Ваш код подтверждения: 482913") === '["482913"]');
+ok("0334: Turkish", c("", "Doğrulama kodunuz: 482913") === '["482913"]');
+ok("0334: a one-time password", c("", "Your one-time password is 48291302") === '["48291302"]');
+ok("0334: Japanese, full-width digits", c("", "コード：４８２９１３") === '["482913"]');
+ok("0334: Chinese", c("", "您的验证码是482913") === '["482913"]');
+ok("0334: Korean", c("", "인증번호 [482913]") === '["482913"]');
+ok("0334: an English tracking code is not a code", c("Shop", "Your tracking code 48291301") === '[]');
+ok("0334: a tracking code laid out with many spaces or a tab is still not a code (Greptile on #393)", c("", "Tracking         code 123456") === "[]" && c("", "Tracking\t\tcode 123456") === "[]" && c("", "کد        رهگیری ۱۲۳۴۵۶۷۸") === "[]");
+ok("0334: a code spaced out is still offered", c("", "Your code:      482   913") === '["482913"]');
+ok("0334: a bank named Melli in the summary does not hide its code", c("بانک ملی", "رمز پویا: ۴۸۲۹۱۳") === '["482913"]');
+ok("0334: National Bank in the words does not hide the code", c("Bank", "National Bank: your code is 482913") === '["482913"]');
+ok("0334: VSCode is a name, not a code word", c("", "VSCode build 104512 is ready") === '[]');
+ok("0334: Xcode is a name, not a code word", c("", "Xcode build 20250 is ready") === '[]');
+ok("0334: a summary that names a code heads only the body's first sentence", c("Security code", "Sent at 10:00. Order 482913") === "[]" && c("Bank Melli", "482913") === "[]");
+ok("0334: a code on the line below its label is offered (Greptile on #393)", c("Bank", "Your verification code is:\n482913") === '["482913"]' && c("", "کد تایید شما:\n۵۲۷۱۹۰") === '["527190"]');
+ok("0334: a label heads only the next line, and only when it names nothing", c("", "Your verification code is:\nOrder 77881234") === "[]" && c("", "Your code expires in 5 minutes\n77881234") === "[]");
+ok("0334: a heading carried in is not renewed by a sentence with no words (Greptile, Graphite, CodeRabbit on #393)", c("Security code", "Please contact support.\nCall 5551234") === "[]" && c("Security code", "Hello there. Your number is 482913") === "[]" && c("Security code", "Please wait while we prepare your requested information.\nCall us on 55512345") === "[]");
+ok("0334: a barcode is not a code, in Persian or Russian (CodeRabbit on #393)", c("", "بارکد: ۱۲۳۴۵۶۷۸") === "[]" && c("", "Штрихкод: 12345678") === "[]" && c("", "بار\u200cکد: ۱۲۳۴۵۶۷۸") === "[]");
+ok("0334: a Persian code word with its endings is still one", c("", "کدتان: ۴۸۲۹۱۳") === '["482913"]' && c("", "Ваш код: 482913") === '["482913"]');
+ok("0334: an Arabic code word after its article is one (Greptile on #393)", c("", "الرمز: ٤٨٢٩١٣") === '["482913"]' && c("", "الكود: ٤٨٢٩١٣") === '["482913"]' && c("", "رمز التحقق الخاص بك: ٤٨٢٩١٣") === '["482913"]' && c("", "أدخل الرمز ٤٨٢٩١٣ للدخول") === '["482913"]');
+{
+    // A long body with many code words and naming words and no number
+    // (CodeRabbit on #393 measured 4.5 s at 176 KB before): bounded.
+    const big = "code tracking ".repeat(12600);
+    const t0 = Date.now();
+    const got = N.codes("", big);
+    ok("0334: a 176 KB body of code words and naming words is read in under 300 ms (" + (Date.now() - t0) + " ms)", got.length === 0 && Date.now() - t0 < 300);
+    // One word of 20,000 code words (Greptile on #393): the look back
+    // for a longer word is bounded, so it is read at once too.
+    {
+        // One naming word, then 20,000 code words: each look for spaces
+        // between is a few characters, never back to that word.
+        const t2 = Date.now();
+        const got2 = N.codes("", "tracking " + "code ".repeat(20000));
+        ok("0334: one naming word before 20,000 code words is read in under 300 ms (" + (Date.now() - t2) + " ms)", got2.length === 0 && Date.now() - t2 < 300);
+    }
+    for (const one of ["код".repeat(20000), "الرمز".repeat(20000)]) {
+        const t1 = Date.now();
+        const none = N.codes("", one + " 482913");
+        ok("0334: one word of 20,000 code words is read in under 300 ms (" + (Date.now() - t1) + " ms)", none.length === 0 && Date.now() - t1 < 300);
+    }
+}
+ok("0334: Unicode is not a code word", c("", "Unicode 15.1 update 104512") === '[]');
+ok("0334: a tracking code after another code word is still not a code", c("", "OTP 482913. Tracking code 123456") === '["482913"]');
+ok("0334: ... in the same sentence too", c("", "OTP 482913 tracking code 123456") === '["482913"]');
+ok("0334: an English bill code is not a code", c("", "Bill code 482913") === '[]');
+ok("0334: border is not order", c("", "Your border code is 482913") === '["482913"]');
+ok("0334: a Persian national code is not a code", c("", "کد ملی ۰۰۱۲۳۴۵۶") === '[]');
+ok("0334: an order number beside a code is not the code", c("Ali", "Order 77881234 shipped, code 482913") === '["482913"]');
 
 // When a card waits.
 const st = (o) => Object.assign({ dnd: false, scheduleOn: false, from: "22:00", to: "07:00", now: 12 * 60, fullscreen: false }, o);

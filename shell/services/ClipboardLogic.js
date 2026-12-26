@@ -44,6 +44,29 @@ function fromCapture(line, now, from, id) {
     return e;
 }
 
+// ADR 0334: a one-time code the shell itself just copied (a notification's
+// Copy) is a secret here: shown masked, never written down, gone after a
+// minute. `pending` is the list of { text, at } that Notifications.copy
+// left, one per copy, so a second copy never takes the first one's place;
+// the copy that comes back from the clipboard within CODE_MS with the same
+// words is one of them.
+const CODE_MS = 5000;
+function codeFor(e, pending, now) {
+    if (!e || e.type !== "text" || !Array.isArray(pending))
+        return -1;
+    const t = e.text.trim();
+    return pending.findIndex(p => p && typeof p.text === "string" && p.text !== "" && p.text === t && now >= p.at && now - p.at <= CODE_MS);
+}
+function asCode(e, pending, now) {
+    return codeFor(e, pending, now) < 0 ? e : Object.assign({}, e, { kind: "secret" });
+}
+// The copies still on their way after `e` came back: the one it was, and
+// any older than CODE_MS, are gone.
+function pendingAfter(pending, e, now) {
+    const i = codeFor(e, pending, now);
+    return (pending || []).filter((p, j) => j !== i && p && now >= p.at && now - p.at <= CODE_MS);
+}
+
 // A new copy on top. The same thing copied again moves up, keeping its pin.
 // Past the limit the oldest unpinned go. Returns { list, dropped } where
 // `dropped` are the entries that left (their pictures may be swept).
@@ -52,6 +75,12 @@ function add(list, e, limit) {
     const k = key(e);
     const old = list.find(x => key(x) === k);
     const top = old ? Object.assign({}, e, { id: old.id, pinned: old.pinned, pinnedAt: old.pinnedAt, from: old.from || e.from }) : e;
+    // A secret copied again within its minute (from the history, or the
+    // same words) stays a secret: never written down (ADR 0334).
+    // Only while the old one is still a secret: a copy by hand after its
+    // minute is what it is.
+    if (old && old.kind === "secret" && top.type === "text" && top.at - old.at < SECRET_MS)
+        top.kind = "secret";
     // Files copied as a list stay files when the same words come again.
     if (old && old.mime && !top.mime)
         top.mime = old.mime;
