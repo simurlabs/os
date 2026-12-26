@@ -69,7 +69,12 @@ FocusScope {
     property var drafts: []
     property string main: ""
     property bool loading: true
-    property string error: ""
+    // What went wrong, kept apart (review on #396): reading the screens,
+    // and the last change, which a read after it never clears. The change
+    // error goes when the next change is made.
+    property string readError: ""
+    property string setError: ""
+    readonly property string error: setError !== "" ? setError : readError
     property string chosenScreen: ""
     readonly property int at: {
         const i = screens.findIndex(s => s.name === chosenScreen);
@@ -279,6 +284,7 @@ FocusScope {
         if (!root.changed || root.applying)
             return;
         root.applying = true;
+        root.setError = "";
         setter.command = ["simurvan", "monitors", "set", "--layout", Display.layoutJson(root.screens, root.drafts, root.main)];
         setter.running = true;
     }
@@ -390,9 +396,9 @@ FocusScope {
                 let got = [];
                 try {
                     got = JSON.parse(text);
-                    root.error = "";
+                    root.readError = "";
                 } catch (e) {
-                    root.error = "The screens could not be read.";
+                    root.readError = "The screens could not be read.";
                 }
                 root.loading = false;
                 root.applying = false;
@@ -411,7 +417,7 @@ FocusScope {
             if (code !== 0) {
                 root.loading = false;
                 root.applying = false;
-                root.error = "The screens could not be read.";
+                root.readError = "The screens could not be read.";
             }
         }
     }
@@ -426,7 +432,7 @@ FocusScope {
             id: setErr
         }
         onExited: code => {
-            root.error = code === 0 ? "" : (setErr.text.replace(/^error: /, "").trim() || "That change could not be made.");
+            root.setError = code === 0 ? "" : (setErr.text.replace(/^error: /, "").trim() || "That change could not be made.");
             root.reload();
         }
     }
