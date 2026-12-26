@@ -158,6 +158,9 @@ def run(width, height, out, preload):
     check(f"{tag}: the ask's words are drawn for this size", ask["exact"] and opening["exact"] and wrong["exact"])
     check(f"{tag}: the script's tables are make-boot-art.py's (script_tables)",
           art.script_tables(bc.INTER) in (THEME / "simurvan.script").read_text())
+    fresh = out / "fresh-art" / "simurvan.script"
+    art.write_script_tables(fresh, bc.INTER)
+    check(f"{tag}: art drawn where there is no script: the images alone, nothing written", not fresh.exists())
     check(f"{tag}: the letters are whole on the screen and clear of the line's end",
           letters["x"] + letters["w"] <= width and letters["x"] > f["lineX"] + f["lineW"])
     bw.PLY = theme_with("de-latin1", out)

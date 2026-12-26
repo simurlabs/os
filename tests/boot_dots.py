@@ -212,13 +212,20 @@ def ask_box(width, height):
     import re
     import struct
     g = art.hint_geometry(width, height)
-    i = [px for px, _ in art.hint_ladder()].index(g["px"])
+    ladder = [px for px, _ in art.hint_ladder()]
+    # As the script picks: the size's own image, else the next larger one
+    # brought down (the last one when none is larger).
+    i = ladder.index(g["px"]) if g["px"] in ladder else next(
+        (j for j, px in enumerate(ladder) if px >= g["px"]), len(ladder) - 1)
+    f = 1 if ladder[i] == g["px"] else g["px"] / ladder[i]
     script = (PLY / "simurvan.script").read_text()
     w, dx, dy = re.search(rf"ASK_W\[{i}\] = ([0-9.]+); ASK_DX\[{i}\] = (\d+); ASK_DY\[{i}\] = (\d+);", script).groups()
-    iw, ih = struct.unpack(">II", (PLY / f"ask-{g['px']}.png").read_bytes()[16:24])
-    x = art.js_round(width / 2 - float(w) / 2) + int(dx)
-    y = art.boot_field(width, height)["lineY"] + g["drop"] + int(dy)
-    return (x, y, x + iw, y + ih)
+    iw, ih = struct.unpack(">II", (PLY / f"ask-{ladder[i]}.png").read_bytes()[16:24])
+    iw, ih = art.js_round(iw * f), art.js_round(ih * f)
+    x = art.js_round(width / 2 - float(w) * f / 2) + art.js_round(int(dx) * f)
+    y = art.boot_field(width, height)["lineY"] + g["drop"] + art.js_round(int(dy) * f)
+    # A brought-down image may land a pixel either way: one pixel of room.
+    return (x - 1, y - 1, x + iw + 1, y + ih + 1)
 
 
 def lit(p):

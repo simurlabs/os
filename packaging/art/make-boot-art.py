@@ -629,7 +629,11 @@ def write_script_tables(script: Path, inter: str) -> None:
     """Writes script_tables into simurvan.script in place of the lines it
     holds for them (from ASK_W[0] to WORDS_N), so the images and the places
     the script gives them change together; tests/boot_passphrase.py holds
-    the committed script to the same lines."""
+    the committed script to the same lines. An output directory with no
+    script of its own (art drawn somewhere fresh) gets the images alone."""
+    if not script.exists():
+        print(f"make-boot-art.py: no {script}; the ask's tables are not written", file=sys.stderr)
+        return
     text = script.read_text()
     m = re.search(r"^ASK_W\[0\] = .*?^WORDS_N = \d+;\n", text, re.M | re.S)
     if not m:
