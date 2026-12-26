@@ -40,6 +40,9 @@ vm.createContext(ctx);
 try { vm.runInContext(src.replace(/^\.pragma library\s*$/m, "") + "\nthis.RECENT = RECENT; this.FOUND = FOUND;", ctx); }
 catch (e) { console.log("FAIL cannot load: " + e); process.exit(0); }
 const ok = (name, cond) => console.log((cond ? "PASS " : "FAIL ") + name);
+// A check that throws is one failed check, never a silent pass that skips
+// the rest (review on #389).
+try {
 const { fold, prepare, search, shown, rows, step, firstCell, used, toFile, fromFile, title, RECENT } = ctx;
 
 const index = {
@@ -91,12 +94,39 @@ ok("used lately: newest first, once each, at most 24", used(["a", "b", "c"], "b"
 ok("the state file, and a bad one read as nothing", fromFile(toFile(["😀"], 3)).tone === 3 && fromFile(toFile(["😀"], 3)).recent.join() === "😀" && fromFile("nope").tone === 0 && fromFile('{"tone": 9, "recent": [1, "x"]}').tone === 0 && fromFile('{"tone": 9, "recent": [1, "x"]}').recent.join() === "x");
 ok("each group by the emoji people know it by, a new group by its own", ctx.groupIcon({ name: "Objects", icon: "👓" }) === "💡" && ctx.groupIcon({ name: "New", icon: "🆕" }) === "🆕" && ctx.groupIcon(null) === "");
 ok("a name in sentence case", title("thumbs up") === "Thumbs up" && title("") === "");
+
+// Review on #389.
+ok("the Persian heh with yeh above is heh, even taken apart", fold("\u06af\u0631\u0628\u06c0") === fold("\u06af\u0631\u0628\u0647") && search(items, "\u06af\u0631\u0628\u06c0 \u0633\u06cc\u0627\u0647").length === 1 && search(items, "\u06af\u0631\u0628\u06c0 \u0633\u06cc\u0627\u0647")[0].item.e === "🐈‍⬛");
+const faces = search(items, "face").map(x => x.item.e);
+ok("a name that starts with the words before a keyword that is them", faces[0] === "😂" && faces.indexOf("😂") < faces.indexOf("😀"));
+ok("the whole name, its start, a whole keyword, a keyword's start, in that order", (() => {
+    const t = prepare({ emoji: [
+        { e: "a", g: 0, n: "x other", k: ["zebra"] },
+        { e: "b", g: 0, n: "x other", k: ["zeb"] },
+        { e: "c", g: 0, n: "zeb thing", k: [] },
+        { e: "d", g: 0, n: "zeb", k: [] },
+    ] });
+    return search(t, "zeb").map(x => x.item.e).join() === "d,c,b,a";
+})());
+const before = rows(items, index.groups, [], "", 2).rows;   // head, [😀😂], head, [👍], head, [🐱🐈], [🐈‍⬛]
+const after = rows(items, index.groups, ["🐱"], "", 2).rows; // head, [🐱], head, [😀😂], head, [👍], head, [🐱🐈], [🐈‍⬛]
+ok("the chosen emoji found again in the new rows, the one nearest where it was", JSON.stringify(ctx.keep(after, items[3], 5)) === '{"row":7,"col":0}' && JSON.stringify(ctx.keep(after, items[3], 1)) === '{"row":1,"col":0}' && JSON.stringify(ctx.keep(before, items[1], 1)) === '{"row":1,"col":1}');
+ok("an emoji no longer there, or none chosen: not found", ctx.keep(before, { e: "zz" }, 1) === null && ctx.keep(before, null, 1) === null);
+ok("the layouts a read is for, one string for the same layouts", ctx.layoutKey([{ layout: "us" }, { layout: "ir", variant: "pes" }]) === "us,ir" && ctx.layoutKey([]) === "" && ctx.layoutKey(null) === "" && JSON.stringify(ctx.layoutArgs([{ layout: "us" }, null, { layout: "ir" }])) === '["--layout","us","--layout","ir"]');
+ok("layouts changed: read again now, after the read running, or not at all", ctx.onLayouts("us", "us", false, true) === "" && ctx.onLayouts("us", "us,ir", true, true) === "after" && ctx.onLayouts("us", "us,ir", false, true) === "now" && ctx.onLayouts("", "us,ir", false, false) === "");
+ok("changes made before the file was read, kept on top of it", (() => {
+    const s = ctx.replay(fromFile(toFile(["😀", "👍"], 2)), [{ use: "👍" }, { tone: 4 }, { use: "🐱" }]);
+    return s.recent.join() === "🐱,👍,😀" && s.tone === 4 && ctx.replay(fromFile(""), []).recent.length === 0;
+})());
+} catch (e) { console.log("FAIL threw: " + e); }
 EOF
 )
 
 # The service.
-check "read once from simurvan emoji index, with the keyboard layouts" bash -c 'grep -qF "command: [\"simurvan\", \"emoji\", \"index\"].concat(" "$1" && grep -qF "[\"--layout\", l.layout]" "$1" && grep -qF "if (root.status === \"\" && !reader.running)" "$1"' _ "$S"
-check "read again when the layouts change" bash -c 'grep -A4 -F "function onLayoutsChanged()" "$1" | grep -qF "root.status = \"\";"' _ "$S"
+check "read once from simurvan emoji index, with the keyboard layouts" bash -c 'grep -qF "reader.command = [\"simurvan\", \"emoji\", \"index\"].concat(Logic.layoutArgs(Keyboard.layouts));" "$1" && grep -qF "[\"--layout\", l.layout]" "$2" && grep -qF "if (root.status === \"\" && !reader.running)" "$1"' _ "$S" "$L"
+check "read again when the layouts change, only when they did, once a read running ends" bash -c 'grep -A3 -F "function onLayoutsChanged()" "$1" | grep -qF "Logic.onLayouts(root.readFor, Logic.layoutKey(Keyboard.layouts), reader.running, root.wanted)" && grep -qF "root.again = true;" "$1" && grep -A6 -F "onExited: {" "$1" | grep -qF "root.read();"' _ "$S"
+check "a read for layouts no longer chosen is left unused" bash -c 'grep -A2 -F "onStreamFinished: {" "$1" | grep -qF "if (root.readFor !== Logic.layoutKey(Keyboard.layouts))"' _ "$S"
+check "used or a tone chosen before the file is read: kept on top of it, then saved" bash -c 'grep -qF "onLoaded: root.restore(text())" "$1" && grep -qF "onLoadFailed: root.restore(\"\")" "$1" && grep -qF "Logic.replay(Logic.fromFile(text), root.queued)" "$1" && sed -n "/function change(c)/,/^    }/p" "$1" | grep -qF "if (root.restored)"' _ "$S"
 check "without the unicode-emoji package it says so" bash -c 'grep -qF "root.status = \"missing\";" "$1" && grep -qF "The emoji list is not installed (unicode-emoji)" "$2"' _ "$S" "$V"
 check "typed with wtype once the menu let go, never through the clipboard" bash -c 'grep -qF "Quickshell.execDetached([\"wtype\", \"--\", typer.text])" "$1" && sed -n "/function type(it)/,/^    }/p" "$1" | grep -qF "Ui.launcherOpen = false;" && ! sed -n "/function type(it)/,/^    }/p" "$1" | grep -qF "Clipboard"' _ "$S"
 check "copied through the clipboard service" bash -c 'sed -n "/function copy(it)/,/^    }/p" "$1" | grep -qF "Clipboard.copy({"' _ "$S"
@@ -111,7 +141,8 @@ assert a[\"key\"] == [\"SUPER\", \".\"] and a[\"bind\"] == \"period\" and a[\"do
 " "$1" && grep -qF "| \`SUPER+.\` | \`menu:emoji\` |" "$2"' _ "$ROOT/system/usr/share/simurvan/actions.json" "$ROOT/docs/KEYBINDINGS.md"
 check "the page reads the index the first time it opens" grep -qF "Component.onCompleted: Emoji.ensure()" "$V"
 check "Enter types, Shift+Enter copies, Ctrl+1–6 the tone, Ctrl+←→ the group" bash -c 'grep -qF "Emoji.copy(root.cur.item);" "$1" && grep -qF "Emoji.type(root.cur.item);" "$1" && grep -qF "Emoji.setTone(event.key - Qt.Key_1);" "$1" && grep -qF "root.stepGroup(-1);" "$1"' _ "$V"
-check "the arrows move in the grid only where the search has no words to move in" bash -c 'grep -qF "event.key === Qt.Key_Left && field.input.cursorPosition === 0" "$1" && grep -qF "event.key === Qt.Key_Right && field.input.cursorPosition === field.text.length" "$1"' _ "$V"
+check "the arrows move in the grid only where the search has no words to move in, nor a selection, nor Shift" bash -c 'grep -qF "event.key === Qt.Key_Left && field.input.cursorPosition === 0 && !shift && field.input.selectedText === \"\"" "$1" && grep -qF "event.key === Qt.Key_Right && field.input.cursorPosition === field.text.length && !shift && field.input.selectedText === \"\"" "$1"' _ "$V"
+check "a copy keeps the emoji chosen and the place; new words or a new list start at the top" bash -c 'b=$(sed -n "/onRowsChanged: {/,/^    }/p" "$1"); grep -qF "const same = root.words === root.seenWords && Emoji.items === root.seenItems;" <<<"$b" && grep -qF "const kept = same ? Logic.keep(root.rows, root.chosen, root.at ? root.at.row : 0) : null;" <<<"$b" && grep -qF "list.contentY = y;" <<<"$b" && grep -qF "list.positionViewAtBeginning();" <<<"$b" && grep -qF "onAtChanged: root.chosen = root.cur ? root.cur.item : null" "$1"' _ "$V"
 check "quiet: one tone dot until it is opened, groups faint until in view" bash -c 'grep -qF "model: root.tones ? [0, 1, 2, 3, 4, 5] : [Emoji.tone]" "$1" && grep -qF "opacity: tab.on || tabMouse.containsMouse ? 1 : 0.45" "$1"' _ "$V"
 check "the line says the word it was found by, isolated so a right-to-left word sits in its quotes" grep -qF 'root.cur.word !== "" ? "\u201c\u2068" + root.cur.word + "\u2069\u201d"' "$V"
 check "a key that reaches the page works, typing goes back to the search" bash -c 'grep -qF "    Keys.onPressed: event => {" "$1" && grep -qF "field.input.insert(field.input.cursorPosition, event.text);" "$1"' _ "$V"

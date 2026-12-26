@@ -29,22 +29,46 @@ Singleton {
     property int tone: 0
 
     // Read the first time it is wanted; again when the layouts change.
+    // Each read is for the layouts it was started with (readFor); one that
+    // ends after they changed is left unused, and read again (review on #389).
+    property bool wanted: false
+    property string readFor: ""
+    property bool again: false
     function ensure() {
+        root.wanted = true;
         if (root.status === "" && !reader.running)
-            reader.running = true;
+            root.read();
+    }
+    function read() {
+        root.readFor = Logic.layoutKey(Keyboard.layouts);
+        reader.command = ["simurvan", "emoji", "index"].concat(Logic.layoutArgs(Keyboard.layouts));
+        reader.running = true;
     }
     Connections {
         target: Keyboard
         function onLayoutsChanged() {
-            if (root.status !== "")
-                root.status = "";
+            const act = Logic.onLayouts(root.readFor, Logic.layoutKey(Keyboard.layouts), reader.running, root.wanted);
+            if (act === "after")
+                root.again = true;
+            else if (act === "now")
+                root.read();
         }
     }
     Process {
         id: reader
-        command: ["simurvan", "emoji", "index"].concat((Keyboard.layouts || []).reduce((a, l) => l && l.layout ? a.concat(["--layout", l.layout]) : a, []))
+        command: ["simurvan", "emoji", "index"]
+        onExited: {
+            if (!root.again)
+                return;
+            root.again = false;
+            if (root.readFor !== Logic.layoutKey(Keyboard.layouts))
+                root.read();
+        }
         stdout: StdioCollector {
             onStreamFinished: {
+                // Read for layouts no longer chosen: the read after it counts.
+                if (root.readFor !== Logic.layoutKey(Keyboard.layouts))
+                    return;
                 let v = null;
                 try {
                     v = JSON.parse(text);
@@ -83,12 +107,45 @@ Singleton {
         root.use(it);
     }
     function use(it) {
-        root.recent = Logic.used(root.recent, it.e);
-        root.save();
+        root.change({
+            use: it.e
+        });
     }
     function setTone(t) {
-        root.tone = t;
-        root.save();
+        root.change({
+            tone: t
+        });
+    }
+    // Before the file is read, a change is shown and kept aside, then made
+    // again on top of what the file kept: never lost to the read, nor the
+    // file written over before it was read (review on #389).
+    property bool restored: false
+    property var queued: []
+    function change(c) {
+        const s = Logic.change({
+            recent: root.recent,
+            tone: root.tone
+        }, c);
+        root.recent = s.recent;
+        root.tone = s.tone;
+        if (root.restored)
+            root.save();
+        else
+            root.queued = root.queued.concat([c]);
+    }
+    // The file read (or none yet, the first time): what it kept, with what
+    // changed before.
+    function restore(text) {
+        if (root.restored)
+            return;
+        const s = Logic.replay(Logic.fromFile(text), root.queued);
+        const changed = root.queued.length > 0;
+        root.queued = [];
+        root.recent = s.recent;
+        root.tone = s.tone;
+        root.restored = true;
+        if (changed)
+            root.save();
     }
     // The menu lets go of the keyboard first, then the window in front gets
     // the emoji, as an argument (an emoji is no secret).
@@ -114,10 +171,7 @@ Singleton {
         path: root.file
         printErrors: false
         atomicWrites: true
-        onLoaded: {
-            const r = Logic.fromFile(text());
-            root.recent = r.recent;
-            root.tone = r.tone;
-        }
+        onLoaded: root.restore(text())
+        onLoadFailed: root.restore("")
     }
 }

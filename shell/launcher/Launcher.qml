@@ -281,6 +281,9 @@ PanelWindow {
     }
     // A key on a tab of the strip.
     function railKey(event) {
+        // Alone, the strip is hidden: never its keys (review on #389).
+        if (Ui.menuAlone)
+            return;
         const name = win.keyName(event);
         const ctrl = event.modifiers & Qt.ControlModifier;
         Ui.keysShown = true;
@@ -424,6 +427,16 @@ PanelWindow {
         function onMenuPageChanged() {
             if (win.open && (Ui.menuPage === "clipboard" || Ui.menuPage === "emoji"))
                 win.tab = Ui.menuPage;
+        }
+        // SUPER+V or SUPER+. while a tab of the strip has the keys: the
+        // strip hides, so the keys go to the page (review on #389).
+        function onMenuAloneChanged() {
+            if (!Ui.menuAlone)
+                return;
+            win.zone = "body";
+            const page = win.pageItem();
+            if (page && page.focusField)
+                page.focusField();
         }
         function onMenuGroupChanged() {
             if (!win.open || Ui.menuGroup === "")

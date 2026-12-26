@@ -34,8 +34,29 @@ FocusScope {
     property bool tones: false
 
     Component.onCompleted: Emoji.ensure()
-    // A search, or a new list: the first emoji is chosen and in view.
+    // The emoji chosen, kept by itself: the rows change under it.
+    property var chosen: null
+    onAtChanged: root.chosen = root.cur ? root.cur.item : null
+    // What the rows were made for last: the words and the list.
+    property string seenWords: ""
+    property var seenItems: null
+    // A search, or a new list: the first emoji is chosen and in view. Only
+    // what was used lately changed (a copy): the same emoji stays chosen
+    // and the grid stays where it was (review on #389).
     onRowsChanged: {
+        const same = root.words === root.seenWords && Emoji.items === root.seenItems;
+        root.seenWords = root.words;
+        root.seenItems = Emoji.items;
+        const kept = same ? Logic.keep(root.rows, root.chosen, root.at ? root.at.row : 0) : null;
+        if (kept) {
+            const y = list.contentY;
+            root.at = kept;
+            Qt.callLater(() => {
+                list.contentY = y;
+                list.positionViewAtIndex(kept.row, ListView.Contain);
+            });
+            return;
+        }
         root.at = Logic.firstCell(root.rows, 0, 1);
         list.positionViewAtBeginning();
     }
@@ -75,6 +96,8 @@ FocusScope {
             root.jump(next);
     }
 
+    // Left and Right with words selected, or with Shift, are the search's
+    // own (review on #389).
     function keys(event) {
         const shift = event.modifiers & Qt.ShiftModifier;
         const ctrl = event.modifiers & Qt.ControlModifier;
@@ -85,9 +108,9 @@ FocusScope {
             root.stepGroup(-1);
         } else if (ctrl && event.key === Qt.Key_Right) {
             root.stepGroup(1);
-        } else if (event.key === Qt.Key_Left && field.input.cursorPosition === 0) {
+        } else if (event.key === Qt.Key_Left && field.input.cursorPosition === 0 && !shift && field.input.selectedText === "") {
             root.move(-1, 0);
-        } else if (event.key === Qt.Key_Right && field.input.cursorPosition === field.text.length) {
+        } else if (event.key === Qt.Key_Right && field.input.cursorPosition === field.text.length && !shift && field.input.selectedText === "") {
             root.move(1, 0);
         } else if (event.key === Qt.Key_Up) {
             root.move(0, -1);

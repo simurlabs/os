@@ -9,12 +9,14 @@ var FOUND = 120;   // found for one search, at most
 
 // Words compared as people type them: lower case, accents and Arabic
 // vowel marks gone, the Arabic and Persian forms of one letter one letter
-// (yeh, kaf, heh, alef), the half space a space.
+// (yeh, kaf, heh, alef), the half space a space. The heh with yeh above
+// is made heh before the letters are taken apart, which would make it
+// another letter (review on #389).
 function fold(s) {
-    return String(s === null || s === undefined ? "" : s).toLowerCase().normalize("NFD")
+    return String(s === null || s === undefined ? "" : s).replace(/\u06c0/g, "\u0647").toLowerCase().normalize("NFD")
         .replace(/[\u0300-\u036f\u064b-\u065f\u0670\u0640]/g, "")
         .replace(/[\u064a\u0649]/g, "\u06cc").replace(/\u0643/g, "\u06a9")
-        .replace(/[\u0629\u06c0]/g, "\u0647").replace(/[\u0622\u0623\u0625]/g, "\u0627")
+        .replace(/\u0629/g, "\u0647").replace(/[\u0622\u0623\u0625]/g, "\u0627")
         .replace(/\u200c/g, " ").replace(/\s+/g, " ").trim();
 }
 
@@ -35,6 +37,12 @@ function fit(w, q) {
     return 0;
 }
 
+// A fit as a score, the name's above a keyword's at each step (ADR 0330:
+// the whole name, the name's start, then a whole keyword, a keyword's
+// start, then a word's start in the name, in a keyword, then anywhere).
+var NAME_SCORE = [0, 2, 4, 7, 8];
+var WORD_SCORE = [0, 1, 3, 5, 6];
+
 // The emoji for `query`, best first, each { item, word }: `word` is the
 // word it was found by when that is not its name (a word in your own
 // language, or a keyword), so the page can say why it is here.
@@ -44,10 +52,10 @@ function search(items, query, limit) {
     const out = [];
     for (let i = 0; i < items.length; i++) {
         const it = items[i];
-        let best = fit(it.nf, q) * 2 + (it.nf.startsWith(q) ? 1 : 0);
+        let best = NAME_SCORE[fit(it.nf, q)];
         let word = "";
         for (let j = 0; j < it.kf.length; j++) {
-            const s = fit(it.kf[j], q) * 2;
+            const s = WORD_SCORE[fit(it.kf[j], q)];
             if (s > best) {
                 best = s;
                 word = it.k[j];
@@ -133,6 +141,52 @@ function cellRow(list, from, dir) {
     for (let i = from; i >= 0 && i < list.length; i += dir)
         if (list[i].cells) return i;
     return -1;
+}
+
+// The emoji chosen before the rows changed (`item`), found again in the
+// new rows: { row, col }, the one nearest the row it was on (an emoji is
+// both used lately and in its group), or null when it is no longer there.
+function keep(list, item, near) {
+    if (!item) return null;
+    let found = null;
+    for (let r = 0; r < list.length; r++) {
+        const cells = list[r].cells;
+        if (!cells) continue;
+        for (let c = 0; c < cells.length; c++)
+            if (cells[c].item && cells[c].item.e === item.e && (!found || Math.abs(r - near) < Math.abs(found.row - near)))
+                found = { row: r, col: c };
+    }
+    return found;
+}
+
+// The keyboard layouts the index is read for: as one string, the same for
+// the same layouts, and as `simurvan emoji index`'s arguments.
+function layoutKey(layouts) {
+    return (layouts || []).filter(l => l && l.layout).map(l => l.layout).join(",");
+}
+function layoutArgs(layouts) {
+    return (layouts || []).filter(l => l && l.layout).reduce((a, l) => a.concat(["--layout", l.layout]), []);
+}
+// The layouts changed to `key`; the last read was for `readFor`: "" when
+// nothing is to be done (the same layouts, or the page never opened),
+// "after" to read again once the read running ends, "now" to read again.
+function onLayouts(readFor, key, running, wanted) {
+    if (key === readFor) return "";
+    if (running) return "after";
+    return wanted ? "now" : "";
+}
+
+// Used lately or a tone chosen before the state file was read, each
+// { use: e } or { tone: t }, made again on top of what the file kept.
+function replay(state, changes) {
+    let s = { recent: state.recent || [], tone: state.tone || 0 };
+    for (const c of changes || []) s = change(s, c);
+    return s;
+}
+function change(state, c) {
+    if (c.use !== undefined) return { recent: used(state.recent, c.use), tone: state.tone };
+    if (c.tone !== undefined) return { recent: state.recent, tone: c.tone };
+    return state;
 }
 
 // Used lately: `e` (the emoji itself, never a tone of it) first, once.
