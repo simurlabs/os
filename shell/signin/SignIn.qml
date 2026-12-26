@@ -24,7 +24,7 @@ import "../components/Icons.js" as Icons
 //
 // Nothing is kept: the page runs in an off-the-record profile
 // (SignInPage.qml) that lives in this process's memory only. The window
-// is found by its own id (org.simurvan.signin.qml): the compositor floats
+// is found by its own id (org.simurvan.signin.qml6): the compositor floats
 // it centred, dims the rest and keeps the focus on it (hypr/rules.lua).
 // The root is the window itself: the qml runtime wraps an Item root in a
 // window of its own, which would be a second, empty one.
@@ -85,7 +85,7 @@ Window {
             return;
         }
         // The window's id for the compositor's rule: the reversed domain
-        // and the program's name, org.simurvan.signin.qml.
+        // and the program's name, org.simurvan.signin.qml6.
         Qt.application.domain = "signin.simurvan.org";
         const c = Qt.createComponent("SignInPage.qml", Component.PreferSynchronous);
         if (c.status !== Component.Ready) {

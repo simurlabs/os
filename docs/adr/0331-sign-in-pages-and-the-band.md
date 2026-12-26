@@ -65,7 +65,9 @@ it opens once it is. The sheet closes itself when the word becomes
 "full" (then "Signed in" is said once where the eye is, now if the panel
 is open, else when it next opens) or "none", or when the network changes.
 Done (exit 0) asks NetworkManager again at once; Cancel or Esc (exit 1)
-does nothing more; anything else says the page did not open.
+does nothing more; anything else says the page did not open. A Sign in
+asked while the address cannot be learned (the probe gives no answer) says
+the same at once, rather than waiting for an answer that will not come.
 
 **2. The page in a private web view of its own process.** The sheet is a
 separate small program, `shell/signin/SignIn.qml`, run with Qt's `qml6`
@@ -90,7 +92,9 @@ It is created at run time, so a system without the web engine is told
 apart (exit 3) instead of failing silently. The footer says it: "Nothing
 from this page is kept".
 
-The window has its own id (`org.simurvan.signin.qml`, from
+The sheet's root is the window itself: the qml runtime wraps a root
+Item in a window of its own, which would be a second, empty window. The
+window has its own id (`org.simurvan.signin.` and the runtime's name, `qml6` on the system, from
 `Qt.application.domain`), and Hyprland's rule (hypr/rules.lua,
 `simurvan-sign-in`) floats it centred and pinned, dims the rest
 (`dim_around`) and keeps the focus on it (`stay_focused`), so a click
