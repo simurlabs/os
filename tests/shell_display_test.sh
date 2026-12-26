@@ -72,7 +72,9 @@ ok("ADR 0337 (after 0275): Resolution and Refresh rate are back, in the screen's
 ok("ADR 0275: the panel says the rate is set for you", "ADR 0275" in page)
 # changed (ADR 0214): rotation names are short chips, scale is Text size
 disp = rd("shell/services/Display.js")
-ok("rotation has four plain names", '"Normal", "Right", "Upside down", "Left"' in disp and "Display.turnShort(t)" in page)
+ok("rotation has four plain names, short enough for one line (ADR 0337)", '"Normal", "Right", "Flipped", "Left"' in disp and "Display.turnShort(t)" in page)
+crow = page.split("component ChoiceRow")[1] if "component ChoiceRow" in page else ""
+ok("ADR 0337: every choice sits on one line; chips share it when the words do not fit, a long word cut short", "RowLayout {\n            id: chips" in crow and "Flow {" not in crow and "Layout.preferredWidth: cl.implicitWidth + 24" in crow and "Layout.minimumWidth: 28" in crow and "elide: Text.ElideRight" in crow)
 ok("ADR 0287: text size offers whole and quarter steps, and the one in use", 'title: "Text size"' in page and "Display.niceScales(root.scales, [root.cur ? root.cur.scale : 0, root.d ? root.d.step : 0])" in page and '"space of "' not in page)
 ok("ADR 0214: every choice shows as a chip", "component ChoiceRow" in page and page.count("ChoiceRow {") == 5)
 # changed (ADR 0287): the chip in use is the accent pill; one chosen to try wears the accent's edge.
@@ -117,6 +119,7 @@ ok("ADR 0337: every per-screen setting lives in the card, none in the panel", al
 ok("ADR 0337: closed, the panel is the screens, brightness and night light", "visible: root.cardOpen && root.cur !== null" in page and "property bool cardOpen: false" in page and page.index("id: card\n") < page.index("id: bright") and page.index("id: map") < page.index("id: card\n"))
 ok("ADR 0337: a right click on a tile, a click on the chosen one, or Menu / Shift+F10 opens it; Esc or its x closes it", "acceptedButtons: Qt.RightButton\n            onTapped: root.openCard(tile.index)" in page and "else if (wasChosen)" in page and "k === Qt.Key_Menu || (k === Qt.Key_F10 && shift)" in page and "k === Qt.Key_Escape && root.cardOpen" in page and "onClicked: root.closeCard()" in page)
 ok("ADR 0337: its notch points at its tile, its line says what it will be", "readonly property real aim:" in page and "map.ox + (root.d.x + z.w / 2) * map.k" in page and "Display.cardLine(root.cur, root.d)" in page)
+ok("ADR 0337: Enter on the map opens the chosen screen's card when no change waits, and tries one when it does", "if (root.changed)\n                            root.apply();\n                        else\n                            root.openCard(root.at);" in page)
 ok("ADR 0337: it takes the keyboard when it opens, on its first row", "Qt.callLater(() => card.forceActiveFocus())" in page and "first.forceActiveFocus()" in page)
 wall = rd("shell/bar/Wallpaper.qml")
 ui = rd("shell/services/Ui.qml")

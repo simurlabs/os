@@ -712,7 +712,11 @@ FocusScope {
                     } else if (k === Qt.Key_M) {
                         root.makeMain();
                     } else if ((k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) && !root.trying) {
-                        root.apply();
+                        // A change waiting is tried; else the screen opens.
+                        if (root.changed)
+                            root.apply();
+                        else
+                            root.openCard(root.at);
                     } else {
                         return;
                     }
@@ -1644,7 +1648,10 @@ FocusScope {
                 color: Theme.muted
             }
         }
-        Flow {
+        // ADR 0337: every choice on one line. A chip is as wide as its
+        // word; when the words do not fit, the chips share the line and
+        // a word too long is cut short.
+        RowLayout {
             id: chips
             anchors.left: headCol.right
             anchors.leftMargin: 8
@@ -1663,8 +1670,9 @@ FocusScope {
                     // fill; the rest a hairline that brightens under the
                     // pointer.
                     readonly property bool pill: isChosen && isInUse
-                    width: cl.implicitWidth + 24
-                    height: 30
+                    Layout.preferredWidth: cl.implicitWidth + 24
+                    Layout.minimumWidth: 28
+                    Layout.preferredHeight: 30
                     radius: Theme.radiusSmall
                     color: pill ? Theme.accent : isChosen ? Theme.accentSoft : chipHover.hovered ? Qt.alpha(Theme.raised, 0.9) : Qt.alpha(Theme.raised, 0.45)
                     gradient: pill ? pillFill : null
@@ -1700,6 +1708,9 @@ FocusScope {
                     Label {
                         id: cl
                         anchors.centerIn: parent
+                        width: Math.min(implicitWidth, parent.width - 12)
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
                         text: parent.modelData[1]
                         small: true
                         font.features: {
@@ -1721,6 +1732,10 @@ FocusScope {
                         }
                     }
                 }
+            }
+            // The chips stay at the start; the rest of the line is room.
+            Item {
+                Layout.fillWidth: true
             }
         }
     }

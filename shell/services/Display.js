@@ -48,9 +48,10 @@ function summary(w, h, hz, step, turn) {
     return parts.join(" · ");
 }
 
-// Rotation, as the chips name it.
+// Rotation, as the chips name it: one short word each, so the four sit
+// on one line (ADR 0337).
 function turnShort(t) {
-    return ["Normal", "Right", "Upside down", "Left"][((t % 4) + 4) % 4];
+    return ["Normal", "Right", "Flipped", "Left"][((t % 4) + 4) % 4];
 }
 
 // A pending change, said as what will change ("120 Hz to 60 Hz").
