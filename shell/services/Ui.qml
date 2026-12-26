@@ -262,6 +262,30 @@ Singleton {
         if (n[step] >= Quickshell.screens.length)
             handoffStep(step);
     }
+    // ADR 0333: the rest of the shell is made once the bar is on the
+    // screen (the island and the rail on every screen) and the desktop's
+    // cover, in a session greetd started, has gone, so nothing it costs
+    // comes before the bar or falls in the cover's cross-fade; or after
+    // restLimit with no cover up when the bar never says so. Latched:
+    // never made twice, never taken back.
+    readonly property int restLimit: 3000
+    property bool restMade: false
+    property bool coverUp: false
+    readonly property bool barDrawn: root.handoffSeen.island === true && root.handoffSeen.rail === true
+    readonly property bool restDue: root.barDrawn && !root.coverUp
+    onRestDueChanged: if (root.restDue) Qt.callLater(root.makeRest)
+    function makeRest() {
+        if (root.restMade)
+            return;
+        root.restMade = true;
+        if (Quickshell.env("SIMURVAN_PERF") === "1")
+            console.info("simurvan-rest: made " + Date.now());
+    }
+    Timer {
+        interval: root.restLimit
+        running: !root.restMade && !root.coverUp
+        onTriggered: root.makeRest()
+    }
     // ADR 0074 (amended 2026-12-09): nothing lighter than the cover before
     // it. In a session greetd started (SIMURVAN_HANDOFF=1) the desktop is
     // held until the cover has drawn its first frame on every screen: the

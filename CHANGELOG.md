@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The bar first; ADR 0333)
+
+- The bar comes first after the login: the panels, the menu, the rooms, the OSD, the notification cards and the drive and password asks are made once the bar and the rail are on every screen (and the desktop's cover has gone), with the services that work unseen. In a headless compositor the bar's first frame comes in about 595 ms instead of 900 ms, with a narrower spread.
+
 ### Changed (The shell left alone starts nothing; ADR 0332)
 
 - Left alone, the shell starts no program. Wi-Fi and the power profile are read again when NetworkManager or power-profiles-daemon says on the system bus that they changed, instead of every 30 s; do not disturb is read with the battery, from its file.

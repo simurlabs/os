@@ -44,6 +44,19 @@ ShellRoot {
         printErrors: false
     }
 
+    // ADR 0333: the bar first. The surfaces that are not on the screen when
+    // the session starts (the panels, the menu, the Themes and Fingerprint
+    // rooms, the OSD, the notification cards, the drive and password asks)
+    // are made once the island and the rail have drawn their first frame on
+    // every screen, so nothing they cost comes before the bar, on any
+    // start, warm or cold. Made once and kept, as before: every open is as
+    // fast as it was (ADR 0266). Should the bar not draw (drawNothing, a
+    // compositor that never swaps), they are made after Ui.restLimit all
+    // the same. What asked for one of them before then (a key, an IPC
+    // call, a notification) is held by its service and shown once it is
+    // made.
+    readonly property bool rest: Ui.restMade
+
     // ADR 0074: the wallpaper, then the island and the rail, all made at
     // once under the desktop's cover (greeter/HandoffCover.qml), which
     // fades to them together when every one is on every screen.
@@ -60,36 +73,36 @@ ShellRoot {
         Rail {}
     }
     Variants {
-        model: Quickshell.screens
+        model: shellRoot.rest ? Quickshell.screens : []
         Panel {}
     }
     Variants {
-        model: Quickshell.screens
+        model: shellRoot.rest ? Quickshell.screens : []
         Launcher {}
     }
     // ADR 0251: the Themes room, made once per screen like the menu.
     Variants {
-        model: Quickshell.screens
+        model: shellRoot.rest ? Quickshell.screens : []
         ThemeRoom {}
     }
     // ADR 0325: the Fingerprint room, made once per screen like the Themes room.
     Variants {
-        model: Quickshell.screens
+        model: shellRoot.rest ? Quickshell.screens : []
         FingerprintRoom {}
     }
     // ADR 0193: what a key just changed, for a moment.
     Variants {
-        model: shellRoot.drawNothing ? [] : Quickshell.screens
+        model: shellRoot.drawNothing || !shellRoot.rest ? [] : Quickshell.screens
         Osd {}
     }
     // ADR 0194: notification cards, in the corner on the bar's side.
     Variants {
-        model: shellRoot.drawNothing ? [] : Quickshell.screens
+        model: shellRoot.drawNothing || !shellRoot.rest ? [] : Quickshell.screens
         Toasts {}
     }
     // ADR 0318: a locked drive asks for its passphrase.
     Variants {
-        model: shellRoot.drawNothing ? [] : Quickshell.screens
+        model: shellRoot.drawNothing || !shellRoot.rest ? [] : Quickshell.screens
         DriveAsk {}
     }
     // ADR 0323: the shell is the session's polkit agent: a program that
@@ -117,7 +130,7 @@ ShellRoot {
         command: ["systemctl", "--user", "start", "hyprpolkitagent"]
     }
     Variants {
-        model: shellRoot.drawNothing ? [] : Quickshell.screens
+        model: shellRoot.drawNothing || !shellRoot.rest ? [] : Quickshell.screens
         PolkitAsk {
             flow: polkit.item ? polkit.item.flow : null
         }
@@ -179,13 +192,19 @@ ShellRoot {
         function brightness(percent: int): void { Status.setBrightness(Math.max(1, Math.min(100, percent))); }
     }
 
-    // Keep the theme and status singletons alive from the start.
+    // What the bar draws, and the notification server, from the start: the
+    // bar's first frame needs them (ADR 0333).
     Component.onCompleted: {
         Theme.ready;
         Status.online;
         Layers.bar;
-        Menu.items;
         Notifications.unread;
+    }
+    // The services that work while nothing of theirs is on the screen,
+    // started with the rest of the shell, right after the bar's first
+    // frame (ADR 0333), never before it.
+    onRestChanged: if (rest) {
+        Menu.items;
         // "100% once" puts the limit back by itself (ADR 0278).
         ChargeOnce.active;
         // The Wi-Fi traffic is read from the start (ADR 0271), so the

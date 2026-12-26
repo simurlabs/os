@@ -117,6 +117,7 @@ jobs:
       # ADR 0331: sign-in pages and the Wi-Fi band.
       - run: bash tests/shell_portal_test.sh
       - run: bash tests/shell_idle_test.sh
+      - run: bash tests/bar_start_test.sh
       # ADR 0198: the Sound panel as a mixer.
       - run: bash tests/shell_sound_test.sh
       # ADR 0199: the Bluetooth panel.
@@ -489,6 +490,13 @@ jobs:
       # time: it fails on a pull request too.
       - name: The shell left alone starts nothing
         run: pacman -S --noconfirm --needed strace git dbus && SHELL_IDLE_LIVE=1 bash tests/shell_idle_test.sh target/debug/simurvan
+      # ADR 0333: on every start the bar draws first (fails a pull request
+      # too); the time to its first frame warns on a pull request (ADR 0265).
+      - name: The bar first, on every start
+        run: BAR_START_LIVE=1 BAR_START_ORDER_ONLY=1 bash tests/bar_start_test.sh target/debug/simurvan
+      - name: The bar's start within its budget
+        continue-on-error: ${{ github.event_name == 'pull_request' }}
+        run: BAR_START_LIVE=1 BAR_START_TIME_ONLY=1 bash tests/bar_start_test.sh target/debug/simurvan
       - name: The menu's speed, said on the pull request
         if: steps.speed.outcome == 'failure' && github.event_name == 'pull_request'
         run: echo "::warning title=Menu and panel speed::The live speed check is over its limit on this pull request (see the step above). It does not block a merge (ADR 0265); on main it fails the run."

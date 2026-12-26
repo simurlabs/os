@@ -69,6 +69,7 @@ Scope {
     }
     Component.onCompleted: {
         doneFile.text();
+        Ui.coverUp = root.upAtStart;
         if (root.handoff && !root.done) {
             Ui.handoffStep("shell");
             limit.start();
@@ -96,6 +97,10 @@ Scope {
     // gone: off the screen; covering: fading in at logout.
     property string phase: handoff && !done ? "up" : "gone"
     onCompleteChanged: if (complete && phase === "up") settle.restart()
+    // ADR 0333: the rest of the shell is made only once the cover has gone
+    // (Ui.coverUp), so nothing it costs falls in the reveal's cross-fade.
+    readonly property bool upAtStart: phase === "up" || phase === "revealing"
+    onUpAtStartChanged: Ui.coverUp = upAtStart
     onPhaseChanged: {
         // Past its first phase the cover no longer holds the desktop back.
         if (phase !== "up")
