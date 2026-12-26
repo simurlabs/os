@@ -1197,31 +1197,53 @@ pub fn revert(id: Option<&str>, after: u64) -> ExitCode {
     }
 }
 
+/// The panel's block of the user's monitor file with `block` written in
+/// (each key's line replaced, added, or taken out).
+pub fn with_block(file: &str, block: &[(String, Option<String>)]) -> String {
+    block.iter().fold(file.to_string(), |f, (key, line)| {
+        merge_keyed(&f, key, line.as_deref())
+    })
+}
+
+/// Write `block` into the user's monitor file.
+fn save_block(block: &[(String, Option<String>)]) -> Result<(), ExitCode> {
+    let Some(path) = user_file() else {
+        eprintln!("error: no home directory");
+        return Err(ExitCode::from(EXIT_IO));
+    };
+    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    write_atomic(&path, &with_block(&old, block)).map_err(|e| {
+        eprintln!("error: {}: {e}", path.display());
+        ExitCode::from(EXIT_IO)
+    })
+}
+
 /// `simurvan monitors keep`: the tried change becomes the screen's rule.
 pub fn keep() -> ExitCode {
     let Some(t) = read_trial() else {
         eprintln!("error: no change is being tried");
         return ExitCode::from(EXIT_USAGE);
     };
-    let Some(path) = user_file() else {
-        eprintln!("error: no home directory");
-        return ExitCode::from(EXIT_IO);
-    };
-    let old = std::fs::read_to_string(&path).unwrap_or_default();
-    let new = if t.block.is_empty() {
+    let saved = if t.block.is_empty() {
         // A trial written before ADR 0254: one screen, one line.
-        match t.after.first() {
+        let Some(path) = user_file() else {
+            eprintln!("error: no home directory");
+            return ExitCode::from(EXIT_IO);
+        };
+        let old = std::fs::read_to_string(&path).unwrap_or_default();
+        let new = match t.after.first() {
             Some(line) => merge(&old, &t.output, line),
             None => old,
-        }
+        };
+        write_atomic(&path, &new).map_err(|e| {
+            eprintln!("error: {}: {e}", path.display());
+            ExitCode::from(EXIT_IO)
+        })
     } else {
-        t.block
-            .iter()
-            .fold(old, |f, (key, line)| merge_keyed(&f, key, line.as_deref()))
+        save_block(&t.block)
     };
-    if let Err(e) = write_atomic(&path, &new) {
-        eprintln!("error: {}: {e}", path.display());
-        return ExitCode::from(EXIT_IO);
+    if let Err(c) = saved {
+        return c;
     }
     // Kept: the revert waiting for this trial finds no trial and does
     // nothing.
@@ -1229,10 +1251,115 @@ pub fn keep() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// `simurvan monitors set --layout JSON` (ADR 0337): the whole layout set
+/// at once and saved, with no trial and no revert. A trial still running
+/// is put back first, so the layout is planned against the screens as
+/// they are kept. The screens change first; when the file cannot be
+/// written they are put back, so what shows is always what is saved.
+pub fn set_layout(json: &str) -> ExitCode {
+    let layout: Layout = match serde_json::from_str(json) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("error: not a layout: {e}");
+            return ExitCode::from(EXIT_USAGE);
+        }
+    };
+    let _ = put_back(None);
+    let found = match monitors() {
+        Ok(found) => found,
+        Err(code) => return code,
+    };
+    let file = user_file()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    let all = screens_with(&found, Path::new("/sys"), &file);
+    let plan = match plan_layout(&all, &layout) {
+        Ok(plan) => plan,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(EXIT_USAGE);
+        }
+    };
+    commit(&plan, eval, save_block)
+}
+
+/// Set `plan` with `apply` and keep it with `save`; when it cannot be
+/// kept, put the screens back with `apply`, so nothing shows that is not
+/// saved.
+fn commit(
+    plan: &Plan,
+    mut apply: impl FnMut(&str) -> Result<(), ExitCode>,
+    save: impl FnOnce(&[(String, Option<String>)]) -> Result<(), ExitCode>,
+) -> ExitCode {
+    if let Err(c) = apply(&plan.after.join("\n")) {
+        return c;
+    }
+    if let Err(c) = save(&plan.block) {
+        let _ = apply(&plan.before.join("\n"));
+        return c;
+    }
+    ExitCode::SUCCESS
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn a_set_layout_is_kept_or_put_back() {
+        let plan = Plan {
+            before: vec!["old".into()],
+            after: vec!["new".into()],
+            block: vec![("k".into(), Some("new".into()))],
+        };
+        // Set and saved: the new rule shows, nothing put back.
+        let mut seen = Vec::new();
+        let code = commit(
+            &plan,
+            |r| {
+                seen.push(r.to_string());
+                Ok(())
+            },
+            |_| Ok(()),
+        );
+        assert_eq!(code, ExitCode::SUCCESS);
+        assert_eq!(seen, vec!["new".to_string()]);
+        // Not saved: the screens go back, and the error stands.
+        let mut seen = Vec::new();
+        let code = commit(
+            &plan,
+            |r| {
+                seen.push(r.to_string());
+                Ok(())
+            },
+            |_| Err(ExitCode::from(EXIT_IO)),
+        );
+        assert_eq!(code, ExitCode::from(EXIT_IO));
+        assert_eq!(seen, vec!["new".to_string(), "old".to_string()]);
+        // Not set: nothing saved.
+        let mut saved = false;
+        let code = commit(
+            &plan,
+            |_| Err(ExitCode::from(EXIT_FAILED)),
+            |_| {
+                saved = true;
+                Ok(())
+            },
+        );
+        assert_eq!(code, ExitCode::from(EXIT_FAILED));
+        assert!(!saved);
+    }
+
+    #[test]
+    fn a_block_writes_each_key() {
+        let key = rule_key("DP-9");
+        let line = format!("{key} 1920x1080");
+        let f = with_block("", &[(key.clone(), Some(line.clone()))]);
+        assert!(f.contains(&line), "{f}");
+        let g = with_block(&f, &[(key, None)]);
+        assert!(!g.contains(&line), "{g}");
+    }
 
     fn mon(json: &str) -> Vec<HyprMonitor> {
         serde_json::from_str(json).expect("json")

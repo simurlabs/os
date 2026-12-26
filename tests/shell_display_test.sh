@@ -57,7 +57,11 @@ ok("ADR 0287 (#341 review): the first list of screens takes the keyboard to the 
 ok("ADR 0287, 0337: what is said shows only while there is something to say (a change being set, a screen off)", 'visible: root.cur !== null && (summary.said !== "" || root.applying' in page)
 ok("ADR 0287: no hint under the map, no count of screens, no key hints", '"Drag a screen to move it"' not in page and '" screens on · main: "' not in page and "KeyHints" not in page and "hints:" not in page)
 ok("ADR 0337: the map with every screen, even one (its tile opens its card); Identify an eye on it", "visible: root.screens.length > 0" in page and "drag.target: root.many && !root.applying ? tile : null" in page and 'name: "eye"' in page and "onClicked: root.identify()" in page)
-ok("ADR 0337: no trial: no keep or put back, no countdown, no Try strip; every choice is set at once and kept", "id: strip" not in page and "secondsLeft" not in page and "id: countdown" not in page and "function keep()" not in page and "function revert()" not in page and "property bool trying" not in page and "Keep this?" not in page and "Qt.callLater(root.apply);" in page and '"simurvan", "monitors", "keep"' in page.split("id: tryer")[1].split("Timer")[0])
+ok("ADR 0337: no trial: no keep or put back, no countdown, no Try strip; every choice is set at once and kept", "id: strip" not in page and "secondsLeft" not in page and "id: countdown" not in page and "function keep()" not in page and "function revert()" not in page and "property bool trying" not in page and "Keep this?" not in page and "Qt.callLater(root.apply);" in page and '"simurvan", "monitors", "set", "--layout"' in page and '"monitors", "keep"' not in page and '"monitors", "try"' not in page)
+ok("ADR 0337 (review on #396): no change is taken until the screens are read back; a change that fails is said and the screens shown as they are", "root.applying = false;\n                root.screens = got;" in page and "root.reload();" in page.split("id: setter")[1].split("Timer")[0] and "setErr.text" in page and "settleRead" not in page)
+ok("ADR 0337 (review on #396): an off screen or a copy opens its card from its chip, by either button", "acceptedButtons: Qt.LeftButton | Qt.RightButton" in page and "onClicked: root.openCard(chip.index)" in page)
+ok("ADR 0337 (review on #396): the card opens on its first shown row, whichever it is", "[resRow, hzRow, scaleRow, turnRow, onRow, lightRow, mirrorRow].find(r => r.visible) || cardClose" in page)
+ok("ADR 0337 (review on #396): chips shrink to share a short line, never grow past their word", "Layout.fillWidth: true\n                    Layout.preferredWidth: natural\n                    Layout.maximumWidth: natural" in page)
 ok("size, rate, text size and space under it", "Display.summary(root.cur.width, root.cur.height, root.cur.refresh, root.cur.scale" in page)
 ok("ADR 0214, 0254: a change being set says what changes", "Display.pendingLine(" in page and "root.applying && root.pending !== \"\" ? root.pending" in page and '". Enter tries it."' not in page)
 ok("brightness keeps a floor", "Math.max(5, v)" in page)
@@ -74,7 +78,7 @@ ok("ADR 0275: the panel says the rate is set for you", "ADR 0275" in page)
 disp = rd("shell/services/Display.js")
 ok("rotation has four plain names, short enough for one line (ADR 0337)", '"Normal", "Right", "Flipped", "Left"' in disp and "Display.turnShort(t)" in page)
 crow = page.split("component ChoiceRow")[1] if "component ChoiceRow" in page else ""
-ok("ADR 0337: every choice sits on one line; chips share it when the words do not fit, a long word cut short", "RowLayout {\n            id: chips" in crow and "Flow {" not in crow and "Layout.preferredWidth: cl.implicitWidth + 24" in crow and "Layout.minimumWidth: 28" in crow and "elide: Text.ElideRight" in crow)
+ok("ADR 0337: every choice sits on one line; chips share it when the words do not fit, a long word cut short", "RowLayout {\n            id: chips" in crow and "Flow {" not in crow and "Layout.preferredWidth: natural" in crow and "readonly property real natural: cl.implicitWidth + 24" in crow and "Layout.minimumWidth: 28" in crow and "elide: Text.ElideRight" in crow)
 ok("ADR 0337: Scale steps through whole and quarter steps (to 4) and the one in use, one line, - and +", 'title: "Scale"' in page and "StepRow {" in page and "component StepRow" in page and "Display.niceScales(root.scales, [root.cur ? root.cur.scale : 0, root.d ? root.d.step : 0])" in page and 'name: "minus"' in page and 'name: "plus"' in page and "Qt.Key_Minus" in page and 'title: "Text size"' not in page)
 ok("ADR 0214: every choice shows as a chip", "component ChoiceRow" in page and page.count("ChoiceRow {") == 4)
 # changed (ADR 0287): the chip in use is the accent pill; one chosen to try wears the accent's edge.
@@ -107,14 +111,15 @@ ok("0254: never the last screen off", '"One screen always stays on"' in page and
 ok("0254: the lid owns a built-in screen it turned off", "function lidOff(" in page and '"Off while the lid is closed"' in disp)
 ok("0254: the copy row; ADR 0337: no Main screen row (the mark on the map) and no variable refresh row (a detail; the screen keeps its own)", "id: mainRow\n" not in page and "id: mirrorRow" in page and "id: vrrRow" not in page and "setVrr" not in page)
 ok("0254: identify shows each screen's number on it, only while asked", "model: root.identifying ? Quickshell.screens : []" in page and '"simurvan-identify"' in page and "mask: Region {}" in page)
-ok("0254: one try for the whole layout", '"monitors", "try", "--layout", Display.layoutJson(root.screens, root.drafts, root.main)' in page)
+ok("0254, 0337: one set for the whole layout", '"monitors", "set", "--layout", Display.layoutJson(root.screens, root.drafts, root.main)' in page)
 ok("ADR 0337: no time left to empty", "id: drain" not in page and "duration: 15000" not in page)
 ok("ADR 0337: a change being set blocks the next until it is done", "if (root.applying || root.at < 0)" in page and "if (!root.changed || root.applying)" in page)
 ok("0254: a screen plugged in while open is read again", "onRawEvent" in page and '"monitoradded"' in page)
+ok("0337: the CLI sets a whole layout with no trial, and puts it back when it cannot save it", "pub fn set_layout(json: &str)" in mp and "fn commit(" in mp and "Set {" in cli)
 ok("0254: the CLI takes a whole layout and checks it", "pub fn plan_layout(" in mp and '"at least one screen stays on"' in mp and "touches no other screen" in mp and "layout: Option<String>" in cli)
 
 # ADR 0337: the screen is its own menu.
-cardSec = page.split("id: card\n")[1].split("// Try, keep, put back")[0] if "id: card\n" in page else ""
+cardSec = page.split("id: card\n")[1].split("// End of the screen's card (ADR 0337).")[0] if "id: card\n" in page and "// End of the screen's card (ADR 0337)." in page else ""
 ok("ADR 0337: every per-screen setting lives in the card, none in the panel", all(("id: " + r) in cardSec for r in ["resRow", "hzRow", "onRow", "lightRow", "mirrorRow", "scaleRow", "turnRow"]) and page.count("id: scaleRow") == 1 and "SectionTitle" not in page)
 ok("ADR 0337: closed, the panel is the screens, brightness and night light", "visible: root.cardOpen && root.cur !== null" in page and "property bool cardOpen: false" in page and page.index("id: card\n") < page.index("id: bright") and page.index("id: map") < page.index("id: card\n"))
 ok("ADR 0337: a right click on a tile, a click on the chosen one, or Menu / Shift+F10 opens it; Esc or its x closes it", "acceptedButtons: Qt.RightButton\n            onTapped: root.openCard(tile.index)" in page and "else if (wasChosen)" in page and "k === Qt.Key_Menu || (k === Qt.Key_F10 && shift)" in page and "k === Qt.Key_Escape && root.cardOpen" in page and "onClicked: root.closeCard()" in page)

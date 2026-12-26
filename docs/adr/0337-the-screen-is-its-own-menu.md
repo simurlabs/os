@@ -4,7 +4,7 @@
 - Date: 2026-12-27
 - Builds on: ADR 0254 (the layout drawn to scale), ADR 0287 (the Display panel, minimal), ADR 0317 (an external screen's own brightness)
 - Revisits: ADR 0254 (every change tried for 15 s, then kept or put back), ADR 0275 (no resolution or refresh choice), ADR 0287 (the map only with two or more screens; variable refresh as a row)
-- Changes: `crates/simurvan-cli/src/monitor_panel.rs` (`HAND_STEPS`, `MIN_LOGICAL`, `scales_for`), `shell/components/Icons.js` (`minus`), `shell/panels/pages/DisplayPage.qml` (no trial; `StepRow`; the card, `cardOpen`, `openCard`, `closeCard`, `setSize`, `setRate`, `answerAsk`, `sizes`), `shell/services/Display.js` (`sizeName`, `sizesOf`, `ratesOf`, `rateKey`, `rateLabel`, `modeFor`, `cardLine`), `shell/services/Ui.qml` (`askScreen`, `openScreen`), `shell/bar/Wallpaper.qml` (a right click), `tests/shell_display_test.sh`, `tests/shell_logic_test.sh`
+- Changes: `crates/simurvan-cli/src/monitor_panel.rs` (`HAND_STEPS`, `MIN_LOGICAL`, `scales_for`, `set_layout`, `commit`, `save_block`, `with_block`), `crates/simurvan-cli/src/main.rs` (`monitors set`), `docs/CLI.md`, `shell/components/Icons.js` (`minus`), `shell/panels/pages/DisplayPage.qml` (no trial; `StepRow`; the card, `cardOpen`, `openCard`, `closeCard`, `setSize`, `setRate`, `answerAsk`, `sizes`), `shell/services/Display.js` (`sizeName`, `sizesOf`, `ratesOf`, `rateKey`, `rateLabel`, `modeFor`, `cardLine`), `shell/services/Ui.qml` (`askScreen`, `openScreen`), `shell/bar/Wallpaper.qml` (a right click), `tests/shell_display_test.sh`, `tests/shell_logic_test.sh`
 
 ## Context
 
@@ -54,10 +54,17 @@ right click on it.
    click on another's mark (or M on the map) makes it main at once. The
    Main screen row is gone.
 9. **Set at once, no trial.** Every choice (a chip, a step, a drag, the
-   main mark) is set the moment it is made and kept: the layout goes
-   through `simurvan monitors try --layout` and `keep` at once. No
-   countdown, no Keep or Put back, no Try strip, no A, Backspace or
-   revert keys. While one change is being set the next waits.
+   main mark) is set the moment it is made and kept by a new command,
+   `simurvan monitors set --layout`: it puts back a trial still running,
+   plans against the screens as they are, changes them, then writes the
+   panel's block; when the block cannot be written it puts the screens
+   back, so what shows is always what is saved. No trial file, no
+   revert waiting, nothing another caller's trial can be confused with.
+   No countdown, no Keep or Put back, no Try strip, no A, Backspace or
+   revert keys. The page takes no other change until the screens are
+   read back, so the next change is made against what shows; a change
+   that fails is said and the page shows the screens as they are. An off
+   screen or a copy, which has no tile, opens its card from its chip.
 10. **Scale, in ×, up to 4, as a stepper.** Less, the value, more, on one
    line, through the sharp whole and quarter steps (`HAND_STEPS` adds
    2.75 and 3.25 to 4 by hand; detection keeps its own list). A screen's
@@ -78,7 +85,6 @@ right click on it.
 
 ## Not checked
 
-- The keep that follows a try at once, on Hyprland itself.
 - On Hyprland itself: renders come from the sway harness with a fake
   `simurvan monitors list`; a real mode switch, and a right click on a
   real desktop under Hyprland, are unchecked.

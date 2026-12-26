@@ -566,12 +566,9 @@ function modeFor(modes, key, hz, step) {
     const of = (modes || []).filter(m => m.width + "x" + m.height === key);
     if (of.length === 0)
         return null;
-    let m = of[0];
-    for (const x of of) {
-        if (hz > 0 ? Math.abs(rateKey(x.refresh) - rateKey(hz)) < 0.011 : x.refresh > m.refresh)
-            m = x;
-    }
-    if (hz > 0 && Math.abs(rateKey(m.refresh) - rateKey(hz)) >= 0.011)
+    // A rate names its mode exactly (to a hundredth); none, the fastest.
+    const m = hz > 0 ? of.find(x => rateKey(x.refresh) === rateKey(hz)) : of.reduce((a, x) => x.refresh > a.refresh ? x : a, of[0]);
+    if (!m)
         return null;
     const sharp = m.scales || [];
     let s = step;

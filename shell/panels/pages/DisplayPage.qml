@@ -279,8 +279,8 @@ FocusScope {
         if (!root.changed || root.applying)
             return;
         root.applying = true;
-        tryer.command = ["simurvan", "monitors", "try", "--layout", Display.layoutJson(root.screens, root.drafts, root.main)];
-        tryer.running = true;
+        setter.command = ["simurvan", "monitors", "set", "--layout", Display.layoutJson(root.screens, root.drafts, root.main)];
+        setter.running = true;
     }
     function identify() {
         root.identifying = true;
@@ -395,6 +395,7 @@ FocusScope {
                     root.error = "The screens could not be read.";
                 }
                 root.loading = false;
+                root.applying = false;
                 root.screens = got;
                 root.drafts = got.map(s => Display.draftOf(s));
                 Qt.callLater(root.placeOnMap);
@@ -409,32 +410,25 @@ FocusScope {
         onExited: code => {
             if (code !== 0) {
                 root.loading = false;
+                root.applying = false;
                 root.error = "The screens could not be read.";
             }
         }
     }
+    // ADR 0337: a change is set and saved by `simurvan monitors set`, with
+    // no trial. The page takes no other change until the screens are read
+    // back, so the next one is always made against what shows; a change
+    // that could not be set is said, and the page shows the screens as
+    // they are.
     Process {
-        id: tryer
+        id: setter
         stderr: StdioCollector {
-            id: tryErr
+            id: setErr
         }
         onExited: code => {
-            root.applying = false;
-            if (code === 0) {
-                // ADR 0337: set at once, no trial: kept the moment it shows.
-                Quickshell.execDetached(["simurvan", "monitors", "keep"]);
-                root.error = "";
-                settleRead.restart();
-            } else {
-                root.error = tryErr.text.replace(/^error: /, "").trim() || "That change could not be made.";
-            }
+            root.error = code === 0 ? "" : (setErr.text.replace(/^error: /, "").trim() || "That change could not be made.");
+            root.reload();
         }
-    }
-    // Read the screens again once the keep is written.
-    Timer {
-        id: settleRead
-        interval: 500
-        onTriggered: root.reload()
     }
     Timer {
         id: identifyEnd
@@ -838,10 +832,10 @@ FocusScope {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.pick(chip.index);
-                                    map.forceActiveFocus();
-                                }
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                // ADR 0337: an off screen or a copy has no tile;
+                                // its chip opens its card, by either button.
+                                onClicked: root.openCard(chip.index)
                             }
                         }
                     }
@@ -860,9 +854,10 @@ FocusScope {
                 activeFocusOnTab: false
                 Accessible.role: Accessible.Pane
                 Accessible.name: root.cur ? Display.screenTitle(root.cur) + " settings" : ""
-                onActiveFocusChanged: if (activeFocus && first.visible)
+                onActiveFocusChanged: if (activeFocus)
                     first.forceActiveFocus()
-                readonly property Item first: resRow.visible ? resRow : scaleRow
+                // The first row it shows, whichever that is for this screen.
+                readonly property Item first: [resRow, hzRow, scaleRow, turnRow, onRow, lightRow, mirrorRow].find(r => r.visible) || cardClose
                 // Where the chosen tile's middle is, across the card.
                 readonly property real aim: {
                     if (!root.d || !Display.shows(root.d))
@@ -1030,9 +1025,9 @@ FocusScope {
                         inUse: root.cur ? (root.cur.mirror || "") : ""
                         onPicked: v => root.setMirror(v)
                     }
-
                 }
             }
+            // End of the screen's card (ADR 0337).
 
             Item {
                 Layout.fillWidth: true
@@ -1626,7 +1621,12 @@ FocusScope {
                     // fill; the rest a hairline that brightens under the
                     // pointer.
                     readonly property bool pill: isChosen && isInUse
-                    Layout.preferredWidth: cl.implicitWidth + 24
+                    // As wide as its word, never wider; narrower, down to
+                    // 28, when the line is short.
+                    readonly property real natural: cl.implicitWidth + 24
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: natural
+                    Layout.maximumWidth: natural
                     Layout.minimumWidth: 28
                     Layout.preferredHeight: 30
                     radius: Theme.radiusSmall

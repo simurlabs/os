@@ -667,6 +667,8 @@ m = modeFor(modes, "1920x1200", 0, 180);
 ok("0337: a size that cannot show the text size sharp takes the nearest it can", m.width === 1920 && m.height === 1200 && m.step === 120);
 m = modeFor(modes, "1920x1080", 60, 150);
 ok("0337: a rate picks that mode", m.refresh === 60 && m.step === 150);
+const close = [{ width: 1, height: 1, refresh: 59.951, scales: [120] }, { width: 1, height: 1, refresh: 59.94, scales: [120] }];
+ok("0337 (review on #396): a rate names its mode exactly, never a near one", modeFor(close, "1x1", 59.95, 120).refresh === 59.951 && modeFor(close, "1x1", 59.94, 120).refresh === 59.94);
 ok("0337: a rate or a size the screen lacks: nothing", modeFor(modes, "1920x1080", 75, 120) === null && modeFor(modes, "800x600", 0, 120) === null);
 const sc = { inches: 27 };
 ok("0337: the card line: size by name, rate, diagonal as it will be; off, or a copy", cardLine(sc, { w: 2560, h: 1440, refresh: 120, enabled: true, mirror: "" }) === "1440p · 120 Hz · 27 in" && cardLine({}, { w: 1920, h: 1080, refresh: 59.951, enabled: true, mirror: "" }) === "1080p · 60 Hz" && cardLine(sc, { w: 1, h: 1, refresh: 60, enabled: false, mirror: "" }) === "Off" && cardLine(sc, { w: 1, h: 1, refresh: 60, enabled: true, mirror: "eDP-1" }) === "Showing a copy" && cardLine(null, null) === "");
