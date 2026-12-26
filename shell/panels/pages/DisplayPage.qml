@@ -82,6 +82,12 @@ FocusScope {
     readonly property int shownCount: drafts.filter(x => Display.shows(x)).length
     readonly property bool many: screens.length > 1
 
+    // ADR 0337: the chosen screen's card, opened from its own tile (a
+    // right click, a second click, or Menu / Shift+F10 on the map) or from
+    // a right click on its empty desktop. Every per-screen setting lives in
+    // it, so the panel itself is the screens and the light.
+    property bool cardOpen: false
+
     property bool trying: false
     property int secondsLeft: 0
     property bool applying: false
@@ -94,6 +100,9 @@ FocusScope {
     readonly property var scales: mode ? mode.scales : []
     readonly property bool changed: drafts.length === screens.length && screens.length > 0 && (screens.some((s, i) => Display.differs(s, drafts[i])) || (main !== "" && main !== nowMain))
     readonly property string pending: changed ? Display.pendingLine(screens, drafts, main, at) : ""
+
+    // The sizes the chosen screen offers, largest first, native marked.
+    readonly property var sizes: cur ? Display.sizesOf(cur.modes, cur.native) : []
 
     function scaleText(s) {
         return Display.scaleText(s);
@@ -111,6 +120,57 @@ FocusScope {
     function lidOff(i) {
         const s = screens[i];
         return !!s && s.internal && s.disabled && !s.turned_off && shownCount > 0 && drafts[i] && !drafts[i].enabled;
+    }
+
+    // A right click on a screen's empty desktop (ADR 0337) asks for that
+    // screen's card: opened once the screens are read.
+    function answerAsk() {
+        if (Ui.askScreen === "" || root.loading)
+            return;
+        const i = root.screens.findIndex(x => x.name === Ui.askScreen);
+        Ui.askScreen = "";
+        if (i >= 0)
+            openCard(i);
+    }
+    Connections {
+        target: Ui
+        function onAskScreenChanged() {
+            root.answerAsk();
+        }
+    }
+
+    function openCard(i) {
+        if (i < 0 || i >= screens.length)
+            return;
+        pick(i);
+        root.cardOpen = true;
+        Qt.callLater(() => card.forceActiveFocus());
+    }
+    function closeCard() {
+        if (!root.cardOpen)
+            return;
+        root.cardOpen = false;
+        map.forceActiveFocus();
+    }
+    // A size: at its fastest rate, the text size kept when that size can
+    // show it sharp, else the nearest one it can (Display.modeFor).
+    function setSize(k) {
+        const m = Display.modeFor(root.cur ? root.cur.modes : [], k, 0, root.d ? root.d.step : 120);
+        if (m)
+            edit(x => {
+                x.w = m.width;
+                x.h = m.height;
+                x.refresh = m.refresh;
+                x.step = m.step;
+            }, root.at);
+    }
+    function setRate(hz) {
+        const m = Display.modeFor(root.cur ? root.cur.modes : [], root.size, hz, root.d ? root.d.step : 120);
+        if (m)
+            edit(x => {
+                x.refresh = m.refresh;
+                x.step = m.step;
+            }, root.at);
     }
 
     function pick(i) {
@@ -372,6 +432,7 @@ FocusScope {
                     const f = got.find(x => x.focused && !x.disabled) || got.find(x => !x.disabled) || got[0];
                     root.chosenScreen = f ? f.name : "";
                 }
+                root.answerAsk();
             }
         }
         onExited: code => {
@@ -446,6 +507,9 @@ FocusScope {
             event.accepted = true;
         } else if (root.trying && k === Qt.Key_Escape) {
             revert();
+            event.accepted = true;
+        } else if (k === Qt.Key_Escape && root.cardOpen) {
+            closeCard();
             event.accepted = true;
         } else if (!root.trying && k === Qt.Key_A && root.changed) {
             apply();
@@ -623,9 +687,10 @@ FocusScope {
                 id: map
                 Layout.fillWidth: true
                 Layout.topMargin: 4
-                // Only with two or more screens: one screen needs no map.
-                visible: root.many
-                implicitHeight: root.many ? stage.height + (tray.visible ? tray.implicitHeight + 10 : 0) : 0
+                // Every screen, even one: its tile is where its card opens
+                // (ADR 0337). Arranging needs two.
+                visible: root.screens.length > 0
+                implicitHeight: visible ? stage.height + (tray.visible ? tray.implicitHeight + 10 : 0) : 0
                 activeFocusOnTab: true
                 // Left is left on every desk: the drawing is never mirrored.
                 LayoutMirroring.enabled: false
@@ -645,6 +710,8 @@ FocusScope {
                         const o = map.order, p = o.indexOf(root.at) + (dir === "left" ? -1 : 1);
                         if (p >= 0 && p < o.length)
                             root.pick(o[p]);
+                    } else if (k === Qt.Key_Menu || (k === Qt.Key_F10 && shift)) {
+                        root.openCard(root.at);
                     } else if (k === Qt.Key_M) {
                         root.makeMain();
                     } else if ((k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) && !root.trying) {
@@ -834,6 +901,220 @@ FocusScope {
                 }
             }
 
+            // The chosen screen's card (ADR 0337), under the map with its
+            // notch on that screen's tile: who it is, then every setting it
+            // has. Closed, the panel is the screens and the light.
+            FocusScope {
+                id: card
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                visible: root.cardOpen && root.cur !== null
+                implicitHeight: visible ? cardBody.implicitHeight + 10 : 0
+                activeFocusOnTab: false
+                Accessible.role: Accessible.Pane
+                Accessible.name: root.cur ? Display.screenTitle(root.cur) + " settings" : ""
+                onActiveFocusChanged: if (activeFocus && first.visible)
+                    first.forceActiveFocus()
+                readonly property Item first: resRow.visible ? resRow : scaleRow
+                // Where the chosen tile's middle is, across the card.
+                readonly property real aim: {
+                    if (!root.d || !Display.shows(root.d))
+                        return width / 2;
+                    const z = Display.logical(root.d);
+                    return Math.max(18, Math.min(width - 18, map.ox + (root.d.x + z.w / 2) * map.k));
+                }
+                // The notch, pointing up at the tile.
+                Rectangle {
+                    x: card.aim - width / 2
+                    y: 4
+                    width: 14
+                    height: 14
+                    rotation: 45
+                    color: Theme.raised
+                    border.width: Theme.borderWidth
+                    border.color: Theme.border
+                }
+                Rectangle {
+                    id: cardFace
+                    anchors.fill: parent
+                    anchors.topMargin: 10
+                    radius: Theme.radiusInner
+                    color: Theme.raised
+                    border.width: Theme.borderWidth
+                    border.color: Theme.border
+                    // The notch's seam, covered.
+                    Rectangle {
+                        x: card.aim - 8
+                        y: 0
+                        width: 16
+                        height: Theme.borderWidth + 1
+                        color: Theme.raised
+                    }
+                }
+                ColumnLayout {
+                    id: cardBody
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.topMargin: 16
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 12
+                    spacing: 0
+                    // Who it is: its number, its name, its size; a way out.
+                    Item {
+                        Layout.fillWidth: true
+                        implicitHeight: 40
+                        Label {
+                            id: cardNum
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: root.many
+                            text: root.cur ? String(root.numbers[root.cur.name] || "") : ""
+                            strong: true
+                            font.features: {
+                                "tnum": 1
+                            }
+                            color: Theme.accent
+                        }
+                        Column {
+                            anchors.left: cardNum.visible ? cardNum.right : parent.left
+                            anchors.leftMargin: cardNum.visible ? 10 : 0
+                            anchors.right: cardClose.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            Label {
+                                width: parent.width
+                                text: root.cur ? Display.screenTitle(root.cur) : ""
+                                strong: true
+                                color: Theme.text
+                            }
+                            Label {
+                                width: parent.width
+                                text: root.cur && root.d ? Display.cardLine(root.cur, root.d) : ""
+                                small: true
+                                font.features: {
+                                    "tnum": 1
+                                }
+                                color: Theme.subtext
+                            }
+                        }
+                        IconButton {
+                            id: cardClose
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "x"
+                            label: "Close this screen's settings"
+                            onClicked: root.closeCard()
+                        }
+                    }
+                    ChoiceRow {
+                        id: resRow
+                        Layout.fillWidth: true
+                        visible: root.d !== null && Display.shows(root.d) && root.sizes.length > 1
+                        title: "Resolution"
+                        options: root.sizes.map(z => [z.key, z.label])
+                        chosen: root.size
+                        inUse: root.cur ? root.cur.width + "x" + root.cur.height : ""
+                        onPicked: v => root.setSize(v)
+                    }
+                    ChoiceRow {
+                        id: hzRow
+                        Layout.fillWidth: true
+                        visible: root.d !== null && Display.shows(root.d) && root.rates.length > 1
+                        title: "Refresh rate"
+                        options: Display.ratesOf(root.cur ? root.cur.modes : [], root.size).map(hz => [String(hz), Display.rateLabel(hz)])
+                        chosen: root.d ? String(Display.rateKey(root.d.refresh)) : ""
+                        inUse: root.cur ? String(Display.rateKey(root.cur.refresh)) : ""
+                        onPicked: v => root.setRate(Number(v))
+                    }
+                    PanelRow {
+                        id: onRow
+                        Layout.fillWidth: true
+                        visible: root.many && root.d !== null
+                        icon: "monitor"
+                        title: "Use this screen"
+                        detail: root.lidOff(root.at) ? "Off while the lid is closed" : root.d && Display.shows(root.d) && root.shownCount <= 1 ? "The only screen on" : ""
+                        Toggle {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            label: "Use this screen"
+                            activeFocusOnTab: false
+                            opacity: root.lidOff(root.at) ? 0.4 : 1
+                            on: root.d ? root.d.enabled : false
+                            onToggled: onRow.activated()
+                        }
+                        onActivated: root.setOn(!(root.d && root.d.enabled))
+                    }
+                    // ADR 0317: this screen's own brightness, once it said it.
+                    VolumeRow {
+                        id: lightRow
+                        Layout.fillWidth: true
+                        visible: root.light >= 0
+                        icon: "sun"
+                        title: "Brightness"
+                        value: Math.max(0, root.light)
+                        onMoved: v => root.moveLight(v)
+                    }
+                    PanelRow {
+                        id: mainRow
+                        Layout.fillWidth: true
+                        visible: root.many && root.d !== null && Display.shows(root.d)
+                        icon: "home"
+                        title: "Main screen"
+                        Toggle {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            label: "Main screen"
+                            activeFocusOnTab: false
+                            on: root.d ? root.main === root.d.name : false
+                            onToggled: mainRow.activated()
+                        }
+                        onActivated: root.makeMain()
+                    }
+                    ChoiceRow {
+                        id: mirrorRow
+                        Layout.fillWidth: true
+                        visible: root.many && root.d !== null && root.d.enabled
+                        title: "Shows"
+                        options: [["", "Its own picture"]].concat(root.drafts.map((x, i) => [x, i]).filter(p => p[1] !== root.at && Display.shows(p[0])).map(p => [p[0].name, "Copy of " + root.wordOf(p[1])]))
+                        chosen: root.d ? root.d.mirror : ""
+                        inUse: root.cur ? (root.cur.mirror || "") : ""
+                        onPicked: v => root.setMirror(v)
+                    }
+
+                    ChoiceRow {
+                        id: scaleRow
+                        Layout.fillWidth: true
+                        visible: root.d !== null && Display.shows(root.d)
+                        title: "Text size"
+                        options: Display.niceScales(root.scales, [root.cur ? root.cur.scale : 0, root.d ? root.d.step : 0]).map(x => [String(x), root.scaleText(x)])
+                        chosen: root.d ? String(root.d.step) : ""
+                        inUse: root.cur ? String(root.cur.scale) : ""
+                        onPicked: v => root.setScale(Number(v))
+                    }
+                    ChoiceRow {
+                        id: turnRow
+                        Layout.fillWidth: true
+                        visible: root.d !== null && Display.shows(root.d)
+                        title: "Rotation"
+                        options: [0, 1, 2, 3].map(t => [String(t), Display.turnShort(t)])
+                        chosen: root.d ? String(root.d.turn) : ""
+                        inUse: root.cur ? String(root.cur.transform || 0) : ""
+                        onPicked: v => root.setTurn(Number(v))
+                    }
+                    // Variable refresh, only where the screen and its cable take it.
+                    ChoiceRow {
+                        id: vrrRow
+                        Layout.fillWidth: true
+                        visible: root.cur !== null && root.cur.vrr_capable === true && root.d !== null && root.d.enabled
+                        title: "Variable refresh"
+                        options: [0, 1, 2].map(v => [String(v), Display.vrrWord(v)])
+                        chosen: root.d ? String(root.d.vrr) : ""
+                        inUse: root.cur ? String(root.cur.vrr || 0) : ""
+                        onPicked: v => root.setVrr(Number(v))
+                    }
+                }
+            }
+
             // Try, keep, put back: only while a change waits or is tried.
             Item {
                 id: strip
@@ -961,106 +1242,6 @@ FocusScope {
                     Status.setNightLight(on);
                     say(on ? "On" : "Off");
                 }
-            }
-
-            Hairline {
-                Layout.topMargin: 8
-                Layout.bottomMargin: 4
-                visible: root.cur !== null
-            }
-            // The chosen screen's own settings.
-            SectionTitle {
-                Layout.fillWidth: true
-                Layout.topMargin: 6
-                visible: root.many && root.cur !== null
-                text: root.cur ? (root.numbers[root.cur.name] || "") + "  " + Display.screenTitle(root.cur) : ""
-            }
-
-            PanelRow {
-                id: onRow
-                Layout.fillWidth: true
-                visible: root.many && root.d !== null
-                icon: "monitor"
-                title: "Use this screen"
-                detail: root.lidOff(root.at) ? "Off while the lid is closed" : root.d && Display.shows(root.d) && root.shownCount <= 1 ? "The only screen on" : ""
-                Toggle {
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    label: "Use this screen"
-                    activeFocusOnTab: false
-                    opacity: root.lidOff(root.at) ? 0.4 : 1
-                    on: root.d ? root.d.enabled : false
-                    onToggled: onRow.activated()
-                }
-                onActivated: root.setOn(!(root.d && root.d.enabled))
-            }
-            // ADR 0317: this screen's own brightness, once it said it.
-            VolumeRow {
-                id: lightRow
-                Layout.fillWidth: true
-                visible: root.light >= 0
-                icon: "sun"
-                title: "Brightness"
-                value: Math.max(0, root.light)
-                onMoved: v => root.moveLight(v)
-            }
-            PanelRow {
-                id: mainRow
-                Layout.fillWidth: true
-                visible: root.many && root.d !== null && Display.shows(root.d)
-                icon: "home"
-                title: "Main screen"
-                Toggle {
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    label: "Main screen"
-                    activeFocusOnTab: false
-                    on: root.d ? root.main === root.d.name : false
-                    onToggled: mainRow.activated()
-                }
-                onActivated: root.makeMain()
-            }
-            ChoiceRow {
-                id: mirrorRow
-                Layout.fillWidth: true
-                visible: root.many && root.d !== null && root.d.enabled
-                title: "Shows"
-                options: [["", "Its own picture"]].concat(root.drafts.map((x, i) => [x, i]).filter(p => p[1] !== root.at && Display.shows(p[0])).map(p => [p[0].name, "Copy of " + root.wordOf(p[1])]))
-                chosen: root.d ? root.d.mirror : ""
-                inUse: root.cur ? (root.cur.mirror || "") : ""
-                onPicked: v => root.setMirror(v)
-            }
-
-            ChoiceRow {
-                id: scaleRow
-                Layout.fillWidth: true
-                visible: root.d !== null && Display.shows(root.d)
-                title: "Text size"
-                options: Display.niceScales(root.scales, [root.cur ? root.cur.scale : 0, root.d ? root.d.step : 0]).map(x => [String(x), root.scaleText(x)])
-                chosen: root.d ? String(root.d.step) : ""
-                inUse: root.cur ? String(root.cur.scale) : ""
-                onPicked: v => root.setScale(Number(v))
-            }
-            ChoiceRow {
-                id: turnRow
-                Layout.fillWidth: true
-                visible: root.d !== null && Display.shows(root.d)
-                title: "Rotation"
-                options: [0, 1, 2, 3].map(t => [String(t), Display.turnShort(t)])
-                chosen: root.d ? String(root.d.turn) : ""
-                inUse: root.cur ? String(root.cur.transform || 0) : ""
-                onPicked: v => root.setTurn(Number(v))
-            }
-            // Variable refresh, only where the screen and its cable take it.
-            ChoiceRow {
-                id: vrrRow
-                Layout.fillWidth: true
-                visible: root.cur !== null && root.cur.vrr_capable === true && root.d !== null && root.d.enabled
-                title: "Variable refresh"
-                options: [0, 1, 2].map(v => [String(v), Display.vrrWord(v)])
-                chosen: root.d ? String(root.d.vrr) : ""
-                inUse: root.cur ? String(root.cur.vrr || 0) : ""
-                onPicked: v => root.setVrr(Number(v))
             }
 
             // No screens read: say what is wrong, not an empty panel.
@@ -1366,16 +1547,24 @@ FocusScope {
             }
         }
 
+        // Its card (ADR 0337): a right click, or a click on the screen
+        // already chosen.
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            onTapped: root.openCard(tile.index)
+        }
         MouseArea {
             id: mouse
             anchors.fill: parent
             hoverEnabled: true
+            property bool wasChosen: false
             cursorShape: root.many && !root.trying ? (drag.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.PointingHandCursor
             drag.target: root.many && !root.trying ? tile : null
             drag.threshold: 4
             // The rows' scrolling never takes a drag from a screen.
             preventStealing: true
             onPressed: {
+                wasChosen = tile.chosen;
                 root.pick(tile.index);
                 map.forceActiveFocus();
                 map.held = map.live;
@@ -1394,6 +1583,8 @@ FocusScope {
                 map.held = null;
                 if (moved)
                     root.drop(tile.index, lx, ly);
+                else if (wasChosen)
+                    root.cardOpen ? root.closeCard() : root.openCard(tile.index);
                 tile.go();
             }
             onCanceled: {

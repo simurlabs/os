@@ -638,6 +638,29 @@ const pa = { parent: null }, pb = { parent: pa }, pc = { parent: pb };
 ok("0287 (#341 review): an item is inside its container, or is it", isInside(pc, pa) && isInside(pa, pa) && !isInside(pa, pc) && !isInside(null, pa));
 ok("0287: text sizes in whole and quarter steps, and the one in use", niceScales([120, 150, 160, 180, 192, 200, 240, 288], [192]).join() === "120,150,180,192,240" && niceScales([120, 160], [160]).join() === "120,160" && niceScales(null, []).length === 0);
 ')
+tally < <(js "$D" '
+const modes = [
+  { width: 2560, height: 1440, refresh: 59.951, scales: [120, 150, 180] },
+  { width: 1920, height: 1080, refresh: 60, scales: [120, 150] },
+  { width: 2560, height: 1440, refresh: 165.08, scales: [120, 150, 180] },
+  { width: 2560, height: 1440, refresh: 120, scales: [120, 150, 180] },
+  { width: 1920, height: 1200, refresh: 60, scales: [120] },
+  { width: 1920, height: 1080, refresh: 120, scales: [120, 150] }];
+const z = sizesOf(modes, [2560, 1440]);
+ok("0337: sizes once each, largest first, the native one said", z.map(x => x.key).join() === "2560x1440,1920x1200,1920x1080" && z[0].label === "2560 × 1440 native" && z[0].native && z[1].label === "1920 × 1200" && !z[1].native);
+ok("0337: no native known: no size says so", sizesOf(modes, null).every(x => !x.native) && sizesOf(null, null).length === 0);
+ok("0337: a size'"'"'s rates, fastest first, to a hundredth, each once", ratesOf(modes, "2560x1440").join() === "165.08,120,59.95" && ratesOf(modes, "1920x1080").join() === "120,60" && ratesOf(modes, "800x600").length === 0);
+ok("0337: rates in words", rateLabel(144) === "144 Hz" && rateLabel(59.951) === "59.95 Hz" && rateLabel(60.004) === "60 Hz" && rateLabel(165.08) === "165.08 Hz");
+let m = modeFor(modes, "2560x1440", 0, 150);
+ok("0337: a size at its fastest rate keeps a sharp text size", m.width === 2560 && m.refresh === 165.08 && m.step === 150);
+m = modeFor(modes, "1920x1200", 0, 180);
+ok("0337: a size that cannot show the text size sharp takes the nearest it can", m.width === 1920 && m.height === 1200 && m.step === 120);
+m = modeFor(modes, "1920x1080", 60, 150);
+ok("0337: a rate picks that mode", m.refresh === 60 && m.step === 150);
+ok("0337: a rate or a size the screen lacks: nothing", modeFor(modes, "1920x1080", 75, 120) === null && modeFor(modes, "800x600", 0, 120) === null);
+const sc = { inches: 27 };
+ok("0337: the card line: size, rate, diagonal as it will be; off, or a copy", cardLine(sc, { w: 2560, h: 1440, refresh: 120, enabled: true, mirror: "" }) === "2560 × 1440 · 120 Hz · 27 in" && cardLine({}, { w: 1920, h: 1080, refresh: 59.951, enabled: true, mirror: "" }) === "1920 × 1080 · 59.95 Hz" && cardLine(sc, { w: 1, h: 1, refresh: 60, enabled: false, mirror: "" }) === "Off" && cardLine(sc, { w: 1, h: 1, refresh: 60, enabled: true, mirror: "eDP-1" }) === "Showing a copy" && cardLine(null, null) === "");
+')
 # ---- ADR 0317: an external screen's own brightness, paced
 L=$ROOT/shell/services/ScreenLight.js
 tally < <(js "$L" '

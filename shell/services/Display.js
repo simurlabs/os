@@ -490,3 +490,81 @@ function facts(s) {
         hz: Number(s.refresh) > 0 ? String(Math.round(Number(s.refresh))) : ""
     };
 }
+
+// ---- ADR 0337: the screen's card.
+
+// A rate as a key and as words: to a hundredth (59.94), whole when it is
+// whole within a hundredth (144).
+function rateKey(hz) {
+    return Math.round(Number(hz) * 100) / 100;
+}
+function rateLabel(hz) {
+    const k = rateKey(hz), r = Math.round(k);
+    return (Math.abs(k - r) < 0.011 ? String(r) : k.toFixed(2)) + " Hz";
+}
+
+// The sizes a screen offers, each once, largest first: { key "WxH",
+// label "W × H", native }. The native one says so.
+function sizesOf(modes, native) {
+    const seen = {}, out = [];
+    for (const m of modes || []) {
+        const key = m.width + "x" + m.height;
+        if (seen[key])
+            continue;
+        seen[key] = true;
+        const nat = !!native && native[0] === m.width && native[1] === m.height;
+        out.push({ key: key, label: sizeText(m.width, m.height) + (nat ? " native" : ""), native: nat, area: m.width * m.height, w: m.width });
+    }
+    out.sort((a, b) => b.area - a.area || b.w - a.w);
+    return out.map(x => ({ key: x.key, label: x.label, native: x.native }));
+}
+
+// The rates a size offers, fastest first, each once (to a hundredth).
+function ratesOf(modes, key) {
+    const out = [];
+    for (const m of modes || []) {
+        if (m.width + "x" + m.height !== key)
+            continue;
+        const k = rateKey(m.refresh);
+        if (out.indexOf(k) < 0)
+            out.push(k);
+    }
+    return out.sort((a, b) => b - a);
+}
+
+// The mode for a size and a rate (0: the fastest the size offers), with
+// the text size to show it at: `step` when that mode shows it sharp, else
+// the sharp one nearest to it. Null when the screen has no such size.
+// Returns { width, height, refresh, step }.
+function modeFor(modes, key, hz, step) {
+    const of = (modes || []).filter(m => m.width + "x" + m.height === key);
+    if (of.length === 0)
+        return null;
+    let m = of[0];
+    for (const x of of) {
+        if (hz > 0 ? Math.abs(rateKey(x.refresh) - rateKey(hz)) < 0.011 : x.refresh > m.refresh)
+            m = x;
+    }
+    if (hz > 0 && Math.abs(rateKey(m.refresh) - rateKey(hz)) >= 0.011)
+        return null;
+    const sharp = m.scales || [];
+    let s = step;
+    if (sharp.length > 0 && sharp.indexOf(step) < 0)
+        s = sharp.reduce((a, b) => Math.abs(b - step) < Math.abs(a - step) ? b : a, sharp[0]);
+    return { width: m.width, height: m.height, refresh: m.refresh, step: s };
+}
+
+// The line under the card's name: its size, rate and diagonal as it will
+// be (the draft), "2560 × 1440 · 120 Hz · 27 in".
+function cardLine(s, d) {
+    if (!s || !d)
+        return "";
+    const parts = [sizeText(d.w, d.h), rateLabel(d.refresh)];
+    if (Number(s.inches) > 0)
+        parts.push(inchText(s.inches) + " in");
+    if (!d.enabled)
+        return "Off";
+    if (d.mirror)
+        return "Showing a copy";
+    return parts.join(" · ");
+}

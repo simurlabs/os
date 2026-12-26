@@ -56,7 +56,7 @@ ok("ADR 0287 (#341 review): the screen's numbers are on the page for a screen re
 ok("ADR 0287 (#341 review): the first list of screens takes the keyboard to the map, once", "Qt.callLater(root.placeOnMap)" in page and "if (root.placedOnMap)" in page and "map.forceActiveFocus()" in page.split("function placeOnMap()")[1].split("\n    }")[0])
 ok("ADR 0287: what is said shows only while there is something to say", 'visible: root.cur !== null && (summary.said !== "" || root.changed' in page)
 ok("ADR 0287: no hint under the map, no count of screens, no key hints", '"Drag a screen to move it"' not in page and '" screens on · main: "' not in page and "KeyHints" not in page and "hints:" not in page)
-ok("ADR 0287: the map only with two or more screens; Identify an eye on it", "visible: root.many" in page and 'name: "eye"' in page and "onClicked: root.identify()" in page)
+ok("ADR 0337: the map with every screen, even one (its tile opens its card); Identify an eye on it", "visible: root.screens.length > 0" in page and "drag.target: root.many && !root.trying ? tile : null" in page and 'name: "eye"' in page and "onClicked: root.identify()" in page)
 ok("ADR 0287: try and keep only while a change waits", "visible: root.screens.length > 0 && (root.trying || root.applying || root.changed)" in page)
 ok("size, rate, text size and space under it", "Display.summary(root.cur.width, root.cur.height, root.cur.refresh, root.cur.scale" in page)
 ok("ADR 0214, 0254: a change waiting says what will change", "Display.pendingLine(" in page and '". Enter tries it."' in page)
@@ -68,13 +68,13 @@ for row in ["scaleRow", "turnRow"]:
 # resolution and fastest rate there, said in the line under its name.
 for row in ["sizeRow", "rateRow"]:
     ok("ADR 0275: no " + row, "id: " + row not in page)
-ok("ADR 0275: no Resolution or Refresh rate choice", 'title: "Resolution"' not in page and 'title: "Refresh rate"' not in page and "stepSize" not in page and "setRate" not in page)
+ok("ADR 0337 (after 0275): Resolution and Refresh rate are back, in the screen's card only; a size goes to its fastest rate with a sharp text size", page.count('title: "Resolution"') == 1 and page.count('title: "Refresh rate"') == 1 and "Display.modeFor(root.cur ? root.cur.modes : [], k, 0, root.d ? root.d.step : 120)" in page and "options: root.sizes.map(z => [z.key, z.label])" in page and "Display.rateLabel(hz)" in page)
 ok("ADR 0275: the panel says the rate is set for you", "ADR 0275" in page)
 # changed (ADR 0214): rotation names are short chips, scale is Text size
 disp = rd("shell/services/Display.js")
 ok("rotation has four plain names", '"Normal", "Right", "Upside down", "Left"' in disp and "Display.turnShort(t)" in page)
 ok("ADR 0287: text size offers whole and quarter steps, and the one in use", 'title: "Text size"' in page and "Display.niceScales(root.scales, [root.cur ? root.cur.scale : 0, root.d ? root.d.step : 0])" in page and '"space of "' not in page)
-ok("ADR 0214: every choice shows as a chip", "component ChoiceRow" in page and page.count("ChoiceRow {") == 4)
+ok("ADR 0214: every choice shows as a chip", "component ChoiceRow" in page and page.count("ChoiceRow {") == 6)
 # changed (ADR 0287): the chip in use is the accent pill; one chosen to try wears the accent's edge.
 ok("ADR 0287: the chip in use is the pill, the chosen one the accent's edge", "readonly property bool pill: isChosen && isInUse" in page and "gradient: pill ? pillFill : null" in page and "isChosen ? Theme.accent" in page and "Theme.accentSoft" in page)
 ok("ADR 0214: Left and Right move the choice, Enter tries it", "cr.picked(cr.options[i][0])" in page and "root.apply();" in page)
@@ -110,6 +110,17 @@ ok("0254: the time left empties on the render thread", "id: drain" in page and "
 ok("0254: room for try and keep is always there", "id: strip" in page and "implicitHeight: 40" in page)
 ok("0254: a screen plugged in while open is read again", "onRawEvent" in page and '"monitoradded"' in page)
 ok("0254: the CLI takes a whole layout and checks it", "pub fn plan_layout(" in mp and '"at least one screen stays on"' in mp and "touches no other screen" in mp and "layout: Option<String>" in cli)
+
+# ADR 0337: the screen is its own menu.
+cardSec = page.split("id: card\n")[1].split("// Try, keep, put back")[0] if "id: card\n" in page else ""
+ok("ADR 0337: every per-screen setting lives in the card, none in the panel", all(("id: " + r) in cardSec for r in ["resRow", "hzRow", "onRow", "lightRow", "mainRow", "mirrorRow", "scaleRow", "turnRow", "vrrRow"]) and page.count("id: scaleRow") == 1 and "SectionTitle" not in page)
+ok("ADR 0337: closed, the panel is the screens, brightness and night light", "visible: root.cardOpen && root.cur !== null" in page and "property bool cardOpen: false" in page and page.index("id: card\n") < page.index("id: bright") and page.index("id: map") < page.index("id: card\n"))
+ok("ADR 0337: a right click on a tile, a click on the chosen one, or Menu / Shift+F10 opens it; Esc or its x closes it", "acceptedButtons: Qt.RightButton\n            onTapped: root.openCard(tile.index)" in page and "else if (wasChosen)" in page and "k === Qt.Key_Menu || (k === Qt.Key_F10 && shift)" in page and "k === Qt.Key_Escape && root.cardOpen" in page and "onClicked: root.closeCard()" in page)
+ok("ADR 0337: its notch points at its tile, its line says what it will be", "readonly property real aim:" in page and "map.ox + (root.d.x + z.w / 2) * map.k" in page and "Display.cardLine(root.cur, root.d)" in page)
+ok("ADR 0337: it takes the keyboard when it opens, on its first row", "Qt.callLater(() => card.forceActiveFocus())" in page and "first.forceActiveFocus()" in page)
+wall = rd("shell/bar/Wallpaper.qml")
+ui = rd("shell/services/Ui.qml")
+ok("ADR 0337: a right click on a screen's empty desktop opens that screen's card; other clicks stay the compositor's", "acceptedButtons: Qt.RightButton" in wall and "onTapped: Ui.openScreen(win.modelData.name)" in wall and "function openScreen(name)" in ui and 'property string askScreen: ""' in ui and "function answerAsk()" in page and "root.answerAsk();" in page)
 
 print(f"shell display: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)

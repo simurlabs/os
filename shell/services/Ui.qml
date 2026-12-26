@@ -153,6 +153,14 @@ Singleton {
         root.themesOpen = false;
         root.page = name;
     }
+    // ADR 0337: a screen whose card the Display panel opens on: a right
+    // click on that screen's empty desktop.
+    property string askScreen: ""
+    function openScreen(name) {
+        root.askScreen = name;
+        if (root.page !== "display")
+            open("display");
+    }
     function toggle(name) {
         if (root.page === name) close();
         else open(name);
