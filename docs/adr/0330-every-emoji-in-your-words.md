@@ -28,6 +28,15 @@ tone, a row of the groups each shown by its own first emoji and faint until
 it is the group in view, the emoji large in a ten-column grid, and one line
 for the one chosen (its name, and the word it was found by).
 
+**Alone by their keys.** SUPER+V and SUPER+. open Clipboard and Emoji
+alone: the same card without the strip of tabs and without the menu
+around them (`Ui.menuAlone`, set by the IPC's `menu clipboard` and
+`menu emoji`). The same key again closes it, Esc closes it, and Ctrl+Tab
+does not move to other tabs. Opened from the menu, they are its tabs as
+before. A copied picture is shown whole in the middle of Clipboard's pane,
+with room around it and never larger than it is, drawn at the screen's
+pixels.
+
 **The system's data, read once.** `simurvan emoji index` reads
 `/usr/share/unicode/emoji/emoji-test.txt` and the annotations of English
 and of the person's languages from

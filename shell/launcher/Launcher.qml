@@ -266,6 +266,11 @@ PanelWindow {
     }
     // Back from a page inside the card to the menu's search.
     function closePage() {
+        // Alone, back is away: the page was all that opened.
+        if (Ui.menuAlone) {
+            Ui.launcherOpen = false;
+            return;
+        }
         Ui.menuPage = "";
         // Back from the Install, Clipboard or Emoji tab's page: home, not
         // an empty tab.
@@ -512,7 +517,8 @@ PanelWindow {
     Surface {
         id: card
         visible: win.open
-        width: Math.min(980, win.width - 64)
+        // Alone (SUPER+V, SUPER+.), the page without the strip of tabs.
+        width: Math.min(Ui.menuAlone ? 876 : 980, win.width - 64)
         height: Math.min(600, win.height - 96)
         anchors.centerIn: parent
         LayoutMirroring.enabled: Ui.rightToLeft
@@ -524,7 +530,8 @@ PanelWindow {
         // The strip of tabs on the starting edge.
         Item {
             id: rail
-            width: 104
+            visible: !Ui.menuAlone
+            width: visible ? 104 : 0
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.left: parent.left
@@ -585,7 +592,7 @@ PanelWindow {
             // On a page inside the card: Ctrl+Tab and Ctrl+Shift+Tab still
             // move between the tabs (ADR 0255).
             Keys.onPressed: event => {
-                if (Ui.menuPage === "" || !(event.modifiers & Qt.ControlModifier) || (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab))
+                if (Ui.menuAlone || Ui.menuPage === "" || !(event.modifiers & Qt.ControlModifier) || (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab))
                     return;
                 Ui.menuPage = "";
                 win.stepTab(event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier) ? -1 : 1);
