@@ -57,7 +57,10 @@ o.jumpoptions = "view"
 o.completeopt = { "menu", "menuone", "noselect", "popup" }
 o.shortmess:append("IcC")
 o.title = true
-o.titlestring = "%t — Neovim"
+-- "+" while the file has unsaved changes: the title changes as you edit
+-- and again as you save, which is when the desktop counts a project's
+-- changed files again (ADR 0332).
+o.titlestring = "%t%( %M%) — Neovim"
 o.spelllang = { "en" }
 o.diffopt:append({ "algorithm:histogram", "indent-heuristic", "linematch:60" })
 

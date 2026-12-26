@@ -116,6 +116,7 @@ jobs:
       - run: bash tests/shell_wifi_test.sh
       # ADR 0331: sign-in pages and the Wi-Fi band.
       - run: bash tests/shell_portal_test.sh
+      - run: bash tests/shell_idle_test.sh
       # ADR 0198: the Sound panel as a mixer.
       - run: bash tests/shell_sound_test.sh
       # ADR 0199: the Bluetooth panel.
@@ -483,6 +484,11 @@ jobs:
       # pull request too.
       - name: The menu starts no program on open
         run: pacman -S --noconfirm --needed strace && MENU_PERF_EXEC=1 bash tests/menu_perf_test.sh target/debug/simurvan
+      # ADR 0332: the shell left alone starts no program, 35 s under
+      # strace on a bus of its own with a project open. A count, not a
+      # time: it fails on a pull request too.
+      - name: The shell left alone starts nothing
+        run: pacman -S --noconfirm --needed strace git dbus && SHELL_IDLE_LIVE=1 bash tests/shell_idle_test.sh target/debug/simurvan
       - name: The menu's speed, said on the pull request
         if: steps.speed.outcome == 'failure' && github.event_name == 'pull_request'
         run: echo "::warning title=Menu and panel speed::The live speed check is over its limit on this pull request (see the step above). It does not block a merge (ADR 0265); on main it fails the run."

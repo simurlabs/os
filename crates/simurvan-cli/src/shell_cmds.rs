@@ -133,13 +133,15 @@ fn print_json<T: Serialize>(v: &T) -> ExitCode {
 
 /// `simurvan status [--watch]`.
 ///
-/// With `--watch`, the file-backed parts (battery, brightness, night light)
-/// are read every `interval` seconds; they cost a few file reads and start
-/// no processes. The helper-backed parts (Wi-Fi, power profile, do not
-/// disturb) start processes, so they are refreshed only every
-/// `helper_interval` seconds. The shell gets those live from D-Bus anyway
-/// and runs `simurvan status` once after each change it makes; here they are
-/// a fallback.
+/// With `--watch`, the file-backed parts (battery, brightness, night
+/// light, do not disturb) are read every `interval` seconds; they cost a
+/// few file reads and start no processes. The helper-backed parts (Wi-Fi,
+/// the power profile) start processes, so they are read once at the start
+/// and then only when `NetworkManager` or power-profiles-daemon says on the
+/// system bus that something changed (ADR 0332): left alone, the watch
+/// starts nothing. Only where there is no system bus are they read every
+/// `helper_interval` seconds instead. The shell gets both live from D-Bus
+/// anyway; here they are its fallback.
 pub fn status(watch: bool, interval: u64, helper_interval: u64) -> ExitCode {
     let h = match host() {
         Ok(h) => h,
@@ -150,14 +152,41 @@ pub fn status(watch: bool, interval: u64, helper_interval: u64) -> ExitCode {
     }
     let interval = Duration::from_secs(interval.clamp(1, 60));
     let helper_every = Duration::from_secs(helper_interval.clamp(5, 3600));
-    let mut helpers = simurvan_status::read_helpers(&h);
+    // Listen first, then read: a change between the two is not missed.
+    let mut wake = crate::status_wake::listen();
+    let mut helpers = simurvan_status::Helpers::default();
     let mut helpers_at = std::time::Instant::now();
+    let mut retry = crate::status_wake::Retry::default();
+    let mut woken = true;
     let mut last = String::new();
     let stdout = std::io::stdout();
+    // The shell that started us. A line is written only on a change, so
+    // with nothing changing a write never fails to say the reader left;
+    // being given to another parent does (the shell exited or restarted).
+    let parent = std::os::unix::process::parent_id();
     loop {
-        if helpers_at.elapsed() >= helper_every {
+        if std::os::unix::process::parent_id() != parent {
+            return ExitCode::SUCCESS;
+        }
+        let now = std::time::Instant::now();
+        if crate::status_wake::helpers_due(
+            woken || retry.due(now),
+            wake.is_none(),
+            helpers_at.elapsed(),
+            helper_every,
+        ) {
             helpers = simurvan_status::read_helpers(&h);
             helpers_at = std::time::Instant::now();
+            // A part left empty while its daemon is on the bus is tried
+            // again; one whose daemon is not there waits for it to come.
+            let failed = wake.as_ref().is_some_and(|w| {
+                (helpers.wifi.is_none() && w.owned(crate::status_wake::NETWORK_MANAGER))
+                    || (helpers.power_profile.is_none()
+                        && crate::status_wake::POWER_PROFILES
+                            .iter()
+                            .any(|n| w.owned(n)))
+            });
+            retry.after_read(failed, helpers_at);
         }
         let Ok(line) = serde_json::to_string(&simurvan_status::read_with(&h, &helpers)) else {
             return ExitCode::from(EXIT_FAILED);
@@ -170,7 +199,21 @@ pub fn status(watch: bool, interval: u64, helper_interval: u64) -> ExitCode {
             }
             last = line;
         }
-        std::thread::sleep(interval);
+        woken = match wake
+            .as_ref()
+            .map(|w| crate::status_wake::wait(&w.rx, interval))
+        {
+            Some(Some(w)) => w,
+            // The bus connection ended: the clock, as with no bus at all.
+            Some(None) => {
+                wake = None;
+                false
+            }
+            None => {
+                std::thread::sleep(interval);
+                false
+            }
+        };
     }
 }
 
