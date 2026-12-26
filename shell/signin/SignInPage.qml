@@ -29,9 +29,10 @@ Item {
         profile: privateProfile
         url: root.start
         onUrlChanged: root.current = String(url)
-        // A link that asks for a new window opens here: this sheet is the
-        // only window.
-        onNewWindowRequested: request => view.url = request.requestedUrl
+        // A link or a form that asks for a new window opens here, as the
+        // request it is: a form posted to target="_blank" keeps its body
+        // (a fresh load of its address would lose the answers given).
+        onNewWindowRequested: request => request.openIn(view)
         onLoadingChanged: info => {
             if (info.status === WebEngineView.LoadSucceededStatus)
                 view.runJavaScript("document.documentElement.scrollHeight", h => root.contentHeight = Number(h) || 0);

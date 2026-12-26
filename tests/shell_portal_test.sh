@@ -164,6 +164,10 @@ else
 fi
 
 check "the record is written and indexed, and the CHANGELOG says it" bash -c 'ls "$1"/docs/adr/0331-*.md >/dev/null 2>&1 && grep -qF "0331-" "$1/docs/adr/README.md" && grep -qF "ADR 0331" "$1/CHANGELOG.md"' _ "$ROOT"
+check "watched from the start: the shell touches Portal when it starts, so a join before the panel opens is said" bash -c 'grep -A40 -F "Component.onCompleted: {" "$1" | grep -qxF "        Portal.checking;"' _ "$ROOT/shell/shell.qml"
+check "one surface at a time: the panel closes before the sheet's window comes" bash -c 'grep -A4 -F "function launch(e) {" "$1" | grep -qF "Ui.close();"' _ "$S"
+check "a form posted to a new window keeps its body: the request opens in the view, never a fresh load" bash -c 'grep -qF "onNewWindowRequested: request => request.openIn(view)" "$1" && ! grep -qF "request.requestedUrl" "$1"' _ "$V"
+check "a band refused says why under the control, in danger, cleared on the next choice and another network" bash -c 'grep -qF "onStreamFinished: root.bandError = text.trim()" "$1" && [ "$(grep -cF "root.bandError = \"\";" "$1")" -ge 2 ] && grep -qF "error: Net.bandError" "$2" && grep -qF "color: root.error !== \"\" ? Theme.danger : Theme.muted" "$3"' _ "$N" "$P" "$B"
 check "run by CI" grep -qF "bash tests/shell_portal_test.sh" "$ROOT/.github/workflows/ci.yml"
 
 echo "shell portal: $PASS passed, $FAIL failed"

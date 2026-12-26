@@ -108,6 +108,9 @@ Singleton {
         });
     }
     function launch(e) {
+        // One surface at a time: the panel (a layer above windows that
+        // holds the keyboard) goes before the sheet's window comes.
+        Ui.close();
         sheetProc.command = ["qml6", Quickshell.shellPath("signin/SignIn.qml"), "--", e.url, e.ssid, root.look()];
         sheetProc.running = true;
     }

@@ -645,6 +645,7 @@ FocusScope {
             options: Net.bandOptions
             current: Net.bandPin
             note: Net.bandNote
+            error: Net.bandError
             onChosen: id => Net.setBand(id)
         }
         Hairline {

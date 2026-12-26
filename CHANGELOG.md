@@ -11,6 +11,8 @@ versioning: [SemVer](https://semver.org).
 - The page opens in a sign-in sheet of its own: a private web view in a separate process that keeps no cookies, history or cache, shows where the page really is ("not encrypted" for http), and closes itself once the internet answers; the panel then says "Signed in".
 - NetworkManager's connectivity check is on by default, at the network package's own address; "Check for sign-in pages" at the foot of the Wi-Fi panel's Details turns it off.
 - Details shows the band in use, its channel and strength, and lets a network be kept on 2.4 or 5 GHz (Auto by default), only where the card and the network have both. Band and Channel are one Rate cell.
+- Sign-in pages are watched from the start, before the Wi-Fi panel ever opens; the panel closes before the sheet opens; a form that posts to a new window keeps its answers.
+- A network kept on a band it cannot be joined on here is joined on any band when you pick it, so a pin never leaves it unjoinable; a band NetworkManager refuses says why under the control.
 - `simurvan net portal`, `simurvan net band`; `simurvan net link` gives the bands and the pin. qt6-webengine is installed.
 - Tests: `tests/shell_portal_test.sh`, cargo tests for `simurvan net portal` and `simurvan net band`, NetworkManager's own parser in `tests/wifi_power_save_test.sh`.
 

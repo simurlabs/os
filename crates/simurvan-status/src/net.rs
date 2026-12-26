@@ -355,6 +355,41 @@ pub fn set_band<R: Runner>(host: &Host<R>, choice: &str) -> Result<(), Error> {
     Ok(())
 }
 
+/// Keep a saved network on one band (or let it choose again, "auto") by
+/// its name, joined or not: a pin can be undone out of the network's reach
+/// (ADR 0331). Joined again only when it is the network in use.
+///
+/// # Errors
+///
+/// Fails for an unknown band, a network not saved, or when `nmcli` fails.
+pub fn set_band_of<R: Runner>(host: &Host<R>, choice: &str, ssid: &str) -> Result<(), Error> {
+    let setting = band_setting(choice)?;
+    let saved = crate::wifi::saved(host)?;
+    let uuid = crate::wifi::saved_for(&saved, ssid)
+        .map(|p| p.uuid.clone())
+        .ok_or_else(|| Error::Invalid(format!("{ssid} is not a saved network")))?;
+    host.run(
+        "nmcli",
+        &[
+            "connection",
+            "modify",
+            "uuid",
+            &uuid,
+            "802-11-wireless.band",
+            setting,
+        ],
+    )?;
+    if wifi_uuid(host).ok().as_deref() == Some(uuid.as_str()) {
+        host.runner.run(
+            "nmcli",
+            &["connection", "up", "uuid", &uuid],
+            None,
+            SLOW_TIMEOUT,
+        )?;
+    }
+    Ok(())
+}
+
 /// The profile of the Wi-Fi network in use, and its device.
 fn wifi_profile<R: Runner>(host: &Host<R>) -> Result<(String, String), Error> {
     let Some(device) = wifi_device(host)? else {
@@ -892,6 +927,49 @@ mod tests {
         // Refused before anything runs.
         let h = host(Script::default(), t.path());
         assert!(set_band(&h, "6").is_err());
+    }
+
+    #[test]
+    fn a_saved_network_out_of_reach_has_its_pin_undone_by_name() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let saved = |s: Script| {
+            s.expect(
+                "nmcli -t -f UUID,TYPE,TIMESTAMP connection show",
+                "u-home:802-11-wireless:1700000000\n",
+            )
+            .expect(
+                "nmcli -e no -g 802-11-wireless.ssid connection show uuid u-home",
+                "Home\n",
+            )
+        };
+        // Not joined: written, not brought up.
+        let s = saved(Script::default())
+            .expect(
+                "nmcli connection modify uuid u-home 802-11-wireless.band ",
+                "",
+            )
+            .expect(STATUS, "wlan0:wifi:disconnected\n");
+        let h = host(s, t.path());
+        set_band_of(&h, "auto", "Home").expect("auto");
+        assert!(h.runner.done());
+        // The network in use: joined again so it applies now.
+        let s = saved(Script::default())
+            .expect(
+                "nmcli connection modify uuid u-home 802-11-wireless.band a",
+                "",
+            )
+            .expect(STATUS, "wlan0:wifi:connected\n")
+            .expect(
+                "nmcli -t -f GENERAL.CON-UUID device show wlan0",
+                "GENERAL.CON-UUID:u-home\n",
+            )
+            .expect("nmcli connection up uuid u-home", "");
+        let h = host(s, t.path());
+        set_band_of(&h, "5", "Home").expect("5");
+        assert!(h.runner.done());
+        // Not saved: said, nothing written.
+        let h = host(saved(Script::default()), t.path());
+        assert!(set_band_of(&h, "auto", "Cafe").is_err());
     }
 
     #[test]

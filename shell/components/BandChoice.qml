@@ -17,6 +17,8 @@ Column {
     property var options: []
     property string current: "auto"
     property string note: ""
+    // Why the last choice was refused (Net.bandError); "" when it was not.
+    property string error: ""
     signal chosen(string id)
     spacing: 8
 
@@ -54,11 +56,11 @@ Column {
     }
     Label {
         width: parent.width
-        visible: root.options.length > 0
-        text: root.note
+        visible: root.options.length > 0 || root.error !== ""
+        text: root.error !== "" ? root.error : root.note
         small: true
         wrapMode: Text.Wrap
         elide: Text.ElideNone
-        color: Theme.muted
+        color: root.error !== "" ? Theme.danger : Theme.muted
     }
 }

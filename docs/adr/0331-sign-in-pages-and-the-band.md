@@ -69,6 +69,11 @@ does nothing more; anything else says the page did not open. A Sign in
 asked while the address cannot be learned (the probe gives no answer) says
 the same at once, rather than waiting for an answer that will not come.
 
+The shell touches Portal when it starts (shell.qml), as it does the
+other services that must watch from the start: a QML singleton is made
+on first use, and the panel that uses it may never have opened when a
+network asking for a sign-in is joined.
+
 **2. The page in a private web view of its own process.** The sheet is a
 separate small program, `shell/signin/SignIn.qml`, run with Qt's `qml6`
 runtime. Its interface is narrow and written at the top of the file:
@@ -89,7 +94,12 @@ off-the-record `WebEngineProfile`, its HTTP cache in memory and no
 persistent cookies: nothing from the page outlives the process. Links that
 ask for a new window open in the same view, and downloads are not taken.
 It is created at run time, so a system without the web engine is told
-apart (exit 3) instead of failing silently. The footer says it: "Nothing
+apart (exit 3) instead of failing silently. A link or a form that asks
+for a new window opens in the same view as the request it is
+(`request.openIn(view)`): a form posted to `target="_blank"` keeps its
+body, which a fresh load of its address would drop. Before the sheet's
+window comes, the panel closes: it is a layer above windows that holds
+the keyboard, and one surface at a time is the shell's rule. The footer says it: "Nothing
 from this page is kept".
 
 The sheet's root is the window itself: the qml runtime wraps a root
@@ -140,7 +150,14 @@ connection and joins it again. **6 GHz is never offered**: NetworkManager
 has no value that keeps a network on it, and writing `a` would keep it on
 5 GHz instead. It is shown as the band in use when it is. A band the
 network is kept on stays a choice even when it is out of reach, so the pin
-can always be undone. The old Band and Channel cells of Details become one
+can always be undone. A pin never strands a network: when the person joins a
+saved network kept on a band it cannot be joined on here (only its
+2.4 GHz radio heard), the join clears the pin and joins on any band, and
+the panel then reads Auto; `simurvan net band auto --network NAME` undoes a
+pin out of reach too. The pin is cleared only when that join
+succeeds; otherwise it is put back and the first error is said. A band
+NetworkManager refuses is said under the control, in the danger colour,
+until the next choice or another network. The old Band and Channel cells of Details become one
 Rate cell. Which bands are offered and what is written are pure functions
 in PortalLogic.js and net.rs, both tested.
 
