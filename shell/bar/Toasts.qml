@@ -213,7 +213,8 @@ PanelWindow {
                     maximumLineCount: 4
                     elide: Text.ElideRight
                     font.family: rtl ? Theme.fontFa : Theme.font
-                    font.pixelSize: 13
+                    // Arabic script reads smaller at one size: a pixel more.
+                    font.pixelSize: rtl ? 14 : 13
                     lineHeight: rtl ? 1.15 : 1
                     horizontalAlignment: rtl ? Text.AlignRight : Text.AlignLeft
                     color: Theme.subtext
