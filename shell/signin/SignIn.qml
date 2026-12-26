@@ -26,8 +26,22 @@ import "../components/Icons.js" as Icons
 // (SignInPage.qml) that lives in this process's memory only. The window
 // is found by its own id (org.simurvan.signin.qml): the compositor floats
 // it centred, dims the rest and keeps the focus on it (hypr/rules.lua).
-Item {
+// The root is the window itself: the qml runtime wraps an Item root in a
+// window of its own, which would be a second, empty one.
+Window {
     id: root
+
+    visible: false
+    title: "Sign in to " + root.ssid
+    flags: Qt.FramelessWindowHint
+    color: "transparent"
+    width: 560
+    // As tall as the page, between a short page and what the screen
+    // allows; before it has loaded, a usual sign-in page's height.
+    readonly property real most: Math.max(320, (Screen.desktopAvailableHeight || 900) - 160)
+    readonly property real pageHeight: root.page && root.page.contentHeight > 0 ? root.page.contentHeight : 460
+    height: Math.round(Math.min(most, Math.max(240, pageHeight) + head.height + foot.height + 2))
+    onClosing: Qt.exit(1)
 
     readonly property var args: {
         const a = Qt.application.arguments;
@@ -83,7 +97,7 @@ Item {
             start: root.start
         });
         root.page.anchors.fill = holder;
-        win.visible = true;
+        root.visible = true;
         root.page.focusPage();
     }
 
@@ -157,170 +171,155 @@ Item {
         }
     }
 
-    Window {
-        id: win
-        visible: false
-        title: "Sign in to " + root.ssid
-        flags: Qt.FramelessWindowHint
-        color: "transparent"
-        width: 560
-        // As tall as the page, between a short page and what the screen
-        // allows; before it has loaded, a usual sign-in page's height.
-        readonly property real most: Math.max(320, (Screen.desktopAvailableHeight || 900) - 160)
-        readonly property real pageHeight: root.page && root.page.contentHeight > 0 ? root.page.contentHeight : 460
-        height: Math.round(Math.min(most, Math.max(240, pageHeight) + head.height + foot.height + 2))
-        onClosing: Qt.exit(1)
+    Shortcut {
+        sequence: "Escape"
+        context: Qt.WindowShortcut
+        onActivated: Qt.exit(1)
+    }
 
-        Shortcut {
-            sequence: "Escape"
-            context: Qt.WindowShortcut
-            onActivated: Qt.exit(1)
-        }
+    Rectangle {
+        id: card
+        anchors.fill: parent
+        radius: root.radius
+        color: root.surface
+        border.width: 1
+        border.color: Qt.alpha(root.border, 0.9)
+        clip: true
 
-        Rectangle {
-            id: card
-            anchors.fill: parent
-            radius: root.radius
-            color: root.surface
-            border.width: 1
-            border.color: Qt.alpha(root.border, 0.9)
-            clip: true
-
-            // Who asks, and where the page really is.
-            Item {
-                id: head
+        // Who asks, and where the page really is.
+        Item {
+            id: head
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            height: 66
+            Rectangle {
+                id: mark
                 anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                height: 66
-                Rectangle {
-                    id: mark
-                    anchors.left: parent.left
-                    anchors.leftMargin: 18
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: 34
-                    height: 34
-                    radius: height / 2
-                    color: Qt.alpha(root.accent, 0.16)
-                    Glyph {
-                        anchors.centerIn: parent
-                        name: "wifi"
-                        size: 17
-                        color: root.accent
-                    }
-                }
-                Column {
-                    anchors.left: mark.right
-                    anchors.leftMargin: 12
-                    anchors.right: parent.right
-                    anchors.rightMargin: 18
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 2
-                    Words {
-                        width: parent.width
-                        text: "Sign in to " + root.ssid
-                        strong: true
-                        font.pixelSize: Math.round(15 * root.textScale)
-                    }
-                    Row {
-                        width: parent.width
-                        spacing: 6
-                        Glyph {
-                            anchors.verticalCenter: parent.verticalCenter
-                            name: "globe"
-                            size: 12
-                        }
-                        Words {
-                            id: addr
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: Math.min(implicitWidth, parent.width - 18 - (plain.visible ? plain.implicitWidth + 6 : 0))
-                            text: root.place(root.current)
-                            small: true
-                            color: root.subtext
-                        }
-                        // An http page: what is typed there travels in the clear.
-                        Words {
-                            id: plain
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: root.current.indexOf("https://") !== 0
-                            text: "· not encrypted"
-                            small: true
-                            color: root.muted
-                        }
-                    }
+                anchors.leftMargin: 18
+                anchors.verticalCenter: parent.verticalCenter
+                width: 34
+                height: 34
+                radius: height / 2
+                color: Qt.alpha(root.accent, 0.16)
+                Glyph {
+                    anchors.centerIn: parent
+                    name: "wifi"
+                    size: 17
+                    color: root.accent
                 }
             }
-            Rectangle {
-                id: headLine
-                height: 1
-                color: Qt.alpha(root.border, 0.9)
-                anchors.top: head.bottom
-                anchors.left: parent.left
+            Column {
+                anchors.left: mark.right
+                anchors.leftMargin: 12
                 anchors.right: parent.right
-            }
-
-            // The network's own page.
-            Item {
-                id: holder
-                anchors.top: headLine.bottom
-                anchors.bottom: footLine.top
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.leftMargin: 1
-                anchors.rightMargin: 1
-            }
-
-            Rectangle {
-                id: footLine
-                height: 1
-                color: Qt.alpha(root.border, 0.9)
-                anchors.bottom: foot.top
-                anchors.left: parent.left
-                anchors.right: parent.right
-            }
-            // What is kept (nothing), and the two ways out.
-            Item {
-                id: foot
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                height: 60
+                anchors.rightMargin: 18
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+                Words {
+                    width: parent.width
+                    text: "Sign in to " + root.ssid
+                    strong: true
+                    font.pixelSize: Math.round(15 * root.textScale)
+                }
                 Row {
-                    anchors.left: parent.left
-                    anchors.leftMargin: 18
-                    anchors.right: buttons.left
-                    anchors.rightMargin: 12
-                    anchors.verticalCenter: parent.verticalCenter
-                    spacing: 8
+                    width: parent.width
+                    spacing: 6
                     Glyph {
-                        id: keep
                         anchors.verticalCenter: parent.verticalCenter
-                        name: "eye-off"
-                        size: 14
+                        name: "globe"
+                        size: 12
                     }
                     Words {
+                        id: addr
                         anchors.verticalCenter: parent.verticalCenter
-                        width: parent.width - keep.width - 8
-                        text: "Nothing from this page is kept"
+                        width: Math.min(implicitWidth, parent.width - 18 - (plain.visible ? plain.implicitWidth + 6 : 0))
+                        text: root.place(root.current)
+                        small: true
+                        color: root.subtext
+                    }
+                    // An http page: what is typed there travels in the clear.
+                    Words {
+                        id: plain
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: root.current.indexOf("https://") !== 0
+                        text: "· not encrypted"
                         small: true
                         color: root.muted
                     }
                 }
-                Row {
-                    id: buttons
-                    anchors.right: parent.right
-                    anchors.rightMargin: 14
+            }
+        }
+        Rectangle {
+            id: headLine
+            height: 1
+            color: Qt.alpha(root.border, 0.9)
+            anchors.top: head.bottom
+            anchors.left: parent.left
+            anchors.right: parent.right
+        }
+
+        // The network's own page.
+        Item {
+            id: holder
+            anchors.top: headLine.bottom
+            anchors.bottom: footLine.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.leftMargin: 1
+            anchors.rightMargin: 1
+        }
+
+        Rectangle {
+            id: footLine
+            height: 1
+            color: Qt.alpha(root.border, 0.9)
+            anchors.bottom: foot.top
+            anchors.left: parent.left
+            anchors.right: parent.right
+        }
+        // What is kept (nothing), and the two ways out.
+        Item {
+            id: foot
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: 60
+            Row {
+                anchors.left: parent.left
+                anchors.leftMargin: 18
+                anchors.right: buttons.left
+                anchors.rightMargin: 12
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 8
+                Glyph {
+                    id: keep
                     anchors.verticalCenter: parent.verticalCenter
-                    spacing: 8
-                    Press {
-                        label: "Cancel"
-                        onClicked: Qt.exit(1)
-                    }
-                    Press {
-                        label: "Done"
-                        primary: true
-                        onClicked: Qt.exit(0)
-                    }
+                    name: "eye-off"
+                    size: 14
+                }
+                Words {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - keep.width - 8
+                    text: "Nothing from this page is kept"
+                    small: true
+                    color: root.muted
+                }
+            }
+            Row {
+                id: buttons
+                anchors.right: parent.right
+                anchors.rightMargin: 14
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 8
+                Press {
+                    label: "Cancel"
+                    onClicked: Qt.exit(1)
+                }
+                Press {
+                    label: "Done"
+                    primary: true
+                    onClicked: Qt.exit(0)
                 }
             }
         }

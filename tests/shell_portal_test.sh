@@ -84,6 +84,8 @@ ok("Sign in opens the sheet on NetworkManager's own check address, for this netw
 ok("Sign in again while it is open: one sheet", kinds(step(o.model, { type: "open" })) === "");
 const early = run(m0, [{ type: "network", ssid: "Hotel" }, { type: "connectivity", value: "portal" }, { type: "open" }]);
 ok("Sign in before the address is known: opens once it is", kinds(early) === "probe" && !early.model.sheet && kinds(step(early.model, { type: "probed", ssid: "Hotel", probe })) === "notify,launch");
+const blind = run(m0, [{ type: "network", ssid: "Hotel" }, { type: "connectivity", value: "portal" }, { type: "open" }, { type: "probed", ssid: "Hotel", probe: null }]);
+ok("Sign in asked but the address cannot be learned: says the page did not open, waits for no answer", kinds(blind) === "probe,failed" && !blind.model.wantOpen && !blind.model.sheet);
 ok("no sign-in asked: Sign in does nothing", kinds(step(initial(true), { type: "open" })) === "" && kinds(step(run(m0, [{ type: "network", ssid: "Home" }, { type: "connectivity", value: "full" }]).model, { type: "open" })) === "");
 
 let full = step(o.model, { type: "connectivity", value: "full" });
@@ -136,6 +138,7 @@ check "the band control: Segmented, from the logic, written through simurvan net
 
 # The sheet's own process.
 check "a separate program: an off-the-record profile, no disk cache, no cookies kept" bash -c 'grep -qF "offTheRecord: true" "$1" && grep -qF "httpCacheType: WebEngineProfile.MemoryHttpCache" "$1" && grep -qF "persistentCookiesPolicy: WebEngineProfile.NoPersistentCookies" "$1"' _ "$V"
+check "the sheet is one window: its root is the Window, never an Item the runtime wraps in a second one" bash -c 'grep -qxF "Window {" "$1" && ! grep -qxF "Item {" "$1"' _ "$W"
 check "its interface: address, network and look in; 0 Done, 1 Cancel or Esc, 3 no web engine" bash -c 'grep -qF "Qt.application.arguments" "$1" && grep -qF "Qt.exit(0)" "$1" && grep -qF "Qt.exit(1)" "$1" && grep -qF "Qt.exit(3)" "$1" && grep -qF "Qt.createComponent(\"SignInPage.qml\"" "$1"' _ "$W"
 check "the sheet says where the page really is, and not encrypted for http" bash -c 'grep -qF "\"Sign in to \" + root.ssid" "$1" && grep -qF "\"· not encrypted\"" "$1" && grep -qF "text: \"Nothing from this page is kept\"" "$1" && grep -qF "onUrlChanged" "$2"' _ "$W" "$V"
 check "its window found by its own id: floating, centred, the rest dimmed and kept from the focus" bash -c 'grep -qF "Qt.application.domain = \"signin.simurvan.org\"" "$1" && grep -A9 -F "name = \"simurvan-sign-in\"" "$2" | grep -qF "class = \"^org\\\\.simurvan\\\\.signin\\\\.\"" && grep -A9 -F "name = \"simurvan-sign-in\"" "$2" | grep -qF "dim_around = true" && grep -A9 -F "name = \"simurvan-sign-in\"" "$2" | grep -qF "stay_focused = true"' _ "$W" "$H"

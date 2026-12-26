@@ -121,8 +121,15 @@ function onProbed(m, ev, effects) {
         return;
     }
     var p = ev.probe;
-    if (!p)
+    if (!p) {
+        // Nothing to open: a Sign in that was waiting for the address
+        // is told so, never left hanging.
+        if (m.wantOpen) {
+            m.wantOpen = false;
+            effects.push({ kind: "failed" });
+        }
         return;
+    }
     m.uuid = p.uuid || "";
     m.checkUri = p.check_uri;
     m.landed = p.landed || p.check_uri;

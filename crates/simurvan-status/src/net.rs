@@ -175,11 +175,14 @@ pub fn link<R: Runner>(host: &Host<R>) -> Result<Option<Link>, Error> {
     let gateway = values(&lines, "IP4.GATEWAY").next().map(str::to_owned);
     let dns: Vec<String> = values(&lines, "IP4.DNS").map(str::to_owned).collect();
 
-    let card_bands = [("WIFI-PROPERTIES.2GHZ", "2.4"), ("WIFI-PROPERTIES.5GHZ", "5")]
-        .iter()
-        .filter(|(key, _)| values(&lines, key).next() == Some("yes"))
-        .map(|(_, band)| (*band).to_owned())
-        .collect();
+    let card_bands = [
+        ("WIFI-PROPERTIES.2GHZ", "2.4"),
+        ("WIFI-PROPERTIES.5GHZ", "5"),
+    ]
+    .iter()
+    .filter(|(key, _)| values(&lines, key).next() == Some("yes"))
+    .map(|(_, band)| (*band).to_owned())
+    .collect();
     let profile = Profile::read(host, &uuid)?;
     let radio = Radio::read(host, &device)?;
 
@@ -833,7 +836,10 @@ mod tests {
         let t = tempfile::tempdir().expect("temp dir");
         let s = Script::default()
             .expect(STATUS, "wlan0:wifi:connected\n")
-            .expect(SHOW, "GENERAL.CON-UUID:u1\nWIFI-PROPERTIES.2GHZ:yes\nWIFI-PROPERTIES.5GHZ:no\n")
+            .expect(
+                SHOW,
+                "GENERAL.CON-UUID:u1\nWIFI-PROPERTIES.2GHZ:yes\nWIFI-PROPERTIES.5GHZ:no\n",
+            )
             .expect(PROFILE, "no\n\n\n")
             .expect(LIST, "*:Cafe:2437 MHz:6:65 Mbit/s\n");
         let h = host(s, t.path());
@@ -862,7 +868,10 @@ mod tests {
         let t = tempfile::tempdir().expect("temp dir");
         let s = Script::default()
             .expect(STATUS, "wlan0:wifi:connected\n")
-            .expect("nmcli -t -f GENERAL.CON-UUID device show wlan0", "GENERAL.CON-UUID:u1\n")
+            .expect(
+                "nmcli -t -f GENERAL.CON-UUID device show wlan0",
+                "GENERAL.CON-UUID:u1\n",
+            )
             .expect("nmcli connection modify uuid u1 802-11-wireless.band a", "")
             .expect("nmcli connection up uuid u1", "");
         let h = host(s, t.path());
@@ -871,7 +880,10 @@ mod tests {
 
         let s = Script::default()
             .expect(STATUS, "wlan0:wifi:connected\n")
-            .expect("nmcli -t -f GENERAL.CON-UUID device show wlan0", "GENERAL.CON-UUID:u1\n")
+            .expect(
+                "nmcli -t -f GENERAL.CON-UUID device show wlan0",
+                "GENERAL.CON-UUID:u1\n",
+            )
             .expect("nmcli connection modify uuid u1 802-11-wireless.band ", "")
             .expect("nmcli connection up uuid u1", "");
         let h = host(s, t.path());
