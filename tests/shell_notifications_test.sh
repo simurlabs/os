@@ -90,6 +90,12 @@ ok("0335: a card stays until it is closed, whatever its sender's time", N.timeou
 ok("0335: critical stays until dismissed", N.timeoutFor({ urgency: 2, transient: true, summary: "", body: "", expire: 3000 }) === 0);
 ok("0335: a transient card goes: 5 s when short, longer when long, at most 12 s", N.timeoutFor({ urgency: 1, transient: true, summary: "Hi", body: "", expire: -1 }) === 5000 && N.timeoutFor({ urgency: 1, transient: true, summary: "", body: "x".repeat(500), expire: -1 }) === 12000);
 ok("0335: a transient card's sender time is kept between 2 and 30 s", N.timeoutFor({ urgency: 1, transient: true, summary: "", body: "", expire: 500 }) === 2000 && N.timeoutFor({ urgency: 1, transient: true, summary: "", body: "", expire: 90000 }) === 30000);
+const R = (k, app) => ({ key: k, app: app });
+const dk = N.decks([R(9, "Telegram"), R(8, "Calendar"), R(7, "Telegram"), R(6, "Telegram"), R(5, "Mail")]);
+ok("0335: one deck per app, in the order of their newest card", dk.map(d => d.app).join(",") === "Telegram,Calendar,Mail");
+ok("0335: an app's cards keep the order they came, newest first", dk[0].keys.join(",") === "9,7,6");
+ok("0335: more than two cards stack, two or fewer do not", dk[0].stacked === true && dk[1].stacked === false && N.decks([R(2, "A"), R(1, "A")])[0].stacked === false);
+ok("0335: nothing is no deck, and a missing row is skipped", N.decks([]).length === 0 && N.decks(null).length === 0 && N.decks([null, R(1, "A")]).length === 1);
 ok("0335: Persian and Arabic words read right to left", N.rtl("کد تایید شما ۴۸۲۹۱۳") && N.rtl("رمز التحقق") && N.rtl("  ۱۲۳ پرداخت"));
 ok("0335: English and other left-to-right words do not", !N.rtl("Your build passed") && !N.rtl("Привет") && !N.rtl("確認コード"));
 ok("0335: the first letter decides; numbers and marks do not", N.rtl("123 — سلام Hello") && !N.rtl("123 — Hello سلام") && !N.rtl("123 456") && !N.rtl(""));
@@ -197,11 +203,17 @@ toasts = read("shell/bar/Toasts.qml")
 ok("0194: cards draw the body as StyledText (no images, no HTML beyond Notify.js)", "Text.StyledText" in toasts and "Notify.bodyHtml" in svc)
 ok("0194: a card's link goes through the safe check", "Notify.safeUrl(" in toasts)
 ok("0194: no corner is rounded in the cards or the centre", not re.search(r'radius:\s*[1-9]', toasts + read("shell/panels/pages/NotificationsPage.qml")))
-ok("0335: no line counts a card down, and only a transient card goes by itself", "NumberAnimation on remaining" not in toasts and "card.remaining" not in toasts and "running: card.life > 0 && !hover.hovered && !reply.input.activeFocus" in toasts and "onTriggered: Notifications.expireCard(card.key)" in toasts)
+ok("0335: no line counts a card down, and only a transient card goes by itself", "NumberAnimation on remaining" not in toasts and "card.remaining" not in toasts and "running: card.life > 0 && !card.pointed && !reply.input.activeFocus" in toasts and "onTriggered: Notifications.expireCard(card.key)" in toasts)
 ok("0335: right click closes a card", "if (m.button === Qt.RightButton) Notifications.dismiss(card.key);" in toasts)
-ok("0335: the close button shows only while the pointer is on the card, keeping its place", "opacity: hover.hovered ? 1 : 0" in toasts and "enabled: hover.hovered" in toasts)
-ok("0335: the edge is the windows' border: inactive colour at the window border's width, accent under the pointer, red when critical", "border.color: critical ? Theme.danger : (hover.hovered ? Theme.accent : Theme.border)" in toasts and "border.width: Theme.windowBorder" in toasts)
+ok("0335: the close button shows only while the pointer is on the card, keeping its place", "opacity: card.pointed ? 1 : 0" in toasts and "enabled: card.pointed" in toasts)
+ok("0335: the edge is the windows' border: inactive colour at the window border's width, accent under the pointer, red when critical", "border.color: critical ? Theme.danger : (card.pointed ? Theme.accent : Theme.border)" in toasts and "border.width: Theme.windowBorder" in toasts)
 ok("0335: words that read right to left are written from the right in the Persian type", toasts.count("horizontalAlignment: rtl ? Text.AlignRight : Text.AlignLeft") == 2 and toasts.count("font.family: rtl ? Theme.fontFa : Theme.font") == 2)
+ok("0335: an app's cards are a deck; three decks show, the line counts the cards of the rest", "readonly property var allDecks: onThisScreen ? Notify.decks(" in toasts and "readonly property var shown: allDecks.slice(0, 3)" in toasts and "allDecks.slice(3).reduce((n, d) => n + d.keys.length, 0)" in toasts and "component Deck: Item {" in toasts)
+ok("0335: a deck of more than two opens under the pointer and shuts a moment after it leaves", "readonly property bool stacked: n > 2" in toasts and "deck.open = true;" in toasts and "shut.restart();" in toasts and "interval: 350" in toasts and "onTriggered: deck.open = false" in toasts)
+ok("0335: a closed deck: the newest in front, two edges behind it, the rest not drawn, the count on the front", "return Math.min(i, 2) * deck.peek;" in toasts and "tucked: deck.closed && index > 0" in toasts and "hiddenUnder: deck.closed && index > 2" in toasts and "more: index === 0 && deck.closed ? deck.n - 1 : 0" in toasts and 'text: card.more + " more"' in toasts)
+ok("0335: cards slide between closed and open (y, width and the deck's height animate)", toasts.count("NumberAnimation { duration: Theme.motion * 2; easing.type: Easing.OutCubic }") >= 3)
+ok("0335: a tucked card takes no click, and the card pointed at is read in the window's coordinates against where it is now", "enabled: !card.tucked" in toasts and "deck.inside(over.point.scenePosition, x, y, width, height)" in toasts)
+ok("0335: the window keeps the corner's whole height, so its own corner never moves under a still pointer; only the cards take the pointer", "implicitHeight: Math.max(1, modelData.height - barHeight - 24)" in toasts and "mask: Region { item: stack }" in toasts)
 ok("0335: the record is written and indexed, and the CHANGELOG says it", any(n.startswith("0335-") for n in os.listdir(os.path.join(root, "docs/adr"))) and "0335-" in read("docs/adr/README.md") and "ADR 0335" in read("CHANGELOG.md"))
 page = read("shell/panels/pages/NotificationsPage.qml")
 ok("0207: the answer first: how many are new, large, and from how many apps", '" new"' in page and "22 * Appearance.textScale" in page and '" from " + root.appCount' in page)

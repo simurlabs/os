@@ -155,6 +155,28 @@ function timeoutFor(row) {
     return Math.min(12000, 5000 + Math.max(0, len - 60) * 50);
 }
 
+// ADR 0335: the cards in the corner as decks, one per app, newest first:
+// `rows` are the showing cards' rows, newest first ({ key, app }). An app
+// keeps its cards together in the order they came, and the decks stand in
+// the order of their newest card. A deck of more than two cards is laid
+// one on another (`stacked`) until the pointer opens it.
+function decks(rows) {
+    var out = [];
+    var at = {};
+    for (var i = 0; i < (rows || []).length; i++) {
+        var r = rows[i];
+        if (!r) continue;
+        var app = String(r.app || "");
+        if (at[app] === undefined) {
+            at[app] = out.length;
+            out.push({ app: app, keys: [] });
+        }
+        out[at[app]].keys.push(r.key);
+    }
+    for (var j = 0; j < out.length; j++) out[j].stacked = out[j].keys.length > 2;
+    return out;
+}
+
 // ADR 0335: whether words read right to left: their first letter that has
 // a direction is Arabic-script or Hebrew. A card writes such words from
 // the right, in the Persian type; numbers, marks and spaces decide nothing.

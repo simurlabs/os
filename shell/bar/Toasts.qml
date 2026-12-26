@@ -27,8 +27,11 @@ PanelWindow {
     screen: modelData
 
     readonly property bool onThisScreen: !Hyprland.focusedMonitor || Hyprland.focusedMonitor.name === modelData.name
-    readonly property var shown: onThisScreen ? Notifications.cards.slice(0, 3) : []
-    readonly property int waiting: onThisScreen ? Math.max(0, Notifications.cards.length - 3) : 0
+    // One deck per app (ADR 0335), newest first; three decks at most, and a
+    // line for the cards of the rest.
+    readonly property var allDecks: onThisScreen ? Notify.decks(Notifications.cards.map(k => Notifications.find(k)).filter(r => r !== null)) : []
+    readonly property var shown: allDecks.slice(0, 3)
+    readonly property int waiting: allDecks.slice(3).reduce((n, d) => n + d.keys.length, 0)
     readonly property int barHeight: Layers.bar.height || 34
 
     WlrLayershell.namespace: "simurvan-notifications"
@@ -44,7 +47,11 @@ PanelWindow {
     margins.bottom: Ui.barEdge === "bottom" ? barHeight + 8 : (Ui.barOnTop ? 0 : 8)
     margins.top: Ui.barOnTop ? barHeight + 8 : 0
     implicitWidth: 380
-    implicitHeight: Math.max(1, stack.implicitHeight)
+    // The corner's whole height, whatever the cards take (ADR 0335): a
+    // window that grew with its cards would move its own corner under a
+    // still pointer, and a deck sliding open could not tell which card the
+    // pointer is on. Only the cards take the pointer (the mask below).
+    implicitHeight: Math.max(1, modelData.height - barHeight - 24)
     color: "transparent"
     visible: shown.length > 0
     // Only the cards take the pointer; the rest of the corner is the desktop's.
@@ -53,6 +60,7 @@ PanelWindow {
     Column {
         id: stack
         width: parent.width
+        y: Ui.barOnTop ? 0 : parent.height - height
         spacing: 8
         // Newest nearest the bar: at the bottom when the bar is at the bottom.
         readonly property var order: Ui.barOnTop ? win.shown : win.shown.slice().reverse()
@@ -73,9 +81,9 @@ PanelWindow {
 
         Repeater {
             model: stack.order
-            Toast {
-                required property int modelData
-                key: modelData
+            Deck {
+                required property var modelData
+                keys: modelData.keys
                 width: stack.width
             }
         }
@@ -95,12 +103,115 @@ PanelWindow {
         }
     }
 
+    // An app's cards (ADR 0335). Two or fewer stand one above the other.
+    // More are laid one on another: the newest in front, two edges behind
+    // it, away from the bar. The pointer on the deck opens it, each card
+    // sliding out to its place; off the deck, after a moment, they slide
+    // back under the newest, as a drawer closes.
+    component Deck: Item {
+        id: deck
+        required property var keys
+        readonly property int n: keys.length
+        readonly property bool stacked: n > 2
+        property bool open: false
+        readonly property bool closed: stacked && !open
+        readonly property int peek: 8
+        readonly property int gap: 8
+        readonly property real frontHeight: rep.count > 0 && rep.itemAt(0) ? rep.itemAt(0).implicitHeight : 0
+        // Where card i stands, from the bar's side: under the front when
+        // closed, else after the cards before it.
+        // Whether a point in the window falls on the card at (x, y) here.
+        function inside(p, cx, cy, cw, ch) {
+            const ox = stack.x + deck.x + cx, oy = stack.y + deck.y + cy;
+            return p.x >= ox && p.x < ox + cw && p.y >= oy && p.y < oy + ch;
+        }
+        function offsetOf(i) {
+            if (deck.closed)
+                return Math.min(i, 2) * deck.peek;
+            let y = 0;
+            for (let j = 0; j < i && j < rep.count; j++) {
+                const it = rep.itemAt(j);
+                y += (it ? it.implicitHeight : 0) + deck.gap;
+            }
+            return y;
+        }
+        implicitHeight: {
+            if (rep.count === 0)
+                return 0;
+            if (deck.closed)
+                return deck.frontHeight + (Math.min(deck.n, 3) - 1) * deck.peek;
+            const last = rep.itemAt(rep.count - 1);
+            return deck.offsetOf(rep.count - 1) + (last ? last.implicitHeight : 0);
+        }
+        height: implicitHeight
+        Behavior on height {
+            NumberAnimation { duration: Theme.motion * 2; easing.type: Easing.OutCubic }
+        }
+
+        // The one pointer handler of the deck: it opens a stacked deck, and
+        // each card reads from it whether it is the one pointed at.
+        HoverHandler {
+            id: over
+            onHoveredChanged: {
+                if (!deck.stacked)
+                    return;
+                if (hovered) {
+                    shut.stop();
+                    deck.open = true;
+                } else {
+                    shut.restart();
+                }
+            }
+        }
+        // A moment before closing, so crossing the gap between two cards
+        // never shuts the drawer.
+        Timer {
+            id: shut
+            interval: 350
+            onTriggered: deck.open = false
+        }
+        onStackedChanged: if (!stacked) open = false
+
+        Repeater {
+            id: rep
+            model: deck.keys
+            Toast {
+                required property int modelData
+                required property int index
+                key: modelData
+                tucked: deck.closed && index > 0
+                more: index === 0 && deck.closed ? deck.n - 1 : 0
+                z: -index
+                width: deck.width - (deck.closed ? Math.min(index, 2) * 16 : 0)
+                x: (deck.width - width) / 2
+                height: tucked ? deck.frontHeight : implicitHeight
+                hiddenUnder: deck.closed && index > 2
+                // In the window's own coordinates: the pointer there does not
+                // move when the deck grows, the deck's own corner does.
+                pointed: over.hovered && !tucked && !hiddenUnder && deck.inside(over.point.scenePosition, x, y, width, height)
+                readonly property real offset: deck.offsetOf(index)
+                y: Ui.barOnTop ? offset : deck.height - offset - height
+                Behavior on y {
+                    NumberAnimation { duration: Theme.motion * 2; easing.type: Easing.OutCubic }
+                }
+                Behavior on width {
+                    NumberAnimation { duration: Theme.motion * 2; easing.type: Easing.OutCubic }
+                }
+            }
+        }
+    }
+
     component Toast: Rectangle {
         id: card
         property int key: -1
         readonly property var row: Notifications.find(key)
         readonly property bool critical: !!row && row.urgency === 2
         readonly property int life: row ? Notify.timeoutFor(row) : 0
+        // Under the front card of a closed deck: only its edge shows.
+        property bool tucked: false
+        // On the front card of a closed deck: how many lie under it.
+        property int more: 0
+        clip: true
 
         visible: row !== null
         implicitHeight: body.implicitHeight + 28
@@ -108,14 +219,18 @@ PanelWindow {
         // The windows' own border (ADR 0335): the inactive window colour at
         // the window border's width, the accent under the pointer, red when
         // critical.
-        border.color: critical ? Theme.danger : (hover.hovered ? Theme.accent : Theme.border)
+        border.color: critical ? Theme.danger : (card.pointed ? Theme.accent : Theme.border)
         border.width: Theme.windowBorder
         Behavior on border.color { ColorAnimation { duration: Theme.motion } }
         Accessible.role: Accessible.AlertMessage
         Accessible.name: row ? row.app + ": " + row.summary + ". " + row.text : ""
 
-        opacity: 0
-        Component.onCompleted: opacity = 1
+        // Fades in when it comes; a card past the third under a closed deck
+        // is not drawn.
+        property bool hiddenUnder: false
+        property real came: 0
+        opacity: card.hiddenUnder ? 0 : card.came
+        Component.onCompleted: came = 1
         Behavior on opacity { NumberAnimation { duration: Theme.motion } }
 
         // A transient card goes by itself; the pointer on it or its reply
@@ -123,13 +238,17 @@ PanelWindow {
         Timer {
             id: passing
             interval: Math.max(1, card.life)
-            running: card.life > 0 && !hover.hovered && !reply.input.activeFocus
+            running: card.life > 0 && !card.pointed && !reply.input.activeFocus
             onTriggered: Notifications.expireCard(card.key)
         }
 
-        HoverHandler { id: hover }
+        // Whether the pointer is on this card, from its deck (ADR 0335):
+        // read against where the card is now, so a card sliding out from
+        // under the pointer stops being the one pointed at.
+        property bool pointed: false
         MouseArea {
             anchors.fill: parent
+            enabled: !card.tucked
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             cursorShape: Qt.PointingHandCursor
             onClicked: m => {
@@ -144,6 +263,10 @@ PanelWindow {
             y: 14
             width: parent.width - 32
             implicitHeight: col.implicitHeight
+            opacity: card.tucked ? 0 : 1
+            Behavior on opacity {
+                NumberAnimation { duration: Theme.motion }
+            }
 
             AppMark {
                 id: mark
@@ -165,8 +288,15 @@ PanelWindow {
                         text: card.row ? card.row.app : ""
                         small: true
                         color: Theme.subtext
-                        width: Math.min(implicitWidth, parent.width - when.width - close.width - 12)
+                        width: Math.min(implicitWidth, parent.width - when.width - close.width - (moreLabel.visible ? moreLabel.width + 6 : 0) - 12)
                         elide: Text.ElideRight
+                    }
+                    Label {
+                        id: moreLabel
+                        visible: card.more > 0
+                        text: card.more + " more"
+                        small: true
+                        color: Theme.accent
                     }
                     Label {
                         id: when
@@ -176,7 +306,7 @@ PanelWindow {
                         font.features: { "tnum": 1 }
                         color: Theme.muted
                     }
-                    Item { width: parent.width - appName.width - when.width - close.width - 18; height: 1 }
+                    Item { width: parent.width - appName.width - when.width - close.width - (moreLabel.visible ? moreLabel.width + 6 : 0) - 18; height: 1 }
                     // Shown while the pointer is on the card; its place is
                     // kept, so nothing moves when it shows.
                     IconButton {
@@ -184,8 +314,8 @@ PanelWindow {
                         name: "x"
                         size: 14
                         label: "Close"
-                        opacity: hover.hovered ? 1 : 0
-                        enabled: hover.hovered
+                        opacity: card.pointed ? 1 : 0
+                        enabled: card.pointed
                         Behavior on opacity { NumberAnimation { duration: Theme.motion } }
                         onClicked: Notifications.dismiss(card.key)
                     }

@@ -4,7 +4,7 @@
 - Date: 2026-12-26
 - Builds on: ADR 0194 (notifications in the shell), ADR 0207 (calm and whole), ADR 0247 (no line around a surface), ADR 0185 (the window border), ADR 0190 (the shell's text is English)
 - Amends: ADR 0194 (a card's time and its line), ADR 0247 (for the notification cards only)
-- Changes: `shell/bar/Toasts.qml`, `shell/services/Notify.js` (`timeoutFor`, `rtl`), `tests/shell_notifications_test.sh`
+- Changes: `shell/bar/Toasts.qml`, `shell/services/Notify.js` (`timeoutFor`, `rtl`, `decks`), `tests/shell_notifications_test.sh`
 
 ## Context
 
@@ -48,6 +48,7 @@ word.
 - The corner keeps what came until it is closed; the centre holds the
   rest, as before.
 - Real renders at scale 1 (night) and 2 (porcelain), with a Persian and
-  an English card, hovered and not, were reviewed.
+  an English card, hovered and not, and a deck of four Telegram cards
+  closed, opened under the pointer and shut again, were reviewed.
 - Not checked: real hardware; a sender that floods transient-less cards
   (the three-card limit and the line for the rest hold the corner).

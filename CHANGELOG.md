@@ -7,7 +7,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Changed (A notification stays until you close it; ADR 0335)
 
-- A notification card stays in the corner until you close it (right click, its close button or its action); only a card its sender marks as passing goes by itself, and no line counts down. The close button shows when the pointer is on the card. The card has the windows' border, the accent under the pointer. Persian and Arabic words are written from the right in Vazirmatn, English from the left in Inter.
+- A notification card stays in the corner until you close it (right click, its close button or its action); only a card its sender marks as passing goes by itself, and no line counts down. The close button shows when the pointer is on the card. The card has the windows' border, the accent under the pointer. Persian and Arabic words are written from the right in Vazirmatn, English from the left in Inter. More than two cards from one app lie one on another as a deck; the pointer opens it and it slides shut a moment after the pointer leaves.
 
 ### Changed (The bar first; ADR 0333)
 
