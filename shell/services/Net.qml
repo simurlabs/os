@@ -285,11 +285,12 @@ Singleton {
             onStreamFinished: {
                 if (root.linkFor !== root.ssid)
                     return;
+                // ADR 0331: a band chosen is shown until a reading after it.
+                if (!bandProc.running)
+                    root.wantBand = "";
                 // ADR 0294: a failed read keeps the last link.
                 try {
                     root.link = JSON.parse(text);
-                    if (!bandProc.running)
-                        root.wantBand = "";
                 } catch (e) {}
                 if (root.link && root.link.gateway && root.gatewayPing === null)
                     root.pingGateway();

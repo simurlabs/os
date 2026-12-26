@@ -5,6 +5,15 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (Sign-in pages, and the band a network is on; ADR 0331)
+
+- A Wi-Fi network that asks for a sign-in first (a hotel's, an airport's, a café's page) is noticed: the Wi-Fi panel says "Not online yet", shows a "Sign in to use the internet" card with the page's address, and the network's row says "Sign in". One notice per join, with a Sign in button.
+- The page opens in a sign-in sheet of its own: a private web view in a separate process that keeps no cookies, history or cache, shows where the page really is ("not encrypted" for http), and closes itself once the internet answers; the panel then says "Signed in".
+- NetworkManager's connectivity check is on by default, at the network package's own address; "Check for sign-in pages" at the foot of the Wi-Fi panel's Details turns it off.
+- Details shows the band in use, its channel and strength, and lets a network be kept on 2.4 or 5 GHz (Auto by default), only where the card and the network have both. Band and Channel are one Rate cell.
+- `simurvan net portal`, `simurvan net band`; `simurvan net link` gives the bands and the pin. qt6-webengine is installed.
+- Tests: `tests/shell_portal_test.sh`, cargo tests for `simurvan net portal` and `simurvan net band`, NetworkManager's own parser in `tests/wifi_power_save_test.sh`.
+
 ### Added (Every emoji, in your words; ADR 0330)
 
 - SUPER+. opens the menu's new Emoji tab: every emoji the font draws, in Unicode's groups, found by its name in English and by the words for it in the languages of your keyboard layouts (from the system's Unicode and CLDR data); the word an emoji was found by is shown with it. Enter types the emoji into the window in front without touching the clipboard, Shift+Enter copies it, Ctrl+1 to Ctrl+6 picks the skin tone, Ctrl+Left and Ctrl+Right move between groups; the tone and the emoji used lately are kept.
