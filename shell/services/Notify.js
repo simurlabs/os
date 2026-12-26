@@ -324,7 +324,8 @@ function timeoutFor(row) {
 // one on another (`stacked`) until the pointer opens it.
 function decks(rows) {
     var out = [];
-    var at = {};
+    // No prototype: an app named "constructor" or "toString" is an app.
+    var at = Object.create(null);
     for (var i = 0; i < (rows || []).length; i++) {
         var r = rows[i];
         if (!r) continue;
@@ -339,17 +340,79 @@ function decks(rows) {
     return out;
 }
 
-// ADR 0335: whether words read right to left: their first letter that has
-// a direction is Arabic-script or Hebrew. A card writes such words from
-// the right, in the Persian type; numbers, marks and spaces decide nothing.
+// ADR 0335: whether words read right to left: their first letter decides.
+// Only letters have a direction here: digits (the Persian and Arabic ones
+// too), punctuation, marks and spaces decide nothing, so a code in Persian
+// digits followed by "is your code" is English. A right-to-left letter is Hebrew, Arabic-script
+// (Persian, Arabic, Urdu...), Syriac or Thaana; a left-to-right one is a
+// letter of the Latin, Greek, Cyrillic, Armenian, Georgian, Indic, Thai
+// and Lao, Hangul, kana or CJK scripts. A card writes right-to-left words
+// from the right, in the Persian type.
+function rtlLetter(c) {
+    return (c >= 0x05D0 && c <= 0x05EA) || (c >= 0x05EF && c <= 0x05F2)
+        || (c >= 0x0620 && c <= 0x064A) || c === 0x066E || c === 0x066F || (c >= 0x0671 && c <= 0x06D3) || c === 0x06D5
+        || c === 0x06E5 || c === 0x06E6 || c === 0x06EE || c === 0x06EF || (c >= 0x06FA && c <= 0x06FC) || c === 0x06FF
+        || (c >= 0x0710 && c <= 0x072F) || (c >= 0x074D && c <= 0x07A5) || c === 0x07B1
+        || (c >= 0x0860 && c <= 0x086A) || (c >= 0x08A0 && c <= 0x08C9)
+        || (c >= 0xFB1D && c <= 0xFB4F && c !== 0xFB1E && c !== 0xFB29) || (c >= 0xFB50 && c <= 0xFD3D) || (c >= 0xFD50 && c <= 0xFDFB) || (c >= 0xFE70 && c <= 0xFEFC);
+}
+function ltrLetter(c) {
+    return (c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A) || c === 0xAA || c === 0xB5 || c === 0xBA
+        || (c >= 0xC0 && c <= 0x024F && c !== 0xD7 && c !== 0xF7) || (c >= 0x0250 && c <= 0x02AF)
+        || (c >= 0x0370 && c <= 0x03FF && c !== 0x037E && c !== 0x0387) || (c >= 0x0400 && c <= 0x0482) || (c >= 0x048A && c <= 0x052F)
+        || (c >= 0x0531 && c <= 0x0587)
+        || (c >= 0x0904 && c <= 0x0939) || (c >= 0x0958 && c <= 0x0961) || (c >= 0x0985 && c <= 0x09B9) || (c >= 0x0A05 && c <= 0x0A39) || (c >= 0x0A85 && c <= 0x0AB9) || (c >= 0x0B05 && c <= 0x0B39) || (c >= 0x0B85 && c <= 0x0BB9) || (c >= 0x0C05 && c <= 0x0C39) || (c >= 0x0C85 && c <= 0x0CB9) || (c >= 0x0D05 && c <= 0x0D3A) || (c >= 0x0D85 && c <= 0x0DC6)
+        || (c >= 0x0E01 && c <= 0x0E30) || (c >= 0x0E81 && c <= 0x0EB0)
+        || (c >= 0x10A0 && c <= 0x10FF) || (c >= 0x1100 && c <= 0x11FF) || (c >= 0x1E00 && c <= 0x1FFF)
+        || (c >= 0x3041 && c <= 0x30FF) || (c >= 0x3400 && c <= 0x4DBF) || (c >= 0x4E00 && c <= 0x9FFF) || (c >= 0xAC00 && c <= 0xD7AF) || (c >= 0xF900 && c <= 0xFAFF);
+}
 function rtl(text) {
     var t = plain(text);
     for (var i = 0; i < t.length; i++) {
         var c = t.charCodeAt(i);
-        if ((c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF)) return true;
-        if ((c >= 0x41 && c <= 0x5A) || (c >= 0x61 && c <= 0x7A) || (c >= 0xC0 && c <= 0x024F) || (c >= 0x0370 && c <= 0x052F) || (c >= 0x3040 && c <= 0x9FFF) || (c >= 0xAC00 && c <= 0xD7AF)) return false;
+        if (rtlLetter(c)) return true;
+        if (ltrLetter(c)) return false;
     }
     return false;
+}
+
+// ADR 0335: a list model made to hold `items` in that order with as few
+// changes as can be: an item already there (the same `role` value) moves
+// to its place and keeps its delegate, so a card being answered is never
+// made again because another card came, went or changed. Other roles are
+// set only where they differ. `model` is a QML ListModel (count, get,
+// move, insert, remove, setProperty); every item has every role.
+function syncList(model, items, role) {
+    for (var i = 0; i < items.length; i++) {
+        var want = items[i];
+        var at = -1;
+        for (var j = i; j < model.count; j++) {
+            if (model.get(j)[role] === want[role]) { at = j; break; }
+        }
+        if (at < 0) {
+            model.insert(i, want);
+            continue;
+        }
+        if (at !== i) model.move(at, i, 1);
+        var have = model.get(i);
+        for (var k in want) {
+            if (k !== role && have[k] !== want[k]) model.setProperty(i, k, want[k]);
+        }
+    }
+    if (model.count > items.length) model.remove(items.length, model.count - items.length);
+}
+
+// The history kept to `max` rows, newest first, and the cards left
+// showing: a card whose row left the history leaves the corner with it
+// (it could no longer be drawn, yet would still be counted). `gone` are
+// the keys that left.
+function trimRows(rows, cards, max) {
+    var kept = rows.slice(0, max);
+    var gone = rows.slice(max).map(function (r) { return r.key; });
+    if (gone.length === 0) return { rows: kept, cards: cards, gone: gone };
+    var left = Object.create(null);
+    for (var i = 0; i < gone.length; i++) left[gone[i]] = true;
+    return { rows: kept, cards: cards.filter(function (k) { return !left[k]; }), gone: gone };
 }
 
 // ------------------------------------------------------------ the centre

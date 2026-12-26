@@ -38,7 +38,9 @@ word.
    critical. ADR 0247's "no line" stays for the other surfaces.
 4. **Each language in its own direction and type.** The summary and the
    body are each read for their direction (`Notify.rtl`: the first
-   letter with a direction decides; numbers and marks do not): Persian,
+   letter decides; digits, the Persian and Arabic ones too, punctuation
+   and marks do not; letters are classified by script, so Hindi and Thai
+   read left to right): Persian,
    Arabic and Hebrew are written from the right in the Persian type
    (Vazirmatn) with a little more line height; everything else from the
    left in Inter. The app's name and the time stay where they are.

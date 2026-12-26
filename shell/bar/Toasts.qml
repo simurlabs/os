@@ -28,10 +28,31 @@ PanelWindow {
 
     readonly property bool onThisScreen: !Hyprland.focusedMonitor || Hyprland.focusedMonitor.name === modelData.name
     // One deck per app (ADR 0335), newest first; three decks at most, and a
-    // line for the cards of the rest.
-    readonly property var allDecks: onThisScreen ? Notify.decks(Notifications.cards.map(k => Notifications.find(k)).filter(r => r !== null)) : []
-    readonly property var shown: allDecks.slice(0, 3)
-    readonly property int waiting: allDecks.slice(3).reduce((n, d) => n + d.keys.length, 0)
+    // line for the cards of the rest. The decks live in a list model kept
+    // in step with the cards (Notify.syncList): a deck or a card already
+    // shown keeps its delegate when others come, go or change, so a reply
+    // being typed is never lost to another app's update.
+    property int waiting: 0
+    ListModel { id: deckModel }
+    function syncDecks() {
+        const all = win.onThisScreen ? Notify.decks(Notifications.cards.map(k => Notifications.find(k)).filter(r => r !== null)) : [];
+        const shown = all.slice(0, 3);
+        win.waiting = all.slice(3).reduce((n, d) => n + d.keys.length, 0);
+        // Newest nearest the bar: at the bottom when the bar is at the bottom.
+        const order = Ui.barOnTop ? shown : shown.slice().reverse();
+        Notify.syncList(deckModel, order.map(d => ({ app: d.app, keys: d.keys.join(",") })), "app");
+    }
+    Connections {
+        target: Notifications
+        function onCardsChanged() { win.syncDecks(); }
+        function onRowsChanged() { win.syncDecks(); }
+    }
+    Connections {
+        target: Ui
+        function onBarOnTopChanged() { win.syncDecks(); }
+    }
+    onOnThisScreenChanged: syncDecks()
+    Component.onCompleted: syncDecks()
     readonly property int barHeight: Layers.bar.height || 34
 
     WlrLayershell.namespace: "simurvan-notifications"
@@ -53,7 +74,7 @@ PanelWindow {
     // pointer is on. Only the cards take the pointer (the mask below).
     implicitHeight: Math.max(1, modelData.height - barHeight - 24)
     color: "transparent"
-    visible: shown.length > 0
+    visible: deckModel.count > 0
     // Only the cards take the pointer; the rest of the corner is the desktop's.
     mask: Region { item: stack }
 
@@ -62,8 +83,17 @@ PanelWindow {
         width: parent.width
         y: Ui.barOnTop ? 0 : parent.height - height
         spacing: 8
-        // Newest nearest the bar: at the bottom when the bar is at the bottom.
-        readonly property var order: Ui.barOnTop ? win.shown : win.shown.slice().reverse()
+        // The height every deck takes at rest (closed), which an open deck
+        // reads to know the room it has; it never depends on any deck being
+        // open, so no deck's size waits on another's.
+        readonly property real restTotal: {
+            let t = 0;
+            for (let i = 0; i < decksRep.count; i++) {
+                const d = decksRep.itemAt(i);
+                t += d ? d.restHeight + stack.spacing : 0;
+            }
+            return t;
+        }
 
         Rectangle {
             visible: win.waiting > 0 && !Ui.barOnTop
@@ -80,11 +110,13 @@ PanelWindow {
         }
 
         Repeater {
-            model: stack.order
+            id: decksRep
+            model: deckModel
             Deck {
-                required property var modelData
-                keys: modelData.keys
                 width: stack.width
+                // The window's height less what the other decks and the line
+                // for the rest take at rest.
+                room: win.height - (stack.restTotal - restHeight - stack.spacing) - (win.waiting > 0 ? 28 + stack.spacing : 0)
             }
         }
 
@@ -110,38 +142,81 @@ PanelWindow {
     // back under the newest, as a drawer closes.
     component Deck: Item {
         id: deck
-        required property var keys
-        readonly property int n: keys.length
+        required property string app
+        required property string keys
+        // The most this deck may take when open.
+        property real room: 0
+        readonly property var keyList: keys === "" ? [] : keys.split(",").map(Number)
+        readonly property int n: keyList.length
         readonly property bool stacked: n > 2
         property bool open: false
         readonly property bool closed: stacked && !open
         readonly property int peek: 8
         readonly property int gap: 8
-        readonly property real frontHeight: rep.count > 0 && rep.itemAt(0) ? rep.itemAt(0).implicitHeight : 0
-        // Where card i stands, from the bar's side: under the front when
-        // closed, else after the cards before it.
+        readonly property int lineHeight: 28
+        ListModel { id: cardModel }
+        function syncCards() {
+            Notify.syncList(cardModel, deck.keyList.map(k => ({ card: k })), "card");
+        }
+        onKeyListChanged: syncCards()
+        Component.onCompleted: syncCards()
+
+        function heightOf(i) {
+            const it = rep.itemAt(i);
+            return it ? it.implicitHeight : 0;
+        }
+        readonly property real frontHeight: rep.count > 0 ? heightOf(0) : 0
+        // Every card one after another, and at rest (closed, or two cards).
+        readonly property real fullHeight: {
+            let y = 0;
+            for (let j = 0; j < rep.count; j++)
+                y += deck.heightOf(j) + (j > 0 ? deck.gap : 0);
+            return y;
+        }
+        readonly property real restHeight: rep.count === 0 ? 0 : (deck.stacked ? deck.frontHeight + (Math.min(deck.n, 3) - 1) * deck.peek : deck.fullHeight)
+        // Open, the cards that fit in the room, newest first; the rest are
+        // in the centre, which the line at the deck's far end opens. Never
+        // fewer than the newest.
+        readonly property int fits: {
+            if (!deck.stacked || !deck.open || deck.fullHeight <= deck.room)
+                return rep.count;
+            const space = deck.room - deck.lineHeight - deck.gap;
+            let y = 0, k = 0;
+            for (let j = 0; j < rep.count; j++) {
+                const h = deck.heightOf(j) + (j > 0 ? deck.gap : 0);
+                if (y + h > space)
+                    break;
+                y += h;
+                k++;
+            }
+            return Math.max(1, k);
+        }
+        readonly property bool overflows: deck.open && deck.fits < rep.count
+
         // Whether a point in the window falls on the card at (x, y) here.
         function inside(p, cx, cy, cw, ch) {
             const ox = stack.x + deck.x + cx, oy = stack.y + deck.y + cy;
             return p.x >= ox && p.x < ox + cw && p.y >= oy && p.y < oy + ch;
         }
+        // Where card i stands, from the bar's side: under the front when
+        // closed; else after the cards before it, a card past the room
+        // under the last that fits.
         function offsetOf(i) {
             if (deck.closed)
                 return Math.min(i, 2) * deck.peek;
+            const upto = Math.min(i, deck.fits - 1);
             let y = 0;
-            for (let j = 0; j < i && j < rep.count; j++) {
-                const it = rep.itemAt(j);
-                y += (it ? it.implicitHeight : 0) + deck.gap;
-            }
+            for (let j = 0; j < upto && j < rep.count; j++)
+                y += deck.heightOf(j) + deck.gap;
             return y;
         }
         implicitHeight: {
             if (rep.count === 0)
                 return 0;
             if (deck.closed)
-                return deck.frontHeight + (Math.min(deck.n, 3) - 1) * deck.peek;
-            const last = rep.itemAt(rep.count - 1);
-            return deck.offsetOf(rep.count - 1) + (last ? last.implicitHeight : 0);
+                return deck.restHeight;
+            const last = deck.fits - 1;
+            return deck.offsetOf(last) + deck.heightOf(last) + (deck.overflows ? deck.gap + deck.lineHeight : 0);
         }
         height: implicitHeight
         Behavior on height {
@@ -174,18 +249,18 @@ PanelWindow {
 
         Repeater {
             id: rep
-            model: deck.keys
+            model: cardModel
             Toast {
-                required property int modelData
+                required property int card
                 required property int index
-                key: modelData
+                key: card
                 tucked: deck.closed && index > 0
                 more: index === 0 && deck.closed ? deck.n - 1 : 0
                 z: -index
                 width: deck.width - (deck.closed ? Math.min(index, 2) * 16 : 0)
                 x: (deck.width - width) / 2
                 height: tucked ? deck.frontHeight : implicitHeight
-                hiddenUnder: deck.closed && index > 2
+                hiddenUnder: (deck.closed && index > 2) || index >= deck.fits
                 // In the window's own coordinates: the pointer there does not
                 // move when the deck grows, the deck's own corner does.
                 pointed: over.hovered && !tucked && !hiddenUnder && deck.inside(over.point.scenePosition, x, y, width, height)
@@ -197,6 +272,27 @@ PanelWindow {
                 Behavior on width {
                     NumberAnimation { duration: Theme.motion * 2; easing.type: Easing.OutCubic }
                 }
+            }
+        }
+
+        // An open deck taller than its room: the rest of its cards are in
+        // the centre.
+        Rectangle {
+            visible: deck.overflows
+            width: deck.width
+            height: deck.lineHeight
+            y: Ui.barOnTop ? deck.height - height : 0
+            color: Theme.surface
+            Label {
+                anchors.centerIn: parent
+                text: (rep.count - deck.fits) + " more from " + deck.app + " in Notifications"
+                small: true
+                color: Theme.subtext
+            }
+            MouseArea {
+                anchors.fill: parent
+                cursorShape: Qt.PointingHandCursor
+                onClicked: Ui.open("notifications")
             }
         }
     }
@@ -248,7 +344,7 @@ PanelWindow {
         property bool pointed: false
         MouseArea {
             anchors.fill: parent
-            enabled: !card.tucked
+            enabled: !card.tucked && !card.hiddenUnder
             acceptedButtons: Qt.LeftButton | Qt.RightButton
             cursorShape: Qt.PointingHandCursor
             onClicked: m => {

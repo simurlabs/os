@@ -162,6 +162,39 @@ ok("0335: one deck per app, in the order of their newest card", dk.map(d => d.ap
 ok("0335: an app's cards keep the order they came, newest first", dk[0].keys.join(",") === "9,7,6");
 ok("0335: more than two cards stack, two or fewer do not", dk[0].stacked === true && dk[1].stacked === false && N.decks([R(2, "A"), R(1, "A")])[0].stacked === false);
 ok("0335: nothing is no deck, and a missing row is skipped", N.decks([]).length === 0 && N.decks(null).length === 0 && N.decks([null, R(1, "A")]).length === 1);
+ok("0335: an app named constructor or toString is an app (Greptile on #394)", N.decks([R(3, "constructor"), R(2, "toString"), R(1, "constructor")]).map(d => d.app + ":" + d.keys.join("+")).join(",") === "constructor:3+1,toString:2");
+// A list model as QML has it, for syncList.
+function FakeModel(items) {
+    this.items = items.map(x => Object.assign({}, x));
+    this.made = 0;
+    Object.defineProperty(this, "count", { get: () => this.items.length });
+}
+FakeModel.prototype.get = function (i) { return this.items[i]; };
+FakeModel.prototype.insert = function (i, x) { this.made++; this.items.splice(i, 0, Object.assign({}, x)); };
+FakeModel.prototype.move = function (a, b, n) { const m = this.items.splice(a, n); this.items.splice(b, 0, ...m); };
+FakeModel.prototype.remove = function (i, n) { this.items.splice(i, n); };
+FakeModel.prototype.setProperty = function (i, k, v) { this.items[i][k] = v; };
+{
+    const m = new FakeModel([{ app: "A", keys: "1" }, { app: "B", keys: "2" }]);
+    const a0 = m.items[0], b0 = m.items[1];
+    N.syncList(m, [{ app: "A", keys: "1" }, { app: "B", keys: "2" }], "app");
+    ok("0335: the same decks again change nothing (a row updated in place keeps every card; Greptile on #394)", m.items[0] === a0 && m.items[1] === b0 && m.made === 0);
+    N.syncList(m, [{ app: "C", keys: "5" }, { app: "B", keys: "2,4" }, { app: "A", keys: "1" }], "app");
+    ok("0335: a new deck is made, the others keep theirs, moved and changed in place", m.made === 1 && m.items.map(x => x.app).join("") === "CBA" && m.items[1] === b0 && m.items[1].keys === "2,4" && m.items[2] === a0);
+    N.syncList(m, [{ app: "A", keys: "1" }], "app");
+    ok("0335: decks that went are removed", m.items.length === 1 && m.items[0] === a0);
+}
+{
+    const rows = [];
+    for (let k = 150; k >= 1; k--) rows.push({ key: k });
+    const t = N.trimRows(rows, [150, 120, 30, 1], 100);
+    ok("0335: past a hundred rows the oldest go, and their cards with them (Greptile on #394)", t.rows.length === 100 && t.cards.join(",") === "150,120" && t.gone.length === 50 && t.gone[0] === 50);
+    const u = N.trimRows(rows.slice(0, 10), [10, 3], 100);
+    ok("0335: within the limit nothing goes", u.rows.length === 10 && u.cards.join(",") === "10,3" && u.gone.length === 0);
+}
+ok("0335: Persian or Arabic digits first decide nothing; the first letter does (Graphite, Greptile on #394)", !N.rtl("۴۸۲۹۱۳ is your code") && !N.rtl("۱۲۳ Build complete") && !N.rtl("٤٨٢ ، Done") && N.rtl("۱۲۳ پرداخت شد"));
+ok("0335: Arabic marks and punctuation first decide nothing", !N.rtl("\u064B\u060C Hello") && N.rtl("\u060C \u0633\u0644\u0627\u0645"));
+ok("0335: Hindi and Thai read left to right, Hebrew right to left", !N.rtl("नमस्ते दुनिया") && !N.rtl("สวัสดี") && N.rtl("שלום עולם"));
 ok("0335: Persian and Arabic words read right to left", N.rtl("کد تایید شما ۴۸۲۹۱۳") && N.rtl("رمز التحقق") && N.rtl("  ۱۲۳ پرداخت"));
 ok("0335: English and other left-to-right words do not", !N.rtl("Your build passed") && !N.rtl("Привет") && !N.rtl("確認コード"));
 ok("0335: the first letter decides; numbers and marks do not", N.rtl("123 — سلام Hello") && !N.rtl("123 — Hello سلام") && !N.rtl("123 456") && !N.rtl(""));
@@ -274,13 +307,15 @@ ok("0335: right click closes a card", "if (m.button === Qt.RightButton) Notifica
 ok("0335: the close button shows only while the pointer is on the card, keeping its place", "opacity: card.pointed ? 1 : 0" in toasts and "enabled: card.pointed" in toasts)
 ok("0335: the edge is the windows' border: inactive colour at the window border's width, accent under the pointer, red when critical", "border.color: critical ? Theme.danger : (card.pointed ? Theme.accent : Theme.border)" in toasts and "border.width: Theme.windowBorder" in toasts)
 ok("0335: words that read right to left are written from the right in the Persian type", toasts.count("horizontalAlignment: rtl ? Text.AlignRight : Text.AlignLeft") == 2 and toasts.count("font.family: rtl ? Theme.fontFa : Theme.font") == 2)
-ok("0335: an app's cards are a deck; three decks show, the line counts the cards of the rest", "readonly property var allDecks: onThisScreen ? Notify.decks(" in toasts and "readonly property var shown: allDecks.slice(0, 3)" in toasts and "allDecks.slice(3).reduce((n, d) => n + d.keys.length, 0)" in toasts and "component Deck: Item {" in toasts)
+ok("0335: an app's cards are a deck; three decks show, the line counts the cards of the rest; decks and cards live in list models kept in step", "Notify.decks(Notifications.cards.map(" in toasts and "const shown = all.slice(0, 3);" in toasts and "win.waiting = all.slice(3).reduce((n, d) => n + d.keys.length, 0);" in toasts and 'Notify.syncList(deckModel, order.map(d => ({ app: d.app, keys: d.keys.join(",") })), "app");' in toasts and 'Notify.syncList(cardModel, deck.keyList.map(k => ({ card: k })), "card");' in toasts and "component Deck: Item {" in toasts)
 ok("0335: a deck of more than two opens under the pointer and shuts a moment after it leaves", "readonly property bool stacked: n > 2" in toasts and "deck.open = true;" in toasts and "shut.restart();" in toasts and "interval: 350" in toasts and "onTriggered: deck.open = false" in toasts)
-ok("0335: a closed deck: the newest in front, two edges behind it, the rest not drawn, the count on the front", "return Math.min(i, 2) * deck.peek;" in toasts and "tucked: deck.closed && index > 0" in toasts and "hiddenUnder: deck.closed && index > 2" in toasts and "more: index === 0 && deck.closed ? deck.n - 1 : 0" in toasts and 'text: card.more + " more"' in toasts)
+ok("0335: a closed deck: the newest in front, two edges behind it, the rest not drawn, the count on the front", "return Math.min(i, 2) * deck.peek;" in toasts and "tucked: deck.closed && index > 0" in toasts and "hiddenUnder: (deck.closed && index > 2) || index >= deck.fits" in toasts and "more: index === 0 && deck.closed ? deck.n - 1 : 0" in toasts and 'text: card.more + " more"' in toasts)
 ok("0335: cards slide between closed and open (y, width and the deck's height animate)", toasts.count("NumberAnimation { duration: Theme.motion * 2; easing.type: Easing.OutCubic }") >= 3)
 ok("0335: a tucked card takes no click, and the card pointed at is read in the window's coordinates against where it is now", "enabled: !card.tucked" in toasts and "deck.inside(over.point.scenePosition, x, y, width, height)" in toasts)
 ok("0335: the window keeps the corner's whole height, so its own corner never moves under a still pointer; only the cards take the pointer", "implicitHeight: Math.max(1, modelData.height - barHeight - 24)" in toasts and "mask: Region { item: stack }" in toasts)
-ok("0335: with the bar on top the decks hang from the top and open downward, newest nearest the bar", "y: Ui.barOnTop ? offset : deck.height - offset - height" in toasts and "y: Ui.barOnTop ? 0 : parent.height - height" in toasts and "readonly property var order: Ui.barOnTop ? win.shown : win.shown.slice().reverse()" in toasts)
+ok("0335: with the bar on top the decks hang from the top and open downward, newest nearest the bar", "y: Ui.barOnTop ? offset : deck.height - offset - height" in toasts and "y: Ui.barOnTop ? 0 : parent.height - height" in toasts and "const order = Ui.barOnTop ? shown : shown.slice().reverse();" in toasts)
+ok("0335: an open deck takes only the room the others leave; the rest of its cards are a line to the centre (Greptile on #394)", "room: win.height - (stack.restTotal - restHeight - stack.spacing)" in toasts and "readonly property int fits:" in toasts and '" more from " + deck.app + " in Notifications"' in toasts and "enabled: !card.tucked && !card.hiddenUnder" in toasts)
+ok("0335: a row that leaves the history takes its card with it, and its sender is told it expired (Greptile on #394)", "const t = Notify.trimRows([row].concat(root.rows), cards, root.max);" in svc and "if (o) o.expire();" in svc and "root.cards = t.cards;" in svc)
 ok("0335: the record is written and indexed, and the CHANGELOG says it", any(n.startswith("0335-") for n in os.listdir(os.path.join(root, "docs/adr"))) and "0335-" in read("docs/adr/README.md") and "ADR 0335" in read("CHANGELOG.md"))
 page = read("shell/panels/pages/NotificationsPage.qml")
 ok("0207: the answer first: how many are new, large, and from how many apps", '" new"' in page and "22 * Appearance.textScale" in page and '" from " + root.appCount' in page)
