@@ -24,3 +24,18 @@ hl.window_rule({
     center = true,
     max_size = { "monitor_w*0.9", "monitor_h*0.9" },
 })
+
+-- The sign-in sheet (ADR 0331): a network's sign-in page, in its own small
+-- process (shell/signin/SignIn.qml) whose window has its own id. It floats
+-- centred over the work, the rest dimmed; it keeps the focus until it is
+-- done or cancelled, since a click outside must not lose a half-filled page.
+hl.window_rule({
+    name = "simurvan-sign-in",
+    match = { class = "^org\\.simurvan\\.signin\\." },
+    float = true,
+    center = true,
+    pin = true,
+    dim_around = true,
+    stay_focused = true,
+    border_size = 0,
+})

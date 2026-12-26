@@ -15,6 +15,8 @@ ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck disable=SC2034
 CONF=system/usr/lib/NetworkManager/conf.d/50-simurvan-wifi-power-save.conf
 # shellcheck disable=SC2034
+CHECK=system/usr/lib/NetworkManager/conf.d/50-simurvan-connectivity.conf
+# shellcheck disable=SC2034
 IWD=iso/profile/airootfs/etc/iwd/main.conf
 pass=0 fail=0
 ok() { if eval "$2"; then pass=$((pass + 1)); else fail=$((fail + 1)); echo "FAIL $1"; fi; }
@@ -44,6 +46,14 @@ else
     ok "NetworkManager reads it from our file" "printed | head -n1 | grep -qF '50-simurvan-wifi-power-save.conf'"
     printf '[connection]\nwifi.powersave = 3\n' >"$work/etc/90-mine.conf"
     ok "a file in /etc/NetworkManager/conf.d still overrides it" "[[ \$(value) == 3 ]]"
+    # ADR 0331: the connectivity check on, every 300 s, at the address the
+    # network package ships (a stand-in here); none of ours is written.
+    rm -f -- "$work/etc/90-mine.conf"
+    printf '[connectivity]\nuri=http://check.example/nm.txt\n' >"$work/sys/20-connectivity.conf"
+    [[ -f $ROOT/$CHECK ]] && cp -- "$ROOT/$CHECK" "$work/sys/"
+    conn() { printed | awk -v k="$1" '/^\[/{s=$0} s=="[connectivity]" && index($0, k"=")==1 {sub(/^[^=]*=/,""); print}'; }
+    ok "ADR 0331: NetworkManager reads the check on, every 300 s, at the package's address" \
+        "[[ \$(conn enabled) == true && \$(conn interval) == 300 && \$(conn uri) == http://check.example/nm.txt ]]"
 fi
 
 ok "iwd on the live system disables power save for every driver" "python3 - \"\$ROOT/\$IWD\" <<'PY'

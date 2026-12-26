@@ -73,6 +73,15 @@ pub struct Link {
     /// turns two readings into a speed.
     pub rx_bytes: Option<u64>,
     pub tx_bytes: Option<u64>,
+    /// ADR 0331: the bands the Wi-Fi card can use ("2.4", "5"), as
+    /// `NetworkManager` reports them; it says nothing of 6 GHz.
+    pub card_bands: Vec<String>,
+    /// The bands this network is seen on: every access point under its
+    /// name ("2.4", "5", "6").
+    pub network_bands: Vec<String>,
+    /// The band this network is kept on: "auto", "2.4" or "5" (its
+    /// `802-11-wireless.band`, saved with the network).
+    pub band_pin: String,
 }
 
 /// The connected Wi-Fi interface, if any.
@@ -149,7 +158,7 @@ pub fn link<R: Runner>(host: &Host<R>) -> Result<Option<Link>, Error> {
         &[
             "-t",
             "-f",
-            "GENERAL.CON-UUID,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS",
+            "GENERAL.CON-UUID,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,WIFI-PROPERTIES.2GHZ,WIFI-PROPERTIES.5GHZ",
             "device",
             "show",
             &device,
@@ -166,77 +175,202 @@ pub fn link<R: Runner>(host: &Host<R>) -> Result<Option<Link>, Error> {
     let gateway = values(&lines, "IP4.GATEWAY").next().map(str::to_owned);
     let dns: Vec<String> = values(&lines, "IP4.DNS").map(str::to_owned).collect();
 
-    let mut ignore_auto = false;
-    let mut own = Vec::new();
-    if !uuid.is_empty() {
-        let prof = host.run(
-            "nmcli",
-            &[
-                "-g",
-                "ipv4.ignore-auto-dns,ipv4.dns",
-                "connection",
-                "show",
-                "uuid",
-                &uuid,
-            ],
-        )?;
-        let mut it = prof.lines();
-        ignore_auto = it.next().is_some_and(|l| l.trim() == "yes");
-        own = it
-            .next()
-            .unwrap_or("")
-            .split(',')
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-            .collect();
-    }
-
-    let mut band = None;
-    let mut channel = None;
-    let mut rate_mbps = None;
-    let list = host.run(
-        "nmcli",
-        &[
-            "-t",
-            "-f",
-            "IN-USE,FREQ,CHAN,RATE",
-            "device",
-            "wifi",
-            "list",
-            "ifname",
-            &device,
-            "--rescan",
-            "no",
-        ],
-    )?;
-    if let Some(f) = list
-        .lines()
-        .map(split_terse)
-        .find(|f| f.first().is_some_and(|c| c == "*"))
-    {
-        band = f
-            .get(1)
-            .and_then(|s| first_number(s))
-            .and_then(band_of)
-            .map(str::to_owned);
-        channel = f.get(2).and_then(|s| s.trim().parse().ok());
-        rate_mbps = f.get(3).and_then(|s| first_number(s));
-    }
+    let card_bands = [("WIFI-PROPERTIES.2GHZ", "2.4"), ("WIFI-PROPERTIES.5GHZ", "5")]
+        .iter()
+        .filter(|(key, _)| values(&lines, key).next() == Some("yes"))
+        .map(|(_, band)| (*band).to_owned())
+        .collect();
+    let profile = Profile::read(host, &uuid)?;
+    let radio = Radio::read(host, &device)?;
 
     Ok(Some(Link {
         rx_bytes: counter(host, &device, "rx_bytes"),
         tx_bytes: counter(host, &device, "tx_bytes"),
-        dns_mode: dns_mode(ignore_auto, &own),
+        dns_mode: dns_mode(profile.ignore_auto, &profile.dns),
         device,
         uuid,
         ip,
         gateway,
         dns,
-        band,
-        channel,
-        rate_mbps,
+        band: radio.band,
+        channel: radio.channel,
+        rate_mbps: radio.rate_mbps,
+        card_bands,
+        network_bands: radio.network_bands,
+        band_pin: pin_of(&profile.band).to_owned(),
     }))
+}
+
+/// What the network's saved profile says: its own DNS and its band pin.
+#[derive(Default)]
+struct Profile {
+    ignore_auto: bool,
+    dns: Vec<String>,
+    /// `802-11-wireless.band`: "a", "bg" or "".
+    band: String,
+}
+
+impl Profile {
+    fn read<R: Runner>(host: &Host<R>, uuid: &str) -> Result<Self, Error> {
+        if uuid.is_empty() {
+            return Ok(Self::default());
+        }
+        let prof = host.run(
+            "nmcli",
+            &[
+                "-g",
+                "ipv4.ignore-auto-dns,ipv4.dns,802-11-wireless.band",
+                "connection",
+                "show",
+                "uuid",
+                uuid,
+            ],
+        )?;
+        let mut it = prof.lines();
+        Ok(Self {
+            ignore_auto: it.next().is_some_and(|l| l.trim() == "yes"),
+            dns: it
+                .next()
+                .unwrap_or("")
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect(),
+            band: it.next().unwrap_or("").trim().to_owned(),
+        })
+    }
+}
+
+/// What the card hears: the access point in use (band, channel, rate) and
+/// every band its network is seen on.
+#[derive(Default)]
+struct Radio {
+    band: Option<String>,
+    channel: Option<u16>,
+    rate_mbps: Option<u32>,
+    network_bands: Vec<String>,
+}
+
+impl Radio {
+    fn read<R: Runner>(host: &Host<R>, device: &str) -> Result<Self, Error> {
+        let list = host.run(
+            "nmcli",
+            &[
+                "-t",
+                "-f",
+                "IN-USE,SSID,FREQ,CHAN,RATE",
+                "device",
+                "wifi",
+                "list",
+                "ifname",
+                device,
+                "--rescan",
+                "no",
+            ],
+        )?;
+        let rows: Vec<Vec<String>> = list.lines().map(split_terse).collect();
+        let Some(used) = rows.iter().find(|f| f.first().is_some_and(|c| c == "*")) else {
+            return Ok(Self::default());
+        };
+        let band_at = |f: &Vec<String>| f.get(2).and_then(|s| first_number(s)).and_then(band_of);
+        let ssid = used.get(1).cloned().unwrap_or_default();
+        let mut network_bands = Vec::new();
+        for (name, id) in [("2.4 GHz", "2.4"), ("5 GHz", "5"), ("6 GHz", "6")] {
+            let seen = rows
+                .iter()
+                .any(|f| f.get(1) == Some(&ssid) && band_at(f) == Some(name));
+            if seen && !ssid.is_empty() {
+                network_bands.push(id.to_owned());
+            }
+        }
+        Ok(Self {
+            band: band_at(used).map(str::to_owned),
+            channel: used.get(3).and_then(|s| s.trim().parse().ok()),
+            rate_mbps: used.get(4).and_then(|s| first_number(s)),
+            network_bands,
+        })
+    }
+}
+
+/// The band pin as the shell names it, from `802-11-wireless.band`.
+#[must_use]
+pub fn pin_of(setting: &str) -> &'static str {
+    match setting.trim() {
+        "a" => "5",
+        "bg" => "2.4",
+        _ => "auto",
+    }
+}
+
+/// The `802-11-wireless.band` value for a choice: "" (Auto), "bg" or "a".
+///
+/// # Errors
+///
+/// Fails for anything else; `NetworkManager` cannot keep a network on
+/// 6 GHz, so "6" is refused rather than written as something it is not.
+pub fn band_setting(choice: &str) -> Result<&'static str, Error> {
+    match choice {
+        "auto" => Ok(""),
+        "2.4" => Ok("bg"),
+        "5" => Ok("a"),
+        "6" => Err(Error::Invalid(
+            "NetworkManager cannot keep a network on 6 GHz".into(),
+        )),
+        other => Err(Error::Invalid(format!(
+            "band must be auto, 2.4 or 5, got {other:?}"
+        ))),
+    }
+}
+
+/// Keep the network in use on one band (or let it choose again, "auto"),
+/// saved with the network, and join it again so it applies now.
+///
+/// # Errors
+///
+/// Fails for an unknown band, when not connected, or when `nmcli` fails.
+pub fn set_band<R: Runner>(host: &Host<R>, choice: &str) -> Result<(), Error> {
+    let setting = band_setting(choice)?;
+    let uuid = wifi_uuid(host)?;
+    host.run(
+        "nmcli",
+        &[
+            "connection",
+            "modify",
+            "uuid",
+            &uuid,
+            "802-11-wireless.band",
+            setting,
+        ],
+    )?;
+    host.runner.run(
+        "nmcli",
+        &["connection", "up", "uuid", &uuid],
+        None,
+        SLOW_TIMEOUT,
+    )?;
+    Ok(())
+}
+
+/// The profile of the Wi-Fi network in use, and its device.
+fn wifi_profile<R: Runner>(host: &Host<R>) -> Result<(String, String), Error> {
+    let Some(device) = wifi_device(host)? else {
+        return Err(Error::Invalid("not connected to a Wi-Fi network".into()));
+    };
+    let show = host.run(
+        "nmcli",
+        &["-t", "-f", "GENERAL.CON-UUID", "device", "show", &device],
+    )?;
+    let lines: Vec<Vec<String>> = show.lines().map(split_terse).collect();
+    let uuid = values(&lines, "GENERAL.CON-UUID")
+        .next()
+        .ok_or_else(|| Error::Invalid("the network in use has no profile".into()))?
+        .to_owned();
+    Ok((device, uuid))
+}
+
+fn wifi_uuid<R: Runner>(host: &Host<R>) -> Result<String, Error> {
+    wifi_profile(host).map(|(_, uuid)| uuid)
 }
 
 /// What to set the DNS of the network in use to.
@@ -284,18 +418,7 @@ impl Dns {
 ///
 /// Fails when not connected or `nmcli` fails.
 pub fn set_dns<R: Runner>(host: &Host<R>, dns: &Dns) -> Result<(), Error> {
-    let Some(device) = wifi_device(host)? else {
-        return Err(Error::Invalid("not connected to a Wi-Fi network".into()));
-    };
-    let show = host.run(
-        "nmcli",
-        &["-t", "-f", "GENERAL.CON-UUID", "device", "show", &device],
-    )?;
-    let lines: Vec<Vec<String>> = show.lines().map(split_terse).collect();
-    let uuid = values(&lines, "GENERAL.CON-UUID")
-        .next()
-        .ok_or_else(|| Error::Invalid("the network in use has no profile".into()))?
-        .to_owned();
+    let (device, uuid) = wifi_profile(host)?;
     let (v4, v6, ignore) = match dns {
         Dns::Auto => (String::new(), String::new(), "no"),
         Dns::Servers(list) => {
@@ -673,13 +796,13 @@ mod tests {
         let s = Script::default()
             .expect(STATUS, "lo:loopback:connected (externally)\nwlan0:wifi:connected\n")
             .expect(
-                "nmcli -t -f GENERAL.CON-UUID,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS device show wlan0",
-                "GENERAL.CON-UUID:u1\nIP4.ADDRESS[1]:192.168.1.20/24\nIP4.GATEWAY:192.168.1.1\nIP4.DNS[1]:1.1.1.1\nIP4.DNS[2]:1.0.0.1\n",
+                SHOW,
+                "GENERAL.CON-UUID:u1\nIP4.ADDRESS[1]:192.168.1.20/24\nIP4.GATEWAY:192.168.1.1\nIP4.DNS[1]:1.1.1.1\nIP4.DNS[2]:1.0.0.1\nWIFI-PROPERTIES.2GHZ:yes\nWIFI-PROPERTIES.5GHZ:yes\n",
             )
-            .expect("nmcli -g ipv4.ignore-auto-dns,ipv4.dns connection show uuid u1", "yes\n1.1.1.1,1.0.0.1\n")
+            .expect(PROFILE, "yes\n1.1.1.1,1.0.0.1\na\n")
             .expect(
-                "nmcli -t -f IN-USE,FREQ,CHAN,RATE device wifi list ifname wlan0 --rescan no",
-                " :2412 MHz:1:130 Mbit/s\n*:5180 MHz:36:540 Mbit/s\n",
+                LIST,
+                " :Home\\:2:2412 MHz:1:130 Mbit/s\n*:Home\\:2:5180 MHz:36:540 Mbit/s\n :Home\\:2:5955 MHz:1:860 Mbit/s\n :Cafe:2437 MHz:6:65 Mbit/s\n :Home\\:2:2462 MHz:11:130 Mbit/s\n",
             );
         let h = host(s, t.path());
         let l = link(&h).expect("link").expect("connected");
@@ -692,6 +815,71 @@ mod tests {
         assert_eq!(l.channel, Some(36));
         assert_eq!(l.rate_mbps, Some(540));
         assert_eq!((l.rx_bytes, l.tx_bytes), (Some(1200), Some(340)));
+        // ADR 0331: the bands the card has, the bands this network (every
+        // access point under its name) is seen on, and the pin it keeps.
+        assert_eq!(l.card_bands, vec!["2.4", "5"]);
+        assert_eq!(l.network_bands, vec!["2.4", "5", "6"]);
+        assert_eq!(l.band_pin, "5");
+    }
+
+    const SHOW: &str = "nmcli -t -f GENERAL.CON-UUID,IP4.ADDRESS,IP4.GATEWAY,IP4.DNS,WIFI-PROPERTIES.2GHZ,WIFI-PROPERTIES.5GHZ device show wlan0";
+    const PROFILE: &str =
+        "nmcli -g ipv4.ignore-auto-dns,ipv4.dns,802-11-wireless.band connection show uuid u1";
+    const LIST: &str =
+        "nmcli -t -f IN-USE,SSID,FREQ,CHAN,RATE device wifi list ifname wlan0 --rescan no";
+
+    #[test]
+    fn a_card_without_5_ghz_and_no_pin_read_as_such() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = Script::default()
+            .expect(STATUS, "wlan0:wifi:connected\n")
+            .expect(SHOW, "GENERAL.CON-UUID:u1\nWIFI-PROPERTIES.2GHZ:yes\nWIFI-PROPERTIES.5GHZ:no\n")
+            .expect(PROFILE, "no\n\n\n")
+            .expect(LIST, "*:Cafe:2437 MHz:6:65 Mbit/s\n");
+        let h = host(s, t.path());
+        let l = link(&h).expect("link").expect("connected");
+        assert_eq!(l.card_bands, vec!["2.4"]);
+        assert_eq!(l.network_bands, vec!["2.4"]);
+        assert_eq!(l.band_pin, "auto");
+    }
+
+    #[test]
+    fn the_pin_read_and_written_as_networkmanager_keeps_it() {
+        assert_eq!(pin_of("a"), "5");
+        assert_eq!(pin_of("bg"), "2.4");
+        assert_eq!(pin_of(""), "auto");
+        assert_eq!(pin_of("--"), "auto");
+        assert_eq!(band_setting("auto").expect("auto"), "");
+        assert_eq!(band_setting("2.4").expect("2.4"), "bg");
+        assert_eq!(band_setting("5").expect("5"), "a");
+        // NetworkManager has no 6 GHz pin: refused, never written wrong.
+        assert!(band_setting("6").is_err());
+        assert!(band_setting("a").is_err());
+    }
+
+    #[test]
+    fn a_band_pin_is_saved_with_the_network_and_rejoined() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let s = Script::default()
+            .expect(STATUS, "wlan0:wifi:connected\n")
+            .expect("nmcli -t -f GENERAL.CON-UUID device show wlan0", "GENERAL.CON-UUID:u1\n")
+            .expect("nmcli connection modify uuid u1 802-11-wireless.band a", "")
+            .expect("nmcli connection up uuid u1", "");
+        let h = host(s, t.path());
+        set_band(&h, "5").expect("set");
+        assert!(h.runner.done());
+
+        let s = Script::default()
+            .expect(STATUS, "wlan0:wifi:connected\n")
+            .expect("nmcli -t -f GENERAL.CON-UUID device show wlan0", "GENERAL.CON-UUID:u1\n")
+            .expect("nmcli connection modify uuid u1 802-11-wireless.band ", "")
+            .expect("nmcli connection up uuid u1", "");
+        let h = host(s, t.path());
+        set_band(&h, "auto").expect("auto");
+        assert!(h.runner.done());
+        // Refused before anything runs.
+        let h = host(Script::default(), t.path());
+        assert!(set_band(&h, "6").is_err());
     }
 
     #[test]

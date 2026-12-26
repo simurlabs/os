@@ -78,6 +78,7 @@ pkill	procps-ng	base
 playerctl	playerctl	playerctl
 plymouth	plymouth	plymouth
 powerprofilesctl	power-profiles-daemon	power-profiles-daemon
+qml6	qt6-declarative	quickshell
 qrencode	qrencode	qrencode
 qs	quickshell	quickshell
 readlink	coreutils	base

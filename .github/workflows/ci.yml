@@ -114,6 +114,8 @@ jobs:
       - run: bash tests/actions_test.sh
       # ADR 0197: the Wi-Fi panel and `simurvan net`.
       - run: bash tests/shell_wifi_test.sh
+      # ADR 0331: sign-in pages and the Wi-Fi band.
+      - run: bash tests/shell_portal_test.sh
       # ADR 0198: the Sound panel as a mixer.
       - run: bash tests/shell_sound_test.sh
       # ADR 0199: the Bluetooth panel.
