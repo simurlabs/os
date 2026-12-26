@@ -1355,7 +1355,10 @@ mod tests {
         }
         // ADR 0337: a 4K screen goes up to 4, through 2, 2.5 and 3.
         let k = scales_for(3840, 2160);
-        assert!(k.contains(&240) && k.contains(&300) && k.contains(&360) && k.contains(&480), "{k:?}");
+        assert!(
+            k.contains(&240) && k.contains(&300) && k.contains(&360) && k.contains(&480),
+            "{k:?}"
+        );
         assert_eq!(k.last(), Some(&480));
         // 1440p goes to 8/3 (960x540), never past.
         assert_eq!(scales_for(2560, 1440).last(), Some(&320));

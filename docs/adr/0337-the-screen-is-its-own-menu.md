@@ -33,10 +33,6 @@ right click on it.
    By keyboard: Enter (when no change waits), Menu or Shift+F10 on the
    map opens it; Down and Tab walk its rows, Left and Right (or - and +
    on Scale) pick, Esc closes it and gives the keys back to the map.
-8. **The main screen is chosen on the map.** Every screen's tile carries
-   a round home mark at its top right corner, filled on the main one; a
-   click on another's mark (or M on the map) makes it main at
-   once, with the same keep or put back. The Main screen row is gone.
 7. **Every choice on one line.** A chip is as wide as its word; when the
    words do not fit, the chips share the line and a long word is cut
    short. Rotation reads Normal, Right, Flipped, Left.
@@ -53,7 +49,10 @@ right click on it.
    one rate and the faster is kept.
 6. **No variable refresh choice.** It is a detail most people never
    touch; a try keeps the screen's own setting.
-
+8. **The main screen is chosen on the map.** Every screen's tile carries
+   a round home mark at its top right corner, filled on the main one; a
+   click on another's mark (or M on the map) makes it main at once. The
+   Main screen row is gone.
 9. **Set at once, no trial.** Every choice (a chip, a step, a drag, the
    main mark) is set the moment it is made and kept: the layout goes
    through `simurvan monitors try --layout` and `keep` at once. No
