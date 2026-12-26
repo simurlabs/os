@@ -5,6 +5,7 @@ import Quickshell
 import Quickshell.Io
 import Quickshell.Networking
 import "Traffic.js" as Traffic
+import "PortalLogic.js" as Logic
 
 // The network in use, for the Wi-Fi panel (ADR 0197). While the panel is
 // open: the link (address, DNS, band) every 5 s through `simurvan net
@@ -95,6 +96,34 @@ Singleton {
         dnsLater.restart();
     }
 
+    // ADR 0331: the band. Which bands are offered and what each choice
+    // means are PortalLogic.js's; the link says what the card and the
+    // network have and the band the network is kept on. A choice is shown
+    // at once while it applies (the network is joined again).
+    property string wantBand: ""
+    // What NetworkManager said when it refused a band, shown under the
+    // control until the next choice or another network.
+    property string bandError: ""
+    // The network a band change was asked for: what comes back is said
+    // only while that network is still the one in use.
+    property string bandFor: ""
+    readonly property string bandPin: root.wantBand !== "" ? root.wantBand : (root.link && root.link.band_pin ? root.link.band_pin : "auto")
+    readonly property var bandOptions: root.link ? Logic.bandOptions(root.link.card_bands, root.link.network_bands, root.bandPin) : []
+    readonly property string bandNote: Logic.bandNote(root.bandPin)
+    function bandReading(signal) {
+        return root.link ? Logic.bandReading(root.link.band, root.link.channel, signal) : "";
+    }
+    function setBand(id) {
+        const arg = Logic.bandArg(id);
+        if (arg === "" || arg === root.bandPin || bandProc.running)
+            return;
+        root.wantBand = arg;
+        root.bandError = "";
+        root.bandFor = root.ssid;
+        bandProc.command = ["simurvan", "net", "band", arg];
+        bandProc.running = true;
+    }
+
     // The connected Wi-Fi interface, from NetworkManager, else the link.
     // The Wi-Fi interface to read (Traffic.pickDevice): a connected one
     // NetworkManager knows, none when it knows only disconnected ones.
@@ -143,6 +172,8 @@ Singleton {
         root.gatewayPing = null;
         root.internetPing = null;
         root.speed = null;
+        root.bandError = "";
+        root.wantBand = "";
         root.speedError = "";
         connectSettle.restart();
     }
@@ -264,6 +295,9 @@ Singleton {
             onStreamFinished: {
                 if (root.linkFor !== root.ssid)
                     return;
+                // ADR 0331: a band chosen is shown until a reading after it.
+                if (!bandProc.running)
+                    root.wantBand = "";
                 // ADR 0294: a failed read keeps the last link.
                 try {
                     root.link = JSON.parse(text);
@@ -278,6 +312,22 @@ Singleton {
         }
         onExited: if (root.linkAgain) {
             root.linkAgain = false;
+            root.refresh();
+        }
+    }
+    Process {
+        id: bandProc
+        // Done: the choice stays shown until the next reading says it;
+        // refused: the reading as it was, at once, and why.
+        stderr: StdioCollector {
+            onStreamFinished: {
+                if (root.bandFor === root.ssid)
+                    root.bandError = text.trim().replace(/^error: /, "");
+            }
+        }
+        onExited: code => {
+            if (code !== 0)
+                root.wantBand = "";
             root.refresh();
         }
     }

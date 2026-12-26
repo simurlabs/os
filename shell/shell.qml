@@ -196,6 +196,9 @@ ShellRoot {
         BtAgent.ready;
         // Drives plugged in are mounted from the start (ADR 0316).
         Drives.ready;
+        // Sign-in pages are watched from the start (ADR 0331): a network
+        // joined before the Wi-Fi panel ever opens is still said, once.
+        Portal.checking;
         // Copies are kept from the start (ADR 0329), so SUPER+V already
         // holds what was copied before the menu ever opened.
         Clipboard.ready;

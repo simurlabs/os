@@ -27,9 +27,17 @@ import "../../services/Traffic.js" as Traffic
 // verdict in plain words; then four readings in one row of equal tiles
 // (signal, delay, down, up); the tools as one-line buttons; pointing at
 // the row in use shows a round ✕ that forgets it.
+//
+// ADR 0331: a network that asks for a sign-in first says so where the
+// readings stand, with one Sign in button; when the internet answers,
+// "Signed in" is said under the name. Details holds the band (Auto or one
+// band) and the switch that looks for sign-in pages. All of it binds to
+// Portal and Net; neither decides anything here.
 FocusScope {
     id: root
-    property Item first: Ui.wifiTarget !== "" ? (hidden ? ssidField.input : (Ui.wifiEnterprise ? userField.input : passField.input)) : radio
+    // ADR 0331: a network that asks for a sign-in opens on its card, so
+    // Enter signs in.
+    property Item first: Ui.wifiTarget !== "" ? (hidden ? ssidField.input : (Ui.wifiEnterprise ? userField.input : passField.input)) : Portal.needsSignIn ? signInCard : radio
     // The open tile's drawer: "", "share", "dns" or "details" (ADR 0211).
     property string drawer: ""
     readonly property bool showDetails: drawer === "details"
@@ -270,14 +278,26 @@ FocusScope {
             visible: Status.wifi !== null
             implicitHeight: sumName.y + sumName.implicitHeight + (verdict.visible ? verdict.height + 8 : 0) + (sumLine.visible ? sumLine.implicitHeight + 4 : 0) + 2
             property string said: ""
-            function say(t) {
+            function say(t, ms) {
                 said = t;
+                sayTimer.interval = ms || 1800;
                 sayTimer.restart();
             }
             Timer {
                 id: sayTimer
                 interval: 1800
                 onTriggered: summary.said = ""
+            }
+            // ADR 0331: signed in, said once where the eye is: now if the
+            // panel is open, else when it next opens.
+            readonly property bool signedNow: Portal.signedIn && root.visible
+            onSignedNowChanged: saySigned()
+            Component.onCompleted: saySigned()
+            function saySigned() {
+                if (!signedNow)
+                    return;
+                summary.say("Signed in", 6000);
+                Portal.seen();
             }
             // The switch beside the network (Space).
             Toggle {
@@ -326,7 +346,8 @@ FocusScope {
                 width: verdictRow.implicitWidth
                 height: 20
                 Accessible.role: Accessible.StaticText
-                Accessible.name: root.quality.word + ". " + root.quality.note
+                readonly property color tone: Portal.needsSignIn ? Theme.accent : root.qualityColor
+                Accessible.name: Portal.needsSignIn ? "Not online yet. This network asks you to sign in." : root.quality.word + ". " + root.quality.note
                 Row {
                     id: verdictRow
                     anchors.left: parent.left
@@ -337,20 +358,21 @@ FocusScope {
                         height: 7
                         radius: width / 2
                         anchors.verticalCenter: parent.verticalCenter
-                        color: root.qualityColor
+                        color: verdict.tone
                     }
                     Label {
-                        text: root.quality.word
+                        text: Portal.needsSignIn ? "Not online yet" : root.quality.word
                         small: true
                         strong: true
-                        color: root.qualityColor
+                        color: verdict.tone
                     }
                 }
             }
             Label {
                 id: sumLine
                 anchors.top: verdict.visible ? verdict.bottom : sumName.bottom
-                anchors.topMargin: verdict.visible ? 4 : 2
+                // ADR 0331: what just happened stands where the verdict does.
+                anchors.topMargin: verdict.visible ? 4 : summary.said !== "" ? 8 : 2
                 anchors.left: sumName.left
                 anchors.right: parent.right
                 // Only when there is something to say: a problem, what just
@@ -376,7 +398,7 @@ FocusScope {
             id: glance
             Layout.fillWidth: true
             Layout.topMargin: 18
-            visible: root.activeNet !== null
+            visible: root.activeNet !== null && !Portal.needsSignIn
             spacing: 8
             readonly property var p: Net.internetPing
             readonly property var items: [["wifi", (root.activeNet && root.activeNet.signal !== undefined ? root.activeNet.signal : 0) + "%", "Signal"], ["clock", p && p.avg_ms !== null && p.avg_ms !== undefined ? Math.round(p.avg_ms) + " ms" : "…", "Delay"], ["arrow-down", Net.rate(Net.down), "Down"], ["arrow-up", Net.rate(Net.up), "Up"]]
@@ -423,20 +445,29 @@ FocusScope {
             }
         }
 
+        // ADR 0331: a sign-in first; the readings and the tools wait (they
+        // mean nothing until the internet answers).
+        SignInCard {
+            id: signInCard
+            Layout.fillWidth: true
+            Layout.topMargin: 18
+            visible: root.activeNet !== null && Portal.needsSignIn
+        }
+
         // ADR 0290: a hairline between the panel's parts.
         Hairline {
             Layout.topMargin: 16
             Layout.bottomMargin: 2
             // ADR 0294: the tools stand from the first frame when connected,
             // not after the link is read.
-            visible: root.activeNet !== null
+            visible: root.activeNet !== null && !Portal.needsSignIn
         }
         // The tools, one tile each; Left and Right walk them.
         Row {
             id: toolRow
             Layout.fillWidth: true
             Layout.topMargin: 14
-            visible: root.activeNet !== null
+            visible: root.activeNet !== null && !Portal.needsSignIn
             spacing: 8
             readonly property int shown: Net.qrAvailable ? 4 : 3
             readonly property real tileWidth: (width - spacing * (shown - 1)) / shown
@@ -603,6 +634,26 @@ FocusScope {
             }
         }
 
+        // ADR 0331: Details opens on the band: the one in use said quietly,
+        // and Auto or one band, only those the card and the network have.
+        BandChoice {
+            Layout.fillWidth: true
+            Layout.topMargin: 12
+            Layout.bottomMargin: 6
+            visible: root.showDetails && Net.link !== null
+            reading: Net.bandReading(root.activeNet && root.activeNet.signal !== undefined ? root.activeNet.signal : 0)
+            options: Net.bandOptions
+            current: Net.bandPin
+            note: Net.bandNote
+            error: Net.bandError
+            onChosen: id => Net.setBand(id)
+        }
+        Hairline {
+            Layout.topMargin: 8
+            Layout.bottomMargin: 2
+            visible: root.showDetails && Net.link !== null
+        }
+
         // Details drawer: everything else about the link, as two columns.
         GridLayout {
             id: details
@@ -614,7 +665,7 @@ FocusScope {
             visible: root.showDetails && Net.link !== null
             readonly property var p: Net.internetPing
             Repeater {
-                model: Net.link && root.showDetails ? [["Address", Net.link.ip ? Net.link.ip : "None"], ["Gateway", Net.link.gateway ? Net.link.gateway + (Net.gatewayPing && Net.gatewayPing.avg_ms !== null ? "  " + Math.round(Net.gatewayPing.avg_ms) + " ms" : "") : "None"], ["DNS server", Net.link.dns.length ? Net.link.dns[0] : "None"], ["Loss", details.p ? Math.round(details.p.loss) + "%" + (details.p.jitter_ms !== null ? "  ±" + Math.round(details.p.jitter_ms) + " ms" : "") : "…"], ["Band", Net.link.band ? Net.link.band + (Net.link.rate_mbps ? "  " + Net.link.rate_mbps + " Mbit/s" : "") : "None"], ["Channel", Net.link.channel ? String(Net.link.channel) : "None"], ["Used", Net.link.rx_bytes !== null ? "↓ " + Net.bytes(Net.link.rx_bytes) + "  ↑ " + Net.bytes(Net.link.tx_bytes) : "None"]] : []
+                model: Net.link && root.showDetails ? [["Address", Net.link.ip ? Net.link.ip : "None"], ["Gateway", Net.link.gateway ? Net.link.gateway + (Net.gatewayPing && Net.gatewayPing.avg_ms !== null ? "  " + Math.round(Net.gatewayPing.avg_ms) + " ms" : "") : "None"], ["DNS server", Net.link.dns.length ? Net.link.dns[0] : "None"], ["Loss", details.p ? Math.round(details.p.loss) + "%" + (details.p.jitter_ms !== null ? "  ±" + Math.round(details.p.jitter_ms) + " ms" : "") : "…"], ["Rate", Net.link.rate_mbps ? Net.link.rate_mbps + " Mbit/s" : "None"], ["Used", Net.link.rx_bytes !== null ? "↓ " + Net.bytes(Net.link.rx_bytes) + "  ↑ " + Net.bytes(Net.link.tx_bytes) : "None"]] : []
                 Column {
                     required property var modelData
                     Layout.fillWidth: true
@@ -635,6 +686,49 @@ FocusScope {
                         color: Theme.text
                     }
                 }
+            }
+        }
+
+        // ADR 0331: for every network, the switch that looks for sign-in
+        // pages (NetworkManager's connectivity check), on by default.
+        Hairline {
+            Layout.topMargin: 14
+            Layout.bottomMargin: 2
+            visible: root.showDetails && Net.link !== null
+        }
+        Item {
+            Layout.fillWidth: true
+            Layout.topMargin: 10
+            visible: root.showDetails && Net.link !== null
+            implicitHeight: checkWhy.y + checkWhy.implicitHeight
+            Label {
+                id: checkTitle
+                anchors.left: parent.left
+                anchors.right: checkSwitch.left
+                anchors.rightMargin: 12
+                anchors.verticalCenter: checkSwitch.verticalCenter
+                text: "Check for sign-in pages"
+            }
+            Toggle {
+                id: checkSwitch
+                anchors.right: parent.right
+                anchors.top: parent.top
+                label: "Check for sign-in pages"
+                on: Portal.checking
+                onToggled: Portal.setChecking(!on)
+            }
+            Label {
+                id: checkWhy
+                anchors.left: parent.left
+                anchors.right: checkSwitch.left
+                anchors.rightMargin: 12
+                anchors.top: checkSwitch.bottom
+                anchors.topMargin: 4
+                text: "The system asks one fixed address every few minutes."
+                small: true
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+                color: Theme.muted
             }
         }
 

@@ -193,6 +193,64 @@ pub fn saved_for<'a>(saved: &'a [Saved], ssid: &str) -> Option<&'a Saved> {
         .max_by(|a, b| a.used.cmp(&b.used).then_with(|| b.uuid.cmp(&a.uuid)))
 }
 
+/// Bring a saved network up by its profile. A network kept on one band
+/// (ADR 0331) that cannot be joined on it here (the 5 GHz radio out of
+/// reach, only 2.4 GHz heard) is joined on any band instead: the person
+/// asked for this network, and a pin must never leave it unjoinable with no
+/// way back but forgetting it. The pin is cleared only when the join then
+/// succeeds; otherwise it is put back and the first error is said.
+fn up_saved<R: Runner>(host: &Host<R>, uuid: &str) -> Result<(), Error> {
+    let up = || {
+        host.runner
+            .run(
+                "nmcli",
+                &["connection", "up", "uuid", uuid],
+                None,
+                SLOW_TIMEOUT,
+            )
+            .map(drop)
+    };
+    let Err(first) = up() else {
+        return Ok(());
+    };
+    let pin = host
+        .run(
+            "nmcli",
+            &[
+                "-g",
+                "802-11-wireless.band",
+                "connection",
+                "show",
+                "uuid",
+                uuid,
+            ],
+        )
+        .map(|o| o.trim().to_owned())
+        .unwrap_or_default();
+    if pin.is_empty() {
+        return Err(first);
+    }
+    let band = |value: &str| {
+        host.run(
+            "nmcli",
+            &[
+                "connection",
+                "modify",
+                "uuid",
+                uuid,
+                "802-11-wireless.band",
+                value,
+            ],
+        )
+    };
+    band("")?;
+    if up().is_ok() {
+        return Ok(());
+    }
+    band(&pin)?;
+    Err(first)
+}
+
 /// # Errors
 ///
 /// Fails when `nmcli` fails.
@@ -406,15 +464,7 @@ pub fn connect<R: Runner>(host: &Host<R>, ssid: &str, password: Option<&str>) ->
         if let Some(pw) = password {
             return up_with_secret(host, &profile.uuid, pw);
         }
-        return host
-            .runner
-            .run(
-                "nmcli",
-                &["connection", "up", "uuid", &profile.uuid],
-                None,
-                SLOW_TIMEOUT,
-            )
-            .map(drop);
+        return up_saved(host, &profile.uuid);
     }
 
     // A network not in the scan is a hidden one (or out of range): nothing
@@ -1020,6 +1070,56 @@ mod tests {
             t.path(),
         );
         assert!(forget(&h, "TP-Link_1234").is_ok());
+        assert!(h.runner.done());
+    }
+
+    /// A network kept on 5 GHz where only its 2.4 GHz radio is heard: the
+    /// join the person asked for clears the pin and joins (ADR 0331). A
+    /// network with no pin, or one that fails on any band, keeps its pin and
+    /// says the first error.
+    #[test]
+    fn a_pinned_network_out_of_its_band_is_joined_on_any_band() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let saved = "u-home:802-11-wireless:1700000000\n";
+        let base = || {
+            Script::default()
+                .expect(SAVED, saved)
+                .expect(&ssid_of("u-home"), "Home\n")
+                .expect(LIST, " :Home:40:WPA2\n")
+                .expect_fail(
+                    "nmcli connection up uuid u-home",
+                    "No suitable device found",
+                )
+        };
+        let band = "nmcli -g 802-11-wireless.band connection show uuid u-home";
+        let clear = "nmcli connection modify uuid u-home 802-11-wireless.band ";
+        let h = host(
+            base()
+                .expect(band, "a\n")
+                .expect(clear, "")
+                .expect("nmcli connection up uuid u-home", ""),
+            t.path(),
+        );
+        assert!(connect(&h, "Home", None).is_ok());
+        assert!(h.runner.done());
+
+        let h = host(
+            base()
+                .expect(band, "a\n")
+                .expect(clear, "")
+                .expect_fail("nmcli connection up uuid u-home", "Secrets were required")
+                .expect(
+                    "nmcli connection modify uuid u-home 802-11-wireless.band a",
+                    "",
+                ),
+            t.path(),
+        );
+        let e = connect(&h, "Home", None).expect_err("still fails");
+        assert!(e.to_string().contains("No suitable device"), "{e}");
+        assert!(h.runner.done());
+
+        let h = host(base().expect(band, "\n"), t.path());
+        assert!(connect(&h, "Home", None).is_err());
         assert!(h.runner.done());
     }
 

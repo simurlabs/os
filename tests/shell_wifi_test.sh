@@ -40,7 +40,7 @@ steps = rd("crates/simurvan-install-core/src/steps.rs")
 
 for what, needle in [("ping", "Net.internetPing"), ("loss", "p.loss"), ("speed down", "Net.rate(Net.down)"),
                      ("speed up", "Net.rate(Net.up)"), ("address", "Net.link.ip"), ("gateway", "Net.link.gateway"),
-                     ("DNS", "Net.link.dns"), ("band", "Net.link.band"), ("channel", "Net.link.channel"),
+                     ("DNS", "Net.link.dns"), ("band and channel (ADR 0331)", "Net.bandReading("),
                      ("data used", "Net.link.rx_bytes")]:
     ok(f"the network in use shows its {what}", needle in page)
 
@@ -50,8 +50,9 @@ statusq = rd("shell/services/Status.qml")
 ok("ADR 0279: each network shows the bar's Wi-Fi fan at its own signal, no stepped bars", "WifiIcon {" in rowq and "level: WifiRows.levelOf(row.net ? row.net.signal : 0)" in rowq and "SignalBars" not in rowq and "SignalBars" not in page and not os.path.exists(os.path.join(root, "shell/components/SignalBars.qml")))
 # changed (ADR 0289): the switch sits beside the network; the fan is on its row.
 ok("ADR 0289: the network in use, large, with the switch beside it", "26 * Appearance.textScale" in page and "anchors.right: radio.left" in page and "visible: showBack" in page)
-ok("ADR 0289, 0297: the verdict says how good it is in plain words, no well; the delay is a tile", "color: Qt.alpha(root.qualityColor, 0.14)" not in page and "Math.round(p.avg_ms) + \" ms\"" in page and "Accessible.name: root.quality.word + \". \" + root.quality.note" in page)
-ok("ADR 0289: no line of numbers; band and rate in Details", "Net.link.band ? Net.link.band" not in page.split("id: details")[0] and '["Band", Net.link.band' in page)
+ok("ADR 0289, 0297: the verdict says how good it is in plain words, no well; the delay is a tile", "color: Qt.alpha(root.qualityColor, 0.14)" not in page and "Math.round(p.avg_ms) + \" ms\"" in page and "root.quality.word + \". \" + root.quality.note" in page)
+# changed (ADR 0331): the band has its own row in Details, the rate its cell.
+ok("ADR 0289, 0331: no line of numbers; band and rate in Details", "Net.link.band ? Net.link.band" not in page.split("id: details")[0] and '["Rate", Net.link.rate_mbps' in page and "BandChoice {" in page and "Logic.bandReading(root.link.band, root.link.channel, signal)" in net)
 ok("ADR 0289: no graph; the live rates beside the pill", "FlowGraph" not in page and not os.path.exists(os.path.join(root, "shell/components/FlowGraph.qml")))
 ok("ADR 0289: no key hints row", "KeyHints" not in page and "root.hints" not in page)
 ok("ADR 0289: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0289-the-wifi-panel-only-what-is-needed.md"))

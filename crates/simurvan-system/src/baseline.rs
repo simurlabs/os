@@ -41,7 +41,7 @@ pub const BASE_KERNEL: [&str; 5] = [
 
 /// The rest of what is installed besides `installer/packages/base.txt`,
 /// after [`BASE_KERNEL`] and the CPU's microcode ([`base_packages`]).
-pub const BASE_TOOLS: [&str; 27] = [
+pub const BASE_TOOLS: [&str; 28] = [
     "btrfs-progs",
     "dosfstools",
     "cryptsetup",
@@ -104,6 +104,12 @@ pub const BASE_TOOLS: [&str; 27] = [
     "unicode-emoji",
     "unicode-cldr-annotations",
     "wtype",
+    // The sign-in sheet (ADR 0331): a network's own sign-in page in a
+    // private web view of its own process (qml6 with an off-the-record
+    // profile), never the person's browser. Here, not in base.txt, until
+    // the aarch64 lock carries it; without it the sheet says the page
+    // could not open.
+    "qt6-webengine",
 ];
 
 /// Packages installed besides `installer/packages/base.txt` on a machine

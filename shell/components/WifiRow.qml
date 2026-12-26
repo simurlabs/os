@@ -16,6 +16,9 @@ FocusScope {
     property string headingNote: ""
     readonly property bool selected: activeFocus
     readonly property bool busy: net && Status.wifiBusy === net.ssid
+    // ADR 0331: the network in use asks for a sign-in
+    // first; the row says "Sign in" in the accent where its check stands.
+    readonly property bool signIn: !!net && !!net.active && Portal.needsSignIn
     // Forget waits for a second Delete within three seconds. The page keeps
     // which network is armed (ADR 0304): the live signal makes the rows
     // again, and a row made again must still be armed.
@@ -31,6 +34,10 @@ FocusScope {
     Accessible.description: net ? ((row.armed ? "Delete again to forget, " : row.busy ? "Connecting, " : net.active ? "In use, " : "") + net.signal + " percent, " + (net.known ? "saved" : Format.security(net))) : ""
 
     function connect() {
+        if (row.signIn) {
+            Portal.open();
+            return;
+        }
         if (!net || net.active)
             return;
         // Saved and open networks connect at once. WEP needs no prompt:
@@ -130,9 +137,17 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             // ADR 0289: words only for what is happening (joining, about to
             // forget); the one in use wears a check, a lock says secured.
-            text: row.armed ? "Delete again to forget" : row.busy ? "Connecting…" : ""
+            text: row.armed ? "Delete again to forget" : row.busy ? "Connecting…" : row.signIn && !hover.hovered ? "Sign in" : ""
             small: true
-            color: row.armed ? Theme.danger : row.busy ? Theme.accent : (row.selected ? Theme.subtext : Theme.muted)
+            strong: row.signIn && !row.armed && !row.busy
+            color: row.armed ? Theme.danger : row.busy || row.signIn ? Theme.accent : (row.selected ? Theme.subtext : Theme.muted)
+            MouseArea {
+                anchors.fill: parent
+                anchors.margins: -6
+                enabled: row.signIn
+                cursorShape: Qt.PointingHandCursor
+                onClicked: Portal.open()
+            }
         }
         Icon {
             id: lock
@@ -151,7 +166,7 @@ FocusScope {
             id: inUse
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            visible: row.net && row.net.active && !row.armed && !row.busy && !forgetX.visible
+            visible: row.net && row.net.active && !row.armed && !row.busy && !forgetX.visible && !row.signIn
             name: "check"
             size: 15
             color: Theme.accent

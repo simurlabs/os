@@ -18,6 +18,7 @@ pub mod battery;
 pub mod ddc;
 pub mod exec;
 pub mod net;
+pub mod portal;
 pub mod power_auto;
 pub mod prefs;
 pub mod uevent;

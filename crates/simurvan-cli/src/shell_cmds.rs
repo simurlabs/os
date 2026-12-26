@@ -65,6 +65,18 @@ pub enum NetCmd {
     Speed,
     /// The network in use as a QR code a phone joins, as JSON rows.
     Qr,
+    /// Where the network's sign-in page is (ADR 0331): `NetworkManager`'s
+    /// check address, where a plain request to it lands, and the
+    /// connection in use, as JSON.
+    Portal,
+    /// Keep the Wi-Fi network in use on one band, saved with it, and join
+    /// it again: auto, 2.4 or 5 (ADR 0331). `--network` names a saved
+    /// network instead, joined or not, so a pin can be undone out of reach.
+    Band {
+        band: String,
+        #[arg(long)]
+        network: Option<String>,
+    },
 }
 
 /// `--eap`: PEAP (`MSCHAPv2` inside) or TTLS (PAP inside).
@@ -309,6 +321,20 @@ pub fn net(cmd: NetCmd) -> ExitCode {
         NetCmd::Qr => match net::qr(&h) {
             Ok(q) => print_json(&q),
             Err(e) => fail(&e),
+        },
+        NetCmd::Portal => match simurvan_status::portal::portal(&h) {
+            Ok(p) => print_json(&p),
+            Err(e) => fail(&e),
+        },
+        NetCmd::Band { band, network } => match net::band_setting(&band) {
+            Ok(_) => done(match network {
+                Some(ssid) => net::set_band_of(&h, &band, &ssid),
+                None => net::set_band(&h, &band),
+            }),
+            Err(e) => {
+                eprintln!("error: {e}");
+                ExitCode::from(EXIT_USAGE)
+            }
         },
     }
 }
