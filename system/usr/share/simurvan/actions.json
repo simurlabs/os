@@ -537,6 +537,20 @@
    "family": "hardware"
   },
   {
+   "id": "menu:clipboard",
+   "title": "Clipboard",
+   "words": "clipboard history copy copied paste pasted pin pins",
+   "icon": "clipboard",
+   "group": "tools",
+   "key": [
+    "SUPER",
+    "V"
+   ],
+   "bind": "V",
+   "do": "shell:menu clipboard",
+   "keys": "tools"
+  },
+  {
    "id": "shell:focus",
    "title": "Focus timer",
    "words": "focus timer pomodoro",

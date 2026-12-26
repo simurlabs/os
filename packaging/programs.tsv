@@ -111,6 +111,7 @@ userdbctl	systemd	base
 usermod	shadow	base
 wf-recorder	wf-recorder	wf-recorder
 wl-copy	wl-clipboard	wl-clipboard
+wl-paste	wl-clipboard	wl-clipboard
 wpctl	wireplumber	wireplumber
 xargs	findutils	base
 xdg-open	xdg-utils	xdg-utils

@@ -805,6 +805,7 @@ function greeting(hour) {
 // exactly one tab. The tab a group opens in, "" when none holds it.
 const tabs = [
     { id: "apps", title: "Apps", icon: "layout-grid", groups: ["apps"] },
+    { id: "clipboard", title: "Clipboard", icon: "clipboard", groups: [] },
     { id: "settings", title: "Settings", icon: "settings", groups: ["setup", "style", "projects", "update"] },
     { id: "switches", title: "Switches", icon: "toggle", groups: ["switches", "tools"] },
     { id: "install", title: "Install", icon: "download", groups: ["install"] },
@@ -990,5 +991,13 @@ var keys = [
     { key: ["J"], title: "Keyboard, Default apps: the next row, as ↓" },
     { key: ["K"], title: "Keyboard, Default apps: the row before, as ↑" },
     { key: ["Delete"], title: "Keyboard: remove, press twice" },
-    { key: ["ALT", "↑↓"], title: "Keyboard: move a layout" }
+    { key: ["ALT", "↑↓"], title: "Keyboard: move a layout" },
+    { key: ["Enter"], title: "Clipboard: paste into the window in front" },
+    { key: ["SHIFT", "Enter"], title: "Clipboard: copy only" },
+    { key: ["ALT", "Enter"], title: "Clipboard: open a link, a picture, a file" },
+    { key: ["CTRL", "P"], title: "Clipboard: pin or unpin" },
+    { key: ["CTRL", "H"], title: "Clipboard: show a key" },
+    { key: ["Delete"], title: "Clipboard: forget the one chosen" },
+    { key: ["SHIFT", "Delete"], title: "Clipboard: forget all but the pins, press twice" },
+    { key: ["ALT", "1–9"], title: "Clipboard: paste a pin" }
 ];

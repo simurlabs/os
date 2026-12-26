@@ -173,6 +173,9 @@ PanelWindow {
         // list's apps and any package of the repositories.
         if (id === "install" && !Ui.menuPage.startsWith("install"))
             Ui.menuPage = "install";
+        // The Clipboard tab is its page too (ADR 0329).
+        if (id === "clipboard")
+            Ui.menuPage = "clipboard";
     }
     function stepTab(step) {
         const n = Menu.tabs.length;
@@ -219,7 +222,7 @@ PanelWindow {
     }
     // The page open inside the card, if any.
     function pageItem() {
-        return Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
+        return Ui.menuPage === "clipboard" ? clipboardView.item : Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
     }
     // The keys go to a place of the menu (ADR 0255).
     function goZone(z) {
@@ -264,8 +267,9 @@ PanelWindow {
     // Back from a page inside the card to the menu's search.
     function closePage() {
         Ui.menuPage = "";
-        // Back from the Install tab's page: home, not an empty tab.
-        if (win.tab === "install")
+        // Back from the Install or Clipboard tab's page: home, not an
+        // empty tab.
+        if (win.tab === "install" || win.tab === "clipboard")
             win.showTab("apps");
         win.zone = "search";
         field.input.forceActiveFocus();
@@ -410,6 +414,12 @@ PanelWindow {
     // The IPC's `menu <group>` while the menu is open: that group's tab.
     Connections {
         target: Ui
+        // SUPER+V while the menu is open: its tab is Clipboard too, so
+        // Ctrl+Tab goes on from there (CodeRabbit on #388).
+        function onMenuPageChanged() {
+            if (win.open && Ui.menuPage === "clipboard")
+                win.tab = "clipboard";
+        }
         function onMenuGroupChanged() {
             if (!win.open || Ui.menuGroup === "")
                 return;
@@ -429,6 +439,8 @@ PanelWindow {
         win.allApps = g === "apps";
         if (win.tab === "install" && Ui.menuPage === "")
             Ui.menuPage = "install";
+        if (Ui.menuPage === "clipboard")
+            win.tab = "clipboard";
         win.homeAt = 0;
         win.zone = "search";
         // The keys' ring and hints show once a key moves (ADR 0208).
@@ -632,6 +644,18 @@ PanelWindow {
                             Ui.installBack = "defaults";
                             Ui.menuPage = "install";
                         }
+                    }
+                }
+                Loader {
+                    id: clipboardView
+                    width: parent.width
+                    active: Ui.menuPage === "clipboard" && win.onThisScreen
+                    visible: active
+                    sourceComponent: ClipboardView {
+                        focus: true
+                        avail: pageScroll.height
+                        onBack: win.closePage()
+                        Component.onCompleted: focusField()
                     }
                 }
                 Loader {
@@ -1241,7 +1265,7 @@ PanelWindow {
     }
 
     // The tab lit while a page inside the card is open.
-    readonly property string pageTab: Ui.menuPage.startsWith("install") ? "install" : Ui.menuPage === "" ? "" : "settings"
+    readonly property string pageTab: Ui.menuPage === "clipboard" ? "clipboard" : Ui.menuPage.startsWith("install") ? "install" : Ui.menuPage === "" ? "" : "settings"
 
     Component {
         id: wifiTile

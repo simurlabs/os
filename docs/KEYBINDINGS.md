@@ -63,7 +63,7 @@ section, `~/.config/simurvan/apps.lua`, e.g. `simurvan.apps.browser =
 
 | Chord | Action id | Does |
 |---|---|---|
-| `SUPER+V` | `clipboard.history` | clipboard history (planned) |
+| `SUPER+V` | `menu:clipboard` | the menu's Clipboard tab: what you copied, newest first; Enter pastes it into the window in front (ADR 0329) |
 | — | `notifications.center` | notification center (planned; its chord is chosen when it exists, `SUPER+N` is the editor) |
 | `SUPER+M` | `focus.mode` | focus mode picker |
 | `SUPER+X` | `bar.mode` | bar mode: every bar cell shows its letter; press it to run it, 1-9 a workspace, Space the menu, Esc leaves |
@@ -133,6 +133,14 @@ when the menu answers a key that is not here.
 | `K` | Keyboard, Default apps: the row before, as ↑ |
 | `Delete` | Keyboard: remove, press twice |
 | `Alt+↑↓` | Keyboard: move a layout |
+| `Enter` | Clipboard: paste into the window in front |
+| `Shift+Enter` | Clipboard: copy only |
+| `Alt+Enter` | Clipboard: open a link, a picture, a file |
+| `Ctrl+P` | Clipboard: pin or unpin |
+| `Ctrl+H` | Clipboard: show a key |
+| `Delete` | Clipboard: forget the one chosen |
+| `Shift+Delete` | Clipboard: forget all but the pins, press twice |
+| `Alt+1–9` | Clipboard: paste a pin |
 
 ## Login screen
 

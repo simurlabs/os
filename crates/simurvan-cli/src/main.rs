@@ -39,6 +39,7 @@ mod appearance_panel;
 mod apps;
 mod apps_live;
 mod bt_agent;
+mod clip;
 mod defaults;
 mod drives;
 mod firmware_panel;
@@ -270,6 +271,10 @@ enum Command {
     /// Start a program in the folder of the window in front: the folder
     /// Files shows, or the one the terminal's shell is in; else home
     /// (ADR 0219). `--show` also gives the folder as the last argument.
+    /// The clipboard's history (ADR 0329): what `wl-paste --watch` runs
+    /// on every copy, and the pictures it no longer names taken away.
+    #[command(subcommand)]
+    Clip(ClipCmd),
     Here {
         /// Also give the folder as the program's last argument (Files).
         #[arg(long)]
@@ -277,6 +282,22 @@ enum Command {
         /// The program and its arguments, after `--`.
         #[arg(last = true, required = true)]
         program: Vec<String>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum ClipCmd {
+    /// Read one copy from standard input (`text` or `image`) and print it
+    /// as one line of JSON; a picture is kept under its own hash.
+    Capture {
+        /// `text`, `image`, or `files` (the text/uri-list watcher).
+        #[arg(value_parser = ["text", "image", "files"])]
+        what: String,
+    },
+    /// Take away the kept pictures the history file no longer names.
+    Sweep {
+        /// The shell's history file.
+        history: PathBuf,
     },
 }
 
@@ -976,6 +997,13 @@ fn rollback(c: Command) -> ExitCode {
     sys_cmds::rollback_cmd(number, (list, factory, json), bring_back, data_at)
 }
 
+fn clip(c: ClipCmd) -> ExitCode {
+    match c {
+        ClipCmd::Capture { what } => clip::capture_cmd(&what),
+        ClipCmd::Sweep { history } => clip::sweep_cmd(&history),
+    }
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
@@ -1063,6 +1091,7 @@ fn main() -> ExitCode {
         Command::System(c) => system(c),
         Command::Firmware(c) => firmware(c),
         Command::Here { show, program } => here::run(show, &program),
+        Command::Clip(c) => clip(c),
         Command::Defaults(c) => match c {
             DefaultsCmd::List { json } => defaults::list_cmd(json),
             DefaultsCmd::Set { kind, app } => defaults::set_cmd(&kind, &app),
