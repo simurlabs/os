@@ -32,11 +32,11 @@ function themeAt(choice, now) {
 }
 
 // Whether to ask the backend to swap now: By hour on, the theme due now
-// is not the one showing, and it was not already asked for (a swap that
-// did not take is not asked again every minute).
-function tickDue(choice, showing, now, askedFor) {
+// is not the one applied (the theme file's), and it was not already asked
+// for (a swap that did not take is not asked again every minute).
+function tickDue(choice, applied, now, askedFor) {
     if (!choice || !choice.by_hour)
         return false;
     var want = themeAt(choice, now);
-    return want !== showing && want !== askedFor;
+    return want !== applied && want !== askedFor;
 }

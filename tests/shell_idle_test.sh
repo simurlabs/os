@@ -74,8 +74,8 @@ check "the status watch listens to the bus before it reads, and reads the helper
 check "a watch leaves with the shell that started it (it writes only on a change)" bash -c 'grep -qF "let parent = std::os::unix::process::parent_id();" "$1" && grep -qF "if std::os::unix::process::parent_id() != parent {" "$1"' _ "$C"
 check "what wakes it: NetworkManager, both power-profile names, and their owners" bash -c 'grep -qF "\"org.freedesktop.NetworkManager\"" "$1" && grep -qF "\"net.hadess.PowerProfiles\"" "$1" && grep -qF "\"org.freedesktop.UPower.PowerProfiles\"" "$1" && grep -qF "NameOwnerChanged" "$1"' _ "$W"
 check "do not disturb is a file read on the fast tick, not a helper" bash -c 'grep -qF "dnd: prefs::dnd(host).ok()," "$1" && ! grep -qF "pub dnd: Option<bool>," <(sed -n "/pub struct Helpers/,/^}/p" "$1")' _ "$ROOT/crates/simurvan-status/src/lib.rs"
-check "the project's git status: no repeating timer, read on git's own files and the desktop's events" bash -c '! grep -qF "repeat: true" "$1" && grep -qF "/.git/HEAD" "$1" && grep -qF "/.git/index" "$1" && grep -qF "\"activewindowv2\", \"windowtitlev2\", \"workspacev2\"" "$1" && grep -qF "function refreshGit()" "$1"' _ "$P"
-check "By hour: the minute is worked out in the shell, the backend asked only when a theme is due" bash -c 'grep -qF "import \"AppearanceLogic.js\" as Logic" "$1" && grep -qF "Logic.tickDue(root.choice, root.showing, now, root.askedFor)" "$1" && ! grep -qF "onTriggered: if (!ticker.running) ticker.running = true" "$1"' _ "$A"
+check "the project's git status: no repeating timer, read on git's own files (where git says they are, a worktree too) and the desktop's events" bash -c '! grep -qF "repeat: true" "$1" && grep -qF "\"rev-parse\", \"--absolute-git-dir\"" "$1" && grep -qF "root.gitDir + \"/HEAD\"" "$1" && grep -qF "root.gitDir + \"/index\"" "$1" && ! grep -qF "/.git/" "$1" && grep -qF "\"activewindowv2\", \"windowtitlev2\", \"workspacev2\"" "$1" && grep -qF "function refreshGit()" "$1"' _ "$P"
+check "By hour: the minute is worked out in the shell against the theme applied, the backend asked when they differ and once at the start" bash -c 'grep -qF "import \"AppearanceLogic.js\" as Logic" "$1" && grep -qF "const applied = Theme.data.name || \"\";" "$1" && grep -qF "Logic.tickDue(root.choice, applied, now, root.askedFor)" "$1" && grep -A5 -F "running: root.choice.by_hour === true && Theme.ready" "$1" | grep -qF "triggeredOnStart: true" && ! grep -qF "onTriggered: if (!ticker.running) ticker.running = true" "$1"' _ "$A"
 check "the record is written and indexed, and the CHANGELOG says it" bash -c 'ls "$1"/docs/adr/0332-*.md >/dev/null 2>&1 && grep -qF "0332-" "$1/docs/adr/README.md" && grep -qF "ADR 0332" "$1/CHANGELOG.md"' _ "$ROOT"
 check "run by CI, the live part in its own step" bash -c 'grep -qF "bash tests/shell_idle_test.sh" "$1" && grep -qF "SHELL_IDLE_LIVE=1 bash tests/shell_idle_test.sh target/debug/simurvan" "$1"' _ "$ROOT/.github/workflows/ci.yml"
 
@@ -95,9 +95,12 @@ if [[ ${SHELL_IDLE_LIVE:-0} == 1 ]]; then
     ln -s "$BIN" "$work/bin/simurvan"
     export PATH=$work/bin:$PATH
     "$BIN" theme render quickshell --theme sunset --output "$XDG_CONFIG_HOME/simurvan/theme.json" || { echo "theme render failed"; exit 1; }
-    # A project open in a git repository with a change in it: the read
-    # that used to come every 5 s has something to read.
-    git init -q "$work/proj" && git -C "$work/proj" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one && echo x >"$work/proj/new"
+    # A project open with a change in it: the read that used to come every
+    # 5 s has something to read.
+    # The project is a linked worktree: its `.git` is a file, and git keeps
+    # its HEAD and index under the main repository (Greptile on #391).
+    git init -q "$work/repo" && git -C "$work/repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one &&
+        git -C "$work/repo" worktree add -q "$work/proj" -b proj && echo x >"$work/proj/new"
     printf 'schema_version = 1\n\n[[project]]\nname = "proj"\npath = "%s"\n' "$work/proj" >"$XDG_CONFIG_HOME/simurvan/system.toml"
     check "the project is there for the shell to open" bash -c '"$1" project list | grep -qF "\"name\":\"proj\""' _ "$BIN"
     # A bus of its own, standing for the system bus: the watchers listen

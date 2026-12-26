@@ -53,8 +53,10 @@ is no system bus at all, behind a growing wait.
    restart of the shell left one behind (36 were running in the preview
    sandbox). It now leaves when it is given to another parent.
 2. **The project's git status is read on events.** When the project
-   changes; when git writes `.git/HEAD` or `.git/index` (a commit, a
-   checkout, a stage: watched, not polled); and when the desktop says
+   changes; when git writes HEAD or the index (a commit, a checkout, a
+   stage: watched, not polled) where git itself says they are (`git
+   rev-parse --absolute-git-dir`, once per project: a linked worktree or a
+   submodule keeps them away from a `.git` that is only a file); and when the desktop says
    something happened (Hyprland's `activewindowv2`, `windowtitlev2`,
    `workspacev2`: a window focused, an editor's title changing as it
    saves, another workspace), which is when files edited in place are
@@ -65,8 +67,10 @@ is no system bus at all, behind a growing wait.
    backend's own rule (`theme_at`: Porcelain from the day's time, Night
    from the night's, across midnight either way). The minute timer stays,
    with no process: the backend is asked only when the theme due is not
-   the one showing, and a swap that did not take is not asked again every
-   minute.
+   the one applied (the theme file's own name, never the backend's
+   "showing", which is worked out from the clock too), so at the hour it
+   changes and once at the start when the shell was not running across
+   that hour; a swap that did not take is not asked again every minute.
 4. **A live gate.** `tests/shell_idle_test.sh` (`SHELL_IDLE_LIVE=1`, its
    own CI step that fails on a pull request too) runs the real shell in a
    headless compositor, on a bus of its own standing for the system bus,

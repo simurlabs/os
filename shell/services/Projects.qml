@@ -74,7 +74,6 @@ Singleton {
     // one argument.
     Process {
         id: git
-        command: root.current ? ["git", "--no-optional-locks", "-C", root.current.path, "status", "--porcelain=v1", "--branch"] : ["true"]
         stdout: StdioCollector {
             onStreamFinished: {
                 const lines = text.split("\n").filter(l => l.length > 0);
@@ -105,20 +104,42 @@ Singleton {
     function refreshGit() {
         if (root.current === null)
             return;
-        if (git.running)
+        if (git.running) {
             root.gitAgain = true;
-        else
+        } else {
+            // Set at the start, never bound (see gitDirProc).
+            git.command = ["git", "--no-optional-locks", "-C", root.current.path, "status", "--porcelain=v1", "--branch"];
             git.running = true;
+        }
     }
-    onCurrentChanged: refreshGit()
+    // Where git keeps HEAD and the index: `.git` in a plain repository,
+    // elsewhere for a linked worktree or a submodule (its `.git` is a file
+    // naming the place). Asked of git once per project, never guessed.
+    property string gitDir: ""
+    onCurrentChanged: {
+        root.gitDir = "";
+        if (root.current !== null) {
+            // Set here, not bound: a binding may not have caught up with
+            // the new project when this handler runs.
+            gitDirProc.command = ["git", "-C", root.current.path, "rev-parse", "--absolute-git-dir"];
+            gitDirProc.running = true;
+        }
+        refreshGit();
+    }
+    Process {
+        id: gitDirProc
+        stdout: StdioCollector {
+            onStreamFinished: root.gitDir = text.trim()
+        }
+    }
     FileView {
-        path: root.current ? root.current.path + "/.git/HEAD" : ""
+        path: root.gitDir !== "" ? root.gitDir + "/HEAD" : ""
         watchChanges: true
         printErrors: false
         onFileChanged: settle.restart()
     }
     FileView {
-        path: root.current ? root.current.path + "/.git/index" : ""
+        path: root.gitDir !== "" ? root.gitDir + "/index" : ""
         watchChanges: true
         printErrors: false
         onFileChanged: settle.restart()

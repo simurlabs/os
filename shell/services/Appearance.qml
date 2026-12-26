@@ -92,22 +92,30 @@ Singleton {
     }
     Process { id: ticker; command: ["simurvan", "appearance", "tick"]; onExited: root.refresh() }
     // Each minute the shell itself works out which theme is due (no
-    // process); the backend is asked only at the hour the theme changes
-    // (ADR 0332).
+    // process) and holds it against the theme applied, the one the theme
+    // file says (ADR 0332): the backend is asked only when they differ, so
+    // at the hour the theme changes, and once at the start when the shell
+    // was not running across that hour. A swap that did not take is not
+    // asked again every minute.
     property string askedFor: ""
+    function byHour() {
+        if (root.choice.by_hour !== true || !Theme.ready)
+            return;
+        const d = new Date();
+        const now = d.getHours() * 60 + d.getMinutes();
+        const applied = Theme.data.name || "";
+        if (Logic.themeAt(root.choice, now) === applied)
+            root.askedFor = "";
+        else if (Logic.tickDue(root.choice, applied, now, root.askedFor) && !ticker.running) {
+            root.askedFor = Logic.themeAt(root.choice, now);
+            ticker.running = true;
+        }
+    }
     Timer {
         interval: 60000
         repeat: true
-        running: root.choice.by_hour === true
-        onTriggered: {
-            const d = new Date();
-            const now = d.getHours() * 60 + d.getMinutes();
-            if (Logic.themeAt(root.choice, now) === root.showing)
-                root.askedFor = "";
-            else if (Logic.tickDue(root.choice, root.showing, now, root.askedFor) && !ticker.running) {
-                root.askedFor = Logic.themeAt(root.choice, now);
-                ticker.running = true;
-            }
-        }
+        running: root.choice.by_hour === true && Theme.ready
+        triggeredOnStart: true
+        onTriggered: root.byHour()
     }
 }
