@@ -141,7 +141,8 @@ FocusScope {
             h.push(["Enter", "Install one"]);
         else if (f && f.isRetry)
             h.push(["Enter", "Try again"]);
-        h.push(["Esc", root.drawer !== "" ? "Close" : "Back"]);
+        // Backspace goes back one level, Esc closes the menu (ADR 0342).
+        h.push(["Backspace", root.drawer !== "" ? "Close the list" : "Back"], ["Esc", "Close the menu"]);
         return h;
     }
 

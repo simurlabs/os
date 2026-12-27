@@ -178,7 +178,7 @@ FocusScope {
         const f = root.Window.activeFocusItem;
         const h = [];
         if (search.input.activeFocus)
-            h.push(["↑↓", "Language"], ...(langs.picked >= 0 ? [["←→", "Layout"], ["Enter", "Add"]] : []), ["Esc", "Close the list"]);
+            h.push(["↑↓", "Language"], ...(langs.picked >= 0 ? [["←→", "Layout"], ["Enter", "Add"]] : []), ["Backspace", "Close the list"]);
         else if (f === typingRow)
             h.push(["Enter", root.drawer === "" ? "Languages" : "Close the list"]);
         else if (f && f.isLayout) {
@@ -188,8 +188,10 @@ FocusScope {
             h.push(["Enter", "Turn " + (f.on ? "off" : "on")]);
         else if (f && f.steps)
             h.push(["←→", "Change"], ...(f === speedRow && Pointer.speed !== 0 ? [["Enter", "Normal"]] : []));
+        // Backspace goes back one level, Esc closes the menu (ADR 0342).
         if (!search.input.activeFocus)
-            h.push(["Esc", "Back"]);
+            h.push(["Backspace", root.drawer !== "" ? "Close the list" : "Back"]);
+        h.push(["Esc", "Close the menu"]);
         return h;
     }
     readonly property string speedWord: Pointer.speed === 0 ? "Normal" : Pointer.speed > 0 ? "Faster +" + Pointer.speed : "Slower −" + (-Pointer.speed)
@@ -272,7 +274,9 @@ FocusScope {
                     } else if (k === Qt.Key_Escape) {
                         Ui.keysShown = true;
                         Ui.launcherOpen = false;
-                    } else if (k === Qt.Key_Backspace) {
+                    } else if (k === Qt.Key_Backspace && search.text === "") {
+                        // Words in the search erase; with none, back one
+                        // level (ADR 0342).
                         Ui.keysShown = true;
                         root.closeTyping();
                     } else

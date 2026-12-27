@@ -35,6 +35,27 @@ FocusScope {
     property int g: 0
     property int i: 0
     readonly property var cur: root.groups[root.g].items[root.i]
+    // Typed into the window in front, or copied.
+    function pick(gi, ii, copy) {
+        root.g = gi;
+        root.i = ii;
+        const ch = root.groups[gi].items[ii][0];
+        if (copy)
+            Emoji.copyText(ch);
+        else
+            Emoji.typeText(ch);
+    }
+    // The chosen row in sight on a short screen: the grid scrolls above
+    // the footer, which always shows.
+    onGChanged: Qt.callLater(() => {
+        const row = rows.itemAt(root.g);
+        if (!row)
+            return;
+        if (row.y < flick.contentY)
+            flick.contentY = row.y;
+        else if (row.y + row.height > flick.contentY + flick.height)
+            flick.contentY = row.y + row.height - flick.height;
+    })
 
     Keys.onPressed: event => {
         Ui.keysShown = true;
@@ -51,10 +72,7 @@ FocusScope {
             root.g = (root.g + 1) % root.groups.length;
             root.i = Math.min(root.i, root.groups[root.g].items.length - 1);
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            if (event.modifiers & Qt.ShiftModifier)
-                Emoji.copyText(root.cur[0]);
-            else
-                Emoji.typeText(root.cur[0]);
+            root.pick(root.g, root.i, !!(event.modifiers & Qt.ShiftModifier));
         } else if (event.key === Qt.Key_Escape) {
             Ui.launcherOpen = false;
         } else if (event.key === Qt.Key_Backspace) {
@@ -69,60 +87,72 @@ FocusScope {
         event.accepted = true;
     }
 
-    Column {
-        id: grid
+    Flickable {
+        id: flick
+        objectName: "symbolsFlick"
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.top: parent.top
-        spacing: 14
-        Repeater {
-            model: root.groups
-            Column {
-                id: group
-                required property var modelData
-                required property int index
-                width: grid.width
-                spacing: 6
-                Label {
-                    text: group.modelData.title
-                    small: true
-                    strong: true
-                    color: Theme.muted
-                    leftPadding: 4
-                }
-                Row {
-                    spacing: 0
-                    Repeater {
-                        model: group.modelData.items
-                        Rectangle {
-                            id: cell
-                            required property var modelData
-                            required property int index
-                            readonly property bool chosen: root.g === group.index && root.i === cell.index
-                            width: Math.floor(grid.width / root.cols)
-                            height: 52
-                            radius: Theme.radiusInner
-                            color: cell.chosen ? Theme.accentSoft : cellMouse.containsMouse ? Qt.alpha(Theme.text, 0.07) : "transparent"
-                            border.width: cell.chosen ? 1 : 0
-                            border.color: Qt.alpha(Theme.accent, 0.6)
-                            // An invisible mark is shown by its short name.
-                            Text {
-                                anchors.centerIn: parent
-                                text: cell.modelData[2] ? cell.modelData[2] : cell.modelData[0]
-                                font.family: cell.modelData[2] ? Theme.font : "Vazirmatn"
-                                font.pixelSize: cell.modelData[2] ? 11 : 22
-                                font.bold: cell.modelData[2] !== undefined
-                                color: cell.chosen ? Theme.accent : Theme.text
-                            }
-                            MouseArea {
-                                id: cellMouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.g = group.index;
-                                    root.i = cell.index;
-                                    Emoji.typeText(cell.modelData[0]);
+        anchors.bottom: foot.top
+        anchors.bottomMargin: 8
+        contentWidth: width
+        contentHeight: grid.implicitHeight
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        Column {
+            id: grid
+            width: flick.width
+            spacing: 14
+            Repeater {
+                id: rows
+                model: root.groups
+                Column {
+                    id: group
+                    required property var modelData
+                    required property int index
+                    width: grid.width
+                    spacing: 6
+                    Label {
+                        text: group.modelData.title
+                        small: true
+                        strong: true
+                        color: Theme.muted
+                        leftPadding: 4
+                    }
+                    Row {
+                        spacing: 0
+                        Repeater {
+                            model: group.modelData.items
+                            Rectangle {
+                                id: cell
+                                required property var modelData
+                                required property int index
+                                readonly property bool chosen: root.g === group.index && root.i === cell.index
+                                Accessible.role: Accessible.Button
+                                Accessible.name: cell.modelData[1]
+                                Accessible.selected: cell.chosen
+                                Accessible.onPressAction: root.pick(group.index, cell.index, false)
+                                width: Math.floor(grid.width / root.cols)
+                                height: 52
+                                radius: Theme.radiusInner
+                                color: cell.chosen ? Theme.accentSoft : cellMouse.containsMouse ? Qt.alpha(Theme.text, 0.07) : "transparent"
+                                border.width: cell.chosen ? 1 : 0
+                                border.color: Qt.alpha(Theme.accent, 0.6)
+                                // An invisible mark is shown by its short name.
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: cell.modelData[2] ? cell.modelData[2] : cell.modelData[0]
+                                    font.family: cell.modelData[2] ? Theme.font : "Vazirmatn"
+                                    font.pixelSize: cell.modelData[2] ? 11 : 22
+                                    font.bold: cell.modelData[2] !== undefined
+                                    color: cell.chosen ? Theme.accent : Theme.text
+                                }
+                                MouseArea {
+                                    id: cellMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: root.pick(group.index, cell.index, false)
                                 }
                             }
                         }
@@ -134,6 +164,7 @@ FocusScope {
 
     // ---- The one chosen, by name, and what the keys do.
     Item {
+        id: foot
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom

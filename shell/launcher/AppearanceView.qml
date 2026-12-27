@@ -195,7 +195,7 @@ FocusScope {
 
         KeyHints {
             Layout.fillWidth: true
-            hints: [["Tab", "Next"], ["←→", "Choose"], ["Enter", "Keep"], ["Esc", "Back"]]
+            hints: [["Tab", "Next"], ["←→", "Choose"], ["Enter", "Keep"], ["Backspace", "Back"], ["Esc", "Close"]]
         }
     }
 

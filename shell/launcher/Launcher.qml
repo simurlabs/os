@@ -612,17 +612,9 @@ PanelWindow {
                 const ctrl = event.modifiers & Qt.ControlModifier;
                 const tab = event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab;
                 const back = event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier);
-                // A picker (ADR 0342): Tab and Shift+Tab, with or without
-                // Ctrl, go to the next picker.
-                if (Ui.menuAlone) {
-                    const to = tab ? MenuText.nextPicker(Ui.menuPage, back ? -1 : 1) : "";
-                    if (to !== "") {
-                        Ui.keysShown = true;
-                        Ui.menuPage = to;
-                        event.accepted = true;
-                    }
+                // A picker takes Tab through PickerKeys (ADR 0342).
+                if (Ui.menuAlone)
                     return;
-                }
                 // A page inside the card: Ctrl+1 to Ctrl+4 and Ctrl+Tab
                 // still move between the tabs (ADR 0255, 0342).
                 if (ctrl && win.digitTab(event.key)) {
@@ -644,6 +636,9 @@ PanelWindow {
             // so a control chosen below the card's edge scrolls into view.
             // The pickers (ADR 0342): SUPER+V and SUPER+. open the card
             // alone, their three tabs over it; Tab goes to the next.
+            PickerKeys {
+                active: win.open && Ui.menuAlone && MenuText.pickers.indexOf(Ui.menuPage) >= 0
+            }
             Row {
                 id: pickerTabs
                 visible: Ui.menuAlone
