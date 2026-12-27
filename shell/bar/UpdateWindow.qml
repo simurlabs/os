@@ -479,29 +479,11 @@ PanelWindow {
                             }
                         }
                     }
-                    Row {
-                        spacing: 6
-                        Repeater {
-                            model: ["Download", "Snapshot", "Install", "Check"]
-                            Row {
-                                required property string modelData
-                                required property int index
-                                readonly property int now: Math.max(0, Fmt.stepIndex(Updates.step) - 1)
-                                spacing: 6
-                                Label {
-                                    text: modelData
-                                    small: true
-                                    strong: index === parent.now
-                                    color: index === parent.now ? Theme.accent : index < parent.now ? Theme.subtext : Theme.muted
-                                }
-                                Label {
-                                    visible: index < 3
-                                    text: "·"
-                                    small: true
-                                    color: Theme.muted
-                                }
-                            }
-                        }
+                    UpdateSteps {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 4
+                        step: Updates.step
+                        running: win.shown
                     }
                 }
 

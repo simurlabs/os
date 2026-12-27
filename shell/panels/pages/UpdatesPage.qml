@@ -268,32 +268,11 @@ FocusScope {
                     color: Theme.muted
                     elide: Text.ElideMiddle
                 }
-                // The steps: done ones plain, the one now in the accent.
-                Row {
+                // The steps as a path (the window's own).
+                UpdateSteps {
                     Layout.fillWidth: true
-                    spacing: 6
-                    Repeater {
-                        model: ["Download", "Snapshot", "Install", "Check"]
-                        Row {
-                            required property string modelData
-                            required property int index
-                            // sync counts as the download's start.
-                            readonly property int now: Math.max(0, Fmt.stepIndex(Updates.step) - 1)
-                            spacing: 6
-                            Label {
-                                text: modelData
-                                small: true
-                                strong: index === parent.now
-                                color: index === parent.now ? Theme.accent : index < parent.now ? Theme.subtext : Theme.muted
-                            }
-                            Label {
-                                visible: index < 3
-                                text: "·"
-                                small: true
-                                color: Theme.muted
-                            }
-                        }
-                    }
+                    step: Updates.step
+                    running: progressBlock.visible
                 }
             }
         }
