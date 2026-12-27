@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The keyboard settings with the touchpad and mouse (ADR 0205; in the menu's
-# Keyboard since ADR 0227), read from the files:
+# The keyboard settings, and the touchpad and mouse (ADR 0205; in the menu's
+# Keyboard since ADR 0227, their own page since ADR 0344), read from the files:
 #  - the answer first: the layout typing now, large, and the key that
 #    switches;
 #  - layouts as plain rows: Alt+Up/Down moves one, Delete twice removes it;
@@ -46,23 +46,26 @@ ok("a change is said on the Typing row", "typingRow.say(root.pending)" in page)
 ok("layouts are plain rows that answer (Feel)", "component LayoutRow" in page and re.search(r"Feel \{\s*selected: row\.selected\s*armed: row\.armed", page) is not None)
 ok("Delete removes a layout only on a second press", "Delete again to remove" in page and re.search(r"row\.armed = true;\s*disarm\.restart\(\);", page) is not None)
 ok("Alt+Up and Alt+Down move a layout", "Qt.AltModifier" in page and "Keyboard.move(row.place, by)" in page)
-ok("the switch, repeat and wait step with Left and Right", all(f"id: {r}" in page for r in ["switchRow", "rateRow", "delayRow"]) and page.count("steps: true") >= 4)
+ok("the switch, repeat and wait step with Left and Right", all(f"id: {r}" in page for r in ["switchRow", "rateRow", "delayRow"]) and page.count("steps: true") >= 3)
 ok("held keys are kept once the steps stop", "repeatLater.restart()" in page and "Keyboard.setRepeat(root.rate, root.delay)" in page)
 # changed (ADR 0227): the add field is the list of languages; Up and Down
 # choose a language there, and move on through the rows elsewhere.
 ok("Up and Down move through the rows outside the list", "move(true)" in page and "move(false)" in page and "function holds(item)" in page)
-ok("touchpad rows show only with a touchpad", page.count("Pointer.loaded && Pointer.touchpad") == 3)
+# changed (ADR 0344): the touchpad and mouse are their own page, PointerView.
+pv = rd("shell/launcher/PointerView.qml")
+ok("ADR 0344: Keyboard keeps no pointer row", "Pointer." not in page and "Touchpad and mouse" not in page)
+ok("touchpad rows show only with a touchpad", pv.count("Pointer.loaded && Pointer.touchpad") == 3)
 for what, call in [("tap to click", "Pointer.setTap("), ("natural scrolling", "Pointer.setNatural("),
                    ("ignore while typing", "Pointer.setWhileTyping("), ("the mouse wheel", "Pointer.setMouseNatural("),
                    ("speed", "Pointer.setSpeed(")]:
-    ok(f"the panel changes {what}", call in page)
-ok("Enter puts the speed back to normal", "onActivated: Pointer.setSpeed(0)" in page)
+    ok(f"the page changes {what}", call in pv)
+ok("Enter puts the speed back to normal", "onActivated: Pointer.setSpeed(0)" in pv)
 ok("the service goes through simurvan pointer", '["simurvan", "pointer", "set"' in ptr and '["simurvan", "pointer", "get"]' in ptr)
 ok("speed waits until the steps stop", "speedLater.restart()" in ptr)
 ok("the CLI has pointer get and set", "Pointer(PointerCmd)" in cli and "pointer_panel::set(" in cli and "pointer_panel::get()" in cli)
 ok("the pointer keeps its own block in input.lua", "Pointer panel (written by the panel; change it there) begin" in rs and "merge_block(&file, BEGIN, END, &line)" in rs)
 ok("a touchpad is found by its name", 'contains("touchpad")' in rs and 'contains("trackpad")' in rs)
-ok("no hard-coded colours", not re.search(r'"#[0-9a-fA-F]{3,8}"', page + ptr + bar))
+ok("no hard-coded colours", not re.search(r'"#[0-9a-fA-F]{3,8}"', page + pv + ptr + bar))
 
 # ADR 0227: the bar's panel is only the answer; the settings live in the menu.
 kb = rd("shell/services/Keyboard.qml")
@@ -109,8 +112,8 @@ ok("ADR 0227: Up/Down choose a language, Left/Right its layout, Enter adds, Esc 
    "KeyboardLogic.step(langs.cur" in page and "onAccepted: root.addAt(langs.picked, langs.cur)" in page and "Keyboard.add(l)" in page and "root.closeTyping();" in page)
 ok("ADR 0227: layouts already added are marked, never added twice",
    "visible: chip.modelData.added" in page and 'name: "check"' in page and "if (l.added) {" in page and '"Added"' in page)
-ok("ADR 0227: one drawer at a time: the rows below rest while the list is open",
-   page.count('visible: root.drawer === ""') >= 9 and 'visible: root.drawer === "typing"' in page)
+ok("ADR 0227 (0344: the pointer rows left): one drawer at a time: the rows below rest while the list is open",
+   page.count('visible: root.drawer === ""') >= 5 and 'visible: root.drawer === "typing"' in page)
 ok("ADR 0227: the bar's Add a layout opens the menu on the list", "if (Ui.keyboardTyping) {" in page and "root.openTyping();" in page)
 ok("ADR 0227: this record exists", os.path.isfile(os.path.join(root, "docs/adr/0227-keyboard-answers-settings-in-the-menu.md")))
 

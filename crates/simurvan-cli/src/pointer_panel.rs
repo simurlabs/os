@@ -295,4 +295,39 @@ mod tests {
         assert_eq!(twice.matches(BEGIN).count(), 1);
         assert!(twice.contains("\nQ\n") && !twice.contains("\nP\n"));
     }
+
+    #[test]
+    fn tap_to_click_is_read_by_the_name_the_lua_config_uses() {
+        // Hyprland's Lua config names it tap_to_click (input.lua, the
+        // 0.57 stubs); the dashed name is only a fallback.
+        assert_eq!(TAP_TO_CLICK[0], "input:touchpad:tap_to_click");
+        assert_eq!(TAP_TO_CLICK[1], "input:touchpad:tap-to-click");
+        let only_underscore = |n: &str| {
+            if n == "input:touchpad:tap_to_click" {
+                Ok(OptionValue {
+                    int: Some(0),
+                    float: None,
+                })
+            } else {
+                Err(ExitCode::from(EXIT_FAILED))
+            }
+        };
+        let o = first_option(&TAP_TO_CLICK, only_underscore).unwrap();
+        assert_eq!(o.int, Some(0));
+        let only_dashed = |n: &str| {
+            if n == "input:touchpad:tap-to-click" {
+                Ok(OptionValue {
+                    int: Some(1),
+                    float: None,
+                })
+            } else {
+                Err(ExitCode::from(EXIT_FAILED))
+            }
+        };
+        assert_eq!(
+            first_option(&TAP_TO_CLICK, only_dashed).unwrap().int,
+            Some(1)
+        );
+        assert!(first_option(&TAP_TO_CLICK, |_| Err(ExitCode::from(EXIT_FAILED))).is_err());
+    }
 }

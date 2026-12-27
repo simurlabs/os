@@ -45,9 +45,9 @@ ok("0340: Menu opens an action by its id", "function openId(id)" in menu and "it
 tiles = re.findall(r'id: "([a-z]+:[a-z:-]+)"', sv)
 pages = [t for t in tiles if t.startswith("page:")]
 acts = [t for t in tiles if not t.startswith("page:")]
-ok("0340: eighteen tiles in five sections, Fonts with them (ADR 0339) (" + str(len(tiles)) + ")", len(tiles) == 18 and sv.count("title: \"") >= 22)
+ok("0340: nineteen tiles in five sections, Fonts (ADR 0339) and Touchpad (ADR 0344) with them (" + str(len(tiles)) + ")", len(tiles) == 19 and sv.count("title: \"") >= 22)
 ok("0340: every tile that is not a page is an action of the menu (" + ", ".join(a for a in acts if a not in actions) + ")", all(a in actions for a in acts))
-ok("0340: the pages are Bar, Fonts (ADR 0339) and the three short lists", sorted(pages) == ["page:bar", "page:fonts", "page:syslist:fix", "page:syslist:security", "page:syslist:updates"])
+ok("0340: the pages are Bar, Fonts (ADR 0339), Touchpad (ADR 0344) and the three short lists", sorted(pages) == ["page:bar", "page:fonts", "page:pointer", "page:syslist:fix", "page:syslist:security", "page:syslist:updates"])
 lists = re.findall(r'ids: \[([^\]]*)\]', sl)
 ids = [i.strip().strip('"') for l in lists for i in l.split(",") if i.strip()]
 ok("0340: every row of a short list is an action of the menu (" + ", ".join(i for i in ids if i not in actions) + ")", ids and all(i in actions for i in ids))

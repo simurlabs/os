@@ -48,6 +48,12 @@ singleton Status 1.0 Status.qml
 singleton Keyboard 1.0 Keyboard.qml
 singleton Menu 1.0 Menu.qml
 singleton Fonts 1.0 Fonts.qml
+singleton Pointer 1.0 Pointer.qml
+EOF
+cat >"$work/imports/qs/services/Pointer.qml" <<'EOF'
+pragma Singleton
+import QtQuick
+QtObject { property bool loaded: true; property bool touchpad: true; property bool tapToClick: true; function refresh() {} }
 EOF
 cat >"$work/imports/qs/services/Fonts.qml" <<'EOF'
 pragma Singleton
