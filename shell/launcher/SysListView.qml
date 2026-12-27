@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import qs.services
 import qs.components
+import "SystemLists.js" as Lists
 
 // A short list inside System (ADR 0340): Security, Updates and Fix a
 // problem, each a few of the menu's own actions in one place. Up and
@@ -14,26 +15,12 @@ FocusScope {
     property string list: ""
     implicitHeight: col.implicitHeight
 
-    readonly property var lists: ({
-            security: {
-                title: "Security",
-                ids: ["sys:password", "shell:fingerprint"]
-            },
-            updates: {
-                title: "Updates",
-                ids: ["panel:updates", "shell:earlier", "panel:firmware", "sys:time-sync"]
-            },
-            fix: {
-                title: "Fix a problem",
-                ids: ["sys:wifi-restart", "sys:bluetooth-restart", "sys:sound-restart", "sys:shell-restart", "sys:doctor"]
-            }
-        })
-    readonly property var spec: root.lists[root.list] || {
+    readonly property var spec: Lists.lists[root.list] || {
         title: "",
         ids: []
     }
     // The actions as the menu knows them; one it does not know is left out.
-    readonly property var rows: root.spec.ids.map(id => Menu.items.find(it => it.id === id)).filter(it => it !== undefined)
+    readonly property var rows: Lists.rows(root.list, Menu.items)
     property int at: 0
     onListChanged: root.at = 0
 

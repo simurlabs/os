@@ -189,15 +189,6 @@ PanelWindow {
         win.showTab(Menu.tabs[at].id);
         return true;
     }
-    // Words typed in System's search: the menu's search finds them, on the
-    // System tab; with the words gone the grid comes back (ADR 0340).
-    function searchSettings(words) {
-        Ui.menuPage = "";
-        win.zone = "search";
-        field.text = words;
-        field.input.cursorPosition = words.length;
-        field.input.forceActiveFocus();
-    }
     function stepTab(step) {
         const n = Menu.tabs.length;
         const at = Menu.tabs.findIndex(t => t.id === win.tab);
@@ -797,7 +788,6 @@ PanelWindow {
                     sourceComponent: SystemView {
                         focus: true
                         onBack: win.closePage()
-                        onSearch: words => win.searchSettings(words)
                         Component.onCompleted: forceActiveFocus()
                     }
                 }
@@ -917,11 +907,7 @@ PanelWindow {
                         placeholder: win.tab === "apps" ? "Search apps, settings and actions" : "Search everything"
                         plain: true
                         forwardKeys: [keys]
-                        onTextChanged: {
-                            win.refresh();
-                            if (text === "" && win.open && win.tab === "settings" && Ui.menuPage === "")
-                                Ui.menuPage = "settings";
-                        }
+                        onTextChanged: win.refresh()
                         onAccepted: win.activate()
                     }
                     Label {

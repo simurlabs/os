@@ -1,18 +1,21 @@
 import QtQuick
 import qs.services
 import qs.components
+import "SystemLists.js" as Lists
 
-// System, the menu's settings tab (ADR 0340): every setting in five calm
-// sections side by side, each a column, each a tile with its icon, its name, a word
-// on how it stands now when the shell knows it, and a chevron when it
-// opens a page of the menu. The arrows move in the grid the way it is
-// drawn (Up and Down keep the column; the ends meet), Enter or Space
-// opens. Typing goes to the search, which finds every setting.
+// System, the menu's settings tab (ADR 0340): two columns, rows under
+// each other. On the left the five sections; on the right the settings
+// of the section chosen, there as soon as the arrow lands on it, each
+// with its icon, its name, a word on how it stands now when the shell
+// knows it, and a chevron when it opens a page of the menu.
+// Keys: Up and Down choose (round at the ends); Right (as drawn) or
+// Enter goes into the settings, Left or Backspace comes back out; Enter
+// or Space on a setting opens it; Esc closes the menu (ADR 0342). A
+// letter searches every setting here and inside the pages, each found
+// one shown with the page it lives in.
 FocusScope {
     id: root
     signal back
-    // Words typed: the menu searches them among the settings.
-    signal search(string words)
     implicitHeight: col.implicitHeight
 
     function cap(s) {
@@ -21,11 +24,13 @@ FocusScope {
     readonly property string powerWord: Status.powerProfile === "power-saver" ? "Power saver" : Status.powerProfile === "performance" ? "Performance" : Status.powerProfile === "balanced" ? "Balanced" : ""
     readonly property string layoutsWord: Keyboard.layouts.map(l => Keyboard.titleOf(l)).join(", ")
 
-    // Each tile: what it opens (an action of the menu, or `page:` a page
-    // inside the card), its title, its icon and its word now.
+    // Each section and its settings: what a setting opens (an action of
+    // the menu, or `page:` a page inside the card), its title, its icon
+    // and its word now.
     readonly property var sections: [
         {
             title: "Connect",
+            icon: "wifi",
             tiles: [
                 {
                     id: "panel:wifi",
@@ -55,6 +60,7 @@ FocusScope {
         },
         {
             title: "Look",
+            icon: "brush",
             tiles: [
                 {
                     id: "page:bar",
@@ -78,6 +84,7 @@ FocusScope {
         },
         {
             title: "Input and apps",
+            icon: "keyboard",
             tiles: [
                 {
                     id: "menu:keyboard",
@@ -101,6 +108,7 @@ FocusScope {
         },
         {
             title: "Every day",
+            icon: "sun",
             tiles: [
                 {
                     id: "panel:battery",
@@ -130,6 +138,7 @@ FocusScope {
         },
         {
             title: "Care",
+            icon: "heart",
             tiles: [
                 {
                     id: "page:syslist:updates",
@@ -152,38 +161,21 @@ FocusScope {
             ]
         }
     ]
-    // Every tile in reading order: { s: its section, i: its place }.
-    readonly property var flat: {
-        const out = [];
-        root.sections.forEach((s, si) => s.tiles.forEach((t, ti) => out.push({
-                    s: si,
-                    i: ti
-                })));
-        return out;
-    }
-    property int at: 0
-    // The row Left and Right hold to, through shorter columns.
-    property int keepRow: -1
 
-    function indexOf(si, ti) {
-        return root.flat.findIndex(f => f.s === si && f.i === ti);
-    }
-    // Each section is a column (Saman, 2026-12-27). Up and Down walk
-    // the column, round at its ends; Left and Right go to the next
-    // column, on the same row or its last tile, round at the ends. The
-    // row is kept through shorter columns until Up or Down moves.
-    function vertical(d) {
-        const f = root.flat[root.at];
-        const n = root.sections[f.s].tiles.length;
-        root.keepRow = -1;
-        root.at = root.indexOf(f.s, (f.i + d + n) % n);
-    }
-    function horizontal(d) {
-        const f = root.flat[root.at];
-        if (root.keepRow < 0)
-            root.keepRow = f.i;
-        const s = (f.s + d + root.sections.length) % root.sections.length;
-        root.at = root.indexOf(s, Math.min(root.sections[s].tiles.length - 1, root.keepRow));
+    // The section chosen, and the setting chosen in it: -1 while the keys
+    // are on the sections.
+    property int sec: 0
+    property int pick: -1
+    // Words in the search: every setting found, here and in the pages.
+    readonly property string words: field.text.trim()
+    readonly property var found: Lists.find(root.words, root.sections, Menu.items)
+    property int foundAt: 0
+    onWordsChanged: root.foundAt = 0
+    readonly property var shown: root.words !== "" ? root.found : root.sections[root.sec].tiles
+    readonly property int at: root.words !== "" ? root.foundAt : root.pick
+
+    function opensPage(id) {
+        return id.startsWith("page:") || id.startsWith("menu:");
     }
     function open(id) {
         if (id.startsWith("page:"))
@@ -191,46 +183,65 @@ FocusScope {
         else
             Menu.openId(id);
     }
-    function openAt() {
-        const f = root.flat[root.at];
-        root.open(root.sections[f.s].tiles[f.i].id);
+    function chooseSection(i) {
+        root.sec = i;
+        root.pick = -1;
     }
     function focusField() {
         field.input.forceActiveFocus();
     }
 
-    // The grid's keys, from the grid and from the empty search: the
-    // arrows move, Enter or Space opens, Esc closes the menu, Backspace
-    // goes back (ADR 0342).
+    // Every key of the page, from the columns and from the search.
     function keys(event, fromField) {
         Ui.keysShown = true;
         const k = event.key;
-        // The arrows as drawn: in a right-to-left menu the lines mirror.
-        const fwd = Ui.rightToLeft ? -1 : 1;
-        if (fromField && field.text !== "" && k !== Qt.Key_Escape && k !== Qt.Key_Down && k !== Qt.Key_Up)
-            return;
-        if (k === Qt.Key_Left)
-            root.horizontal(-fwd);
-        else if (k === Qt.Key_Right)
-            root.horizontal(fwd);
-        else if (k === Qt.Key_Up)
-            root.vertical(-1);
-        else if (k === Qt.Key_Down)
-            root.vertical(1);
-        else if (k === Qt.Key_Return || k === Qt.Key_Enter || (!fromField && k === Qt.Key_Space))
-            root.openAt();
-        else if (k === Qt.Key_Escape)
+        const searching = root.words !== "";
+        // As drawn: in a right-to-left menu the settings are on the left.
+        const into = Ui.rightToLeft ? Qt.Key_Left : Qt.Key_Right;
+        const out = Ui.rightToLeft ? Qt.Key_Right : Qt.Key_Left;
+        const enter = k === Qt.Key_Return || k === Qt.Key_Enter;
+        if (k === Qt.Key_Escape) {
             Ui.launcherOpen = false;
-        else if (k === Qt.Key_Backspace && field.text === "")
-            root.back();
-        else
+        } else if (searching) {
+            const n = root.found.length;
+            if (k === Qt.Key_Down && n > 0)
+                root.foundAt = (root.foundAt + 1) % n;
+            else if (k === Qt.Key_Up && n > 0)
+                root.foundAt = (root.foundAt - 1 + n) % n;
+            else if (enter && n > 0)
+                root.open(root.found[root.foundAt].id);
+            else
+                return;
+        } else if (k === Qt.Key_Down || k === Qt.Key_Up) {
+            const d = k === Qt.Key_Down ? 1 : -1;
+            if (root.pick < 0)
+                root.sec = (root.sec + d + root.sections.length) % root.sections.length;
+            else {
+                const n = root.sections[root.sec].tiles.length;
+                root.pick = (root.pick + d + n) % n;
+            }
+        } else if (k === into || (enter && root.pick < 0)) {
+            if (root.pick < 0)
+                root.pick = 0;
+            else if (k === into && root.opensPage(root.shown[root.pick].id))
+                root.open(root.shown[root.pick].id);
+        } else if (enter || (!fromField && k === Qt.Key_Space)) {
+            root.open(root.shown[root.pick].id);
+        } else if (k === out && root.pick >= 0) {
+            root.pick = -1;
+        } else if (k === Qt.Key_Backspace && field.text === "") {
+            if (root.pick >= 0)
+                root.pick = -1;
+            else
+                root.back();
+        } else
             return;
         event.accepted = true;
     }
     Keys.onPressed: event => {
         root.keys(event, false);
         // A key that types goes to the search.
-        if (!event.accepted && event.text !== "" && event.text.charCodeAt(0) >= 32 && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
+        if (!event.accepted && event.text !== "" && event.text.charCodeAt(0) > 32 && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
             root.focusField();
             field.input.insert(field.input.cursorPosition, event.text);
             event.accepted = true;
@@ -241,124 +252,87 @@ FocusScope {
         id: col
         width: parent.width
         spacing: 14
-        // The search: the words go to the menu's search among the settings.
+        readonly property real paneWidth: Math.min(720, col.width)
         Field {
             id: field
-            width: col.width
+            width: col.paneWidth
+            anchors.horizontalCenter: parent.horizontalCenter
             placeholder: "Search settings"
-            input.Keys.onPressed: event => root.keys(event, true)
-            onTextChanged: if (text !== "")
-                root.search(text)
+            forwardKeys: [fieldKeys]
+        }
+        // The search's keys, before it edits: the arrows, Enter and Esc.
+        Item {
+            id: fieldKeys
+            Keys.onPressed: event => root.keys(event, true)
         }
         Row {
-            id: columns
-            width: col.width
-            spacing: 8
-            readonly property real colWidth: Math.floor((col.width - spacing * (root.sections.length - 1)) / root.sections.length)
-            Repeater {
-                model: root.sections
-                Column {
-                    id: section
-                    required property var modelData
-                    required property int index
-                    width: columns.colWidth
-                    spacing: 6
-                    Label {
-                        text: section.modelData.title
-                        small: true
-                        strong: true
-                        color: Theme.muted
-                        leftPadding: 4
-                        bottomPadding: 2
-                    }
-                    Repeater {
-                        model: section.modelData.tiles
-                        Rectangle {
-                            id: tile
-                            required property var modelData
-                            required property int index
-                            readonly property bool chosen: Ui.keysShown && root.flat[root.at] !== undefined && root.flat[root.at].s === section.index && root.flat[root.at].i === tile.index
-                            readonly property bool page: tile.modelData.id.startsWith("page:") || tile.modelData.id.startsWith("menu:")
-                            width: section.width
-                            height: 52
-                            radius: Theme.radiusInner
-                            color: tile.chosen ? Theme.accentSoft : mouse.containsMouse ? Qt.alpha(Theme.raised, 0.9) : Qt.alpha(Theme.raised, 0.45)
-                            border.width: 1
-                            border.color: tile.chosen ? Qt.alpha(Theme.accent, 0.55) : "transparent"
-                            Behavior on color {
-                                ColorAnimation {
-                                    duration: Theme.motionFast
-                                }
-                            }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: tile.modelData.title + (tile.modelData.note !== "" ? ", " + tile.modelData.note : "")
-                            Accessible.onPressAction: root.open(tile.modelData.id)
-                            Rectangle {
-                                id: chip
-                                anchors.left: parent.left
-                                anchors.leftMargin: 8
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: 26
-                                height: 26
-                                radius: Theme.radiusSmall
-                                color: tile.chosen ? Theme.accent : Qt.alpha(Theme.text, 0.06)
-                                Icon {
-                                    anchors.centerIn: parent
-                                    name: tile.modelData.icon
-                                    size: 15
-                                    color: tile.chosen ? Theme.accentInk : Theme.subtext
-                                }
-                            }
-                            Column {
-                                anchors.left: chip.right
-                                anchors.leftMargin: 8
-                                anchors.right: chevron.visible ? chevron.left : parent.right
-                                anchors.rightMargin: 2
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: 1
-                                Label {
-                                    width: parent.width
-                                    text: tile.modelData.title
-                                    strong: tile.chosen
-                                    color: Theme.text
-                                    elide: Text.ElideRight
-                                }
-                                Label {
-                                    width: parent.width
-                                    visible: text !== ""
-                                    text: tile.modelData.note
-                                    small: true
-                                    color: Theme.muted
-                                    elide: Text.ElideRight
-                                }
-                            }
-                            // A page of the menu opens behind it (its own, or
-                            // Appearance, Keyboard, Default apps).
-                            Icon {
-                                id: chevron
-                                visible: tile.page
-                                anchors.right: parent.right
-                                anchors.rightMargin: 6
-                                anchors.verticalCenter: parent.verticalCenter
-                                name: Ui.rightToLeft ? "chevron-left" : "chevron-right"
-                                size: 12
-                                color: tile.chosen ? Theme.accent : Theme.muted
-                            }
-                            MouseArea {
-                                id: mouse
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.keepRow = -1;
-                                    root.at = root.indexOf(section.index, tile.index);
-                                    root.open(tile.modelData.id);
-                                }
-                            }
-                        }
+            id: panes
+            width: col.paneWidth
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: 14
+            LayoutMirroring.enabled: Ui.rightToLeft
+            LayoutMirroring.childrenInherit: true
+            // The sections, hidden while the search shows what it found.
+            Column {
+                id: secCol
+                visible: root.words === ""
+                width: 220
+                spacing: 2
+                Repeater {
+                    model: root.sections
+                    SystemRow {
+                        required property var modelData
+                        required property int index
+                        width: secCol.width
+                        icon: modelData.icon
+                        title: modelData.title
+                        chosen: root.sec === index
+                        // Lit while the keys are on the sections.
+                        lit: root.sec === index && root.pick < 0 && Ui.keysShown
+                        chevron: root.sec === index
+                        onClicked: root.chooseSection(index)
                     }
                 }
             }
+            Rectangle {
+                visible: secCol.visible
+                width: 1
+                height: Math.max(secCol.height, setCol.height)
+                color: Theme.border
+            }
+            Column {
+                id: setCol
+                width: secCol.visible ? panes.width - secCol.width - 1 - 2 * panes.spacing : panes.width
+                spacing: 2
+                Repeater {
+                    model: root.shown
+                    SystemRow {
+                        required property var modelData
+                        required property int index
+                        width: setCol.width
+                        icon: modelData.icon
+                        title: modelData.title
+                        path: modelData.path || ""
+                        note: modelData.note
+                        chevron: root.opensPage(modelData.id)
+                        chosen: root.at === index
+                        lit: root.at === index && (Ui.keysShown || root.words !== "")
+                        onClicked: root.open(modelData.id)
+                    }
+                }
+                Label {
+                    visible: root.words !== "" && root.found.length === 0
+                    leftPadding: 16
+                    topPadding: 10
+                    text: "No setting is called that"
+                    color: Theme.muted
+                }
+            }
+        }
+        KeyHints {
+            width: col.paneWidth
+            anchors.horizontalCenter: parent.horizontalCenter
+            hints: root.words !== "" ? [["\u2191\u2193", "Choose"], ["Enter", "Open"], ["Esc", "Close"]] : root.pick < 0 ? [["\u2191\u2193", "Section"], [Ui.rightToLeft ? "\u2190" : "\u2192", "Into"], ["Type", "Search"], ["Esc", "Close"]] : [["\u2191\u2193", "Choose"], ["Enter", "Open"], [Ui.rightToLeft ? "\u2192" : "\u2190", "Out"], ["Esc", "Close"]]
         }
     }
 }
