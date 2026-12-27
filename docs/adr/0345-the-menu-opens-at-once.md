@@ -31,12 +31,19 @@ animation").
    motion.
 2. Hyprland never fades the menu's layer in: `hl.layer_rule` with
    `no_anim` for `^simurvan-menu$`, as the island and rail already have.
-3. `tests/menu_perf_test.sh` holds both.
+3. Opening resets the body to home (after a search, or from All apps).
+   That switch is set at once too: while an open resets the menu
+   (`win.opening`, cleared on the next turn of the event loop) the body
+   views' opacity Behaviors are off, so the first drawn frame is the
+   settled menu from any view it was closed on. Moving between views once
+   it is open still fades in `motionFast` (review on #404).
+4. `tests/menu_perf_test.sh` holds all three.
 
 ## Measured (headless sway, pixman, 1920x1080)
 
 The menu is settled when it is drawn: open to settled is open to the first
-frame.
+frame, from any view it was closed on (point 3). The table was measured
+opening onto home.
 
 | | before p50 / p95 | after p50 / p95 |
 |---|---|---|

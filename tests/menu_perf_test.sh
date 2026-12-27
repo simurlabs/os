@@ -75,7 +75,8 @@ import re, sys
 bad = []
 for f in sys.argv[1:]:
     s = open(f).read()
-    for m in re.finditer(r"Behavior on (\w+)\s*\{\s*(\w+)", s):
+    # An `enabled:` line may come first (ADR 0345); the animation follows it.
+    for m in re.finditer(r"Behavior on (\w+)\s*\{\s*(?:enabled:[^\n]*\n\s*)?(\w+)", s):
         prop, anim = m.group(1), m.group(2)
         if anim not in ("OpacityAnimator", "ScaleAnimator", "XAnimator", "YAnimator", "RotationAnimator", "ColorAnimation"):
             bad.append(f"{f}: Behavior on {prop} uses {anim}")

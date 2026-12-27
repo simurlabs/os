@@ -82,6 +82,8 @@ PanelWindow {
     property string tab: "apps"
     // Apps: the grid of every app instead of the home.
     property bool allApps: false
+    // True while an open resets the menu: its view switch is not faded (ADR 0345).
+    property bool opening: false
     // What the list shows: rows, with section headers.
     property var results: []
     property int current: 0
@@ -470,6 +472,7 @@ PanelWindow {
         }
     }
     onOpenChanged: if (open) {
+        win.opening = true;
         win.frequent = MenuText.frequent(Menu.items.filter(it => it.kind === "App"), Menu.used, Math.floor(Date.now() / 1000), 6);
         const g = Ui.menuGroup;
         win.tab = g !== "" && Menu.tabOf(g) !== "" ? Menu.tabOf(g) : "apps";
@@ -489,6 +492,8 @@ PanelWindow {
             if (Ui.menuPage === "")
                 field.input.forceActiveFocus();
         });
+        // The view the reset chose is set at once (ADR 0345); later moves fade.
+        Qt.callLater(() => win.opening = false);
     }
 
     // The menu opens at once (ADR 0345, Saman): no reveal. The card and the
@@ -1118,6 +1123,7 @@ PanelWindow {
                     // out (an animator sets opacity only when it ends).
                     visible: win.home || opacity > 0
                     Behavior on opacity {
+                        enabled: !win.opening
                         OpacityAnimator {
                             duration: Theme.motionFast
                         }
@@ -1189,6 +1195,7 @@ PanelWindow {
                     opacity: win.appGrid ? 1 : 0
                     visible: win.appGrid || opacity > 0
                     Behavior on opacity {
+                        enabled: !win.opening
                         OpacityAnimator {
                             duration: Theme.motionFast
                         }
@@ -1227,6 +1234,7 @@ PanelWindow {
                     opacity: !win.home && !win.appGrid ? 1 : 0
                     visible: (!win.home && !win.appGrid) || opacity > 0
                     Behavior on opacity {
+                        enabled: !win.opening
                         OpacityAnimator {
                             duration: Theme.motionFast
                         }
