@@ -10,7 +10,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Changed (The bar's sizes; ADR 0347)
 - The bar is 32 px tall, its status icons 16 px in 40 x 32 px cells with no spacing, and hovering a cell shows a capsule (ADR 0347).
-- The Bluetooth icon stands 15 of 16 px tall, its upright stroke sharp, so it weighs as the icons beside it (ADR 0347).
+- The Bluetooth icon stands 15 of 16 px tall, its upright stroke sharp at every display scale (125% and 150% too), so it weighs as the icons beside it (ADR 0347).
 
 ### Changed (One light at a time; ADR 0346)
 - Moving on with the keys turns off the row the mouse lit, and a real mouse move hands the light back; only one row is ever lit (ADR 0346).

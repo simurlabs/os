@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Bluetooth
 import qs.services
 import qs.components
@@ -25,6 +26,8 @@ BarCell {
         searching: root.on && root.adapter.discovering
         size: Theme.barIcon
         fit: true
+        // Snapped on the screen's own pixels (ADR 0347).
+        ratio: QsWindow.window && QsWindow.window.devicePixelRatio > 0 ? QsWindow.window.devicePixelRatio : 1
         color: root.ink
     }
 }

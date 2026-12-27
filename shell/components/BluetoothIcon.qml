@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
+import "PixelSnap.js" as PixelSnap
 
 // Bluetooth (ADR 0272), in the bar's icon language (ADR 0268, 0269): one
 // rune in every state, and what is around it says the state.
@@ -34,10 +35,21 @@ Item {
     // weighs as the line icons beside it; the searching waves still fit
     // the box's width (24.4 x 0.949 = 23.2 of 24).
     readonly property real k: fit ? tall * 24 / ink.height : 1
-    // Its stem (x 12 on its grid) on a pixel's middle when fitted, so the
-    // upright stroke is crisp; never more than half a pixel.
+    // Its stem (x 12 on its grid) on a screen pixel's middle when fitted,
+    // so the upright stroke is crisp at any scale; never more than half a
+    // screen pixel (ADR 0347). `ratio` is its window's screen pixels to a
+    // logical one (1.25 at 125%), which the bar gives; `origin` is where
+    // it sits in its window, a binding that follows every parent that
+    // moves (as SimurghLogo's offset).
+    property real ratio: 1
+    readonly property real origin: {
+        let x = 0;
+        for (let i = root; i; i = i.parent)
+            x += i.x;
+        return x;
+    }
     readonly property real stemX: fit ? (size - ink.width * size / 24 * k) / 2 - ink.x * size / 24 * k + 12 * size / 24 * k : 0
-    readonly property real snap: fit ? Math.floor(stemX) + 0.5 - stemX : 0
+    readonly property real snap: fit ? PixelSnap.shift(origin + stemX, ratio) : 0
 
     readonly property string mode: !on ? "off" : connected ? "connected" : searching ? "searching" : "on"
     readonly property color faint: Qt.rgba(color.r, color.g, color.b, 0.45)
