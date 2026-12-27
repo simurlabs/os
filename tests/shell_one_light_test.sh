@@ -162,6 +162,43 @@ if loose:
 ok("Button and IconButton report real pointer moves (they also sit outside the menu)",
    all("Ui.pointerMoved" in rd("shell/components/" + f) for f in ("Button.qml", "IconButton.qml")))
 
+# Review on #405 (round 2). A handler that moves with h/j/k/l (no Ctrl)
+# hands those letters to the keys too: Ui.key(event, true). Ctrl+J/K moves
+# the menu's lists, so Ui.key counts it always.
+letters_missing = []
+for d, _, fs in os.walk(os.path.join(root, "shell")):
+    if "/greeter" in d:
+        continue
+    for fn in fs:
+        if not fn.endswith(".qml"):
+            continue
+        rel = os.path.relpath(os.path.join(d, fn), root)
+        t = rd(rel)
+        starts = [m.start() for m in re.finditer(r"Keys\.on\w*Pressed:\s*event\s*=>", t)]
+        for i, a in enumerate(starts):
+            body = t[a:starts[i + 1] if i + 1 < len(starts) else len(t)]
+            plain = [m for m in re.finditer(r"(\S+\s*&&\s*)?\(?\s*(?:event\.key|k) === Qt\.Key_[HJKL]\b", body) if not (m.group(1) or "").lstrip("(").startswith(("ctrl", "event.modifiers", "root.secret"))]
+            if plain and rel != "shell/panels/pages/PowerPage.qml" and "Ui.key(event, true)" not in body.split("\n", 3)[0] + body.split("\n", 3)[1]:
+                letters_missing.append(rel + ":" + str(t[:a].count("\n") + 1))
+ok("a handler that moves with h/j/k/l calls Ui.key(event, true)", not letters_missing)
+if letters_missing:
+    print("     " + "\n     ".join(letters_missing[:12]))
+ok("Ui.key: Ctrl+J and Ctrl+K hand the light to the keys", "Qt.ControlModifier" in ui.split("function key(")[1].split("\n    }")[0])
+cursor_dark = []
+for d, _, fs in os.walk(os.path.join(root, "shell")):
+    for fn in fs:
+        if fn.endswith(".qml"):
+            rel = os.path.relpath(os.path.join(d, fn), root)
+            for n, line in enumerate(rd(rel).splitlines(), 1):
+                if re.search(r"keysShown\)?\s*\?\s*Theme\.accentSoft", line):
+                    cursor_dark.append(f"{rel}:{n}")
+ok("no keyboard cursor is drawn in accentSoft (the dark band)", not cursor_dark)
+if cursor_dark:
+    print("     " + "\n     ".join(cursor_dark[:8]))
+sym = rd("shell/launcher/SymbolsView.qml")
+ok("Symbols: the chosen cell's edge is the glass edge, only with the keys",
+   "border.width: (cell.chosen && Ui.keysShown) ? 1 : 0" in sym and "border.color: Theme.cursorEdge" in sym)
+
 print(f"\n{passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
 PY
