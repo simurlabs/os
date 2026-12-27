@@ -244,13 +244,74 @@ mod tests {
             disable_while_typing: true,
             mouse_natural_scroll: false,
             speed: 0,
+            touchpad_enabled: true,
         }
+    }
+
+    #[test]
+    fn the_touchpad_is_turned_on_and_off_by_its_device() {
+        let pads = vec!["elan0712:00-04f3:30fd-touchpad".to_owned()];
+        let on = rule(&base(), &pads);
+        assert!(on.ends_with(
+            "\nhl.device({ name = \"elan0712:00-04f3:30fd-touchpad\", enabled = true })"
+        ));
+        let off = base().with(Change {
+            touchpad_enabled: Some(false),
+            ..Change::default()
+        });
+        assert!(!off.touchpad_enabled && off.tap_to_click);
+        assert!(
+            rule(&off, &pads).contains(
+                "hl.device({ name = \"elan0712:00-04f3:30fd-touchpad\", enabled = false })"
+            )
+        );
+        // No touchpad: no device line.
+        assert!(!rule(&off, &[]).contains("hl.device"));
+        // A quote in a name cannot break the Lua.
+        assert!(rule(&off, &["a\"b".to_owned()]).contains(r#"name = "a\"b""#));
+    }
+
+    #[test]
+    fn the_touchpads_are_listed_by_name() {
+        assert_eq!(
+            touchpad_names(
+                r#"{"mice":[{"name":"logitech-usb-receiver"},{"name":"elan0712:00-04f3:30fd-touchpad"}]}"#
+            ),
+            vec!["elan0712:00-04f3:30fd-touchpad".to_owned()]
+        );
+        assert!(touchpad_names("not json").is_empty());
+    }
+
+    #[test]
+    fn whether_the_touchpad_is_on_is_read_from_the_kept_block() {
+        let off = format!(
+            "x\n{BEGIN}\nhl.config({{}})\nhl.device({{ name = \"t\", enabled = false }})\n{END}\n"
+        );
+        assert!(!kept_enabled(&off));
+        let on = off.replace("enabled = false", "enabled = true");
+        assert!(kept_enabled(&on));
+        assert!(kept_enabled(""));
+        // A line outside the block is not the panel's.
+        assert!(kept_enabled(
+            "hl.device({ name = \"t\", enabled = false })\n"
+        ));
+    }
+
+    #[test]
+    fn get_says_touchpad_enabled_and_old_json_reads_as_on() {
+        let j = serde_json::to_string(&base()).unwrap();
+        assert!(j.contains("\"touchpad_enabled\":true"));
+        let old: Pointer = serde_json::from_str(
+            r#"{"touchpad":true,"natural_scroll":true,"tap_to_click":true,"disable_while_typing":true,"mouse_natural_scroll":false,"speed":0}"#,
+        )
+        .unwrap();
+        assert!(old.touchpad_enabled);
     }
 
     #[test]
     fn the_rule_says_every_choice() {
         assert_eq!(
-            rule(&base()),
+            rule(&base(), &[]),
             "hl.config({ input = { sensitivity = 0.0, natural_scroll = false, touchpad = { natural_scroll = true, tap_to_click = true, disable_while_typing = true } } })"
         );
         let slow = base().with(Change {
@@ -258,13 +319,13 @@ mod tests {
             tap_to_click: Some(false),
             ..Change::default()
         });
-        assert!(rule(&slow).contains("sensitivity = -0.3,"));
-        assert!(rule(&slow).contains("tap_to_click = false"));
+        assert!(rule(&slow, &[]).contains("sensitivity = -0.3,"));
+        assert!(rule(&slow, &[]).contains("tap_to_click = false"));
         let fast = base().with(Change {
             speed: Some(10),
             ..Change::default()
         });
-        assert!(rule(&fast).contains("sensitivity = 1.0,"));
+        assert!(rule(&fast, &[]).contains("sensitivity = 1.0,"));
     }
 
     #[test]
