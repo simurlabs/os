@@ -202,11 +202,12 @@ PanelWindow {
     }
     // Opened by the key it holds the keyboard, so a click anywhere else
     // closes it (and lets the keyboard go): a clear layer under the shelf
-    // over the whole screen, only while it is open by the key.
+    // over every screen (each bar its own), only while it is open by the
+    // key, so a click on another screen lets it go too.
     PanelWindow {
         id: shelfAway
         screen: win.modelData
-        visible: win.shelfHere && Ui.shelfByKey
+        visible: Ui.shelfOpen && Ui.shelfByKey
         color: "transparent"
         anchors.top: true
         anchors.bottom: true

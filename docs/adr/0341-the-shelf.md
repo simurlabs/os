@@ -38,8 +38,9 @@ bar under the pointer: the icons move while you aim at them.
    keyboard; the same key closes it. Left and Right (and Tab) move, the
    ends meet, Home and End jump, Enter or Space does, each item's letter
    does at once (Z, L, E, T, S, A, R, W, C), Esc closes. A click anywhere
-   else closes it and lets the keyboard go (a clear layer under it, only
-   while it holds the keyboard; the shelf sits one layer above it, Overlay
+   else closes it and lets the keyboard go (a clear layer on every screen,
+   only while it holds the keyboard, so a click on another screen lets it
+   go too; the shelf sits one layer above it, Overlay
    over Top, so it stays on top whichever maps first). H in bar mode opens it with the keyboard
    too; SUPER+Comma over a shelf the pointer opened hands it to the keys in
    place. A key opens it on exactly one screen: the focused one, else the
