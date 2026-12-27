@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Every running Hyprland reads its config again (ADR 0338), as the user it
+# runs as: run by the pacman hook 92-simurvan-desktop-reload after a
+# transaction changed /usr/share/simurvan/hypr. A desktop that does not
+# answer within a few seconds is left; nothing here stops the transaction.
+set -u
+RUN=${SIMURVAN_RUN_USER:-/run/user}
+HYPRCTL=${SIMURVAN_HYPRCTL:-hyprctl}
+for sock in "$RUN"/*/hypr/*/.socket.sock; do
+    [[ -S $sock ]] || continue
+    sig=${sock%/.socket.sock}
+    sig=${sig##*/}
+    uid=${sock#"$RUN"/}
+    uid=${uid%%/*}
+    [[ $uid =~ ^[0-9]+$ ]] || continue
+    user=$(id -nu "$uid" 2>/dev/null) || continue
+    if ((EUID == 0)); then
+        timeout 5 runuser -u "$user" -- env XDG_RUNTIME_DIR="$RUN/$uid" \
+            HYPRLAND_INSTANCE_SIGNATURE="$sig" "$HYPRCTL" reload >/dev/null 2>&1 || true
+    elif ((EUID == uid)); then
+        XDG_RUNTIME_DIR="$RUN/$uid" HYPRLAND_INSTANCE_SIGNATURE="$sig" \
+            timeout 5 "$HYPRCTL" reload >/dev/null 2>&1 || true
+    fi
+done
+exit 0

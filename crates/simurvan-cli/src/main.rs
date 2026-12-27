@@ -187,9 +187,14 @@ enum Command {
         #[arg(long, requires = "recover")]
         reboot_if_needed: bool,
         /// With --dry-run: the upgrades as JSON, for the Updates panel
-        /// (ADR 0210).
+        /// (ADR 0210), each with its download size (ADR 0338).
         #[arg(long, requires = "dry_run")]
         json: bool,
+        /// Say each step as a line the Updates panel reads (`simurvan-progress
+        /// {json}`): the download in bytes, each package installed, and at
+        /// the end whether a restart is needed (ADR 0338).
+        #[arg(long, conflicts_with = "dry_run")]
+        progress: bool,
     },
     /// Make an earlier snapshot the whole system again, from the next boot.
     /// The current system is kept and can be restored. Needs root.
@@ -262,6 +267,10 @@ enum Command {
     /// and time (ADR 0218).
     #[command(subcommand)]
     System(SystemCmd),
+    /// Start a part of the desktop again (ADR 0338): `simurvan restart
+    /// shell` after an update, or when the shell misbehaves.
+    #[command(subcommand)]
+    Restart(RestartCmd),
     /// Firmware versions and updates from the device makers, through
     /// fwupd: nothing is asked of the LVFS until you say yes (ADR 0221).
     #[command(subcommand)]
@@ -319,6 +328,19 @@ enum EmojiCmd {
         #[arg(long = "layout")]
         layouts: Vec<String>,
     },
+}
+
+#[derive(Debug, Clone, Copy, Subcommand)]
+enum RestartCmd {
+    /// The desktop shell (bar, panels, notifications, menu), with
+    /// Hyprland's config read again first, so an error it kept goes too.
+    Shell,
+    /// Wi-Fi, off and on again.
+    Wifi,
+    /// Bluetooth, off and on again.
+    Bluetooth,
+    /// Sound (`PipeWire` and `WirePlumber`).
+    Sound,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1009,6 +1031,62 @@ fn monitors(c: MonitorsCmd) -> ExitCode {
     }
 }
 
+/// `simurvan update`, its arguments taken apart.
+/// Which run `simurvan update` makes. Progress lines are a way of saying
+/// a run, never a run of their own (review on #397): `--retry-pending
+/// --progress` still only retries what is due.
+#[derive(Debug, PartialEq, Eq)]
+enum UpdateRun {
+    Recover,
+    RetryPending,
+    Json,
+    Run,
+}
+
+fn update_run(c: &Command) -> Option<UpdateRun> {
+    match c {
+        Command::Update { recover: true, .. } => Some(UpdateRun::Recover),
+        Command::Update {
+            retry_pending: true,
+            ..
+        } => Some(UpdateRun::RetryPending),
+        Command::Update { json: true, .. } => Some(UpdateRun::Json),
+        Command::Update { .. } => Some(UpdateRun::Run),
+        _ => None,
+    }
+}
+
+fn update(c: Command) -> ExitCode {
+    if matches!(c, Command::Update { progress: true, .. }) {
+        simurvan_system::progress::enable();
+    }
+    debug_assert!(update_run(&c).is_some());
+    match c {
+        Command::Update {
+            recover: true,
+            reboot_if_needed,
+            ..
+        } => sys_cmds::recover(reboot_if_needed),
+        Command::Update {
+            retry_pending: true,
+            file,
+            ..
+        } => sys_cmds::retry_pending(file),
+        Command::Update {
+            json: true, file, ..
+        } => sys_cmds::update_json(file),
+        Command::Update {
+            dry_run,
+            yes,
+            file,
+            add,
+            state_only,
+            ..
+        } => sys_cmds::update(dry_run, yes, file, add, state_only),
+        _ => ExitCode::from(EXIT_USAGE),
+    }
+}
+
 /// `simurvan rollback`, its arguments taken apart.
 fn rollback(c: Command) -> ExitCode {
     let Command::Rollback {
@@ -1074,27 +1152,7 @@ fn main() -> ExitCode {
         Command::NightLight { state } => shell_cmds::night_light(state),
         Command::Project(c) => project(c),
         Command::Apps(c) => apps_cmd(c),
-        Command::Update {
-            recover: true,
-            reboot_if_needed,
-            ..
-        } => sys_cmds::recover(reboot_if_needed),
-        Command::Update {
-            retry_pending: true,
-            file,
-            ..
-        } => sys_cmds::retry_pending(file),
-        Command::Update {
-            json: true, file, ..
-        } => sys_cmds::update_json(file),
-        Command::Update {
-            dry_run,
-            yes,
-            file,
-            add,
-            state_only,
-            ..
-        } => sys_cmds::update(dry_run, yes, file, add, state_only),
+        c @ Command::Update { .. } => update(c),
         c @ Command::Rollback { .. } => rollback(c),
         Command::Boot(BootCmd::Backup) => sys_cmds::boot_backup(),
         Command::Boot(BootCmd::Check) => sys_cmds::boot_check(),
@@ -1117,6 +1175,7 @@ fn main() -> ExitCode {
         Command::Bluetooth(BluetoothCmd::Agent) => bt_agent::run(),
         Command::Drives(DrivesCmd::Watch) => drives::run(),
         Command::System(c) => system(c),
+        Command::Restart(c) => restart(c),
         Command::Firmware(c) => firmware(c),
         Command::Here { show, program } => here::run(show, &program),
         Command::Clip(c) => clip(c),
@@ -2556,6 +2615,17 @@ fn firmware(c: FirmwareCmd) -> ExitCode {
     }
 }
 
+/// `simurvan restart ...` (ADR 0338): the System panel's own restarts.
+fn restart(c: RestartCmd) -> ExitCode {
+    use system_panel::Action;
+    system_panel::act(&match c {
+        RestartCmd::Shell => Action::ShellRestart,
+        RestartCmd::Wifi => Action::WifiRestart,
+        RestartCmd::Bluetooth => Action::BluetoothRestart,
+        RestartCmd::Sound => Action::SoundRestart,
+    })
+}
+
 fn system(c: SystemCmd) -> ExitCode {
     use system_panel::Action;
     let action = match c {
@@ -3445,6 +3515,38 @@ mod project_add_tests {
         let text = with_project("", "app", Path::new(odd), Path::new(AT)).unwrap();
         let l = simurvan_config::load_str(&text, Path::new(AT)).unwrap();
         assert_eq!(l.config.projects[0].path, Path::new(odd));
+    }
+}
+
+#[cfg(test)]
+mod update_run_tests {
+    #![allow(
+        clippy::panic,
+        reason = "a test fails loudly on a parse it did not expect"
+    )]
+    use super::{Cli, UpdateRun, update_run};
+    use clap::Parser;
+
+    fn run_of(args: &[&str]) -> Option<UpdateRun> {
+        let cli = Cli::try_parse_from(args).unwrap_or_else(|e| panic!("{args:?}: {e}"));
+        update_run(&cli.command)
+    }
+
+    #[test]
+    fn progress_never_turns_a_retry_into_a_full_update() {
+        // Review on #397.
+        assert_eq!(
+            run_of(&["simurvan", "update", "--retry-pending", "-y", "--progress"]),
+            Some(UpdateRun::RetryPending)
+        );
+        assert_eq!(
+            run_of(&["simurvan", "update", "-y", "--progress"]),
+            Some(UpdateRun::Run)
+        );
+        assert_eq!(
+            run_of(&["simurvan", "update", "--retry-pending"]),
+            Some(UpdateRun::RetryPending)
+        );
     }
 }
 

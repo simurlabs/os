@@ -85,6 +85,7 @@ qs	quickshell	quickshell
 readlink	coreutils	base
 realpath	coreutils	base
 rm	coreutils	base
+runuser	util-linux	base
 sed	sed	base
 seq	coreutils	base
 setsid	util-linux	base

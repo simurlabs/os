@@ -135,6 +135,11 @@ ShellRoot {
             flow: polkit.item ? polkit.item.flow : null
         }
     }
+    // ADR 0338: the update's own window, on the screen in use.
+    Variants {
+        model: shellRoot.drawNothing || !shellRoot.rest ? [] : Quickshell.screens
+        UpdateWindow {}
+    }
     HandoffCover {}
 
     IpcHandler {

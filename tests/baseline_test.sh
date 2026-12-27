@@ -133,7 +133,7 @@ ok "a replacement is one transaction that says yes to its conflict alone" grep -
 ok "the same base set asks pacman nothing (the record's hash first)" grep -qF 'rec.shipped == shipped_hash(&s.packages, &s.lines)' "$lib"
 ok "the dry run lists what leaves as NAME (dropped)" grep -qF 'pub const DROPPED: &str = "(dropped)";' "$ROOT_DIR/crates/simurvan-system/src/update.rs"
 ok "  … and its JSON says dropped" grep -qF '"dropped": true' "$ROOT_DIR/crates/simurvan-cli/src/sys_cmds.rs"
-ok "the Updates panel says it leaves" grep -qF 'leaves: no longer part of every Simurvan system' "$ROOT_DIR/shell/panels/pages/UpdatesPage.qml"
+ok "the Updates panel says it leaves (ADR 0338: in a word)" grep -qF 'return "leaves";' "$ROOT_DIR/shell/services/UpdateLogic.js"
 
 # The record's new keys read back in python as the update writes them: a
 # record from before ADR 0223 (no placed, no shipped) places nothing, so

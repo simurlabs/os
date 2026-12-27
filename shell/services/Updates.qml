@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "UpdateLogic.js" as Fmt
 
 // Updates and earlier systems (ADR 0210). `simurvan update --dry-run
 // --json` lists the upgrades without root; updating, listing the earlier
@@ -12,7 +13,9 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    property var packages: []          // [{ name, from, to }]
+    property var packages: []          // [{ name, from, to, added, dropped, size }]
+    property var also: []              // [{ name, size }]: what comes along (ADR 0338)
+    property real download: 0          // bytes the update downloads, 0 when unknown
     property bool checking: false
     property bool checked: false
     property date checkedAt: new Date(0)
@@ -21,6 +24,63 @@ Singleton {
     property bool updating: false
     property string progress: ""       // the last line the update printed
     property bool restart: false       // a new kernel or an earlier system waits for a restart
+    // ADR 0338: what the update is doing, from its `simurvan-progress` lines.
+    // step: "", "sync", "download", "snapshot", "install", "check".
+    property string step: ""
+    property real stepDone: 0          // bytes downloaded, or packages installed
+    property real stepTotal: 0
+    property string stepPackage: ""    // the package installed last
+    // Why the new system needs a restart (`kernel`, `microcode`,
+    // `graphics`, or "" for none), kept until the restart: a later update
+    // that needs none leaves it. `restartLater` once "Later" was chosen.
+    property string rebootWhy: ""
+    // What the run under way said in its own done line (review on #397):
+    // reset when each run starts, so an old run's answer never acts again.
+    property string runReboot: ""
+    property bool runShell: false
+    // The run said its done line: its changes are kept (an update without
+    // snapshots that ends with problems keeps them too); an undone or
+    // stopped run says none.
+    property bool runDone: false
+    // The update's own window, in the middle of the screen in use (ADR
+    // 0338): opened by Update now, it shows what will change and how big
+    // it is, then the update as it runs. `installed`: the packages done so
+    // far, each ticked off in its list.
+    property bool windowOpen: false
+    property var installed: ({})
+    // The download, a package at a time (ADR 0338): the packages in the
+    // order pacman takes them, with their sizes, and the bytes each has.
+    property var queue: []
+    property var got: ({})
+    property bool finished: false      // the last update ended while the window was open
+    function openWindow() {
+        root.finished = false;
+        root.windowOpen = true;
+        if (!root.checked && !root.checking)
+            root.check();
+    }
+    // What a check found while a finished update's window was open,
+    // shown once it closes.
+    property var pending: null
+    function closeWindow() {
+        root.windowOpen = false;
+        if (root.finished && root.pending !== null) {
+            root.packages = root.pending.packages || [];
+            root.also = root.pending.also || [];
+            root.download = root.pending.download || 0;
+        } else if (root.finished) {
+            root.packages = [];
+            root.also = [];
+            root.download = 0;
+        }
+        // The finished run's marks go with its list; a run still under way
+        // keeps them when only its window is hidden.
+        if (root.finished)
+            root.clearMarks();
+        root.pending = null;
+        root.finished = false;
+    }
+    property bool restartLater: false
 
     property var snapshots: []         // [{ number, date, kind, pre, description }], newest first
     property bool snapshotsLoaded: false
@@ -81,8 +141,74 @@ Singleton {
             return;
         root.error = "";
         root.progress = "";
+        root.step = "";
+        root.stepDone = 0;
+        root.stepTotal = 0;
+        root.stepPackage = "";
+        root.clearMarks();
+        root.runReboot = "";
+        root.runShell = false;
+        root.runDone = false;
+        root.finished = false;
         root.updating = true;
         updater.running = true;
+    }
+    // ADR 0338: the restart a new kernel, microcode or graphics driver
+    // waits for, now or later.
+    function restartNow() {
+        Quickshell.execDetached(["systemctl", "reboot"]);
+    }
+    function later() {
+        root.restartLater = true;
+    }
+    // A run's package marks: the queue, the bytes each has, the ticks.
+    function clearMarks() {
+        root.installed = {};
+        root.queue = [];
+        root.got = {};
+    }
+    // One progress line (`simurvan-progress {json}`) read into the step;
+    // false when the line is not one.
+    function readProgress(line) {
+        const p = Fmt.progressOf(line);
+        if (p === null)
+            return false;
+        if (p.step === "done") {
+            root.runReboot = p.reboot || "";
+            root.runShell = p.shell === true;
+            root.runDone = true;
+            return true;
+        }
+        if (p.step === "queue") {
+            root.queue = p.packages || [];
+            return true;
+        }
+        if (p.files) {
+            const got = Object.assign({}, root.got);
+            for (const n in p.files)
+                got[n] = p.files[n];
+            root.got = got;
+        }
+        // Each install pass opens with a line naming no package (a retry
+        // after an undo too, review on #397): its ticks start afresh.
+        if (p.step === "install" && !p.package)
+            root.installed = {};
+        // A package the state facts install while the update checks is
+        // ticked; the step stays the check.
+        if (!(p.step === "install" && p.package && root.step === "check")) {
+            root.step = p.step;
+            root.stepDone = p.done || 0;
+            root.stepTotal = p.total || 0;
+        }
+        if (p.package) {
+            root.stepPackage = p.package;
+            if (p.step === "install") {
+                const done = Object.assign({}, root.installed);
+                done[p.package] = true;
+                root.installed = done;
+            }
+        }
+        return true;
     }
     function loadSnapshots() {
         if (loadingSnapshots)
@@ -126,7 +252,16 @@ Singleton {
             }
             root.checkedAt = new Date();
             try {
-                root.packages = JSON.parse(checkOut.text).packages || [];
+                const got = JSON.parse(checkOut.text);
+                // A finished update's window keeps showing what it did.
+                if (root.finished && root.windowOpen) {
+                    root.checked = true;
+                    root.pending = got;
+                    return;
+                }
+                root.packages = got.packages || [];
+                root.also = got.also || [];
+                root.download = got.download || 0;
                 root.checked = true;
             } catch (e) {
                 root.error = "Could not read the list of updates";
@@ -135,10 +270,10 @@ Singleton {
     }
     Process {
         id: updater
-        command: ["pkexec", "simurvan", "update", "-y"]
+        command: ["pkexec", "simurvan", "update", "-y", "--progress"]
         stdout: SplitParser {
             onRead: line => {
-                if (line.trim() !== "")
+                if (!root.readProgress(line) && line.trim() !== "")
                     root.progress = line.trim();
             }
         }
@@ -147,7 +282,6 @@ Singleton {
         }
         onExited: code => {
             root.updating = false;
-            const said = root.progress + "\n" + updErr.text;
             // pkexec: 126 the password was not given, 127 not allowed.
             if (code === 126 || code === 127) {
                 root.error = "Not allowed: the password was not given";
@@ -155,13 +289,48 @@ Singleton {
             }
             if (code !== 0 && code !== 4) {
                 root.error = root.lastLine(updErr.text, "The update stopped; nothing was changed");
+                // Undone or stopped (no done line): nothing it ticked is
+                // installed (review on #397). Kept with problems: the ticks
+                // stay, they are what changed.
+                if (!root.runDone)
+                    root.clearMarks();
                 return;
             }
-            if (/reboot|restart/i.test(said))
+            // ADR 0338: a restart only when the update says one is needed.
+            if (root.runReboot !== "") {
+                root.rebootWhy = root.runReboot;
                 root.restart = true;
-            root.packages = [];
+                root.restartLater = false;
+            }
+            root.step = "";
+            // The window keeps the list it showed, every package ticked,
+            // until it is closed; the panel's list empties.
+            root.finished = root.windowOpen;
+            if (!root.windowOpen) {
+                root.packages = [];
+                root.also = [];
+                root.download = 0;
+            }
             root.done("updated");
             root.check();
+            // The shell's own files changed: it starts again on them, once
+            // the update is over (never during it: the update runs under it).
+            // Not while a restart waits (a "Later" is not lost with it).
+            if (root.runShell && !root.restart)
+                shellAgain.restart();
+        }
+    }
+    Timer {
+        id: shellAgain
+        interval: 1500
+        // Never under a check, an update or a roll back still running (the
+        // shell owns their results): it waits for them, and goes only when
+        // no restart has come to wait meanwhile.
+        onTriggered: {
+            if (root.updating || root.checking || root.rollingBack >= 0)
+                shellAgain.restart();
+            else if (!root.restart)
+                Quickshell.execDetached(["simurvan", "restart", "shell"]);
         }
     }
     Process {

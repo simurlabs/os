@@ -699,6 +699,11 @@ pub fn run(
             ))
         }
         Action::ShellRestart => {
+            // Hyprland's config read again first (ADR 0338): an error it
+            // kept from a reload half way through an update goes with it.
+            // Bounded (review on #397): a Hyprland that stops answering
+            // never holds the restart.
+            let _ = limited(exec, READ_LIMIT, "hyprctl", &["reload"]);
             // Stopped, then started in a session of its own; the shell's
             // watch leaves a start by someone else alone (ADR 0161).
             let pattern = format!("qs -p {SHELL_DIR}");
@@ -1429,6 +1434,13 @@ mod tests {
     fn shell_restart_stops_this_persons_shell_then_starts_it_on_its_own() {
         let pat = format!("qs -p {SHELL_DIR}");
         let c = Calls::new(&[
+            // ADR 0338: Hyprland's config read again first, bounded
+            // (review on #397): a Hyprland that stops answering never
+            // holds the restart.
+            (
+                "/usr/bin/timeout --kill-after=2 -- 5 hyprctl reload",
+                Ok("ok\n"),
+            ),
             ("id -u", Ok("1000\n")),
             (&format!("pkill -u 1000 -x -f {pat}"), Ok("")),
             (&format!("pgrep -u 1000 -x -f {pat}"), Err(())),
@@ -1437,6 +1449,10 @@ mod tests {
         let s = Spawned::default();
         assert!(run(&Action::ShellRestart, &no_root(), &c, &s, Duration::ZERO).is_ok());
         assert!(c.all_made());
+        assert_eq!(
+            c.seen.borrow()[0],
+            "/usr/bin/timeout --kill-after=2 -- 5 hyprctl reload"
+        );
         assert_eq!(
             *s.0.borrow(),
             vec![format!("{CLIENT_ENV} qs -p {SHELL_DIR}")]

@@ -1280,5 +1280,46 @@ check "0311: a switch is set to what was said by its own setter, never flipped b
 check "0311: a command row names itself for a screen reader" grep -qF 'isCommand ? modelData.title + ", Enter does it"' "$LA"
 check "ADR 0311: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0311-a-setting-in-plain-words.md" ]] && grep -qF "0311-a-setting-in-plain-words.md" "$1/docs/adr/README.md"' _ "$ROOT"
 
+# ---- ADR 0338: what the Updates panel says about an update
+UL=$ROOT/shell/services/UpdateLogic.js
+tally < <(js "$UL" '
+ok("0338: a progress line is read, anything else is not", progressOf("simurvan-progress {\"step\":\"download\",\"done\":5,\"total\":9}").done === 5 && progressOf(":: Starting full system upgrade...") === null && progressOf("simurvan-progress not json") === null && progressOf("simurvan-progress {\"done\":1}") === null && progressOf(null) === null);
+ok("0338: sizes as people read them", bytes(0) === "" && bytes(500) === "1 KB" && bytes(740 * 1024) === "740 KB" && bytes(8.4 * 1048576) === "8.4 MB" && bytes(184 * 1048576) === "184 MB" && bytes(1.25 * 1073741824) === "1.3 GB");
+ok("0338: how far a step is, held between 0 and 1", fraction(84, 184) > 0.45 && fraction(84, 184) < 0.46 && fraction(5, 0) === 0 && fraction(9, 3) === 1 && fraction(-1, 3) === 0);
+ok("0338: each step by name", stepTitle("download") === "Downloading" && stepTitle("install") === "Installing" && stepTitle("snapshot") === "Taking a snapshot" && stepTitle("check") === "Checking the new system" && stepTitle("sync") === "Checking the package lists" && stepTitle("") === "Starting");
+ok("0338: how far, in the step own unit", stepCount("download", 84 * 1048576, 184 * 1048576) === "84 MB of 184 MB" && stepCount("download", 0, 1048576) === "0 of 1.0 MB" && stepCount("install", 7, 12) === "7 of 12" && stepCount("install", 14, 12) === "12 of 12" && stepCount("snapshot", 0, 0) === "" && stepCount("download", 3, 0) === "");
+ok("0338: the steps in order", stepIndex("sync") === 0 && stepIndex("download") === 1 && stepIndex("check") === 4 && stepIndex("") === -1);
+ok("0338: a restart said for what needs one, nothing for anything else", rebootLine("kernel").indexOf("kernel") >= 0 && rebootLine("microcode").indexOf("microcode") >= 0 && rebootLine("graphics").indexOf("graphics") >= 0 && rebootLine("") === "" && rebootLine(null) === "");
+ok("0338: what changes, in a word or the short versions", change({ added: true }) === "new" && change({ dropped: true }) === "leaves" && change({ from: "1:6.18.1.arch1-1", to: "1:6.18.2.arch1-1" }) === "6.18.1 → 6.18.2" && change({ from: "25.2.1-1", to: "25.3.0-2" }) === "25.2.1 → 25.3.0" && change({ name: "odd" }) === "" && change(null) === "");
+ok("0338: a package while it runs: waiting, downloading, downloaded, installed", rowState(1048576, 0, false).state === "waiting" && rowState(1048576, 0, false).text === "1.0 MB" && rowState(2 * 1048576, 1048576, false).state === "downloading" && rowState(2 * 1048576, 1048576, false).fraction === 0.5 && rowState(2 * 1048576, 1048576, false).text === "1.0 MB of 2.0 MB" && rowState(10, 10, false).state === "downloaded" && rowState(10, 3, true).state === "installed");
+ok("0338: the running list goes in download order, then what leaves", JSON.stringify(runList([{ name: "b", size: 2 }, { name: "a", size: 1 }, { name: "dep", size: 5 }], [{ name: "a", from: "1", to: "2" }, { name: "b" }, { name: "old", dropped: true }]).map(r => r.name)) === JSON.stringify(["b", "a", "dep", "old"]) && runList([{ name: "dep", size: 5 }], []).map(r => r.along)[0] === true && runList([], [{ name: "x" }]).length === 1);
+ok("0338: the plan in one line", planLine(184 * 1048576, 0) === "184 MB to download" && planLine(184 * 1048576, 3) === "184 MB to download · 3 new packages come along" && planLine(0, 1) === "1 new package comes along" && planLine(0, 0) === "");
+')
+UP=$ROOT/shell/panels/pages/UpdatesPage.qml
+US=$ROOT/shell/services/Updates.qml
+check "0338: the update runs with its progress lines, and the service reads them" bash -c 'grep -qF "[\"pkexec\", \"simurvan\", \"update\", \"-y\", \"--progress\"]" "$1" && grep -qF "if (!root.readProgress(line) && line.trim() !== \"\")" "$1" && grep -qF "const p = Fmt.progressOf(line);" "$1"' _ "$US"
+check "0338: a restart only when the update says one is needed; never guessed from its words" bash -c 'grep -qF "if (root.runReboot !== \"\") {" "$1" && ! grep -qF "/reboot|restart/i.test" "$1"' _ "$US"
+check "0338: the shell starts again on its new files after the update, never during it" bash -c 'grep -qF "if (root.runShell && !root.restart)" "$1" && grep -qF "[\"simurvan\", \"restart\", \"shell\"]" "$1"' _ "$US"
+check "0338: the panel shows the step, a bar for how far, and the steps" bash -c 'grep -qF "id: progressBlock" "$1" && grep -qF "Fmt.stepTitle(Updates.step)" "$1" && grep -qF "Fmt.fraction(Updates.stepDone, Updates.stepTotal)" "$1" && grep -qF "UpdateSteps {" "$1" && grep -qF "name: \"Snapshot\"" "$2" && grep -qF "Accessible.role: Accessible.ProgressBar" "$1"' _ "$UP" "$ROOT/shell/components/UpdateSteps.qml"
+check "0338: Restart now or Later, only when a restart is needed" bash -c 'grep -qF "id: restartCard" "$1" && grep -qF "visible: Updates.restart && !Updates.restartLater && !Updates.updating" "$1" && grep -qF "onClicked: Updates.restartNow()" "$1" && grep -qF "onClicked: Updates.later()" "$1"' _ "$UP"
+check "0338: each package with what changes and its size, all of them on asking" bash -c 'grep -qF "Fmt.change(modelData)" "$1" && grep -qF "Fmt.bytes(modelData.size)" "$1" && grep -qF "root.allPackages ? Updates.packages : Updates.packages.slice(0, 8)" "$1" && grep -qF "Fmt.planLine(Updates.download, Updates.also.length)" "$1"' _ "$UP"
+UW=$ROOT/shell/bar/UpdateWindow.qml
+check "0338: Update now opens the update's own window in the middle of the screen in use" bash -c 'grep -qF "Updates.openWindow();" "$1" && grep -qF "anchors.centerIn: parent" "$2" && grep -qF "Hyprland.focusedMonitor.name === modelData.name" "$2" && grep -qF "UpdateWindow {}" "$3"' _ "$UP" "$UW" "$ROOT/shell/shell.qml"
+check "0338: the window is a square, as large as reads well, never past the screen" bash -c 'grep -qF "Math.min(640, (modelData ? modelData.height : 800) * 0.8" "$1" && grep -qF "width: win.side" "$1" && grep -qF "height: win.side" "$1"' _ "$UW"
+check "0338: the window shows the count and the download first, then each group with versions and sizes" bash -c 'grep -qF "text: win.count" "$1" && grep -qF "Fmt.bytes(Updates.download)" "$1" && grep -qF "title: \"Upgraded\"" "$1" && grep -qF "title: \"New\"" "$1" && grep -qF "title: \"Leaving\"" "$1" && grep -qF "Fmt.change(modelData)" "$1"' _ "$UW"
+check "0338: each package is ticked off as it is installed" bash -c 'grep -qF "Updates.installed[modelData.name] === true" "$1" && grep -qF "done[p.package] = true;" "$2"' _ "$UW" "$US"
+check "0338: the window asks before it updates, and offers a restart only when one is needed" bash -c 'grep -qF "onClicked: Updates.update()" "$1" && grep -qF "win.phase === \"restart\"" "$1" && grep -qF "Updates.finished ? (Updates.runReboot !== \"\" ? \"restart\" : \"done\")" "$1"' _ "$UW"
+# Review on #397: an old run's answer never acts again; a waiting restart
+# is kept; the shell restarts only when nothing runs; motion and focus.
+check "0338: each run starts with its own done answer, and keeps a waiting restart" bash -c 'grep -qF "root.runReboot = \"\";" "$1" && grep -qF "root.runShell = false;" "$1" && grep -qF "root.runReboot = p.reboot" "$1" && grep -qF "root.rebootWhy = root.runReboot;" "$1" && grep -qF "if (root.runShell && !root.restart)" "$1" && ! grep -qF "root.rebootWhy = p.reboot" "$1"' _ "$US"
+check "0338: the shell restart waits for a check, an update or a roll back" bash -c 'grep -qF "if (root.updating || root.checking || root.rollingBack >= 0)" "$1" && grep -qF "else if (!root.restart)" "$1"' _ "$US"
+check "0338: a new install pass ticks only its own; closing a finished run clears its marks" bash -c 'grep -qF "if (p.step === \"install\" && !p.package)
+            root.installed = {};" "$1" && grep -qF "if (!(p.step === \"install\" && p.package && root.step === \"check\")) {" "$1" && grep -qF "if (root.finished)
+            root.clearMarks();" "$1"' _ "$US"
+check "0338: a finished run never ticks what it did not install; an undone one ticks nothing" bash -c '! grep -qF "|| Updates.finished" "$1" && grep -qF "readonly property bool ticked: win.phase !== \"ready\" && Updates.installed" "$1" && grep -qF "if (!root.runDone)
+                    root.clearMarks();" "$2" && grep -qF "root.runDone = true;" "$2"' _ "$UW" "$US"
+check "0338: the sweeps stop with reduced motion; the focus follows the phase" bash -c 'grep -qF "running: sweep.visible && win.shown && !Theme.reducedMotion" "$1" && grep -qF "onPhaseChanged: if (shown)" "$1" && grep -qF "running: sweep.visible && progressBlock.visible && !Theme.reducedMotion" "$2"' _ "$UW" "$UP"
+check "ADR 0338: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0338-an-update-you-can-watch.md" ]] && grep -qF "0338-an-update-you-can-watch.md" "$1/docs/adr/README.md"' _ "$ROOT"
+
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))

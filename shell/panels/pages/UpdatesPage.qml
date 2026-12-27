@@ -3,15 +3,19 @@ import QtQuick.Layouts
 import QtQuick.Window
 import qs.services
 import qs.components
+import "../../services/UpdateLogic.js" as Fmt
 
 // Updates (ADR 0210), plain and calm (ADR 0200). The answer first: up to
-// date, or how many updates wait. Then Update now, Check again, the
-// packages, and the earlier systems to roll back to. The password is asked
+// date, or how many updates wait and how much they download (ADR 0338).
+// While it updates, the step it is on, with a bar for how far; after it,
+// a restart only when the new system needs one, now or later. Then the
+// packages, each with what changes and its size, and the earlier systems
+// to roll back to. The password is asked
 // by the system (polkit) only when something needs root. U updates, R
 // checks again; rolling back takes Enter twice within 3 s.
 FocusScope {
     id: root
-    property Item first: Updates.packages.length > 0 ? updateRow : checkRow
+    property Item first: restartCard.visible ? nowButton : Updates.packages.length > 0 ? updateRow : checkRow
     implicitHeight: col.implicitHeight
     property int armedAt: -1      // the earlier system a second Enter rolls back to
 
@@ -33,6 +37,11 @@ FocusScope {
                     it.forceActiveFocus();
             });
         }
+        // ADR 0338: a restart is needed: the keys are on Restart now.
+        function onRestartChanged() {
+            if (Updates.restart && !Updates.restartLater)
+                Qt.callLater(() => nowButton.forceActiveFocus());
+        }
         function onDone(what) {
             summary.say(what === "updated" ? "Updated" : "Rolled back");
         }
@@ -52,15 +61,18 @@ FocusScope {
     }
     readonly property string subline: {
         if (Updates.updating)
-            return Updates.progress !== "" ? Updates.progress : "Taking a snapshot first";
+            return "A snapshot is taken first; nothing is lost if it stops";
         if (Updates.restart)
-            return "The new system starts on the next restart";
+            return Fmt.rebootLine(Updates.rebootWhy) || "The new system starts on the next restart";
         if (Updates.checking)
             return "Checking for updates";
         if (!Updates.checked)
             return "R checks for updates.";
-        return "Checked at " + Qt.formatTime(Updates.checkedAt, "HH:mm") + (Updates.packages.length > 0 ? " · a snapshot is taken first" : "");
+        const plan = Updates.packages.length > 0 ? Fmt.planLine(Updates.download, Updates.also.length) : "";
+        // The plan when there is one; when it was checked is on Check again.
+        return plan !== "" ? plan : "Checked at " + Qt.formatTime(Updates.checkedAt, "HH:mm");
     }
+    property bool allPackages: false
 
     readonly property var hints: {
         const f = root.Window.activeFocusItem;
@@ -82,7 +94,8 @@ FocusScope {
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_U && Updates.packages.length > 0) {
-            Updates.update();
+            Ui.close();
+            Updates.openWindow();
             event.accepted = true;
         } else if (event.key === Qt.Key_R) {
             Updates.check();
@@ -174,20 +187,157 @@ FocusScope {
             }
         }
 
+        // ADR 0338: the step the update is on, how far, and the steps.
+        Item {
+            id: progressBlock
+            Layout.fillWidth: true
+            Layout.bottomMargin: 6
+            visible: Updates.updating
+            implicitHeight: progCol.implicitHeight
+            Accessible.role: Accessible.ProgressBar
+            Accessible.name: Fmt.stepTitle(Updates.step) + (stepCount.text !== "" ? ", " + stepCount.text : "")
+            ColumnLayout {
+                id: progCol
+                width: parent.width
+                spacing: 8
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 12
+                    Label {
+                        Layout.fillWidth: true
+                        text: Fmt.stepTitle(Updates.step)
+                        strong: true
+                        elide: Text.ElideRight
+                    }
+                    Label {
+                        id: stepCount
+                        text: Fmt.stepCount(Updates.step, Updates.stepDone, Updates.stepTotal)
+                        small: true
+                        color: Theme.muted
+                        font.features: {
+                            "tnum": 1
+                        }
+                    }
+                }
+                // The bar: how far the step is; a step with no count moves.
+                Rectangle {
+                    id: track
+                    Layout.fillWidth: true
+                    implicitHeight: 6
+                    radius: height / 2
+                    color: Theme.raised
+                    clip: true
+                    readonly property bool counted: Updates.stepTotal > 0 && (Updates.step === "download" || Updates.step === "install")
+                    Rectangle {
+                        visible: track.counted
+                        height: parent.height
+                        radius: parent.radius
+                        width: Math.max(height, parent.width * Fmt.fraction(Updates.stepDone, Updates.stepTotal))
+                        color: Theme.accent
+                        Behavior on width {
+                            NumberAnimation {
+                                duration: Theme.motionSlow
+                                easing.type: Theme.curve
+                            }
+                        }
+                    }
+                    Rectangle {
+                        id: sweep
+                        visible: !track.counted
+                        height: parent.height
+                        radius: parent.radius
+                        width: parent.width * 0.28
+                        color: Theme.accent
+                        opacity: 0.85
+                        XAnimator on x {
+                            running: sweep.visible && progressBlock.visible && !Theme.reducedMotion
+                            loops: Animation.Infinite
+                            from: -sweep.width
+                            to: track.width
+                            duration: 1400
+                            easing.type: Easing.InOutSine
+                        }
+                    }
+                }
+                // The package installed last, while it installs.
+                Label {
+                    Layout.fillWidth: true
+                    visible: Updates.step === "install" && Updates.stepPackage !== ""
+                    text: Updates.stepPackage
+                    small: true
+                    color: Theme.muted
+                    elide: Text.ElideMiddle
+                }
+                // The steps as a path (the window's own).
+                UpdateSteps {
+                    Layout.fillWidth: true
+                    step: Updates.step
+                    running: progressBlock.visible
+                }
+            }
+        }
+
+        // ADR 0338: a restart, only when the new system needs one.
+        Rectangle {
+            id: restartCard
+            Layout.fillWidth: true
+            Layout.bottomMargin: 6
+            visible: Updates.restart && !Updates.restartLater && !Updates.updating
+            implicitHeight: cardCol.implicitHeight + 28
+            radius: Theme.radiusSmall
+            color: Theme.accentSoft
+            border.width: 1
+            border.color: Qt.alpha(Theme.accent, 0.35)
+            // One line: the question, then Later and Restart now.
+            RowLayout {
+                id: cardCol
+                anchors.fill: parent
+                anchors.margins: 14
+                spacing: 8
+                Icon {
+                    name: "power"
+                    size: 18
+                    color: Theme.accent
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: "Restart now?"
+                    strong: true
+                    elide: Text.ElideRight
+                }
+                Button {
+                    id: laterButton
+                    text: "Later"
+                    onClicked: Updates.later()
+                }
+                Button {
+                    id: nowButton
+                    text: "Restart now"
+                    primary: true
+                    onClicked: Updates.restartNow()
+                }
+            }
+        }
+
         PanelRow {
             id: updateRow
             Layout.fillWidth: true
-            visible: Updates.packages.length > 0 || Updates.updating
+            // While it runs, the step above says it all (ADR 0338).
+            visible: Updates.packages.length > 0 && !Updates.updating
             icon: "download"
             title: Updates.updating ? "Updating" : "Update now"
-            value: Updates.updating ? "" : Updates.packages.length + (Updates.packages.length === 1 ? " package" : " packages")
+            value: Updates.updating ? "" : Fmt.bytes(Updates.download) !== "" ? Fmt.bytes(Updates.download) : Updates.packages.length + (Updates.packages.length === 1 ? " package" : " packages")
             busy: Updates.updating
-            onActivated: Updates.update()
+            // ADR 0338: the update's own window shows what changes first.
+            onActivated: {
+                Ui.close();
+                Updates.openWindow();
+            }
         }
         PanelRow {
             id: restartRow
             Layout.fillWidth: true
-            visible: Updates.restart
+            visible: Updates.restart && Updates.restartLater
             icon: "power"
             title: "Restart"
             value: "Power panel"
@@ -198,7 +348,7 @@ FocusScope {
             Layout.fillWidth: true
             icon: "refresh"
             title: "Check again"
-            value: Updates.checking ? "Checking" : ""
+            value: Updates.checking ? "Checking" : Updates.checked && Updates.packages.length > 0 ? Qt.formatTime(Updates.checkedAt, "HH:mm") : ""
             busy: Updates.checking
             onActivated: Updates.check()
         }
@@ -208,39 +358,64 @@ FocusScope {
             Layout.topMargin: 6
             visible: Updates.packages.length > 0
             text: "Packages"
-            note: Updates.packages.length > 8 ? "first 8 of " + Updates.packages.length : ""
+            note: Updates.packages.length + (Updates.packages.length === 1 ? " package" : " packages")
         }
+        // Each package: its name, what changes (new, leaves, or the
+        // versions without their release), and what it downloads.
         Repeater {
-            model: Updates.packages.slice(0, 8)
+            model: root.allPackages ? Updates.packages : Updates.packages.slice(0, 8)
             Item {
                 required property var modelData
                 Layout.fillWidth: true
                 implicitHeight: 26
+                readonly property string what: Fmt.change(modelData)
                 Label {
                     id: pkgName
                     anchors.left: parent.left
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.min(implicitWidth, parent.width * 0.5)
+                    width: Math.min(implicitWidth, parent.width * 0.42)
                     text: modelData.name
                     small: true
+                    elide: Text.ElideRight
                     color: Theme.subtext
                 }
                 Label {
                     anchors.left: pkgName.right
-                    anchors.leftMargin: 12
-                    anchors.right: parent.right
+                    anchors.leftMargin: 10
+                    anchors.right: pkgSize.left
+                    anchors.rightMargin: 10
                     anchors.verticalCenter: parent.verticalCenter
                     horizontalAlignment: Text.AlignRight
-                    // A base package every Simurvan system has, added by
-                    // this update (ADR 0222).
-                    text: modelData.to !== "" ? modelData.from + " → " + modelData.to : modelData.added ? "new: every Simurvan system has it" : modelData.dropped ? "leaves: no longer part of every Simurvan system" : ""
+                    text: parent.what
                     small: true
                     elide: Text.ElideLeft
-                    font.family: Theme.font
-                    font.features: { "tnum": 1 }
+                    font.features: {
+                        "tnum": 1
+                    }
+                    color: parent.what === "new" ? Theme.accent : parent.what === "leaves" ? Theme.danger : Theme.muted
+                }
+                Label {
+                    id: pkgSize
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 58
+                    horizontalAlignment: Text.AlignRight
+                    text: Fmt.bytes(modelData.size)
+                    small: true
+                    font.features: {
+                        "tnum": 1
+                    }
                     color: Theme.muted
                 }
             }
+        }
+        PanelRow {
+            id: allRow
+            Layout.fillWidth: true
+            visible: Updates.packages.length > 8
+            icon: "layout-grid"
+            title: root.allPackages ? "Show fewer" : "Show all " + Updates.packages.length
+            onActivated: root.allPackages = !root.allPackages
         }
 
         SectionTitle {

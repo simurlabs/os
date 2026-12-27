@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (An update you can watch; ADR 0338)
+- Update now opens the update's own window in the middle of the screen: what changes and how big, then each package with its own download bar and a tick once installed, and the steps as a path.
+- Updates you can watch (ADR 0338): the panel says how big an update is and what each package changes, shows the step it is on with a bar (bytes downloaded, packages installed), and asks for a restart only after a new kernel, microcode or NVIDIA driver, with Later and Restart now. The shell starts again on its new files after the update, `simurvan restart shell` restarts it by hand, and Hyprland's config is read again after every transaction, so the "module not found" error after an update is gone.
+
 ### Added (The screen is its own menu; ADR 0337)
 
 - Keeping, putting back and setting screen changes now take turns: a change kept as its timer runs out stays kept, a keep that fails is still put back, and an old put back never undoes a new layout.

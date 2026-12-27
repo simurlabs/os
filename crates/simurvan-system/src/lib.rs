@@ -54,6 +54,7 @@ pub mod migrate;
 pub mod modules;
 pub mod pending;
 pub mod pkgfiles;
+pub mod progress;
 pub mod rollback;
 pub mod snapper;
 pub mod state;
