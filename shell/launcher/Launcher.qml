@@ -473,7 +473,6 @@ PanelWindow {
         if (Theme.reducedMotion) {
             card.opacity = 1;
             card.scale = 1;
-            dim.opacity = 1;
         } else
             reveal.restart();
         win.frequent = MenuText.frequent(Menu.items.filter(it => it.kind === "App"), Menu.used, Math.floor(Date.now() / 1000), 6);
@@ -497,31 +496,27 @@ PanelWindow {
         });
     }
 
-    // The reveal (ADR 0245): the card comes up from 97% of its size and
-    // the light dim follows, 200 ms on the render thread; nothing with
-    // reduced motion. It starts part of the way in, so the very first
-    // frame after the key already shows the menu.
+    // The reveal (ADR 0245, 0345): the card comes up from 98% of its size
+    // and most of its opacity in motionFast (110 ms) on the render thread;
+    // nothing with reduced motion. The dim is set at once, never faded: a
+    // full-screen fade repaints the whole screen on every frame of it,
+    // which on software rendering held the reveal to ~330 ms (ADR 0345).
+    // It starts most of the way in, so the very first frame after the key
+    // already shows the menu.
     ParallelAnimation {
         id: reveal
         OpacityAnimator {
             target: card
-            from: 0.4
+            from: 0.6
             to: 1
-            duration: Theme.motionSlow
+            duration: Theme.motionFast
             easing.type: Theme.curve
         }
         ScaleAnimator {
             target: card
-            from: 0.97
+            from: 0.98
             to: 1
-            duration: Theme.motionSlow
-            easing.type: Theme.curve
-        }
-        OpacityAnimator {
-            target: dim
-            from: 0
-            to: 1
-            duration: Theme.motionSlow
+            duration: Theme.motionFast
             easing.type: Theme.curve
         }
     }

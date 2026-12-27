@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The menu opens faster; ADR 0345)
+- The menu's reveal is the card's alone, in 110 ms instead of 200 ms, and the light dim behind it is set at once instead of faded: in the headless preview the menu is settled a median 208 ms after it opens instead of 331 ms (warm), and 301 ms instead of 401 ms on the first open (ADR 0345).
+
 ### Fixed (The ISO's program check; ADR 0343)
 - The ISO build reads each program's links inside the built root, so Quickshell's `qs` link no longer fails the program check on the build machine (ADR 0343).
 - The ISO build's font downloads retry any error for about a minute, so a moment of 503s from the release host no longer stops the build (ADR 0343).
