@@ -358,10 +358,5 @@ FocusScope {
                 }
             }
         }
-        KeyHints {
-            width: col.paneWidth
-            anchors.horizontalCenter: parent.horizontalCenter
-            hints: root.words !== "" ? [["\u2191\u2193", "Choose"], ["Enter", "Open"], ["Esc", "Close"]] : root.pick < 0 ? [["\u2191\u2193", "Section"], [Ui.rightToLeft ? "\u2190" : "\u2192", "Into"], ["Type", "Search"], ["Esc", "Close"]] : [["\u2191\u2193", "Choose"], ["Enter", "Open"], [Ui.rightToLeft ? "\u2192" : "\u2190", "Out"], ["Esc", "Close"]]
-        }
     }
 }
