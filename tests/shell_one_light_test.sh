@@ -199,6 +199,19 @@ sym = rd("shell/launcher/SymbolsView.qml")
 ok("Symbols: the chosen cell's edge is the glass edge, only with the keys",
    "border.width: (cell.chosen && Ui.keysShown) ? 1 : 0" in sym and "border.color: Theme.cursorEdge" in sym)
 
+# Review on #405 (round 3): the keys' look keeps the background under it,
+# as hover does: glass over the raised fill, never a bare 7% glass that
+# drops the button's own background.
+seg = rd("shell/components/Segmented.qml")
+bt = rd("shell/panels/pages/BluetoothPage.qml")
+snd = rd("shell/panels/pages/SoundPage.qml")
+ok("Segmented: keys and hover are one look over the raised fill",
+   "Ui.keysShown ? Theme.cursorFill" not in seg and "Qt.tint(Qt.alpha(Theme.raised, 0.75), Theme.glassHover)" in seg and "(root.activeFocus && Ui.keysShown) || (hover.containsMouse && !Ui.keysShown)" in seg)
+ok("Bluetooth cards: the keys tint the raised fill, as hover does",
+   "card.selected && Ui.keysShown ? Qt.tint(Qt.alpha(Theme.raised, 0.75), Theme.glassHover)" in bt)
+ok("Sound chips: keys and hover are one look",
+   "(chip.selected && Ui.keysShown) || (hov.hovered && !Ui.keysShown) ? Qt.alpha(Theme.raised, 0.9)" in snd)
+
 print(f"\n{passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
 PY
