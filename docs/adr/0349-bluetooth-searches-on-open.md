@@ -37,7 +37,14 @@ it had not started.
   alone.
 - A search BlueZ ends by itself while still wanted is started again after
   2 seconds, then twice as long each time up to 30 seconds; a search that
-  runs resets the wait.
+  runs resets the wait. A start BlueZ refuses without a word (an adapter
+  just turned on and not ready yet) is asked again on the same pauses: the
+  search counts as the service's own only once the adapter says it is
+  looking, and a start still on its way when the page closes is stopped
+  when it lands.
+- The last holder letting go stops every timer and clears the rest, so
+  closing the page while Bluetooth is off never leaves the next opening
+  unable to search.
 - Timeouts: a pairing that never reports its end holds the search at most
   60 seconds; a page left open searches for ten minutes and then rests,
   to save power, until it is opened again. The old 30 second look and the
