@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The System tab; ADR 0340)
+- The menu's Settings tab is now System: two columns: the sections (Connect, Look, Input and apps, Every day, Care) and the chosen section's settings, shown as the arrow lands, each with a word on how it stands now and a chevron where it opens more. Bar is a small screen you click or arrow to move the bar; Security, Updates and Fix a problem gather their actions in one place. Right goes in, Left comes out, Enter opens, and typing searches every setting, even the ones inside its pages.
+
 ### Added (The pickers, and one Esc; ADR 0342)
 - Clipboard, Emoji and the new Symbols are pickers: SUPER+V and SUPER+. open them alone, Tab goes to the next. Symbols has the half-space, guillemets, the Persian comma and question mark, arrows, dashes and signs; Enter types one, Shift+Enter copies it.
 - The menu's tabs are Apps, Settings, Install and Power, with Ctrl+1 to Ctrl+4. Esc closes the whole menu from any page; Backspace goes back one level once the search is empty.

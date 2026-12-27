@@ -173,6 +173,9 @@ PanelWindow {
         // list's apps and any package of the repositories.
         if (id === "install" && !Ui.menuPage.startsWith("install"))
             Ui.menuPage = "install";
+        // So is System's grid (ADR 0340).
+        if (id === "settings" && Ui.menuPage === "")
+            Ui.menuPage = "settings";
     }
     // Ctrl+1 to Ctrl+4: the tab of that number (ADR 0342); true when one.
     function digitTab(key) {
@@ -185,6 +188,13 @@ PanelWindow {
         Ui.menuPage = "";
         win.showTab(Menu.tabs[at].id);
         return true;
+    }
+    // The System tab with no page and no words is System's page: the
+    // words erased, System is back (review on #400). Settled after the
+    // change, so a Back that leaves the tab is seen first.
+    function settleSystem() {
+        if (win.open && !Ui.menuAlone && Ui.menuPage === "" && field.text === "" && win.tab === "settings")
+            Ui.menuPage = "settings";
     }
     function stepTab(step) {
         const n = Menu.tabs.length;
@@ -231,7 +241,7 @@ PanelWindow {
     }
     // The page open inside the card, if any.
     function pageItem() {
-        return Ui.menuPage === "clipboard" ? clipboardView.item : Ui.menuPage === "emoji" ? emojiView.item : Ui.menuPage === "symbols" ? symbolsView.item : Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
+        return Ui.menuPage === "clipboard" ? clipboardView.item : Ui.menuPage === "emoji" ? emojiView.item : Ui.menuPage === "symbols" ? symbolsView.item : Ui.menuPage === "settings" ? systemView.item : Ui.menuPage === "bar" ? barView.item : Ui.menuPage.startsWith("syslist:") ? sysListView.item : Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
     }
     // The keys go to a place of the menu (ADR 0255).
     function goZone(z) {
@@ -280,9 +290,16 @@ PanelWindow {
             Ui.launcherOpen = false;
             return;
         }
+        // Back from a page System opened (Appearance, Keyboard, Default
+        // apps, Bar, its lists): System again (review on #400).
+        if (Ui.menuFrom === "settings" && Ui.menuPage !== "settings") {
+            Ui.menuPage = "settings";
+            return;
+        }
         Ui.menuPage = "";
-        // Back from the Install tab's page: home, not an empty tab.
-        if (win.tab === "install")
+        // Back from the Install tab's page or System's: home, not an
+        // empty tab.
+        if (win.tab === "install" || win.tab === "settings")
             win.showTab("apps");
         win.zone = "search";
         field.input.forceActiveFocus();
@@ -328,8 +345,12 @@ PanelWindow {
     // and the keys go there with it; a page open inside the card closes
     // first, so the words are searched (ADR 0255).
     function searchFromStrip(event, closePage) {
-        if (closePage)
+        // Typing on the strip leaves the page for the search, whole, not
+        // one level back (review on #400).
+        if (closePage && Ui.menuAlone)
             win.closePage();
+        else if (closePage)
+            Ui.menuPage = "";
         win.goZone("search");
         if (win.types(event))
             field.input.insert(field.input.cursorPosition, event.text);
@@ -461,6 +482,8 @@ PanelWindow {
         win.allApps = g === "apps";
         if (win.tab === "install" && Ui.menuPage === "")
             Ui.menuPage = "install";
+        if (win.tab === "settings" && Ui.menuPage === "")
+            Ui.menuPage = "settings";
         win.homeAt = 0;
         win.zone = "search";
         // The keys' ring and hints show once a key moves (ADR 0208).
@@ -772,6 +795,42 @@ PanelWindow {
                         Component.onCompleted: forceActiveFocus()
                     }
                 }
+                // System (ADR 0340): its grid, the Bar page and its short
+                // lists; back from a page of it is System again.
+                Loader {
+                    id: systemView
+                    width: parent.width
+                    active: Ui.menuPage === "settings" && win.onThisScreen
+                    visible: active
+                    sourceComponent: SystemView {
+                        focus: true
+                        onBack: win.closePage()
+                        Component.onCompleted: forceActiveFocus()
+                    }
+                }
+                Loader {
+                    id: barView
+                    width: parent.width
+                    active: Ui.menuPage === "bar" && win.onThisScreen
+                    visible: active
+                    sourceComponent: BarView {
+                        focus: true
+                        onBack: win.closePage()
+                        Component.onCompleted: forceActiveFocus()
+                    }
+                }
+                Loader {
+                    id: sysListView
+                    width: parent.width
+                    active: Ui.menuPage.startsWith("syslist:") && win.onThisScreen
+                    visible: active
+                    sourceComponent: SysListView {
+                        focus: true
+                        list: Ui.menuPage.slice(8)
+                        onBack: win.closePage()
+                        Component.onCompleted: forceActiveFocus()
+                    }
+                }
                 Loader {
                     id: installView
                     width: parent.width
@@ -865,7 +924,10 @@ PanelWindow {
                         placeholder: win.tab === "apps" ? "Search apps, settings and actions" : "Search everything"
                         plain: true
                         forwardKeys: [keys]
-                        onTextChanged: win.refresh()
+                        onTextChanged: {
+                            win.refresh();
+                            Qt.callLater(win.settleSystem);
+                        }
                         onAccepted: win.activate()
                     }
                     Label {

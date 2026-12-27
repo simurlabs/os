@@ -95,7 +95,7 @@ for name, text in (("Clipboard", clip), ("Emoji", emv)):
 ok("0342: Install: Esc closes, Backspace in an empty search goes back", "if (k === Qt.Key_Escape) {\n            Ui.launcherOpen = false;" in inst and 'fromField && k === Qt.Key_Backspace && field.text === ""' in inst)
 ok("0342: Keyboard: Esc closes, Backspace closes the drawer then the page; Delete alone removes", "if (k === Qt.Key_Escape) {\n            Ui.launcherOpen = false;" in kb and "event.key === Qt.Key_Delete && many" in kb and "Qt.Key_Backspace) && many" not in kb)
 ok("0342 review: Keyboard's language search keeps Backspace for its words", 'k === Qt.Key_Backspace && search.text === ""' in kb)
-ok("0342 review: the hints say Backspace is back and Esc closes", '["Esc", "Close the menu"]' in dv and '["Esc", "Close the menu"]' in kb and '["Backspace", "Back"], ["Esc", "Close"]' in app and '["Esc", "Back"]' not in kb + dv + app)
+ok("0342: no page of the menu says Esc goes back; its foot hints are gone (Saman, ADR 0340)", '["Esc", "Back"]' not in kb + dv + app and "KeyHints" not in kb + dv + app)
 ok("0342 review: Symbols' grid scrolls above its footer, the chosen row kept in sight", "objectName: \"symbolsFlick\"" in sym and "anchors.bottom: foot.top" in sym and "flick.contentY = row.y" in sym)
 ok("0342 review: each symbol is a choice a screen reader names and presses", "Accessible.role: Accessible.Button" in sym and "Accessible.name: cell.modelData[1]" in sym and "Accessible.onPressAction: root.pick(group.index, cell.index, false)" in sym)
 ok("0342: Default apps: Esc closes, Backspace closes the drawer then the page", "if (k === Qt.Key_Escape) {\n            Ui.launcherOpen = false;" in dv and "} else if (k === Qt.Key_Backspace) {" in dv)

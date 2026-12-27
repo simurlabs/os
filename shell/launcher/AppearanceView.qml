@@ -70,13 +70,12 @@ FocusScope {
         width: parent.width
         spacing: 12
 
-        // Back to the search, the title, the key that reaches it.
+        // Back to the search, and the title alone (Saman).
         RowLayout {
             Layout.fillWidth: true
             spacing: 8
             IconButton { name: "chevron-left"; size: 18; label: "Back to the menu"; tabStop: true; onClicked: root.back() }
-            Label { text: "Appearance"; font.pixelSize: 16; strong: true }
-            Label { text: "in the Simurvan menu · SUPER+Space, then type"; small: true; color: Theme.muted; Layout.fillWidth: true }
+            Label { text: "Appearance"; font.pixelSize: 16; strong: true; Layout.fillWidth: true }
         }
 
         // The live picture's place; the picture itself stays in view
@@ -193,10 +192,6 @@ FocusScope {
             small: true
         }
 
-        KeyHints {
-            Layout.fillWidth: true
-            hints: [["Tab", "Next"], ["←→", "Choose"], ["Enter", "Keep"], ["Backspace", "Back"], ["Esc", "Close"]]
-        }
     }
 
     // Under the pinned picture, the card's own colour, so rows scrolling

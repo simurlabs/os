@@ -694,12 +694,18 @@ FocusScope {
         }
     }
 
-    KeyHints {
+    // Forget all asks first, in words: the only line at the foot, and
+    // only while it asks (no key hints, Saman).
+    Label {
         id: hints
         anchors.left: parent.left
         anchors.right: parent.right
         anchors.bottom: parent.bottom
-        visible: true
-        hints: root.clearing ? [["Shift+Delete", "Forget all but the pins"], ["Esc", "Keep them"]] : [["Enter", "Paste"], ["Shift+Enter", "Copy"], ["Alt+Enter", "Open"], ["Ctrl+P", "Pin"], ["Delete", "Forget"], ["Alt+1\u20139", "Paste a pin"]]
+        height: root.clearing ? implicitHeight : 0
+        visible: root.clearing
+        text: "Shift+Delete again forgets all but the pins \u00B7 Esc keeps them"
+        small: true
+        color: Theme.warning
+        elide: Text.ElideRight
     }
 }

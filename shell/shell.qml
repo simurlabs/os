@@ -178,8 +178,12 @@ ShellRoot {
             }
             Ui.page = "";
             const group = Menu.groups.some(g => g[0] === page);
-            Ui.menuGroup = group ? page : "";
+            // The page first: a group then opens its tab's own page (System,
+            // Install) with the menu open too (review on #400).
             Ui.menuPage = group ? "" : page;
+            // Asked again with the menu open, the same group still opens.
+            Ui.menuGroup = "";
+            Ui.menuGroup = group ? page : "";
             Ui.menuAlone = alone;
             Ui.launcherOpen = true;
         }
