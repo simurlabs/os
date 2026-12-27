@@ -38,6 +38,10 @@ Singleton {
     // reset when each run starts, so an old run's answer never acts again.
     property string runReboot: ""
     property bool runShell: false
+    // The run said its done line: its changes are kept (an update without
+    // snapshots that ends with problems keeps them too); an undone or
+    // stopped run says none.
+    property bool runDone: false
     // The update's own window, in the middle of the screen in use (ADR
     // 0338): opened by Update now, it shows what will change and how big
     // it is, then the update as it runs. `installed`: the packages done so
@@ -144,6 +148,7 @@ Singleton {
         root.clearMarks();
         root.runReboot = "";
         root.runShell = false;
+        root.runDone = false;
         root.finished = false;
         root.updating = true;
         updater.running = true;
@@ -171,6 +176,7 @@ Singleton {
         if (p.step === "done") {
             root.runReboot = p.reboot || "";
             root.runShell = p.shell === true;
+            root.runDone = true;
             return true;
         }
         if (p.step === "queue") {
@@ -283,9 +289,11 @@ Singleton {
             }
             if (code !== 0 && code !== 4) {
                 root.error = root.lastLine(updErr.text, "The update stopped; nothing was changed");
-                // Undone or stopped: nothing it ticked is installed
-                // (review on #397).
-                root.clearMarks();
+                // Undone or stopped (no done line): nothing it ticked is
+                // installed (review on #397). Kept with problems: the ticks
+                // stay, they are what changed.
+                if (!root.runDone)
+                    root.clearMarks();
                 return;
             }
             // ADR 0338: a restart only when the update says one is needed.

@@ -297,6 +297,15 @@ fn read_from(path: &Path, from: u64) -> Option<Vec<u8>> {
     Some(buf)
 }
 
+/// The whole lines at the start of `text`, read from a log: how many bytes
+/// they take, and what they say. The cut is found on the bytes, never on
+/// the decoded text (review on #397): a scriptlet's line in another
+/// encoding decodes longer, and the offset must stay a true file position.
+fn whole_lines(text: &[u8]) -> Option<(usize, String)> {
+    let end = text.iter().rposition(|&b| b == b'\n')?;
+    Some((end + 1, String::from_utf8_lossy(&text[..end]).into_owned()))
+}
+
 /// A watch on one step, from a thread of its own; it stops (and its last
 /// reading is said) when dropped.
 #[derive(Debug)]
@@ -389,13 +398,12 @@ pub fn watch_install(log: &Path) -> Option<Watch> {
         let Some(text) = read_from(&log, from) else {
             return;
         };
-        let new = String::from_utf8_lossy(&text);
         // Only whole lines: a line still being written waits.
-        let Some(end) = new.rfind('\n') else {
+        let Some((used, new)) = whole_lines(&text) else {
             return;
         };
         // Each package its own line, so the window ticks every one off.
-        for l in new[..end].lines() {
+        for l in new.lines() {
             if let Some(p) = alpm_done(l) {
                 done += 1;
                 if let Ok(mut t) = TOUCHED.lock() {
@@ -408,7 +416,7 @@ pub fn watch_install(log: &Path) -> Option<Watch> {
                 });
             }
         }
-        from += u64::try_from(end + 1).unwrap_or(0);
+        from += u64::try_from(used).unwrap_or(0);
     }))
 }
 
@@ -419,6 +427,17 @@ mod tests {
         reason = "a test fails loudly when its temp dir cannot be made"
     )]
     use super::*;
+
+    #[test]
+    fn a_log_line_in_another_encoding_keeps_the_offset_true() {
+        // Review on #397: Latin-1 from a scriptlet, then a package line.
+        let mut log = b"[ALPM-SCRIPTLET] caf\xe9 \xe9t\xe9\n".to_vec();
+        log.extend_from_slice(b"[ALPM] upgraded firefox (1 -> 2)\npartial");
+        let (used, text) = whole_lines(&log).expect("whole lines");
+        assert_eq!(used, log.len() - b"partial".len());
+        assert!(text.ends_with("[ALPM] upgraded firefox (1 -> 2)"));
+        assert!(whole_lines(b"no end yet").is_none());
+    }
 
     #[test]
     fn a_retry_counts_only_what_it_installs() {
