@@ -459,6 +459,7 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
+        Ui.key(event);
         const k = event.key;
         if (k === Qt.Key_Escape && root.cardOpen) {
             closeCard();
@@ -648,6 +649,7 @@ FocusScope {
                 // Screens left to right, as numbered.
                 readonly property var order: root.drafts.map((x, i) => i).sort((a, b) => (root.numbers[root.drafts[a].name] || 0) - (root.numbers[root.drafts[b].name] || 0))
                 Keys.onPressed: event => {
+                    Ui.key(event);
                     const k = event.key, shift = event.modifiers & Qt.ShiftModifier;
                     const dir = (k === Qt.Key_Left || k === Qt.Key_H) ? "left" : (k === Qt.Key_Right || k === Qt.Key_L) ? "right" : (k === Qt.Key_Up || k === Qt.Key_K) ? "up" : (k === Qt.Key_Down || k === Qt.Key_J) ? "down" : "";
                     if (shift && dir !== "") {
@@ -809,7 +811,7 @@ FocusScope {
                             width: chipRow.implicitWidth + 20
                             height: 30
                             radius: Theme.radiusSmall
-                            color: chosen ? Theme.accentSoft : (chipMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
+                            color: chosen && Ui.keysShown ? Theme.accentSoft : (chipMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
                             border.width: Theme.borderWidth
                             border.color: chosen ? Theme.accent : Theme.border
                             Row {
@@ -1475,6 +1477,7 @@ FocusScope {
         Accessible.description: root.scaleText(sr.value)
         Accessible.focusable: true
         Keys.onPressed: event => {
+            Ui.key(event);
             const k = event.key;
             if (k === Qt.Key_Left || k === Qt.Key_H || k === Qt.Key_Minus) {
                 sr.step(-1);
@@ -1567,6 +1570,7 @@ FocusScope {
         Accessible.description: cr.at >= 0 ? cr.options[cr.at][1] : ""
         Accessible.focusable: true
         Keys.onPressed: event => {
+            Ui.key(event);
             const k = event.key;
             if (k === Qt.Key_Left || k === Qt.Key_H || k === Qt.Key_Right || k === Qt.Key_L) {
                 const i = cr.at + ((k === Qt.Key_Left || k === Qt.Key_H) ? -1 : 1);

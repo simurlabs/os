@@ -116,7 +116,7 @@ EOF
 cat >"$work/imports/qs/services/Ui.qml" <<'EOF'
 pragma Singleton
 import QtQuick
-QtObject { property bool keysShown: false; property bool rightToLeft: false; property string installWords: ""; property bool launcherOpen: true; property string defaultsKind: "" }
+QtObject { property bool keysShown: false; function key(event, letters) { const k = event.key; if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Tab, Qt.Key_Backtab, Qt.Key_Home, Qt.Key_End, Qt.Key_PageUp, Qt.Key_PageDown].indexOf(k) >= 0 || letters === true && [Qt.Key_H, Qt.Key_J, Qt.Key_K, Qt.Key_L].indexOf(k) >= 0) keysShown = true; } function pointerMoved(p) {} property bool rightToLeft: false; property string installWords: ""; property bool launcherOpen: true; property string defaultsKind: "" }
 EOF
 cat >"$work/imports/qs/services/Installs.qml" <<'EOF'
 pragma Singleton

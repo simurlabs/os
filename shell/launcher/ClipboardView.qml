@@ -161,6 +161,7 @@ FocusScope {
     // A key that reaches the page itself (a button had the keys) does the
     // same, and one that types goes back to the search (Greptile on #388).
     Keys.onPressed: event => {
+        Ui.key(event);
         root.keys(event);
         if (!event.accepted && event.text !== "" && event.text.charCodeAt(0) >= 32 && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
             root.focusField();
@@ -184,7 +185,10 @@ FocusScope {
         placeholder: "Search what you copied"
         endInset: keptRow.width + 12
         input.Keys.priority: Keys.BeforeItem
-        input.Keys.onPressed: event => root.keys(event)
+        input.Keys.onPressed: event => {
+            Ui.key(event);
+            root.keys(event);
+        }
         Row {
             id: keptRow
             anchors.right: parent.right
@@ -217,6 +221,7 @@ FocusScope {
                 Accessible.focusable: true
                 Accessible.onPressAction: Clipboard.setPaused(!Clipboard.paused)
                 Keys.onPressed: event => {
+                    Ui.key(event);
                     if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
                         Clipboard.setPaused(!Clipboard.paused);
                         event.accepted = true;
@@ -343,6 +348,7 @@ FocusScope {
             required property int index
             readonly property var e: modelData.entry || null
             readonly property bool on: row.index === root.at
+            readonly property bool lit: row.on && Ui.keysShown
             width: list.width
             height: row.e ? 42 : (row.index === 0 ? 22 : 30)
             Label {
@@ -359,9 +365,9 @@ FocusScope {
                 visible: !!row.e
                 anchors.fill: parent
                 radius: Theme.radiusSmall
-                color: row.on ? Theme.cursorFill : ((rowMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent")
-                border.width: row.on || rowMouse.containsMouse ? 1 : 0
-                border.color: row.on ? Theme.cursorEdge : Theme.glassEdge
+                color: row.lit ? Theme.cursorFill : ((rowMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent")
+                border.width: row.lit || (rowMouse.containsMouse && !Ui.keysShown) ? 1 : 0
+                border.color: row.lit ? Theme.cursorEdge : Theme.glassEdge
             }
             KindTile {
                 id: tile

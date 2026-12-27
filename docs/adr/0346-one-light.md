@@ -45,3 +45,20 @@ on a fresh list, glided down from the list's top, the dark band.
 One light at a time everywhere the shell draws rows. The keys and the
 pointer are told apart by which has the light, not by colour. The search
 pill keeps its own focus edge (a field, not a row).
+
+## Note: one key rule, every cursor gated (review on #405)
+
+A child that accepts a key hides it from every ancestor, so no single
+scope can see every navigation key. Every key handler in the shell calls
+`Ui.key(event)` first instead: a moving key (arrows, Tab, Home, End, Page
+Up and Down, and h, j, k, l where no text field takes them) sets
+`Ui.keysShown`. It is one comparison per key press, with no timer and
+nothing per frame, and `tests/shell_one_light_test.sh` fails any handler
+that skips it. Every keyboard cursor fill (a list's chosen row, a chosen
+cell, a focused tile or chip) shows only while `Ui.keysShown`, and every
+hover look (fill, edge, text, opacity, scale, visibility) in the menu,
+the panels and their parts only while it is false, so one light holds
+after Down and a pointer move alike. A focused tool tile wears the
+hover's glass and 1px glass edge, not an accent ring. Button and
+IconButton also sit in windows outside the menu, so they report their own
+real pointer moves.

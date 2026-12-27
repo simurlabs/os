@@ -40,6 +40,7 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
+        Ui.key(event);
         const k = event.key;
         if (k === Qt.Key_Down && root.found.length > 0) {
             root.current = Math.min(root.current + 1, root.found.length - 1);

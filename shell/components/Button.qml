@@ -20,7 +20,7 @@ Rectangle {
     // ADR 0246: a filled, softly rounded button with no line around it,
     // a tone lighter under the pointer, dipping the moment it is pressed.
     radius: Theme.radiusSmall
-    color: primary ? Theme.accent : (danger ? Theme.dangerSoft : (mouse.containsMouse ? Qt.tint(Theme.raised, mouse.pressed ? Theme.glassPressed : Theme.glassHover) : Theme.raised))
+    color: primary ? Theme.accent : (danger ? Theme.dangerSoft : ((mouse.containsMouse && !Ui.keysShown) ? Qt.tint(Theme.raised, mouse.pressed ? Theme.glassPressed : Theme.glassHover) : Theme.raised))
     scale: mouse.pressed ? 0.97 : 1
     activeFocusOnTab: true
     // For a screen reader (audit UI-6): its words, or `label` when the
@@ -34,6 +34,7 @@ Rectangle {
     readonly property color ink: primary ? Theme.accentInk : (danger ? Theme.danger : Theme.text)
 
     Keys.onPressed: event => {
+        Ui.key(event);
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
             root.clicked(false); event.accepted = true;
         }
@@ -45,6 +46,6 @@ Rectangle {
         Icon { anchors.verticalCenter: parent.verticalCenter; visible: root.icon !== ""; name: root.icon; size: 16; color: root.ink }
         Label { anchors.verticalCenter: parent.verticalCenter; text: root.text; strong: root.primary; color: root.ink }
     }
-    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onPressed: root.pressed(); onClicked: { root.forceActiveFocus(); root.clicked(true); } }
+    MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onPositionChanged: m => Ui.pointerMoved(mapToItem(null, m.x, m.y)); onPressed: root.pressed(); onClicked: { root.forceActiveFocus(); root.clicked(true); } }
     FocusRing {}
 }

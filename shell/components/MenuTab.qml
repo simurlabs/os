@@ -33,7 +33,7 @@ Item {
         radius: Theme.radiusInner
         anchors.horizontalCenter: parent.horizontalCenter
         y: 2
-        color: root.active ? Theme.accent : press.pressed ? Theme.glassPressed : hover.hovered ? Theme.glassHover : "transparent"
+        color: root.active ? Theme.accent : press.pressed ? Theme.glassPressed : (hover.hovered && !Ui.keysShown) ? Theme.glassHover : "transparent"
         scale: press.pressed ? 0.94 : 1
         Behavior on color {
             ColorAnimation {
@@ -45,7 +45,7 @@ Item {
             name: root.icon
             size: 22
             weight: 2
-            color: root.active ? Theme.accentInk : hover.hovered ? Theme.text : Theme.subtext
+            color: root.active ? Theme.accentInk : (hover.hovered && !Ui.keysShown) ? Theme.text : Theme.subtext
         }
     }
     // The keyboard's ring, around the tile, a step out from it.

@@ -104,6 +104,7 @@ FocusScope {
         return true;
     }
     Keys.onPressed: event => {
+        Ui.key(event);
         if (root.act(event.key, (event.modifiers & Qt.ShiftModifier) !== 0))
             event.accepted = true;
     }
@@ -154,6 +155,7 @@ FocusScope {
                 summary.say(list[i].identity);
             }
             Keys.onPressed: event => {
+                Ui.key(event);
                 const k = event.key;
                 if (k === Qt.Key_Left || k === Qt.Key_H)
                     players.choose(players.at - 1);
@@ -437,7 +439,7 @@ FocusScope {
                     }
                 }
                 Rectangle {
-                    visible: Media.canSeek && (seekArea.containsMouse || line.dragging)
+                    visible: Media.canSeek && ((seekArea.containsMouse && !Ui.keysShown) || line.dragging)
                     anchors.verticalCenter: parent.verticalCenter
                     x: parent.width * line.shown - width / 2
                     width: 12

@@ -573,7 +573,10 @@ PanelWindow {
                             win.zone = "rail";
                             win.railAt = index;
                         }
-                        Keys.onPressed: event => win.railKey(event)
+                        Keys.onPressed: event => {
+                            Ui.key(event);
+                            win.railKey(event);
+                        }
                     }
                 }
             }
@@ -599,6 +602,7 @@ PanelWindow {
             // On a page inside the card: Ctrl+Tab and Ctrl+Shift+Tab still
             // move between the tabs (ADR 0255).
             Keys.onPressed: event => {
+                Ui.key(event);
                 if (Ui.menuPage === "")
                     return;
                 const ctrl = event.modifiers & Qt.ControlModifier;
@@ -942,6 +946,7 @@ PanelWindow {
             Item {
                 id: keys
                 Keys.onPressed: event => {
+                    Ui.key(event);
                     const rows = win.results;
                     const n = rows.length;
                     const ctrl = event.modifiers & Qt.ControlModifier;
@@ -1333,7 +1338,7 @@ PanelWindow {
                             width: row.isSum ? 40 : 34
                             height: width
                             radius: Theme.radiusSmall + 2
-                            color: row.isApp ? "transparent" : row.sel ? Theme.accentSoft : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06)
+                            color: row.isApp ? "transparent" : row.sel && (Ui.keysShown || !list.pointerOn) ? Theme.accentSoft : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06)
                             IconImage {
                                 anchors.centerIn: parent
                                 visible: row.isApp

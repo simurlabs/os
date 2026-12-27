@@ -63,7 +63,7 @@ for d, _, files in os.walk(os.path.join(root, "shell")):
             if re.search(r"(containsMouse|hovered)\s*\?\s*(Theme\.raised\b|Qt\.lighter\(Theme\.raised|Qt\.rgba\(Theme\.raised)", t):
                 own.append(os.path.relpath(os.path.join(d, f), root))
 ok("no page or view keeps a hover of its own (" + ", ".join(own) + ")" if own else "no page or view keeps a hover of its own", not own)
-ok("ToolTile: the keys' cursor is the accent's glass", "root.selected ? Theme.cursorFill" in rd("shell/components/ToolTile.qml"))
+ok("ToolTile: the keys' cursor is the pointer's glass (ADR 0346)", "readonly property bool lit: (selected && Ui.keysShown)" in rd("shell/components/ToolTile.qml"))
 
 ok("ADR 0298: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0298-the-shell-answers-in-glass.md"))
    and "0298-the-shell-answers-in-glass.md" in rd("docs/adr/README.md"))

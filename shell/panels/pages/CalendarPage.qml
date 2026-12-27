@@ -98,6 +98,7 @@ FocusScope {
     readonly property bool away: !same(chosen, today)
 
     Keys.onPressed: event => {
+        Ui.key(event);
         const k = event.key;
         if (k === Qt.Key_Left || k === Qt.Key_H)
             byDays(-1);
@@ -304,7 +305,7 @@ FocusScope {
                             height: grid.tile
                             radius: Theme.radiusSmall
                             visible: day.inMonth
-                            color: day.isToday ? Theme.accent : day.isChosen ? Theme.raised : dayMouse.containsMouse ? Qt.tint(Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.32), Theme.glassHover) : Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.32)
+                            color: day.isToday ? Theme.accent : day.isChosen ? Theme.raised : (dayMouse.containsMouse && !Ui.keysShown) ? Qt.tint(Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.32), Theme.glassHover) : Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.32)
                             Behavior on color {
                                 ColorAnimation {
                                     duration: Theme.motion

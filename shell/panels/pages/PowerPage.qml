@@ -71,6 +71,7 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
+        Ui.key(event);
         const k = event.key;
         if (k === Qt.Key_L)
             root.act("lock");

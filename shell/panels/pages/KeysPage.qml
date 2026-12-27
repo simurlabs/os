@@ -90,6 +90,7 @@ FocusScope {
     Item {
         id: catcher
         Keys.onPressed: event => {
+            Ui.key(event);
             const k = event.key;
             const mods = {
                 super: (event.modifiers & Qt.MetaModifier) !== 0,

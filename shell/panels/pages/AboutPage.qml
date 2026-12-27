@@ -97,6 +97,7 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
+        Ui.key(event);
         if (event.key === Qt.Key_C) {
             root.copy();
             event.accepted = true;

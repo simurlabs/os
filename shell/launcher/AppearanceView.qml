@@ -21,6 +21,7 @@ FocusScope {
     // the menu's tabs: the window alone would start again from its first
     // control (ADR 0255).
     Keys.onPressed: event => {
+        Ui.key(event);
         // Backspace goes back to the menu, one level (ADR 0342); a field
         // with words keeps it for erasing.
         if (event.key === Qt.Key_Backspace && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {

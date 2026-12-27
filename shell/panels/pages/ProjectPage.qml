@@ -167,6 +167,7 @@ FocusScope {
     Item {
         id: catcher
         Keys.onPressed: event => {
+            Ui.key(event);
             const k = event.key;
             const plain = !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier));
             Ui.keysShown = true;

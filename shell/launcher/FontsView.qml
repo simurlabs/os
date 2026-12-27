@@ -77,6 +77,7 @@ FocusScope {
         event.accepted = true;
     }
     Keys.onPressed: event => {
+        Ui.key(event);
         root.keys(event);
         // A key that types goes to the search.
         if (!event.accepted && event.text !== "" && event.text.charCodeAt(0) > 32 && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
@@ -114,7 +115,10 @@ FocusScope {
         // The search's keys, before it edits: the arrows, Enter and Esc.
         Item {
             id: fieldKeys
-            Keys.onPressed: event => root.keys(event)
+            Keys.onPressed: event => {
+                Ui.key(event);
+                root.keys(event);
+            }
         }
         Rectangle {
             Layout.fillWidth: true
@@ -138,7 +142,7 @@ FocusScope {
                         width: rowsCol.width
                         height: 50
                         radius: Theme.radiusInner
-                        color: row.chosen ? Theme.cursorFill : (rowMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
+                        color: row.chosen && Ui.keysShown ? Theme.cursorFill : (rowMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
                         Accessible.role: Accessible.RadioButton
                         Accessible.name: row.modelData.family
                         Accessible.checked: row.used

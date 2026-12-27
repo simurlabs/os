@@ -280,8 +280,10 @@ FocusScope {
             return;
         event.accepted = true;
     }
-    Keys.onPressed: event => root.keys(event, false)
-
+    Keys.onPressed: event => {
+        Ui.key(event);
+        root.keys(event, false);
+    }
     // The page itself takes the keys (a row's click): the control that had
     // them lets go first, else the scope hands them straight back to it.
     function takeKeys() {
@@ -358,7 +360,10 @@ FocusScope {
                 // text's own (Left and Right move in the words).
                 Item {
                     id: keyTap
-                    Keys.onPressed: event => root.keys(event, true)
+                    Keys.onPressed: event => {
+                        Ui.key(event);
+                        root.keys(event, true);
+                    }
                 }
             }
         }
@@ -734,6 +739,7 @@ FocusScope {
                             yes.forceActiveFocus();
                     }
                     Keys.onPressed: event => {
+                        Ui.key(event);
                         Ui.keysShown = true;
                         if (event.key === Qt.Key_Escape) {
                             root.closeSheet();

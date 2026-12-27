@@ -166,6 +166,7 @@ FocusScope {
         afterClose.restart();
     }
     Keys.onPressed: event => {
+        Ui.key(event);
         const n = root.shown.length;
         if (event.key === Qt.Key_Escape) {
             root.done();

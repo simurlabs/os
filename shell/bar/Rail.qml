@@ -107,6 +107,7 @@ Scope {
             anchors.fill: parent
             focus: true
             Keys.onPressed: event => {
+                Ui.key(event);
                 const n = Projects.list.length + 1;   // + "Add a project"
                 const k = event.key;
                 if (k === Qt.Key_Escape) Ui.switcher = false;

@@ -152,6 +152,7 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
+        Ui.key(event);
         if (!root.on) return;
         if (event.key === Qt.Key_S) { if (adapter.discovering) root.stopLooking(); else root.look(); event.accepted = true; }
         else if (event.key === Qt.Key_V) { adapter.discoverable = !adapter.discoverable; event.accepted = true; }
@@ -291,6 +292,7 @@ FocusScope {
                 typed.text = "";
             }
             Keys.onPressed: event => {
+                Ui.key(event);
                 if (event.key === Qt.Key_Escape) { ask.no(); event.accepted = true; }
                 else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { ask.yes(); event.accepted = true; }
             }
@@ -452,6 +454,7 @@ FocusScope {
         Accessible.name: device ? device.name : ""
         Accessible.description: device ? (root.word(device) + (device.connected && device.batteryAvailable ? " battery " + Bt.percent(device.battery) + "%" : "")) : ""
         Keys.onPressed: event => {
+            Ui.key(event);
             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { root.activate(device); event.accepted = true; }
             else if (event.key === Qt.Key_T && device.paired) { device.trusted = !device.trusted; event.accepted = true; }
             else if ((event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) && device.paired) {
@@ -492,7 +495,7 @@ FocusScope {
             z: -2
             anchors.fill: parent
             radius: Theme.radiusInner
-            color: card.selected ? Theme.accentSoft : Qt.alpha(Theme.raised, 0.75)
+            color: card.selected && Ui.keysShown ? Theme.accentSoft : Qt.alpha(Theme.raised, 0.75)
             border.color: card.armed ? Theme.danger : card.selected ? Theme.accent : Qt.alpha(Theme.border, 0.9)
             border.width: card.selected || card.armed ? 1.5 : 1
             Behavior on color { ColorAnimation { duration: Theme.motion } }

@@ -145,6 +145,7 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
+        Ui.key(event);
         if (event.key === Qt.Key_C && !(event.modifiers & Qt.ControlModifier)) {
             root.clearAll();
             event.accepted = true;
@@ -434,9 +435,16 @@ FocusScope {
             root.chosenKey = modelData.key
 
         // Nothing moves sideways, and the keyboard stays (ADR 0200).
-        Keys.onLeftPressed: event => event.accepted = true
-        Keys.onRightPressed: event => event.accepted = true
+        Keys.onLeftPressed: event => {
+            Ui.key(event);
+            event.accepted = true;
+        }
+        Keys.onRightPressed: event => {
+            Ui.key(event);
+            event.accepted = true;
+        }
         Keys.onPressed: event => {
+            Ui.key(event);
             const k = event.key;
             if (k === Qt.Key_Return || k === Qt.Key_Enter)
                 Notifications.activate(note.modelData.key);
@@ -641,6 +649,7 @@ FocusScope {
         onActiveFocusChanged: if (activeFocus)
             dnd.at = dnd.currentAt
         Keys.onPressed: event => {
+            Ui.key(event);
             const k = event.key;
             if (k === Qt.Key_Left || k === Qt.Key_H)
                 dnd.at = Math.max(0, dnd.at - 1);
@@ -706,7 +715,7 @@ FocusScope {
                     radius: Theme.radiusSmall
                     // Fills only: the one in use takes the accent, the
                     // keyboard's a soft accent, the rest a quiet fill.
-                    color: on ? Theme.accent : cursor ? Qt.tint(Theme.raised, Theme.cursorFill) : dnd.selected || (chipHover.hovered && !Ui.keysShown) ? Qt.tint(Theme.raised, Theme.glassHover) : Theme.raised
+                    color: on ? Theme.accent : cursor && Ui.keysShown ? Qt.tint(Theme.raised, Theme.cursorFill) : (dnd.selected && Ui.keysShown) || (chipHover.hovered && !Ui.keysShown) ? Qt.tint(Theme.raised, Theme.glassHover) : Theme.raised
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: modelData.text
                     Accessible.checked: on

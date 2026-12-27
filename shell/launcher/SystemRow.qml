@@ -19,7 +19,7 @@ Rectangle {
 
     height: 44
     radius: Theme.radiusSmall
-    color: row.lit ? Theme.cursorFill : (mouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : row.chosen ? Qt.alpha(Theme.text, 0.04) : "transparent"
+    color: row.lit && Ui.keysShown ? Theme.cursorFill : (mouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : row.chosen ? Qt.alpha(Theme.text, 0.04) : "transparent"
     Behavior on color {
         ColorAnimation {
             duration: Theme.motionFast

@@ -29,6 +29,16 @@ Singleton {
         if (!first)
             keysShown = false;
     }
+    // Every key handler in the shell calls this first (ADR 0346): a key
+    // that moves hands the light to the keys whichever child takes it,
+    // since a child that accepts a key hides it from every ancestor. One
+    // comparison per key press, nothing per frame. `letters` is true where
+    // h, j, k and l move too (no text field takes them there).
+    function key(event, letters) {
+        const k = event.key;
+        if (k === Qt.Key_Left || k === Qt.Key_Right || k === Qt.Key_Up || k === Qt.Key_Down || k === Qt.Key_Tab || k === Qt.Key_Backtab || k === Qt.Key_Home || k === Qt.Key_End || k === Qt.Key_PageUp || k === Qt.Key_PageDown || letters === true && (k === Qt.Key_H || k === Qt.Key_J || k === Qt.Key_K || k === Qt.Key_L))
+            keysShown = true;
+    }
     // The page a sub-page returns to with Esc, or "" to close.
     property string parentPage: ""
     property bool switcher: false

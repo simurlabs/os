@@ -140,6 +140,7 @@ FocusScope {
         event.accepted = true;
     }
     Keys.onPressed: event => {
+        Ui.key(event);
         root.keys(event);
         if (!event.accepted && event.text !== "" && event.text.charCodeAt(0) >= 32 && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
             root.focusField();
@@ -160,7 +161,10 @@ FocusScope {
         placeholder: "Search emoji"
         endInset: toneRow.width + 16
         input.Keys.priority: Keys.BeforeItem
-        input.Keys.onPressed: event => root.keys(event)
+        input.Keys.onPressed: event => {
+            Ui.key(event);
+            root.keys(event);
+        }
         Row {
             id: toneRow
             anchors.right: parent.right
@@ -251,7 +255,7 @@ FocusScope {
                     text: tab.modelData === "recent" ? "" : Logic.groupIcon(Emoji.groups[tab.modelData])
                     font.family: "Noto Color Emoji"
                     font.pixelSize: 18
-                    opacity: tab.on || tabMouse.containsMouse ? 1 : 0.45
+                    opacity: tab.on || (tabMouse.containsMouse && !Ui.keysShown) ? 1 : 0.45
                 }
                 MouseArea {
                     id: tabMouse
@@ -311,7 +315,7 @@ FocusScope {
                         width: Math.min(parent.width, parent.height) - 6
                         height: width
                         radius: Theme.radiusSmall
-                        color: c.on ? Theme.cursorFill : ((cellMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent")
+                        color: c.on && Ui.keysShown ? Theme.cursorFill : ((cellMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent")
                         border.width: c.on ? 1 : 0
                         border.color: Theme.cursorEdge
                     }
@@ -320,7 +324,7 @@ FocusScope {
                         text: Logic.shown(c.modelData.item, Emoji.tone)
                         font.family: "Noto Color Emoji"
                         font.pixelSize: Math.round(root.cell * 0.42)
-                        scale: cellMouse.containsMouse && !Theme.reducedMotion ? 1.12 : 1
+                        scale: (cellMouse.containsMouse && !Ui.keysShown) && !Theme.reducedMotion ? 1.12 : 1
                         Behavior on scale {
                             enabled: !Theme.reducedMotion
                             NumberAnimation {

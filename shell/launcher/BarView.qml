@@ -19,6 +19,7 @@ FocusScope {
         Ui.setBarEdge(edge);
     }
     Keys.onPressed: event => {
+        Ui.key(event);
         Ui.keysShown = true;
         // The edges are the screen's own, drawn where they are in any
         // language: the arrows are too (review on #400).

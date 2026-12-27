@@ -29,7 +29,7 @@ Rectangle {
     // ADR 0286: a well with a hairline; the chosen option a bright pill
     // that glides to the next choice. Chosen by the keyboard: a quiet warm
     // fill, no ring (ADR 0200 rule 3, ADR 0202).
-    color: apart ? "transparent" : (activeFocus ? Theme.accentSoft : Qt.alpha(Theme.raised, 0.75))
+    color: apart ? "transparent" : (activeFocus && Ui.keysShown ? Theme.accentSoft : Qt.alpha(Theme.raised, 0.75))
     border.width: apart ? 0 : 1
     border.color: Qt.alpha(Theme.border, 0.9)
     Behavior on color {
@@ -48,6 +48,7 @@ Rectangle {
     // In a right-to-left page the options are drawn mirrored: Left goes to
     // the next one, Right to the one before (ADR 0255).
     Keys.onPressed: event => {
+        Ui.key(event);
         const i = index();
         const back = event.key === Qt.Key_H || (event.key === (root.LayoutMirroring.enabled ? Qt.Key_Right : Qt.Key_Left));
         const fwd = event.key === Qt.Key_L || (event.key === (root.LayoutMirroring.enabled ? Qt.Key_Left : Qt.Key_Right));
@@ -108,9 +109,9 @@ Rectangle {
                     visible: root.apart
                     anchors.fill: parent
                     radius: Theme.radiusSmall
-                    color: opt.chosen ? Theme.accent : (root.activeFocus ? Theme.accentSoft : hover.containsMouse ? Qt.tint(Qt.alpha(Theme.raised, 0.75), Theme.glassHover) : Qt.alpha(Theme.raised, 0.75))
+                    color: opt.chosen ? Theme.accent : (root.activeFocus && Ui.keysShown ? Theme.accentSoft : (hover.containsMouse && !Ui.keysShown) ? Qt.tint(Qt.alpha(Theme.raised, 0.75), Theme.glassHover) : Qt.alpha(Theme.raised, 0.75))
                     border.width: opt.chosen ? 0 : 1
-                    border.color: hover.containsMouse ? Theme.glassEdge : Qt.alpha(Theme.border, 0.9)
+                    border.color: (hover.containsMouse && !Ui.keysShown) ? Theme.glassEdge : Qt.alpha(Theme.border, 0.9)
                     Behavior on color {
                         ColorAnimation {
                             duration: Theme.motion / 2
@@ -130,14 +131,14 @@ Rectangle {
                         visible: modelData.icon !== undefined
                         name: modelData.icon || ""
                         size: 16
-                        color: parent.parent.chosen ? Theme.base : (hover.containsMouse ? Theme.text : Theme.subtext)
+                        color: parent.parent.chosen ? Theme.base : ((hover.containsMouse && !Ui.keysShown) ? Theme.text : Theme.subtext)
                     }
                     Label {
                         anchors.verticalCenter: parent.verticalCenter
                         text: modelData.label
                         font.pixelSize: 13
                         strong: parent.parent.chosen
-                        color: parent.parent.chosen ? Theme.base : (hover.containsMouse ? Theme.text : Theme.subtext)
+                        color: parent.parent.chosen ? Theme.base : ((hover.containsMouse && !Ui.keysShown) ? Theme.text : Theme.subtext)
                     }
                 }
                 MouseArea {

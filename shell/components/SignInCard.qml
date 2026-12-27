@@ -11,14 +11,15 @@ Rectangle {
     radius: Theme.radiusSmall
     // The panel's soft glass (ADR 0297, 0298): the text's colour, faint,
     // edged a little brighter; a touch more under the pointer.
-    // Chosen by the keys, the accent's glass and edge, as every row (Feel).
-    color: activeFocus ? Theme.cursorFill : hover.hovered ? Qt.alpha(Theme.text, 0.08) : Qt.alpha(Theme.text, 0.045)
+    // ADR 0346: chosen by the keys, the pointer's own glass and edge.
+    color: (activeFocus && Ui.keysShown) || (hover.hovered && !Ui.keysShown) ? Theme.cursorFill : Qt.alpha(Theme.text, 0.045)
     border.width: 1
-    border.color: activeFocus ? Qt.alpha(Theme.accent, 0.35) : hover.hovered ? Theme.glassEdge : Qt.alpha(Theme.text, 0.12)
+    border.color: (activeFocus && Ui.keysShown) || (hover.hovered && !Ui.keysShown) ? Theme.glassEdge : Qt.alpha(Theme.text, 0.12)
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: "Sign in to use the internet, " + Portal.place
     Keys.onPressed: event => {
+        Ui.key(event);
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
             Portal.open();
             event.accepted = true;

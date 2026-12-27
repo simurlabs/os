@@ -53,6 +53,7 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
+        Ui.key(event);
         const k = event.key;
         const step = (event.modifiers & Qt.ShiftModifier) ? 1 : 5;
         if (k === Qt.Key_Right || k === Qt.Key_L) { set(value + step); event.accepted = true; }

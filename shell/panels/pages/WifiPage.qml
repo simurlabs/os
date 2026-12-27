@@ -88,6 +88,7 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
+        Ui.key(event);
         if (event.key === Qt.Key_R && !root.typing) {
             Status.scan(true);
             event.accepted = true;
