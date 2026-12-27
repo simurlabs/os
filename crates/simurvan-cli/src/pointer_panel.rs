@@ -482,4 +482,21 @@ mod tests {
         );
         assert!(first_option(&TAP_TO_CLICK, |_| Err(ExitCode::from(EXIT_FAILED))).is_err());
     }
+
+    #[test]
+    fn a_touchpad_turned_off_is_still_known_when_the_list_hides_it() {
+        let file = format!(
+            "x\n{BEGIN}\nhl.config({{}})\nhl.device({{ name = \"pad \\\"one\\\"\", enabled = false }})\n{END}\n"
+        );
+        assert_eq!(kept_pads(&file), vec!["pad \"one\"".to_string()]);
+        // Hyprland may drop a disabled device from its list: the kept name
+        // still counts, so the row stays and turning it on reaches it.
+        assert_eq!(known_pads(Vec::new(), &file), vec!["pad \"one\"".to_string()]);
+        assert_eq!(
+            known_pads(vec!["pad \"one\"".into(), "b".into()], &file),
+            vec!["pad \"one\"".to_string(), "b".to_string()]
+        );
+        assert!(kept_pads("no block").is_empty());
+    }
+
 }
