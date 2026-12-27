@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell
 import Quickshell.Bluetooth
 import qs.services
 import qs.components
@@ -19,11 +20,14 @@ BarCell {
     letter: "B"
     label: "Bluetooth, " + (!on ? "off" : connected > 0 ? connected + " connected" : adapter.discovering ? "searching" : "on")
     BluetoothIcon {
+        tall: Theme.barGlyphTall
         on: root.on
         connected: root.connected > 0
         searching: root.on && root.adapter.discovering
         size: Theme.barIcon
         fit: true
+        // Snapped on the screen's own pixels (ADR 0347).
+        ratio: QsWindow.window && QsWindow.window.devicePixelRatio > 0 ? QsWindow.window.devicePixelRatio : 1
         color: root.ink
     }
 }

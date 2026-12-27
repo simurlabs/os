@@ -61,7 +61,7 @@ PanelWindow {
     }
     onOnThisScreenChanged: syncDecks()
     Component.onCompleted: syncDecks()
-    readonly property int barHeight: Layers.bar.height || 34
+    readonly property int barHeight: Layers.bar.height || 32
 
     WlrLayershell.namespace: "simurvan-notifications"
     WlrLayershell.layer: WlrLayer.Overlay
