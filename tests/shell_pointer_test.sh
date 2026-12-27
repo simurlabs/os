@@ -74,6 +74,35 @@ ok("get reads tap to click through the fallback", "first_option(&TAP_TO_CLICK, o
 tr = pv[pv.index("component ToggleRow"):]
 ok("a switch has no side arrows: only Enter, Space or a click flips it (Saman 2026-12-27)", "steps: true" not in tr and "onStepped" not in tr and "onActivated: flip()" in tr)
 ok("no number radius and no hard-coded colours", not re.search(r'^\s*radius: [0-9]', pv, re.M) and not re.search(r'"#[0-9a-fA-F]{3,8}"', pv))
+import json, subprocess
+acts = {a["id"]: a for a in json.loads(read("system/usr/share/simurvan/actions.json"))["actions"]}
+mp = acts.get("menu:pointer", {})
+ok("the menu has Touchpad, in Setup (review on #403)", mp.get("title") == "Touchpad" and mp.get("group") == "setup" and mp.get("icon") == "touchpad")
+ok("Touchpad is found by the pointer words", all(w in mp.get("words", "").split() for w in ["touchpad", "mouse", "pointer", "scrolling", "tap", "speed"]))
+ok("a menu: action opens its page, so menu:pointer opens the Touchpad page",
+   'if (kind === "menu") {' in read("shell/services/Menu.qml") and 'Ui.menuPage = name;' in read("shell/services/Menu.qml") and 'Ui.menuPage === "pointer"' in L)
+# The menu's own search over every action: the pointer words find
+# Touchpad first, and never Keyboard.
+js = r"""
+const fs = require("fs"), vm = require("vm");
+const [mt, acts] = process.argv.slice(1);
+const ctx = {}; vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(mt, "utf8").replace(/^\.pragma library\s*$/m, ""), ctx);
+const items = JSON.parse(fs.readFileSync(acts, "utf8")).actions.filter(a => a.group).map(a => ({ id: a.id, title: a.title, words: a.words || "" }));
+const index = ctx.indexed(items, {});
+const lang = { layouts: {}, latin: {}, mine: [], why: {} };
+const out = {};
+for (const w of ["touchpad", "mouse", "scrolling", "pointer"]) out[w] = ctx.rank(index, w, {}, 1e9, 5, lang).map(x => x.id);
+console.log(JSON.stringify(out));
+"""
+try:
+    got = json.loads(subprocess.run(["node", "-e", js, os.path.join(root, "shell/services/MenuText.js"), os.path.join(root, "system/usr/share/simurvan/actions.json")],
+                                    capture_output=True, text=True, check=True).stdout)
+except Exception as e:
+    got = {}; print("node:", e)
+for w in ["touchpad", "mouse", "scrolling", "pointer"]:
+    r = got.get(w, [])
+    ok(f"the menu's search for {w} finds Touchpad first, not Keyboard", r[:1] == ["menu:pointer"] and "menu:keyboard" not in r)
 print(f"shell pointer: {passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
 PY

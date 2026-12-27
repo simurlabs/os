@@ -95,8 +95,10 @@ ok("ADR 0227: the add chip draws a 22 px line icon, stroke 2", re.search(r'name:
 mk = acts.get("menu:keyboard", {})
 pk = acts.get("panel:keyboard", {})
 ok("ADR 0227: Setup, Keyboard opens the settings in the menu", mk.get("group") == "setup" and mk.get("title") == "Keyboard" and mk.get("icon") == "languages")
-ok("ADR 0227: the menu finds it by keyboard, layout, typing, Persian, touchpad, mouse",
-   all(w in (mk.get("title", "") + " " + mk.get("words", "")).lower().split() for w in ["keyboard", "layout", "typing", "persian", "farsi", "touchpad", "mouse", "repeat"]))
+ok("ADR 0227: the menu finds it by keyboard, layout, typing, Persian",
+   all(w in (mk.get("title", "") + " " + mk.get("words", "")).lower().split() for w in ["keyboard", "layout", "typing", "persian", "farsi", "repeat"]))
+ok("ADR 0344: the pointer words left Keyboard for Touchpad (review on #403)",
+   not any(w in mk.get("words", "").lower().split() for w in ["touchpad", "mouse", "pointer", "scrolling", "tap", "speed"]))
 ok("ADR 0227: the bar's panel keeps its key and leaves the menu's groups",
    pk.get("key") == ["SUPER", "CTRL", "K"] and pk.get("do") == "shell:toggle keyboard" and "group" not in pk)
 ok("ADR 0227: the menu builds the page only while open, in its own card",

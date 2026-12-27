@@ -474,6 +474,40 @@ Item {
             sysLoader.item.pick = -1;
         }
 
+        // A row found by its title, as drawn in the right column.
+        function rowTitled(item, title) {
+            for (let i = 0; i < item.children.length; i++) {
+                const c = item.children[i];
+                if (c.title === title && c.chevron !== undefined && c.visible)
+                    return c;
+                const r = rowTitled(c, title);
+                if (r)
+                    return r;
+            }
+            return null;
+        }
+
+        function test_5b2_a_clicked_row_is_the_one_back_returns_to() {
+            const v = openSystem();
+            v.chooseSection(3);
+            compare(v.pick, -1, "the section chosen, no row yet");
+            const row = rowTitled(v, "Terminal");
+            verify(row !== null, "Terminal is drawn in Default apps");
+            waitForRendering(v);
+            mouseClick(row);
+            compare(Ui.menuPage, "defaults", "a click on a kind: the Default apps page");
+            tryVerify(() => defaultsLoader.item !== null && defaultsLoader.item.drawer === "terminal", 2000, "with that kind's drawer open");
+            tryVerify(() => defaultsLoader.item.Window.activeFocusItem && defaultsLoader.item.Window.activeFocusItem.isApp === true, 2000, "the keys in the drawer");
+            keyClick(Qt.Key_Backspace);
+            compare(defaultsLoader.item.drawer, "", "Backspace: the drawer closes");
+            keyClick(Qt.Key_Backspace);
+            compare(Ui.menuPage, "settings", "Backspace again: System");
+            tryVerify(() => sysLoader.item !== null && sysLoader.item.activeFocus, 2000);
+            compare(sysLoader.item.sec, 3, "on the section clicked in");
+            compare(sysLoader.item.pick, 1, "and on the row clicked (review on #403)");
+            sysLoader.item.pick = -1;
+        }
+
         function test_5c_typing_finds_the_kinds_with_their_path() {
             const v = openSystem();
             v.focusField();
