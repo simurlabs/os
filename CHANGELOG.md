@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (The ISO's program check; ADR 0343)
+- The ISO build reads each program's links inside the built root, so Quickshell's `qs` link no longer fails the program check on the build machine (ADR 0343).
+
 ### Added (The Fonts room; ADR 0339)
 - System's Look section has Fonts: one search and one list of the fonts that can write the whole interface (Latin, proportional, a Regular and a Bold), each in its own face, New for one installed since you last looked, a tick on the system font; Enter sets it. The code font stays JetBrains Mono and Persian falls back to Vazirmatn. `simurvan font list` and `simurvan font set`.
 

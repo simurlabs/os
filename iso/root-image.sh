@@ -269,13 +269,43 @@ root_image_guard() {
     return "$bad"
 }
 
+# root_executable TREE PATH: PATH is an executable file of the built root
+# TREE, its links followed inside TREE (ADR 0343). A link's absolute
+# target is a path of the built root, never of the machine building it:
+# Quickshell installs /usr/bin/qs -> /usr/bin/quickshell, which a test of
+# "$tree/usr/bin/qs" read on the build container, where no quickshell is.
+# At most 40 links, as the kernel allows, so a loop ends.
+root_executable() {
+    local tree=$1 path=$2 hops=0 target
+    while [[ -L $tree$path ]]; do
+        ((++hops > 40)) && return 1
+        target=$(readlink -- "$tree$path") || return 1
+        if [[ $target == /* ]]; then
+            path=$target
+        else
+            path=${path%/*}/$target
+        fi
+    done
+    # Its folders may be links too (/bin -> usr/bin on Arch): read them
+    # inside the tree the same way.
+    local dir=${path%/*} base=${path##*/}
+    if [[ -n $dir && $dir != "$path" ]] && [[ -L $tree$dir ]]; then
+        target=$(readlink -- "$tree$dir") || return 1
+        [[ $target == /* ]] || target=${dir%/*}/$target
+        ((++hops > 40)) && return 1
+        root_executable "$tree" "$target/$base"
+        return
+    fi
+    [[ -f $tree$path && -x $tree$path ]]
+}
+
 root_programs() {
     local tree=$1 table=$2 prog pkg by missing=0
     [[ -d $tree/usr/bin ]] || { printf 'root-programs: no %s/usr/bin\n' "$tree" >&2; return 1; }
     [[ -f $table ]] || { printf 'root-programs: no %s\n' "$table" >&2; return 1; }
     while IFS=$'\t' read -r prog pkg by; do
         [[ -z $prog || $prog == \#* ]] && continue
-        if [[ ! -x $tree/usr/bin/$prog ]]; then
+        if ! root_executable "$tree" "/usr/bin/$prog"; then
             printf 'root-programs: %s (from %s, through %s) is not in the built root\n' "$prog" "$pkg" "$by" >&2
             missing=$((missing + 1))
         fi
