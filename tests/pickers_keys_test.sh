@@ -279,7 +279,20 @@ Item {
             keyClick(Qt.Key_Down);
             keyClick(Qt.Key_Down);
             compare(v.g, 3, "Down: the last row");
-            tryVerify(() => flick.contentY > 0, 2000, "on a short screen the last row scrolls into sight");
+            // The reveal runs on the laid-out grid, and again whenever the
+            // space or the grid's height settles later (a slow machine lays
+            // the card and the fonts out after the keys: CI on #402).
+            const row = findChild(v, "symbolsRow3");
+            verify(row !== null);
+            tryVerify(() => flick.contentY > 0 && row.y + row.height <= flick.contentY + flick.height + 0.5, 2000, "on a short screen the whole last row scrolls into sight");
+            // The grid grows after the reveal (late fonts, late rows): the
+            // chosen row stays in sight.
+            const grew = flick.contentY;
+            findChild(v, "symbolsRow0").height += 40;
+            tryVerify(() => row.y + row.height <= flick.contentY + flick.height + 0.5 && flick.contentY > grew, 2000, "a grid that grows keeps the chosen row in sight");
+            // The screen gets shorter with the row chosen: it stays in sight.
+            symLoader.avail = 160;
+            tryVerify(() => row.y + row.height <= flick.contentY + flick.height + 0.5, 2000, "a shorter screen keeps the chosen row in sight");
             keyClick(Qt.Key_Down);
             compare(v.g, 0, "Down from the last row: round to the first");
             tryCompare(flick, "contentY", 0, 2000, "and back to the top");
