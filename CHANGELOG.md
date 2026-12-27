@@ -10,6 +10,10 @@ versioning: [SemVer](https://semver.org).
 - The ISO build's font downloads retry any error for about a minute, so a moment of 503s from the release host no longer stops the build (ADR 0343).
 - The Symbols picker brings the chosen row into sight at once on a laid-out grid, and keeps it there when the screen gets shorter (ADR 0342).
 
+### Added (The Touchpad page; ADR 0344)
+- Touchpad (Mouse with no touchpad) is its own page of the menu, opened from System's Input: tap to click, natural scrolling, ignore while typing, the mouse wheel and pointer speed, moved out of Keyboard. Each switch says Enabled (with a check) or Disabled, never Kept, and a first row turns the touchpad itself on and off (`simurvan pointer set --touchpad on|off`, kept in input.lua); the page and its tile wear a touchpad icon. Elsewhere a kept change shows a green tick instead of the word Kept. `simurvan pointer get` reads tap to click by the name the Lua config gives it.
+- Default apps is its own section of System, after Input (now Keyboard, Touchpad and Shortcuts): each kind with the app that opens it now; Enter opens the Default apps page with that kind's choices already open, and Back returns to the same row. Search finds the kinds by name, "default", "browser" or "terminal".
+
 ### Added (The Fonts room; ADR 0339)
 - System's Look section has Fonts: one search and one list of the fonts that can write the whole interface (Latin, proportional, a Regular and a Bold), each in its own face, New for one installed since you last looked, a tick on the system font; Enter sets it. The code font stays JetBrains Mono and Persian falls back to Vazirmatn. `simurvan font list` and `simurvan font set`.
 

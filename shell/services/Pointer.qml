@@ -12,6 +12,7 @@ Singleton {
     id: root
     property bool loaded: false
     property bool touchpad: false
+    property bool touchpadEnabled: true // the touchpad itself on or off
     property bool naturalScroll: true
     property bool tapToClick: true
     property bool disableWhileTyping: true
@@ -32,6 +33,10 @@ Singleton {
         setter.what = what;
         setter.command = ["simurvan", "pointer", "set", "--" + flag + "=" + value];
         setter.running = true;
+    }
+    function setTouchpad(on) {
+        root.touchpadEnabled = on;
+        set("touchpad", on ? "on" : "off", "touchpad");
     }
     function setNatural(on) {
         root.naturalScroll = on;
@@ -67,6 +72,7 @@ Singleton {
                 try {
                     const j = JSON.parse(text);
                     root.touchpad = j.touchpad;
+                    root.touchpadEnabled = j.touchpad_enabled !== false;
                     root.naturalScroll = j.natural_scroll;
                     root.tapToClick = j.tap_to_click;
                     root.disableWhileTyping = j.disable_while_typing;

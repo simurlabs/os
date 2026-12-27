@@ -4,7 +4,7 @@ import qs.components
 import "SystemLists.js" as Lists
 
 // System, the menu's settings tab (ADR 0340): two columns, rows under
-// each other. On the left the five sections; on the right the settings
+// each other. On the left the six sections; on the right the settings
 // of the section chosen, there as soon as the arrow lands on it, each
 // with its icon, its name, a word on how it stands now when the shell
 // knows it, and a chevron when it opens a page of the menu.
@@ -26,6 +26,29 @@ FocusScope {
     // Themes room has it), else the one chosen (review on #400).
     readonly property string themeInUse: Appearance.choice.by_hour ? Appearance.showing : Appearance.choice.theme
     readonly property string layoutsWord: Keyboard.layouts.map(l => Keyboard.titleOf(l)).join(", ")
+    // Default apps, its own section (ADR 0344): each kind Defaults reads,
+    // the app that opens it now its word (none when none); Enter opens
+    // the page with that kind's drawer open. The list not read yet (or
+    // not at all), the whole page is the one row.
+    function kindTile(r) {
+        const id = "page:defaults:" + r.kind;
+        return {
+            id: id,
+            title: r.title,
+            words: "default app apps open with " + r.kind,
+            icon: r.icon,
+            note: r.default ? r.default.name : ""
+        };
+    }
+    readonly property var defaultsTiles: Defaults.rows.length > 0 ? Defaults.rows.map(r => root.kindTile(r)) : [
+        {
+            id: "menu:defaults",
+            title: "Default apps",
+            words: "default app apps browser terminal editor files mail",
+            icon: "app-window",
+            note: ""
+        }
+    ]
 
     // Each section and its settings: what a setting opens (an action of
     // the menu, or `page:` a page inside the card), its title, its icon
@@ -94,7 +117,7 @@ FocusScope {
             ]
         },
         {
-            title: "Input and apps",
+            title: "Input",
             icon: "keyboard",
             tiles: [
                 {
@@ -104,10 +127,11 @@ FocusScope {
                     note: root.layoutsWord
                 },
                 {
-                    id: "menu:defaults",
-                    title: "Default apps",
-                    icon: "app-window",
-                    note: ""
+                    id: "page:pointer",
+                    title: Pointer.touchpad ? "Touchpad" : "Mouse",
+                    words: "touchpad mouse pointer tap scroll speed",
+                    icon: Pointer.touchpad ? "touchpad" : "mouse",
+                    note: Pointer.loaded && Pointer.touchpad && Pointer.tapToClick ? "Tap to click" : ""
                 },
                 {
                     id: "panel:keys",
@@ -116,6 +140,11 @@ FocusScope {
                     note: ""
                 }
             ]
+        },
+        {
+            title: "Default apps",
+            icon: "app-window",
+            tiles: root.defaultsTiles
         },
         {
             title: "Every day",
@@ -207,6 +236,20 @@ FocusScope {
     readonly property var shown: root.words !== "" ? root.found : root.sections[root.sec].tiles
     readonly property int at: root.words !== "" ? root.foundAt : root.pick
 
+    // The Touchpad tile's name and its live word (ADR 0344).
+    // and the kinds of Default apps with their apps (ADR 0344). Back from
+    // a page System opened, the keys are where they were.
+    Component.onCompleted: {
+        Pointer.refresh();
+        Defaults.load();
+        if (Ui.systemSec >= 0 && Ui.systemSec < root.sections.length) {
+            root.sec = Ui.systemSec;
+            root.pick = Math.min(Ui.systemPick, root.sections[Ui.systemSec].tiles.length - 1);
+        }
+        Ui.systemSec = -1;
+        Ui.systemPick = -1;
+    }
+
     function opensPage(id) {
         return id.startsWith("page:") || id.startsWith("menu:");
     }
@@ -216,7 +259,16 @@ FocusScope {
     function open(id) {
         if (id.startsWith("page:") || id.startsWith("menu:")) {
             Ui.menuFrom = "settings";
-            Ui.menuPage = id.slice(5);
+            if (root.words === "") {
+                Ui.systemSec = root.sec;
+                Ui.systemPick = root.pick;
+            }
+            if (id.startsWith("page:defaults:")) {
+                // A kind: the page, its drawer open (ADR 0344).
+                Ui.defaultsKind = id.slice(14);
+                Ui.menuPage = "defaults";
+            } else
+                Ui.menuPage = id.slice(5);
         } else
             Menu.openId(id);
     }
@@ -360,7 +412,13 @@ FocusScope {
                         chevron: root.opensPage(modelData.id)
                         chosen: root.at === index
                         lit: root.at === index && (Ui.keysShown || root.words !== "")
-                        onClicked: root.open(modelData.id)
+                        // The row clicked is the one Back returns to
+                        // (review on #403).
+                        onClicked: {
+                            if (root.words === "")
+                                root.pick = index;
+                            root.open(modelData.id);
+                        }
                     }
                 }
                 Label {

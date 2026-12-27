@@ -236,12 +236,19 @@ Singleton {
     // "settings" while a page System opened is showing: back from it is
     // System, however the menu was opened (review on #400).
     property string menuFrom: ""
+    // The kind of Default apps whose drawer opens with the page (System's
+    // Default apps section, ADR 0344), used once; "" for none.
+    property string defaultsKind: ""
+    // System's section and row when it opened a page, so back from the
+    // page lands there again; -1 for none.
+    property int systemSec: -1
+    property int systemPick: -1
     // The group the menu opens on ("" for the top; the IPC's `menu setup`).
     property string menuGroup: ""
     // Opened by its own key (SUPER+V, SUPER+.): Clipboard or Emoji alone,
     // without the menu around it (ADR 0330); Esc closes it.
     property bool menuAlone: false
-    onLauncherOpenChanged: { if (launcherOpen) closeRooms(); else { menuPage = ""; menuGroup = ""; installWords = ""; installBack = ""; menuFrom = ""; menuAlone = false; } }
+    onLauncherOpenChanged: { if (launcherOpen) closeRooms(); else { menuPage = ""; menuGroup = ""; installWords = ""; installBack = ""; menuFrom = ""; menuAlone = false; defaultsKind = ""; systemSec = -1; systemPick = -1; } }
     // The Themes room is one surface among the others (ADR 0251): any of
     // them opening, by key, IPC or click, closes it (and puts back what it
     // was trying).

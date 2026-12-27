@@ -29,6 +29,7 @@ bv = read("shell/launcher/BarView.qml")
 lv = read("shell/launcher/SysListView.qml")
 sl = read("shell/launcher/SystemLists.js")
 sr = read("shell/launcher/SystemRow.qml")
+ui0 = read("shell/services/Ui.qml")
 menu = read("shell/services/Menu.qml")
 actions = {a["id"] for a in json.loads(read("system/usr/share/simurvan/actions.json"))["actions"]}
 
@@ -45,9 +46,15 @@ ok("0340: Menu opens an action by its id", "function openId(id)" in menu and "it
 tiles = re.findall(r'id: "([a-z]+:[a-z:-]+)"', sv)
 pages = [t for t in tiles if t.startswith("page:")]
 acts = [t for t in tiles if not t.startswith("page:")]
-ok("0340: eighteen tiles in five sections, Fonts with them (ADR 0339) (" + str(len(tiles)) + ")", len(tiles) == 18 and sv.count("title: \"") >= 22)
+ok("0340: nineteen tiles in six sections, Fonts (ADR 0339) and Touchpad (ADR 0344) with them (" + str(len(tiles)) + ")", len(tiles) == 19 and sv.count("title: \"") >= 22)
+dv = read("shell/launcher/DefaultsView.qml")
+ok("0344: Default apps is its own section, after Input, its icon a window of apps", re.search(r'title: "Input",.*?title: "Default apps",\s*icon: "app-window"', sv, re.S) is not None and "Input and apps" not in sv)
+ok("0344: its rows are the kinds Defaults reads, each with the app that opens it now or no word", "Defaults.rows" in sv and '"page:defaults:" + r.kind' in sv and 'r.default ? r.default.name : ""' in sv and "Defaults.load()" in sv)
+ok("0344: the list not read, the whole page is still a row", 'id: "menu:defaults"' in sv)
+ok("0344: Enter on a kind opens Default apps with its drawer open; back is System on the same row", "Ui.defaultsKind" in sv and "Ui.defaultsKind" in dv and "Ui.systemSec" in sv and "Ui.systemPick" in sv and 'property string defaultsKind: ""' in ui0 and "property int systemSec: -1" in ui0)
+ok("0344: the kinds are found by their names and by default, browser, terminal", "default app" in sv)
 ok("0340: every tile that is not a page is an action of the menu (" + ", ".join(a for a in acts if a not in actions) + ")", all(a in actions for a in acts))
-ok("0340: the pages are Bar, Fonts (ADR 0339) and the three short lists", sorted(pages) == ["page:bar", "page:fonts", "page:syslist:fix", "page:syslist:security", "page:syslist:updates"])
+ok("0340: the pages are Bar, Fonts (ADR 0339), Touchpad (ADR 0344) and the three short lists", sorted(pages) == ["page:bar", "page:fonts", "page:pointer", "page:syslist:fix", "page:syslist:security", "page:syslist:updates"])
 lists = re.findall(r'ids: \[([^\]]*)\]', sl)
 ids = [i.strip().strip('"') for l in lists for i in l.split(",") if i.strip()]
 ok("0340: every row of a short list is an action of the menu (" + ", ".join(i for i in ids if i not in actions) + ")", ids and all(i in actions for i in ids))

@@ -115,7 +115,7 @@ EOF
 cat >"$work/imports/qs/services/Ui.qml" <<'EOF'
 pragma Singleton
 import QtQuick
-QtObject { property bool keysShown: false; property bool rightToLeft: false; property string installWords: ""; property bool launcherOpen: true }
+QtObject { property bool keysShown: false; property bool rightToLeft: false; property string installWords: ""; property bool launcherOpen: true; property string defaultsKind: "" }
 EOF
 cat >"$work/imports/qs/services/Installs.qml" <<'EOF'
 pragma Singleton

@@ -31,11 +31,13 @@ FocusScope {
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: root.title
-    Accessible.description: [root.value, root.current ? "in use" : "", root.detail].filter(s => s !== "").join(", ")
+    Accessible.description: root.said !== "" ? root.said : [root.value, root.current ? "in use" : "", root.detail].filter(s => s !== "").join(", ")
     Accessible.focusable: true
     Accessible.onPressAction: root.activated()
 
     property string said: ""
+    // A kept change is a green tick alone, the word still read out.
+    readonly property bool kept: said === "Kept"
     function say(text) {
         root.said = text;
         sayTimer.restart();
@@ -126,9 +128,17 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, tail.room - 26)
             visible: text !== ""
-            text: root.said !== "" ? "✓ " + root.said : root.value
+            text: root.kept ? "" : root.said !== "" ? "✓ " + root.said : root.value
             small: true
             color: root.said !== "" ? Theme.success : root.valueQuiet ? Theme.muted : root.selected ? Theme.accent : Theme.text
+        }
+        Icon {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.kept
+            name: "check"
+            size: 16
+            weight: 2
+            color: Theme.success
         }
         Icon {
             anchors.verticalCenter: parent.verticalCenter
