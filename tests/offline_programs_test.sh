@@ -139,6 +139,36 @@ rm -f -- "$tmp/root/usr/bin/ddcutil"
 check "0324: a built root without one fails and names it, its package and what brings it" \
     says "ddcutil (from ddcutil, through ddcutil) is not in the built root" root_programs "$tmp/root" "$ROOT/packaging/programs.tsv"
 refuse "0324: no table, no pass" root_programs "$tmp/root" "$tmp/none.tsv"
+# ADR 0343: a program that is a link is read inside the built root, never
+# on the machine building it: Quickshell installs qs as a link to the
+# absolute /usr/bin/quickshell, which the build container does not have.
+printf '#!/bin/sh\n' >"$tmp/root/usr/bin/ddcutil" && chmod +x "$tmp/root/usr/bin/ddcutil"
+printf '#!/bin/sh\n' >"$tmp/root/usr/bin/quickshell" && chmod +x "$tmp/root/usr/bin/quickshell"
+rm -f -- "$tmp/root/usr/bin/qs"
+ln -s /usr/bin/quickshell "$tmp/root/usr/bin/qs"
+check "0343: a program linked by an absolute path is found inside the built root" \
+    env PATH=/usr/bin:/bin bash -c 'source "$1"; root_programs "$2" "$3"' _ "$ROOT/iso/root-image.sh" "$tmp/root" "$ROOT/packaging/programs.tsv"
+rm -f -- "$tmp/root/usr/bin/qs"
+ln -s quickshell "$tmp/root/usr/bin/qs"
+check "0343: a program linked by a relative path is found inside the built root" root_programs "$tmp/root" "$ROOT/packaging/programs.tsv"
+rm -f -- "$tmp/root/usr/bin/qs"
+ln -s /usr/bin/no-such-program "$tmp/root/usr/bin/qs"
+check "0343: a link to what the built root lacks fails, even when the building machine has it" \
+    says "qs (from quickshell, through quickshell) is not in the built root" root_programs "$tmp/root" "$ROOT/packaging/programs.tsv"
+rm -f -- "$tmp/root/usr/bin/qs"
+ln -s /bin/sh "$tmp/root/usr/bin/qs"
+check "0343: a link to a program only the building machine has fails" \
+    says "qs (from quickshell, through quickshell) is not in the built root" root_programs "$tmp/root" "$ROOT/packaging/programs.tsv"
+rm -f -- "$tmp/root/usr/bin/qs"
+ln -s qs "$tmp/root/usr/bin/qs"
+check "0343: a link that loops fails, and ends" \
+    says "qs (from quickshell, through quickshell) is not in the built root" root_programs "$tmp/root" "$ROOT/packaging/programs.tsv"
+rm -f -- "$tmp/root/usr/bin/qs"
+ln -s usr/bin "$tmp/root/bin"
+ln -s /bin/quickshell "$tmp/root/usr/bin/qs"
+check "0343: a link through a linked folder (/bin -> usr/bin) is read inside the built root" root_programs "$tmp/root" "$ROOT/packaging/programs.tsv"
+rm -f -- "$tmp/root/usr/bin/qs" "$tmp/root/bin"
+printf '#!/bin/sh\n' >"$tmp/root/usr/bin/qs" && chmod +x "$tmp/root/usr/bin/qs"
 # shellcheck disable=SC2016 # the line as written in make-image.sh
 check "0324: every ISO build holds its built root to the table" \
     grep -qF 'root_programs "$tgt" "$HERE/../packaging/programs.tsv" ||' "$ROOT/iso/make-image.sh"
