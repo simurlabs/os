@@ -56,16 +56,10 @@ FocusScope {
                 onClicked: root.back()
             }
             Label {
+                Layout.fillWidth: true
                 text: "Bar"
                 font.pixelSize: 16
                 strong: true
-            }
-            Label {
-                Layout.fillWidth: true
-                text: "Click an edge, or press the arrow toward it"
-                elide: Text.ElideRight
-                small: true
-                color: Theme.muted
             }
         }
 

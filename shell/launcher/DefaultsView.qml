@@ -129,23 +129,6 @@ FocusScope {
         event.accepted = true;
     }
 
-    // The keys the chosen row takes, named for what they do.
-    readonly property var hints: {
-        const f = root.Window.activeFocusItem;
-        const h = [["↑↓", "Choose"]];
-        if (f && f.isKind)
-            h.push(["Enter", root.drawer === f.kind ? "Close" : "Apps"]);
-        else if (f && f.isApp)
-            h.push(["Enter", "Use it"]);
-        else if (f && f.isInstall)
-            h.push(["Enter", "Install one"]);
-        else if (f && f.isRetry)
-            h.push(["Enter", "Try again"]);
-        // Backspace goes back one level, Esc closes the menu (ADR 0342).
-        h.push(["Backspace", root.drawer !== "" ? "Close the list" : "Back"], ["Esc", "Close the menu"]);
-        return h;
-    }
-
     ColumnLayout {
         id: col
         width: parent.width
@@ -157,15 +140,6 @@ FocusScope {
             title: "Default apps"
             showBack: true
             onBack: root.back()
-        }
-        Label {
-            Layout.fillWidth: true
-            Layout.bottomMargin: 8
-            horizontalAlignment: Text.AlignLeft
-            text: "The app that opens each kind of link and file, and what the keys open."
-            small: true
-            wrapMode: Text.Wrap
-            color: Theme.muted
         }
         Label {
             Layout.fillWidth: true
@@ -286,12 +260,6 @@ FocusScope {
             small: true
             wrapMode: Text.Wrap
             color: Theme.danger
-        }
-
-        KeyHints {
-            Layout.fillWidth: true
-            Layout.topMargin: 6
-            hints: root.hints
         }
     }
 }

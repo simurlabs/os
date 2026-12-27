@@ -180,13 +180,5 @@ FocusScope {
             text: root.cur[1]
             strong: true
         }
-        Label {
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: 4
-            text: "Enter types  \u00B7  Shift+Enter copies  \u00B7  Tab next picker"
-            small: true
-            color: Theme.muted
-        }
     }
 }

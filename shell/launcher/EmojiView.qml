@@ -367,7 +367,7 @@ FocusScope {
         id: line
         anchors.left: parent.left
         anchors.right: parent.right
-        anchors.bottom: hints.top
+        anchors.bottom: parent.bottom
         anchors.bottomMargin: 6
         height: 52
         visible: !!root.cur
@@ -423,14 +423,5 @@ FocusScope {
                 root.focusField();
             }
         }
-    }
-
-    KeyHints {
-        id: hints
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        visible: true
-        hints: [["Enter", "Type it"], ["Shift+Enter", "Copy"], ["Ctrl+\u2190\u2192", "Group"], ["Ctrl+1\u20136", "Skin tone"]]
     }
 }

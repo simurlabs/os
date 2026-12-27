@@ -173,27 +173,6 @@ FocusScope {
         });
     }
 
-    // The keys the chosen row takes, named for what they do.
-    readonly property var hints: {
-        const f = root.Window.activeFocusItem;
-        const h = [];
-        if (search.input.activeFocus)
-            h.push(["↑↓", "Language"], ...(langs.picked >= 0 ? [["←→", "Layout"], ["Enter", "Add"]] : []), ["Backspace", "Close the list"]);
-        else if (f === typingRow)
-            h.push(["Enter", root.drawer === "" ? "Languages" : "Close the list"]);
-        else if (f && f.isLayout) {
-            if (Keyboard.layouts.length > 1)
-                h.push(["Alt+↑↓", "Move"], ["Del", "Remove"]);
-        } else if (f && f.toggles)
-            h.push(["Enter", "Turn " + (f.on ? "off" : "on")]);
-        else if (f && f.steps)
-            h.push(["←→", "Change"], ...(f === speedRow && Pointer.speed !== 0 ? [["Enter", "Normal"]] : []));
-        // Backspace goes back one level, Esc closes the menu (ADR 0342).
-        if (!search.input.activeFocus)
-            h.push(["Backspace", root.drawer !== "" ? "Close the list" : "Back"]);
-        h.push(["Esc", "Close the menu"]);
-        return h;
-    }
     readonly property string speedWord: Pointer.speed === 0 ? "Normal" : Pointer.speed > 0 ? "Faster +" + Pointer.speed : "Slower −" + (-Pointer.speed)
 
     ColumnLayout {
@@ -542,12 +521,6 @@ FocusScope {
             onStepped: by => Pointer.setSpeed(Pointer.speed + by)
             onActivated: Pointer.setSpeed(0)
         }
-
-        KeyHints {
-            Layout.fillWidth: true
-            Layout.topMargin: 10
-            hints: root.hints
-        }
     }
 
     // One layout: the two letters the bar shows, its name, "typing" when it
@@ -624,7 +597,9 @@ FocusScope {
                 anchors.centerIn: parent
                 text: row.layout ? Keyboard.shortOf(row.layout.layout) : ""
                 font.family: Theme.font
-                font.features: { "tnum": 1 }
+                font.features: {
+                    "tnum": 1
+                }
                 font.pixelSize: 11
                 font.weight: Font.Bold
                 color: row.typing ? Theme.accentInk : Theme.text
