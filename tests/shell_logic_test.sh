@@ -951,7 +951,7 @@ const homed = groups.map(g => tabs.filter(t => t.groups.indexOf(g) >= 0).length)
 // ADR 0341: the switches and the tools live in the Shelf, in no tab.
 const shelved = ["switches", "tools"];
 ok("0245: every group of actions.json lives in exactly one tab (ADR 0341: the shelf groups in none)", groups.length > 0 && groups.every((g, i) => homed[i] === (shelved.indexOf(g) >= 0 ? 0 : 1)) && tabs.every(t => t.groups.every(g => groups.indexOf(g) >= 0)));
-ok("0245: the tabs, in order (ADR 0342: Clipboard and Emoji are pickers)", tabs.map(t => t.title).join() === "Apps,Settings,Install,Power" && tabOf("style") === "settings" && tabOf("system") === "power" && tabOf("switches") === "" && tabOf("nope") === "");
+ok("0245: the tabs, in order (ADR 0342: Clipboard and Emoji are pickers; ADR 0340: Settings is System)", tabs.map(t => t.title).join() === "Apps,System,Install,Power" && tabOf("style") === "settings" && tabOf("system") === "power" && tabOf("switches") === "" && tabOf("nope") === "");
 const rows = tabRows("settings", g => g === "setup" ? [{ id: "a", title: "A" }] : g === "style" ? [{ id: "b", title: "B" }, { id: "c", title: "C" }] : [], g => g.toUpperCase());
 ok("0245: a tab lists its groups as sections, empty ones left out", rows.map(r => r.kind === "Header" ? "#" + r.title + r.count : r.id).join() === "#SETUP1,a,#STYLE2,b,c");
 ok("0245: a tab of one group has no section name", tabRows("install", g => [{ id: "x" }], g => g).map(r => r.id).join() === "x" && tabRows("nope", g => [], g => g).length === 0);
