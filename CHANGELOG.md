@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (The screen is its own menu; ADR 0337)
+
+- Keeping, putting back and setting screen changes now take turns: a change kept as its timer runs out stays kept, a keep that fails is still put back, and an old put back never undoes a new layout.
+- Right-click a screen in the Display panel, or its empty desktop, to open that screen's card: resolution by name (4K, 1440p, 1080p), refresh rate, scale (a − and + stepper up to 4×), rotation, and with two screens on/off, brightness and copy. Each screen on the map has a home mark at its top right; click it to make that screen the main one. Closed, the panel is just the screens, brightness and night light. Every choice is set at once, with no Keep or Put back countdown. The variable refresh row is gone.
+
 ### Fixed (The notification corner never leaves the screen; ADR 0336)
 
 - On a small screen the notification corner shows the decks that fit and counts the rest in its line; a deck of tall cards shows what fits and a line to the centre; the card you are answering always stays in view; a leading kana middle dot or Syriac mark no longer picks the text's direction.

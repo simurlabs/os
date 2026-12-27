@@ -128,14 +128,23 @@ pub fn parse_mode(s: &str) -> Option<(u32, u32, f64)> {
     Some((w.parse().ok()?, h.parse().ok()?, hz))
 }
 
-/// The scales a mode can take: every Hyprland step that keeps it whole
-/// pixels, and never one that leaves a logical side under 720 (nothing
-/// fits then).
+/// The steps past 3 the panel offers by hand (ADR 0337): 2.75, 3.25, 3.5,
+/// 3.75 and 4. Detection never picks them ([`STEPS`] stays its list).
+const HAND_STEPS: [u32; 5] = [330, 390, 420, 450, 480];
+
+/// The fewest logical pixels a screen's short side keeps (ADR 0337): a
+/// 4K screen goes to 4, a 1080p one to 2.
+const MIN_LOGICAL: u64 = 540;
+
+/// The scales a mode can take: every Hyprland step up to 4 that keeps it
+/// whole pixels, and never one that leaves its short side under
+/// [`MIN_LOGICAL`] logical pixels.
 pub fn scales_for(w: u32, h: u32) -> Vec<u32> {
     STEPS
         .iter()
+        .chain(HAND_STEPS.iter())
         .copied()
-        .filter(|&s| valid((w, h), s) && u64::from(w.min(h)) * 120 / u64::from(s) >= 720)
+        .filter(|&s| valid((w, h), s) && u64::from(w.min(h)) * 120 / u64::from(s) >= MIN_LOGICAL)
         .chain(std::iter::once(120))
         .collect::<std::collections::BTreeSet<_>>()
         .into_iter()
@@ -1010,7 +1019,7 @@ pub fn try_layout(json: &str, seconds: u64) -> ExitCode {
         .unwrap_or_default();
     let all = screens_with(&found, Path::new("/sys"), &file);
     match plan_layout(&all, &layout) {
-        Ok(plan) => start_trial(plan, seconds),
+        Ok(plan) => with_trial_lock(|| start_trial(plan, seconds)),
         Err(e) => {
             eprintln!("error: {e}");
             ExitCode::from(EXIT_USAGE)
@@ -1137,14 +1146,16 @@ pub fn try_change(
         ),
         transform.unwrap_or(screen.transform),
     );
-    start_trial(
-        Plan {
-            before: vec![before],
-            block: vec![(rule_key(&screen.name), Some(after.clone()))],
-            after: vec![after],
-        },
-        seconds,
-    )
+    with_trial_lock(|| {
+        start_trial(
+            Plan {
+                before: vec![before],
+                block: vec![(rule_key(&screen.name), Some(after.clone()))],
+                after: vec![after],
+            },
+            seconds,
+        )
+    })
 }
 
 fn read_trial_at(path: &Path) -> Option<Trial> {
@@ -1152,12 +1163,47 @@ fn read_trial_at(path: &Path) -> Option<Trial> {
     serde_json::from_str(&text).ok()
 }
 
-fn read_trial() -> Option<Trial> {
-    read_trial_at(&trial_path())
+/// The lock every change to the trial holds (review on #396): starting
+/// one, putting it back, keeping it and setting a layout run one at a
+/// time, from the read of the record to its end. A revert whose timer
+/// runs out while a keep holds the lock waits, then finds the trial kept
+/// (no record) or, when the keep failed, still there, and puts it back.
+/// A set waits for a revert under way, so an old put back can never land
+/// after a new layout. The kernel lets the lock go when its holder ends,
+/// however it ends.
+fn trial_lock_path() -> PathBuf {
+    runtime_dir().join("monitor-trial.lock")
+}
+
+/// Hold the lock at `path` while `f` runs.
+fn with_lock_at<T>(path: &Path, f: impl FnOnce() -> T) -> Result<T, ExitCode> {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path)
+        .and_then(|f| f.lock().map(|()| f))
+        .map_err(|e| {
+            eprintln!("error: {}: {e}", path.display());
+            ExitCode::from(EXIT_IO)
+        })?;
+    let out = f();
+    drop(file);
+    Ok(out)
+}
+
+fn with_trial_lock(f: impl FnOnce() -> ExitCode) -> ExitCode {
+    with_lock_at(&trial_lock_path(), f).unwrap_or_else(|c| c)
 }
 
 /// Put the trial written at `path` back with `apply`: only the one named,
 /// when a name is given. A kept trial has no file and is never put back.
+/// The record goes only once the screens are back: when Hyprland cannot
+/// be asked now, the trial stays for the next revert or set. Called with
+/// the trial lock held.
 fn put_back_at(
     path: &Path,
     id: Option<&str>,
@@ -1169,8 +1215,24 @@ fn put_back_at(
     if id.is_some_and(|i| i != t.id) {
         return Ok(false);
     }
+    apply(&t.before.join("\n"))?;
     let _ = std::fs::remove_file(path);
-    apply(&t.before.join("\n")).map(|()| true)
+    Ok(true)
+}
+
+/// Keep the trial written at `path` with `save`; when it cannot be saved
+/// the record stays, and the revert waiting for it still puts the screens
+/// back. Called with the trial lock held.
+fn keep_at(path: &Path, save: impl FnOnce(&Trial) -> Result<(), ExitCode>) -> Result<(), ExitCode> {
+    let Some(t) = read_trial_at(path) else {
+        eprintln!("error: no change is being tried");
+        return Err(ExitCode::from(EXIT_USAGE));
+    };
+    save(&t)?;
+    // Kept: the revert waiting for this trial finds no trial and does
+    // nothing.
+    let _ = std::fs::remove_file(path);
+    Ok(())
 }
 
 fn put_back(id: Option<&str>) -> Result<bool, ExitCode> {
@@ -1182,41 +1244,119 @@ pub fn revert(id: Option<&str>, after: u64) -> ExitCode {
     if after > 0 {
         std::thread::sleep(std::time::Duration::from_secs(after));
     }
-    match put_back(id) {
+    with_trial_lock(|| match put_back(id) {
         Ok(_) => ExitCode::SUCCESS,
         Err(c) => c,
-    }
+    })
+}
+
+/// The panel's block of the user's monitor file with `block` written in
+/// (each key's line replaced, added, or taken out).
+pub fn with_block(file: &str, block: &[(String, Option<String>)]) -> String {
+    block.iter().fold(file.to_string(), |f, (key, line)| {
+        merge_keyed(&f, key, line.as_deref())
+    })
+}
+
+/// Write `block` into the user's monitor file.
+fn save_block(block: &[(String, Option<String>)]) -> Result<(), ExitCode> {
+    let Some(path) = user_file() else {
+        eprintln!("error: no home directory");
+        return Err(ExitCode::from(EXIT_IO));
+    };
+    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    write_atomic(&path, &with_block(&old, block)).map_err(|e| {
+        eprintln!("error: {}: {e}", path.display());
+        ExitCode::from(EXIT_IO)
+    })
 }
 
 /// `simurvan monitors keep`: the tried change becomes the screen's rule.
 pub fn keep() -> ExitCode {
-    let Some(t) = read_trial() else {
-        eprintln!("error: no change is being tried");
-        return ExitCode::from(EXIT_USAGE);
-    };
+    with_trial_lock(|| match keep_at(&trial_path(), save_trial) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(c) => c,
+    })
+}
+
+/// Write a kept trial into the user's monitor file.
+fn save_trial(t: &Trial) -> Result<(), ExitCode> {
+    if !t.block.is_empty() {
+        return save_block(&t.block);
+    }
+    // A trial written before ADR 0254: one screen, one line.
     let Some(path) = user_file() else {
         eprintln!("error: no home directory");
-        return ExitCode::from(EXIT_IO);
+        return Err(ExitCode::from(EXIT_IO));
     };
     let old = std::fs::read_to_string(&path).unwrap_or_default();
-    let new = if t.block.is_empty() {
-        // A trial written before ADR 0254: one screen, one line.
-        match t.after.first() {
-            Some(line) => merge(&old, &t.output, line),
-            None => old,
-        }
-    } else {
-        t.block
-            .iter()
-            .fold(old, |f, (key, line)| merge_keyed(&f, key, line.as_deref()))
+    let new = match t.after.first() {
+        Some(line) => merge(&old, &t.output, line),
+        None => old,
     };
-    if let Err(e) = write_atomic(&path, &new) {
+    write_atomic(&path, &new).map_err(|e| {
         eprintln!("error: {}: {e}", path.display());
-        return ExitCode::from(EXIT_IO);
+        ExitCode::from(EXIT_IO)
+    })
+}
+
+/// `simurvan monitors set --layout JSON` (ADR 0337): the whole layout set
+/// at once and saved, with no trial and no revert. A trial still running
+/// is put back first, so the layout is planned against the screens as
+/// they are kept. The screens change first; when the file cannot be
+/// written they are put back, so what shows is always what is saved.
+pub fn set_layout(json: &str) -> ExitCode {
+    let layout: Layout = match serde_json::from_str(json) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("error: not a layout: {e}");
+            return ExitCode::from(EXIT_USAGE);
+        }
+    };
+    // Held from the put back to the save: a revert waits for it.
+    with_trial_lock(|| {
+        if let Err(code) = put_back(None) {
+            eprintln!(
+                "error: the screens of the running trial could not be put back; nothing changed"
+            );
+            return code;
+        }
+        let found = match monitors() {
+            Ok(found) => found,
+            Err(code) => return code,
+        };
+        let file = user_file()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .unwrap_or_default();
+        let all = screens_with(&found, Path::new("/sys"), &file);
+        let plan = match plan_layout(&all, &layout) {
+            Ok(plan) => plan,
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::from(EXIT_USAGE);
+            }
+        };
+        commit(&plan, eval, save_block)
+    })
+}
+
+/// Set `plan` with `apply` and keep it with `save`; when it cannot be
+/// kept, put the screens back with `apply`, so nothing shows that is not
+/// saved.
+fn commit(
+    plan: &Plan,
+    mut apply: impl FnMut(&str) -> Result<(), ExitCode>,
+    save: impl FnOnce(&[(String, Option<String>)]) -> Result<(), ExitCode>,
+) -> ExitCode {
+    if let Err(c) = apply(&plan.after.join("\n")) {
+        return c;
     }
-    // Kept: the revert waiting for this trial finds no trial and does
-    // nothing.
-    let _ = std::fs::remove_file(trial_path());
+    if let Err(c) = save(&plan.block) {
+        if apply(&plan.before.join("\n")).is_err() {
+            eprintln!("error: the screens could not be put back; they show what is not saved");
+        }
+        return c;
+    }
     ExitCode::SUCCESS
 }
 
@@ -1224,6 +1364,61 @@ pub fn keep() -> ExitCode {
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn a_set_layout_is_kept_or_put_back() {
+        let plan = Plan {
+            before: vec!["old".into()],
+            after: vec!["new".into()],
+            block: vec![("k".into(), Some("new".into()))],
+        };
+        // Set and saved: the new rule shows, nothing put back.
+        let mut seen = Vec::new();
+        let code = commit(
+            &plan,
+            |r| {
+                seen.push(r.to_string());
+                Ok(())
+            },
+            |_| Ok(()),
+        );
+        assert_eq!(code, ExitCode::SUCCESS);
+        assert_eq!(seen, vec!["new".to_string()]);
+        // Not saved: the screens go back, and the error stands.
+        let mut seen = Vec::new();
+        let code = commit(
+            &plan,
+            |r| {
+                seen.push(r.to_string());
+                Ok(())
+            },
+            |_| Err(ExitCode::from(EXIT_IO)),
+        );
+        assert_eq!(code, ExitCode::from(EXIT_IO));
+        assert_eq!(seen, vec!["new".to_string(), "old".to_string()]);
+        // Not set: nothing saved.
+        let mut saved = false;
+        let code = commit(
+            &plan,
+            |_| Err(ExitCode::from(EXIT_FAILED)),
+            |_| {
+                saved = true;
+                Ok(())
+            },
+        );
+        assert_eq!(code, ExitCode::from(EXIT_FAILED));
+        assert!(!saved);
+    }
+
+    #[test]
+    fn a_block_writes_each_key() {
+        let key = rule_key("DP-9");
+        let line = format!("{key} 1920x1080");
+        let f = with_block("", &[(key.clone(), Some(line.clone()))]);
+        assert!(f.contains(&line), "{f}");
+        let g = with_block(&f, &[(key, None)]);
+        assert!(!g.contains(&line), "{g}");
+    }
 
     fn mon(json: &str) -> Vec<HyprMonitor> {
         serde_json::from_str(json).expect("json")
@@ -1335,16 +1530,24 @@ mod tests {
     #[test]
     fn only_scales_that_keep_whole_pixels_are_offered() {
         // 1920x1080: 1.25 (1536x864) yes, 1.6 (1200x675) yes, 4/3 (1440x810) yes,
-        // 1.75 no, and nothing that leaves less than 720 logical pixels.
+        // 1.75 no; 2 (960x540) is the most (ADR 0337), 2.4 (800x450) too far.
         let s = scales_for(1920, 1080);
         assert!(s.contains(&120) && s.contains(&150) && s.contains(&160) && s.contains(&180));
         assert!(!s.contains(&210), "{s:?}");
-        assert!(!s.contains(&240), "540 logical rows is too few: {s:?}");
+        assert!(s.contains(&240), "{s:?}");
+        assert!(!s.contains(&288), "450 logical rows is too few: {s:?}");
         for &st in &s {
             assert!(valid((1920, 1080), st));
         }
-        // A 4K screen takes 2.
-        assert!(scales_for(3840, 2160).contains(&240));
+        // ADR 0337: a 4K screen goes up to 4, through 2, 2.5 and 3.
+        let k = scales_for(3840, 2160);
+        assert!(
+            k.contains(&240) && k.contains(&300) && k.contains(&360) && k.contains(&480),
+            "{k:?}"
+        );
+        assert_eq!(k.last(), Some(&480));
+        // 1440p goes to 8/3 (960x540), never past.
+        assert_eq!(scales_for(2560, 1440).last(), Some(&320));
     }
 
     #[test]
@@ -1445,6 +1648,83 @@ mod tests {
         assert!(read_trial_at(&path).is_none());
         // Kept (no file): a revert does nothing.
         assert!(matches!(put_back_at(&path, Some("new"), never), Ok(false)));
+        // A put back that fails keeps the trial for the next try.
+        write_atomic(&path, &serde_json::to_string(&t).unwrap()).unwrap();
+        assert!(put_back_at(&path, Some("new"), never).is_err());
+        assert_eq!(read_trial_at(&path).unwrap(), t);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Review on #396: every change to the trial holds one lock, so a
+    /// keep, a revert and a set never overlap; a keep that fails leaves
+    /// the trial for the revert that waits on it.
+    #[test]
+    fn trial_changes_take_turns_and_a_failed_keep_is_still_put_back() {
+        let dir = std::env::temp_dir().join(format!("sv-lock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let lock = dir.join("monitor-trial.lock");
+        let path = dir.join("monitor-trial.json");
+        let t = Trial {
+            id: "t1".into(),
+            output: String::new(),
+            before: vec!["before".into()],
+            after: vec!["after".into()],
+            block: vec![("k".into(), Some("after".into()))],
+            until: 0,
+        };
+        write_atomic(&path, &serde_json::to_string(&t).unwrap()).unwrap();
+        // While one holds the lock, no other can take it.
+        let held = with_lock_at(&lock, || {
+            let other = std::fs::OpenOptions::new().write(true).open(&lock).unwrap();
+            matches!(other.try_lock(), Err(std::fs::TryLockError::WouldBlock))
+        })
+        .unwrap();
+        assert!(held);
+        // Once it is let go, the next one gets it.
+        let other = std::fs::OpenOptions::new().write(true).open(&lock).unwrap();
+        assert!(other.try_lock().is_ok());
+        drop(other);
+        // A revert whose time comes while a keep holds the lock waits; the
+        // keep fails, so the revert finds the trial and puts it back.
+        let order = std::sync::Mutex::new(Vec::new());
+        let (locked, has_lock) = std::sync::mpsc::channel();
+        std::thread::scope(|sc| {
+            let keeper = sc.spawn(|| {
+                with_lock_at(&lock, || {
+                    order.lock().unwrap().push("keep");
+                    // The revert starts only once the keep holds the lock.
+                    locked.send(()).unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(150));
+                    keep_at(&path, |_| Err(ExitCode::from(EXIT_IO)))
+                })
+                .unwrap()
+            });
+            has_lock.recv().unwrap();
+            let back = with_lock_at(&lock, || {
+                order.lock().unwrap().push("revert");
+                put_back_at(&path, Some("t1"), |r| {
+                    assert_eq!(r, "before");
+                    Ok(())
+                })
+            })
+            .unwrap();
+            assert!(keeper.join().unwrap().is_err());
+            assert!(matches!(back, Ok(true)));
+        });
+        assert_eq!(*order.lock().unwrap(), vec!["keep", "revert"]);
+        assert!(read_trial_at(&path).is_none());
+        // A keep that saves leaves no trial: the revert after it does nothing.
+        write_atomic(&path, &serde_json::to_string(&t).unwrap()).unwrap();
+        assert!(
+            keep_at(&path, |k| {
+                assert_eq!(k.after, vec!["after".to_string()]);
+                Ok(())
+            })
+            .is_ok()
+        );
+        let never = |_: &str| -> Result<(), ExitCode> { Err(ExitCode::from(99)) };
+        assert!(matches!(put_back_at(&path, Some("t1"), never), Ok(false)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
