@@ -48,7 +48,7 @@ the whole page could stay empty.
 5. **No Kept on the Touchpad page.** Each switch (Touchpad, tap to
    click, natural scrolling, ignore while typing, the mouse wheel) says
    **Enabled** in the accent with a check beside it, or **Disabled**,
-   muted; Enter, Space, Left or Right flips it. The check is the row's
+   muted; Enter, Space or a click flips it, with no side arrows. The check is the row's
    state (PanelRow's `tick`), not a flash, and a screen reader hears
    Enabled or Disabled. The green Kept tick of point 4 stays for the
    pages that still say Kept (Keyboard's Repeat and Wait, Default apps).

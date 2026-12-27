@@ -145,8 +145,9 @@ FocusScope {
         }
     }
 
-    // A plain row that is on or off: Enter, Space, Left or Right flips it.
-    // It says Enabled, with a check, or Disabled; read out the same.
+    // A plain row that is on or off: Enter, Space or a click flips it; no
+    // side arrows (Saman, 2026-12-27). It says Enabled, with a check, or
+    // Disabled; read out the same.
     component ToggleRow: PanelRow {
         property bool on: false
         readonly property bool toggles: true
@@ -155,13 +156,6 @@ FocusScope {
         value: on ? "Enabled" : "Disabled"
         valueColor: on ? Theme.accent : Theme.muted
         tick: on
-        steps: true
-        atStart: !on
-        atEnd: on
-        onStepped: by => {
-            if ((by > 0) !== on)
-                flip();
-        }
         onActivated: flip()
     }
 }
