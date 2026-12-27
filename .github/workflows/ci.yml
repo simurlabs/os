@@ -108,6 +108,7 @@ jobs:
       - run: bash tests/shell_pickers_test.sh
       # ADR 0340: the System tab, its grid and its pages.
       - run: bash tests/shell_system_tab_test.sh
+      - run: bash tests/shell_fonts_test.sh
       - run: bash tests/shell_appearance_test.sh
       - run: bash tests/shell_themes_test.sh
       # ADR 0245: the menu's speed budget (the code rules, the timed search).
@@ -524,7 +525,7 @@ jobs:
       # choices that move as drawn right to left, the Install page
       # (qmltestrunner, offscreen, real key presses).
       - name: The menu's keys (qmltestrunner)
-        run: pacman -S --noconfirm --needed qt6-declarative && bash tests/menu_keys_test.sh && bash tests/pickers_keys_test.sh && bash tests/system_keys_test.sh
+        run: pacman -S --noconfirm --needed qt6-declarative && bash tests/menu_keys_test.sh && bash tests/pickers_keys_test.sh && bash tests/system_keys_test.sh && bash tests/fonts_keys_test.sh
       # ADR 0256: the bar's cells under a real pointer: a hover answers at
       # once, nothing resizes, one open cell at a time, one click hands a
       # panel over, warm tips (qmltestrunner, offscreen, software renderer).

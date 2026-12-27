@@ -47,6 +47,12 @@ singleton Ui 1.0 Ui.qml
 singleton Status 1.0 Status.qml
 singleton Keyboard 1.0 Keyboard.qml
 singleton Menu 1.0 Menu.qml
+singleton Fonts 1.0 Fonts.qml
+EOF
+cat >"$work/imports/qs/services/Fonts.qml" <<'EOF'
+pragma Singleton
+import QtQuick
+QtObject { property string sans: "Inter" }
 EOF
 cat >"$work/imports/qs/services/Theme.qml" <<'EOF'
 pragma Singleton
