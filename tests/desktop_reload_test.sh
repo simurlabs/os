@@ -21,7 +21,8 @@ ok "the hook watches paths" has "$HOOK" "Type = Path"
 ok "the hook watches Simurvan's Hyprland files" has "$HOOK" "Target = usr/share/simurvan/hypr/*"
 ok "the hook runs desktop-reload" has "$HOOK" "Exec = /usr/share/simurvan/bin/desktop-reload"
 ok "it never stops the transaction (no AbortOnFail)" lacks "$HOOK" "AbortOnFail|NeedsTargets"
-ok "the script is clean" shellcheck "$BIN"
+# The Shell job lints desktop-reload (shellcheck) with every system script
+# (ci.yml: system/usr/share/simurvan/bin/*), where shellcheck is installed.
 
 t=$(mktemp -d)
 trap 'rm -rf -- "$t"' EXIT
