@@ -1,4 +1,4 @@
-The path data in CosmicIcons.js (the bar's sound and Bluetooth icons) is
+The path data in CosmicIcons.js (the bar's sound icons) is
 taken unchanged from "Cosmic Icons" by System76
 (https://github.com/pop-os/cosmic-icons, commit
 f1a282a0822aed1f0083dd2ab2e6c65bd5b401eb), licensed under the Creative
@@ -10,8 +10,6 @@ Commons Attribution-ShareAlike 4.0 International License
   freedesktop/scalable/status/audio-volume-medium-symbolic.svg
   freedesktop/scalable/status/audio-volume-high-symbolic.svg
   extra/scalable/status/audio-volume-overamplified-symbolic.svg
-  extra/scalable/status/bluetooth-active-symbolic.svg
-  extra/scalable/status/bluetooth-disabled-symbolic.svg
 
 Changes: none to the shapes; the fill colour is the theme's ink at run time.
 This notice and CosmicIcons.js are shared under CC-BY-SA-4.0.

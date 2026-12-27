@@ -13,18 +13,27 @@ COSMIC's default panel (cosmic-panel `data/default_schema/com.system76.CosmicPan
 ## Decision
 - The bar is 32 px tall (was 34); icons stay 16 px; a cell keeps 12 px along the bar (40 px for an icon cell, as COSMIC) and cells meet with no spacing.
 - The hover and open wash is a capsule: `radius: Math.min(height / 2, Theme.radiusApplet)` with `radiusApplet: 160`. Simurvan's own colours are kept.
-- The sound and Bluetooth cells draw COSMIC's icons from their path data, unchanged, filled with the cell's ink (`CosmicGlyph`). Parts COSMIC draws at 35 % stay at 35 %. The older `SoundIcon` and `BluetoothIcon` stay for the OSD and the panels.
+- The sound cell draws COSMIC's icons from their path data, unchanged, filled with the cell's ink (`CosmicGlyph`). Parts COSMIC draws at 35 % stay at 35 %. The older `SoundIcon` stays for the OSD and the panels. Bluetooth keeps Simurvan's own rune (see below).
 - Attribution: "Cosmic Icons" by System76, CC-BY-SA-4.0, in `shell/components/icons/LICENSE-cosmic-icons` and the head of `CosmicIcons.js`; those two files are shared under CC-BY-SA-4.0.
 
 ## Consequences
-- The bar's icons say less than before: Bluetooth no longer shows connected or searching on the bar (the label and the panel still do).
 - `tests/shell_bar_match_test.sh` keeps the numbers and the icons; ADR 0239's test now asks for 32.
 
-## A connected device (Saman, 2026-12-28)
+## Bluetooth stays Simurvan's own icon, optically matched (Saman, 2026-12-28)
 
-The reference panel shows Bluetooth as on or off only, so a connected
-device was not visible on the bar. A device connected now adds a small dot
-in the accent colour under the icon: 4 px at scale 1 (a quarter of the
-icon), 2 px below it, inside the bar's 8 px padding. It is its own item and
-never drawn into the glyph, so the icon keeps the source's shape and
-sharpness.
+COSMIC's Bluetooth icon is not used: the bar draws Simurvan's own rune
+(`BluetoothIcon`, ADR 0272), which already says connected (a dot on each
+side), searching (waves), on and off. The separate dot under the icon that
+an earlier revision of this record added is gone.
+
+Capped at the wide icons' row (ADR 0284: as tall as the speaker), the thin
+rune was 8 x 12 px at the 16 px icon size and read smaller than its
+neighbours. Measured at 16 px (ink box at 25 % coverage), the set is:
+sound 16 x 12, Wi-Fi 16 x 12, battery 16 x 10, the line icons 11 to 16 wide
+and 14 to 16 tall (bell 14 x 16, microphone 12 x 16). A tall, narrow glyph
+is now matched by eye instead: fitted, its ink is `Theme.barGlyphTall`
+(15/16) of the box tall, about 9 x 16 px for the rune alone and 13 x 16 with
+the connected dots, its stroke the line icons' 1.17 px on screen, and its
+upright stem on a pixel's middle so it stays crisp. The wide icons keep
+filling the box's width. The change is in `BluetoothIcon` (its fitted
+scale), not in the bar's layout.

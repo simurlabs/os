@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Shapes
+import qs.services
 
 // Bluetooth (ADR 0272), in the bar's icon language (ADR 0268, 0269): one
 // rune in every state, and what is around it says the state.
@@ -15,13 +16,9 @@ Item {
     property bool searching: false
     property color color: "transparent"
     property real size: 20
-    // In the bar (ADR 0284): drawn as large as fits one box, stroke
-    // included: as wide as a line icon (2 to 22 on the 24 grid with its
-    // stroke: 21.75) and as tall as the fitted speaker (16.75), the
-    // status icons' row. Wide glyphs fill its width, a tall one (the
-    // Bluetooth rune) its height, so none stands taller than the row.
-    // Centred in a square of `size`; the strokes keep their width on
-    // screen. Elsewhere it is drawn as it is.
+    // In the bar (ADR 0284, 0347): fitted, centred in a square of `size`,
+    // its height set by eye (see `k`); the strokes keep their width on
+    // screen, as the line icons'. Elsewhere it is drawn as it is.
     property bool fit: false
     // Its ink on its grid, stroke included, in every state: the rune's
     // height (its sharp ends reach past the round caps: 23.7 measured
@@ -29,7 +26,16 @@ Item {
     // taken on both sides of the rune's middle (12), so the rune stays
     // put when a state adds the dots or the waves.
     readonly property rect ink: Qt.rect(-0.2, 0.15, 24.4, 23.7)
-    readonly property real k: fit ? Math.min(21.75 / ink.width, 16.75 / ink.height) : 1
+    // Fitted, it is matched by eye (ADR 0347, Saman: capped at the wide
+    // icons' row it read smaller than the rest): its ink is
+    // Theme.barGlyphTall of the box tall (15 of 16 px), so the thin rune
+    // weighs as the line icons beside it; the searching waves still fit
+    // the box's width (24.4 x 0.949 = 23.2 of 24).
+    readonly property real k: fit ? Theme.barGlyphTall * 24 / ink.height : 1
+    // Its stem (x 12 on its grid) on a pixel's middle when fitted, so the
+    // upright stroke is crisp; never more than half a pixel.
+    readonly property real stemX: fit ? (size - ink.width * size / 24 * k) / 2 - ink.x * size / 24 * k + 12 * size / 24 * k : 0
+    readonly property real snap: fit ? Math.floor(stemX) + 0.5 - stemX : 0
 
     readonly property string mode: !on ? "off" : connected ? "connected" : searching ? "searching" : "on"
     readonly property color faint: Qt.rgba(color.r, color.g, color.b, 0.45)
@@ -45,7 +51,7 @@ Item {
         height: 24
         scale: root.size / 24 * root.k
         transformOrigin: Item.TopLeft
-        x: root.fit ? (root.size - root.ink.width * scale) / 2 - root.ink.x * scale : 0
+        x: root.fit ? (root.size - root.ink.width * scale) / 2 - root.ink.x * scale + root.snap : 0
         y: root.fit ? (root.size - root.ink.height * scale) / 2 - root.ink.y * scale : 0
         preferredRendererType: Shape.GeometryRenderer
         // The rune.
