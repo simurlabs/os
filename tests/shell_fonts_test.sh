@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# The Fonts room (ADR 0339), as the files have it: a Fonts tile in
+# System's Look section opens a page of the card that goes back to System;
+# the page is a header with its name alone, one search and one list, each
+# name in its own face, a quiet New, a tick for the system font; no key
+# hints, no tabs, no preview, no accent line; the code font is not chosen
+# here; Persian falls back to Vazirmatn in the backend.
+#
+#   tests/fonts_keys_test.sh   (keys, qmltestrunner)
+#   tests/shell_fonts_test.sh  (this, files)
+set -uo pipefail
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+python3 - "$ROOT" <<'PY'
+import re, sys, os
+root = sys.argv[1]
+def read(p): return open(os.path.join(root, p), encoding="utf-8").read()
+passed = failed = 0
+def ok(name, cond):
+    global passed, failed
+    if cond:
+        passed += 1; print("ok   " + name)
+    else:
+        failed += 1; print("FAIL " + name)
+
+L = read("shell/launcher/Launcher.qml")
+sv = read("shell/launcher/SystemView.qml")
+fv = read("shell/launcher/FontsView.qml")
+svc = read("shell/services/Fonts.qml")
+rs = read("crates/simurvan-cli/src/font_panel.rs")
+main = read("crates/simurvan-cli/src/main.rs")
+
+look = sv[sv.index('title: "Look"'):sv.index('title: "Input and apps"')]
+ok("0339: Look has a Fonts tile that opens the Fonts page, its word the font in use", 'id: "page:fonts"' in look and 'title: "Fonts"' in look and "note: Fonts.sans" in look)
+ok("0339: the card loads the Fonts page on this screen only, back through closePage",
+   'active: Ui.menuPage === "fonts" && win.onThisScreen' in L and re.search(r"sourceComponent: FontsView \{\s*focus: true\s*onBack: win\.closePage\(\)", L) is not None)
+ok("0339: the keys reach the Fonts page", 'Ui.menuPage === "fonts" ? fontsView.item' in L)
+ok("0339: the header is the name alone", 'text: "Fonts"' in fv and "subtitle" not in fv.lower() and fv.count("Label {") <= 3)
+ok("0339: one search and one list", fv.count("Field {") == 1 and fv.count("Repeater {") == 1 and 'placeholder: "Search fonts"' in fv)
+ok("0339: each name drawn in its own face", "font.family: row.modelData.family" in fv)
+ok("0339: a quiet New for a font installed since the last look", 'text: "New"' in fv and "row.modelData.fresh === true" in fv)
+ok("0339: a tick marks the system font", 'name: "check"' in fv and "visible: row.used" in fv and "row.modelData.family === Fonts.sans" in fv)
+ok("0339: Enter, Space or a click sets it", "Fonts.set(f.family)" in fv and "Qt.Key_Return" in fv and "Qt.Key_Space" in fv and "root.choose(row.index)" in fv)
+ok("0339 (Saman): no key hints, no tabs, no preview card, no code-font choice",
+   "KeyHints" not in fv and "Segmented" not in fv and "TabBar" not in fv and "preview" not in fv.lower() and '"mono"' not in fv)
+ok("0339 (Saman): no accent line at the row's start, a soft fill for the lit row",
+   "Theme.accentSoft" in fv and not re.search(r"width:\s*[0-9]+\s*\n\s*height: parent.height\s*\n\s*color: Theme.accent\b", fv))
+ok("0339: Esc closes the menu, Backspace with no words goes back", "Ui.launcherOpen = false" in fv and 'k === Qt.Key_Backspace && field.text === ""' in fv and "root.back()" in fv)
+ok("0339: the lit row stays in sight", "function reveal()" in fv and "onAtChanged: Qt.callLater(root.reveal)" in fv)
+ok("0185: no number radius in the room", not re.search(r"^\s*radius: [0-9]", fv, re.M))
+ok("0339: the service reads `simurvan font list --json` and sets the interface font only",
+   '["simurvan", "font", "list", "--json"]' in svc and '["simurvan", "font", "set", "--interface", family]' in svc and "--mono" not in svc)
+ok("0339: a choice that could not be kept goes back, with the reason", "root.sans = setter.was;" in svc)
+ok("0339: the backend is a subcommand", "mod font_panel;" in main and "Font(FontCmd)" in main)
+ok("0339: Persian falls back to Vazirmatn; code font JetBrains Mono by default",
+   'PERSIAN: &str = "Vazirmatn"' in rs and 'DEFAULT_MONO: &str = "JetBrains Mono"' in rs and 'DEFAULT_INTERFACE: &str = "Inter"' in rs)
+ok("0339: the one fontconfig file, written atomically", "60-simurvan-fonts.conf" in rs and "std::fs::rename(&tmp, path)" in rs)
+ok("0339: only fonts that can write the whole interface: Latin, proportional, no colour/symbol, upright Regular and Bold",
+   '":lang=en"' in rs and "f.spacing >= 100" in rs and "f.color" in rs and "is_symbol_name" in rs and "upright(faces, 80.0)" in rs and "upright(faces, 200.0)" in rs)
+ok("0339: the font in use stays, marked", "fits: false" in rs)
+print(f"shell fonts: {passed} passed, {failed} failed")
+sys.exit(1 if failed else 0)
+PY
