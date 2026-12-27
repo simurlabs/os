@@ -14,6 +14,9 @@
 #     HoverHandler row inside a card that carries a PointerWatch: each is
 #     hovered and lit, and the keys' light is gone;
 #   - a key moves again: the pointer's light is gone, the keys' is back;
+#   - with the keys holding the light, the pointer moving onto a plain row
+#     (no Feel to report it) still takes it back, and PointerWatch's own
+#     moved signal fires, as the Shelf needs to hide its keys' light;
 #   - PointerWatch itself is a HoverHandler on the card, never an item
 #     laid over it.
 #
@@ -42,7 +45,7 @@ fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/mouse-hover.XXXXXX")
 trap '[[ -n ${KEEP:-} ]] || rm -rf -- "$work"' EXIT
 mkdir -p "$work/imports/qs/services" "$work/imports/qs/components"
-cp -r "$ROOT/shell/components/." "$work/imports/qs/components/"
+cp -R "$ROOT/shell/components/." "$work/imports/qs/components/"
 {
     echo "module qs.components"
     for f in "$work"/imports/qs/components/*.qml; do
@@ -99,7 +102,7 @@ Item {
     Item {
         id: card
         anchors.fill: parent
-        PointerWatch {}
+        PointerWatch { id: watch; property int moves: 0; onMoved: moves++ }
         Item { id: feelRow; x: 20; y: 20; width: 200; height: 40; Feel { id: feel; selected: true } }
         MouseArea { id: maRow; x: 20; y: 100; width: 200; height: 40; hoverEnabled: true
             readonly property bool lit: containsMouse && !Ui.keysShown }
@@ -137,11 +140,37 @@ Item {
             glide(120, 40);
             verify(feel.lit && !Ui.keysShown, "and the pointer takes it again");
         }
+        // Only PointerWatch reports a move over a plain row: no Feel is
+        // under the pointer to call Ui.pointerMoved for it.
+        function test_watch_reports_moves_over_plain_rows() {
+            keys.forceActiveFocus();
+            glide(500, 380);
+            down();
+            verify(Ui.keysShown, "a key that moves hands the light to the keys");
+            const before = watch.moves;
+            glide(120, 120);
+            verify(watch.moves > before, "PointerWatch reports the move over a MouseArea row");
+            verify(!Ui.keysShown, "the move over a MouseArea row took the light from the keys");
+            verify(maRow.lit, "the MouseArea row under the pointer is lit");
+            down();
+            verify(Ui.keysShown, "a key took the light back");
+            const again = watch.moves;
+            glide(120, 200);
+            verify(watch.moves > again, "PointerWatch reports the move over a HoverHandler row");
+            verify(!Ui.keysShown, "the move over a HoverHandler row took the light from the keys");
+            verify(hhRow.lit, "the HoverHandler row under the pointer is lit");
+        }
     }
 }
 QML
 
 out=$(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$RUNNER" -import "$work/imports" -input "$work/tst_mouse_hover.qml" 2>&1)
 echo "$out" | grep -E "^(PASS|FAIL|Totals)|Actual|Loc:|error|Error" || echo "$out"
-echo "$out" | grep -q "^Totals: .* 0 failed" && ! echo "$out" | grep -q "^FAIL" || fails=$((fails + 1))
-[[ $fails -eq 0 ]] && echo "shell_mouse_hover_test: all passed" || { echo "shell_mouse_hover_test: $fails failed"; exit 1; }
+if ! grep -q "^Totals: .* 0 failed" <<<"$out" || grep -q "^FAIL" <<<"$out"; then
+    fails=$((fails + 1))
+fi
+if [[ $fails -ne 0 ]]; then
+    echo "shell_mouse_hover_test: $fails failed"
+    exit 1
+fi
+echo "shell_mouse_hover_test: all passed"
