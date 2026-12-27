@@ -85,6 +85,83 @@ for f in hover_files:
     if ungated:
         print("     " + "\n     ".join(ungated[:3]))
 
+# Greptile on #405. One shared key rule: every key handler in the shell
+# calls Ui.key(event) first, so a navigation key puts the pointer's light
+# out no matter which child takes it (a child that accepts a key hides it
+# from every ancestor, so no ancestor can do this once).
+ok("Ui.key: navigation keys hand the light to the keys, no timer",
+   re.search(r"function key\(event", ui) is not None and "Qt.Key_Left" in ui and "Timer" not in ui.split("function key(")[1].split("\n    }")[0])
+missing = []
+for d, _, fs in os.walk(os.path.join(root, "shell")):
+    if "/greeter" in d:
+        continue
+    for fn in fs:
+        if not fn.endswith(".qml"):
+            continue
+        rel = os.path.relpath(os.path.join(d, fn), root)
+        t = rd(rel)
+        for m in re.finditer(r"Keys\.on(Pressed|LeftPressed|RightPressed|UpPressed|DownPressed|TabPressed|BacktabPressed):\s*event\s*=>\s*(\{\s*)?(\S[^\n]*)", t):
+            if not m.group(3).startswith("Ui.key(event"):
+                missing.append(rel + ":" + str(t[:m.start()].count("\n") + 1))
+ok("every key handler in the shell calls Ui.key(event) first", not missing)
+if missing:
+    print("     " + "\n     ".join(missing[:8]))
+
+# Every keyboard cursor fill shows only while the keys have the light: the
+# line itself, or the property it tests, reads Ui.keysShown.
+ungated = []
+for d, _, fs in os.walk(os.path.join(root, "shell")):
+    for fn in fs:
+        if not fn.endswith(".qml") or fn == "Theme.qml":
+            continue
+        rel = os.path.relpath(os.path.join(d, fn), root)
+        t = rd(rel)
+        for i, l in enumerate(t.splitlines(), 1):
+            m = re.search(r"([\w.]+)\s*\)?\s*\?\s*(Qt\.tint\([^,]+,\s*)?Theme\.(cursorFill|accentSoft)", l)
+            if not m or "Ui.keysShown" in l[:m.end()]:
+                continue
+            name = m.group(1).split(".")[-1]
+            if name not in ("chosen", "selected", "cursor", "sel", "lit", "keyed", "on", "activeFocus"):
+                continue
+            d_ = re.search(r"property (bool|var) " + name + r":([^\n]*)", t)
+            if m.group(3) == "accentSoft" and name in ("on",):
+                continue  # a current setting, not a cursor
+            if name == "on" and not (d_ and re.search(r"root\.at\b|\.cur\b", d_.group(2))):
+                continue
+            if d_ and "Ui.keysShown" in d_.group(2):
+                continue
+            if name == "keyed" and "Ui.keysShown" in t:
+                continue
+            ungated.append(rel + ":" + str(i))
+ok("every keyboard cursor fill is gated by Ui.keysShown", not ungated)
+if ungated:
+    print("     " + "\n     ".join(ungated[:40]))
+
+tool = rd("shell/components/ToolTile.qml")
+ok("ToolTile: the keys' tile wears the hover's glass and 1px glass edge, no accent ring",
+   "1.5" not in tool and "root.selected ? Theme.cursorFill" not in tool and "root.selected || root.open ? Theme.accent" not in tool)
+clip = rd("shell/launcher/ClipboardView.qml")
+ok("ClipboardView: the hover edge is gated by the keys", "row.on || rowMouse.containsMouse ? 1" not in clip)
+
+# Every hover look (fill, edge, text, opacity, scale, visibility) on the
+# menu, the panels, the shelf and their parts is gated by the keys.
+scopes = ["shell/launcher", "shell/panels", "shell/components"]
+loose = []
+for sc in scopes:
+    for d, _, fs in os.walk(os.path.join(root, sc)):
+        for fn in fs:
+            if not fn.endswith(".qml"):
+                continue
+            rel = os.path.relpath(os.path.join(d, fn), root)
+            for i, l in enumerate(rd(rel).splitlines(), 1):
+                if re.search(r"^\s*(color|border\.(width|color)|opacity|visible|scale)\s*:.*\b\w+\.(containsMouse|hovered)\b", l) and "keysShown" not in l:
+                    loose.append(rel + ":" + str(i))
+ok("every hover look in the menu, panels and components is gated by the keys", not loose)
+if loose:
+    print("     " + "\n     ".join(loose[:12]))
+ok("Button and IconButton report real pointer moves (they also sit outside the menu)",
+   all("Ui.pointerMoved" in rd("shell/components/" + f) for f in ("Button.qml", "IconButton.qml")))
+
 print(f"\n{passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
 PY
