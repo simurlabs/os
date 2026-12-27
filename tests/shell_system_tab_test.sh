@@ -63,7 +63,7 @@ ok("0340 review: Bar's arrows are the screen's edges in any language", "rtl" not
 ok("0340 review: the Themes word is the theme on the screen", "Appearance.choice.by_hour ? Appearance.showing : Appearance.choice.theme" in sv)
 ok("0340 review: the row the keys are on is scrolled into sight", "function reveal()" in sv and "onAtChanged: Qt.callLater(root.reveal)" in sv)
 ok("0340: a lit row is its soft fill alone, no line at its start (Saman)", "width: 3" not in sr and "row.lit ? Theme.accentSoft" in sr)
-ok("0340: System shows no key hints under its columns (Saman)", "KeyHints" not in sv)
+ok("0340: System, Bar and the lists show no key hints at the foot (Saman)", all("KeyHints" not in f for f in (sv, bv, lv)))
 ok("0185: no number radius in the new pages", not any(re.search(r'^\s*radius: [0-9]', f, re.M) for f in (sv, bv, lv, sr)))
 print(f"shell system tab: {passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
