@@ -56,12 +56,17 @@ Rectangle {
         anchors.rightMargin: 12
         anchors.verticalCenter: parent.verticalCenter
         spacing: 10
+        // The word never takes the name's room: at most two fifths of the
+        // row, shortened (review on #400).
         Label {
             anchors.verticalCenter: parent.verticalCenter
             visible: text !== ""
             text: row.note
             small: true
             color: Theme.muted
+            objectName: "rowNote"
+            width: Math.min(implicitWidth, row.width * 0.4)
+            elide: Text.ElideRight
         }
         Icon {
             anchors.verticalCenter: parent.verticalCenter

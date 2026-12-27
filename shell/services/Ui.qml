@@ -229,13 +229,19 @@ Singleton {
     // searches at once, and the page its Back returns to.
     property string installWords: ""
     property string installBack: ""
-    onMenuPageChanged: if (!menuPage.startsWith("install") && menuPage !== "defaults") installBack = ""
+    onMenuPageChanged: {
+        if (!menuPage.startsWith("install") && menuPage !== "defaults") installBack = "";
+        if (menuPage === "settings" || menuPage === "") menuFrom = "";
+    }
+    // "settings" while a page System opened is showing: back from it is
+    // System, however the menu was opened (review on #400).
+    property string menuFrom: ""
     // The group the menu opens on ("" for the top; the IPC's `menu setup`).
     property string menuGroup: ""
     // Opened by its own key (SUPER+V, SUPER+.): Clipboard or Emoji alone,
     // without the menu around it (ADR 0330); Esc closes it.
     property bool menuAlone: false
-    onLauncherOpenChanged: { if (launcherOpen) closeRooms(); else { menuPage = ""; menuGroup = ""; installWords = ""; installBack = ""; menuAlone = false; } }
+    onLauncherOpenChanged: { if (launcherOpen) closeRooms(); else { menuPage = ""; menuGroup = ""; installWords = ""; installBack = ""; menuFrom = ""; menuAlone = false; } }
     // The Themes room is one surface among the others (ADR 0251): any of
     // them opening, by key, IPC or click, closes it (and puts back what it
     // was trying).

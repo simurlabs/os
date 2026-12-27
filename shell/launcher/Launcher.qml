@@ -189,6 +189,13 @@ PanelWindow {
         win.showTab(Menu.tabs[at].id);
         return true;
     }
+    // The System tab with no page and no words is System's page: the
+    // words erased, System is back (review on #400). Settled after the
+    // change, so a Back that leaves the tab is seen first.
+    function settleSystem() {
+        if (win.open && !Ui.menuAlone && Ui.menuPage === "" && field.text === "" && win.tab === "settings")
+            Ui.menuPage = "settings";
+    }
     function stepTab(step) {
         const n = Menu.tabs.length;
         const at = Menu.tabs.findIndex(t => t.id === win.tab);
@@ -285,7 +292,7 @@ PanelWindow {
         }
         // Back from a page System opened (Appearance, Keyboard, Default
         // apps, Bar, its lists): System again (review on #400).
-        if (win.tab === "settings" && Ui.menuPage !== "settings") {
+        if (Ui.menuFrom === "settings" && Ui.menuPage !== "settings") {
             Ui.menuPage = "settings";
             return;
         }
@@ -338,8 +345,12 @@ PanelWindow {
     // and the keys go there with it; a page open inside the card closes
     // first, so the words are searched (ADR 0255).
     function searchFromStrip(event, closePage) {
-        if (closePage)
+        // Typing on the strip leaves the page for the search, whole, not
+        // one level back (review on #400).
+        if (closePage && Ui.menuAlone)
             win.closePage();
+        else if (closePage)
+            Ui.menuPage = "";
         win.goZone("search");
         if (win.types(event))
             field.input.insert(field.input.cursorPosition, event.text);
@@ -804,7 +815,7 @@ PanelWindow {
                     visible: active
                     sourceComponent: BarView {
                         focus: true
-                        onBack: Ui.menuPage = "settings"
+                        onBack: win.closePage()
                         Component.onCompleted: forceActiveFocus()
                     }
                 }
@@ -816,7 +827,7 @@ PanelWindow {
                     sourceComponent: SysListView {
                         focus: true
                         list: Ui.menuPage.slice(8)
-                        onBack: Ui.menuPage = "settings"
+                        onBack: win.closePage()
                         Component.onCompleted: forceActiveFocus()
                     }
                 }
@@ -913,7 +924,10 @@ PanelWindow {
                         placeholder: win.tab === "apps" ? "Search apps, settings and actions" : "Search everything"
                         plain: true
                         forwardKeys: [keys]
-                        onTextChanged: win.refresh()
+                        onTextChanged: {
+                            win.refresh();
+                            Qt.callLater(win.settleSystem);
+                        }
                         onAccepted: win.activate()
                     }
                     Label {

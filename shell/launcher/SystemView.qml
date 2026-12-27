@@ -68,6 +68,7 @@ FocusScope {
                 {
                     id: "page:bar",
                     title: "Bar",
+                    words: "panel edge top bottom left right icons order",
                     icon: "layout-grid",
                     note: root.cap(Ui.barEdge)
                 },
@@ -134,6 +135,7 @@ FocusScope {
                 {
                     id: "page:syslist:security",
                     title: "Security",
+                    words: "password fingerprint lock login",
                     icon: "lock",
                     note: "Password"
                 }
@@ -146,6 +148,7 @@ FocusScope {
                 {
                     id: "page:syslist:updates",
                     title: "Updates",
+                    words: "update upgrade firmware earlier rollback snapshot",
                     icon: "download",
                     note: ""
                 },
@@ -158,6 +161,7 @@ FocusScope {
                 {
                     id: "page:syslist:fix",
                     title: "Fix a problem",
+                    words: "restart repair fix health check broken",
                     icon: "refresh",
                     note: "Restart a part"
                 }
@@ -203,11 +207,10 @@ FocusScope {
     // back from it is System (review on #400); anything else is the
     // menu's action.
     function open(id) {
-        if (id.startsWith("page:"))
+        if (id.startsWith("page:") || id.startsWith("menu:")) {
+            Ui.menuFrom = "settings";
             Ui.menuPage = id.slice(5);
-        else if (id.startsWith("menu:"))
-            Ui.menuPage = id.slice(5);
-        else
+        } else
             Menu.openId(id);
     }
     function chooseSection(i) {
@@ -247,7 +250,9 @@ FocusScope {
                 const n = root.sections[root.sec].tiles.length;
                 root.pick = (root.pick + d + n) % n;
             }
-        } else if (k === into || (enter && root.pick < 0)) {
+        } else if (k === into || ((enter || (!fromField && k === Qt.Key_Space)) && root.pick < 0)) {
+            // On a section, Enter and Space go into it as Right does
+            // (review on #400).
             if (root.pick < 0)
                 root.pick = 0;
             else if (k === into && root.opensPage(root.shown[root.pick].id))

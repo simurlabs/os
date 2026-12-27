@@ -23,6 +23,21 @@ FocusScope {
     readonly property var rows: Lists.rows(root.list, Menu.items)
     property int at: 0
     onListChanged: root.at = 0
+    // The row the keys are on, in sight on a short screen (review on #400).
+    onAtChanged: Qt.callLater(root.reveal)
+    function reveal() {
+        const row = rowRepeater.itemAt(root.at);
+        let view = root.parent;
+        while (view && view.contentY === undefined)
+            view = view.parent;
+        if (!row || !view)
+            return;
+        const p = row.mapToItem(view.contentItem, 0, 0);
+        if (p.y < view.contentY)
+            view.contentY = root.at === 0 ? 0 : Math.max(0, p.y - 8);
+        else if (p.y + row.height > view.contentY + view.height)
+            view.contentY = p.y + row.height - view.height + 8;
+    }
 
     Keys.onPressed: event => {
         Ui.keysShown = true;
@@ -71,6 +86,7 @@ FocusScope {
                 id: rowsCol
                 width: parent.width
                 Repeater {
+                    id: rowRepeater
                     model: root.rows
                     Rectangle {
                         id: row
