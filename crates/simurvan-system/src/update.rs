@@ -216,9 +216,15 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
     }
 
     if !opts.snapshot {
+        // Said like the protected update (review on #397): the sync, the
+        // download a package at a time, then the install.
+        progress::step(&progress::Step::Sync);
         sync_for(m, &opts.add, false)?;
         let base = base_additions(m, opts);
-        download(m, &opts.add, &base)?;
+        let watch = watch_download(m, &opts.add, &base);
+        let fetched = download(m, &opts.add, &base);
+        drop(watch);
+        fetched?;
         let installs = incoming(m, &opts.add, &base)?;
         let transaction = transaction(opts, &base);
         let pacman_args: Vec<&str> = transaction.iter().map(String::as_str).collect();
@@ -346,6 +352,7 @@ fn held_back<E: Exec>(
     state::forget(m)?;
     let mut args: Vec<&str> = pass.args.to_vec();
     args.extend(["--ignore", ignore.as_str()]);
+    progress::hold_back(&ignore);
     let second = protect(
         m,
         &Pass {
@@ -504,13 +511,16 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
     let mut skip_snap_pac = vec!["SNAP_PAC_SKIP=y", "pacman"];
     skip_snap_pac.extend(pacman_args);
     // State only: no pacman; the facts below are the whole change.
+    // Watched from pacman to the end of the state facts (review on #397):
+    // the base packages they install or remove are ticked too.
+    let watch = install_watch(m);
     let code = if opts.state_only {
         0
     } else {
         pacman_with_kept(m, &mut j, pre, &skip_snap_pac, installs)?
     };
 
-    settle(
+    let settled = settle(
         m,
         &mut j,
         Settle {
@@ -527,7 +537,9 @@ fn protect<E: Exec>(m: &Machine<E>, p: &Pass<'_>) -> Result<Outcome, Error> {
             had,
             held_back,
         },
-    )
+    );
+    drop(watch);
+    settled
 }
 
 /// End the update at its last point before pacman, where nothing has
@@ -610,9 +622,9 @@ fn pacman_with_kept<E: Exec>(
         warn_lone_pre(m, pre);
         return Err(e);
     }
-    let watch = progress::watch_install(&m.path(PACMAN_LOG));
+    // The install is watched by the caller, through the state facts after
+    // it (review on #397); from here on the update checks.
     let ran = m.exec.live("env", args);
-    drop(watch);
     progress::step(&progress::Step::Check);
     // Before anything reads the result: a kept directory pacman did not
     // replace goes back where it was (the undo, if one follows, starts
@@ -910,6 +922,30 @@ fn caches<E: Exec>(m: &Machine<E>) -> Vec<String> {
     )
 }
 
+/// pacman's log as pacman itself is set to write it (`LogFile` in
+/// pacman.conf, review on #397), else the usual place.
+fn pacman_log<E: Exec>(m: &Machine<E>) -> String {
+    m.exec
+        .output("pacman-conf", &["LogFile"])
+        .ok()
+        .and_then(|o| {
+            o.lines()
+                .map(str::trim)
+                .find(|l| !l.is_empty())
+                .map(str::to_owned)
+        })
+        .unwrap_or_else(|| PACMAN_LOG.to_owned())
+}
+
+/// The install watched (ADR 0338), in the log pacman writes; only while
+/// progress is on, so nothing extra runs otherwise.
+fn install_watch<E: Exec>(m: &Machine<E>) -> Option<progress::Watch> {
+    if !progress::enabled() {
+        return None;
+    }
+    progress::watch_install(&m.path(&pacman_log(m)))
+}
+
 /// The download watched (ADR 0338): what the transaction brings, each
 /// with its size, from `pacman -Sp`, against pacman's caches. Only while
 /// progress is on: nothing extra runs otherwise. What cannot be read
@@ -933,7 +969,7 @@ fn watch_download<E: Exec>(
     };
     args.extend(["--print-format", "%n %s %l"]);
     let list = progress::parse_incoming(&m.exec.output("pacman", &args).ok()?);
-    progress::expect(list.len());
+    progress::expect(list.iter().map(|i| i.name.clone()).collect());
     let caches = caches(m).iter().map(|c| m.path(c)).collect();
     progress::watch_download(list, caches)
 }
@@ -1124,7 +1160,7 @@ fn unprotected<E: Exec>(
     }
     // Watched like the protected path (review on #397): the packages it
     // touches decide the restart prompt and the shell's restart.
-    let watch = progress::watch_install(&m.path(PACMAN_LOG));
+    let watch = install_watch(m);
     let ran = m.exec.live("pacman", pacman_args);
     drop(watch);
     progress::step(&progress::Step::Check);
@@ -2822,6 +2858,23 @@ mod tests {
             executable(r, path.trim_start_matches('/'));
         }
         Some(t)
+    }
+
+    #[test]
+    fn the_install_is_watched_in_the_log_pacman_writes() {
+        // Review on #397: a `LogFile` set in pacman.conf is the one read.
+        let t = tempfile::tempdir().expect("a temporary folder");
+        let m = machine(
+            t.path(),
+            Script::default().out("pacman-conf LogFile", "/srv/logs/pacman.log\n"),
+        );
+        assert_eq!(pacman_log(&m), "/srv/logs/pacman.log");
+        // pacman-conf cannot say: the usual place.
+        let m = machine(
+            t.path(),
+            Script::default().fail("pacman-conf LogFile", "no"),
+        );
+        assert_eq!(pacman_log(&m), PACMAN_LOG);
     }
 
     fn machine(r: &Path, s: Script) -> Machine<Script> {

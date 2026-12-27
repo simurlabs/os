@@ -89,7 +89,7 @@ Item {
                     Layout.leftMargin: 4
                     Layout.rightMargin: 10
                     implicitHeight: 2
-                    radius: 1
+                    radius: height / 2
                     color: Theme.border
                     Rectangle {
                         height: parent.height

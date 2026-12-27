@@ -1313,9 +1313,11 @@ check "0338: the window asks before it updates, and offers a restart only when o
 # is kept; the shell restarts only when nothing runs; motion and focus.
 check "0338: each run starts with its own done answer, and keeps a waiting restart" bash -c 'grep -qF "root.runReboot = \"\";" "$1" && grep -qF "root.runShell = false;" "$1" && grep -qF "root.runReboot = p.reboot" "$1" && grep -qF "root.rebootWhy = root.runReboot;" "$1" && grep -qF "if (root.runShell && !root.restart)" "$1" && ! grep -qF "root.rebootWhy = p.reboot" "$1"' _ "$US"
 check "0338: the shell restart waits for a check, an update or a roll back" bash -c 'grep -qF "if (root.updating || root.checking || root.rollingBack >= 0)" "$1" && grep -qF "else if (!root.restart)" "$1"' _ "$US"
-check "0338: a new install pass ticks only its own; closing a finished run clears its marks" bash -c 'grep -qF "const done = was === \"install\" ? Object.assign({}, root.installed) : {};" "$1" && grep -qF "if (root.finished)
+check "0338: a new install pass ticks only its own; closing a finished run clears its marks" bash -c 'grep -qF "if (p.step === \"install\" && !p.package)
+            root.installed = {};" "$1" && grep -qF "if (!(p.step === \"install\" && p.package && root.step === \"check\")) {" "$1" && grep -qF "if (root.finished)
             root.clearMarks();" "$1"' _ "$US"
-check "0338: a finished run never ticks what it did not install" bash -c '! grep -qF "|| Updates.finished" "$1"' _ "$UW"
+check "0338: a finished run never ticks what it did not install; an undone one ticks nothing" bash -c '! grep -qF "|| Updates.finished" "$1" && grep -qF "readonly property bool ticked: win.phase !== \"ready\" && Updates.installed" "$1" && grep -qF "nothing was changed\");
+                // Undone or stopped" "$2"' _ "$UW" "$US"
 check "0338: the sweeps stop with reduced motion; the focus follows the phase" bash -c 'grep -qF "running: sweep.visible && win.shown && !Theme.reducedMotion" "$1" && grep -qF "onPhaseChanged: if (shown)" "$1" && grep -qF "running: sweep.visible && progressBlock.visible && !Theme.reducedMotion" "$2"' _ "$UW" "$UP"
 check "ADR 0338: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0338-an-update-you-can-watch.md" ]] && grep -qF "0338-an-update-you-can-watch.md" "$1/docs/adr/README.md"' _ "$ROOT"
 

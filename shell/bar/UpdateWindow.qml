@@ -347,7 +347,7 @@ PanelWindow {
                                     model: modelData.rows
                                     Item {
                                         required property var modelData
-                                        readonly property bool ticked: Updates.installed[modelData.name] === true
+                                        readonly property bool ticked: win.phase !== "ready" && Updates.installed[modelData.name] === true
                                         Layout.fillWidth: true
                                         implicitHeight: 28
                                         Item {

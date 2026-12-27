@@ -183,16 +183,21 @@ Singleton {
                 got[n] = p.files[n];
             root.got = got;
         }
-        const was = root.step;
-        root.step = p.step;
-        root.stepDone = p.done || 0;
-        root.stepTotal = p.total || 0;
+        // Each install pass opens with a line naming no package (a retry
+        // after an undo too, review on #397): its ticks start afresh.
+        if (p.step === "install" && !p.package)
+            root.installed = {};
+        // A package the state facts install while the update checks is
+        // ticked; the step stays the check.
+        if (!(p.step === "install" && p.package && root.step === "check")) {
+            root.step = p.step;
+            root.stepDone = p.done || 0;
+            root.stepTotal = p.total || 0;
+        }
         if (p.package) {
             root.stepPackage = p.package;
             if (p.step === "install") {
-                // A new install pass (a retry after an undo, review on
-                // #397): only its own packages are ticked.
-                const done = was === "install" ? Object.assign({}, root.installed) : {};
+                const done = Object.assign({}, root.installed);
                 done[p.package] = true;
                 root.installed = done;
             }
@@ -278,6 +283,9 @@ Singleton {
             }
             if (code !== 0 && code !== 4) {
                 root.error = root.lastLine(updErr.text, "The update stopped; nothing was changed");
+                // Undone or stopped: nothing it ticked is installed
+                // (review on #397).
+                root.clearMarks();
                 return;
             }
             // ADR 0338: a restart only when the update says one is needed.

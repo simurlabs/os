@@ -77,9 +77,32 @@ pub fn finish(kernel: bool) {
     );
 }
 
-/// The transaction touches `n` packages, as far as is known before it.
-pub fn expect(n: usize) {
-    EXPECTED.store(n, Ordering::SeqCst);
+/// The packages the transaction brings, as far as is known before it.
+static INCOMING: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The transaction brings `names`: so many packages to install.
+pub fn expect(names: Vec<String>) {
+    EXPECTED.store(names.len(), Ordering::SeqCst);
+    if let Ok(mut i) = INCOMING.lock() {
+        *i = names;
+    }
+}
+
+/// A retry holds `held` back (`--ignore a,b`, review on #397): it installs
+/// what is left of the packages expected, and counts only those.
+pub fn hold_back(held: &str) {
+    let held: Vec<&str> = held.split(',').map(str::trim).collect();
+    let left = INCOMING.lock().map_or(0, |mut i| {
+        i.retain(|n| !held.contains(&n.as_str()));
+        i.len()
+    });
+    EXPECTED.store(left, Ordering::SeqCst);
+}
+
+/// How many packages the next install pass expects.
+#[must_use]
+pub fn expected() -> usize {
+    EXPECTED.load(Ordering::SeqCst)
 }
 
 /// Print progress lines from now on.
@@ -396,6 +419,19 @@ mod tests {
         reason = "a test fails loudly when its temp dir cannot be made"
     )]
     use super::*;
+
+    #[test]
+    fn a_retry_counts_only_what_it_installs() {
+        // Review on #397: linux and its headers held back, firefox left.
+        expect(vec![
+            "linux".into(),
+            "linux-headers".into(),
+            "firefox".into(),
+        ]);
+        assert_eq!(expected(), 3);
+        hold_back("linux,linux-headers");
+        assert_eq!(expected(), 1);
+    }
 
     #[test]
     fn a_step_is_one_line_of_json() {

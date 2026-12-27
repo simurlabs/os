@@ -94,8 +94,13 @@ restart cleared it (seen on a Nitro 5, 2026-12-25).
    restart waits and no check, update or roll back is running. A run
    without snapshots is watched like one with them. `--progress` only
    says a run: with `--retry-pending` it still retries only what is due.
-   A second install pass (a retry after an undo) ticks only its own
-   packages.
+   Each install pass opens with a line naming no package, and its ticks
+   start afresh; a retry that holds a kernel back counts only what it
+   installs. The install is watched in the log pacman is set to write
+   (`LogFile`) from pacman to the end of the state facts, so base
+   packages those install are ticked too, while the step stays the
+   check. A run without snapshots says its sync and download like one
+   with them. An update that is undone or stops ticks nothing.
 
 ## Consequences
 
