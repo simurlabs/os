@@ -805,7 +805,8 @@ function greeting(hour) {
 // exactly one tab. The tab a group opens in, "" when none holds it.
 const tabs = [
     { id: "apps", title: "Apps", icon: "layout-grid", groups: ["apps"] },
-    { id: "settings", title: "Settings", icon: "settings", groups: ["setup", "style", "projects", "update"] },
+    // ADR 0340: Settings is System, its grid a page of the card.
+    { id: "settings", title: "System", icon: "settings", groups: ["setup", "style", "projects", "update"] },
     { id: "install", title: "Install", icon: "download", groups: ["install"] },
     { id: "power", title: "Power", icon: "power", groups: ["system"] }
 ];

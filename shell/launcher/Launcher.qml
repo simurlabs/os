@@ -173,6 +173,9 @@ PanelWindow {
         // list's apps and any package of the repositories.
         if (id === "install" && !Ui.menuPage.startsWith("install"))
             Ui.menuPage = "install";
+        // So is System's grid (ADR 0340).
+        if (id === "settings" && Ui.menuPage === "")
+            Ui.menuPage = "settings";
     }
     // Ctrl+1 to Ctrl+4: the tab of that number (ADR 0342); true when one.
     function digitTab(key) {
@@ -185,6 +188,15 @@ PanelWindow {
         Ui.menuPage = "";
         win.showTab(Menu.tabs[at].id);
         return true;
+    }
+    // Words typed in System's search: the menu's search finds them, on the
+    // System tab; with the words gone the grid comes back (ADR 0340).
+    function searchSettings(words) {
+        Ui.menuPage = "";
+        win.zone = "search";
+        field.text = words;
+        field.input.cursorPosition = words.length;
+        field.input.forceActiveFocus();
     }
     function stepTab(step) {
         const n = Menu.tabs.length;
@@ -231,7 +243,7 @@ PanelWindow {
     }
     // The page open inside the card, if any.
     function pageItem() {
-        return Ui.menuPage === "clipboard" ? clipboardView.item : Ui.menuPage === "emoji" ? emojiView.item : Ui.menuPage === "symbols" ? symbolsView.item : Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
+        return Ui.menuPage === "clipboard" ? clipboardView.item : Ui.menuPage === "emoji" ? emojiView.item : Ui.menuPage === "symbols" ? symbolsView.item : Ui.menuPage === "settings" ? systemView.item : Ui.menuPage === "bar" ? barView.item : Ui.menuPage.startsWith("syslist:") ? sysListView.item : Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
     }
     // The keys go to a place of the menu (ADR 0255).
     function goZone(z) {
@@ -281,8 +293,9 @@ PanelWindow {
             return;
         }
         Ui.menuPage = "";
-        // Back from the Install tab's page: home, not an empty tab.
-        if (win.tab === "install")
+        // Back from the Install tab's page or System's: home, not an
+        // empty tab.
+        if (win.tab === "install" || win.tab === "settings")
             win.showTab("apps");
         win.zone = "search";
         field.input.forceActiveFocus();
@@ -461,6 +474,8 @@ PanelWindow {
         win.allApps = g === "apps";
         if (win.tab === "install" && Ui.menuPage === "")
             Ui.menuPage = "install";
+        if (win.tab === "settings" && Ui.menuPage === "")
+            Ui.menuPage = "settings";
         win.homeAt = 0;
         win.zone = "search";
         // The keys' ring and hints show once a key moves (ADR 0208).
@@ -772,6 +787,43 @@ PanelWindow {
                         Component.onCompleted: forceActiveFocus()
                     }
                 }
+                // System (ADR 0340): its grid, the Bar page and its short
+                // lists; back from a page of it is System again.
+                Loader {
+                    id: systemView
+                    width: parent.width
+                    active: Ui.menuPage === "settings" && win.onThisScreen
+                    visible: active
+                    sourceComponent: SystemView {
+                        focus: true
+                        onBack: win.closePage()
+                        onSearch: words => win.searchSettings(words)
+                        Component.onCompleted: forceActiveFocus()
+                    }
+                }
+                Loader {
+                    id: barView
+                    width: parent.width
+                    active: Ui.menuPage === "bar" && win.onThisScreen
+                    visible: active
+                    sourceComponent: BarView {
+                        focus: true
+                        onBack: Ui.menuPage = "settings"
+                        Component.onCompleted: forceActiveFocus()
+                    }
+                }
+                Loader {
+                    id: sysListView
+                    width: parent.width
+                    active: Ui.menuPage.startsWith("syslist:") && win.onThisScreen
+                    visible: active
+                    sourceComponent: SysListView {
+                        focus: true
+                        list: Ui.menuPage.slice(8)
+                        onBack: Ui.menuPage = "settings"
+                        Component.onCompleted: forceActiveFocus()
+                    }
+                }
                 Loader {
                     id: installView
                     width: parent.width
@@ -865,7 +917,11 @@ PanelWindow {
                         placeholder: win.tab === "apps" ? "Search apps, settings and actions" : "Search everything"
                         plain: true
                         forwardKeys: [keys]
-                        onTextChanged: win.refresh()
+                        onTextChanged: {
+                            win.refresh();
+                            if (text === "" && win.open && win.tab === "settings" && Ui.menuPage === "")
+                                Ui.menuPage = "settings";
+                        }
                         onAccepted: win.activate()
                     }
                     Label {

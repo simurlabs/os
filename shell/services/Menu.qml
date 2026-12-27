@@ -181,6 +181,10 @@ Singleton {
 
     // Open an item: an app on the current workspace, a panel, a session
     // action (asked once more on the power panel for the ones that end it).
+    // An action of the menu by its id (System's tiles, ADR 0340).
+    function openId(id) {
+        open(items.find(it => it.id === id));
+    }
     function open(it) {
         if (!it) return;
         remember(it.id);
