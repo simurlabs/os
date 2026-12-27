@@ -139,6 +139,70 @@ rm -f -- "$tmp/root/usr/bin/ddcutil"
 check "0324: a built root without one fails and names it, its package and what brings it" \
     says "ddcutil (from ddcutil, through ddcutil) is not in the built root" root_programs "$tmp/root" "$ROOT/packaging/programs.tsv"
 refuse "0324: no table, no pass" root_programs "$tmp/root" "$tmp/none.tsv"
+# ADR 0343: a program that is a link is read inside the built root, never
+# on the machine building it: Quickshell installs qs as a link to the
+# absolute /usr/bin/quickshell, which the build container does not have.
+printf '#!/bin/sh\n' >"$tmp/root/usr/bin/ddcutil" && chmod +x "$tmp/root/usr/bin/ddcutil"
+printf '#!/bin/sh\n' >"$tmp/root/usr/bin/quickshell" && chmod +x "$tmp/root/usr/bin/quickshell"
+rm -f -- "$tmp/root/usr/bin/qs"
+ln -s /usr/bin/quickshell "$tmp/root/usr/bin/qs"
+check "0343: a program linked by an absolute path is found inside the built root" \
+    env PATH=/usr/bin:/bin bash -c 'source "$1"; root_programs "$2" "$3"' _ "$ROOT/iso/root-image.sh" "$tmp/root" "$ROOT/packaging/programs.tsv"
+rm -f -- "$tmp/root/usr/bin/qs"
+ln -s quickshell "$tmp/root/usr/bin/qs"
+check "0343: a program linked by a relative path is found inside the built root" root_programs "$tmp/root" "$ROOT/packaging/programs.tsv"
+rm -f -- "$tmp/root/usr/bin/qs"
+ln -s /usr/bin/no-such-program "$tmp/root/usr/bin/qs"
+check "0343: a link to what the built root lacks fails, even when the building machine has it" \
+    says "qs (from quickshell, through quickshell) is not in the built root" root_programs "$tmp/root" "$ROOT/packaging/programs.tsv"
+rm -f -- "$tmp/root/usr/bin/qs"
+ln -s /bin/sh "$tmp/root/usr/bin/qs"
+check "0343: a link to a program only the building machine has fails" \
+    says "qs (from quickshell, through quickshell) is not in the built root" root_programs "$tmp/root" "$ROOT/packaging/programs.tsv"
+rm -f -- "$tmp/root/usr/bin/qs"
+ln -s qs "$tmp/root/usr/bin/qs"
+check "0343: a link that loops fails, and ends" \
+    says "qs (from quickshell, through quickshell) is not in the built root" root_programs "$tmp/root" "$ROOT/packaging/programs.tsv"
+rm -f -- "$tmp/root/usr/bin/qs"
+ln -s usr/bin "$tmp/root/bin"
+ln -s /bin/quickshell "$tmp/root/usr/bin/qs"
+check "0343: a link through a linked folder (/bin -> usr/bin) is read inside the built root" root_programs "$tmp/root" "$ROOT/packaging/programs.tsv"
+rm -f -- "$tmp/root/usr/bin/qs" "$tmp/root/bin"
+# Folders that loop, by themselves or in a pair, end too (review on #402).
+ln -s bin "$tmp/root/bin"
+ln -s /bin/quickshell "$tmp/root/usr/bin/qs"
+check "0343: a folder linked to itself fails, and ends" \
+    timeout 10 bash -c 'source "$1"; ! root_executable "$2" /usr/bin/qs' _ "$ROOT/iso/root-image.sh" "$tmp/root"
+rm -f -- "$tmp/root/bin"
+ln -s b "$tmp/root/a" && ln -s a "$tmp/root/b"
+rm -f -- "$tmp/root/usr/bin/qs" && ln -s /a/quickshell "$tmp/root/usr/bin/qs"
+check "0343: two folders linked to each other fail, and end" \
+    timeout 10 bash -c 'source "$1"; ! root_executable "$2" /usr/bin/qs' _ "$ROOT/iso/root-image.sh" "$tmp/root"
+rm -f -- "$tmp/root/a" "$tmp/root/b" "$tmp/root/usr/bin/qs"
+mkdir -p "$tmp/root/usr/lib/quickshell/bin" "$tmp/root/opt"
+printf '#!/bin/sh\n' >"$tmp/root/usr/lib/quickshell/bin/quickshell" && chmod +x "$tmp/root/usr/lib/quickshell/bin/quickshell"
+ln -s /usr/lib/quickshell "$tmp/root/opt/current"
+ln -s /opt/current/bin/quickshell "$tmp/root/usr/bin/qs"
+check "0343: a linked folder above the file's own folder is read inside the built root (review on #402)" root_executable "$tmp/root" /usr/bin/qs
+rm -rf -- "$tmp/root/usr/bin/qs" "$tmp/root/opt" "$tmp/root/usr/lib/quickshell"
+ln -s "quickshell"$'\n' "$tmp/root/usr/bin/qs"
+refuse "0343: a link whose target ends in a newline is not read as the name without it (review on #402)" root_executable "$tmp/root" /usr/bin/qs
+rm -f -- "$tmp/root/usr/bin/qs"
+printf '#!/bin/sh\n' >"$tmp/root/usr/bin/nl"$'\n' && chmod +x "$tmp/root/usr/bin/nl"$'\n'
+ln -s "nl"$'\n' "$tmp/root/usr/bin/qs"
+check "0343: a target whose name ends in a newline is found as it is" root_executable "$tmp/root" /usr/bin/qs
+rm -f -- "$tmp/root/usr/bin/qs" "$tmp/root/usr/bin/nl"$'\n'
+ln -s missing/../quickshell "$tmp/root/usr/bin/qs"
+refuse "0343: a link through a folder that is not there fails, as the kernel says (review on #402)" root_executable "$tmp/root" /usr/bin/qs
+rm -f -- "$tmp/root/usr/bin/qs" && ln -s quickshell/ "$tmp/root/usr/bin/qs"
+refuse "0343: a file named as a folder (quickshell/) fails" root_executable "$tmp/root" /usr/bin/qs
+rm -f -- "$tmp/root/usr/bin/qs" && ln -s ../bin/quickshell "$tmp/root/usr/bin/qs"
+check "0343: .. through a folder that is there resolves" root_executable "$tmp/root" /usr/bin/qs
+rm -f -- "$tmp/root/usr/bin/qs"
+ln -s ../../../../../usr/bin/quickshell "$tmp/root/usr/bin/qs"
+check "0343: a relative link never climbs out of the built root" root_executable "$tmp/root" /usr/bin/qs
+rm -f -- "$tmp/root/usr/bin/qs"
+printf '#!/bin/sh\n' >"$tmp/root/usr/bin/qs" && chmod +x "$tmp/root/usr/bin/qs"
 # shellcheck disable=SC2016 # the line as written in make-image.sh
 check "0324: every ISO build holds its built root to the table" \
     grep -qF 'root_programs "$tgt" "$HERE/../packaging/programs.tsv" ||' "$ROOT/iso/make-image.sh"

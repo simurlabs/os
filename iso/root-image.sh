@@ -269,13 +269,63 @@ root_image_guard() {
     return "$bad"
 }
 
+# root_executable TREE PATH: PATH is an executable file of the built root
+# TREE, every link on its way followed inside TREE (ADR 0343). A link's
+# absolute target is a path of the built root, never of the machine
+# building it: Quickshell installs /usr/bin/qs -> /usr/bin/quickshell,
+# which a test of "$tree/usr/bin/qs" read on the build container, where no
+# quickshell is. Each part of the path is read in turn, so a linked folder
+# (/bin -> usr/bin) is followed the same way, ".." never leaves the root,
+# and at most 40 links are followed in all, as the kernel allows, so any
+# loop, of files or of folders, ends (review on #402).
+root_executable() {
+    local tree=$1 rest=${2#/} done="" part target hops=0 more
+    while [[ -n $rest ]]; do
+        part=${rest%%/*} more=""
+        if [[ $rest == */* ]]; then rest=${rest#*/} more=1; else rest=""; fi
+        case $part in
+        "" | .) continue ;;
+        ..)
+            done=${done%/*}
+            continue
+            ;;
+        esac
+        if [[ -L $tree$done/$part ]]; then
+            ((++hops > 40)) && return 1
+            # Every byte of the target: $( ) drops trailing newlines, so a
+            # dot rides after it and readlink's own newline is all that is
+            # cut (review on #402).
+            target=$(
+                readlink -- "$tree$done/$part" || exit 1
+                printf .
+            ) || return 1
+            target=${target%.}
+            target=${target%$'\n'}
+            [[ $target == /* ]] && done=""
+            target=${target#/}
+            # A slash after the link still asks for a folder.
+            rest=$target${more:+/}$rest
+        else
+            # Every part with a slash after it is a folder that is there,
+            # as the kernel asks: missing/../x and file/ do not resolve
+            # (review on #402).
+            if [[ -n $more && ! -d $tree$done/$part ]]; then
+                return 1
+            fi
+            done=$done/$part
+            [[ -n $more ]] && [[ -z $rest ]] && return 1
+        fi
+    done
+    [[ -n $done && -f $tree$done && -x $tree$done ]]
+}
+
 root_programs() {
     local tree=$1 table=$2 prog pkg by missing=0
     [[ -d $tree/usr/bin ]] || { printf 'root-programs: no %s/usr/bin\n' "$tree" >&2; return 1; }
     [[ -f $table ]] || { printf 'root-programs: no %s\n' "$table" >&2; return 1; }
     while IFS=$'\t' read -r prog pkg by; do
         [[ -z $prog || $prog == \#* ]] && continue
-        if [[ ! -x $tree/usr/bin/$prog ]]; then
+        if ! root_executable "$tree" "/usr/bin/$prog"; then
             printf 'root-programs: %s (from %s, through %s) is not in the built root\n' "$prog" "$pkg" "$by" >&2
             missing=$((missing + 1))
         fi

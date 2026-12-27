@@ -46,16 +46,23 @@ FocusScope {
             Emoji.typeText(ch);
     }
     // The chosen row in sight on a short screen: the grid scrolls above
-    // the footer, which always shows.
-    onGChanged: Qt.callLater(() => {
+    // the footer, which always shows. At once and on the laid-out grid:
+    // forceLayout places every row before one is read, so a reveal never
+    // reads a stale place (a later turn of the event loop raced the
+    // layout and left the last row hidden in CI, #402). Again when the
+    // space or the grid changes, so the chosen row stays in sight.
+    function reveal() {
+        grid.forceLayout();
         const row = rows.itemAt(root.g);
         if (!row)
             return;
+        const top = Math.max(0, Math.min(row.y, flick.contentHeight - flick.height));
         if (row.y < flick.contentY)
-            flick.contentY = row.y;
+            flick.contentY = top;
         else if (row.y + row.height > flick.contentY + flick.height)
-            flick.contentY = row.y + row.height - flick.height;
-    })
+            flick.contentY = Math.max(0, row.y + row.height - flick.height);
+    }
+    onGChanged: root.reveal()
 
     Keys.onPressed: event => {
         Ui.keysShown = true;
@@ -99,6 +106,8 @@ FocusScope {
         contentHeight: grid.implicitHeight
         boundsBehavior: Flickable.StopAtBounds
         clip: true
+        onHeightChanged: root.reveal()
+        onContentHeightChanged: root.reveal()
         Column {
             id: grid
             width: flick.width
@@ -110,6 +119,7 @@ FocusScope {
                     id: group
                     required property var modelData
                     required property int index
+                    objectName: "symbolsRow" + index
                     width: grid.width
                     spacing: 6
                     Label {
