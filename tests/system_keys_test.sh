@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # System's grid by the keys (ADR 0340), real key presses in the real
 # SystemView, BarView and SysListView:
-#  - each section is a column: Down and Up walk it, round at its ends;
-#    Right and Left go to the next column on the same row (a shorter
-#    column's last tile, the row kept), round at the ends;
+#  - two columns: Up and Down choose a section and its settings show at
+#    once; Right (Left right to left) or Enter goes into them, Left or
+#    Backspace back out; round at the ends;
 #  - Enter opens a page of the card (Bar, Security, Updates, Fix a
 #    problem) or the menu's action by its id;
-#  - a letter goes to the search, and the words to the menu's search;
+#  - a letter searches every setting, here and inside the pages, each
+#    with its page;
 #  - Backspace goes back, Esc closes the menu (ADR 0342);
 #  - Bar: the arrows move the bar, R puts its icons back in order;
 #  - the short lists: Down and Enter run the menu's action.
@@ -147,7 +148,6 @@ Item {
     width: 980
     height: 640
     property int backs: 0
-    property var searched: []
     Loader {
         id: sysLoader
         width: 900
@@ -155,7 +155,6 @@ Item {
         sourceComponent: SystemView {
             focus: true
             onBack: host.backs++
-            onSearch: words => host.searched = host.searched.concat([words])
             Component.onCompleted: forceActiveFocus()
         }
     }
@@ -184,52 +183,56 @@ Item {
     TestCase {
         name: "SystemKeys"
         when: windowShown
-        function tile(v) {
-            const f = v.flat[v.at];
-            return v.sections[f.s].tiles[f.i];
+        function chosen(v) {
+            return v.shown[v.at];
         }
         function openSystem() {
             Ui.launcherOpen = true;
             Ui.menuPage = "settings";
             tryVerify(() => sysLoader.item !== null && sysLoader.item.activeFocus, 2000);
-            return sysLoader.item;
+            const v = sysLoader.item;
+            v.sec = 0;
+            v.pick = -1;
+            v.forceActiveFocus();
+            return v;
         }
 
-        function test_1_each_section_is_a_column() {
+        function test_1_two_columns_the_settings_follow_the_arrow() {
             const v = openSystem();
-            v.at = 0;
-            v.keepRow = -1;
-            compare(tile(v).id, "panel:wifi", "the first tile is chosen");
+            compare(v.sections[v.sec].title, "Connect", "the first section");
+            compare(v.shown.map(t => t.id).join(), "panel:wifi,panel:bluetooth,panel:sound,panel:display", "its settings already shown");
             keyClick(Qt.Key_Down);
-            compare(tile(v).id, "panel:bluetooth", "Down: the next in the column");
+            compare(v.sections[v.sec].title, "Look", "Down: the next section");
+            compare(v.shown[0].id, "page:bar", "its settings, as soon as the arrow lands");
+            compare(v.pick, -1, "the keys stay on the sections");
             keyClick(Qt.Key_Up);
             keyClick(Qt.Key_Up);
-            compare(tile(v).id, "panel:display", "Up from the top: round to the column's last");
+            compare(v.sections[v.sec].title, "Care", "Up from the first: round to the last");
             keyClick(Qt.Key_Right);
-            compare(tile(v).id, "shell:themes", "Right into a shorter column: its last tile");
-            keyClick(Qt.Key_Right);
-            compare(tile(v).id, "panel:keys", "Right: the next column");
-            keyClick(Qt.Key_Right);
-            compare(tile(v).id, "page:syslist:security", "the row kept through shorter columns");
-            keyClick(Qt.Key_Right);
-            compare(tile(v).id, "page:syslist:fix", "Care: its last");
-            keyClick(Qt.Key_Right);
-            compare(tile(v).id, "panel:display", "Right from the last column: round to the first");
+            compare(v.pick, 0, "Right: into the settings");
+            compare(chosen(v).id, "page:syslist:updates");
+            keyClick(Qt.Key_Up);
+            compare(chosen(v).id, "page:syslist:fix", "Up from the first setting: round to the last");
             keyClick(Qt.Key_Left);
-            compare(tile(v).id, "page:syslist:fix", "Left from the first: round to the last");
-            keyClick(Qt.Key_Down);
-            compare(tile(v).id, "page:syslist:updates", "Down from the column's last: round to its top");
+            compare(v.pick, -1, "Left: back out to the sections");
+            compare(v.sections[v.sec].title, "Care", "on the same section");
+            keyClick(Qt.Key_Return);
+            compare(v.pick, 0, "Enter on a section: into its settings");
+            keyClick(Qt.Key_Backspace);
+            compare(v.pick, -1, "Backspace: out to the sections");
         }
 
         function test_2_enter_opens_a_page_or_an_action() {
             let v = openSystem();
-            v.at = 0;
             Menu.opened = [];
+            keyClick(Qt.Key_Right);
             keyClick(Qt.Key_Return);
-            compare(Menu.opened, ["panel:wifi"], "Enter: the menu's action by its id");
-            v.at = v.indexOf(1, 0);
-            keyClick(Qt.Key_Return);
-            compare(Ui.menuPage, "bar", "Enter on Bar: its page");
+            compare(Menu.opened, ["panel:wifi"], "Enter on Wi-Fi: the menu's action by its id");
+            v = openSystem();
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_Right);
+            keyClick(Qt.Key_Right);
+            compare(Ui.menuPage, "bar", "Right on Bar, which opens a page: its page");
             tryVerify(() => barLoader.item !== null && barLoader.item.activeFocus, 2000);
             keyClick(Qt.Key_Up);
             compare(Ui.barEdge, "top", "Up: the bar to the top");
@@ -242,7 +245,8 @@ Item {
             keyClick(Qt.Key_Backspace);
             compare(Ui.menuPage, "settings", "Backspace: back to System");
             v = openSystem();
-            v.at = v.flat.length - 1;
+            v.sec = 4;
+            v.pick = 2;
             keyClick(Qt.Key_Return);
             compare(Ui.menuPage, "syslist:fix", "Enter on Fix a problem: its list");
             tryVerify(() => listLoader.item !== null && listLoader.item.activeFocus, 2000);
@@ -255,18 +259,42 @@ Item {
             compare(Ui.menuPage, "settings", "Backspace: back to System");
         }
 
-        function test_3_typing_searches_backspace_back_esc_closes() {
+        function test_3_typing_finds_every_setting_with_its_page() {
             const v = openSystem();
-            host.searched = [];
-            keyClick(Qt.Key_W);
-            compare(host.searched, ["w"], "a letter goes to the menu's search");
+            keyClick(Qt.Key_R);
+            keyClick(Qt.Key_E);
+            keyClick(Qt.Key_S);
+            keyClick(Qt.Key_T);
+            compare(v.words, "rest", "a letter goes to the search");
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_Up);
+            compare(v.foundAt, 0, "Up and Down choose among what was found, in the search");
+            compare(v.found.map(f => f.path + " > " + f.title).join("; "), "Fix a problem > Restart Wi-Fi; Fix a problem > Restart Bluetooth; Fix a problem > Restart sound; Fix a problem > Restart desktop shell", "the settings and the actions inside the pages, each with its page");
+            keyClick(Qt.Key_Down);
+            Menu.opened = [];
+            keyClick(Qt.Key_Return);
+            compare(Menu.opened, ["sys:bluetooth-restart"], "Down, Enter: the one found runs");
             const was = host.backs;
+            Ui.launcherOpen = true;
+            for (let i = 0; i < 4; i++)
+                keyClick(Qt.Key_Backspace);
+            compare(v.words, "", "Backspace erases the words");
+            compare(host.backs, was, "and stays while there were words");
             keyClick(Qt.Key_Backspace);
-            keyClick(Qt.Key_Backspace);
-            verify(host.backs > was, "Backspace with no words goes back");
+            compare(host.backs, was + 1, "Backspace with no words, on the sections: back");
             openSystem();
             keyClick(Qt.Key_Escape);
             verify(!Ui.launcherOpen, "Esc closes the menu");
+        }
+
+        function test_4_right_to_left_mirrors_into_and_out() {
+            const v = openSystem();
+            Ui.rightToLeft = true;
+            keyClick(Qt.Key_Left);
+            compare(v.pick, 0, "right to left: Left goes into the settings");
+            keyClick(Qt.Key_Right);
+            compare(v.pick, -1, "and Right comes out");
+            Ui.rightToLeft = false;
         }
     }
 }
