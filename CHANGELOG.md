@@ -6,7 +6,7 @@ versioning: [SemVer](https://semver.org).
 ## [Unreleased]
 
 ### Changed (The Bluetooth page searches on its own; ADR 0349)
-- Opening the Bluetooth page starts looking for devices by itself and closing it stops; there is no key or button for it. It waits while Bluetooth is off or a device pairs, starts when Bluetooth turns on, starts again if the adapter stops looking on its own or turns a start down, and closing the page while Bluetooth is off no longer stops the next opening from searching (ADR 0349).
+- Opening the Bluetooth page starts looking for devices by itself and closing it stops; there is no key or button for it. It waits while Bluetooth is off or a device pairs, starts when Bluetooth turns on, starts again if the adapter stops looking on its own or turns a start down, closing the page while Bluetooth is off no longer stops the next opening from searching, a search another program starts is never stopped, and switching to another Bluetooth adapter searches on the new one (ADR 0349).
 - Nearby is a plain list: each device's icon and name, a click to connect, and one "Searching…" line while it looks; the hints and the count of unnamed devices are gone (ADR 0349).
 
 ### Changed (The menu opens at once; ADR 0345)

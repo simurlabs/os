@@ -41,7 +41,13 @@ it had not started.
   just turned on and not ready yet) is asked again on the same pauses: the
   search counts as the service's own only once the adapter says it is
   looking, and a start still on its way when the page closes is stopped
-  when it lands.
+  when it lands. An ask the adapter has not answered within 5 seconds is
+  forgotten, so a search another program starts later is never taken for
+  the service's own and stopped.
+- A new default adapter (a USB adapter plugged in or pulled while another
+  stays) starts afresh: the service stops its own search on the old
+  adapter if that one is still there, forgets what it asked of it, and
+  searches on the new one while the page is open.
 - The last holder letting go stops every timer and clears the rest, so
   closing the page while Bluetooth is off never leaves the next opening
   unable to search.

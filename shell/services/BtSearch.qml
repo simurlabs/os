@@ -13,9 +13,13 @@ import Quickshell.Bluetooth
 // itself when any of these ends. A search BlueZ ends on its own is started
 // again after a pause, waiting longer each time, and so is a start BlueZ
 // refuses (an adapter just turned on is not ready yet): the search is ours
-// only once the adapter says it is looking. One left open a long while
-// rests, to save power, until the page opens again; the last holder
-// letting go stops every timer, so the next opening starts afresh.
+// only once the adapter says it is looking. An ask BlueZ never answers is
+// forgotten after a few seconds, so a later search by another program is
+// never taken for ours. A new default adapter (a USB one plugged in or
+// pulled) starts afresh: our search on the old one is stopped and the new
+// one is searched on. One left open a long while rests, to save power,
+// until the page opens again; the last holder letting go stops every
+// timer, so the next opening starts afresh.
 Singleton {
     id: root
 
@@ -33,6 +37,8 @@ Singleton {
     property bool ours: false
     // This service asked for a search the adapter has not begun yet.
     property bool asked: false
+    // The adapter `ours` and `asked` describe.
+    property var searchedOn: null
 
     // How long one opening searches before it rests: ten minutes.
     readonly property int restAfter: 600000
@@ -41,6 +47,8 @@ Singleton {
     // The pause before searching again, doubled each time up to the most.
     readonly property int firstWait: 2000
     readonly property int maxWait: 30000
+    // How long an ask may go unanswered before it is forgotten.
+    readonly property int askLimit: 5000
 
     function hold(owner) {
         if (root.holders.indexOf(owner) < 0)
@@ -60,6 +68,8 @@ Singleton {
         if (root.wanted) {
             if (!root.adapter.discovering) {
                 root.asked = true;
+                root.searchedOn = root.adapter;
+                askCap.restart();
                 root.adapter.discovering = true;
                 // BlueZ may refuse without a word: ask again a moment later.
                 if (!root.adapter.discovering && !retry.running)
@@ -76,11 +86,26 @@ Singleton {
             if ((root.ours || root.asked) && root.adapter && root.adapter.discovering) {
                 root.adapter.discovering = false;
                 root.asked = false;
+                askCap.stop();
             }
             root.ours = false;
         }
     }
     onWantedChanged: root.apply()
+    // A new default adapter: what `ours` and `asked` said belongs to the old
+    // one. Stop our search there if it still runs, then start afresh here.
+    onAdapterChanged: {
+        const old = root.searchedOn;
+        if (old && old !== root.adapter && root.ours && old.discovering)
+            old.discovering = false;
+        root.ours = false;
+        root.asked = false;
+        root.searchedOn = null;
+        askCap.stop();
+        retry.stop();
+        root.wait = root.firstWait;
+        root.apply();
+    }
     onPairingChanged: if (root.pairing) pairingCap.restart(); else pairingCap.stop()
 
     Connections {
@@ -95,6 +120,7 @@ Singleton {
                 root.wait = root.firstWait;
                 if (root.asked) {
                     root.asked = false;
+                    askCap.stop();
                     root.ours = true;
                     if (!root.wanted)
                         root.apply();
@@ -103,6 +129,7 @@ Singleton {
             }
             root.ours = false;
             root.asked = false;
+            askCap.stop();
             if (root.wanted)
                 retry.restart();
         }
@@ -116,6 +143,11 @@ Singleton {
             root.wait = Math.min(root.wait * 2, root.maxWait);
             root.apply();
         }
+    }
+    Timer {
+        id: askCap
+        interval: root.askLimit
+        onTriggered: root.asked = false
     }
     Timer {
         id: rest
