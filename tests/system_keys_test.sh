@@ -94,6 +94,7 @@ QtObject {
     property bool rightToLeft: false
     property bool launcherOpen: true
     property string menuPage: "settings"
+    property string menuFrom: ""
     property string barEdge: "bottom"
     property int resets: 0
     function setBarEdge(e) { barEdge = e; }
@@ -116,6 +117,8 @@ import QtQuick
 QtObject {
     property var opened: []
     property var items: [
+        { id: "panel:wifi", title: "Wi-Fi", icon: "wifi", words: "wifi wireless network internet" },
+        { id: "panel:sound", title: "Sound", icon: "volume", words: "sound audio volume speaker microphone" },
         { id: "sys:wifi-restart", title: "Restart Wi-Fi", icon: "wifi" },
         { id: "sys:bluetooth-restart", title: "Restart Bluetooth", icon: "bluetooth" },
         { id: "sys:sound-restart", title: "Restart sound", icon: "volume" },
@@ -240,6 +243,7 @@ Item {
             keyClick(Qt.Key_Right);
             keyClick(Qt.Key_Right);
             compare(Ui.menuPage, "bar", "Right on Bar, which opens a page: its page");
+            compare(Ui.menuFrom, "settings", "System is where it came from");
             tryVerify(() => barLoader.item !== null && barLoader.item.activeFocus, 2000);
             keyClick(Qt.Key_Up);
             compare(Ui.barEdge, "top", "Up: the bar to the top");
@@ -276,7 +280,8 @@ Item {
             keyClick(Qt.Key_Down);
             keyClick(Qt.Key_Up);
             compare(v.foundAt, 0, "Up and Down choose among what was found, in the search");
-            compare(v.found.map(f => f.path + " > " + f.title).join("; "), "Fix a problem > Restart Wi-Fi; Fix a problem > Restart Bluetooth; Fix a problem > Restart sound; Fix a problem > Restart desktop shell", "the settings and the actions inside the pages, each with its page");
+            compare(v.found.map(f => f.path + " > " + f.title).join("; "), "Care > Fix a problem; Fix a problem > Restart Wi-Fi; Fix a problem > Restart Bluetooth; Fix a problem > Restart sound; Fix a problem > Restart desktop shell", "the settings (by name or word) and the actions inside the pages, each with its page");
+            keyClick(Qt.Key_Down);
             keyClick(Qt.Key_Down);
             Menu.opened = [];
             keyClick(Qt.Key_Return);
@@ -310,6 +315,52 @@ Item {
             compare(Ui.barEdge, "right", "and Right right");
             keyClick(Qt.Key_Down);
             Ui.rightToLeft = false;
+        }
+
+        function test_4b_space_on_a_section_goes_in() {
+            const v = openSystem();
+            keyClick(Qt.Key_Space);
+            compare(v.pick, 0, "Space on a section: into its settings, never an error");
+            keyClick(Qt.Key_Left);
+        }
+
+        function test_4c_the_search_knows_every_way_of_writing() {
+            const v = openSystem();
+            v.focusField();
+            for (const c of "wifi")
+                keyClick(c);
+            compare(v.found.length > 0 ? v.found[0].id : "", "panel:wifi", "wifi finds Wi-Fi");
+            for (let i = 0; i < 4; i++)
+                keyClick(Qt.Key_Backspace);
+            for (const c of "volume")
+                keyClick(c);
+            compare(v.found.map(f => f.id).join(), "panel:sound", "volume finds Sound by its words");
+            for (let i = 0; i < 6; i++)
+                keyClick(Qt.Key_Backspace);
+            for (const c of "WI FI")
+                keyClick(c);
+            compare(v.found.length > 0 ? v.found[0].id : "", "panel:wifi", "any case, the words split");
+            for (let i = 0; i < 5; i++)
+                keyClick(Qt.Key_Backspace);
+            compare(v.words, "");
+        }
+
+        function test_4d_a_long_word_never_hides_the_name() {
+            const v = openSystem();
+            Status.wifiSsid = "A very long network name that goes on and on and on and on";
+            wait(50);
+            function notes(item, out) {
+                if (item.objectName === "rowNote" && item.text !== "")
+                    out.push(item);
+                for (let i = 0; i < item.children.length; i++)
+                    notes(item.children[i], out);
+                return out;
+            }
+            const note = notes(v, [])[0];
+            verify(note !== null && note.text === Status.wifiSsid, "Wi-Fi's word is the network");
+            verify(note.width <= note.parent.parent.width * 0.4 + 1, "at most two fifths of the row: " + note.width + " of " + note.parent.parent.width);
+            verify(note.truncated, "shortened");
+            Status.wifiSsid = "Home";
         }
 
         function test_5_the_theme_word_is_the_one_on_screen() {
