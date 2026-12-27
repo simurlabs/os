@@ -134,7 +134,11 @@ FocusScope {
     Keys.onPressed: event => {
         const k = event.key;
         Ui.keysShown = true;
+        // Esc closes the whole menu, from any page (ADR 0342); Backspace
+        // goes back one level: the drawer, then the page.
         if (k === Qt.Key_Escape) {
+            Ui.launcherOpen = false;
+        } else if (k === Qt.Key_Backspace) {
             if (root.drawer !== "")
                 root.closeTyping();
             else
@@ -266,6 +270,9 @@ FocusScope {
                         // the arrow moves the way they are drawn (ADR 0255).
                         langs.at = KeyboardLogic.step(langs.cur, (k === Qt.Key_Right) !== root.LayoutMirroring.enabled ? 1 : -1, lang.layouts.length);
                     } else if (k === Qt.Key_Escape) {
+                        Ui.keysShown = true;
+                        Ui.launcherOpen = false;
+                    } else if (k === Qt.Key_Backspace) {
                         Ui.keysShown = true;
                         root.closeTyping();
                     } else
@@ -570,7 +577,8 @@ FocusScope {
         Accessible.name: Keyboard.titleOf(layout) + (typing ? ", typing now" : "")
         Keys.onPressed: event => {
             const many = Keyboard.layouts.length > 1;
-            if ((event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) && many) {
+            // Delete only: Backspace is back (ADR 0342).
+            if (event.key === Qt.Key_Delete && many) {
                 if (row.armed) {
                     row.armed = false;
                     root.change("Removed " + Keyboard.titleOf(row.layout), () => Keyboard.remove(row.place));

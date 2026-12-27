@@ -173,9 +173,18 @@ PanelWindow {
         // list's apps and any package of the repositories.
         if (id === "install" && !Ui.menuPage.startsWith("install"))
             Ui.menuPage = "install";
-        // The Clipboard and Emoji tabs are their pages too (ADR 0329, 0330).
-        if (id === "clipboard" || id === "emoji")
-            Ui.menuPage = id;
+    }
+    // Ctrl+1 to Ctrl+4: the tab of that number (ADR 0342); true when one.
+    function digitTab(key) {
+        if (Ui.menuAlone || key < Qt.Key_1 || key > Qt.Key_9)
+            return false;
+        const at = MenuText.tabOfDigit(key - Qt.Key_0, Menu.tabs.length);
+        if (at < 0)
+            return false;
+        Ui.keysShown = true;
+        Ui.menuPage = "";
+        win.showTab(Menu.tabs[at].id);
+        return true;
     }
     function stepTab(step) {
         const n = Menu.tabs.length;
@@ -222,7 +231,7 @@ PanelWindow {
     }
     // The page open inside the card, if any.
     function pageItem() {
-        return Ui.menuPage === "clipboard" ? clipboardView.item : Ui.menuPage === "emoji" ? emojiView.item : Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
+        return Ui.menuPage === "clipboard" ? clipboardView.item : Ui.menuPage === "emoji" ? emojiView.item : Ui.menuPage === "symbols" ? symbolsView.item : Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
     }
     // The keys go to a place of the menu (ADR 0255).
     function goZone(z) {
@@ -272,9 +281,8 @@ PanelWindow {
             return;
         }
         Ui.menuPage = "";
-        // Back from the Install, Clipboard or Emoji tab's page: home, not
-        // an empty tab.
-        if (win.tab === "install" || win.tab === "clipboard" || win.tab === "emoji")
+        // Back from the Install tab's page: home, not an empty tab.
+        if (win.tab === "install")
             win.showTab("apps");
         win.zone = "search";
         field.input.forceActiveFocus();
@@ -306,7 +314,9 @@ PanelWindow {
             tabs: Menu.tabs.length,
             atStart: false
         });
-        if (who.owner === "zone")
+        if (who.owner === "close")
+            Ui.launcherOpen = false;
+        else if (who.owner === "zone")
             win.applyZone(who.act);
         else if (who.owner === "type")
             win.searchFromStrip(event, who.closePage);
@@ -422,12 +432,6 @@ PanelWindow {
     // The IPC's `menu <group>` while the menu is open: that group's tab.
     Connections {
         target: Ui
-        // SUPER+V while the menu is open: its tab is Clipboard too, so
-        // Ctrl+Tab goes on from there (CodeRabbit on #388).
-        function onMenuPageChanged() {
-            if (win.open && (Ui.menuPage === "clipboard" || Ui.menuPage === "emoji"))
-                win.tab = Ui.menuPage;
-        }
         // SUPER+V or SUPER+. while a tab of the strip has the keys: the
         // strip hides, so the keys go to the page (review on #389).
         function onMenuAloneChanged() {
@@ -457,8 +461,6 @@ PanelWindow {
         win.allApps = g === "apps";
         if (win.tab === "install" && Ui.menuPage === "")
             Ui.menuPage = "install";
-        if (Ui.menuPage === "clipboard" || Ui.menuPage === "emoji")
-            win.tab = Ui.menuPage;
         win.homeAt = 0;
         win.zone = "search";
         // The keys' ring and hints show once a key moves (ADR 0208).
@@ -605,10 +607,33 @@ PanelWindow {
             // On a page inside the card: Ctrl+Tab and Ctrl+Shift+Tab still
             // move between the tabs (ADR 0255).
             Keys.onPressed: event => {
-                if (Ui.menuAlone || Ui.menuPage === "" || !(event.modifiers & Qt.ControlModifier) || (event.key !== Qt.Key_Tab && event.key !== Qt.Key_Backtab))
+                if (Ui.menuPage === "")
+                    return;
+                const ctrl = event.modifiers & Qt.ControlModifier;
+                const tab = event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab;
+                const back = event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier);
+                // A picker (ADR 0342): Tab and Shift+Tab, with or without
+                // Ctrl, go to the next picker.
+                if (Ui.menuAlone) {
+                    const to = tab ? MenuText.nextPicker(Ui.menuPage, back ? -1 : 1) : "";
+                    if (to !== "") {
+                        Ui.keysShown = true;
+                        Ui.menuPage = to;
+                        event.accepted = true;
+                    }
+                    return;
+                }
+                // A page inside the card: Ctrl+1 to Ctrl+4 and Ctrl+Tab
+                // still move between the tabs (ADR 0255, 0342).
+                if (ctrl && win.digitTab(event.key)) {
+                    win.goZone("search");
+                    event.accepted = true;
+                    return;
+                }
+                if (!ctrl || !tab)
                     return;
                 Ui.menuPage = "";
-                win.stepTab(event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier) ? -1 : 1);
+                win.stepTab(back ? -1 : 1);
                 win.goZone("search");
                 event.accepted = true;
             }
@@ -617,10 +642,59 @@ PanelWindow {
             // card (ADR 0195, 0227, 0259, 0234). Each built only while it is open.
             // The shell's scrolling column: it follows the keyboard's focus,
             // so a control chosen below the card's edge scrolls into view.
+            // The pickers (ADR 0342): SUPER+V and SUPER+. open the card
+            // alone, their three tabs over it; Tab goes to the next.
+            Row {
+                id: pickerTabs
+                visible: Ui.menuAlone
+                anchors.top: parent.top
+                anchors.topMargin: 20
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 4
+                Repeater {
+                    model: [["clipboard", "Clipboard", "clipboard"], ["emoji", "Emoji", "smile"], ["symbols", "Symbols", "type"]]
+                    Rectangle {
+                        id: ptab
+                        required property var modelData
+                        readonly property bool on: Ui.menuPage === ptab.modelData[0]
+                        width: ptabRow.implicitWidth + 28
+                        height: 34
+                        radius: height / 2
+                        color: ptab.on ? Theme.accentSoft : ptabMouse.containsMouse ? Qt.alpha(Theme.text, 0.06) : "transparent"
+                        Accessible.role: Accessible.PageTab
+                        Accessible.name: ptab.modelData[1]
+                        Accessible.selected: ptab.on
+                        Row {
+                            id: ptabRow
+                            anchors.centerIn: parent
+                            spacing: 7
+                            Icon {
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: ptab.modelData[2]
+                                size: 15
+                                color: ptab.on ? Theme.accent : Theme.subtext
+                            }
+                            Label {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: ptab.modelData[1]
+                                strong: ptab.on
+                                color: ptab.on ? Theme.text : Theme.subtext
+                            }
+                        }
+                        MouseArea {
+                            id: ptabMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Ui.menuPage = ptab.modelData[0]
+                        }
+                    }
+                }
+            }
             ScrollList {
                 id: pageScroll
                 anchors.fill: parent
-                anchors.topMargin: 24
+                anchors.topMargin: Ui.menuAlone ? 70 : 24
                 anchors.bottomMargin: 20
                 visible: Ui.menuPage !== ""
                 maxHeight: height
@@ -635,7 +709,8 @@ PanelWindow {
                         focus: true
                         viewTop: pageScroll.contentY
                         onBack: win.closePage()
-                        Keys.onEscapePressed: back()
+                        // Esc closes the whole menu (ADR 0342).
+                        Keys.onEscapePressed: Ui.launcherOpen = false
                         Component.onCompleted: forceActiveFocus()
                     }
                 }
@@ -688,6 +763,18 @@ PanelWindow {
                         avail: pageScroll.height
                         onBack: win.closePage()
                         Component.onCompleted: focusField()
+                    }
+                }
+                Loader {
+                    id: symbolsView
+                    width: parent.width
+                    active: Ui.menuPage === "symbols" && win.onThisScreen
+                    visible: active
+                    sourceComponent: SymbolsView {
+                        focus: true
+                        avail: pageScroll.height
+                        onBack: win.closePage()
+                        Component.onCompleted: forceActiveFocus()
                     }
                 }
                 Loader {
@@ -823,6 +910,11 @@ PanelWindow {
                         event.accepted = true;
                         return;
                     }
+                    // Ctrl+1 to Ctrl+4: a tab by its number (ADR 0342).
+                    if (ctrl && !alt && win.digitTab(k)) {
+                        event.accepted = true;
+                        return;
+                    }
                     // Alt+1 to Alt+6: the apps used most, at home.
                     if (alt && win.home && k >= Qt.Key_1 && k <= Qt.Key_6) {
                         const it = win.frequent[k - Qt.Key_1];
@@ -880,6 +972,11 @@ PanelWindow {
                         tabs: Menu.tabs.length,
                         atStart: win.home ? MenuText.homeAtStart(win.homeAt, a) : !win.appGrid
                     });
+                    if (who.owner === "close") {
+                        Ui.launcherOpen = false;
+                        event.accepted = true;
+                        return;
+                    }
                     if (who.owner === "zone") {
                         win.applyZone(who.act);
                         event.accepted = true;
@@ -888,15 +985,6 @@ PanelWindow {
                     // Typing: the keys are back in the search field.
                     if (who.owner === "type") {
                         win.zone = "search";
-                        return;
-                    }
-                    if (k === Qt.Key_Escape) {
-                        if (!empty)
-                            field.text = "";
-                        else if (!win.up())
-                            Ui.launcherOpen = false;
-                        win.zone = "search";
-                        event.accepted = true;
                         return;
                     }
                     // Home: the arrows move over the tiles; a chosen slider
@@ -1297,7 +1385,7 @@ PanelWindow {
     }
 
     // The tab lit while a page inside the card is open.
-    readonly property string pageTab: Ui.menuPage === "clipboard" || Ui.menuPage === "emoji" ? Ui.menuPage : Ui.menuPage.startsWith("install") ? "install" : Ui.menuPage === "" ? "" : "settings"
+    readonly property string pageTab: MenuText.pickers.indexOf(Ui.menuPage) >= 0 ? "" : Ui.menuPage.startsWith("install") ? "install" : Ui.menuPage === "" ? "" : "settings"
 
     Component {
         id: wifiTile

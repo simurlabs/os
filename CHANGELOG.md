@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (The pickers, and one Esc; ADR 0342)
+- Clipboard, Emoji and the new Symbols are pickers: SUPER+V and SUPER+. open them alone, Tab goes to the next. Symbols has the half-space, guillemets, the Persian comma and question mark, arrows, dashes and signs; Enter types one, Shift+Enter copies it.
+- The menu's tabs are Apps, Settings, Install and Power, with Ctrl+1 to Ctrl+4. Esc closes the whole menu from any page; Backspace goes back one level once the search is empty.
+
 ### Added (The Shelf; ADR 0341)
 - The Shelf: the switches and the capture tools in one quiet row of icons over a mark in the bar. Rest the pointer on the mark, or press SUPER+Comma, and it opens; each icon says its name and letter when pointed at; letters work at once. Record the whole screen and pick a colour sit beside the screenshots. The menu's Switches tab is gone.
 

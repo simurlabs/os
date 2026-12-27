@@ -60,7 +60,7 @@ ok("it is found by the words people use", {"default", "browser", "terminal", "ed
 ok("its icon is a line icon of the kit", ('"' + a.get("icon", "?") + '":') in icons)
 ok("it opens inside the card, built only while open", 'active: Ui.menuPage === "defaults" && win.onThisScreen' in la and "sourceComponent: DefaultsView {" in la)
 ok("the keys go to it like the other pages", 'Ui.menuPage === "defaults" ? defaultsView.item' in la)
-ok("the Settings tab stays lit while it is open", 'readonly property string pageTab: Ui.menuPage === "clipboard" || Ui.menuPage === "emoji" ? Ui.menuPage : Ui.menuPage.startsWith("install") ? "install" : Ui.menuPage === "" ? "" : "settings"' in la)
+ok("the Settings tab stays lit while it is open (ADR 0342: a picker lights none)", 'readonly property string pageTab: MenuText.pickers.indexOf(Ui.menuPage) >= 0 ? "" : Ui.menuPage.startsWith("install") ? "install" : Ui.menuPage === "" ? "" : "settings"' in la)
 
 # The work is the CLI's.
 ok("the list is `simurvan defaults list --json`", '["simurvan", "defaults", "list", "--json"]' in svc)
@@ -79,8 +79,9 @@ ok("its Back comes back to Default apps", 'if (Ui.installBack !== "") { Ui.menuP
 ok("leaving the menu forgets both", 'installWords = ""; installBack = "";' in ui)
 
 # Keys.
-ok("Up/Down (J, K) walk, Esc closes the drawer then goes back",
-   re.search(r"Key_Escape\) \{ if \(root\.drawer !== \"\"\) \{ root\.drawer = \"\";.*?\} else root\.back\(\);", nview) is not None
+ok("Up/Down (J, K) walk; Esc closes the menu, Backspace closes the drawer then goes back (ADR 0342)",
+   "Key_Escape) { Ui.launcherOpen = false; }" in nview
+   and re.search(r"Key_Backspace\) \{ if \(root\.drawer !== \"\"\) \{ root\.drawer = \"\";.*?\} else root\.back\(\);", nview) is not None
    and "k === Qt.Key_Down || k === Qt.Key_J" in view and "k === Qt.Key_Up || k === Qt.Key_K" in view)
 ok("Enter or Space on a row runs it", "event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space" in row)
 ok("a drawer opens on the app in use", "if (c && c.current) return c;" in nview and "r.firstChoice().forceActiveFocus()" in nview)

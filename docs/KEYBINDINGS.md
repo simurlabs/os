@@ -63,8 +63,8 @@ section, `~/.config/simurvan/apps.lua`, e.g. `simurvan.apps.browser =
 
 | Chord | Action id | Does |
 |---|---|---|
-| `SUPER+V` | `menu:clipboard` | the menu's Clipboard tab: what you copied, newest first; Enter pastes it into the window in front (ADR 0329) |
-| `SUPER+.` | `menu:emoji` | the menu's Emoji tab: every emoji, found by its name in English and in your keyboards' languages; Enter types it into the window in front (ADR 0330) |
+| `SUPER+V` | `menu:clipboard` | the Clipboard picker (Tab to Emoji and Symbols, ADR 0342): what you copied, newest first; Enter pastes it into the window in front (ADR 0329) |
+| `SUPER+.` | `menu:emoji` | the Emoji picker (Tab to Symbols, ADR 0342): every emoji, found by its name in English and in your keyboards' languages; Enter types it into the window in front (ADR 0330) |
 | — | `notifications.center` | notification center (planned; its chord is chosen when it exists, `SUPER+N` is the editor) |
 | `SUPER+M` | `focus.mode` | focus mode picker |
 | `SUPER+X` | `bar.mode` | bar mode: every bar cell shows its letter; press it to run it, 1-9 a workspace, Space the menu, Esc leaves |
@@ -124,8 +124,13 @@ when the menu answers a key that is not here.
 | `Shift+Enter` | A setting found: its panel |
 | `Enter` | A setting typed, as brightness 40: do it |
 | `Alt+1–6` | An app used most |
-| `Backspace` | Erase; with no words, back |
-| `Esc` | Clear, back, then close |
+| `Ctrl+1–4` | A tab of the strip |
+| `Backspace` | Erase; with no words, back one level |
+| `Esc` | Close the menu, from any page |
+| `Tab` | Pickers: the next picker |
+| `Shift+Tab` | Pickers: the picker before |
+| `Enter` | Symbols: type the one chosen |
+| `Shift+Enter` | Symbols: copy the one chosen |
 | `←→` | Install: section before, after |
 | `Space` | Install: add or remove the one chosen |
 | `Enter` | Install: in its sheet, go ahead |

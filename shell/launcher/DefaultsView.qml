@@ -110,7 +110,11 @@ FocusScope {
     Keys.onPressed: event => {
         const k = event.key;
         Ui.keysShown = true;
+        // Esc closes the whole menu (ADR 0342); Backspace goes back one
+        // level: the drawer, then the page.
         if (k === Qt.Key_Escape) {
+            Ui.launcherOpen = false;
+        } else if (k === Qt.Key_Backspace) {
             if (root.drawer !== "") {
                 root.drawer = "";
                 Qt.callLater(root.refind);

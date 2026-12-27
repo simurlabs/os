@@ -133,7 +133,8 @@ check "copied through the clipboard service" bash -c 'sed -n "/function copy(it)
 check "the tone and what was used lately kept, atomically, in emoji.json" bash -c 'grep -qF "/simurvan/emoji.json" "$1" && grep -qF "atomicWrites: true" "$1" && grep -qF "Logic.toFile(root.recent, root.tone)" "$1"' _ "$S"
 
 # The tab.
-check "an Emoji tab after Clipboard, which is its page" bash -c 'grep -qF "{ id: \"emoji\", title: \"Emoji\", icon: \"smile\", groups: [] }" "$1" && grep -qF "sourceComponent: EmojiView {" "$2" && grep -qF "if (id === \"clipboard\" || id === \"emoji\")" "$2" && grep -qF "win.tab === \"emoji\"" "$2"' _ "$ROOT/shell/services/MenuText.js" "$LA"
+# ADR 0342: Emoji is a picker after Clipboard, no longer a tab of the strip.
+check "Emoji is the picker after Clipboard, its page of the card, no tab (ADR 0342)" bash -c '! grep -qF "{ id: \"emoji\", title: \"Emoji\"" "$1" && grep -qF "var pickers = [\"clipboard\", \"emoji\", \"symbols\"];" "$1" && grep -qF "sourceComponent: EmojiView {" "$2"' _ "$ROOT/shell/services/MenuText.js" "$LA"
 check "SUPER+. opens it" bash -c 'python3 -c "
 import json, sys
 a = [x for x in json.load(open(sys.argv[1]))[\"actions\"] if x[\"id\"] == \"menu:emoji\"][0]
