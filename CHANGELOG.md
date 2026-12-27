@@ -9,6 +9,13 @@ versioning: [SemVer](https://semver.org).
 - Opening the Bluetooth page starts looking for devices by itself and closing it stops; there is no key or button for it. It waits while Bluetooth is off or a device pairs, starts when Bluetooth turns on, starts again if the adapter stops looking on its own or turns a start down, closing the page while Bluetooth is off no longer stops the next opening from searching, a search another program starts is never stopped, and switching to another Bluetooth adapter searches on the new one (ADR 0349).
 - Nearby is a plain list: each device's icon and name, a click to connect, and one "Searching…" line while it looks; the hints and the count of unnamed devices are gone (ADR 0349).
 
+### Fixed (A slider's knob fits inside its row's light; ADR 0350)
+- In Sound and Display, a slider row under the pointer or lit by the keys now holds its round knob, and the knob's halo, fully inside the light with the same gap on every side, at both ends of the slider (ADR 0350).
+- A click on the bottom edge of a slider row's sound icon mutes again instead of moving the level: the slider's click area now stops where the icon's begins (ADR 0350).
+
+### Fixed (The mouse lights rows again; ADR 0348)
+- Moving the mouse over the menu, a panel or the Shelf lights the row, tile or control under it again, and hides the keys' light; a key that moves still hides the mouse's. Only one item is lit at a time (ADR 0348).
+
 ### Changed (The menu opens at once; ADR 0345)
 - The menu has no open animation: it is whole on the first frame after SUPER+Space, and Hyprland no longer fades its layer in. In the headless preview the menu is settled a median 38 ms after opening instead of 331 ms (first open 96 ms instead of 401 ms).
 

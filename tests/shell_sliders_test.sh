@@ -26,7 +26,7 @@ ok("SliderBubble: glass, stays inside the track, follows the knob", "border.colo
 ok("SliderBubble: fades on the render thread, drawn from the first frame of a drag, never there at rest", "OpacityAnimator {" in b and "opacity: shown ? 1 : 0" in b and "visible: shown || fade.running" in b and "id: fade" in b and "NumberAnimation" not in b)
 ok("VolumeRow: the value shows only while the hand holds it", "shown: knobMouse.pressed && !root.muted" in v and "at: knob.x + knob.width / 2" in v)
 ok("VolumeRow: the hand is held at 100 within 3 points, only on a line past 100", "return root.max > 100 && Math.abs(v - 100) < 3 ? 100 : v;" in v
-   and "root.set(root.magnet(mouse.x / track.full))" in v)
+   and "root.set(root.magnet((mouse.x - root.pad) / track.full))" in v)
 ok("VolumeRow: the keys still step as before (no magnet)", v.count("root.magnet(") == 2)
 ok("ADR 0302 written and indexed", os.path.exists(os.path.join(root, "docs/adr/0302-glass-sliders.md")) and "0302-glass-sliders.md" in rd("docs/adr/README.md"))
 print(f"shell sliders: {passed[0]} passed, {len(fails)} failed")
