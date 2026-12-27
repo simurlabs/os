@@ -107,7 +107,7 @@ FocusScope {
                     id: "page:pointer",
                     title: Pointer.touchpad ? "Touchpad" : "Mouse",
                     words: "touchpad mouse pointer tap scroll speed",
-                    icon: "pointer",
+                    icon: Pointer.touchpad ? "touchpad" : "mouse",
                     note: Pointer.loaded && Pointer.touchpad && Pointer.tapToClick ? "Tap to click" : ""
                 },
                 {

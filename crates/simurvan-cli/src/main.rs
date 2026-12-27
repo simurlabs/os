@@ -573,6 +573,10 @@ enum PointerCmd {
         /// Pointer speed, -10 (slowest) to 10; 0 is the default.
         #[arg(long, allow_hyphen_values = true)]
         speed: Option<i32>,
+        /// The touchpad itself: off stops it; the keyboard and a mouse
+        /// still work.
+        #[arg(long, value_name = "on|off", value_parser = on_off)]
+        touchpad: Option<bool>,
     },
 }
 
@@ -2692,12 +2696,14 @@ fn pointer(c: PointerCmd) -> ExitCode {
             disable_while_typing,
             mouse_natural_scroll,
             speed,
+            touchpad,
         } => pointer_panel::set(pointer_panel::Change {
             natural_scroll,
             tap_to_click,
             disable_while_typing,
             mouse_natural_scroll,
             speed,
+            touchpad_enabled: touchpad,
         }),
     }
 }

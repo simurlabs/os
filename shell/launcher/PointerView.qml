@@ -6,8 +6,9 @@ import qs.components
 
 // Touchpad (or Mouse, with no touchpad), its own page of the menu (ADR
 // 0344), out of Keyboard: tap to click, natural scrolling, ignore while
-// typing, the mouse wheel and the pointer's speed (ADR 0205). Every change
-// applies at once and is kept; a kept change is a green tick on its row.
+// typing, the mouse wheel and the pointer's speed (ADR 0205), and the
+// touchpad itself on or off. Every change applies at once and is kept; a
+// switch says Enabled or Disabled, with a check while enabled (ADR 0344).
 // Up and Down move, Enter or Space flips, Left and Right step; Esc closes
 // the menu, Backspace goes back to System (ADR 0342).
 FocusScope {
@@ -23,17 +24,6 @@ FocusScope {
         target: Pointer
         function onLoadedChanged() {
             root.refind();
-        }
-        function onDone(what) {
-            const row = ({
-                    tap: tapRow,
-                    natural: naturalRow,
-                    typing: whileTypingRow,
-                    mouse: mouseRow,
-                    speed: speedRow
-                })[what];
-            if (row)
-                row.say("Kept");
         }
     }
 
@@ -54,7 +44,7 @@ FocusScope {
         Qt.callLater(() => {
             if (root.holds(root.Window.activeFocusItem))
                 return;
-            const first = [tapRow, mouseRow].find(r => r.visible);
+            const first = [padRow, mouseRow].find(r => r.visible);
             (first || root).forceActiveFocus();
         });
     }
@@ -96,6 +86,14 @@ FocusScope {
             small: true
             wrapMode: Text.Wrap
             color: Theme.muted
+        }
+        ToggleRow {
+            id: padRow
+            visible: Pointer.loaded && Pointer.touchpad
+            icon: "touchpad"
+            title: "Touchpad"
+            on: Pointer.touchpadEnabled
+            onFlip: Pointer.setTouchpad(!Pointer.touchpadEnabled)
         }
         ToggleRow {
             id: tapRow
@@ -148,13 +146,15 @@ FocusScope {
     }
 
     // A plain row that is on or off: Enter, Space, Left or Right flips it.
+    // It says Enabled, with a check, or Disabled; read out the same.
     component ToggleRow: PanelRow {
         property bool on: false
         readonly property bool toggles: true
         signal flip
         Layout.fillWidth: true
-        value: on ? "On" : "Off"
-        valueColor: on ? Theme.accent : (selected ? Theme.text : Theme.subtext)
+        value: on ? "Enabled" : "Disabled"
+        valueColor: on ? Theme.accent : Theme.muted
+        tick: on
         steps: true
         atStart: !on
         atEnd: on

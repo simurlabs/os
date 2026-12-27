@@ -5,7 +5,8 @@ import qs.services
 // and its value on the right. It answers like every row (Feel): a fill when
 // chosen, a running line while `busy`, red while `armed`, and `say()` puts
 // what just happened in place of the value for a moment: "Kept" is a green
-// tick alone, the word still read out (ADR 0344).
+// tick alone, the word still read out (ADR 0344). `tick` is a row's state:
+// a check beside its value while it is on.
 // Enter or Space runs `activated`.
 FocusScope {
     id: root
@@ -16,6 +17,7 @@ FocusScope {
     property color valueColor: selected ? Theme.accent : Theme.subtext
     property bool busy: false
     property bool armed: false
+    property bool tick: false
     readonly property bool selected: activeFocus
     // A row that steps through choices with Left and Right (ADR 0203):
     // small arrows round the value while chosen, dimmed at either end.
@@ -79,14 +81,14 @@ FocusScope {
         anchors.left: root.icon !== "" ? ic.right : parent.left
         anchors.leftMargin: root.icon !== "" ? 10 : 0
         anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(implicitWidth, root.width - (ic.visible ? ic.width + 10 : 0) - val.implicitWidth - 16)
+        width: Math.min(implicitWidth, root.width - (ic.visible ? ic.width + 10 : 0) - val.implicitWidth - (on.visible ? on.width + 6 : 0) - 16)
         text: root.title
         color: root.selected ? Theme.text : Theme.subtext
     }
     Label {
         anchors.left: name.right
         anchors.leftMargin: 8
-        anchors.right: prev.visible ? prev.left : val.left
+        anchors.right: prev.visible ? prev.left : on.visible ? on.left : val.left
         anchors.rightMargin: 8
         anchors.verticalCenter: parent.verticalCenter
         text: root.detail
@@ -104,7 +106,7 @@ FocusScope {
     Label {
         id: prev
         visible: next.visible
-        anchors.right: val.left
+        anchors.right: on.visible ? on.left : val.left
         anchors.rightMargin: 8
         anchors.verticalCenter: parent.verticalCenter
         text: "‹"
@@ -122,8 +124,20 @@ FocusScope {
         }
         color: root.said !== "" ? Theme.success : root.valueColor
     }
+    // The row's state: on wears a check beside its value.
     Icon {
-        id: tick
+        id: on
+        visible: root.tick && root.said === ""
+        anchors.right: val.left
+        anchors.rightMargin: 6
+        anchors.verticalCenter: parent.verticalCenter
+        name: "check"
+        size: 14
+        weight: 2
+        color: root.valueColor
+    }
+    Icon {
+        id: keptTick
         visible: root.kept
         anchors.right: val.right
         anchors.verticalCenter: parent.verticalCenter

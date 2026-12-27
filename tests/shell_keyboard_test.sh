@@ -54,7 +54,7 @@ ok("Up and Down move through the rows outside the list", "move(true)" in page an
 # changed (ADR 0344): the touchpad and mouse are their own page, PointerView.
 pv = rd("shell/launcher/PointerView.qml")
 ok("ADR 0344: Keyboard keeps no pointer row", "Pointer." not in page and "Touchpad and mouse" not in page)
-ok("touchpad rows show only with a touchpad", pv.count("Pointer.loaded && Pointer.touchpad") == 3)
+ok("touchpad rows (the touchpad itself and three settings) show only with a touchpad", pv.count("Pointer.loaded && Pointer.touchpad") == 4)
 for what, call in [("tap to click", "Pointer.setTap("), ("natural scrolling", "Pointer.setNatural("),
                    ("ignore while typing", "Pointer.setWhileTyping("), ("the mouse wheel", "Pointer.setMouseNatural("),
                    ("speed", "Pointer.setSpeed(")]:

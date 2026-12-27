@@ -1,9 +1,9 @@
-# ADR 0344: The Touchpad page, and a tick for a kept change
+# ADR 0344: The Touchpad page, Enabled or Disabled, and the touchpad turned off
 
 - Status: proposed (2026-12-27)
 - Date: 2026-12-27
 - Builds on: ADR 0200 (how panels answer), ADR 0205 (the touchpad and mouse), ADR 0227 (Keyboard in the menu), ADR 0340 (the System tab), ADR 0342 (one Esc)
-- Changes: `shell/launcher/PointerView.qml` (new), `shell/launcher/KeyboardView.qml` (the pointer rows leave), `shell/launcher/Launcher.qml` (the `pointer` page), `shell/launcher/SystemView.qml` (the Touchpad tile), `shell/components/PanelRow.qml` and `shell/components/AppRow.qml` (the tick), `crates/simurvan-cli/src/pointer_panel.rs` (tap to click read by its Lua name), tests
+- Changes: `shell/launcher/PointerView.qml` (new), `shell/launcher/KeyboardView.qml` (the pointer rows leave), `shell/launcher/Launcher.qml` (the `pointer` page), `shell/launcher/SystemView.qml` (the Touchpad tile), `shell/components/PanelRow.qml` and `shell/components/AppRow.qml` (the tick), `shell/components/Icons.js` (a touchpad icon), `shell/services/Pointer.qml` (`touchpadEnabled`), `crates/simurvan-cli/src/pointer_panel.rs` and `main.rs` (tap to click read by its Lua name; `--touchpad on|off`), tests
 
 ## Context
 
@@ -45,7 +45,26 @@ the whole page could stay empty.
    value for the same moment, with no word; the row still reads "Kept"
    aloud. Other things said on a row (Added Persian, Switch with …)
    keep their words.
-5. **`pointer get` reads tap to click as `input:touchpad:tap_to_click`**,
+5. **No Kept on the Touchpad page.** Each switch (Touchpad, tap to
+   click, natural scrolling, ignore while typing, the mouse wheel) says
+   **Enabled** in the accent with a check beside it, or **Disabled**,
+   muted; Enter, Space, Left or Right flips it. The check is the row's
+   state (PanelRow's `tick`), not a flash, and a screen reader hears
+   Enabled or Disabled. The green Kept tick of point 4 stays for the
+   pages that still say Kept (Keyboard's Repeat and Wait, Default apps).
+6. **The touchpad itself turns on and off**: a first row, Touchpad, with
+   the touchpad icon (the System tile wears it too; Mouse keeps the
+   mouse icon), shown only when a touchpad is there. `simurvan pointer
+   set --touchpad on|off` applies `hl.device({ name = "<touchpad>",
+   enabled = false })` (Hyprland 0.57's per-device config) through
+   `hyprctl eval` for every touchpad `hyprctl -j devices` lists, and keeps
+   those lines in the panel's block of `~/.config/simurvan/input.lua`
+   under the options line, so it holds after a restart. `pointer get`
+   says `touchpad_enabled`, read from that block: off only when the block
+   turns a device off, on otherwise. Turned off, the other touchpad rows
+   stay visible and usable, and the keyboard turns it back on from this
+   row; a mouse still works.
+7. **`pointer get` reads tap to click as `input:touchpad:tap_to_click`**,
    and the dashed name only when that one is not known.
 
 ## Consequences
@@ -53,5 +72,8 @@ the whole page could stay empty.
 - Keyboard is shorter, and the pointer is found where it is named.
 - The tick needs no translation and no reading; a screen reader still
   hears the word.
+- A switch's word says what it is now, not what just happened.
+- The touchpad's on or off is kept by name: a touchpad that comes with a
+  new name (another machine) starts on until turned off there.
 - The page and the System tile read the pointer when they open, one
   `hyprctl` round each.

@@ -10,6 +10,7 @@
 use crate::keyboard_panel::{hyprctl, merge_block, write_atomic};
 use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE};
 use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -34,6 +35,14 @@ pub struct Pointer {
     pub mouse_natural_scroll: bool,
     /// Pointer speed in tenths, -10 (slowest) to 10; 0 is the default.
     pub speed: i32,
+    /// Whether the touchpad itself is on (its device's `enabled`); on
+    /// unless the panel turned it off.
+    #[serde(default = "yes")]
+    pub touchpad_enabled: bool,
+}
+
+const fn yes() -> bool {
+    true
 }
 
 /// What `set` may change; what is not given stays.
@@ -44,6 +53,7 @@ pub struct Change {
     pub disable_while_typing: Option<bool>,
     pub mouse_natural_scroll: Option<bool>,
     pub speed: Option<i32>,
+    pub touchpad_enabled: Option<bool>,
 }
 
 impl Pointer {
@@ -63,6 +73,9 @@ impl Pointer {
         }
         if let Some(v) = c.speed {
             self.speed = v;
+        }
+        if let Some(v) = c.touchpad_enabled {
+            self.touchpad_enabled = v;
         }
         self
     }
@@ -85,9 +98,25 @@ pub fn tenths(sensitivity: f64) -> i32 {
     t
 }
 
-/// The setting as one line of Lua, read by `hyprctl eval` and input.lua.
+/// A Lua string literal of `s`.
+fn lua_string(s: &str) -> String {
+    let mut o = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '\\' => o.push_str("\\\\"),
+            '"' => o.push_str("\\\""),
+            '\n' => o.push_str("\\n"),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+/// The setting as Lua, read by `hyprctl eval` and input.lua: one line for
+/// the options, then one per touchpad turning its device on or off.
 #[must_use]
-pub fn rule(p: &Pointer) -> String {
+pub fn rule(p: &Pointer, pads: &[String]) -> String {
     let speed = if p.speed == 0 {
         "0.0".to_owned()
     } else {
@@ -98,10 +127,33 @@ pub fn rule(p: &Pointer) -> String {
             p.speed.abs() % 10
         )
     };
-    format!(
+    let mut line = format!(
         "hl.config({{ input = {{ sensitivity = {speed}, natural_scroll = {}, touchpad = {{ natural_scroll = {}, tap_to_click = {}, disable_while_typing = {} }} }} }})",
         p.mouse_natural_scroll, p.natural_scroll, p.tap_to_click, p.disable_while_typing
-    )
+    );
+    for n in pads {
+        let _ = write!(
+            line,
+            "\nhl.device({{ name = {}, enabled = {} }})",
+            lua_string(n),
+            p.touchpad_enabled
+        );
+    }
+    line
+}
+
+/// Whether the panel's kept block in input.lua leaves the touchpad on:
+/// off only when the block turns a device off.
+#[must_use]
+pub fn kept_enabled(file: &str) -> bool {
+    let Some(start) = file.find(BEGIN) else {
+        return true;
+    };
+    let block = &file[start..];
+    let block = block.find(END).map_or(block, |e| &block[..e]);
+    !block
+        .lines()
+        .any(|l| l.starts_with("hl.device(") && l.contains("enabled = false"))
 }
 
 #[derive(Debug, Deserialize)]
@@ -115,15 +167,28 @@ struct Mouse {
     name: String,
 }
 
-/// Whether `hyprctl -j devices` lists a touchpad.
+/// The touchpads `hyprctl -j devices` lists, by name.
 #[must_use]
-pub fn has_touchpad(devices_json: &str) -> bool {
-    serde_json::from_str::<Devices>(devices_json).is_ok_and(|d| {
-        d.mice.iter().any(|m| {
-            let n = m.name.to_ascii_lowercase();
-            n.contains("touchpad") || n.contains("trackpad")
-        })
-    })
+pub fn touchpad_names(devices_json: &str) -> Vec<String> {
+    serde_json::from_str::<Devices>(devices_json).map_or_else(
+        |_| Vec::new(),
+        |d| {
+            d.mice
+                .into_iter()
+                .filter(|m| {
+                    let n = m.name.to_ascii_lowercase();
+                    n.contains("touchpad") || n.contains("trackpad")
+                })
+                .map(|m| m.name)
+                .collect()
+        },
+    )
+}
+
+fn pads() -> Vec<String> {
+    hyprctl(&["-j", "devices"])
+        .map(|d| touchpad_names(&d))
+        .unwrap_or_default()
 }
 
 #[derive(Debug, Deserialize)]
@@ -161,10 +226,14 @@ where
     last
 }
 
-fn current() -> Result<Pointer, ExitCode> {
+fn current(pads: &[String]) -> Result<Pointer, ExitCode> {
     let on = |n, d: bool| option(n).map(|o| o.int.map_or(d, |v| v != 0));
+    let kept = user_file()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
     Ok(Pointer {
-        touchpad: hyprctl(&["-j", "devices"]).is_ok_and(|d| has_touchpad(&d)),
+        touchpad: !pads.is_empty(),
+        touchpad_enabled: kept_enabled(&kept),
         natural_scroll: on("input:touchpad:natural_scroll", true)?,
         tap_to_click: first_option(&TAP_TO_CLICK, option)?
             .int
@@ -184,7 +253,7 @@ fn user_file() -> Option<PathBuf> {
 
 /// `simurvan pointer get`: the touchpad and mouse now, as JSON.
 pub fn get() -> ExitCode {
-    let p = match current() {
+    let p = match current(&pads()) {
         Ok(p) => p,
         Err(c) => return c,
     };
@@ -199,7 +268,8 @@ pub fn get() -> ExitCode {
 
 /// `simurvan pointer set`: check, apply now, and keep in input.lua.
 pub fn set(change: Change) -> ExitCode {
-    let p = match current() {
+    let pads = pads();
+    let p = match current(&pads) {
         Ok(p) => p.with(change),
         Err(c) => return c,
     };
@@ -207,7 +277,7 @@ pub fn set(change: Change) -> ExitCode {
         eprintln!("error: {e}");
         return ExitCode::from(EXIT_USAGE);
     }
-    let line = rule(&p);
+    let line = rule(&p, &pads);
     match hyprctl(&["eval", &line]) {
         Ok(o) if o.trim() == "ok" => {}
         Ok(o) => {
@@ -279,7 +349,7 @@ mod tests {
             ),
             vec!["elan0712:00-04f3:30fd-touchpad".to_owned()]
         );
-        assert!(touchpad_names("not json").is_empty());
+        assert_eq!(touchpad_names("not json").len(), 0);
     }
 
     #[test]
@@ -351,16 +421,16 @@ mod tests {
 
     #[test]
     fn a_touchpad_is_found_by_its_name() {
-        assert!(has_touchpad(
-            r#"{"mice":[{"name":"logitech-usb-receiver"},{"name":"elan0712:00-04f3:30fd-touchpad"}]}"#
-        ));
-        assert!(has_touchpad(
-            r#"{"mice":[{"name":"Apple Magic Trackpad"}]}"#
-        ));
-        assert!(!has_touchpad(
-            r#"{"mice":[{"name":"logitech-usb-receiver"}]}"#
-        ));
-        assert!(!has_touchpad("not json"));
+        assert_eq!(touchpad_names(r#"{"mice":[{"name":"logitech-usb-receiver"},{"name":"elan0712:00-04f3:30fd-touchpad"}]}"#).len(), 1);
+        assert_eq!(
+            touchpad_names(r#"{"mice":[{"name":"Apple Magic Trackpad"}]}"#).len(),
+            1
+        );
+        assert_eq!(
+            touchpad_names(r#"{"mice":[{"name":"logitech-usb-receiver"}]}"#).len(),
+            0
+        );
+        assert_eq!(touchpad_names("not json").len(), 0);
     }
 
     #[test]
