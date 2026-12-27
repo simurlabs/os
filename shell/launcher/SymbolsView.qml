@@ -47,7 +47,11 @@ FocusScope {
     }
     // The chosen row in sight on a short screen: the grid scrolls above
     // the footer, which always shows.
-    onGChanged: Qt.callLater(() => {
+    // Asked again when the grid or its space settles, so a row not yet
+    // laid out on a loaded machine is still brought into sight.
+    onGChanged: Qt.callLater(root.reveal)
+    function reveal() {
+        grid.forceLayout();
         const row = rows.itemAt(root.g);
         if (!row)
             return;
@@ -55,7 +59,7 @@ FocusScope {
             flick.contentY = row.y;
         else if (row.y + row.height > flick.contentY + flick.height)
             flick.contentY = row.y + row.height - flick.height;
-    })
+    }
 
     Keys.onPressed: event => {
         Ui.keysShown = true;
@@ -97,6 +101,8 @@ FocusScope {
         anchors.bottomMargin: 8
         contentWidth: width
         contentHeight: grid.implicitHeight
+        onHeightChanged: Qt.callLater(root.reveal)
+        onContentHeightChanged: Qt.callLater(root.reveal)
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         Column {

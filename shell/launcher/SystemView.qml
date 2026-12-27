@@ -412,7 +412,13 @@ FocusScope {
                         chevron: root.opensPage(modelData.id)
                         chosen: root.at === index
                         lit: root.at === index && (Ui.keysShown || root.words !== "")
-                        onClicked: root.open(modelData.id)
+                        // The row clicked is the one Back returns to
+                        // (review on #403).
+                        onClicked: {
+                            if (root.words === "")
+                                root.pick = index;
+                            root.open(modelData.id);
+                        }
                     }
                 }
                 Label {

@@ -408,8 +408,15 @@
   {
    "id": "menu:keyboard",
    "title": "Keyboard",
-   "words": "keyboard layout layouts language languages typing persian farsi input switch repeat wait held key touchpad mouse pointer scrolling tap speed",
+   "words": "keyboard layout layouts language languages typing persian farsi input switch repeat wait held key",
    "icon": "languages",
+   "group": "setup"
+  },
+  {
+   "id": "menu:pointer",
+   "title": "Touchpad",
+   "words": "touchpad trackpad mouse pointer cursor scrolling scroll natural tap click speed acceleration",
+   "icon": "touchpad",
    "group": "setup"
   },
   {
