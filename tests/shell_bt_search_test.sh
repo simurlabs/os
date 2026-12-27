@@ -12,8 +12,10 @@
 #    search already running is left alone; a start BlueZ refuses is tried
 #    again; closing while it waits (the adapter off) never leaves it
 #    resting for the next opening; a search BlueZ ends is started again; a
-#    start still on its way when the page closes is stopped when it lands
-#    (skipped where Qt has no runtime; CI's Quickshell job has one).
+#    start still on its way when the page closes is stopped when it lands;
+#    a start BlueZ refused never makes another program's later search ours
+#    (an ask is forgotten after askLimit); a new default adapter is searched
+#    on and the old one's search, ours, is stopped (skipped where Qt has no runtime; CI's Quickshell job has one).
 set -uo pipefail
 ROOT=${SHELL_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 QML=
@@ -63,6 +65,8 @@ ok("it starts only when not already searching, and stops only a search it starte
    "if (!root.adapter.discovering)" in svc and "root.ours = true" in svc and "(root.ours || root.asked)" in svc)
 ok("a search is ours only once the adapter says it is looking",
    "if (root.asked) {" in svc and svc.index("root.asked = true") < svc.index("root.adapter.discovering = true"))
+ok("a new default adapter is handled: its own search, the old one's stopped",
+   "onAdapterChanged:" in svc and "root.searchedOn" in svc)
 ok("the adapter turning on while open starts it", "function onEnabledChanged()" in svc and "onWantedChanged: root.apply()" in svc)
 ok("a search BlueZ ends on its own is started again after a pause, waiting longer each time",
    "function onDiscoveringChanged()" in svc and "retry.restart()" in svc and "Math.min(root.wait * 2" in svc)
@@ -132,9 +136,21 @@ SCENARIOS = {
         [30, () => { s.release(a); }],
         [30, () => { ad.land(); }],
         [100, () => check(!ad.discovering, "stopped when it landed")],""",
+    "a refused start never claims another program's later search": """
+        [0, () => { ad.mode = "reject"; s.hold(a); }],
+        [10, () => { s.release(a); }],
+        [400, () => { ad.discovering = true; }],
+        [100, () => check(ad.discovering && ad.stops === 0 && !s.ours, "other program's search left alone")],""",
+    "a new default adapter is searched on, and ours on the old one stopped": """
+        [0, () => { s.hold(a); }],
+        [50, () => check(ad.discovering, "old adapter searching")],
+        [0, () => { s.adapter = ad2; }],
+        [100, () => check(ad2.starts === 1 && ad2.discovering && !ad.discovering, "new adapter searching, old stopped")],
+        [0, () => { s.release(a); }],
+        [50, () => check(!ad2.discovering, "stopped on close")],""",
 }
 ok("the run can shorten the service's times: they are named",
-   all(re.search(r"readonly property int %s: \d+" % n, svc) for n in ("restAfter", "firstWait", "maxWait", "pairingLimit")))
+   all(re.search(r"readonly property int %s: \d+" % n, svc) for n in ("restAfter", "firstWait", "maxWait", "pairingLimit", "askLimit")))
 def service_under_test(svc):
     t = svc.replace("pragma Singleton\n", "")
     t = t.replace("import Quickshell.Bluetooth\n", "").replace("import Quickshell\n", "")
@@ -146,6 +162,7 @@ def service_under_test(svc):
     t = re.sub(r"(readonly property int firstWait:) \d+", r"\1 40", t)
     t = re.sub(r"(readonly property int maxWait:) \d+", r"\1 160", t)
     t = re.sub(r"(readonly property int pairingLimit:) \d+", r"\1 1000", t)
+    t = re.sub(r"(readonly property int askLimit:) \d+", r"\1 300", t)
     return t
 if not qml:
     print("skip: no Qt qml runtime for the run")
@@ -158,6 +175,7 @@ elif svc:
 Item {
     id: a
     Fake { id: ad }
+    Fake { id: ad2 }
     Svc { id: s; adapter: ad }
     property var bad: []
     function check(c, what) { if (!c) bad.push(what); }
