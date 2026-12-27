@@ -5,7 +5,7 @@ import qs.components
 // One row of System's two columns (ADR 0340): an icon, a name, the page
 // it lives in when the search found it, a word on how it stands now, and
 // a chevron. Chosen, it is drawn bold in the accent; lit (the keys are on
-// it) it takes the soft fill and the saffron line at its start.
+// it) it takes the soft fill alone, no line at its start (Saman).
 Rectangle {
     id: row
     property string icon: ""
@@ -30,14 +30,6 @@ Rectangle {
     Accessible.selected: row.chosen
     Accessible.onPressAction: row.clicked()
 
-    Rectangle {
-        visible: row.lit
-        width: 3
-        height: parent.height - 16
-        anchors.left: parent.left
-        anchors.verticalCenter: parent.verticalCenter
-        color: Theme.accent
-    }
     Icon {
         id: glyph
         anchors.left: parent.left
