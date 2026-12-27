@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import "BarOrder.js" as BarOrder
 
 // Which panel is open. One panel at a time; the rail's switcher is separate
@@ -84,6 +85,44 @@ Singleton {
     // Bar mode (ADR 0190): the bar holds the keyboard and every cell shows
     // its letter. SUPER+X; Esc, SUPER+X again or a click elsewhere ends it.
     property bool barMode: false
+
+    // The Shelf (ADR 0341): the switches and the capture tools, out of the
+    // bar until wanted. Open on one screen at a time; by the pointer (its
+    // mark in the bar) or by SUPER+Comma, which gives it the keyboard.
+    property bool shelfOpen: false
+    property string shelfScreen: ""
+    property bool shelfByKey: false
+    function openShelf(screenName, byKey) {
+        // The rooms close first, each by its own rule (the Themes room
+        // puts the theme back, the Fingerprint room stops its read).
+        root.closeRooms();
+        root.page = "";
+        root.switcher = false;
+        root.launcherOpen = false;
+        root.barMode = false;
+        root.shelfScreen = screenName || "";
+        root.shelfByKey = byKey === true;
+        root.shelfOpen = true;
+    }
+    // The screen in use, by name: the focused one, else the first screen,
+    // so a surface opened by a key is on exactly one screen, never all.
+    function screenInUse() {
+        if (Hyprland.focusedMonitor && Hyprland.focusedMonitor.name)
+            return Hyprland.focusedMonitor.name;
+        const all = Quickshell.screens;
+        return all.length > 0 ? all[0].name : "";
+    }
+    function closeShelf() {
+        root.shelfOpen = false;
+        root.shelfByKey = false;
+    }
+    // SUPER+Comma: open on the screen in use, or close it if it is open.
+    function toggleShelf(screenName) {
+        if (root.shelfOpen && root.shelfByKey)
+            root.closeShelf();
+        else
+            root.openShelf(screenName, true);
+    }
 
     // Where the bar sits (ADR 0191, 0282): "bottom", "top", "left" or
     // "right". Dragged there with the mouse, Shift+arrows in bar mode, or
@@ -208,6 +247,8 @@ Singleton {
     function closeRooms() {
         root.themesOpen = false;
         root.fingerprintOpen = false;
+        root.shelfOpen = false;
+        root.shelfByKey = false;
     }
     function launcher() {
         root.themesOpen = false;
@@ -221,6 +262,7 @@ Singleton {
     property bool themesOpen: false
     function themes() {
         root.fingerprintOpen = false;
+        root.closeShelf();
         root.page = "";
         root.switcher = false;
         root.barMode = false;
@@ -232,6 +274,7 @@ Singleton {
     property bool fingerprintOpen: false
     function fingerprint(on) {
         if (on) {
+            root.closeShelf();
             root.page = "";
             root.switcher = false;
             root.barMode = false;

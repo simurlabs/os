@@ -83,7 +83,10 @@ PanelWindow {
     onKeyedChanged: { selected = -1; if (keyed) keys.forceActiveFocus(); }
     function run(c) {
         if (!c) return;
-        c.activate();
+        // A cell may act otherwise for the keys (the Shelf's mark opens it
+        // with the keyboard, ADR 0341).
+        if (c.keyActivate !== undefined) c.keyActivate();
+        else c.activate();
         if (!c.stays || c.page !== "") Ui.barMode = false;
     }
     Item {
@@ -161,6 +164,111 @@ PanelWindow {
                     }
                 }
             }
+        }
+    }
+
+    // ------------------------------------------------ the Shelf (ADR 0341)
+    // Open on this screen: by the pointer resting on its mark, a click, or
+    // SUPER+Comma. Opened by the pointer it closes a moment after the
+    // pointer has left both the mark and the shelf; opened by the key it
+    // holds the keyboard until Esc, a tool or a click elsewhere.
+    readonly property bool shelfHere: Ui.shelfOpen && Ui.shelfScreen === win.screenName
+    readonly property bool markHovered: slots.shelf !== undefined && slots.shelf.item !== null && slots.shelf.item.hovered
+    readonly property bool shelfHot: win.markHovered || shelfPointer.hovered
+    property bool shelfHeld: false
+    onMarkHoveredChanged: if (!win.markHovered) win.shelfHeld = false
+    Timer {
+        id: shelfOpenLater
+        interval: 140
+        running: win.markHovered && !win.shelfHeld && !Ui.shelfOpen && !Ui.barMode && !Ui.launcherOpen
+        onTriggered: Ui.openShelf(win.screenName, false)
+    }
+    Timer {
+        id: shelfCloseLater
+        interval: 380
+        running: win.shelfHere && !Ui.shelfByKey && !win.shelfHot
+        onTriggered: Ui.closeShelf()
+    }
+    // Its own layer over the screen, never a popup: a popup's keyboard grab
+    // needs a click of ours to start from, and a key bound to the
+    // compositor gives it none. Placed over the mark, on the bar's inner
+    // side, inside the screen.
+    readonly property point markAt: {
+        const m = slots.shelf;
+        if (!m || !win.shelfHere)
+            return Qt.point(0, 0);
+        const p = m.mapToItem(null, m.width / 2, m.height / 2);
+        return Qt.point(p.x, p.y);
+    }
+    // Opened by the key it holds the keyboard, so a click anywhere else
+    // closes it (and lets the keyboard go): a clear layer under the shelf
+    // over every screen (each bar its own), only while it is open by the
+    // key, so a click on another screen lets it go too.
+    PanelWindow {
+        id: shelfAway
+        screen: win.modelData
+        visible: Ui.shelfOpen && Ui.shelfByKey
+        color: "transparent"
+        anchors.top: true
+        anchors.bottom: true
+        anchors.left: true
+        anchors.right: true
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.namespace: "simurvan-shelf-away"
+        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            onPressed: Ui.closeShelf()
+        }
+    }
+    PanelWindow {
+        id: shelfWindow
+        screen: win.modelData
+        visible: win.shelfHere && slots.shelf !== undefined
+        color: "transparent"
+        anchors.top: Ui.barEdge !== "bottom"
+        anchors.bottom: Ui.barEdge === "bottom"
+        anchors.left: Ui.barEdge !== "right"
+        anchors.right: Ui.barEdge === "right"
+        exclusionMode: ExclusionMode.Normal
+        exclusiveZone: 0
+        implicitWidth: shelf.implicitWidth
+        implicitHeight: shelf.implicitHeight
+        margins.left: win.vertical ? 6 : Math.max(8, Math.min(win.width - shelf.implicitWidth - 8, win.markAt.x - shelf.implicitWidth / 2))
+        margins.right: win.vertical ? 6 : 0
+        margins.top: win.vertical ? Math.max(8, Math.min(win.height - shelf.implicitHeight - 8, win.markAt.y - shelf.implicitHeight / 2)) : 6
+        margins.bottom: win.vertical ? 0 : 6
+        WlrLayershell.namespace: "simurvan-shelf"
+        // One layer above its click-away layer (Top), so the shelf is on
+        // top of it whichever was mapped first: opened by the pointer and
+        // then handed to the keys, the click-away layer maps last.
+        WlrLayershell.layer: WlrLayer.Overlay
+        WlrLayershell.keyboardFocus: Ui.shelfByKey ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+        onVisibleChanged: if (visible) {
+            shelf.keysShown = Ui.shelfByKey;
+            shelf.at = 0;
+            if (Ui.shelfByKey)
+                shelf.forceActiveFocus();
+        }
+        // Opened by the pointer, then SUPER+Comma: the keys take it over
+        // in place, ring and name shown at once.
+        Connections {
+            target: Ui
+            function onShelfByKeyChanged() {
+                if (!shelfWindow.visible || !Ui.shelfByKey) return;
+                shelf.keysShown = true;
+                shelf.forceActiveFocus();
+            }
+        }
+        HoverHandler { id: shelfPointer }
+        Shelf {
+            id: shelf
+            anchors.fill: parent
+            screenName: win.screenName
+            focus: Ui.shelfByKey
+            onDone: Ui.closeShelf()
         }
     }
 
@@ -535,6 +643,7 @@ PanelWindow {
         clock: clockKind,
         media: mediaKind,
         notifications: notificationsKind,
+        shelf: shelfKind,
         dnd: dndKind,
         night: nightKind,
         awake: awakeKind,
@@ -845,8 +954,38 @@ PanelWindow {
         }
     }
 
-    // The switches (ADR 0190), always shown: dim when off, saffron when
-    // on. Their letters work in bar mode (SUPER+X).
+    // The Shelf's mark (ADR 0341): pointed at, the shelf opens over it
+    // with the switches and the capture tools; a click opens or closes it.
+    Component {
+        id: shelfKind
+        BarCell {
+            id: shelfCell
+            letter: "H"
+            stays: true
+            lit: win.shelfHere
+            label: "Shelf: switches and capture"
+            tip: ""
+            onClicked: {
+                if (win.shelfHere) {
+                    // Closed by hand: the pointer still on the mark does
+                    // not open it again until it has left.
+                    win.shelfHeld = true;
+                    Ui.closeShelf();
+                } else {
+                    Ui.openShelf(win.screenName, false);
+                }
+            }
+            // Bar mode (SUPER+X, then H): open with the keyboard.
+            function keyActivate() {
+                if (win.shelfHere) Ui.closeShelf();
+                else Ui.openShelf(win.screenName, true);
+            }
+            Icon { name: "sliders"; size: Theme.barIcon; color: shelfCell.ink }
+        }
+    }
+
+    // The switches (ADR 0190): in the bar only while on (or in bar mode);
+    // off, they wait in the Shelf. Their letters work in bar mode (SUPER+X).
     Component {
         id: dndKind
         BarCell {

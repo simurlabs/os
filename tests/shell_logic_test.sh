@@ -948,8 +948,10 @@ ok("0245: Persian typed either way finds it", rank(ix, "کیب", {}, 1e9, 5)[0].
 ok("0245: nothing typed or nothing found, nothing back; never more than asked", rank(ix, "", {}, 1e9, 5).length === 0 && rank(ix, "zzzz", {}, 1e9, 5).length === 0 && rank(ix, "e", {}, 1e9, 2).length === 2);
 ok("0245: the greeting by the hour", greeting(6) === "Good morning" && greeting(12) === "Good afternoon" && greeting(19) === "Good evening" && greeting(23) === "Good night" && greeting(3) === "Good night");
 const homed = groups.map(g => tabs.filter(t => t.groups.indexOf(g) >= 0).length);
-ok("0245: every group of actions.json lives in exactly one tab", groups.length > 0 && homed.every(n => n === 1) && tabs.every(t => t.groups.every(g => groups.indexOf(g) >= 0)));
-ok("0245: the tabs, in order", tabs.map(t => t.title).join() === "Apps,Clipboard,Emoji,Settings,Switches,Install,Power" && tabOf("style") === "settings" && tabOf("system") === "power" && tabOf("nope") === "");
+// ADR 0341: the switches and the tools live in the Shelf, in no tab.
+const shelved = ["switches", "tools"];
+ok("0245: every group of actions.json lives in exactly one tab (ADR 0341: the shelf groups in none)", groups.length > 0 && groups.every((g, i) => homed[i] === (shelved.indexOf(g) >= 0 ? 0 : 1)) && tabs.every(t => t.groups.every(g => groups.indexOf(g) >= 0)));
+ok("0245: the tabs, in order", tabs.map(t => t.title).join() === "Apps,Clipboard,Emoji,Settings,Install,Power" && tabOf("style") === "settings" && tabOf("system") === "power" && tabOf("switches") === "" && tabOf("nope") === "");
 const rows = tabRows("settings", g => g === "setup" ? [{ id: "a", title: "A" }] : g === "style" ? [{ id: "b", title: "B" }, { id: "c", title: "C" }] : [], g => g.toUpperCase());
 ok("0245: a tab lists its groups as sections, empty ones left out", rows.map(r => r.kind === "Header" ? "#" + r.title + r.count : r.id).join() === "#SETUP1,a,#STYLE2,b,c");
 ok("0245: a tab of one group has no section name", tabRows("install", g => [{ id: "x" }], g => g).map(r => r.id).join() === "x" && tabRows("nope", g => [], g => g).length === 0);
@@ -1147,13 +1149,13 @@ BO=$ROOT/shell/services/BarOrder.js
 js "$BO" '
 const d = normalize(null);
 ok("0282: the shipped order: the work at the start, the time in the middle, the machine at the end", d.start[0] === "launcher" && d.start[1] === "workspaces" && d.center.join() === "clock" && d.end[d.end.length - 1] === "updates" && d.end.indexOf("wifi") === d.end.indexOf("bluetooth") + 1);
-ok("0282: every cell is in the shipped order once", [].concat(d.start, d.center, d.end).length === 22 && new Set([].concat(d.start, d.center, d.end)).size === 22);
+ok("0282: every cell is in the shipped order once (ADR 0341: the shelf mark)", [].concat(d.start, d.center, d.end).length === 23 && new Set([].concat(d.start, d.center, d.end)).size === 23);
 const saved = { start: ["clock", "launcher", "nope", "launcher"], center: ["workspaces"], end: ["battery", "wifi"] };
 const n = normalize(saved);
 ok("0282: a saved order keeps its places", n.start[0] === "clock" && n.start[1] === "launcher" && n.center[0] === "workspaces" && n.end[0] === "battery" && n.end.indexOf("battery") < n.end.indexOf("wifi"));
 ok("0282: an unknown cell or a second copy in a save is dropped", n.start.indexOf("nope") < 0 && n.start.filter(x => x === "launcher").length === 1);
 ok("0282: a cell the save does not name goes to its own zone, by its neighbour", n.end.indexOf("sound") >= 0 && n.end.indexOf("updates") === n.end.length - 1 && n.start.indexOf("project") >= 0);
-ok("0282: nothing lost or doubled after a save", [].concat(n.start, n.center, n.end).length === 22);
+ok("0282: nothing lost or doubled after a save", [].concat(n.start, n.center, n.end).length === 23);
 ok("0282: a broken save is the shipped order", same(normalize({ start: 3, center: null }), d) && same(normalize("x"), d));
 const m1 = move(d, "wifi", "end", "sound");
 ok("0282: Wi-Fi before Sound", m1.end.indexOf("wifi") === m1.end.indexOf("sound") - 1 && m1.end.length === d.end.length);

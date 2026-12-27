@@ -565,6 +565,20 @@
    "keys": "tools"
   },
   {
+   "id": "shell:shelf",
+   "title": "Shelf",
+   "words": "shelf switches tools quick toggles do not disturb night light keep awake screenshot record colour",
+   "icon": "sliders",
+   "group": "tools",
+   "key": [
+    "SUPER",
+    ","
+   ],
+   "bind": "comma",
+   "do": "shell:shelf",
+   "keys": "tools"
+  },
+  {
    "id": "shell:focus",
    "title": "Focus timer",
    "words": "focus timer pomodoro",

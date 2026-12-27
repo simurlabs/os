@@ -808,7 +808,6 @@ const tabs = [
     { id: "clipboard", title: "Clipboard", icon: "clipboard", groups: [] },
     { id: "emoji", title: "Emoji", icon: "smile", groups: [] },
     { id: "settings", title: "Settings", icon: "settings", groups: ["setup", "style", "projects", "update"] },
-    { id: "switches", title: "Switches", icon: "toggle", groups: ["switches", "tools"] },
     { id: "install", title: "Install", icon: "download", groups: ["install"] },
     { id: "power", title: "Power", icon: "power", groups: ["system"] }
 ];

@@ -61,11 +61,18 @@ Singleton {
     property double recordStart: 0
     property string lastRecording: ""
     readonly property string videoDir: (Quickshell.env("XDG_VIDEOS_DIR") || (Quickshell.env("HOME") + "/Videos"))
-    function toggleRecord() {
+    // An area (slurp), or with `output` the whole of that screen (ADR
+    // 0341): the screen the shelf was opened on, carried here, never looked
+    // up later; a name that is not one of the screens records nothing.
+    function toggleRecord(output) {
         if (recorder.running) { recorder.signal(2); return; }
         if (!canRecord) return;
+        const whole = typeof output === "string" && output !== "";
+        if (whole && !Quickshell.screens.some(s => s.name === output)) return;
         const name = videoDir + "/" + Qt.formatDateTime(new Date(), "yyyy-MM-dd_HH-mm-ss") + ".mp4";
-        recorder.command = ["sh", "-c", 'mkdir -p "$(dirname "$1")" && g=$(slurp) && exec wf-recorder -g "$g" -f "$1"', "record", name];
+        recorder.command = whole
+            ? ["sh", "-c", 'mkdir -p "$(dirname "$1")" && exec wf-recorder -o "$2" -f "$1"', "record", name, output]
+            : ["sh", "-c", 'mkdir -p "$(dirname "$1")" && g=$(slurp) && exec wf-recorder -g "$g" -f "$1"', "record", name];
         recorder.target = name;
         root.recordStart = Date.now();
         recorder.running = true;
@@ -91,5 +98,21 @@ Singleton {
             const s = Math.max(0, Math.floor((Date.now() - root.recordStart) / 1000));
             root.recordTime = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
         }
+    }
+
+    // ---- A colour from the screen (ADR 0341), with hyprpicker when it is
+    // installed: the hex is copied.
+    property bool canPick: false
+    Process {
+        running: true
+        command: ["sh", "-c", "command -v hyprpicker >/dev/null"]
+        onExited: code => root.canPick = code === 0
+    }
+    Process {
+        id: picker
+        command: ["hyprpicker", "--autocopy", "--format=hex"]
+    }
+    function pickColour() {
+        if (root.canPick && !picker.running) picker.running = true;
     }
 }

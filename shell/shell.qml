@@ -166,6 +166,11 @@ ShellRoot {
         // Clipboard and Emoji open alone, without the menu (ADR 0330); the
         // same key again closes them.
         function menu(page: string): void {
+            // The switches and the tools live in the Shelf (ADR 0341).
+            if (page === "switches" || page === "tools") {
+                Ui.openShelf(Ui.screenInUse(), true);
+                return;
+            }
             const alone = page === "clipboard" || page === "emoji";
             if (alone && Ui.launcherOpen && Ui.menuAlone && Ui.menuPage === page) {
                 Ui.launcherOpen = false;
@@ -178,6 +183,9 @@ ShellRoot {
             Ui.menuAlone = alone;
             Ui.launcherOpen = true;
         }
+        // The Shelf (ADR 0341): SUPER+Comma, on the screen in use; the
+        // same key again closes it.
+        function shelf(): void { Ui.toggleShelf(Ui.screenInUse()); }
         // Bar mode (ADR 0190): every bar cell answers to its letter.
         function barmode(): void { Ui.toggleBarMode(); }
         // Where the bar sits (ADR 0191): top or bottom.
