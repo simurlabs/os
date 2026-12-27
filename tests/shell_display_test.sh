@@ -120,7 +120,23 @@ ok("0337: the CLI sets a whole layout with no trial, and puts it back when it ca
 ok("0254: the CLI takes a whole layout and checks it", "pub fn plan_layout(" in mp and '"at least one screen stays on"' in mp and "touches no other screen" in mp and "layout: Option<String>" in cli)
 
 # ADR 0337: the screen is its own menu.
-cardSec = page.split("id: card\n")[1].split("// End of the screen's card (ADR 0337).")[0] if "id: card\n" in page and "// End of the screen's card (ADR 0337)." in page else ""
+def block_at(text, at):
+    # The block whose opening brace is the first after `at`, by brace count.
+    i = text.find("{", at)
+    if i < 0:
+        return ""
+    depth = 0
+    for n in range(i, len(text)):
+        if text[n] == "{":
+            depth += 1
+        elif text[n] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[i:n + 1]
+    return ""
+_card_at = page.rfind("FocusScope", 0, page.find("id: card\n")) if "id: card\n" in page else -1
+cardSec = block_at(page, _card_at) if _card_at >= 0 else ""
+ok("ADR 0337 (review on #396): the card's end marker follows the card's own closing brace", cardSec != "" and page[page.index(cardSec) + len(cardSec):].lstrip().startswith("// End of the screen's card (ADR 0337)."))
 ok("ADR 0337: every per-screen setting lives in the card, none in the panel", all(("id: " + r) in cardSec for r in ["resRow", "hzRow", "onRow", "lightRow", "mirrorRow", "scaleRow", "turnRow"]) and page.count("id: scaleRow") == 1 and "SectionTitle" not in page)
 ok("ADR 0337: closed, the panel is the screens, brightness and night light", "visible: root.cardOpen && root.cur !== null" in page and "property bool cardOpen: false" in page and page.index("id: card\n") < page.index("id: bright") and page.index("id: map") < page.index("id: card\n"))
 ok("ADR 0337: a right click on a tile, a click on the chosen one, or Menu / Shift+F10 opens it; Esc or its x closes it", "acceptedButtons: Qt.RightButton\n            onTapped: root.openCard(tile.index)" in page and "else if (wasChosen)" in page and "k === Qt.Key_Menu || (k === Qt.Key_F10 && shift)" in page and "k === Qt.Key_Escape && root.cardOpen" in page and "onClicked: root.closeCard()" in page)
