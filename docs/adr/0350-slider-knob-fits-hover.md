@@ -40,7 +40,10 @@ row left for it; each was a literal of its own.
   capped at 2 x `reach` whatever the sound's pulse, so the pulse breathes
   in its tint, never past the room.
 - The drag area still reaches the row's edges: it extends `pad` past the
-  track and subtracts it, so a press at the row's start is 0.
+  track and subtracts it, so a press at the row's start is 0. Above the
+  track it reaches only up to the foot of the mute icon's click target
+  (the icon plus `muteReach`), never into it, so a click anywhere on the
+  icon's target mutes and never moves the level.
 - The track sits 4 px higher (36 px), so the row grows only from 52 to 56
   px; the microphone test's wave keeps its 8 px below.
 - The rule holds for the pointer's glass and the keys' light alike (they
@@ -54,6 +57,9 @@ row left for it; each was a literal of its own.
   halo are inside the light with at least `sliderInset` on every side and
   clear of its round corners, and that the gap at the ends is even (left
   = right = foot) at three widths. It failed before (foot gap 3 px).
+  It also clicks the top, middle and foot of the mute icon's target
+  (each mutes, the level stays) and just below it (the level moves, no
+  mute), and checks the two targets do not overlap.
 - The groove now starts 11 px in from the row's icon instead of under it.
 - `LineSlider` (launcher tiles) and `SliderRow` do not sit in a row's
   light and are unchanged.

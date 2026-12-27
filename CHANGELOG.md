@@ -7,6 +7,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Fixed (A slider's knob fits inside its row's light; ADR 0350)
 - In Sound and Display, a slider row under the pointer or lit by the keys now holds its round knob, and the knob's halo, fully inside the light with the same gap on every side, at both ends of the slider (ADR 0350).
+- A click on the bottom edge of a slider row's sound icon mutes again instead of moving the level: the slider's click area now stops where the icon's begins (ADR 0350).
 
 ### Changed (The menu opens at once; ADR 0345)
 - The menu has no open animation: it is whole on the first frame after SUPER+Space, and Hyprland no longer fades its layer in. In the headless preview the menu is settled a median 38 ms after opening instead of 331 ms (first open 96 ms instead of 401 ms).

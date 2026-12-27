@@ -36,6 +36,10 @@ FocusScope {
     // same gap (Theme.sliderInset) to the light's side as to its foot.
     readonly property real reach: Theme.sliderKnobLit / 2 + Theme.sliderHalo
     readonly property real pad: reach + Theme.sliderInset - Theme.rowBleed
+    // How far the mute icon's click target reaches past the icon. The
+    // slider's own target starts where it ends, so the two never overlap
+    // and a click on the icon always mutes (ADR 0350).
+    readonly property real muteReach: 6
     // ADR 0293: the microphone test opens down under the row's own slider.
     implicitHeight: track.anchors.topMargin + track.height / 2 + reach + Theme.sliderInset - Theme.rowBleedY + (waveOpen ? 38 : 0)
     Behavior on implicitHeight { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
@@ -82,6 +86,7 @@ FocusScope {
     }
     Icon {
         id: ic
+        objectName: "muteIcon"
         anchors.left: parent.left
         anchors.top: parent.top
         anchors.topMargin: 6
@@ -89,7 +94,7 @@ FocusScope {
         name: root.muted ? "volume-x" : root.icon
         size: 16
         color: root.muted ? Theme.muted : (root.selected ? Theme.accent : Theme.subtext)
-        MouseArea { anchors.fill: parent; anchors.margins: -6; onClicked: { root.forceActiveFocus(); root.muteToggled(); } }
+        MouseArea { objectName: "muteMouse"; anchors.fill: parent; anchors.margins: -root.muteReach; onClicked: { root.forceActiveFocus(); root.muteToggled(); } }
     }
     Label {
         id: name
@@ -227,10 +232,12 @@ FocusScope {
         }
         MouseArea {
             id: knobMouse
+            objectName: "sliderMouse"
             anchors.fill: parent
             anchors.leftMargin: -root.pad
             anchors.rightMargin: -root.pad
-            anchors.topMargin: -10
+            // Up to the foot of the mute icon's target, never into it.
+            anchors.topMargin: ic.y + ic.height + root.muteReach - track.y
             anchors.bottomMargin: -8
             onPressed: mouse => { root.forceActiveFocus(); root.set(root.magnet((mouse.x - root.pad) / track.full)); }
             onPositionChanged: mouse => { if (pressed) root.set(root.magnet((mouse.x - root.pad) / track.full)); }
