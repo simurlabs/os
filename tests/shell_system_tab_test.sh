@@ -74,7 +74,7 @@ ok("0340 review: the IPC sets the page first, then the group, so a group opens i
 ok("0340 review: the words erased on the System tab, System is back; no menu-page handler in the card (ADR 0342)", "function settleSystem()" in L and "Qt.callLater(win.settleSystem)" in L and "function onMenuPageChanged()" not in L)
 ok("0340 review: typing on the strip leaves the page whole for the search", "else if (closePage)\n            Ui.menuPage = \"\";" in L)
 ok("0340 review: the search folds as the menu's does and reads each action's words", ".import \"../services/MenuText.js\" as MenuText" in sl and "MenuText.fold(s)" in sl and "(it ? it.words : \"\")" in sl)
-ok("0340 review: Space on a section goes in; a lit list row stays in sight", "(!fromField && k === Qt.Key_Space)) && root.pick < 0)" in sv and "function reveal()" in lv)
+ok("0340 review: Space on a section goes in; a lit list row stays in sight", "((enter || k === Qt.Key_Space) && root.pick < 0)" in sv and "(enter || k === Qt.Key_Space) && root.pick >= 0" in sv and "function reveal()" in lv)
 ok("0185: no number radius in the new pages", not any(re.search(r'^\s*radius: [0-9]', f, re.M) for f in (sv, bv, lv, sr)))
 print(f"shell system tab: {passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
