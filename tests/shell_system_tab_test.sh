@@ -64,6 +64,10 @@ ok("0340 review: the Themes word is the theme on the screen", "Appearance.choice
 ok("0340 review: the row the keys are on is scrolled into sight", "function reveal()" in sv and "onAtChanged: Qt.callLater(root.reveal)" in sv)
 ok("0340: a lit row is its soft fill alone, no line at its start (Saman)", "width: 3" not in sr and "row.lit ? Theme.accentSoft" in sr)
 ok("0340: System, Bar and the lists show no key hints at the foot (Saman)", all("KeyHints" not in f for f in (sv, bv, lv)))
+ok("0340: Bar's header is its name alone (Saman)", "Click an edge" not in bv)
+menu_pages = {n: read("shell/launcher/" + n) for n in ["AppearanceView.qml", "DefaultsView.qml", "KeyboardView.qml", "InstallView.qml", "ClipboardView.qml", "EmojiView.qml", "SymbolsView.qml", "ThemeRoom.qml", "BarView.qml", "SysListView.qml", "SystemView.qml"]}
+ok("0340: no page of the menu has key hints at its foot (Saman: every page)", not [n for n, t in menu_pages.items() if "KeyHints" in t])
+ok("0340: page headers are the name alone (Saman: every page)", "in the Simurvan menu" not in menu_pages["AppearanceView.qml"] and "The app that opens each kind of link" not in menu_pages["DefaultsView.qml"] and "Shift+Enter copies  " not in menu_pages["SymbolsView.qml"])
 ok("0185: no number radius in the new pages", not any(re.search(r'^\s*radius: [0-9]', f, re.M) for f in (sv, bv, lv, sr)))
 print(f"shell system tab: {passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)

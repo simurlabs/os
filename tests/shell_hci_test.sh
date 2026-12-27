@@ -121,7 +121,7 @@ kp = rd("shell/launcher/KeyboardView.qml")
 ok("Keyboard opens with one large summary line", "id: summary" in kbar and "26 * Appearance.textScale" in kbar)
 ok("Keyboard layouts answer with Feel and are chosen by a fill", "Feel { selected: row.selected; armed: row.armed }" in kp.replace("\n", " ") or "armed: row.armed" in kp)
 ok("Keyboard removes only on a second Delete", "Delete again to remove" in kp)
-ok("Keyboard keys follow the chosen row", "hints: root.hints" in kp and '["Alt+↑↓", "Move"]' in kp)
+ok("Keyboard keys still work with no hints row (Saman, ADR 0340)", "KeyHints" not in kp and "Qt.Key_Delete" in kp)
 ok("Keyboard keeps the keyboard when the list is made again", "function refind()" in kp and "KeyNavigation" not in kp)
 ok("Keyboard has no ring round rows", "FocusRing" not in kp + kbar)
 
