@@ -69,6 +69,7 @@ ok("0339 review: a write keeps the defaults only for a missing file; an unreadab
 ok("0339 review: a choice made while one is written is written next, the latest staying", "root.pending = family;" in svc and "Qt.callLater(root.write, next);" in svc)
 ok("0339 review: the list's error and the choice's error are apart; a list read again clears its own", "root.listError = \"\";" in svc and "readonly property string error: root.setError !== \"\" ? root.setError : root.listError" in svc)
 ok("0339 review: the font in use keeps its row whatever the list read", "root.fonts = root.keepInUse(j.fonts || []);" in svc)
+ok("0339 review: a choice kept clears an earlier failure", "setter.was = setter.writing;\n                root.setError = \"\";" in svc)
 print(f"shell fonts: {passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
 PY
