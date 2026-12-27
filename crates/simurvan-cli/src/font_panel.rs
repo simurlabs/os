@@ -297,6 +297,22 @@ pub fn current() -> (String, String) {
     current_in(conf_path().as_deref())
 }
 
+/// `simurvan font current [--json]`: the fonts in use, reading only the
+/// room's file, so the shell can show them at its start without listing
+/// every font or marking any as seen (review on #401).
+pub fn current_cmd(json: bool) -> ExitCode {
+    let (interface, mono) = current();
+    let text = if json {
+        serde_json::json!({ "interface": interface, "mono": mono }).to_string()
+    } else {
+        format!("interface: {interface}\nmono: {mono}")
+    };
+    match crate::emit(&text) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(c) => c,
+    }
+}
+
 fn current_in(path: Option<&Path>) -> (String, String) {
     let conf = path
         .and_then(|p| std::fs::read_to_string(p).ok())

@@ -65,7 +65,9 @@ Singleton {
     readonly property int barIcon: 16
 
     // Type
-    readonly property string font: "Inter"
+    // The interface font the Fonts room keeps (ADR 0339): the shell writes
+    // in it as soon as it is chosen (review on #401).
+    readonly property string font: Fonts.sans || "Inter"
     readonly property string fontFa: "Vazirmatn"
     readonly property string fontMono: "JetBrains Mono"
 

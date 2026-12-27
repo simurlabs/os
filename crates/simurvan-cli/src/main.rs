@@ -532,6 +532,13 @@ enum FontCmd {
         #[arg(long)]
         json: bool,
     },
+    /// The interface and code fonts in use, from the Fonts room's file
+    /// alone: cheap, and nothing marked seen (for the shell's start).
+    Current {
+        /// As JSON, for the shell.
+        #[arg(long)]
+        json: bool,
+    },
     /// Choose the interface or code font, kept in
     /// ~/.config/fontconfig/conf.d/60-simurvan-fonts.conf.
     Set {
@@ -1218,6 +1225,7 @@ fn main() -> ExitCode {
         Command::Pointer(c) => pointer(c),
         Command::Font(c) => match c {
             FontCmd::List { json } => font_panel::list(json),
+            FontCmd::Current { json } => font_panel::current_cmd(json),
             FontCmd::Set { interface, mono } => {
                 font_panel::set(interface.as_deref(), mono.as_deref())
             }
