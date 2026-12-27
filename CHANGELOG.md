@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (A slider's knob fits inside its row's light; ADR 0350)
+- In Sound and Display, a slider row under the pointer or lit by the keys now holds its round knob, and the knob's halo, fully inside the light with the same gap on every side, at both ends of the slider (ADR 0350).
+- A click on the bottom edge of a slider row's sound icon mutes again instead of moving the level: the slider's click area now stops where the icon's begins (ADR 0350).
+
 ### Fixed (The mouse lights rows again; ADR 0348)
 - Moving the mouse over the menu, a panel or the Shelf lights the row, tile or control under it again, and hides the keys' light; a key that moves still hides the mouse's. Only one item is lit at a time (ADR 0348).
 

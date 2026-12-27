@@ -45,8 +45,8 @@ Item {
     readonly property point pointer: hover.point.position
     readonly property bool lit: hovered && !armed && !list && !Ui.keysShown
     anchors.fill: parent
-    anchors.leftMargin: -8
-    anchors.rightMargin: -8
+    anchors.leftMargin: -Theme.rowBleed
+    anchors.rightMargin: -Theme.rowBleed
     z: -1
 
     HoverHandler {
@@ -62,6 +62,7 @@ Item {
 
     Rectangle {
         id: glass
+        objectName: "rowGlass"
         anchors.fill: parent
         // Softly rounded inside the square panel (ADR 0246).
         radius: Theme.radiusSmall

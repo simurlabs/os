@@ -68,6 +68,7 @@ QtObject {
     property color cursorFill: glassHover
     property color cursorEdge: glassEdge
     property int radiusSmall: 8
+    property int rowBleed: 8
     property int glassIn: 0
     property int glassOut: 0
     property bool reducedMotion: true
