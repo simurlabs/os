@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Touchpad, its own page of the menu (ADR 0344), as the files have it: the
 # touchpad and mouse rows moved out of Keyboard into PointerView, named
-# Touchpad (Mouse with no touchpad), opened from System's "Input and apps";
+# Touchpad (Mouse with no touchpad), opened from System's "Input";
 # the page answers the keys as every page does; a switch says Enabled or
 # Disabled with a tick when enabled, never Kept; a first row turns the
 # touchpad itself on and off; the real touchpad icon; `simurvan pointer
@@ -57,8 +57,8 @@ ok("Keyboard keeps no pointer row", "Pointer." not in kv and "Tap to click" not 
 ok("the card loads the page on this screen, Back through closePage",
    'active: Ui.menuPage === "pointer" && win.onThisScreen' in L and re.search(r"PointerView \{\s*focus: true\s*onBack: win\.closePage\(\)", L) is not None)
 ok("the page takes the keys like the others", 'Ui.menuPage === "pointer" ? pointerView.item' in L)
-ok("System's Input and apps has Keyboard, Touchpad, Default apps, Shortcuts in order",
-   re.search(r'"Input and apps".*?"menu:keyboard".*?"page:pointer".*?"menu:defaults".*?"panel:keys"', sv, re.S) is not None)
+ok("System's Input has Keyboard, Touchpad, Shortcuts in order; Default apps is its own section after it",
+   re.search(r'title: "Input",.*?"menu:keyboard".*?"page:pointer".*?"panel:keys".*?title: "Default apps"', sv, re.S) is not None)
 ok("the tile is named as the page, with a live word only when real",
    'title: Pointer.touchpad ? "Touchpad" : "Mouse"' in sv and 'note: Pointer.loaded && Pointer.touchpad && Pointer.tapToClick ? "Tap to click" : ""' in sv)
 ok("the search finds it by touchpad, mouse, pointer, tap, scroll, speed", 'words: "touchpad mouse pointer tap scroll speed"' in sv)

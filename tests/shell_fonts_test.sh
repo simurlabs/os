@@ -29,7 +29,7 @@ svc = read("shell/services/Fonts.qml")
 rs = read("crates/simurvan-cli/src/font_panel.rs")
 main = read("crates/simurvan-cli/src/main.rs")
 
-look = sv[sv.index('title: "Look"'):sv.index('title: "Input and apps"')]
+look = sv[sv.index('title: "Look"'):sv.index('title: "Input"')]
 ok("0339: Look has a Fonts tile that opens the Fonts page, its word the font in use", 'id: "page:fonts"' in look and 'title: "Fonts"' in look and "note: Fonts.sans" in look)
 ok("0339: the card loads the Fonts page on this screen only, back through closePage",
    'active: Ui.menuPage === "fonts" && win.onThisScreen' in L and re.search(r"sourceComponent: FontsView \{\s*focus: true\s*onBack: win\.closePage\(\)", L) is not None)

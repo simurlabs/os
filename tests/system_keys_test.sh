@@ -49,6 +49,29 @@ singleton Keyboard 1.0 Keyboard.qml
 singleton Menu 1.0 Menu.qml
 singleton Fonts 1.0 Fonts.qml
 singleton Pointer 1.0 Pointer.qml
+singleton Defaults 1.0 Defaults.qml
+EOF
+cat >"$work/imports/qs/services/Defaults.qml" <<'EOF'
+pragma Singleton
+import QtQuick
+QtObject {
+    signal kept(string kind)
+    property bool loaded: true
+    property string listFailed: ""
+    property string busy: ""
+    property string failed: ""
+    property int loads: 0
+    property var rows: [
+        { kind: "browser", title: "Web browser", icon: "globe", install: "browser", default: { id: "chromium.desktop", name: "Chromium", icon: "chromium" }, missing: "", mixed: false, keys_override: false,
+          candidates: [{ id: "chromium.desktop", name: "Chromium", icon: "chromium" }, { id: "firefox.desktop", name: "Firefox", icon: "firefox" }] },
+        { kind: "terminal", title: "Terminal", icon: "terminal", install: "terminal", default: { id: "Alacritty.desktop", name: "Alacritty", icon: "Alacritty" }, missing: "", mixed: false, keys_override: false,
+          candidates: [{ id: "Alacritty.desktop", name: "Alacritty", icon: "Alacritty" }] },
+        { kind: "mail", title: "Mail", icon: "mail", install: "mail", default: null, missing: "", mixed: false, keys_override: false, candidates: [] }
+    ]
+    function load() { loads++; }
+    function rowOf(kind) { return rows.find(r => r.kind === kind) || null; }
+    function set(kind, id) {}
+}
 EOF
 cat >"$work/imports/qs/services/Pointer.qml" <<'EOF'
 pragma Singleton
@@ -107,6 +130,9 @@ QtObject {
     property bool launcherOpen: true
     property string menuPage: "settings"
     property string menuFrom: ""
+    property string defaultsKind: ""
+    property int systemSec: -1
+    property int systemPick: -1
     property string barEdge: "bottom"
     property int resets: 0
     function setBarEdge(e) { barEdge = e; }
@@ -202,6 +228,16 @@ Item {
         }
     }
 
+    Loader {
+        id: defaultsLoader
+        width: 900
+        active: Ui.menuPage === "defaults"
+        sourceComponent: DefaultsView {
+            focus: true
+            onBack: Ui.menuPage = "settings"
+        }
+    }
+
     TestCase {
         name: "SystemKeys"
         when: windowShown
@@ -268,7 +304,7 @@ Item {
             keyClick(Qt.Key_Backspace);
             compare(Ui.menuPage, "settings", "Backspace: back to System");
             v = openSystem();
-            v.sec = 4;
+            v.sec = 5;
             v.pick = 2;
             keyClick(Qt.Key_Return);
             compare(Ui.menuPage, "syslist:fix", "Enter on Fix a problem: its list");
@@ -392,6 +428,56 @@ Item {
             compare(v.sections[1].tiles[2].note, "Porcelain", "by the hour: the theme showing now");
             Appearance.choice = { theme: "night", by_hour: false };
             compare(v.sections[1].tiles[2].note, "Night", "else the one chosen");
+        }
+
+        function test_5b_default_apps_is_its_own_section() {
+            const v = openSystem();
+            compare(v.sections.map(s => s.title).join(), "Connect,Look,Input,Default apps,Every day,Care", "six sections, Default apps after Input");
+            compare(v.sections[2].tiles.map(t => t.id).join(), "menu:keyboard,page:pointer,panel:keys", "Input: Keyboard, Touchpad, Shortcuts");
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_Down);
+            compare(v.sections[v.sec].title, "Default apps");
+            compare(v.shown.map(t => t.title + "=" + t.note).join(), "Web browser=Chromium,Terminal=Alacritty,Mail=", "each kind with the app that opens it now, none when none");
+            verify(v.shown.every(t => v.opensPage(t.id)), "each opens the page: a chevron");
+            keyClick(Qt.Key_Right);
+            keyClick(Qt.Key_Down);
+            compare(chosen(v).title, "Terminal");
+            keyClick(Qt.Key_Return);
+            compare(Ui.menuPage, "defaults", "Enter on a kind: the Default apps page");
+            compare(Ui.menuFrom, "settings");
+            tryVerify(() => defaultsLoader.item !== null && defaultsLoader.item.drawer === "terminal", 2000, "with that kind's drawer open");
+            tryVerify(() => defaultsLoader.item.Window.activeFocusItem && defaultsLoader.item.Window.activeFocusItem.isApp === true, 2000, "the keys in the drawer");
+            compare(Ui.defaultsKind, "", "the wish is used once");
+            keyClick(Qt.Key_Backspace);
+            compare(defaultsLoader.item.drawer, "", "Backspace: the drawer closes");
+            keyClick(Qt.Key_Backspace);
+            compare(Ui.menuPage, "settings", "Backspace again: System");
+            tryVerify(() => sysLoader.item !== null && sysLoader.item.activeFocus, 2000);
+            compare(sysLoader.item.sec, 3, "on the same section");
+            compare(sysLoader.item.pick, 1, "and the same row");
+            sysLoader.item.pick = -1;
+        }
+
+        function test_5c_typing_finds_the_kinds_with_their_path() {
+            const v = openSystem();
+            v.focusField();
+            for (const c of "browser")
+                keyClick(c);
+            compare(v.found.map(f => f.path + " > " + f.title).join("; "), "Default apps > Web browser", "browser finds the kind, with its path");
+            for (let i = 0; i < 7; i++)
+                keyClick(Qt.Key_Backspace);
+            for (const c of "default")
+                keyClick(c);
+            compare(v.found.map(f => f.title).join(), "Web browser,Terminal,Mail", "default finds every kind");
+            for (let i = 0; i < 7; i++)
+                keyClick(Qt.Key_Backspace);
+            for (const c of "terminal")
+                keyClick(c);
+            compare(v.found.length > 0 ? v.found[0].path + " > " + v.found[0].title : "", "Default apps > Terminal");
+            for (let i = 0; i < 8; i++)
+                keyClick(Qt.Key_Backspace);
+            compare(v.words, "");
         }
 
         function test_6_the_row_the_keys_are_on_stays_in_sight() {
