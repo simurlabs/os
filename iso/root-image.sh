@@ -279,10 +279,10 @@ root_image_guard() {
 # and at most 40 links are followed in all, as the kernel allows, so any
 # loop, of files or of folders, ends (review on #402).
 root_executable() {
-    local tree=$1 rest=${2#/} done="" part target hops=0
+    local tree=$1 rest=${2#/} done="" part target hops=0 more
     while [[ -n $rest ]]; do
-        part=${rest%%/*}
-        if [[ $rest == */* ]]; then rest=${rest#*/}; else rest=""; fi
+        part=${rest%%/*} more=""
+        if [[ $rest == */* ]]; then rest=${rest#*/} more=1; else rest=""; fi
         case $part in
         "" | .) continue ;;
         ..)
@@ -295,9 +295,17 @@ root_executable() {
             target=$(readlink -- "$tree$done/$part") || return 1
             [[ $target == /* ]] && done=""
             target=${target#/}
-            rest=$target${rest:+/$rest}
+            # A slash after the link still asks for a folder.
+            rest=$target${more:+/}$rest
         else
+            # Every part with a slash after it is a folder that is there,
+            # as the kernel asks: missing/../x and file/ do not resolve
+            # (review on #402).
+            if [[ -n $more && ! -d $tree$done/$part ]]; then
+                return 1
+            fi
             done=$done/$part
+            [[ -n $more ]] && [[ -z $rest ]] && return 1
         fi
     done
     [[ -n $done && -f $tree$done && -x $tree$done ]]
