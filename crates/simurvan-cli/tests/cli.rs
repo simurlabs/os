@@ -1577,3 +1577,46 @@ fn theme_new_from_an_own_theme_copies_its_file_picture_and_overrides() {
         "theme[main_bg]=\"#000000\"\n"
     );
 }
+
+/// Review on #401: the shell reads the fonts in use at its start, cheaply
+/// and without marking the list as seen: `font current --json` reads the
+/// room's file alone, the defaults when there is none.
+#[test]
+fn font_current_reads_the_choice_and_marks_nothing_seen() {
+    let home = std::env::temp_dir().join(format!("simurvan-font-current-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    let conf = home.join(".config/fontconfig/conf.d");
+    std::fs::create_dir_all(&conf).expect("dirs");
+    let run = || {
+        Command::new(env!("CARGO_BIN_EXE_simurvan"))
+            .args(["font", "current", "--json"])
+            .env("HOME", &home)
+            .env_remove("XDG_CONFIG_HOME")
+            .env_remove("XDG_STATE_HOME")
+            .output()
+            .expect("run simurvan")
+    };
+    let o = run();
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let j: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
+    assert_eq!(j["interface"], "Inter");
+    std::fs::write(
+        conf.join("60-simurvan-fonts.conf"),
+        simurvan_cli_conf("Nimbus Sans", "JetBrains Mono"),
+    )
+    .expect("write");
+    let j: serde_json::Value = serde_json::from_slice(&run().stdout).expect("json");
+    assert_eq!(j["interface"], "Nimbus Sans");
+    assert_eq!(j["mono"], "JetBrains Mono");
+    assert!(
+        !home.join(".local/state/simurvan/fonts-seen").exists(),
+        "current never writes the seen list"
+    );
+    let _ = std::fs::remove_dir_all(&home);
+}
+
+fn simurvan_cli_conf(interface: &str, mono: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\"?>\n<fontconfig>\n  <alias>\n    <family>sans-serif</family>\n    <prefer>\n      <family>{interface}</family>\n      <family>Vazirmatn</family>\n    </prefer>\n  </alias>\n  <alias>\n    <family>monospace</family>\n    <prefer>\n      <family>{mono}</family>\n      <family>Vazirmatn</family>\n    </prefer>\n  </alias>\n</fontconfig>\n"
+    )
+}

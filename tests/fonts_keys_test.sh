@@ -271,4 +271,13 @@ Item {
 }
 EOF
 
-"$RUNNER" -import "$work/imports" -input "$work/tst_fonts_keys.qml" 2>&1
+# Offscreen and in software, as CI has no display (review on #401).
+QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$RUNNER" -import "$work/imports" -input "$work/tst_fonts_keys.qml" >"$work/out" 2>&1
+rc=$?
+grep -E '^(PASS|FAIL!|QWARN|Totals)|Loc:|Actual|Expected|error|Error|[Ww]arning' "$work/out"
+if ((rc != 0)); then
+    echo "fonts_keys_test: failed (qmltestrunner exit $rc); its whole output:"
+    cat "$work/out"
+    exit 1
+fi
+echo "fonts keys: passed"

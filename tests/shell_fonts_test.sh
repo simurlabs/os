@@ -57,6 +57,14 @@ ok("0339: the one fontconfig file, written atomically", "60-simurvan-fonts.conf"
 ok("0339: only fonts that can write the whole interface: Latin, proportional, no colour/symbol, upright Regular and Bold",
    '":lang=en"' in rs and "f.spacing >= 100" in rs and "f.color" in rs and "is_symbol_name" in rs and "upright(faces, 80.0)" in rs and "upright(faces, 200.0)" in rs)
 ok("0339: the font in use stays, marked", "fits: false" in rs)
+th = read("shell/services/Theme.qml")
+cli = read("docs/CLI.md")
+fk = read("tests/fonts_keys_test.sh")
+ok("0339 review: the shell writes in the font chosen", 'readonly property string font: Fonts.sans || "Inter"' in th)
+ok("0339 review: the fonts in use are read at the start from the file alone, nothing marked seen", '"font", "current", "--json"' in svc and "current.running = true;" in svc and "FontCmd::Current" in main and "pub fn current_cmd(" in rs)
+ok("0339 review: a read takes the choice before the list, and never a choice older than the last one made", svc.index("root.take(j, lister.startedAt);") < svc.index("root.fonts = j.fonts || [];") and "if (startedAt !== root.chosen || setter.running)" in svc and "root.chosen++;" in svc)
+ok("0339 review: every font command has a row in docs/CLI.md", all(f"`simurvan font {c}" in cli for c in ("list", "current", "set")))
+ok("0339 review: the key test runs offscreen, as CI has no display", "QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software" in fk)
 print(f"shell fonts: {passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
 PY
