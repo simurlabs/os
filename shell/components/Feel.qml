@@ -62,6 +62,7 @@ Item {
 
     Rectangle {
         id: glass
+        objectName: "rowGlass"
         anchors.fill: parent
         // Softly rounded inside the square panel (ADR 0246).
         radius: Theme.radiusSmall

@@ -192,6 +192,7 @@ FocusScope {
         // The knob: where the level stands, round (ADR 0246).
         // A soft halo under the knob while it is chosen or held.
         Rectangle {
+            objectName: "sliderHalo"
             visible: !root.muted && (root.selected || knobMouse.pressed || root.pulse > 0.01)
             anchors.centerIn: knob
             // ADR 0293: it breathes with the app's sound.
@@ -202,6 +203,7 @@ FocusScope {
         }
         Rectangle {
             id: knob
+            objectName: "sliderKnob"
             readonly property real at: track.full * (root.muted ? 0 : Math.min(root.value, root.max))
             x: Math.max(0, Math.min(track.width - width, at - width / 2))
             anchors.verticalCenter: parent.verticalCenter
