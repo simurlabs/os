@@ -19,10 +19,32 @@ BarCell {
     letter: "B"
     label: "Bluetooth, " + (!on ? "off" : connected > 0 ? connected + " connected" : adapter.discovering ? "searching" : "on")
     // COSMIC's Bluetooth applet's two states (ADR 0347): active while on,
-    // disabled while off; the label still says connected or searching.
-    CosmicGlyph {
-        name: root.on ? "bluetooth-active" : "bluetooth-disabled"
-        size: Theme.barIcon
-        color: root.ink
+    // disabled while off; a connected device adds a dot under it, and the
+    // label still says connected or searching.
+    // The glyph and, under it, a small saffron dot while a device is
+    // connected (Saman, ADR 0347). The dot is a sibling of the glyph, never
+    // drawn into it (the glyph renders in its own 16 px layer), so the icon
+    // keeps the source's shape and sharpness; whole pixels, 2 under it, in
+    // the bar's padding, outside the cell's size so nothing moves.
+    Item {
+        implicitWidth: glyph.implicitWidth
+        implicitHeight: glyph.implicitHeight
+        CosmicGlyph {
+            id: glyph
+            name: root.on ? "bluetooth-active" : "bluetooth-disabled"
+            size: Theme.barIcon
+            color: root.ink
+        }
+        Rectangle {
+            id: linked
+            visible: root.on && root.connected > 0
+            width: Math.round(Theme.barIcon / 4)
+            height: width
+            radius: width / 2
+            anchors.top: glyph.bottom
+            anchors.topMargin: Math.round(Theme.barIcon / 8)
+            anchors.horizontalCenter: glyph.horizontalCenter
+            color: Theme.accent
+        }
     }
 }

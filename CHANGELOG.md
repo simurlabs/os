@@ -6,6 +6,7 @@ versioning: [SemVer](https://semver.org).
 ## [Unreleased]
 
 ### Changed (The bar matches COSMIC's top panel; ADR 0347)
+- A connected Bluetooth device shows as a small accent dot under the bar's Bluetooth icon; the icon itself is unchanged (ADR 0347).
 - The bar is 32 px tall instead of 34, its hover is a capsule, and the sound and Bluetooth icons are COSMIC's ("Cosmic Icons" by System76, CC-BY-SA-4.0).
 
 ### Changed (The menu opens at once; ADR 0345)

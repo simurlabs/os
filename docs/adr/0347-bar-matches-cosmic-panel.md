@@ -19,3 +19,12 @@ COSMIC's default panel (cosmic-panel `data/default_schema/com.system76.CosmicPan
 ## Consequences
 - The bar's icons say less than before: Bluetooth no longer shows connected or searching on the bar (the label and the panel still do).
 - `tests/shell_bar_match_test.sh` keeps the numbers and the icons; ADR 0239's test now asks for 32.
+
+## A connected device (Saman, 2026-12-28)
+
+The reference panel shows Bluetooth as on or off only, so a connected
+device was not visible on the bar. A device connected now adds a small dot
+in the accent colour under the icon: 4 px at scale 1 (a quarter of the
+icon), 2 px below it, inside the bar's 8 px padding. It is its own item and
+never drawn into the glyph, so the icon keeps the source's shape and
+sharpness.
