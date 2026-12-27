@@ -240,7 +240,10 @@ PanelWindow {
         margins.top: win.vertical ? Math.max(8, Math.min(win.height - shelf.implicitHeight - 8, win.markAt.y - shelf.implicitHeight / 2)) : 6
         margins.bottom: win.vertical ? 0 : 6
         WlrLayershell.namespace: "simurvan-shelf"
-        WlrLayershell.layer: WlrLayer.Top
+        // One layer above its click-away layer (Top), so the shelf is on
+        // top of it whichever was mapped first: opened by the pointer and
+        // then handed to the keys, the click-away layer maps last.
+        WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: Ui.shelfByKey ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
         onVisibleChanged: if (visible) {
             shelf.keysShown = Ui.shelfByKey;
