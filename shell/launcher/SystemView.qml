@@ -250,14 +250,16 @@ FocusScope {
                 const n = root.sections[root.sec].tiles.length;
                 root.pick = (root.pick + d + n) % n;
             }
-        } else if (k === into || ((enter || (!fromField && k === Qt.Key_Space)) && root.pick < 0)) {
+        } else if (k === into || ((enter || k === Qt.Key_Space) && root.pick < 0)) {
             // On a section, Enter and Space go into it as Right does
             // (review on #400).
             if (root.pick < 0)
                 root.pick = 0;
             else if (k === into && root.opensPage(root.shown[root.pick].id))
                 root.open(root.shown[root.pick].id);
-        } else if (enter || (!fromField && k === Qt.Key_Space)) {
+        } else if ((enter || k === Qt.Key_Space) && root.pick >= 0) {
+            // Space as Enter, from the empty search too: no words to type
+            // a space into (review on #400).
             root.open(root.shown[root.pick].id);
         } else if (k === out && root.pick >= 0) {
             root.pick = -1;
