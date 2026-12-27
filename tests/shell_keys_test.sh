@@ -125,7 +125,7 @@ nkeyed = len([a for a in acts if a.get("key")])
 ok("All shows every key, Open and Window on the left", g("all") == [nkeyed, ["Open", "Window"], ["System", "Tools"]])
 ok("All reads down the left column, then the right", g("allOrder") == ["shell:launcher", "app:terminal", "panel:keys"])
 ok("one group is split in two halves under one title", g("window") == [9, 6, 4, "Window", False])
-ok("a short group stays in one column", g("small") == [6, 0])
+ok("a short group stays in one column", g("small") == [7, 0])  # ADR 0341: the Shelf joined Tools
 ok("the list is as tall as the tallest group for every chip, All scrolls", g("tallest") == 10 and "KeysLogic.tallest(Actions.keysPanel.actions, Actions.keysPanel.keyGroups)" in kp and "NearColumns {" in kp and "Flickable {" in rd("shell/components/NearColumns.qml"))
 # ADR 0315: an open builds the rows in view, not every key.
 ok("each entry knows its height and its top before it is built (row 34, title 28, 2 between)", g("place") == [[[28, 0], [34, 30], [34, 66]], 0, True])

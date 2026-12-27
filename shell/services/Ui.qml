@@ -85,6 +85,33 @@ Singleton {
     // its letter. SUPER+X; Esc, SUPER+X again or a click elsewhere ends it.
     property bool barMode: false
 
+    // The Shelf (ADR 0341): the switches and the capture tools, out of the
+    // bar until wanted. Open on one screen at a time; by the pointer (its
+    // mark in the bar) or by SUPER+Comma, which gives it the keyboard.
+    property bool shelfOpen: false
+    property string shelfScreen: ""
+    property bool shelfByKey: false
+    function openShelf(screenName, byKey) {
+        root.page = "";
+        root.switcher = false;
+        root.launcherOpen = false;
+        root.barMode = false;
+        root.shelfScreen = screenName || "";
+        root.shelfByKey = byKey === true;
+        root.shelfOpen = true;
+    }
+    function closeShelf() {
+        root.shelfOpen = false;
+        root.shelfByKey = false;
+    }
+    // SUPER+Comma: open on the screen in use, or close it if it is open.
+    function toggleShelf(screenName) {
+        if (root.shelfOpen && root.shelfByKey)
+            root.closeShelf();
+        else
+            root.openShelf(screenName, true);
+    }
+
     // Where the bar sits (ADR 0191, 0282): "bottom", "top", "left" or
     // "right". Dragged there with the mouse, Shift+arrows in bar mode, or
     // the menu; kept across restarts with the order of its cells.
@@ -208,6 +235,8 @@ Singleton {
     function closeRooms() {
         root.themesOpen = false;
         root.fingerprintOpen = false;
+        root.shelfOpen = false;
+        root.shelfByKey = false;
     }
     function launcher() {
         root.themesOpen = false;

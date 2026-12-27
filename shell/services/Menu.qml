@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import "MenuText.js" as MenuText
 
 // The Simurvan menu's mind (ADR 0188): everything it can reach, one list,
@@ -197,6 +198,7 @@ Singleton {
         else if (kind === "shell" && name === "themes") Ui.themes();
         else if (kind === "shell" && name === "fingerprint") Fingerprint.open();
         else if (kind === "shell" && name === "barmode") Ui.toggleBarMode();
+        else if (kind === "shell" && name === "shelf") Ui.openShelf(Hyprland.focusedMonitor ? Hyprland.focusedMonitor.name : "", true);
         else if (kind === "shell" && name === "bartop") Ui.setBarEdge("top");
         else if (kind === "shell" && name === "barbottom") Ui.setBarEdge("bottom");
         else if (kind === "shell" && name === "barleft") Ui.setBarEdge("left");

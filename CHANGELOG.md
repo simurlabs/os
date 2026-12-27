@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (The Shelf; ADR 0341)
+- The Shelf: the switches and the capture tools in one quiet row of icons over a mark in the bar. Rest the pointer on the mark, or press SUPER+Comma, and it opens; each icon says its name and letter when pointed at; letters work at once. Record the whole screen and pick a colour sit beside the screenshots. The menu's Switches tab is gone.
+
 ### Added (An update you can watch; ADR 0338)
 - Update now opens the update's own window in the middle of the screen: what changes and how big, then each package with its own download bar and a tick once installed, and the steps as a path.
 - Updates you can watch (ADR 0338): the panel says how big an update is and what each package changes, shows the step it is on with a bar (bytes downloaded, packages installed), and asks for a restart only after a new kernel, microcode or NVIDIA driver, with Later and Restart now. The shell starts again on its new files after the update, `simurvan restart shell` restarts it by hand, and Hyprland's config is read again after every transaction, so the "module not found" error after an update is gone.

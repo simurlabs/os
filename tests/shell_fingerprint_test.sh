@@ -201,8 +201,8 @@ check "0325 (CodeRabbit on #382): the room's buttons never keep the keyboard; En
 check "0325 (CodeRabbit on #382): the room reads the list it chooses from, a failed list keeps the fingers known" \
     bash -c 'grep -qF "if (root.listNext) {" "$1" && grep -qF "if (ok)" "$1" && grep -qF "root.enrolled = set;" "$1" && ! grep -qF "Logic.nextFinger" "$1"' _ "$S"
 check "0325: the notification names the finger the print was for, read before the step" grep -qF 'Logic.fingerName(was.finger)' "$S"
-check "0325: any other surface opening closes the room, as the Themes room (one rule for both)" \
-    bash -c 'grep -qF "onLauncherOpenChanged: { if (launcherOpen) closeRooms();" "$1" && grep -qF "onBarModeChanged: if (barMode) closeRooms()" "$1" && grep -qF "onSwitcherChanged: if (switcher) closeRooms()" "$1" && grep -qF "onPageChanged: if (page !== \"\") closeRooms()" "$1" && tr -s " \n" " " <"$1" | grep -qF "function closeRooms() { root.themesOpen = false; root.fingerprintOpen = false; }"' _ "$ROOT/shell/services/Ui.qml"
+check "0325: any other surface opening closes the room, as the Themes room (one rule for both; ADR 0341: the Shelf too)" \
+    bash -c 'grep -qF "onLauncherOpenChanged: { if (launcherOpen) closeRooms();" "$1" && grep -qF "onBarModeChanged: if (barMode) closeRooms()" "$1" && grep -qF "onSwitcherChanged: if (switcher) closeRooms()" "$1" && grep -qF "onPageChanged: if (page !== \"\") closeRooms()" "$1" && tr -s " \n" " " <"$1" | grep -qF "function closeRooms() { root.themesOpen = false; root.fingerprintOpen = false; root.shelfOpen = false; root.shelfByKey = false; }"' _ "$ROOT/shell/services/Ui.qml"
 check "0325: the Themes room closes the Fingerprint room" bash -c 'tr -s " \n" " " <"$1" | grep -qF "function themes() { root.fingerprintOpen = false;"' _ "$ROOT/shell/services/Ui.qml"
 check "0325: the room is made on every screen" grep -qF 'FingerprintRoom {}' "$ROOT/shell/shell.qml"
 check "0325: the fingerprint glyph is drawn" grep -q '"fingerprint": "M' "$ROOT/shell/components/Icons.js"

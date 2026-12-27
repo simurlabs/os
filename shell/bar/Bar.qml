@@ -164,6 +164,72 @@ PanelWindow {
         }
     }
 
+    // ------------------------------------------------ the Shelf (ADR 0341)
+    // Open on this screen: by the pointer resting on its mark, a click, or
+    // SUPER+Comma. Opened by the pointer it closes a moment after the
+    // pointer has left both the mark and the shelf; opened by the key it
+    // holds the keyboard until Esc, a tool or a click elsewhere.
+    readonly property bool shelfHere: Ui.shelfOpen && (Ui.shelfScreen === win.screenName || (Ui.shelfScreen === "" && win.here))
+    readonly property bool markHovered: slots.shelf !== undefined && slots.shelf.item !== null && slots.shelf.item.hovered
+    readonly property bool shelfHot: win.markHovered || shelfPointer.hovered
+    Timer {
+        id: shelfOpenLater
+        interval: 140
+        running: win.markHovered && !Ui.shelfOpen && !Ui.barMode && !Ui.launcherOpen
+        onTriggered: Ui.openShelf(win.screenName, false)
+    }
+    Timer {
+        id: shelfCloseLater
+        interval: 380
+        running: win.shelfHere && !Ui.shelfByKey && !win.shelfHot
+        onTriggered: Ui.closeShelf()
+    }
+    // Its own layer over the screen, never a popup: a popup's keyboard grab
+    // needs a click of ours to start from, and a key bound to the
+    // compositor gives it none. Placed over the mark, on the bar's inner
+    // side, inside the screen.
+    readonly property point markAt: {
+        const m = slots.shelf;
+        if (!m || !win.shelfHere)
+            return Qt.point(0, 0);
+        const p = m.mapToItem(null, m.width / 2, m.height / 2);
+        return Qt.point(p.x, p.y);
+    }
+    PanelWindow {
+        id: shelfWindow
+        screen: win.modelData
+        visible: win.shelfHere && slots.shelf !== undefined
+        color: "transparent"
+        anchors.top: Ui.barEdge !== "bottom"
+        anchors.bottom: Ui.barEdge === "bottom"
+        anchors.left: Ui.barEdge !== "right"
+        anchors.right: Ui.barEdge === "right"
+        exclusionMode: ExclusionMode.Normal
+        exclusiveZone: 0
+        implicitWidth: shelf.implicitWidth
+        implicitHeight: shelf.implicitHeight
+        margins.left: win.vertical ? 6 : Math.max(8, Math.min(win.width - shelf.implicitWidth - 8, win.markAt.x - shelf.implicitWidth / 2))
+        margins.right: win.vertical ? 6 : 0
+        margins.top: win.vertical ? Math.max(8, Math.min(win.height - shelf.implicitHeight - 8, win.markAt.y - shelf.implicitHeight / 2)) : 6
+        margins.bottom: win.vertical ? 0 : 6
+        WlrLayershell.namespace: "simurvan-shelf"
+        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.keyboardFocus: Ui.shelfByKey ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+        onVisibleChanged: if (visible) {
+            shelf.keysShown = Ui.shelfByKey;
+            shelf.at = 0;
+            if (Ui.shelfByKey)
+                shelf.forceActiveFocus();
+        }
+        HoverHandler { id: shelfPointer }
+        Shelf {
+            id: shelf
+            anchors.fill: parent
+            focus: Ui.shelfByKey
+            onDone: Ui.closeShelf()
+        }
+    }
+
     // ------------------------------------------- moving the bar (ADR 0282)
     // Drag the bar by an empty part of it: a ghost of the bar shows on the
     // edge nearest the pointer, and letting go moves it there. Some
@@ -535,6 +601,7 @@ PanelWindow {
         clock: clockKind,
         media: mediaKind,
         notifications: notificationsKind,
+        shelf: shelfKind,
         dnd: dndKind,
         night: nightKind,
         awake: awakeKind,
@@ -845,8 +912,24 @@ PanelWindow {
         }
     }
 
-    // The switches (ADR 0190), always shown: dim when off, saffron when
-    // on. Their letters work in bar mode (SUPER+X).
+    // The Shelf's mark (ADR 0341): pointed at, the shelf opens over it
+    // with the switches and the capture tools; a click opens or closes it.
+    Component {
+        id: shelfKind
+        BarCell {
+            id: shelfCell
+            letter: "H"
+            stays: true
+            lit: win.shelfHere
+            label: "Shelf: switches and capture"
+            tip: ""
+            onClicked: win.shelfHere ? Ui.closeShelf() : Ui.openShelf(win.screenName, false)
+            Icon { name: "sliders"; size: Theme.barIcon; color: shelfCell.ink }
+        }
+    }
+
+    // The switches (ADR 0190): in the bar only while on (or in bar mode);
+    // off, they wait in the Shelf. Their letters work in bar mode (SUPER+X).
     Component {
         id: dndKind
         BarCell {

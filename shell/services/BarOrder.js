@@ -10,7 +10,7 @@
 const defaults = {
     start: ["launcher", "workspaces", "project", "window", "focus"],
     center: ["clock"],
-    end: ["media", "notifications", "dnd", "night", "awake", "mic", "shot", "record", "tray", "keyboard", "display", "sound", "bluetooth", "wifi", "battery", "updates"]
+    end: ["media", "notifications", "shelf", "dnd", "night", "awake", "mic", "shot", "record", "tray", "keyboard", "display", "sound", "bluetooth", "wifi", "battery", "updates"]
 };
 const zones = ["start", "center", "end"];
 
