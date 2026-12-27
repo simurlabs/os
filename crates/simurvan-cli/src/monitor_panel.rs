@@ -1161,28 +1161,115 @@ fn read_trial_at(path: &Path) -> Option<Trial> {
     serde_json::from_str(&text).ok()
 }
 
-fn read_trial() -> Option<Trial> {
-    read_trial_at(&trial_path())
+/// A trial taken for one caller alone (review on #396): the record is
+/// renamed out of its place, which only one process can do, so putting a
+/// trial back and keeping it can never both happen. Whoever loses the
+/// rename finds no trial. The taker either finishes (the claim is
+/// removed) or gives the record back unchanged.
+struct Claim {
+    at: PathBuf,
+    home: PathBuf,
+    trial: Trial,
+}
+
+impl Claim {
+    /// Take the trial at `path`, when there is one and (with `id`) it is
+    /// that one. A trial of another id is left where it is.
+    fn take(path: &Path, id: Option<&str>) -> Option<Self> {
+        if let Some(want) = id
+            && read_trial_at(path).is_none_or(|t| t.id != want)
+        {
+            return None;
+        }
+        let at = path.with_extension(format!("claimed-{}-{}", std::process::id(), now_nanos()));
+        std::fs::rename(path, &at).ok()?;
+        let Some(trial) = read_trial_at(&at) else {
+            let _ = std::fs::remove_file(&at);
+            return None;
+        };
+        // Taken between the look and the rename, another trial may have
+        // come: give it back untouched.
+        if id.is_some_and(|want| want != trial.id) {
+            let back = Self {
+                at,
+                home: path.to_path_buf(),
+                trial,
+            };
+            back.give_back();
+            return None;
+        }
+        Some(Self {
+            at,
+            home: path.to_path_buf(),
+            trial,
+        })
+    }
+
+    /// Done with it: the trial is over.
+    fn finish(self) {
+        let _ = std::fs::remove_file(&self.at);
+    }
+
+    /// Not done: the record goes back where it was, for the next revert,
+    /// keep or set. A newer trial written meanwhile wins (the link fails
+    /// on an existing file); this one is then over.
+    fn give_back(self) {
+        let _ = std::fs::hard_link(&self.at, &self.home);
+        let _ = std::fs::remove_file(&self.at);
+    }
+}
+
+/// Nanoseconds now, to name a claim no other caller names.
+fn now_nanos() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos())
 }
 
 /// Put the trial written at `path` back with `apply`: only the one named,
-/// when a name is given. A kept trial has no file and is never put back.
+/// when a name is given. The trial is taken first ([`Claim`]), so a keep
+/// at the same moment finds none; a kept trial has no file and is never
+/// put back. When the screens cannot be put back now (Hyprland does not
+/// answer), the record is given back for the next revert or set.
 fn put_back_at(
     path: &Path,
     id: Option<&str>,
     apply: impl FnOnce(&str) -> Result<(), ExitCode>,
 ) -> Result<bool, ExitCode> {
-    let Some(t) = read_trial_at(path) else {
+    let Some(claim) = Claim::take(path, id) else {
         return Ok(false);
     };
-    if id.is_some_and(|i| i != t.id) {
-        return Ok(false);
+    match apply(&claim.trial.before.join("\n")) {
+        Ok(()) => {
+            claim.finish();
+            Ok(true)
+        }
+        Err(c) => {
+            claim.give_back();
+            Err(c)
+        }
     }
-    // The record goes only once the screens are back: when Hyprland
-    // cannot be asked now, the trial stays for the next revert or set.
-    apply(&t.before.join("\n"))?;
-    let _ = std::fs::remove_file(path);
-    Ok(true)
+}
+
+/// Keep the trial written at `path` with `save`: taken first, so a revert
+/// at the same moment finds none and cannot undo what is being saved.
+/// When it cannot be saved the record is given back, and the revert
+/// waiting for it still puts the screens back.
+fn keep_at(path: &Path, save: impl FnOnce(&Trial) -> Result<(), ExitCode>) -> Result<(), ExitCode> {
+    let Some(claim) = Claim::take(path, None) else {
+        eprintln!("error: no change is being tried");
+        return Err(ExitCode::from(EXIT_USAGE));
+    };
+    match save(&claim.trial) {
+        Ok(()) => {
+            claim.finish();
+            Ok(())
+        }
+        Err(c) => {
+            claim.give_back();
+            Err(c)
+        }
+    }
 }
 
 fn put_back(id: Option<&str>) -> Result<bool, ExitCode> {
@@ -1223,35 +1310,31 @@ fn save_block(block: &[(String, Option<String>)]) -> Result<(), ExitCode> {
 
 /// `simurvan monitors keep`: the tried change becomes the screen's rule.
 pub fn keep() -> ExitCode {
-    let Some(t) = read_trial() else {
-        eprintln!("error: no change is being tried");
-        return ExitCode::from(EXIT_USAGE);
-    };
-    let saved = if t.block.is_empty() {
-        // A trial written before ADR 0254: one screen, one line.
-        let Some(path) = user_file() else {
-            eprintln!("error: no home directory");
-            return ExitCode::from(EXIT_IO);
-        };
-        let old = std::fs::read_to_string(&path).unwrap_or_default();
-        let new = match t.after.first() {
-            Some(line) => merge(&old, &t.output, line),
-            None => old,
-        };
-        write_atomic(&path, &new).map_err(|e| {
-            eprintln!("error: {}: {e}", path.display());
-            ExitCode::from(EXIT_IO)
-        })
-    } else {
-        save_block(&t.block)
-    };
-    if let Err(c) = saved {
-        return c;
+    match keep_at(&trial_path(), save_trial) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(c) => c,
     }
-    // Kept: the revert waiting for this trial finds no trial and does
-    // nothing.
-    let _ = std::fs::remove_file(trial_path());
-    ExitCode::SUCCESS
+}
+
+/// Write a kept trial into the user's monitor file.
+fn save_trial(t: &Trial) -> Result<(), ExitCode> {
+    if !t.block.is_empty() {
+        return save_block(&t.block);
+    }
+    // A trial written before ADR 0254: one screen, one line.
+    let Some(path) = user_file() else {
+        eprintln!("error: no home directory");
+        return Err(ExitCode::from(EXIT_IO));
+    };
+    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    let new = match t.after.first() {
+        Some(line) => merge(&old, &t.output, line),
+        None => old,
+    };
+    write_atomic(&path, &new).map_err(|e| {
+        eprintln!("error: {}: {e}", path.display());
+        ExitCode::from(EXIT_IO)
+    })
 }
 
 /// `simurvan monitors set --layout JSON` (ADR 0337): the whole layout set
@@ -1601,6 +1684,81 @@ mod tests {
         write_atomic(&path, &serde_json::to_string(&t).unwrap()).unwrap();
         assert!(put_back_at(&path, Some("new"), never).is_err());
         assert_eq!(read_trial_at(&path).unwrap(), t);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Review on #396: keeping and putting back take the trial first, so
+    /// only one of them ever acts on it; what fails gives it back.
+    #[test]
+    fn keeping_and_putting_back_a_trial_never_both_happen() {
+        let dir = std::env::temp_dir().join(format!("sv-claim-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("monitor-trial.json");
+        let t = Trial {
+            id: "t1".into(),
+            output: String::new(),
+            before: vec!["before".into()],
+            after: vec!["after".into()],
+            block: vec![("k".into(), Some("after".into()))],
+            until: 0,
+        };
+        let write = || write_atomic(&path, &serde_json::to_string(&t).unwrap()).unwrap();
+        // A revert that has taken the trial: a keep at that moment finds
+        // none and saves nothing.
+        write();
+        let claim = Claim::take(&path, Some("t1")).unwrap();
+        let mut saved = false;
+        assert!(
+            keep_at(&path, |_| {
+                saved = true;
+                Ok(())
+            })
+            .is_err()
+        );
+        assert!(!saved);
+        claim.finish();
+        // A keep that has taken it: the revert finds none and puts nothing back.
+        write();
+        let claim = Claim::take(&path, None).unwrap();
+        let never = |_: &str| -> Result<(), ExitCode> { Err(ExitCode::from(99)) };
+        assert!(matches!(put_back_at(&path, Some("t1"), never), Ok(false)));
+        claim.finish();
+        assert!(read_trial_at(&path).is_none());
+        // A keep that cannot save gives the trial back for its revert.
+        write();
+        assert!(keep_at(&path, |_| Err(ExitCode::from(EXIT_IO))).is_err());
+        assert_eq!(read_trial_at(&path).unwrap(), t);
+        // A put back that fails gives it back too; a keep then saves it.
+        assert!(put_back_at(&path, None, never).is_err());
+        assert_eq!(read_trial_at(&path).unwrap(), t);
+        let mut got = Vec::new();
+        assert!(
+            keep_at(&path, |k| {
+                got.clone_from(&k.after);
+                Ok(())
+            })
+            .is_ok()
+        );
+        assert_eq!(got, vec!["after".to_string()]);
+        assert!(read_trial_at(&path).is_none());
+        // Given back while a newer trial was written: the newer one stays.
+        write();
+        let claim = Claim::take(&path, None).unwrap();
+        let later = Trial {
+            id: "t2".into(),
+            ..t.clone()
+        };
+        write_atomic(&path, &serde_json::to_string(&later).unwrap()).unwrap();
+        claim.give_back();
+        assert_eq!(read_trial_at(&path).unwrap().id, "t2");
+        // No claim file is left behind.
+        let left = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.file_name().to_string_lossy().contains("claimed"))
+            .count();
+        assert_eq!(left, 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -7,6 +7,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Added (The screen is its own menu; ADR 0337)
 
+- Keeping a tried screen change at the moment its timer runs out can no longer save it while the screens go back: keeping and putting back now take turns.
 - Right-click a screen in the Display panel, or its empty desktop, to open that screen's card: resolution by name (4K, 1440p, 1080p), refresh rate, scale (a − and + stepper up to 4×), rotation, and with two screens on/off, brightness and copy. Each screen on the map has a home mark at its top right; click it to make that screen the main one. Closed, the panel is just the screens, brightness and night light. Every choice is set at once, with no Keep or Put back countdown. The variable refresh row is gone.
 
 ### Fixed (The notification corner never leaves the screen; ADR 0336)

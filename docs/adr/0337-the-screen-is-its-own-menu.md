@@ -73,6 +73,11 @@ right click on it.
 11. **Text size in pixels is not a screen's.** A font size is one for
    the whole desktop (fonts are not drawn per screen), so it belongs in
    Appearance with the font chooser, not in a screen's card.
+12. **A trial is taken before it is kept or put back.** `keep` and the
+   timed revert each rename the trial's record out of its place first;
+   only one rename can win, so a kept change is never undone a moment
+   later. What fails (Hyprland not answering, the file not written)
+   gives the record back, and a newer trial written meanwhile wins.
 
 ## Consequences
 
