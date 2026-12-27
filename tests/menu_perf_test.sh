@@ -83,21 +83,18 @@ for f in sys.argv[1:]:
             bad.append(f"{f}: ColorAnimation on {prop}")
 sys.exit(1 if bad else print("\n".join(bad)) or 0)
 PY
-check "the reveal is animators only (opacity and scale of the card, the dim)" \
-    bash -c 'grep -qF "OpacityAnimator {" "$1" && grep -qF "ScaleAnimator {" "$1" && grep -qF "reveal.restart()" "$1"' _ "$LA"
-# ADR 0345: the reveal is short and touches the card only: motionFast
-# (110 ms), never motionSlow, and the full-screen dim is set at once (a
-# fade of it repaints the whole screen on every frame: the reveal took
-# ~330 ms in the headless preview, ~210 ms without it).
-check "ADR 0345: the reveal is the card's alone, in motionFast, and the dim is never faded" python3 - "$LA" <<'PY'
-import re, sys
+# ADR 0345 (Saman, 2026-12-27): the menu opens at once. No reveal: the card
+# and the dim are whole on the first frame after the key, and Hyprland does
+# not fade the menu's layer in either (no_anim, as the island and rail).
+check "ADR 0345: the menu has no open animation" python3 - "$LA" <<'PY'
+import sys
 s = open(sys.argv[1]).read()
-m = re.search(r"ParallelAnimation \{\s*id: reveal(.*?)\n    \}\n", s, re.S)
-body = m.group(1) if m else ""
-ok = m and "target: dim" not in body and "motionSlow" not in body and body.count("duration: Theme.motionFast") == 2 and "dim.opacity" not in s
-sys.exit(0 if ok else 1)
+bad = [w for w in ("id: reveal", "reveal.restart()", "OpacityAnimator {\n            target: card", "ScaleAnimator {\n            target: card", "dim.opacity") if w in s]
+sys.exit(1 if bad else 0)
 PY
-check "ADR 0345: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0345-the-menu-reveals-in-110-ms.md" ]] && grep -qF "0345-the-menu-reveals-in-110-ms.md" "$1/docs/adr/README.md"' _ "$ROOT"
+check "ADR 0345: Hyprland never fades the menu's layer in" \
+    grep -qF 'hl.layer_rule({ name = "simurvan-menu", match = { namespace = "^simurvan-menu$" }, no_anim = true })' "$ROOT/system/usr/share/simurvan/hypr/look.lua"
+check "ADR 0345: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0345-the-menu-opens-at-once.md" ]] && grep -qF "0345-the-menu-opens-at-once.md" "$1/docs/adr/README.md"' _ "$ROOT"
 check "no timer faster than 100 ms in the menu" \
     python3 - "${MENU[@]}" <<'PY'
 import re, sys

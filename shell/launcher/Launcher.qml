@@ -470,11 +470,6 @@ PanelWindow {
         }
     }
     onOpenChanged: if (open) {
-        if (Theme.reducedMotion) {
-            card.opacity = 1;
-            card.scale = 1;
-        } else
-            reveal.restart();
         win.frequent = MenuText.frequent(Menu.items.filter(it => it.kind === "App"), Menu.used, Math.floor(Date.now() / 1000), 6);
         const g = Ui.menuGroup;
         win.tab = g !== "" && Menu.tabOf(g) !== "" ? Menu.tabOf(g) : "apps";
@@ -496,38 +491,9 @@ PanelWindow {
         });
     }
 
-    // The reveal (ADR 0245, 0345): the card comes up from 98% of its size
-    // and most of its opacity in motionFast (110 ms) on the render thread;
-    // nothing with reduced motion. The dim is set at once, never faded: a
-    // full-screen fade repaints the whole screen on every frame of it,
-    // which on software rendering held the reveal to ~330 ms (ADR 0345).
-    // It starts most of the way in, so the very first frame after the key
-    // already shows the menu.
-    ParallelAnimation {
-        id: reveal
-        OpacityAnimator {
-            target: card
-            from: 0.6
-            to: 1
-            duration: Theme.motionFast
-            easing.type: Theme.curve
-        }
-        ScaleAnimator {
-            target: card
-            from: 0.98
-            to: 1
-            duration: Theme.motionFast
-            easing.type: Theme.curve
-        }
-    }
-    // Closed: the reveal stops where it is; the next open starts it again.
-    Connections {
-        target: win
-        function onOpenChanged() {
-            if (!win.open)
-                reveal.stop();
-        }
-    }
+    // The menu opens at once (ADR 0345, Saman): no reveal. The card and the
+    // dim are whole on the first frame after the key, and Hyprland does not
+    // fade the layer in (look.lua: no_anim on simurvan-menu).
 
     // tests/menu_perf_test.sh: the first frame after opening.
     PerfProbe {

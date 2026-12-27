@@ -79,7 +79,9 @@ durs = re.findall(r'duration: ([^;}\n]+)', la)
 # changed (ADR 0245): every duration is one of Theme's motion set, each 0
 # with reduced motion, and the reveal is skipped (the card shown whole)
 theme_qml = rd("shell/services/Theme.qml")
-guarded = "reveal.restart()" in la and re.search(r"Theme\.reducedMotion\)\s*\{\s*card\.opacity = 1;", la) is not None \
+# The menu opens at once with or without reduced motion (ADR 0345): no
+# reveal to guard; every other animation is in motionFast or motionSlow.
+guarded = "id: reveal" not in la \
     and "readonly property int motionFast: reducedMotion ? 0 :" in theme_qml and "readonly property int motionSlow: reducedMotion ? 0 :" in theme_qml
 ok("every animation in the menu stops with reduced motion", guarded and durs and all(d.strip() in ("Theme.motionFast", "Theme.motionSlow") for d in durs))
 ok("rows glide one light, no accent edge", "highlight: Rectangle" in la and not re.search(r'width: [23]\s*;?\s*color: Theme\.accent', la))
