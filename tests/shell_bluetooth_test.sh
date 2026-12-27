@@ -78,7 +78,7 @@ ok("ADR 0212: paired devices are headed Saved", 'text: "Saved"' in page)
 ok("not trusted is said", "Not trusted" in page)
 ok("the keyboard follows a device between groups", "root.chosen = device.address" in page and "function refind()" in page and "onActiveFocusItemChanged" in page)
 # changed (ADR 0349): through the search service.
-ok("looking stops when the panel closes", "Component.onDestruction: BtSearch.release(root)" in page)
+ok("looking stops when the panel closes", re.search(r"Component\.onDestruction: \{[^}]*BtSearch\.release\(root\)", page) is not None)
 # changed (ADR 0290): no key hints row; the keys still work.
 # changed (ADR 0349): S is gone; the search runs on its own.
 ok("ADR 0290: no key hints row; T, Delete and V still work", "KeyHints" not in page and "Qt.Key_T" in page and "Qt.Key_Delete" in page and "Qt.Key_V" in page)

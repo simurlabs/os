@@ -44,7 +44,8 @@ ok("Sound rows use Feel", "Feel {" in vol)
 ok("Bluetooth keys still work with no hints row", "KeyHints" not in bt and "d.disconnect()" in bt and "d.pair()" in bt)
 ok("Bluetooth says what just happened", "function flashFor" in bt and '"✓ " + root.flashText' in bt and "Instantiator" in bt)
 ok("Forget asks for a second Delete", "k.armed = true" in bt and "Delete again to forget" in bt)
-ok("An empty Nearby says what to do", "Press S to look for devices." in bt)
+# changed (ADR 0349): Nearby searches on its own; it says only Searching….
+ok("Nearby says only that it is searching", "Press S to look for devices." not in bt and '"Searching…"' in bt)
 btjs = rd("shell/services/Bt.js")  # ADR 0212: the words live in Bt.js
 ok("Bluetooth opens with its answer", "Bt.headline(root.on, root.connected.length)" in bt and '" connected"' in btjs and "Nothing connected" in btjs and "26 * Appearance.textScale" in bt)
 # changed (ADR 0290): the battery is a ring, redrawn when it changes.

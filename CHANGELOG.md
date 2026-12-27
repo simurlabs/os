@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The Bluetooth page searches on its own; ADR 0349)
+- Opening the Bluetooth page starts looking for devices by itself and closing it stops; there is no key or button for it. It waits while Bluetooth is off or a device pairs, starts when Bluetooth turns on, and starts again if the adapter stops looking on its own (ADR 0349).
+- Nearby is a plain list: each device's icon and name, a click to connect, and one "Searching…" line while it looks; the hints and the count of unnamed devices are gone (ADR 0349).
+
 ### Changed (The menu opens at once; ADR 0345)
 - The menu has no open animation: it is whole on the first frame after SUPER+Space, and Hyprland no longer fades its layer in. In the headless preview the menu is settled a median 38 ms after opening instead of 331 ms (first open 96 ms instead of 401 ms).
 

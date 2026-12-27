@@ -128,6 +128,7 @@ jobs:
       - run: bash tests/shell_sound_test.sh
       # ADR 0199: the Bluetooth panel.
       - run: bash tests/shell_bluetooth_test.sh
+      - run: bash tests/shell_bt_search_test.sh
       # ADR 0200: how panels answer a person.
       - run: bash tests/shell_hci_test.sh
       # ADR 0295: every panel opens on its own icon.
