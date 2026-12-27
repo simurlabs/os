@@ -1178,8 +1178,11 @@ fn put_back_at(
     if id.is_some_and(|i| i != t.id) {
         return Ok(false);
     }
+    // The record goes only once the screens are back: when Hyprland
+    // cannot be asked now, the trial stays for the next revert or set.
+    apply(&t.before.join("\n"))?;
     let _ = std::fs::remove_file(path);
-    apply(&t.before.join("\n")).map(|()| true)
+    Ok(true)
 }
 
 fn put_back(id: Option<&str>) -> Result<bool, ExitCode> {
@@ -1264,7 +1267,10 @@ pub fn set_layout(json: &str) -> ExitCode {
             return ExitCode::from(EXIT_USAGE);
         }
     };
-    let _ = put_back(None);
+    if let Err(code) = put_back(None) {
+        eprintln!("error: the screens of the running trial could not be put back; nothing changed");
+        return code;
+    }
     let found = match monitors() {
         Ok(found) => found,
         Err(code) => return code,
@@ -1295,7 +1301,9 @@ fn commit(
         return c;
     }
     if let Err(c) = save(&plan.block) {
-        let _ = apply(&plan.before.join("\n"));
+        if apply(&plan.before.join("\n")).is_err() {
+            eprintln!("error: the screens could not be put back; they show what is not saved");
+        }
         return c;
     }
     ExitCode::SUCCESS
@@ -1589,6 +1597,10 @@ mod tests {
         assert!(read_trial_at(&path).is_none());
         // Kept (no file): a revert does nothing.
         assert!(matches!(put_back_at(&path, Some("new"), never), Ok(false)));
+        // A put back that fails keeps the trial for the next try.
+        write_atomic(&path, &serde_json::to_string(&t).unwrap()).unwrap();
+        assert!(put_back_at(&path, Some("new"), never).is_err());
+        assert_eq!(read_trial_at(&path).unwrap(), t);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -652,7 +652,7 @@ enum MonitorsCmd {
         value: Option<String>,
     },
     /// Set a whole layout at once and save it, with no trial (ADR 0337):
-    /// the Display panel's every choice. Put back when it cannot be saved.
+    /// the Display panel's layout choices (brightness is `monitors brightness`). Put back when it cannot be saved.
     Set {
         /// Every screen at once, as JSON, as `try --layout` takes it.
         #[arg(long)]
