@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (The Fonts room; ADR 0339)
+- System's Look section has Fonts: one search and one list of the fonts that can write the whole interface (Latin, proportional, a Regular and a Bold), each in its own face, New for one installed since you last looked, a tick on the system font; Enter sets it. The code font stays JetBrains Mono and Persian falls back to Vazirmatn. `simurvan font list` and `simurvan font set`.
+
 ### Changed (The System tab; ADR 0340)
 - The menu's Settings tab is now System: two columns: the sections (Connect, Look, Input and apps, Every day, Care) and the chosen section's settings, shown as the arrow lands, each with a word on how it stands now and a chevron where it opens more. Bar is a small screen you click or arrow to move the bar; Security, Updates and Fix a problem gather their actions in one place. Right goes in, Left comes out, Enter opens, and typing searches every setting, even the ones inside its pages.
 

@@ -83,6 +83,13 @@ FocusScope {
                     title: "Themes",
                     icon: "sun-moon",
                     note: root.cap(root.themeInUse)
+                },
+                {
+                    id: "page:fonts",
+                    title: "Fonts",
+                    words: "font typeface interface text letters",
+                    icon: "type",
+                    note: Fonts.sans
                 }
             ]
         },

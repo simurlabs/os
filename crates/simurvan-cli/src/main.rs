@@ -44,6 +44,7 @@ mod defaults;
 mod drives;
 mod emoji;
 mod firmware_panel;
+mod font_panel;
 mod here;
 mod keyboard_panel;
 mod machine;
@@ -257,6 +258,9 @@ enum Command {
     /// Touchpad and mouse, for the Keyboard panel (ADR 0205).
     #[command(subcommand)]
     Pointer(PointerCmd),
+    /// The Fonts room in the Simurvan menu (ADR 0339).
+    #[command(subcommand)]
+    Font(FontCmd),
     /// The Appearance page in the Simurvan menu (ADR 0195).
     #[command(subcommand)]
     Appearance(AppearanceCmd),
@@ -518,6 +522,26 @@ enum AppearanceCmd {
     },
     /// With By hour on, put on the theme for this minute.
     Tick,
+}
+
+#[derive(Debug, Clone, Subcommand)]
+enum FontCmd {
+    /// The fonts that can be the interface font, and the ones in use.
+    List {
+        /// As JSON, for the shell.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Choose the interface or code font, kept in
+    /// ~/.config/fontconfig/conf.d/60-simurvan-fonts.conf.
+    Set {
+        /// The interface (sans-serif) font.
+        #[arg(long, value_name = "FAMILY")]
+        interface: Option<String>,
+        /// The code (monospace) font.
+        #[arg(long, value_name = "FAMILY")]
+        mono: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, Subcommand)]
@@ -1192,6 +1216,12 @@ fn main() -> ExitCode {
             DefaultsCmd::Launch { app, args } => defaults::launch_cmd(&app, &args),
         },
         Command::Pointer(c) => pointer(c),
+        Command::Font(c) => match c {
+            FontCmd::List { json } => font_panel::list(json),
+            FontCmd::Set { interface, mono } => {
+                font_panel::set(interface.as_deref(), mono.as_deref())
+            }
+        },
         Command::Appearance(c) => appearance(c),
         Command::Hardware(c) => hardware(c),
     }
