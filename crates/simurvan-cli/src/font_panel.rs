@@ -314,13 +314,29 @@ pub fn current_cmd(json: bool) -> ExitCode {
 }
 
 fn current_in(path: Option<&Path>) -> (String, String) {
-    let conf = path
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .unwrap_or_default();
-    (
-        read_choice(&conf, "sans-serif").unwrap_or_else(|| DEFAULT_INTERFACE.into()),
-        read_choice(&conf, "monospace").unwrap_or_else(|| DEFAULT_MONO.into()),
+    choice_of(
+        &path
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .unwrap_or_default(),
     )
+}
+
+fn choice_of(conf: &str) -> (String, String) {
+    (
+        read_choice(conf, "sans-serif").unwrap_or_else(|| DEFAULT_INTERFACE.into()),
+        read_choice(conf, "monospace").unwrap_or_else(|| DEFAULT_MONO.into()),
+    )
+}
+
+/// The choice kept in `path` for a write: the defaults only when there is
+/// no file; a file that cannot be read stops the write, so a choice is
+/// never lost to a default (review on #401).
+fn current_for_write(path: &Path) -> std::io::Result<(String, String)> {
+    match std::fs::read_to_string(path) {
+        Ok(conf) => Ok(choice_of(&conf)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(choice_of("")),
+        Err(e) => Err(e),
+    }
 }
 
 fn fc_faces(pattern: &str) -> Result<Vec<Face>, String> {
@@ -425,7 +441,13 @@ fn set_at(path: Option<PathBuf>, interface: Option<&str>, mono: Option<&str>) ->
         eprintln!("error: no HOME or XDG_CONFIG_HOME to keep the fonts in");
         return ExitCode::from(EXIT_IO);
     };
-    let (cur_i, cur_m) = current_in(Some(&path));
+    let (cur_i, cur_m) = match current_for_write(&path) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("error: could not read {}: {e}", path.display());
+            return ExitCode::from(EXIT_IO);
+        }
+    };
     let text = render_conf(interface.unwrap_or(&cur_i), mono.unwrap_or(&cur_m));
     if let Err(e) = write_atomic(&path, &text) {
         eprintln!("error: could not write {}: {e}", path.display());
@@ -639,5 +661,26 @@ broken line\n";
             ExitCode::SUCCESS
         );
         assert_eq!(current_in(Some(&p)), (real, "Old Mono".to_string()));
+    }
+
+    #[test]
+    fn a_write_keeps_the_defaults_only_for_a_missing_file_and_stops_on_an_unreadable_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = dir.path().join("none.conf");
+        assert_eq!(
+            current_for_write(&missing).unwrap(),
+            (DEFAULT_INTERFACE.to_string(), DEFAULT_MONO.to_string())
+        );
+        let kept = dir.path().join("kept.conf");
+        write_atomic(&kept, &render_conf("Utopia", "Old Mono")).unwrap();
+        assert_eq!(
+            current_for_write(&kept).unwrap(),
+            ("Utopia".to_string(), "Old Mono".to_string())
+        );
+        // A folder where the file should be cannot be read as one: the
+        // write stops rather than forget the code font.
+        let folder = dir.path().join("folder.conf");
+        std::fs::create_dir(&folder).unwrap();
+        assert!(current_for_write(&folder).is_err());
     }
 }

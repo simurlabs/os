@@ -17,7 +17,15 @@ Singleton {
     property string sans: "Inter"      // the interface font in use
     property string mono: "" // the code font in use, as the backend says
     property bool loading: false
-    property string error: ""
+    // Why the list could not be read, and why a choice could not be kept:
+    // apart, so a list read again clears its own and nothing else
+    // (review on #401).
+    property string listError: ""
+    property string setError: ""
+    readonly property string error: root.setError !== "" ? root.setError : root.listError
+    // A choice made while another is being written: kept and written
+    // next, so the latest choice is the one that stays (review on #401).
+    property string pending: ""
     // Each choice counts here; a read started before the last choice
     // brings the fonts but never the choice back (review on #401).
     property int chosen: 0
@@ -40,18 +48,41 @@ Singleton {
     // The choice shows at once; the file is written after it, and a choice
     // that could not be kept goes back with the reason.
     function set(family) {
-        if (setter.running || family === root.sans)
+        if (family === root.sans)
             return;
-        root.error = "";
+        root.setError = "";
         root.chosen++;
+        if (setter.running) {
+            root.sans = family;
+            root.pending = family;
+            return;
+        }
         setter.was = root.sans;
         root.sans = family;
+        root.write(family);
+    }
+    // Writes one choice; the shell already shows it.
+    function write(family) {
+        setter.writing = family;
         setter.command = ["simurvan", "font", "set", "--interface", family];
         setter.running = true;
     }
 
     // What a read says the fonts in use are: taken only when no choice was
     // made since the read began.
+    // The font in use always has its row: a list read before the latest
+    // choice was written may not name it (review on #401).
+    function keepInUse(list) {
+        if (root.sans === "" || list.some(f => f.family === root.sans))
+            return list;
+        return list.concat([
+            {
+                family: root.sans,
+                fresh: false,
+                fits: false
+            }
+        ]).sort((a, b) => a.family.localeCompare(b.family));
+    }
     function take(j, startedAt) {
         if (startedAt !== root.chosen || setter.running)
             return;
@@ -82,9 +113,10 @@ Singleton {
                     // The choice first: the list then opens on the font in
                     // use (review on #401).
                     root.take(j, lister.startedAt);
-                    root.fonts = j.fonts || [];
+                    root.fonts = root.keepInUse(j.fonts || []);
+                    root.listError = "";
                 } catch (e) {
-                    root.error = "Could not read the installed fonts";
+                    root.listError = "Could not read the installed fonts";
                 }
             }
         }
@@ -95,11 +127,18 @@ Singleton {
         stderr: StdioCollector {
             id: setErr
         }
+        property string writing: ""
         onExited: code => {
+            const next = root.pending;
+            root.pending = "";
             if (code === 0)
-                return;
-            root.sans = setter.was;
-            root.error = setErr.text.replace(/^error: /, "").trim() || "Could not change the font";
+                setter.was = setter.writing;
+            else
+                root.setError = setErr.text.replace(/^error: /, "").trim() || "Could not change the font";
+            if (next !== "" && next !== setter.was)
+                Qt.callLater(root.write, next);
+            else if (code !== 0)
+                root.sans = setter.was;
         }
     }
 }
