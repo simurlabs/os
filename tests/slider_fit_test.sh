@@ -26,7 +26,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/slider-fit.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 
 mkdir -p "$work/imports/qs/services" "$work/imports/qs/components"
-cp -r "$ROOT/shell/components/." "$work/imports/qs/components/"
+cp -R "$ROOT/shell/components/." "$work/imports/qs/components/"
 # The app's own icon needs Quickshell; a stand-in of its size will do.
 cat >"$work/imports/qs/components/AppMark.qml" <<'EOF'
 import QtQuick
