@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (The Touchpad page; ADR 0344)
+- Touchpad (Mouse with no touchpad) is its own page of the menu, opened from System's Input and apps: tap to click, natural scrolling, ignore while typing, the mouse wheel and pointer speed, moved out of Keyboard. A kept change shows a green tick instead of the word Kept. `simurvan pointer get` reads tap to click by the name the Lua config gives it.
+
 ### Added (The Fonts room; ADR 0339)
 - System's Look section has Fonts: one search and one list of the fonts that can write the whole interface (Latin, proportional, a Regular and a Bold), each in its own face, New for one installed since you last looked, a tick on the system font; Enter sets it. The code font stays JetBrains Mono and Persian falls back to Vazirmatn. `simurvan font list` and `simurvan font set`.
 

@@ -12,9 +12,8 @@ import "../services/KeyboardLogic.js" as KeyboardLogic
 // chips; Enter adds the chosen one, the ones already added are marked.
 // Then the person's layouts in order (Alt+Up and Alt+Down move one, Delete
 // twice removes it), the switch, how fast a held key repeats and how long
-// it waits, and the touchpad (only when there is one) and the mouse: tap to
-// click, natural scrolling, ignore while typing, and speed (ADR 0190, 0205,
-// 0200). Every change applies at once and is kept; nothing opens a file.
+// it waits (ADR 0190, 0200); the touchpad and mouse are their own page now
+// (ADR 0344). Every change applies at once and is kept; nothing opens a file.
 // One drawer at a time: while the list is open the rows below it rest.
 FocusScope {
     id: root
@@ -63,7 +62,6 @@ FocusScope {
 
     Component.onCompleted: {
         Keyboard.loadCatalogue();
-        Pointer.refresh();
         // The bar's "Add a layout" opens straight on the list.
         if (Ui.keyboardTyping) {
             Ui.keyboardTyping = false;
@@ -89,21 +87,6 @@ FocusScope {
             }
         }
     }
-    Connections {
-        target: Pointer
-        function onDone(what) {
-            const row = ({
-                    tap: tapRow,
-                    natural: naturalRow,
-                    typing: whileTypingRow,
-                    mouse: mouseRow,
-                    speed: speedRow
-                })[what];
-            if (row)
-                row.say("Kept");
-        }
-    }
-
     // Add the chip the keyboard is on, in the language chosen.
     function addAt(li, ci) {
         const lang = root.languages[li];
@@ -172,8 +155,6 @@ FocusScope {
             (it || typingRow).forceActiveFocus();
         });
     }
-
-    readonly property string speedWord: Pointer.speed === 0 ? "Normal" : Pointer.speed > 0 ? "Faster +" + Pointer.speed : "Slower −" + (-Pointer.speed)
 
     ColumnLayout {
         id: col
@@ -465,62 +446,6 @@ FocusScope {
             visible: root.drawer === ""
             placeholder: "Try typing here"
         }
-
-        SectionTitle {
-            Layout.fillWidth: true
-            Layout.topMargin: 10
-            visible: root.drawer === "" && Pointer.loaded
-            text: Pointer.touchpad ? "Touchpad and mouse" : "Mouse"
-            note: Pointer.error !== "" ? Pointer.error : ""
-        }
-        ToggleRow {
-            id: tapRow
-            visible: root.drawer === "" && Pointer.loaded && Pointer.touchpad
-            icon: "pointer"
-            title: "Tap to click"
-            on: Pointer.tapToClick
-            onFlip: Pointer.setTap(!Pointer.tapToClick)
-        }
-        ToggleRow {
-            id: naturalRow
-            visible: root.drawer === "" && Pointer.loaded && Pointer.touchpad
-            icon: "arrow-up"
-            title: "Natural scrolling"
-            detail: "content follows your fingers"
-            on: Pointer.naturalScroll
-            onFlip: Pointer.setNatural(!Pointer.naturalScroll)
-        }
-        ToggleRow {
-            id: whileTypingRow
-            visible: root.drawer === "" && Pointer.loaded && Pointer.touchpad
-            icon: "keyboard"
-            title: "Ignore while typing"
-            on: Pointer.disableWhileTyping
-            onFlip: Pointer.setWhileTyping(!Pointer.disableWhileTyping)
-        }
-        ToggleRow {
-            id: mouseRow
-            visible: root.drawer === "" && Pointer.loaded
-            icon: "mouse"
-            title: Pointer.touchpad ? "Mouse scrolls naturally" : "Natural scrolling"
-            detail: Pointer.touchpad ? "" : "content follows the wheel"
-            on: Pointer.mouseNaturalScroll
-            onFlip: Pointer.setMouseNatural(!Pointer.mouseNaturalScroll)
-        }
-        PanelRow {
-            id: speedRow
-            Layout.fillWidth: true
-            visible: root.drawer === "" && Pointer.loaded
-            icon: "gauge"
-            title: "Pointer speed"
-            value: root.speedWord
-            valueColor: Pointer.speed !== 0 ? Theme.accent : (selected ? Theme.text : Theme.subtext)
-            steps: true
-            atStart: Pointer.speed <= -10
-            atEnd: Pointer.speed >= 10
-            onStepped: by => Pointer.setSpeed(Pointer.speed + by)
-            onActivated: Pointer.setSpeed(0)
-        }
     }
 
     // One layout: the two letters the bar shows, its name, "typing" when it
@@ -624,23 +549,5 @@ FocusScope {
             small: true
             color: row.armed ? Theme.danger : row.typing ? Theme.accent : Theme.muted
         }
-    }
-
-    // A plain row that is on or off: Enter, Space, Left or Right flips it.
-    component ToggleRow: PanelRow {
-        property bool on: false
-        readonly property bool toggles: true
-        signal flip
-        Layout.fillWidth: true
-        value: on ? "On" : "Off"
-        valueColor: on ? Theme.accent : (selected ? Theme.text : Theme.subtext)
-        steps: true
-        atStart: !on
-        atEnd: on
-        onStepped: by => {
-            if ((by > 0) !== on)
-                flip();
-        }
-        onActivated: flip()
     }
 }

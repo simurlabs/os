@@ -241,7 +241,7 @@ PanelWindow {
     }
     // The page open inside the card, if any.
     function pageItem() {
-        return Ui.menuPage === "clipboard" ? clipboardView.item : Ui.menuPage === "emoji" ? emojiView.item : Ui.menuPage === "symbols" ? symbolsView.item : Ui.menuPage === "settings" ? systemView.item : Ui.menuPage === "bar" ? barView.item : Ui.menuPage === "fonts" ? fontsView.item : Ui.menuPage.startsWith("syslist:") ? sysListView.item : Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
+        return Ui.menuPage === "clipboard" ? clipboardView.item : Ui.menuPage === "emoji" ? emojiView.item : Ui.menuPage === "symbols" ? symbolsView.item : Ui.menuPage === "settings" ? systemView.item : Ui.menuPage === "bar" ? barView.item : Ui.menuPage === "fonts" ? fontsView.item : Ui.menuPage.startsWith("syslist:") ? sysListView.item : Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "pointer" ? pointerView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
     }
     // The keys go to a place of the menu (ADR 0255).
     function goZone(z) {
@@ -738,6 +738,16 @@ PanelWindow {
                     active: Ui.menuPage === "keyboard" && win.onThisScreen
                     visible: active
                     sourceComponent: KeyboardView {
+                        focus: true
+                        onBack: win.closePage()
+                    }
+                }
+                Loader {
+                    id: pointerView
+                    width: parent.width
+                    active: Ui.menuPage === "pointer" && win.onThisScreen
+                    visible: active
+                    sourceComponent: PointerView {
                         focus: true
                         onBack: win.closePage()
                     }

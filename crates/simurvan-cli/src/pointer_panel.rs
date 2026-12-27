@@ -142,12 +142,33 @@ fn option(name: &str) -> Result<OptionValue, ExitCode> {
     })
 }
 
+/// Tap to click, by the name Hyprland's Lua config gives it first; the
+/// dashed name of the older config only when that one is not known.
+pub const TAP_TO_CLICK: [&str; 2] = ["input:touchpad:tap_to_click", "input:touchpad:tap-to-click"];
+
+/// The first of `names` that `look` can read.
+fn first_option<F>(names: &[&str], look: F) -> Result<OptionValue, ExitCode>
+where
+    F: Fn(&str) -> Result<OptionValue, ExitCode>,
+{
+    let mut last = Err(ExitCode::from(EXIT_FAILED));
+    for n in names {
+        last = look(n);
+        if last.is_ok() {
+            return last;
+        }
+    }
+    last
+}
+
 fn current() -> Result<Pointer, ExitCode> {
     let on = |n, d: bool| option(n).map(|o| o.int.map_or(d, |v| v != 0));
     Ok(Pointer {
         touchpad: hyprctl(&["-j", "devices"]).is_ok_and(|d| has_touchpad(&d)),
         natural_scroll: on("input:touchpad:natural_scroll", true)?,
-        tap_to_click: on("input:touchpad:tap-to-click", true)?,
+        tap_to_click: first_option(&TAP_TO_CLICK, option)?
+            .int
+            .is_none_or(|v| v != 0),
         disable_while_typing: on("input:touchpad:disable_while_typing", true)?,
         mouse_natural_scroll: on("input:natural_scroll", false)?,
         speed: tenths(option("input:sensitivity")?.float.unwrap_or(0.0)),

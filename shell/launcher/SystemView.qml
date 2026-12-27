@@ -104,6 +104,13 @@ FocusScope {
                     note: root.layoutsWord
                 },
                 {
+                    id: "page:pointer",
+                    title: Pointer.touchpad ? "Touchpad" : "Mouse",
+                    words: "touchpad mouse pointer tap scroll speed",
+                    icon: "pointer",
+                    note: Pointer.loaded && Pointer.touchpad && Pointer.tapToClick ? "Tap to click" : ""
+                },
+                {
                     id: "menu:defaults",
                     title: "Default apps",
                     icon: "app-window",
@@ -206,6 +213,9 @@ FocusScope {
     }
     readonly property var shown: root.words !== "" ? root.found : root.sections[root.sec].tiles
     readonly property int at: root.words !== "" ? root.foundAt : root.pick
+
+    // The Touchpad tile's name and its live word (ADR 0344).
+    Component.onCompleted: Pointer.refresh()
 
     function opensPage(id) {
         return id.startsWith("page:") || id.startsWith("menu:");

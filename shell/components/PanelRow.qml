@@ -4,7 +4,8 @@ import qs.services
 // A plain panel row (ADR 0200, 0201): its icon, its name, one quiet word,
 // and its value on the right. It answers like every row (Feel): a fill when
 // chosen, a running line while `busy`, red while `armed`, and `say()` puts
-// what just happened in place of the value for a moment.
+// what just happened in place of the value for a moment: "Kept" is a green
+// tick alone, the word still read out (ADR 0344).
 // Enter or Space runs `activated`.
 FocusScope {
     id: root
@@ -28,29 +29,41 @@ FocusScope {
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: title
-    Accessible.description: [detail, value].filter(s => s !== "").join(", ")
+    Accessible.description: root.said !== "" ? root.said : [detail, value].filter(s => s !== "").join(", ")
     Accessible.focusable: true
     Accessible.onPressAction: root.activated()
 
     property string said: ""
+    // A kept change is a tick, no word.
+    readonly property bool kept: said === "Kept"
     function say(text) {
         root.said = text;
         sayTimer.restart();
     }
-    Timer { id: sayTimer; interval: 1800; onTriggered: root.said = "" }
+    Timer {
+        id: sayTimer
+        interval: 1800
+        onTriggered: root.said = ""
+    }
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
-            root.activated(); event.accepted = true;
+            root.activated();
+            event.accepted = true;
         } else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right || (root.steps && (event.key === Qt.Key_H || event.key === Qt.Key_L))) {
             // Steps, or nothing to move sideways; the keyboard stays (ADR 0200).
             const by = (event.key === Qt.Key_Left || event.key === Qt.Key_H) ? -1 : 1;
-            if (root.steps && !(by < 0 ? root.atStart : root.atEnd)) root.stepped(by);
+            if (root.steps && !(by < 0 ? root.atStart : root.atEnd))
+                root.stepped(by);
             event.accepted = true;
         }
     }
 
-    Feel { selected: root.selected; busy: root.busy; armed: root.armed }
+    Feel {
+        selected: root.selected
+        busy: root.busy
+        armed: root.armed
+    }
 
     Icon {
         id: ic
@@ -102,13 +115,28 @@ FocusScope {
         anchors.right: next.visible ? next.left : parent.right
         anchors.rightMargin: next.visible ? 8 : 0
         anchors.verticalCenter: parent.verticalCenter
-        text: root.said !== "" ? "✓ " + root.said : root.value
+        text: root.kept ? "" : root.said !== "" ? "✓ " + root.said : root.value
         small: true
-        font.features: { "tnum": 1 }
+        font.features: {
+            "tnum": 1
+        }
         color: root.said !== "" ? Theme.success : root.valueColor
+    }
+    Icon {
+        id: tick
+        visible: root.kept
+        anchors.right: val.right
+        anchors.verticalCenter: parent.verticalCenter
+        name: "check"
+        size: 16
+        weight: 2
+        color: Theme.success
     }
     MouseArea {
         anchors.fill: parent
-        onClicked: { root.forceActiveFocus(); root.activated(); }
+        onClicked: {
+            root.forceActiveFocus();
+            root.activated();
+        }
     }
 }
