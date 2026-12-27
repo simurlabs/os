@@ -107,6 +107,7 @@ FocusScope {
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         onHeightChanged: root.reveal()
+        onContentHeightChanged: root.reveal()
         Column {
             id: grid
             width: flick.width

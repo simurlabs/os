@@ -63,6 +63,7 @@ The Symbols grid brought the chosen row into sight on a later turn of the
 event loop, which raced the grid's layout: in CI the last row sometimes
 stayed hidden on a short screen (tests/pickers_keys_test.sh, #402). The
 reveal now runs at once, calls the grid's `forceLayout()` before it reads
-a row's place, and runs again when the space changes, so the chosen row
-stays in sight. The test checks the scroll at once and after the screen
+a row's place, and runs again when the space or the grid's height changes (a slow
+machine lays the card and its fonts out after the keys), so the chosen
+row stays in sight. The test checks the scroll at once and after the screen
 gets shorter.
