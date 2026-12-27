@@ -71,6 +71,8 @@ ok("tap to click is read by the Lua name first, the dashed one after",
    'TAP_TO_CLICK: [&str; 2] = [\n    "input:touchpad:tap_to_click",\n    "input:touchpad:tap-to-click",\n]' in rs or
    '["input:touchpad:tap_to_click", "input:touchpad:tap-to-click"]' in rs)
 ok("get reads tap to click through the fallback", "first_option(&TAP_TO_CLICK, option)" in rs and 'on("input:touchpad:tap-to-click"' not in rs)
+tr = pv[pv.index("component ToggleRow"):]
+ok("a switch has no side arrows: only Enter, Space or a click flips it (Saman 2026-12-27)", "steps: true" not in tr and "onStepped" not in tr and "onActivated: flip()" in tr)
 ok("no number radius and no hard-coded colours", not re.search(r'^\s*radius: [0-9]', pv, re.M) and not re.search(r'"#[0-9a-fA-F]{3,8}"', pv))
 print(f"shell pointer: {passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
