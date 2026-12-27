@@ -99,8 +99,8 @@ ok("ADR 0269: none, one, two or three waves as the volume rises",
 ok("ADR 0269: muted, the same speaker, its outline alone, no waves, a cross in front",
    'fillColor: root.muted ? "transparent" : root.color' in sicon and sicon.count('strokeColor: root.muted ? "transparent"') == 3
    and 'PathSvg { path: "M15 9L21 15M21 9L15 15" }' in sicon and "M4 3L20 21" not in sicon)
-ok("ADR 0269: the bar and the OSD draw it from the real volume",
-   "SoundIcon { volume: win.sink && win.sink.audio ? win.sink.audio.volume : 0; muted: soundCell.muted" in bar
+ok("ADR 0269, 0347: the bar (COSMIC's icon) and the OSD draw it from the real volume",
+   "CosmicGlyph { name: soundCell.cosmicName" in bar and "readonly property real level: win.sink && win.sink.audio ? win.sink.audio.volume : 0" in bar
    and 'visible: win.kind === "sound"' in osd and "volume: win.vol" in osd)
 ok("ADR 0269: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0269-the-sound-icon-follows-the-volume.md"))
    and "0269-the-sound-icon-follows-the-volume.md" in rd("docs/adr/README.md"))

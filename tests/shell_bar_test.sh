@@ -163,7 +163,7 @@ cell = open(os.path.join(shell, "components/BarCell.qml")).read()
 face = open(os.path.join(shell, "components/CellFace.qml")).read()
 ok("0192, 0256: the lit cell's thread grows from its middle, on the render thread", "CellFace {" in cell and "open: root.lit" in cell and "ScaleAnimator { id: grow; target: threadLine" in face and "width: Ui.barVertical ? 2 : root.width" in face and "threaded: root.page !== \"\"" in cell)
 
-# The Simurgh launcher and a 34 px bar (ADR 0239).
+# The Simurgh launcher and the bar's height (ADR 0239; 32 px since ADR 0347).
 ok("0239: the launcher is the Simurgh in the theme's accent, still named Launcher for a screen reader",
    re.search(r"SimurghMark \{[^}]*color: Theme\.accent", bar) is not None and 'Accessible.name: "Launcher"' in bar and '"layout-grid"' not in bar)
 mark = open(os.path.join(shell, "components/SimurghMark.qml")).read()
@@ -173,7 +173,7 @@ import json, subprocess
 fresh = subprocess.run([sys.executable, os.path.join(os.path.dirname(shell), "packaging/simurgh/mark.py"), "check"], capture_output=True)
 ok("0239: SimurghMark.js is the logo's bird (packaging/simurgh/mark.py check)", fresh.returncode == 0)
 settings = json.load(open(os.path.join(shell, "settings/bar.json")))
-ok("0239: the bar section's height is 34", settings.get("height") == 34)
+ok("0239, 0347: the bar section's height is 32", settings.get("height") == 32)
 falls = []
 for base, _, files in os.walk(shell):
     for n in files:
@@ -182,8 +182,8 @@ for base, _, files in os.walk(shell):
             falls += [(n, v) for v in re.findall(r"Layers\.bar\.height \|\| (\d+)", t)]
             if n in ("BarCell.qml", "Tray.qml"):
                 falls += [(n, v) for v in re.findall(r"parent \? parent\.height : (\d+)", t)]
-ok("0239: every fallback for the bar's height is 34 (" + ", ".join(f"{n} {v}" for n, v in falls if v != "34") + ")",
-   len(falls) >= 6 and all(v == "34" for _, v in falls))
+ok("0239, 0347: every fallback for the bar's height is 32 (" + ", ".join(f"{n} {v}" for n, v in falls if v != "32") + ")",
+   len(falls) >= 6 and all(v == "32" for _, v in falls))
 ok("0239: the OSD keeps 16 px clear of the bar, whatever its height", "Ui.barThickness + 16" in open(os.path.join(shell, "bar/Osd.qml")).read())
 
 # The OSD (ADR 0193): sound, microphone, brightness, layout; on the

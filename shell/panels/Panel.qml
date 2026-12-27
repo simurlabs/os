@@ -35,7 +35,7 @@ PanelWindow {
     // Open, it takes every click but the bar's (ADR 0256): a click on
     // another cell hands the panel over to it in one click, a click on any
     // other part of the bar closes it there.
-    readonly property int barHeight: Layers.bar.height || 34
+    readonly property int barHeight: Layers.bar.height || 32
     Region {
         id: openMask
         width: win.width

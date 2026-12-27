@@ -1162,8 +1162,12 @@ PanelWindow {
             readonly property bool muted: win.sink && win.sink.audio && (win.sink.audio.muted || win.sink.audio.volume === 0)
             page: "sound"
             screenName: win.screenName
+            readonly property real level: win.sink && win.sink.audio ? win.sink.audio.volume : 0
+            readonly property string cosmicName: muted || level <= 0 ? "audio-volume-muted" : level < 0.33 ? "audio-volume-low" : level < 0.66 ? "audio-volume-medium" : level <= 1.0 ? "audio-volume-high" : "audio-volume-overamplified"
             label: "Sound, " + (muted ? "muted" : Math.round((win.sink && win.sink.audio ? win.sink.audio.volume : 0) * 100) + " percent")
-            SoundIcon { volume: win.sink && win.sink.audio ? win.sink.audio.volume : 0; muted: soundCell.muted; size: Theme.barIcon; fit: true; color: soundCell.ink }
+            // COSMIC's audio applet's icon for the level (ADR 0347): muted at 0,
+            // low under 33 %, medium under 66 %, high to 100 %, overamplified above.
+            CosmicGlyph { name: soundCell.cosmicName; size: Theme.barIcon; color: soundCell.ink }
             Label {
                 visible: win.full && !soundCell.muted
                 text: Math.round((win.sink && win.sink.audio ? win.sink.audio.volume : 0) * 100)

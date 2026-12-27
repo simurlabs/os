@@ -63,6 +63,10 @@ Singleton {
     // each drawn to the same ink box, so none stands out. 16 is whole
     // pixels at scales 1, 1.25, 1.5 and 2.
     readonly property int barIcon: 16
+    // A bar cell's hover and open wash (ADR 0347): COSMIC's applet button
+    // corner (radius_xl, 160), so on a 32 px bar it is a capsule; drawn as
+    // min(half the cell's height, this).
+    readonly property int radiusApplet: 160
 
     // Type
     // The interface font the Fonts room keeps (ADR 0339): the shell writes

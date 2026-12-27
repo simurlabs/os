@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The bar matches COSMIC's top panel; ADR 0347)
+- The bar is 32 px tall instead of 34, its hover is a capsule, and the sound and Bluetooth icons are COSMIC's ("Cosmic Icons" by System76, CC-BY-SA-4.0).
+
 ### Changed (The menu opens at once; ADR 0345)
 - The menu has no open animation: it is whole on the first frame after SUPER+Space, and Hyprland no longer fades its layer in. In the headless preview the menu is settled a median 38 ms after opening instead of 331 ms (first open 96 ms instead of 401 ms).
 

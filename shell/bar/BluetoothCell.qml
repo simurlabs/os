@@ -18,12 +18,11 @@ BarCell {
     page: "bluetooth"
     letter: "B"
     label: "Bluetooth, " + (!on ? "off" : connected > 0 ? connected + " connected" : adapter.discovering ? "searching" : "on")
-    BluetoothIcon {
-        on: root.on
-        connected: root.connected > 0
-        searching: root.on && root.adapter.discovering
+    // COSMIC's Bluetooth applet's two states (ADR 0347): active while on,
+    // disabled while off; the label still says connected or searching.
+    CosmicGlyph {
+        name: root.on ? "bluetooth-active" : "bluetooth-disabled"
         size: Theme.barIcon
-        fit: true
         color: root.ink
     }
 }
