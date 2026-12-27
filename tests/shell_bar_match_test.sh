@@ -46,11 +46,11 @@ ok("no COSMIC glyph and no separate dot in the Bluetooth cell",
    "CosmicGlyph" not in bt and "id: linked" not in bt and "Rectangle" not in bt)
 bicon = open(f"{s}/components/BluetoothIcon.qml").read()
 # Optically matched (Saman: it read smaller than the rest): fitted, the
-# rune's ink is 14 of the 16 px box tall (the line icons' weight), not
+# rune's ink is 15 of the 16 px box tall (the line icons' weight), not
 # capped at the wide icons' row, with its stem on a pixel's middle.
-ok("Bluetooth's optical size: fitted ink is 14/16 of the box, from a Theme token",
+ok("Bluetooth's optical size: fitted ink is 15/16 of the box, from a Theme token",
    "readonly property real k: fit ? Theme.barGlyphTall * 24 / ink.height : 1" in bicon
-   and re.search(r"readonly property real barGlyphTall: 14 / 16\b", theme) is not None)
+   and re.search(r"readonly property real barGlyphTall: 15 / 16\b", theme) is not None)
 ok("Bluetooth's stem sits on a pixel's middle when fitted", "readonly property real snap:" in bicon and "+ root.snap" in bicon)
 sys.exit(fail)
 PY
