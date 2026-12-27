@@ -179,6 +179,12 @@ rm -f -- "$tmp/root/usr/bin/qs" && ln -s /a/quickshell "$tmp/root/usr/bin/qs"
 check "0343: two folders linked to each other fail, and end" \
     timeout 10 bash -c 'source "$1"; ! root_executable "$2" /usr/bin/qs' _ "$ROOT/iso/root-image.sh" "$tmp/root"
 rm -f -- "$tmp/root/a" "$tmp/root/b" "$tmp/root/usr/bin/qs"
+mkdir -p "$tmp/root/usr/lib/quickshell/bin" "$tmp/root/opt"
+printf '#!/bin/sh\n' >"$tmp/root/usr/lib/quickshell/bin/quickshell" && chmod +x "$tmp/root/usr/lib/quickshell/bin/quickshell"
+ln -s /usr/lib/quickshell "$tmp/root/opt/current"
+ln -s /opt/current/bin/quickshell "$tmp/root/usr/bin/qs"
+check "0343: a linked folder above the file's own folder is read inside the built root (review on #402)" root_executable "$tmp/root" /usr/bin/qs
+rm -rf -- "$tmp/root/usr/bin/qs" "$tmp/root/opt" "$tmp/root/usr/lib/quickshell"
 ln -s ../../../../../usr/bin/quickshell "$tmp/root/usr/bin/qs"
 check "0343: a relative link never climbs out of the built root" root_executable "$tmp/root" /usr/bin/qs
 rm -f -- "$tmp/root/usr/bin/qs"
