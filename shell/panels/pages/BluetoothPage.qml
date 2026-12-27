@@ -25,6 +25,10 @@ import "../../services/Bt.js" as Bt
 // a ring round its icon; saved and nearby devices as plain rows with words
 // only for what is happening. No title from the bar, no key hints; the
 // keys work as before.
+// ADR 0349: the page searches on its own while it is open, through the
+// BtSearch service, and stops when it closes; no S. Nearby is clean: each
+// device an icon and its name, a click connects, and one Searching
+// line while it looks.
 FocusScope {
     id: root
     // The keyboard's first stop: the pairing question while one is asked
@@ -41,7 +45,6 @@ FocusScope {
     readonly property var paired: devices.filter(d => d.paired && !d.connected)
     readonly property var nearby: devices.filter(d => !d.paired && !d.connected)
     readonly property var found: nearby.filter(d => Bt.named(d.name, d.deviceName))
-    readonly property int unnamed: nearby.length - found.length
 
     // Where the sound plays: the default sink, when it is one of these.
     readonly property var sink: Pipewire.defaultAudioSink
@@ -69,6 +72,8 @@ FocusScope {
     // A device paired from here connects right after: pairing alone leaves
     // it silent, and nobody pairs a device not to use it.
     property string pairing: ""
+    // ADR 0349: the search waits while a device pairs.
+    onPairingChanged: BtSearch.pairing = root.pairing !== ""
     // One listener per device, apart from the rows, which come and go.
     Instantiator {
         model: Bluetooth.devices
@@ -95,35 +100,15 @@ FocusScope {
         }
     }
 
-    // Looking for devices: on opening, for 30 seconds, and again with S.
-    readonly property int lookSpan: 30000
-    property double lookStarted: 0
-    property int lookLeft: 0
-    function look() {
-        // Never while a pairing question is open (ADR 0264).
-        if (!root.on || BtAgent.question !== null) return;
-        root.adapter.discovering = true;
-        root.lookStarted = Date.now();
-        root.lookLeft = Bt.secondsLeft(root.lookStarted, root.lookStarted, root.lookSpan);
-        lookTimer.restart();
+    // ADR 0349: looking for devices while the page is open. The service
+    // starts it (once, and only with the adapter on), starts it again when
+    // the adapter turns on or BlueZ ends it, and stops it when we let go.
+    Component.onCompleted: BtSearch.hold(root)
+    Component.onDestruction: {
+        BtSearch.pairing = false;
+        BtSearch.release(root);
     }
-    function stopLooking() {
-        lookTimer.stop();
-        root.lookLeft = 0;
-        if (root.adapter && root.adapter.discovering) root.adapter.discovering = false;
-    }
-    Timer {
-        id: lookTimer
-        interval: 1000
-        repeat: true
-        onTriggered: {
-            root.lookLeft = Bt.secondsLeft(root.lookStarted, Date.now(), root.lookSpan);
-            if (root.lookLeft === 0) root.stopLooking();
-        }
-    }
-    Component.onCompleted: root.look()
-    onOnChanged: if (root.on) root.look(); else lookTimer.stop()
-    Component.onDestruction: if (adapter && adapter.discovering) adapter.discovering = false
+    onVisibleChanged: if (root.visible) BtSearch.hold(root); else BtSearch.release(root)
 
     function focusInside() {
         for (let p = root.Window.activeFocusItem; p; p = p.parent) if (p === col) return true;
@@ -154,8 +139,7 @@ FocusScope {
     Keys.onPressed: event => {
         Ui.key(event);
         if (!root.on) return;
-        if (event.key === Qt.Key_S) { if (adapter.discovering) root.stopLooking(); else root.look(); event.accepted = true; }
-        else if (event.key === Qt.Key_V) { adapter.discoverable = !adapter.discoverable; event.accepted = true; }
+        if (event.key === Qt.Key_V) { adapter.discoverable = !adapter.discoverable; event.accepted = true; }
     }
 
     function word(d) {
@@ -169,8 +153,9 @@ FocusScope {
         if (d.connected) d.disconnect();
         else if (!d.paired) {
             // Looking for devices while pairing makes many adapters (Intel
-            // AX201 among them) time out: stop looking first (ADR 0264).
-            root.stopLooking();
+            // AX201 among them) time out: stop looking first (ADR 0264,
+            // ADR 0349: the service pauses until the pairing ends).
+            BtSearch.pairing = true;
             d.trusted = true;
             root.pairing = d.address;
             d.pair();
@@ -268,15 +253,13 @@ FocusScope {
             visible: BtAgent.question !== null
             readonly property var q: BtAgent.question
             implicitHeight: askCol.implicitHeight + 32
-            // A question stops the looking (a pairing times out beside it on
-            // many adapters) and takes the keyboard.
+            // A question takes the keyboard; the search waits for it
+            // (BtSearch, ADR 0349: a pairing times out beside it on many
+            // adapters).
             // Where the keys go for this question: the field to type in,
             // else Pair (or Allow), else Done for a code only shown.
             readonly property Item target: Bt.asksText(q) ? typed.input : q && q.show ? cancelButton : pairButton
-            onQChanged: if (q !== null) {
-                root.stopLooking();
-                Qt.callLater(() => ask.target.forceActiveFocus());
-            }
+            onQChanged: if (q !== null) Qt.callLater(() => ask.target.forceActiveFocus())
             function yes() {
                 if (!q) return;
                 if (q.show) { BtAgent.dismiss(); return; }
@@ -401,15 +384,6 @@ FocusScope {
             Layout.topMargin: 4
             visible: root.on
             text: "Nearby"
-            note: root.adapter && root.adapter.discovering ? "Looking…" : ""
-        }
-        // Nothing nearby yet: say what to do, not just that it is empty.
-        Label {
-            Layout.fillWidth: true
-            visible: root.on && root.found.length === 0
-            text: root.adapter && root.adapter.discovering ? "Put the device in pairing mode; it shows here." : "Press S to look for devices."
-            small: true
-            color: Theme.muted
         }
         ScrollList {
             Layout.fillWidth: true
@@ -422,14 +396,15 @@ FocusScope {
                     required property var modelData
                     width: parent ? parent.width : 0
                     device: modelData
+                    plain: true
                 }
             }
         }
+        // ADR 0349: while it looks, one plain line; nothing else.
         Label {
             Layout.fillWidth: true
-            Layout.leftMargin: 26
-            visible: root.on && root.unnamed > 0
-            text: Bt.unnamedNote(root.unnamed)
+            visible: root.on && BtSearch.searching
+            text: "Searching…"
             small: true
             color: Theme.muted
         }
@@ -584,9 +559,12 @@ FocusScope {
         }
     }
 
-    // A saved or nearby device: its kind, its name, one quiet word.
+    // A saved or nearby device: its kind, its name, one quiet word. A
+    // nearby row (plain, ADR 0349) is its kind and its name only; it speaks
+    // only while it pairs or just after.
     component DeviceRow: DeviceKeys {
         id: row
+        property bool plain: false
         Feel { selected: row.selected; busy: row.busy; armed: row.armed }
         implicitHeight: 40
         Icon {
@@ -612,6 +590,7 @@ FocusScope {
             id: tail
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
+            visible: !(row.plain && !row.busy && !row.flashing)
             text: row.armed ? "Delete again to forget"
                 : row.flashing ? "✓ " + root.flashText
                 : row.device ? root.word(row.device) : ""

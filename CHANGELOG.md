@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The Bluetooth page searches on its own; ADR 0349)
+- Opening the Bluetooth page starts looking for devices by itself and closing it stops; there is no key or button for it. It waits while Bluetooth is off or a device pairs, starts when Bluetooth turns on, starts again if the adapter stops looking on its own or turns a start down, closing the page while Bluetooth is off no longer stops the next opening from searching, a search another program starts is never stopped, and switching to another Bluetooth adapter searches on the new one (ADR 0349).
+- Nearby is a plain list: each device's icon and name, a click to connect, and one "Searching…" line while it looks; the hints and the count of unnamed devices are gone (ADR 0349).
+
 ### Fixed (A slider's knob fits inside its row's light; ADR 0350)
 - In Sound and Display, a slider row under the pointer or lit by the keys now holds its round knob, and the knob's halo, fully inside the light with the same gap on every side, at both ends of the slider (ADR 0350).
 - A click on the bottom edge of a slider row's sound icon mutes again instead of moving the level: the slider's click area now stops where the icon's begins (ADR 0350).

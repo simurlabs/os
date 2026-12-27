@@ -4,7 +4,8 @@
 #    it has one, then paired, then nearby;
 #  - one row per device: its kind, its name, one quiet word;
 #  - Enter connects or disconnects (pairs a new one first), T trusts,
-#    Delete forgets, S looks for devices, V makes this computer visible;
+#    Delete forgets, V makes this computer visible (ADR 0349: no S; the
+#    panel searches on its own while open);
 #  - the keyboard follows a device when it moves between groups.
 # ADR 0212 (changed expectations marked): connected devices are cards, two
 # to a row, with the battery as ten cells; one line under the answer says a
@@ -50,7 +51,8 @@ ok("there is a phone icon", '"phone":' in icons)
 ok("Enter connects, disconnects or pairs", "Qt.Key_Return" in page and "d.disconnect()" in page and "d.pair()" in page and "d.connect()" in page)
 ok("T trusts a paired device", "Qt.Key_T && device.paired" in page and "device.trusted = !device.trusted" in page)
 ok("Delete forgets a paired device", "Qt.Key_Delete" in page and "device.forget()" in page)
-ok("S looks for devices, or stops", "Qt.Key_S" in page and "root.stopLooking(); else root.look()" in page)
+# changed (ADR 0349): the panel searches on its own while open; no S.
+ok("ADR 0349: no S to look; the page holds the search", "Qt.Key_S" not in page and "BtSearch.hold(root)" in page)
 ok("V makes this computer visible", "Qt.Key_V" in page and "adapter.discoverable = !adapter.discoverable" in page)
 # changed (ADR 0212): hidden is the quiet default and goes unsaid
 ok("this computer's name shows when visible", "Others can find" in page and "root.adapter.discoverable" in page)
@@ -66,17 +68,20 @@ ok("ADR 0290: a row says no 'Not trusted' and no 'Enter connects'", '!row.device
 ok("ADR 0290: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0290-the-bluetooth-panel-and-hairlines.md")) and "0290-the-bluetooth-panel-and-hairlines.md" in rd("docs/adr/README.md"))
 ok("ADR 0212: where the sound plays comes from PipeWire", "Pipewire.defaultAudioSink" in page and "PwObjectTracker" in page and "Bt.isSound(" in page and '" · Sound plays here"' in page)
 # changed (ADR 0290): it says Looking, without counting.
-ok("ADR 0212: opening looks for 30 seconds", "Component.onCompleted: root.look()" in page and "lookSpan: 30000" in page and '"Looking…"' in page and '"Looking · "' not in page)
-ok("ADR 0212: looking stops when its time is up", "if (root.lookLeft === 0) root.stopLooking()" in page)
-ok("ADR 0212: devices showing only an address are counted, not listed", "Bt.named(d.name, d.deviceName)" in page and "Bt.unnamedNote(root.unnamed)" in page)
+# changed (ADR 0349): opening searches for as long as the page is open
+# (shell_bt_search_test.sh); devices showing only an address are not
+# listed, and no longer counted.
+ok("ADR 0349: devices showing only an address are not listed or counted", "Bt.named(d.name, d.deviceName)" in page and "Bt.unnamedNote(" not in page)
 ok("ADR 0212: a device paired here connects right after", "root.pairing = d.address" in page and "root.pairing === modelData.address" in page and "modelData.connect()" in page)
 ok("ADR 0212: Left and Right walk between cards", "next.device.connected" in page)
 ok("ADR 0212: paired devices are headed Saved", 'text: "Saved"' in page)
 ok("not trusted is said", "Not trusted" in page)
 ok("the keyboard follows a device between groups", "root.chosen = device.address" in page and "function refind()" in page and "onActiveFocusItemChanged" in page)
-ok("looking stops when the panel closes", "Component.onDestruction: if (adapter && adapter.discovering) adapter.discovering = false" in page)
+# changed (ADR 0349): through the search service.
+ok("looking stops when the panel closes", re.search(r"Component\.onDestruction: \{[^}]*BtSearch\.release\(root\)", page) is not None)
 # changed (ADR 0290): no key hints row; the keys still work.
-ok("ADR 0290: no key hints row; T, Delete, S and V still work", "KeyHints" not in page and "Qt.Key_T" in page and "Qt.Key_Delete" in page and "Qt.Key_S" in page and "Qt.Key_V" in page)
+# changed (ADR 0349): S is gone; the search runs on its own.
+ok("ADR 0290: no key hints row; T, Delete and V still work", "KeyHints" not in page and "Qt.Key_T" in page and "Qt.Key_Delete" in page and "Qt.Key_V" in page)
 
 # ADR 0264: pairing goes through Simurvan's own agent, and the person.
 agent = rd("shell/services/BtAgent.qml")
@@ -99,13 +104,15 @@ ok("ADR 0264: it registers again after bluetoothd restarts", "receive_name_owner
 ok("ADR 0264: the panel shows the code and asks Pair or Cancel",
    "BtAgent.question !== null" in page and "Bt.spacedCode(" in page and 'text: ask.q && (ask.q.ask === "service") ? "Allow" : "Pair"' in page and "BtAgent.answer(false)" in page)
 ok("ADR 0264: a PIN or code is typed in the panel", "Bt.asksText(" in page and "Bt.typedOk(q, typed.text)" in page)
-ok("ADR 0264: looking stops before pairing", page.find("root.stopLooking();\n            d.trusted = true;") > 0)
+# changed (ADR 0349): pairing pauses the search service.
+ok("ADR 0264: looking stops before pairing", page.find("BtSearch.pairing = true;\n            d.trusted = true;") > 0)
 ok("ADR 0264: a failed pairing is said on its row", "function onPairingChanged()" in page and "Couldn't pair" in page)
 ok("ADR 0264: Enter on Cancel cancels: the buttons never hand Enter to the question", "Keys.forwardTo: [ask]" not in page and page.count("Keys.onEscapePressed: ask.no()") == 2)
 ok("ADR 0264: the device is kept before the answer takes the question away",
    0 < page.find("if (q.address) root.pairing = q.address;") < page.find("BtAgent.answer(true,"))
+# changed (ADR 0349): the search service waits while a question is open.
 ok("ADR 0264: a pairing question stops looking, and opening the panel for one does not start it",
-   "a.discovering = false;" in agent and "if (!root.on || BtAgent.question !== null) return;" in page and "if (q !== null) {\n                root.stopLooking();" in page)
+   "a.discovering = false;" in agent and "BtAgent.question === null" in rd("shell/services/BtSearch.qml"))
 ok("ADR 0264: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0264-bluetooth-pairs-through-the-person.md"))
    and "0264-bluetooth-pairs-through-the-person.md" in rd("docs/adr/README.md"))
 
