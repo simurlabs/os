@@ -18,13 +18,14 @@ held both files.
 
 ## Decision
 
-`root_executable TREE PATH` (iso/root-image.sh) follows a program's links
-inside TREE: an absolute target is a path of the built root, a relative
-one is read from the link's folder, a linked folder on the way (`/bin ->
-usr/bin`) is read the same way, and at most 40 links are followed, as
-the kernel allows, so a loop ends. The program counts when the file it
-reaches in TREE is an executable file. `root_programs` uses it for every
-row of the table.
+`root_executable TREE PATH` (iso/root-image.sh) reads the path one part
+at a time inside TREE and follows every link on the way there: an
+absolute target is a path of the built root, a relative one is read from
+the link's folder, a linked folder (`/bin -> usr/bin`) is followed the
+same way, `..` never leaves the root, and at most 40 links are followed
+in all, as the kernel allows, so any loop of files or folders ends. The
+program counts when the file it reaches in TREE is an executable file.
+`root_programs` uses it for every row of the table.
 
 ## Consequences
 
@@ -32,5 +33,6 @@ row of the table.
   machine building the ISO has that file: the check now answers for the
   root alone, both ways.
 - tests/offline_programs_test.sh covers absolute, relative and
-  folder links, a dangling link, a link only the host could satisfy, and
-  a loop.
+  folder links, a dangling link, a link only the host could satisfy, a
+  file loop, folder loops (self and pair), and a relative link climbing
+  past the root.

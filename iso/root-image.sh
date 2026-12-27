@@ -270,33 +270,37 @@ root_image_guard() {
 }
 
 # root_executable TREE PATH: PATH is an executable file of the built root
-# TREE, its links followed inside TREE (ADR 0343). A link's absolute
-# target is a path of the built root, never of the machine building it:
-# Quickshell installs /usr/bin/qs -> /usr/bin/quickshell, which a test of
-# "$tree/usr/bin/qs" read on the build container, where no quickshell is.
-# At most 40 links, as the kernel allows, so a loop ends.
+# TREE, every link on its way followed inside TREE (ADR 0343). A link's
+# absolute target is a path of the built root, never of the machine
+# building it: Quickshell installs /usr/bin/qs -> /usr/bin/quickshell,
+# which a test of "$tree/usr/bin/qs" read on the build container, where no
+# quickshell is. Each part of the path is read in turn, so a linked folder
+# (/bin -> usr/bin) is followed the same way, ".." never leaves the root,
+# and at most 40 links are followed in all, as the kernel allows, so any
+# loop, of files or of folders, ends (review on #402).
 root_executable() {
-    local tree=$1 path=$2 hops=0 target
-    while [[ -L $tree$path ]]; do
-        ((++hops > 40)) && return 1
-        target=$(readlink -- "$tree$path") || return 1
-        if [[ $target == /* ]]; then
-            path=$target
+    local tree=$1 rest=${2#/} done="" part target hops=0
+    while [[ -n $rest ]]; do
+        part=${rest%%/*}
+        if [[ $rest == */* ]]; then rest=${rest#*/}; else rest=""; fi
+        case $part in
+        "" | .) continue ;;
+        ..)
+            done=${done%/*}
+            continue
+            ;;
+        esac
+        if [[ -L $tree$done/$part ]]; then
+            ((++hops > 40)) && return 1
+            target=$(readlink -- "$tree$done/$part") || return 1
+            [[ $target == /* ]] && done=""
+            target=${target#/}
+            rest=$target${rest:+/$rest}
         else
-            path=${path%/*}/$target
+            done=$done/$part
         fi
     done
-    # Its folders may be links too (/bin -> usr/bin on Arch): read them
-    # inside the tree the same way.
-    local dir=${path%/*} base=${path##*/}
-    if [[ -n $dir && $dir != "$path" ]] && [[ -L $tree$dir ]]; then
-        target=$(readlink -- "$tree$dir") || return 1
-        [[ $target == /* ]] || target=${dir%/*}/$target
-        ((++hops > 40)) && return 1
-        root_executable "$tree" "$target/$base"
-        return
-    fi
-    [[ -f $tree$path && -x $tree$path ]]
+    [[ -n $done && -f $tree$done && -x $tree$done ]]
 }
 
 root_programs() {
