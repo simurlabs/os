@@ -73,11 +73,14 @@ right click on it.
 11. **Text size in pixels is not a screen's.** A font size is one for
    the whole desktop (fonts are not drawn per screen), so it belongs in
    Appearance with the font chooser, not in a screen's card.
-12. **A trial is taken before it is kept or put back.** `keep` and the
-   timed revert each rename the trial's record out of its place first;
-   only one rename can win, so a kept change is never undone a moment
-   later. What fails (Hyprland not answering, the file not written)
-   gives the record back, and a newer trial written meanwhile wins.
+12. **A trial changes one step at a time.** Starting a trial, its timed
+   revert, `keep` and `set` each hold one lock (`monitor-trial.lock` in
+   the runtime folder) from reading the trial's record to their end. A
+   revert whose time comes during a keep waits, then finds the trial
+   kept, or still there when the keep failed, and puts it back; a set
+   waits for a revert under way, so an old put back never lands after a
+   new layout. The kernel lets the lock go when its holder ends, however
+   it ends.
 
 ## Consequences
 
