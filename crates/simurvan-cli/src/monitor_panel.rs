@@ -1688,16 +1688,19 @@ mod tests {
         // A revert whose time comes while a keep holds the lock waits; the
         // keep fails, so the revert finds the trial and puts it back.
         let order = std::sync::Mutex::new(Vec::new());
+        let (locked, has_lock) = std::sync::mpsc::channel();
         std::thread::scope(|sc| {
             let keeper = sc.spawn(|| {
                 with_lock_at(&lock, || {
                     order.lock().unwrap().push("keep");
+                    // The revert starts only once the keep holds the lock.
+                    locked.send(()).unwrap();
                     std::thread::sleep(std::time::Duration::from_millis(150));
                     keep_at(&path, |_| Err(ExitCode::from(EXIT_IO)))
                 })
                 .unwrap()
             });
-            std::thread::sleep(std::time::Duration::from_millis(40));
+            has_lock.recv().unwrap();
             let back = with_lock_at(&lock, || {
                 order.lock().unwrap().push("revert");
                 put_back_at(&path, Some("t1"), |r| {
