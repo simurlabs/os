@@ -531,6 +531,11 @@ jobs:
       # (qmltestrunner, offscreen, real key presses).
       - name: The menu's keys (qmltestrunner)
         run: pacman -S --noconfirm --needed qt6-declarative && bash tests/menu_keys_test.sh && bash tests/pickers_keys_test.sh && bash tests/system_keys_test.sh && bash tests/fonts_keys_test.sh
+      # ADR 0348: the mouse lights rows under the menu's, a panel's and the
+      # Shelf's PointerWatch; a key takes the light back (qmltestrunner,
+      # offscreen, real pointer).
+      - name: The mouse lights rows again (qmltestrunner)
+        run: pacman -S --noconfirm --needed qt6-declarative && bash tests/shell_mouse_hover_test.sh
       # ADR 0256: the bar's cells under a real pointer: a hover answers at
       # once, nothing resizes, one open cell at a time, one click hands a
       # panel over, warm tips (qmltestrunner, offscreen, software renderer).
