@@ -31,7 +31,7 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
-        Ui.key(event);
+        Ui.key(event, true);
         const k = event.key;
         if (k === Qt.Key_Left || k === Qt.Key_H) { set(value - 5); event.accepted = true; }
         else if (k === Qt.Key_Right || k === Qt.Key_L) { set(value + 5); event.accepted = true; }

@@ -98,7 +98,7 @@ FocusScope {
     readonly property bool away: !same(chosen, today)
 
     Keys.onPressed: event => {
-        Ui.key(event);
+        Ui.key(event, true);
         const k = event.key;
         if (k === Qt.Key_Left || k === Qt.Key_H)
             byDays(-1);

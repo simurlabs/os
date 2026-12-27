@@ -49,7 +49,7 @@ FocusScope {
         });
     }
     Keys.onPressed: event => {
-        Ui.key(event);
+        Ui.key(event, true);
         const k = event.key;
         Ui.keysShown = true;
         if (k === Qt.Key_Escape)

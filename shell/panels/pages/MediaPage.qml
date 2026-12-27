@@ -155,7 +155,7 @@ FocusScope {
                 summary.say(list[i].identity);
             }
             Keys.onPressed: event => {
-                Ui.key(event);
+                Ui.key(event, true);
                 const k = event.key;
                 if (k === Qt.Key_Left || k === Qt.Key_H)
                     players.choose(players.at - 1);

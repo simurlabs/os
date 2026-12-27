@@ -495,7 +495,7 @@ FocusScope {
             z: -2
             anchors.fill: parent
             radius: Theme.radiusInner
-            color: card.selected && Ui.keysShown ? Theme.accentSoft : Qt.alpha(Theme.raised, 0.75)
+            color: card.selected && Ui.keysShown ? Theme.cursorFill : Qt.alpha(Theme.raised, 0.75)
             border.color: card.armed ? Theme.danger : card.selected ? Theme.accent : Qt.alpha(Theme.border, 0.9)
             border.width: card.selected || card.armed ? 1.5 : 1
             Behavior on color { ColorAnimation { duration: Theme.motion } }

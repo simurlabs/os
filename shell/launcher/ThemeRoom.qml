@@ -196,7 +196,7 @@ PanelWindow {
         focus: win.open
 
         Keys.onPressed: event => {
-            Ui.key(event);
+            Ui.key(event, true);
             const k = event.key;
             if (k === Qt.Key_Escape) {
                 win.leave();

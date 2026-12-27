@@ -123,7 +123,7 @@ FocusScope {
         return false;
     }
     Keys.onPressed: event => {
-        Ui.key(event);
+        Ui.key(event, true);
         const k = event.key;
         Ui.keysShown = true;
         // Esc closes the whole menu (ADR 0342); Backspace goes back one

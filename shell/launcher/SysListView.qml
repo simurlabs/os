@@ -40,7 +40,7 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
-        Ui.key(event);
+        Ui.key(event, true);
         Ui.keysShown = true;
         const k = event.key;
         const n = root.rows.length;

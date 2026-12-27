@@ -147,8 +147,8 @@ FocusScope {
                                 height: 52
                                 radius: Theme.radiusInner
                                 color: cell.chosen && Ui.keysShown ? Theme.cursorFill : (cellMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
-                                border.width: cell.chosen ? 1 : 0
-                                border.color: Qt.alpha(Theme.accent, 0.6)
+                                border.width: (cell.chosen && Ui.keysShown) ? 1 : 0
+                                border.color: Theme.cursorEdge
                                 // An invisible mark is shown by its short name.
                                 Text {
                                     anchors.centerIn: parent

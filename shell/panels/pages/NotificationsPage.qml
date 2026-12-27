@@ -649,7 +649,7 @@ FocusScope {
         onActiveFocusChanged: if (activeFocus)
             dnd.at = dnd.currentAt
         Keys.onPressed: event => {
-            Ui.key(event);
+            Ui.key(event, true);
             const k = event.key;
             if (k === Qt.Key_Left || k === Qt.Key_H)
                 dnd.at = Math.max(0, dnd.at - 1);

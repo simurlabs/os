@@ -82,7 +82,7 @@ ok("a focused row is revealed below the pinned picture, never behind it", "prope
 ok("the page's live picture shows a panel edged as chosen, at the window border's width when like windows", "id: panelShot" in apv and 'readonly property bool likeWindows: root.edge === "window"' in apv and "border.color: likeWindows ? root.ink : root.t.border" in apv and "border.width: likeWindows ? root.border : 1" in apv)
 # Later siblings draw on top in QML: the hairline must come after the content.
 ok("the hairline draws over the surface's content, so a strip at its edge never hides it", "id: inner" in surf and "border.color: Appearance" in surf and surf.index("id: inner") < surf.index("border.color: Appearance") and surf.rstrip().endswith("}") and "z:" not in surf)
-ok("a choice is chosen by a fill, not a ring in the frame", "FocusRing" not in seg and "Theme.accentSoft" in seg)
+ok("a choice is chosen by a fill, not a ring in the frame", "FocusRing" not in seg and "Theme.cursorFill" in seg)
 
 # ADR 0203: Display follows ADR 0200.
 dsp = rd("shell/panels/pages/DisplayPage.qml")
