@@ -392,7 +392,7 @@ FocusScope {
                         width: 184
                         height: 42
                         radius: Theme.radiusSmall
-                        color: on ? Theme.raised : tabMouse.containsMouse ? Theme.glassHover : "transparent"
+                        color: on ? Theme.raised : (tabMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
                         Behavior on color {
                             ColorAnimation {
                                 duration: Theme.motion / 2
@@ -543,7 +543,7 @@ FocusScope {
                                 readonly property Item button: action
                                 readonly property bool graphical: r.kind === "pkg" ? r.pkg.app : r.kind === "mine" ? r.mine.app : true
                                 radius: Theme.radiusSmall
-                                color: row.chosen ? Theme.raised : faceMouse.containsMouse ? Theme.glassHover : "transparent"
+                                color: row.chosen ? Theme.raised : (faceMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
                                 Behavior on color {
                                     ColorAnimation {
                                         duration: Theme.motion / 2

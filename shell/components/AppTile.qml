@@ -33,9 +33,9 @@ Item {
         height: root.well
         radius: Theme.radiusInner + 4
         anchors.horizontalCenter: parent.horizontalCenter
-        color: root.selected ? Theme.accentSoft : hover.hovered ? Qt.tint(Theme.raised, Theme.glassHover) : Theme.raised
-        border.width: root.ring ? 2 : 0
-        border.color: Theme.accent
+        color: root.selected ? Qt.tint(Theme.raised, Theme.cursorFill) : (hover.hovered && !Ui.keysShown) ? Qt.tint(Theme.raised, Theme.glassHover) : Theme.raised
+        // ADR 0346: the keys' light is the pointer's glass, no ring drawn.
+        border.width: 0
         scale: press.pressed ? 0.94 : 1
         Behavior on color {
             ColorAnimation {

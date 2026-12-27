@@ -44,7 +44,9 @@ ok("Feel: the pointer's glass is gated by the keys", re.search(r"readonly proper
 ok("GlideGlass: the list's one glass goes when a key moves", "!Ui.keysShown" in glass)
 ok("Theme: the keys' cursor is the pointer's glass (fill and edge)",
    "readonly property color cursorFill: glassHover" in theme and "readonly property color cursorEdge: glassEdge" in theme)
-ok("Feel: the selected row wears the hover glass and its sheen", "root.selected ? Theme.cursorFill" in feel and "(root.lit || root.selected)" in feel)
+ok("Feel: the selected row wears the hover glass and its sheen, only while the keys have the light",
+   "root.keyed ? Theme.cursorFill" in feel and "(root.lit || root.keyed)" in feel and "readonly property bool keyed: (selected && Ui.keysShown)" in feel)
+ok("Shelf: the chosen tool wears no ring", "border.width: slot.chosen ? 2" not in rd("shell/bar/Shelf.qml"))
 hl = re.search(r"highlight: Rectangle \{(.*?)\n                    \}", launcher, re.S)
 ok("Launcher: the results' highlight is the soft glass, no raised fill, no accent ring",
    hl is not None and "Theme.cursorFill" in hl.group(1) and "Theme.raised" not in hl.group(1) and "Theme.accent" not in hl.group(1))
@@ -78,7 +80,7 @@ hover_files = ["shell/launcher/SystemRow.qml", "shell/launcher/SysListView.qml",
 for f in hover_files:
     t = rd(f)
     ungated = [l.strip() for l in t.splitlines()
-               if re.search(r"^\s*color:.*\b\w+\.(containsMouse|hovered)\b", l) and "!Ui.keysShown" not in l]
+               if re.search(r"^\s*color:.*\b\w+\.(containsMouse|hovered)\b", l) and not re.search(r"!(Ui|root)\.keysShown", l)]
     ok(f + ": every hover fill is gated by !Ui.keysShown", t != "" and not ungated)
     if ungated:
         print("     " + "\n     ".join(ungated[:3]))

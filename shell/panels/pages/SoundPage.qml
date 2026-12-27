@@ -378,7 +378,7 @@ FocusScope {
                     Rectangle {
                         anchors.fill: parent
                         radius: Theme.radiusSmall
-                        color: chip.selected ? Theme.accentSoft : hov.hovered ? Qt.alpha(Theme.raised, 0.9) : Qt.alpha(Theme.raised, 0.45)
+                        color: chip.selected ? Theme.accentSoft : (hov.hovered && !Ui.keysShown) ? Qt.alpha(Theme.raised, 0.9) : Qt.alpha(Theme.raised, 0.45)
                         border.color: chip.selected && !chip.inUse ? Theme.accent : Qt.alpha(Theme.border, 0.9)
                         border.width: 1
                         Behavior on color { ColorAnimation { duration: Theme.motion } }

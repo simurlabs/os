@@ -169,6 +169,9 @@ PanelWindow {
                     event.accepted = true;
                 }
 
+                // ADR 0346: a real pointer move hands the light back.
+                PointerWatch {}
+
                 // The page scrolls when it is longer than the card; the
                 // focused row is kept in view (reveal).
                 PanelFrame {

@@ -231,13 +231,13 @@ FocusScope {
                         anchors.verticalCenter: parent.verticalCenter
                         name: Clipboard.paused ? "play" : "pause"
                         size: 14
-                        color: pauseMouse.containsMouse ? Theme.text : Theme.subtext
+                        color: (pauseMouse.containsMouse && !Ui.keysShown) ? Theme.text : Theme.subtext
                     }
                     Label {
                         anchors.verticalCenter: parent.verticalCenter
                         text: Clipboard.paused ? "Resume" : "Pause"
                         small: true
-                        color: pauseMouse.containsMouse ? Theme.text : Theme.subtext
+                        color: (pauseMouse.containsMouse && !Ui.keysShown) ? Theme.text : Theme.subtext
                     }
                 }
                 MouseArea {
@@ -279,7 +279,7 @@ FocusScope {
                 height: 32
                 width: Math.min(chipRow.implicitWidth + 20, 260)
                 radius: height / 2
-                color: chipMouse.containsMouse ? Qt.alpha(Theme.text, 0.11) : Theme.glassHover
+                color: (chipMouse.containsMouse && !Ui.keysShown) ? Qt.alpha(Theme.text, 0.11) : Theme.glassHover
                 border.width: 1
                 border.color: Qt.alpha(Theme.text, 0.10)
                 Accessible.role: Accessible.Button
@@ -359,7 +359,7 @@ FocusScope {
                 visible: !!row.e
                 anchors.fill: parent
                 radius: Theme.radiusSmall
-                color: row.on ? Theme.cursorFill : (rowMouse.containsMouse ? Theme.glassHover : "transparent")
+                color: row.on ? Theme.cursorFill : ((rowMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent")
                 border.width: row.on || rowMouse.containsMouse ? 1 : 0
                 border.color: row.on ? Theme.cursorEdge : Theme.glassEdge
             }

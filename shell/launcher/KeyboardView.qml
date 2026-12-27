@@ -260,7 +260,7 @@ FocusScope {
                         width: parent ? parent.width : 0
                         implicitHeight: 40 + (open ? chipFlow.implicitHeight + 10 : 0)
                         Feel {
-                            selected: lang.open
+                            held: lang.open
                         }
                         MouseArea {
                             anchors.fill: parent
@@ -313,7 +313,7 @@ FocusScope {
                                     radius: Theme.radiusSmall
                                     // Fills only: the keyboard's chip a soft
                                     // accent; one already added says so.
-                                    color: cursor ? Theme.accentSoft : chipHover.hovered ? Qt.tint(Theme.surface, Theme.glassHover) : Theme.surface
+                                    color: cursor ? Qt.tint(Theme.surface, Theme.cursorFill) : (chipHover.hovered && !Ui.keysShown) ? Qt.tint(Theme.surface, Theme.glassHover) : Theme.surface
                                     Accessible.role: Accessible.Button
                                     Accessible.name: modelData.title + (modelData.added ? ", added" : "")
                                     HoverHandler {

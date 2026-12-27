@@ -5,7 +5,7 @@ import qs.components
 // One row of System's two columns (ADR 0340): an icon, a name, the page
 // it lives in when the search found it, a word on how it stands now, and
 // a chevron. Chosen, it is drawn bold in the accent; lit (the keys are on
-// it) it takes the soft fill alone, no line at its start (Saman).
+// it) it takes the pointer's own soft glass alone (ADR 0346), no line at its start (Saman).
 Rectangle {
     id: row
     property string icon: ""
@@ -19,7 +19,7 @@ Rectangle {
 
     height: 44
     radius: Theme.radiusSmall
-    color: row.lit ? Theme.accentSoft : row.chosen ? Qt.alpha(Theme.text, 0.06) : mouse.containsMouse ? Qt.alpha(Theme.text, 0.04) : "transparent"
+    color: row.lit ? Theme.cursorFill : (mouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : row.chosen ? Qt.alpha(Theme.text, 0.04) : "transparent"
     Behavior on color {
         ColorAnimation {
             duration: Theme.motionFast

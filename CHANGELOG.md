@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (One light at a time; ADR 0346)
+- Moving on with the keys turns off the row the mouse lit, and a real mouse move hands the light back; only one row is ever lit (ADR 0346).
+- A row the keys light looks exactly like a row under the pointer, the same soft glass, with no dark band, accent tone or ring (ADR 0346).
+
 ### Fixed (The ISO's program check; ADR 0343)
 - The ISO build reads each program's links inside the built root, so Quickshell's `qs` link no longer fails the program check on the build machine (ADR 0343).
 - The ISO build's font downloads retry any error for about a minute, so a moment of 503s from the release host no longer stops the build (ADR 0343).

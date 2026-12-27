@@ -809,7 +809,7 @@ FocusScope {
                             width: chipRow.implicitWidth + 20
                             height: 30
                             radius: Theme.radiusSmall
-                            color: chosen ? Theme.accentSoft : chipMouse.containsMouse ? Theme.glassHover : "transparent"
+                            color: chosen ? Theme.accentSoft : (chipMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
                             border.width: Theme.borderWidth
                             border.color: chosen ? Theme.accent : Theme.border
                             Row {
@@ -1341,7 +1341,7 @@ FocusScope {
             width: 24
             height: 24
             radius: height / 2
-            color: isMain ? Theme.accent : markHover.hovered ? (tile.pictured ? Qt.rgba(1, 1, 1, 0.30) : Theme.surface) : (tile.pictured ? Qt.rgba(1, 1, 1, 0.14) : Qt.alpha(Theme.raised, 0.8))
+            color: isMain ? Theme.accent : (markHover.hovered && !Ui.keysShown) ? (tile.pictured ? Qt.rgba(1, 1, 1, 0.30) : Theme.surface) : (tile.pictured ? Qt.rgba(1, 1, 1, 0.14) : Qt.alpha(Theme.raised, 0.8))
             border.width: isMain ? 0 : 1
             border.color: tile.pictured ? Qt.rgba(1, 1, 1, 0.22) : Theme.border
             scale: markMouse.pressed ? 0.9 : 1
@@ -1362,7 +1362,7 @@ FocusScope {
                 anchors.centerIn: parent
                 name: "home"
                 size: 13
-                color: mainMark.isMain ? Theme.base : (markHover.hovered ? tile.ink : tile.inkSoft)
+                color: mainMark.isMain ? Theme.base : ((markHover.hovered && !Ui.keysShown) ? tile.ink : tile.inkSoft)
             }
             HoverHandler {
                 id: markHover
@@ -1636,7 +1636,7 @@ FocusScope {
                     Layout.minimumWidth: 28
                     Layout.preferredHeight: 30
                     radius: Theme.radiusSmall
-                    color: pill ? Theme.accent : isChosen ? Theme.accentSoft : chipHover.hovered ? Qt.alpha(Theme.raised, 0.9) : Qt.alpha(Theme.raised, 0.45)
+                    color: pill ? Theme.accent : isChosen ? Theme.accentSoft : (chipHover.hovered && !Ui.keysShown) ? Qt.alpha(Theme.raised, 0.9) : Qt.alpha(Theme.raised, 0.45)
                     gradient: pill ? pillFill : null
                     border.color: pill ? "transparent" : isChosen ? Theme.accent : isInUse ? Qt.alpha(Theme.accent, 0.55) : Qt.alpha(Theme.border, 0.9)
                     border.width: 1
@@ -1679,7 +1679,7 @@ FocusScope {
                             "tnum": 1
                         }
                         strong: parent.isChosen
-                        color: parent.pill ? Theme.base : parent.isChosen ? Theme.accent : chipHover.hovered ? Theme.text : Theme.subtext
+                        color: parent.pill ? Theme.base : parent.isChosen ? Theme.accent : (chipHover.hovered && !Ui.keysShown) ? Theme.text : Theme.subtext
                     }
                     MouseArea {
                         id: chipMouse

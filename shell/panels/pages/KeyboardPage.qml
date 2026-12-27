@@ -135,7 +135,7 @@ FocusScope {
                         // Fills only (ADR 0200): the one typing takes the
                         // accent, the keyboard's a soft accent, the rest a
                         // quiet fill.
-                        color: on ? Theme.accent : cursor ? Theme.accentSoft : chipHover.hovered ? Theme.surface : Theme.raised
+                        color: on ? Theme.accent : cursor ? Qt.tint(Theme.raised, Theme.cursorFill) : (chipHover.hovered && !Ui.keysShown) ? Qt.tint(Theme.raised, Theme.glassHover) : Theme.raised
                         Behavior on color {
                             ColorAnimation {
                                 duration: Theme.motion
@@ -188,7 +188,7 @@ FocusScope {
                     width: addRow.implicitWidth + 28
                     height: 44
                     radius: Theme.radiusSmall
-                    color: cursor ? Theme.accentSoft : addHover.hovered ? Theme.surface : "transparent"
+                    color: cursor ? Theme.cursorFill : (addHover.hovered && !Ui.keysShown) ? Theme.glassHover : "transparent"
                     border.color: cursor ? "transparent" : Theme.border
                     border.width: Theme.borderWidth
                     Accessible.role: Accessible.Button

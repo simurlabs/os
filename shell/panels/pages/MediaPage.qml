@@ -183,7 +183,7 @@ FocusScope {
                         height: 28
                         radius: Theme.radiusSmall
                         // Fills only, as the do not disturb chips (ADR 0225).
-                        color: on ? Theme.accent : chipHover.hovered ? Theme.surface : Theme.raised
+                        color: on ? Theme.accent : (chipHover.hovered && !Ui.keysShown) ? Theme.surface : Theme.raised
                         Accessible.role: Accessible.RadioButton
                         Accessible.name: chip.modelData.identity + (chip.modelData.isPlaying ? ", playing" : "")
                         Accessible.checked: on
@@ -599,7 +599,7 @@ FocusScope {
         implicitWidth: 36
         implicitHeight: 28
         radius: Theme.radiusSmall
-        color: on ? Theme.accent : ocHover.hovered ? Theme.surface : Theme.raised
+        color: on ? Theme.accent : (ocHover.hovered && !Ui.keysShown) ? Theme.surface : Theme.raised
         Accessible.role: Accessible.CheckBox
         Accessible.name: label
         Accessible.checked: on

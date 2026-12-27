@@ -17,6 +17,18 @@ Singleton {
     // (ADR 0208): a panel opened by its key or from bar mode, or any key
     // pressed in it. A click opens it without them.
     property bool keysShown: false
+    // ADR 0346: one light at a time. A real pointer move (its place in the
+    // window changing, not a row sliding under a still pointer) hands the
+    // light back to the pointer.
+    property point lastPointer: Qt.point(-1, -1)
+    function pointerMoved(p) {
+        if (Math.abs(p.x - lastPointer.x) < 1 && Math.abs(p.y - lastPointer.y) < 1)
+            return;
+        const first = lastPointer.x < 0;
+        lastPointer = Qt.point(p.x, p.y);
+        if (!first)
+            keysShown = false;
+    }
     // The page a sub-page returns to with Esc, or "" to close.
     property string parentPage: ""
     property bool switcher: false
@@ -186,6 +198,7 @@ Singleton {
     function open(name, from) {
         if (pages.indexOf(name) < 0) return;
         root.keysShown = root.barMode;
+        root.lastPointer = Qt.point(-1, -1);
         root.barMode = false;
         root.switcher = false;
         root.parentPage = from || "";

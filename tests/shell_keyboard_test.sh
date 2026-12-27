@@ -83,7 +83,7 @@ ok("ADR 0227: the bar's panel holds only the answer (no rows, field, repeat, wai
 ok("ADR 0227: the line under the name says the key that switches",
    "KeyboardLogic.switchLine(count, Keyboard.switchLabel)" in bar and "KeyboardLogic.switchLabel(switchKey, catalogue.switches)" in kb)
 ok("ADR 0227: the layouts are chips, the one typing filled",
-   re.search(r"Repeater \{\s*model: Keyboard\.layouts", bar) is not None and "index === Keyboard.active" in bar and "on ? Theme.accent : cursor ? Theme.accentSoft" in bar)
+   re.search(r"Repeater \{\s*model: Keyboard\.layouts", bar) is not None and "index === Keyboard.active" in bar and "on ? Theme.accent : cursor ? Qt.tint(Theme.raised, Theme.cursorFill)" in bar)
 ok("ADR 0227: Left and Right move between chips, Enter or a click types with one",
    "Qt.Key_Left || k === Qt.Key_H" in bar and "Qt.Key_Return || k === Qt.Key_Enter" in bar and "Keyboard.use(i)" in bar and "root.pick(chip.index)" in bar)
 ok("ADR 0227: Keyboard.use types with a layout now, through hyprctl",

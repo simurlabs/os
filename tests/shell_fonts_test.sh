@@ -43,7 +43,7 @@ ok("0339: Enter, Space or a click sets it", "Fonts.set(f.family)" in fv and "Qt.
 ok("0339 (Saman): no key hints, no tabs, no preview card, no code-font choice",
    "KeyHints" not in fv and "Segmented" not in fv and "TabBar" not in fv and "preview" not in fv.lower() and '"mono"' not in fv)
 ok("0339 (Saman): no accent line at the row's start, a soft fill for the lit row",
-   "Theme.accentSoft" in fv and not re.search(r"width:\s*[0-9]+\s*\n\s*height: parent.height\s*\n\s*color: Theme.accent\b", fv))
+   "row.chosen ? Theme.cursorFill" in fv and not re.search(r"width:\s*[0-9]+\s*\n\s*height: parent.height\s*\n\s*color: Theme.accent\b", fv))
 ok("0339: Esc closes the menu, Backspace with no words goes back", "Ui.launcherOpen = false" in fv and 'k === Qt.Key_Backspace && field.text === ""' in fv and "root.back()" in fv)
 ok("0339: the lit row stays in sight", "function reveal()" in fv and "onAtChanged: Qt.callLater(root.reveal)" in fv)
 ok("0185: no number radius in the room", not re.search(r"^\s*radius: [0-9]", fv, re.M))

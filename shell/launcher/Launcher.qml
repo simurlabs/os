@@ -488,6 +488,7 @@ PanelWindow {
         win.zone = "search";
         // The keys' ring and hints show once a key moves (ADR 0208).
         Ui.keysShown = false;
+        Ui.lastPointer = Qt.point(-1, -1);
         field.text = "";
         refresh();
         // A page the menu opens on (Appearance, Keyboard) keeps the keys.
@@ -555,6 +556,8 @@ PanelWindow {
     Surface {
         id: card
         visible: win.open
+        // ADR 0346: a real pointer move hands the light back.
+        PointerWatch {}
         // Alone (SUPER+V, SUPER+.), the page without the strip of tabs.
         width: Math.min(Ui.menuAlone ? 876 : 980, win.width - 64)
         height: Math.min(600, win.height - 96)
@@ -678,7 +681,7 @@ PanelWindow {
                         width: ptabRow.implicitWidth + 28
                         height: 34
                         radius: height / 2
-                        color: ptab.on ? Theme.accentSoft : ptabMouse.containsMouse ? Qt.alpha(Theme.text, 0.06) : "transparent"
+                        color: ptab.on ? Theme.accentSoft : (ptabMouse.containsMouse && !Ui.keysShown) ? Qt.alpha(Theme.text, 0.06) : "transparent"
                         Accessible.role: Accessible.PageTab
                         Accessible.name: ptab.modelData[1]
                         Accessible.selected: ptab.on
@@ -1277,18 +1280,31 @@ PanelWindow {
                     cacheBuffer: 240
                     // One light glides from row to row instead of rows
                     // switching on (render thread: the highlight's y).
-                    highlightMoveDuration: Theme.motionFast
+                    // ADR 0346: it glides only once it stands on a row, so a
+                    // fresh list never draws it sliding down from the top.
+                    property bool glideOn: false
+                    // The row under the pointer: while it lights another
+                    // row, the keys' light steps aside (one light).
+                    property Item hoverRow: null
+                    readonly property bool pointerOn: hoverRow !== null && !hoverRow.sel
+                    onCountChanged: {
+                        glideOn = false;
+                        Qt.callLater(() => list.glideOn = true);
+                    }
+                    highlightMoveDuration: list.glideOn ? Theme.motionFast : 0
                     highlightMoveVelocity: -1
                     highlightResizeDuration: 0
                     highlightResizeVelocity: -1
                     highlightFollowsCurrentItem: true
                     highlight: Rectangle {
-                        color: Theme.raised
-                        radius: Theme.radiusInner
-                        // The keyboard's ring while the keys are on the
-                        // rows (ADR 0255).
-                        border.width: win.zone === "body" ? 2 : 0
-                        border.color: Theme.accent
+                        // ADR 0346: the keys' light is the pointer's glass,
+                        // no raised fill and no ring; gone while the
+                        // pointer has the light.
+                        color: Theme.cursorFill
+                        radius: Theme.radiusSmall
+                        border.width: 1
+                        border.color: Theme.cursorEdge
+                        opacity: Ui.keysShown || !list.pointerOn ? 1 : 0
                     }
                     delegate: Item {
                         id: row
@@ -1307,9 +1323,11 @@ PanelWindow {
 
                         Rectangle {
                             anchors.fill: parent
-                            radius: Theme.radiusInner
-                            visible: !row.sel && !row.header && rowHover.hovered
-                            color: Qt.rgba(Theme.raised.r, Theme.raised.g, Theme.raised.b, 0.55)
+                            radius: Theme.radiusSmall
+                            visible: !row.sel && !row.header && rowHover.hovered && !Ui.keysShown
+                            color: Theme.glassHover
+                            border.width: 1
+                            border.color: Theme.glassEdge
                         }
                         // A section's name over its rows, in sentence case,
                         // its count beside it in tabular figures.
@@ -1423,6 +1441,10 @@ PanelWindow {
                             id: rowHover
                             enabled: !row.header
                             cursorShape: Qt.PointingHandCursor
+                            onHoveredChanged: if (hovered)
+                                list.hoverRow = row
+                            else if (list.hoverRow === row)
+                                list.hoverRow = null
                         }
                         TapHandler {
                             id: rowTap

@@ -138,7 +138,7 @@ FocusScope {
                         width: rowsCol.width
                         height: 50
                         radius: Theme.radiusInner
-                        color: row.chosen ? Theme.accentSoft : rowMouse.containsMouse ? Qt.alpha(Theme.text, 0.05) : "transparent"
+                        color: row.chosen ? Theme.cursorFill : (rowMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
                         Accessible.role: Accessible.RadioButton
                         Accessible.name: row.modelData.family
                         Accessible.checked: row.used

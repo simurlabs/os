@@ -56,7 +56,8 @@ FocusScope {
     }
 
     Feel {
-        selected: root.selected || root.open
+        selected: root.selected
+        held: root.open
         busy: root.busy
     }
 

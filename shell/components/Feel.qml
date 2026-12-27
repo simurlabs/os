@@ -8,7 +8,8 @@ import qs.services
 //    1 px edge, lit from above by a finer line, and a soft light that
 //    follows the pointer across the row;
 //  - pressed: the glass a little deeper;
-//  - chosen by the keys: the accent's glass and edge, never the pointer's;
+//  - chosen by the keys: the same glass as the pointer's, shown only
+//    while the pointer rests (ADR 0346: one light at a time);
 //  - busy: a short line running along the row's foot while the system
 //    works (connecting, pairing), so waiting is never silent;
 //  - armed: a red fill when a second press would undo something.
@@ -16,6 +17,11 @@ import qs.services
 Item {
     id: root
     property bool selected: false
+    // A state that stays lit whatever has the light (a row held open).
+    property bool held: false
+    // ADR 0346: one light at a time. The keys' cursor shows only while the
+    // keys have the light; a real pointer move hands it to the pointer.
+    readonly property bool keyed: (selected && Ui.keysShown) || held
     property bool busy: false
     property bool armed: false
     // Kept for rows that set it (ADR 0297); every row wears the glass now.
@@ -37,7 +43,7 @@ Item {
     }
     // Where the pointer is on the row, for the list's glass to light.
     readonly property point pointer: hover.point.position
-    readonly property bool lit: hovered && !armed && !list
+    readonly property bool lit: hovered && !armed && !list && !Ui.keysShown
     anchors.fill: parent
     anchors.leftMargin: -8
     anchors.rightMargin: -8
@@ -45,6 +51,8 @@ Item {
 
     HoverHandler {
         id: hover
+        onPointChanged: if (hovered)
+            Ui.pointerMoved(hover.point.scenePosition)
     }
     TapHandler {
         id: press
@@ -57,17 +65,17 @@ Item {
         anchors.fill: parent
         // Softly rounded inside the square panel (ADR 0246).
         radius: Theme.radiusSmall
-        color: root.armed ? Theme.dangerSoft : root.selected ? Theme.cursorFill : root.list && root.hovered && press.pressed ? Theme.glassHover : root.lit && press.pressed ? Theme.glassPressed : root.lit ? Theme.glassHover : "transparent"
+        color: root.armed ? Theme.dangerSoft : root.keyed ? Theme.cursorFill : root.list && root.hovered && !Ui.keysShown && press.pressed ? Theme.glassHover : root.lit && press.pressed ? Theme.glassPressed : root.lit ? Theme.glassHover : "transparent"
         border.width: root.armed ? 0 : 1
-        border.color: root.selected ? Theme.cursorEdge : root.lit ? Theme.glassEdge : "transparent"
+        border.color: root.keyed ? Theme.cursorEdge : root.lit ? Theme.glassEdge : "transparent"
         Behavior on color {
             ColorAnimation {
-                duration: root.lit || root.selected ? Theme.glassIn : Theme.glassOut
+                duration: root.lit || root.keyed ? Theme.glassIn : Theme.glassOut
             }
         }
         Behavior on border.color {
             ColorAnimation {
-                duration: root.lit || root.selected ? Theme.glassIn : Theme.glassOut
+                duration: root.lit || root.keyed ? Theme.glassIn : Theme.glassOut
             }
         }
     }
@@ -79,7 +87,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         width: parent.width - 2 * Theme.radiusSmall
         height: 1
-        opacity: root.lit && !root.selected ? 1 : 0
+        opacity: (root.lit || root.keyed) ? 1 : 0
         gradient: Gradient {
             orientation: Gradient.Horizontal
             GradientStop {
@@ -97,7 +105,7 @@ Item {
         }
         Behavior on opacity {
             OpacityAnimator {
-                duration: root.lit ? Theme.glassIn : Theme.glassOut
+                duration: (root.lit || root.keyed) ? Theme.glassIn : Theme.glassOut
             }
         }
     }
@@ -107,7 +115,7 @@ Item {
         anchors.fill: parent
         anchors.margins: 1
         clip: true
-        opacity: root.lit && !root.selected && !Theme.reducedMotion ? 1 : 0
+        opacity: root.lit && !root.keyed && !Theme.reducedMotion ? 1 : 0
         Behavior on opacity {
             OpacityAnimator {
                 duration: root.lit ? Theme.glassIn : Theme.glassOut

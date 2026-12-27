@@ -311,7 +311,7 @@ FocusScope {
                         width: Math.min(parent.width, parent.height) - 6
                         height: width
                         radius: Theme.radiusSmall
-                        color: c.on ? Theme.cursorFill : (cellMouse.containsMouse ? Theme.glassHover : "transparent")
+                        color: c.on ? Theme.cursorFill : ((cellMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent")
                         border.width: c.on ? 1 : 0
                         border.color: Theme.cursorEdge
                     }

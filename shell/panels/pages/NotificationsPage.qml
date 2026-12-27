@@ -569,7 +569,7 @@ FocusScope {
                                 text: act.modelData.text
                                 small: true
                                 font.weight: Font.DemiBold
-                                color: act.modelData.text === "Copied" ? Theme.success : actMouse.containsMouse ? Theme.text : Theme.accent
+                                color: act.modelData.text === "Copied" ? Theme.success : (actMouse.containsMouse && !Ui.keysShown) ? Theme.text : Theme.accent
                             }
                         }
                         MouseArea {
@@ -706,7 +706,7 @@ FocusScope {
                     radius: Theme.radiusSmall
                     // Fills only: the one in use takes the accent, the
                     // keyboard's a soft accent, the rest a quiet fill.
-                    color: on ? Theme.accent : cursor ? Theme.accentSoft : dnd.selected || chipHover.hovered ? Theme.surface : Theme.raised
+                    color: on ? Theme.accent : cursor ? Qt.tint(Theme.raised, Theme.cursorFill) : dnd.selected || (chipHover.hovered && !Ui.keysShown) ? Qt.tint(Theme.raised, Theme.glassHover) : Theme.raised
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: modelData.text
                     Accessible.checked: on
