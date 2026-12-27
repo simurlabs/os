@@ -29,7 +29,7 @@ Rectangle {
     // ADR 0286: a well with a hairline; the chosen option a bright pill
     // that glides to the next choice. Chosen by the keyboard: a quiet warm
     // fill, no ring (ADR 0200 rule 3, ADR 0202).
-    color: apart ? "transparent" : (activeFocus && Ui.keysShown ? Theme.cursorFill : Qt.alpha(Theme.raised, 0.75))
+    color: apart ? "transparent" : (activeFocus && Ui.keysShown ? Qt.tint(Qt.alpha(Theme.raised, 0.75), Theme.glassHover) : Qt.alpha(Theme.raised, 0.75))
     border.width: apart ? 0 : 1
     border.color: Qt.alpha(Theme.border, 0.9)
     Behavior on color {
@@ -109,9 +109,9 @@ Rectangle {
                     visible: root.apart
                     anchors.fill: parent
                     radius: Theme.radiusSmall
-                    color: opt.chosen ? Theme.accent : (root.activeFocus && Ui.keysShown ? Theme.cursorFill : (hover.containsMouse && !Ui.keysShown) ? Qt.tint(Qt.alpha(Theme.raised, 0.75), Theme.glassHover) : Qt.alpha(Theme.raised, 0.75))
+                    color: opt.chosen ? Theme.accent : ((root.activeFocus && Ui.keysShown) || (hover.containsMouse && !Ui.keysShown)) ? Qt.tint(Qt.alpha(Theme.raised, 0.75), Theme.glassHover) : Qt.alpha(Theme.raised, 0.75)
                     border.width: opt.chosen ? 0 : 1
-                    border.color: (hover.containsMouse && !Ui.keysShown) ? Theme.glassEdge : Qt.alpha(Theme.border, 0.9)
+                    border.color: ((root.activeFocus && Ui.keysShown) || (hover.containsMouse && !Ui.keysShown)) ? Theme.glassEdge : Qt.alpha(Theme.border, 0.9)
                     Behavior on color {
                         ColorAnimation {
                             duration: Theme.motion / 2
