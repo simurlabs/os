@@ -34,10 +34,23 @@ FocusScope {
     // Waiting on the first list: never once it failed.
     readonly property bool reading: !Defaults.loaded && Defaults.listFailed === ""
 
+    // Opened from a kind of System's Default apps (ADR 0344): that kind's
+    // drawer opens at once, or as soon as the list has it.
+    property string wish: ""
     Component.onCompleted: {
         Defaults.failed = "";
+        root.wish = Ui.defaultsKind;
+        Ui.defaultsKind = "";
         Defaults.load();
-        Qt.callLater(root.refind);
+        Qt.callLater(root.grant);
+    }
+    function grant() {
+        if (root.wish !== "" && root.indexOf(root.wish) >= 0) {
+            const k = root.wish;
+            root.wish = "";
+            root.toggle(k);
+        } else
+            root.refind();
     }
 
     function toggle(kind) {
@@ -90,7 +103,9 @@ FocusScope {
                 it.head.say("Kept");
         }
         function onRowsChanged() {
-            if (!root.holds(root.Window.activeFocusItem))
+            if (root.wish !== "")
+                Qt.callLater(root.grant);
+            else if (!root.holds(root.Window.activeFocusItem))
                 Qt.callLater(root.refind);
         }
     }

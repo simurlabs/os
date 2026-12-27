@@ -1,16 +1,16 @@
-# ADR 0344: The Touchpad page, Enabled or Disabled, and the touchpad turned off
+# ADR 0344: The Touchpad page, Enabled or Disabled, the touchpad turned off, and Default apps as its own section
 
 - Status: proposed (2026-12-27)
 - Date: 2026-12-27
 - Builds on: ADR 0200 (how panels answer), ADR 0205 (the touchpad and mouse), ADR 0227 (Keyboard in the menu), ADR 0340 (the System tab), ADR 0342 (one Esc)
-- Changes: `shell/launcher/PointerView.qml` (new), `shell/launcher/KeyboardView.qml` (the pointer rows leave), `shell/launcher/Launcher.qml` (the `pointer` page), `shell/launcher/SystemView.qml` (the Touchpad tile), `shell/components/PanelRow.qml` and `shell/components/AppRow.qml` (the tick), `shell/components/Icons.js` (a touchpad icon), `shell/services/Pointer.qml` (`touchpadEnabled`), `crates/simurvan-cli/src/pointer_panel.rs` and `main.rs` (tap to click read by its Lua name; `--touchpad on|off`), tests
+- Changes: `shell/launcher/PointerView.qml` (new), `shell/launcher/KeyboardView.qml` (the pointer rows leave), `shell/launcher/Launcher.qml` (the `pointer` page), `shell/launcher/SystemView.qml` (the Touchpad tile), `shell/components/PanelRow.qml` and `shell/components/AppRow.qml` (the tick), `shell/components/Icons.js` (a touchpad icon), `shell/services/Pointer.qml` (`touchpadEnabled`), `shell/launcher/DefaultsView.qml` and `shell/services/Ui.qml` (a kind's drawer opened from System; System's row kept), `crates/simurvan-cli/src/pointer_panel.rs` and `main.rs` (tap to click read by its Lua name; `--touchpad on|off`), tests
 
 ## Context
 
 Keyboard held two subjects: typing (layouts, the switch, how a held key
 repeats) and, under them, the touchpad and the mouse. Someone looking for
 tap to click had to know to open Keyboard and scroll past the layouts.
-System's "Input and apps" named Keyboard, Default apps and Shortcuts, and
+System's "Input and apps" (now "Input", with Default apps its own section) named Keyboard, Default apps and Shortcuts, and
 nothing for the pointer.
 
 A kept change was said as the words "✓ Kept" in place of the row's value:
@@ -66,6 +66,30 @@ the whole page could stay empty.
    row; a mouse still works.
 7. **`pointer get` reads tap to click as `input:touchpad:tap_to_click`**,
    and the dashed name only when that one is not known.
+
+## Default apps is its own section (Saman)
+
+"Input and apps" mixed two subjects again: how you type and point, and
+which app opens what. Saman: Default apps gets a section of its own.
+
+- System's sections are now six: Connect, Look, **Input** (Keyboard,
+  Touchpad, Shortcuts), **Default apps**, Every day, Care. Default apps
+  wears the window-of-apps icon.
+- Its right column is the kinds `simurvan defaults list` reads (Web
+  browser, Terminal, Text editor, Files, Mail, PDF and documents, Images,
+  Video, Music, Archives), each with the app that opens it now as its
+  word, no word when none does, and a chevron. Nothing is made up: the
+  list not read yet, the section is one row, Default apps, the whole page.
+- Enter on a kind opens the Default apps page with that kind's drawer
+  already open, the keys on the app in use (`Ui.defaultsKind`, used once).
+  Backspace closes the drawer, then returns to System on the same section
+  and row (`Ui.systemSec`, `Ui.systemPick`, kept for any page System
+  opens). The full page stays as it was: every kind, any drawer.
+- The search finds each kind by its name and by "default", "app" and its
+  id ("browser", "terminal", "editor"), with its path: Default apps ›
+  Web browser.
+- The menu's look holds here too: the header is the name alone, no key
+  hints, a lit row is its soft fill alone.
 
 ## Consequences
 
