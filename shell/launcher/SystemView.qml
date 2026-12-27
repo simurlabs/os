@@ -3,7 +3,7 @@ import qs.services
 import qs.components
 
 // System, the menu's settings tab (ADR 0340): every setting in five calm
-// sections, four to a line, each a tile with its icon, its name, a word
+// sections side by side, each a column, each a tile with its icon, its name, a word
 // on how it stands now when the shell knows it, and a chevron when it
 // opens a page of the menu. The arrows move in the grid the way it is
 // drawn (Up and Down keep the column; the ends meet), Enter or Space
@@ -15,7 +15,6 @@ FocusScope {
     signal search(string words)
     implicitHeight: col.implicitHeight
 
-    readonly property int cols: 4
     function cap(s) {
         return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
     }
@@ -163,37 +162,28 @@ FocusScope {
         return out;
     }
     property int at: 0
-    // The column Up and Down hold to, through shorter lines, until Left
-    // or Right moves.
-    property int keepCol: -1
+    // The row Left and Right hold to, through shorter columns.
+    property int keepRow: -1
 
     function indexOf(si, ti) {
         return root.flat.findIndex(f => f.s === si && f.i === ti);
     }
-    // Up and Down: the same column in the line above or below, the last
-    // tile of a shorter line (the column kept for the next line); the top
-    // goes round to the bottom and back.
+    // Each section is a column (Saman, 2026-12-27). Up and Down walk
+    // the column, round at its ends; Left and Right go to the next
+    // column, on the same row or its last tile, round at the ends. The
+    // row is kept through shorter columns until Up or Down moves.
     function vertical(d) {
         const f = root.flat[root.at];
-        const per = root.cols;
         const n = root.sections[f.s].tiles.length;
-        const line = Math.floor(f.i / per);
-        if (root.keepCol < 0)
-            root.keepCol = f.i % per;
-        const want = root.keepCol;
-        const lines = Math.ceil(n / per);
-        if (line + d >= 0 && line + d < lines) {
-            root.at = root.indexOf(f.s, Math.min(n - 1, (line + d) * per + want));
-            return;
-        }
-        const s = (f.s + d + root.sections.length) % root.sections.length;
-        const m = root.sections[s].tiles.length;
-        const target = d > 0 ? want : (Math.ceil(m / per) - 1) * per + want;
-        root.at = root.indexOf(s, Math.min(m - 1, target));
+        root.keepRow = -1;
+        root.at = root.indexOf(f.s, (f.i + d + n) % n);
     }
     function horizontal(d) {
-        root.keepCol = -1;
-        root.at = (root.at + d + root.flat.length) % root.flat.length;
+        const f = root.flat[root.at];
+        if (root.keepRow < 0)
+            root.keepRow = f.i;
+        const s = (f.s + d + root.sections.length) % root.sections.length;
+        root.at = root.indexOf(s, Math.min(root.sections[s].tiles.length - 1, root.keepRow));
     }
     function open(id) {
         if (id.startsWith("page:"))
@@ -260,26 +250,27 @@ FocusScope {
             onTextChanged: if (text !== "")
                 root.search(text)
         }
-        Repeater {
-            model: root.sections
-            Column {
-                id: section
-                required property var modelData
-                required property int index
-                width: col.width
-                spacing: 8
-                Label {
-                    text: section.modelData.title
-                    small: true
-                    strong: true
-                    color: Theme.muted
-                    leftPadding: 4
-                }
-                Grid {
-                    id: grid
-                    columns: root.cols
-                    spacing: 8
-                    readonly property real tileWidth: Math.floor((col.width - spacing * (root.cols - 1)) / root.cols)
+        Row {
+            id: columns
+            width: col.width
+            spacing: 8
+            readonly property real colWidth: Math.floor((col.width - spacing * (root.sections.length - 1)) / root.sections.length)
+            Repeater {
+                model: root.sections
+                Column {
+                    id: section
+                    required property var modelData
+                    required property int index
+                    width: columns.colWidth
+                    spacing: 6
+                    Label {
+                        text: section.modelData.title
+                        small: true
+                        strong: true
+                        color: Theme.muted
+                        leftPadding: 4
+                        bottomPadding: 2
+                    }
                     Repeater {
                         model: section.modelData.tiles
                         Rectangle {
@@ -288,8 +279,8 @@ FocusScope {
                             required property int index
                             readonly property bool chosen: Ui.keysShown && root.flat[root.at] !== undefined && root.flat[root.at].s === section.index && root.flat[root.at].i === tile.index
                             readonly property bool page: tile.modelData.id.startsWith("page:") || tile.modelData.id.startsWith("menu:")
-                            width: grid.tileWidth
-                            height: 54
+                            width: section.width
+                            height: 52
                             radius: Theme.radiusInner
                             color: tile.chosen ? Theme.accentSoft : mouse.containsMouse ? Qt.alpha(Theme.raised, 0.9) : Qt.alpha(Theme.raised, 0.45)
                             border.width: 1
@@ -305,24 +296,24 @@ FocusScope {
                             Rectangle {
                                 id: chip
                                 anchors.left: parent.left
-                                anchors.leftMargin: 12
+                                anchors.leftMargin: 8
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 32
-                                height: 32
+                                width: 26
+                                height: 26
                                 radius: Theme.radiusSmall
                                 color: tile.chosen ? Theme.accent : Qt.alpha(Theme.text, 0.06)
                                 Icon {
                                     anchors.centerIn: parent
                                     name: tile.modelData.icon
-                                    size: 17
+                                    size: 15
                                     color: tile.chosen ? Theme.accentInk : Theme.subtext
                                 }
                             }
                             Column {
                                 anchors.left: chip.right
-                                anchors.leftMargin: 11
+                                anchors.leftMargin: 8
                                 anchors.right: chevron.visible ? chevron.left : parent.right
-                                anchors.rightMargin: 8
+                                anchors.rightMargin: 2
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 1
                                 Label {
@@ -341,16 +332,16 @@ FocusScope {
                                     elide: Text.ElideRight
                                 }
                             }
-                            // A page of the menu opens behind it (its own, or Appearance, Keyboard,
-                            // Default apps).
+                            // A page of the menu opens behind it (its own, or
+                            // Appearance, Keyboard, Default apps).
                             Icon {
                                 id: chevron
                                 visible: tile.page
                                 anchors.right: parent.right
-                                anchors.rightMargin: 10
+                                anchors.rightMargin: 6
                                 anchors.verticalCenter: parent.verticalCenter
                                 name: Ui.rightToLeft ? "chevron-left" : "chevron-right"
-                                size: 15
+                                size: 12
                                 color: tile.chosen ? Theme.accent : Theme.muted
                             }
                             MouseArea {
@@ -359,7 +350,7 @@ FocusScope {
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
                                 onClicked: {
-                                    root.keepCol = -1;
+                                    root.keepRow = -1;
                                     root.at = root.indexOf(section.index, tile.index);
                                     root.open(tile.modelData.id);
                                 }

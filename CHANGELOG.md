@@ -6,7 +6,7 @@ versioning: [SemVer](https://semver.org).
 ## [Unreleased]
 
 ### Changed (The System tab; ADR 0340)
-- The menu's Settings tab is now System: every setting as a tile in five sections (Connect, Look, Input and apps, Every day, Care), with a word on how it stands now and a chevron where it opens more. Bar is a small screen you click or arrow to move the bar; Security, Updates and Fix a problem gather their actions in one place. The arrows walk the grid, Enter opens, typing searches.
+- The menu's Settings tab is now System: every setting as a tile in five side-by-side columns (Connect, Look, Input and apps, Every day, Care), with a word on how it stands now and a chevron where it opens more. Bar is a small screen you click or arrow to move the bar; Security, Updates and Fix a problem gather their actions in one place. The arrows walk the grid, Enter opens, typing searches.
 
 ### Added (The pickers, and one Esc; ADR 0342)
 - Clipboard, Emoji and the new Symbols are pickers: SUPER+V and SUPER+. open them alone, Tab goes to the next. Symbols has the half-space, guillemets, the Persian comma and question mark, arrows, dashes and signs; Enter types one, Shift+Enter copies it.

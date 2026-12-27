@@ -17,7 +17,7 @@ index, not as a place to change your computer.
 
 1. **Settings is System.** The tab is named System, and choosing it opens
    its grid as a page of the card, as Install does.
-2. **Five sections, four tiles to a line.** Connect (Wi-Fi, Bluetooth,
+2. **Five sections, side by side, each a column.** Connect (Wi-Fi, Bluetooth,
    Sound, Display), Look (Bar, Appearance, Themes), Input and apps
    (Keyboard, Default apps, Shortcuts), Every day (Power, Notifications,
    Date and time, Security), Care (Updates, About, Fix a problem). A
@@ -32,9 +32,10 @@ index, not as a place to change your computer.
    (Simurvan update, earlier systems, firmware, time from the network)
    and Fix a problem (the four restarts and the health check) are short
    lists of the menu's own actions. Back from each is System.
-4. **The keys.** The arrows move in the grid as drawn (mirrored right to
-   left); Up and Down keep their column through shorter lines and the
-   ends meet; Enter or Space opens. A letter goes to System's search,
+4. **The keys.** Up and Down walk a column, round at its ends; Left and
+   Right go to the next column as drawn (mirrored right to left), on the
+   same row or a shorter column's last tile, the row kept, round at the
+   ends; Enter or Space opens. A letter goes to System's search,
    and its words to the menu's search, which finds every setting; with
    the words gone the grid is back. Backspace goes back, Esc closes the
    menu (ADR 0342).
