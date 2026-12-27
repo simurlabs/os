@@ -146,12 +146,13 @@ FocusScope {
         } else if (event.key === Qt.Key_Delete) {
             root.forget();
         } else if (event.key === Qt.Key_Escape) {
+            // The question it asks goes first; else Esc closes (ADR 0342).
             if (root.clearing)
                 root.clearing = false;
-            else if (field.text !== "")
-                field.text = "";
             else
-                root.back();
+                Ui.launcherOpen = false;
+        } else if (event.key === Qt.Key_Backspace && field.text === "") {
+            root.back();
         } else
             return;
         event.accepted = true;

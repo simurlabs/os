@@ -553,7 +553,7 @@
   {
    "id": "menu:emoji",
    "title": "Emoji",
-   "words": "emoji emojis smiley smileys emoticon face faces symbols",
+   "words": "emoji emojis smiley smileys emoticon face faces",
    "icon": "smile",
    "group": "tools",
    "key": [
@@ -563,6 +563,14 @@
    "bind": "period",
    "do": "shell:menu emoji",
    "keys": "tools"
+  },
+  {
+   "id": "menu:symbols",
+   "title": "Symbols",
+   "words": "symbols symbol half-space zwnj guillemet arrows dash ellipsis degree maths signs",
+   "icon": "type",
+   "group": "tools",
+   "do": "shell:menu symbols"
   },
   {
    "id": "shell:shelf",

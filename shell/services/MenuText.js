@@ -805,8 +805,6 @@ function greeting(hour) {
 // exactly one tab. The tab a group opens in, "" when none holds it.
 const tabs = [
     { id: "apps", title: "Apps", icon: "layout-grid", groups: ["apps"] },
-    { id: "clipboard", title: "Clipboard", icon: "clipboard", groups: [] },
-    { id: "emoji", title: "Emoji", icon: "smile", groups: [] },
     { id: "settings", title: "Settings", icon: "settings", groups: ["setup", "style", "projects", "update"] },
     { id: "install", title: "Install", icon: "download", groups: ["install"] },
     { id: "power", title: "Power", icon: "power", groups: ["system"] }
@@ -919,7 +917,6 @@ function zoneKey(key, s) {
             return { rail: railMove(s.rail, s.tabs, key) };
         if (key === "enter" || key === "space") return { pick: railMove(s.rail, s.tabs, "") };
         if (key === "right") return { zone: "body" };
-        if (key === "escape") return { zone: "search" };
         return null;
     }
     if (zone === "body") {
@@ -946,8 +943,10 @@ function zoneKey(key, s) {
 // Backspace.
 function keyOwner(s) {
     const rail = s.zone === "rail";
+    // Esc closes the whole menu, from any place in it (ADR 0342).
+    if (s.name === "escape") return { owner: "close" };
     if (s.slider) return { owner: "slider" };
-    if (rail && s.page && (s.name === "tab" || s.name === "backtab" || s.name === "escape" || s.name === "right"))
+    if (rail && s.page && (s.name === "tab" || s.name === "backtab" || s.name === "right"))
         return { owner: "zone", act: { zone: "search" } };
     if (!s.ctrl && !s.alt) {
         const act = zoneKey(s.name, s);
@@ -982,8 +981,13 @@ var keys = [
     { key: ["SHIFT", "Enter"], title: "A setting found: its panel" },
     { key: ["Enter"], title: "A setting typed, as brightness 40: do it" },
     { key: ["ALT", "1–6"], title: "An app used most" },
-    { key: ["Backspace"], title: "Erase; with no words, back" },
-    { key: ["Esc"], title: "Clear, back, then close" },
+    { key: ["CTRL", "1–4"], title: "A tab of the strip" },
+    { key: ["Backspace"], title: "Erase; with no words, back one level" },
+    { key: ["Esc"], title: "Close the menu, from any page" },
+    { key: ["Tab"], title: "Pickers: the next picker" },
+    { key: ["SHIFT", "Tab"], title: "Pickers: the picker before" },
+    { key: ["Enter"], title: "Symbols: type the one chosen" },
+    { key: ["SHIFT", "Enter"], title: "Symbols: copy the one chosen" },
     { key: ["←→"], title: "Install: section before, after" },
     { key: ["Space"], title: "Install: add or remove the one chosen" },
     { key: ["Enter"], title: "Install: in its sheet, go ahead" },
@@ -1005,3 +1009,18 @@ var keys = [
     { key: ["CTRL", "←→"], title: "Emoji: group before, after" },
     { key: ["CTRL", "1–6"], title: "Emoji: skin tone" }
 ];
+
+// The pickers (ADR 0342): the pages SUPER+V and SUPER+. open alone, with
+// Tab and Shift+Tab between them. `page` is the one open; the next one
+// the given way, round at the ends; "" for a page that is not a picker.
+var pickers = ["clipboard", "emoji", "symbols"];
+function nextPicker(page, step) {
+    const at = pickers.indexOf(page);
+    if (at < 0) return "";
+    const n = pickers.length;
+    return pickers[(at + step + n) % n];
+}
+// Ctrl+1 to Ctrl+9: the tab of that number, -1 for none (ADR 0342).
+function tabOfDigit(digit, tabs) {
+    return digit >= 1 && digit <= tabs ? digit - 1 : -1;
+}

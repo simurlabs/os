@@ -951,7 +951,7 @@ const homed = groups.map(g => tabs.filter(t => t.groups.indexOf(g) >= 0).length)
 // ADR 0341: the switches and the tools live in the Shelf, in no tab.
 const shelved = ["switches", "tools"];
 ok("0245: every group of actions.json lives in exactly one tab (ADR 0341: the shelf groups in none)", groups.length > 0 && groups.every((g, i) => homed[i] === (shelved.indexOf(g) >= 0 ? 0 : 1)) && tabs.every(t => t.groups.every(g => groups.indexOf(g) >= 0)));
-ok("0245: the tabs, in order", tabs.map(t => t.title).join() === "Apps,Clipboard,Emoji,Settings,Install,Power" && tabOf("style") === "settings" && tabOf("system") === "power" && tabOf("switches") === "" && tabOf("nope") === "");
+ok("0245: the tabs, in order (ADR 0342: Clipboard and Emoji are pickers)", tabs.map(t => t.title).join() === "Apps,Settings,Install,Power" && tabOf("style") === "settings" && tabOf("system") === "power" && tabOf("switches") === "" && tabOf("nope") === "");
 const rows = tabRows("settings", g => g === "setup" ? [{ id: "a", title: "A" }] : g === "style" ? [{ id: "b", title: "B" }, { id: "c", title: "C" }] : [], g => g.toUpperCase());
 ok("0245: a tab lists its groups as sections, empty ones left out", rows.map(r => r.kind === "Header" ? "#" + r.title + r.count : r.id).join() === "#SETUP1,a,#STYLE2,b,c");
 ok("0245: a tab of one group has no section name", tabRows("install", g => [{ id: "x" }], g => g).map(r => r.id).join() === "x" && tabRows("nope", g => [], g => g).length === 0);
@@ -985,7 +985,7 @@ ok("0255: Tab and Shift+Tab move from every place", ["search", "body", "rail"].e
 const R = (key, rail) => zoneKey(key, { zone: "rail", rail: rail, tabs: 5, atStart: false });
 ok("0255: in the tabs Up and Down choose, never past an end", R("down", 0).rail === 1 && R("up", 1).rail === 0 && R("up", 0).rail === 0 && R("down", 4).rail === 4 && R("home", 3).rail === 0 && R("end", 1).rail === 4);
 ok("0255: Settings, Install and Power open by Enter or Space", R("enter", 1).pick === 1 && R("space", 3).pick === 3 && R("enter", 4).pick === 4 && R("space", 9).pick === 4);
-ok("0255: from the tabs the arrow inward goes to the rows, Esc to the search", R("right", 2).zone === "body" && R("escape", 2).zone === "search" && R("left", 2) === null);
+ok("0255: from the tabs the arrow inward goes to the rows (ADR 0342: Esc closes, in keyOwner)", R("right", 2).zone === "body" && R("escape", 2) === null && R("left", 2) === null);
 ok("0255: typing in the tabs goes to the search field", R("a", 2) === null && R("", 2) === null);
 const B = (key, atStart) => zoneKey(key, { zone: "body", rail: 0, tabs: 5, atStart: atStart });
 ok("0255: on the rows Space opens the one chosen", B("space", false).activate === true);
@@ -1006,7 +1006,7 @@ ok("0255: a letter types, Tab walks, Ctrl+J is the view", K({ types: true }).own
 ok("0255: typing on the strip with a page open closes the page and searches", K({ zone: "rail", page: true, types: true }).owner === "type" && K({ zone: "rail", page: true, types: true }).closePage === true && K({ zone: "rail", page: true, erases: true }).closePage === true);
 ok("0255: typing on the strip with no page open keeps the menu as it is", K({ zone: "rail", types: true }).owner === "type" && K({ zone: "rail", types: true }).closePage === false && K({ zone: "rail", erases: true }).owner === "type");
 ok("0255: Backspace edits the search from the strip only; under the search the view takes it", K({ erases: true }).owner === "view" && K({ zone: "search", erases: true }).owner === "view");
-ok("0255: with a page open, Tab, Shift+Tab, Esc and the arrow inward go back into the page", ["tab", "backtab", "escape", "right"].every(n => K({ zone: "rail", page: true, name: n }).act.zone === "search") && K({ zone: "rail", page: true, name: "escape", ctrl: true }).act.zone === "search");
+ok("0255: with a page open, Tab, Shift+Tab and the arrow inward go back into the page; Esc closes (ADR 0342)", ["tab", "backtab", "right"].every(n => K({ zone: "rail", page: true, name: n }).act.zone === "search") && K({ zone: "rail", page: true, name: "escape" }).owner === "close" && K({ zone: "rail", page: true, name: "escape", ctrl: true }).owner === "close");
 ok("0255: with a page open the strip still walks its tabs", K({ zone: "rail", page: true, name: "down", rail: 1 }).act.rail === 2 && K({ zone: "rail", page: true, name: "enter", rail: 3 }).act.pick === 3);
 ')
 MT=$ROOT/shell/components/MenuTab.qml
@@ -1016,7 +1016,7 @@ check "ADR 0255: Tab no longer steps a row (it walks the places); Ctrl+J/K still
 check "ADR 0255: each tab of the strip takes the keys, with the accent ring" bash -c 'grep -qF "activeFocusOnTab: true" "$1" && grep -qF "property bool ring: activeFocus" "$1" && grep -qF "visible: root.ring" "$1" && grep -qF "ring: win.zone === \"rail\" && win.railAt === index" "$2" && grep -qF "border.color: Theme.accent" "$1" && grep -qF "Accessible.focusable: true" "$1"' _ "$MT" "$LA"
 check "ADR 0255: the strip answers its keys, and a tab reached by Tab from a page holds them" bash -c 'grep -qF "id: railTabs" "$1" && grep -qF "Keys.onPressed: event => win.railKey(event)" "$1" && grep -qF "win.zone = \"rail\";" "$1" && grep -qF "const t = railTabs.itemAt(win.railAt);" "$1"' _ "$LA"
 check "ADR 0255: the search pill, the rows and the tiles show where the keys are" bash -c 'grep -qF "border.width: win.zone === \"search\" && (win.searching || Ui.keysShown)" "$1" && grep -qF "border.width: win.zone === \"body\" ? 2 : 0" "$1" && grep -qF "selected: win.homeAt === index && win.zone !== \"rail\"" "$1" && grep -qF "selected: app.index === win.current && win.zone !== \"rail\"" "$1"' _ "$LA"
-check "ADR 0255: Ctrl+Tab moves between the tabs from a page inside the card too" bash -c 'grep -qF "if (Ui.menuAlone || Ui.menuPage === \"\" || !(event.modifiers & Qt.ControlModifier)" "$1"' _ "$LA"
+check "ADR 0255: Ctrl+Tab moves between the tabs from a page inside the card too (ADR 0342: alone, Tab goes between the pickers)" bash -c 'grep -qF "if (!ctrl || !tab)" "$1" && grep -qF "PickerKeys {" "$1"' _ "$LA"
 check "ADR 0255: the pages Back is a Tab stop, Enter or Space presses it" bash -c 'grep -qF "activeFocusOnTab: root.tabStop" "$1" && grep -qF "FocusRing {}" "$1" && grep -qF "event.key === Qt.Key_Space" "$1" && [[ $(grep -c "label: \"Back to the menu\"; tabStop: true" "$2" "$3" | grep -c ":1") -eq 2 ]]' _ "$ROOT/shell/components/IconButton.qml" "$ROOT/shell/launcher/AppearanceView.qml" "$ROOT/shell/launcher/InstallView.qml"
 check "ADR 0255: the menu's keys are pressed in CI (menu_keys_test.sh)" grep -qF 'bash tests/menu_keys_test.sh' "$ROOT/.github/workflows/ci.yml"
 check "ADR 0256: the bar's cells are pointed at in CI (bar_cell_test.sh)" grep -qF 'bash tests/bar_cell_test.sh' "$ROOT/.github/workflows/ci.yml"

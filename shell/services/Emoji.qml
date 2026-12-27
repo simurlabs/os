@@ -97,6 +97,22 @@ Singleton {
         Ui.launcherOpen = false;
         typer.restart();
     }
+    // A mark from Symbols (ADR 0342): typed or copied as it is, never kept
+    // among the emoji used lately.
+    function typeText(t) {
+        if (!t)
+            return;
+        typer.text = t;
+        Ui.launcherOpen = false;
+        typer.restart();
+    }
+    function copyText(t) {
+        if (t)
+            Clipboard.copy({
+                type: "text",
+                text: t
+            });
+    }
     function copy(it) {
         if (!it)
             return;

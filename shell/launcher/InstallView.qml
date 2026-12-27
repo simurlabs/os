@@ -238,11 +238,12 @@ FocusScope {
         const k = event.key;
         if (!fromField && root.walk(event))
             return;
+        // Esc closes the whole menu (ADR 0342); Backspace in an empty
+        // search goes back one level.
         if (k === Qt.Key_Escape) {
-            if (field.text !== "")
-                field.text = "";
-            else
-                root.back();
+            Ui.launcherOpen = false;
+        } else if (fromField && k === Qt.Key_Backspace && field.text === "") {
+            root.back();
         } else if (fromField && (k === Qt.Key_Down || k === Qt.Key_Up)) {
             // From the field the keys go down to the button of the row
             // chosen; Up from the first row's comes back.
@@ -266,6 +267,8 @@ FocusScope {
             root.moveSection(Ui.rightToLeft ? -step : step);
         } else if (k === Qt.Key_Return || k === Qt.Key_Enter || (!fromField && k === Qt.Key_Space))
             root.act(root.rows[root.sel]);
+        else if (!fromField && k === Qt.Key_Backspace && field.text === "")
+            root.back();
         else if (!fromField && (root.types(event) || k === Qt.Key_Backspace)) {
             // Typing anywhere on the page goes to the field.
             field.input.forceActiveFocus();

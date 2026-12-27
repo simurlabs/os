@@ -163,15 +163,15 @@ ShellRoot {
             Qt.callLater(() => shellRoot.polkitHere = true);
         }
         // A page inside the menu: appearance (ADR 0195).
-        // Clipboard and Emoji open alone, without the menu (ADR 0330); the
-        // same key again closes them.
+        // The pickers, Clipboard, Emoji and Symbols, open alone, without
+        // the menu (ADR 0330, 0342); the same key again closes them.
         function menu(page: string): void {
             // The switches and the tools live in the Shelf (ADR 0341).
             if (page === "switches" || page === "tools") {
                 Ui.openShelf(Ui.screenInUse(), true);
                 return;
             }
-            const alone = page === "clipboard" || page === "emoji";
+            const alone = page === "clipboard" || page === "emoji" || page === "symbols";
             if (alone && Ui.launcherOpen && Ui.menuAlone && Ui.menuPage === page) {
                 Ui.launcherOpen = false;
                 return;

@@ -128,12 +128,13 @@ FocusScope {
             else
                 Emoji.type(root.cur.item);
         } else if (event.key === Qt.Key_Escape) {
+            // The tones open over it go first; else Esc closes (ADR 0342).
             if (root.tones)
                 root.tones = false;
-            else if (field.text !== "")
-                field.text = "";
             else
-                root.back();
+                Ui.launcherOpen = false;
+        } else if (event.key === Qt.Key_Backspace && field.text === "") {
+            root.back();
         } else
             return;
         event.accepted = true;

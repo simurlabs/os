@@ -16,19 +16,20 @@
 #   - the Install page: Space installs the app chosen, Tab walks Back, the
 #     search field and each app's button, Up and Down carry the keys to the
 #     next app's button in the same press, as soon as the page opens, Enter
-#     there installs it, Esc goes back;
+#     there installs it, Backspace with no words goes back (ADR 0342);
 #   - the Install page's search (ADR 0258): typing anywhere on it lands in
 #     its field; the list's apps first, then From the repositories without
 #     the list's own again; Down from the field reaches the first row's
 #     button, Down again a package's; Enter asks about it in the sheet,
 #     Enter there confirms, Esc calls it off, offline Enter changes
-#     nothing; Esc clears the words, then goes back; Left and Right walk
+#     nothing; Esc closes the whole menu, Backspace erases the words,
+#     then goes back (ADR 0342); Left and Right walk
 #     the sections to Installed by you;
 #   - Default apps (ADR 0259): Up and Down (J, K) walk the kinds, Enter
 #     or Space opens a kind's apps with the keys on the one in use, Enter
 #     on another chooses it and the keys come back to the kind, a kind with
-#     no app offers Install searched for it, Esc closes the drawer, then
-#     goes back;
+#     no app offers Install searched for it, Backspace closes the drawer,
+#     then goes back, Esc closes the whole menu (ADR 0342);
 #   - a small menu of the menu's own parts (AppTile, the Sound LiveTile,
 #     MenuTab) driven by its own key decision (MenuText.keyOwner): Tab
 #     carries one ring from the rows to the strip, a tile chosen while the
@@ -114,7 +115,7 @@ EOF
 cat >"$work/imports/qs/services/Ui.qml" <<'EOF'
 pragma Singleton
 import QtQuick
-QtObject { property bool keysShown: false; property bool rightToLeft: false; property string installWords: "" }
+QtObject { property bool keysShown: false; property bool rightToLeft: false; property string installWords: ""; property bool launcherOpen: true }
 EOF
 cat >"$work/imports/qs/services/Installs.qml" <<'EOF'
 pragma Singleton
@@ -525,19 +526,25 @@ Item {
             tryVerify(() => f().isKind === true && f().kind === "browser", 3000, "the keys are back on the kind");
             keyClick(Qt.Key_Space);
             compare(v.drawer, "browser", "Space opens it too");
-            keyClick(Qt.Key_Escape);
-            compare(v.drawer, "", "Esc closes the drawer");
+            // ADR 0342: Backspace goes back one level, Esc closes the menu.
+            keyClick(Qt.Key_Backspace);
+            compare(v.drawer, "", "Backspace closes the drawer");
             tryVerify(() => f().isKind === true && f().kind === "browser", 3000);
             compare(host.defaultsBacks, 0, "and does not go back yet");
+            Ui.launcherOpen = true;
+            keyClick(Qt.Key_Escape);
+            verify(!Ui.launcherOpen, "Esc closes the whole menu");
+            compare(host.defaultsBacks, 0, "without a step back first");
+            Ui.launcherOpen = true;
             keyClick(Qt.Key_J);
             keyClick(Qt.Key_Return);
             compare(v.drawer, "mail");
             tryVerify(() => f().isInstall === true, 3000, "a kind with no app: the keys on Install");
             keyClick(Qt.Key_Return);
             compare(host.installWords, ["mail"], "Install, searched for the kind");
-            keyClick(Qt.Key_Escape);
-            keyClick(Qt.Key_Escape);
-            compare(host.defaultsBacks, 1, "Esc again goes back");
+            keyClick(Qt.Key_Backspace);
+            keyClick(Qt.Key_Backspace);
+            compare(host.defaultsBacks, 1, "Backspace again goes back");
             defaultsLoader.active = false;
         }
         // A kind split between apps: Enter on the app checked sets every
@@ -618,8 +625,8 @@ Item {
             compare(Installs.added.join(), "go", "Enter on it installs that app");
             keyClick(Qt.Key_Up);
             compare(v.Window.activeFocusItem.index, 0, "Up carries them back");
-            keyClick(Qt.Key_Escape);
-            compare(host.installBacks, 1, "Esc from a button goes back");
+            keyClick(Qt.Key_Backspace);
+            compare(host.installBacks, 1, "Backspace from a button, no words, goes back (ADR 0342)");
             // From the page itself, opened again: Space and Enter install
             // the app chosen, Space on Back goes back.
             installLoader.active = false;
@@ -693,18 +700,23 @@ Item {
             keyClick(Qt.Key_Escape);
             Installs.online = true;
             wait(0);
-            // Esc clears the words, the next goes back.
+            // ADR 0342: Esc closes the whole menu, words or not; the words
+            // erase with Backspace, and the page stays while there are any.
+            Ui.launcherOpen = true;
             keyClick(Qt.Key_Escape);
-            compare(v.words, "", "Esc clears the words");
-            compare(host.installBacks, backs, "and stays");
+            verify(!Ui.launcherOpen, "Esc closes the menu");
+            Ui.launcherOpen = true;
+            while (v.words !== "")
+                keyClick(Qt.Key_Backspace);
+            compare(host.installBacks, backs, "erasing the words stays");
             // With no words, Right walks the sections to Installed by you.
             keyClick(Qt.Key_Right);
             compare(v.current, "browsers");
             keyClick(Qt.Key_Right);
             compare(v.current, "mine", "then Installed by you");
             compare(v.rows.map(r => r.kind).join(), "mine");
-            keyClick(Qt.Key_Escape);
-            compare(host.installBacks, backs + 1, "then Esc goes back");
+            keyClick(Qt.Key_Backspace);
+            compare(host.installBacks, backs + 1, "then Backspace, no words, goes back");
             installLoader.active = false;
         }
         function test_9_the_sheet_shows_every_name_and_why_it_cannot() {

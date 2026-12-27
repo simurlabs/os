@@ -186,7 +186,8 @@ Singleton {
         remember(it.id);
         Ui.launcherOpen = false;
         const [kind, name] = [it.id.slice(0, it.id.indexOf(":")), it.id.slice(it.id.indexOf(":") + 1)];
-        if (kind === "menu") { Ui.launcherOpen = true; Ui.menuPage = name; return; }
+        // A picker found by the search opens alone, as its key does (ADR 0342).
+        if (kind === "menu") { Ui.menuAlone = MenuText.pickers.indexOf(name) >= 0; Ui.launcherOpen = true; Ui.menuPage = name; return; }
         // An app that runs in a terminal opens in the terminal chosen in
         // Default apps (ADR 0259); the shell's own start ignores Terminal=.
         if (kind === "app" && it.entry.runInTerminal) Quickshell.execDetached(["simurvan", "defaults", "launch", it.entry.id]);

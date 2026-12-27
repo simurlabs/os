@@ -134,7 +134,11 @@ FocusScope {
     Keys.onPressed: event => {
         const k = event.key;
         Ui.keysShown = true;
+        // Esc closes the whole menu, from any page (ADR 0342); Backspace
+        // goes back one level: the drawer, then the page.
         if (k === Qt.Key_Escape) {
+            Ui.launcherOpen = false;
+        } else if (k === Qt.Key_Backspace) {
             if (root.drawer !== "")
                 root.closeTyping();
             else
@@ -174,7 +178,7 @@ FocusScope {
         const f = root.Window.activeFocusItem;
         const h = [];
         if (search.input.activeFocus)
-            h.push(["↑↓", "Language"], ...(langs.picked >= 0 ? [["←→", "Layout"], ["Enter", "Add"]] : []), ["Esc", "Close the list"]);
+            h.push(["↑↓", "Language"], ...(langs.picked >= 0 ? [["←→", "Layout"], ["Enter", "Add"]] : []), ["Backspace", "Close the list"]);
         else if (f === typingRow)
             h.push(["Enter", root.drawer === "" ? "Languages" : "Close the list"]);
         else if (f && f.isLayout) {
@@ -184,8 +188,10 @@ FocusScope {
             h.push(["Enter", "Turn " + (f.on ? "off" : "on")]);
         else if (f && f.steps)
             h.push(["←→", "Change"], ...(f === speedRow && Pointer.speed !== 0 ? [["Enter", "Normal"]] : []));
+        // Backspace goes back one level, Esc closes the menu (ADR 0342).
         if (!search.input.activeFocus)
-            h.push(["Esc", "Back"]);
+            h.push(["Backspace", root.drawer !== "" ? "Close the list" : "Back"]);
+        h.push(["Esc", "Close the menu"]);
         return h;
     }
     readonly property string speedWord: Pointer.speed === 0 ? "Normal" : Pointer.speed > 0 ? "Faster +" + Pointer.speed : "Slower −" + (-Pointer.speed)
@@ -266,6 +272,11 @@ FocusScope {
                         // the arrow moves the way they are drawn (ADR 0255).
                         langs.at = KeyboardLogic.step(langs.cur, (k === Qt.Key_Right) !== root.LayoutMirroring.enabled ? 1 : -1, lang.layouts.length);
                     } else if (k === Qt.Key_Escape) {
+                        Ui.keysShown = true;
+                        Ui.launcherOpen = false;
+                    } else if (k === Qt.Key_Backspace && search.text === "") {
+                        // Words in the search erase; with none, back one
+                        // level (ADR 0342).
                         Ui.keysShown = true;
                         root.closeTyping();
                     } else
@@ -570,7 +581,8 @@ FocusScope {
         Accessible.name: Keyboard.titleOf(layout) + (typing ? ", typing now" : "")
         Keys.onPressed: event => {
             const many = Keyboard.layouts.length > 1;
-            if ((event.key === Qt.Key_Delete || event.key === Qt.Key_Backspace) && many) {
+            // Delete only: Backspace is back (ADR 0342).
+            if (event.key === Qt.Key_Delete && many) {
                 if (row.armed) {
                     row.armed = false;
                     root.change("Removed " + Keyboard.titleOf(row.layout), () => Keyboard.remove(row.place));
