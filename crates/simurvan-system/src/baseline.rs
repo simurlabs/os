@@ -2245,7 +2245,10 @@ config 0644 /usr/share/simurvan/fwupd/lvfs.conf /etc/fwupd/remotes.d/lvfs.conf
         let t = old_machine();
         let r = t.path();
         let s = Script::default()
-            .code("checkupdates --nocolor", 2)
+            .code(
+                "env CHECKUPDATES_DB=/tmp/checkup-db-0 checkupdates --nocolor",
+                2,
+            )
             .out("pacman -Slq", "fzf\n");
         let m = machine(r, s);
         let opts = crate::update::Options {
@@ -2545,7 +2548,10 @@ config 0644 /usr/share/simurvan/fwupd/lvfs.conf /etc/fwupd/remotes.d/lvfs.conf
         let t = old_machine();
         let r = t.path();
         dropped_machine(r, &["old-tool"], &[]);
-        let script = Script::default().code("checkupdates --nocolor", 2);
+        let script = Script::default().code(
+            "env CHECKUPDATES_DB=/tmp/checkup-db-0 checkupdates --nocolor",
+            2,
+        );
         let m = machine(r, script);
         let opts = crate::update::Options {
             dry_run: true,

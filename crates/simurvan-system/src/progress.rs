@@ -1,0 +1,474 @@
+//! What an update is doing, as lines a reader takes apart (ADR 0338).
+//!
+//! Off unless [`enable`] was called (`simurvan update --progress`, which
+//! the Updates panel runs). Each step is one line on standard output,
+//! `simurvan-progress {json}`, between pacman's own lines; a terminal run
+//! prints none. The download and the install are watched from the side,
+//! never from pacman's words: the download by the package files growing
+//! in pacman's caches, the install by the `[ALPM]` lines pacman writes to
+//! its log as each package is done, which are English in every locale.
+
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+/// The word every progress line starts with.
+pub const PREFIX: &str = "simurvan-progress ";
+
+static ON: AtomicBool = AtomicBool::new(false);
+/// How many packages the transaction is expected to touch.
+static EXPECTED: AtomicUsize = AtomicUsize::new(0);
+
+/// The packages the watched transaction finished, in order.
+static TOUCHED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The packages the watched transaction finished.
+#[must_use]
+pub fn touched() -> Vec<String> {
+    TOUCHED.lock().map(|t| t.clone()).unwrap_or_default()
+}
+
+/// The package that holds the desktop shell (and every other Simurvan
+/// file): when an update changes it, the shell starts again on it.
+pub const SHELL_PACKAGE: &str = "simurvan";
+
+/// Why the new system needs a restart to be the one running, or none
+/// (ADR 0338): only for what nothing short of a restart brings in. A new
+/// kernel (`kernel`: the running one's modules are gone), new processor
+/// microcode (`microcode`: loaded only at boot), or a new NVIDIA driver
+/// (`graphics`: its kernel module and its libraries must match, and the
+/// module in use cannot be replaced while the desktop draws with it).
+/// Everything else starts new the next time it starts: an app when it is
+/// opened again, the shell at once, the desktop at the next login.
+#[must_use]
+pub fn reboot_reason(kernel: bool, touched: &[String]) -> Option<&'static str> {
+    if kernel {
+        return Some("kernel");
+    }
+    if touched
+        .iter()
+        .any(|p| p == "intel-ucode" || p == "amd-ucode")
+    {
+        return Some("microcode");
+    }
+    if touched.iter().any(|p| p.starts_with("nvidia")) {
+        return Some("graphics");
+    }
+    None
+}
+
+/// The update's last line, when progress is on: whether a restart is
+/// needed and why ([`reboot_reason`]), and whether the shell was changed.
+pub fn finish(kernel: bool) {
+    if !enabled() {
+        return;
+    }
+    let t = touched();
+    line(
+        &serde_json::json!({
+            "step": "done",
+            "reboot": reboot_reason(kernel, &t),
+            "shell": t.iter().any(|p| p == SHELL_PACKAGE),
+        })
+        .to_string(),
+    );
+}
+
+/// The transaction touches `n` packages, as far as is known before it.
+pub fn expect(n: usize) {
+    EXPECTED.store(n, Ordering::SeqCst);
+}
+
+/// Print progress lines from now on.
+pub fn enable() {
+    ON.store(true, Ordering::SeqCst);
+}
+
+/// Whether progress lines are printed.
+#[must_use]
+pub fn enabled() -> bool {
+    ON.load(Ordering::SeqCst)
+}
+
+/// One step of an update.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    /// The package lists are being brought up to date.
+    Sync,
+    /// So many bytes of the packages are downloaded, of so many.
+    Download { done: u64, total: u64 },
+    /// The snapshot from before the update is being taken.
+    Snapshot,
+    /// So many packages are installed (or removed), of so many; the last.
+    Install {
+        done: usize,
+        total: usize,
+        package: String,
+    },
+    /// The new system is being checked.
+    Check,
+}
+
+impl Step {
+    /// The step as its line, without the prefix.
+    #[must_use]
+    pub fn json(&self) -> String {
+        match self {
+            Self::Sync => serde_json::json!({ "step": "sync" }),
+            Self::Download { done, total } => {
+                serde_json::json!({ "step": "download", "done": done, "total": total })
+            }
+            Self::Snapshot => serde_json::json!({ "step": "snapshot" }),
+            Self::Install {
+                done,
+                total,
+                package,
+            } => serde_json::json!({
+                "step": "install", "done": done, "total": total, "package": package
+            }),
+            Self::Check => serde_json::json!({ "step": "check" }),
+        }
+        .to_string()
+    }
+}
+
+/// Say `step`, when progress is on.
+pub fn step(step: &Step) {
+    if enabled() {
+        line(&step.json());
+    }
+}
+
+/// One progress line, flushed at once (the reader shows it as it comes).
+pub fn line(json: &str) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{PREFIX}{json}");
+    let _ = out.flush();
+}
+
+/// A package the update downloads: its file's name and its size.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Incoming {
+    pub name: String,
+    pub file: String,
+    pub size: u64,
+}
+
+/// What `pacman -Sp --print-format '%n %s %l'` prints, taken apart: one
+/// package a line, its name, size in bytes and location (the file's name
+/// is the location's last part). Lines that are not that are skipped.
+#[must_use]
+pub fn parse_incoming(text: &str) -> Vec<Incoming> {
+    text.lines()
+        .filter_map(|l| {
+            let mut p = l.split_whitespace();
+            let (name, size, loc) = (p.next()?, p.next()?, p.next()?);
+            if p.next().is_some() {
+                return None;
+            }
+            let size = size.parse().ok()?;
+            let file = loc.rsplit('/').next()?.to_owned();
+            (!file.is_empty()).then(|| Incoming {
+                name: name.to_owned(),
+                file,
+                size,
+            })
+        })
+        .collect()
+}
+
+/// How much of `incoming` is downloaded into `caches`: a file in a cache
+/// counts whole; one still coming counts what pacman has written of it,
+/// in its `download-*` directory as `FILE.part` (never more than the
+/// file's size).
+#[must_use]
+pub fn downloaded(incoming: &[Incoming], caches: &[PathBuf]) -> u64 {
+    let parts: Vec<PathBuf> = caches
+        .iter()
+        .filter_map(|c| std::fs::read_dir(c).ok())
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_dir()
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("download-"))
+        })
+        .collect();
+    incoming
+        .iter()
+        .map(|i| {
+            if caches.iter().any(|c| c.join(&i.file).is_file()) {
+                return i.size;
+            }
+            let part = format!("{}.part", i.file);
+            parts
+                .iter()
+                .find_map(|d| std::fs::metadata(d.join(&part)).ok())
+                .map_or(0, |m| m.len().min(i.size))
+        })
+        .sum()
+}
+
+/// A package pacman finished, from one line of its log: `[ALPM] upgraded
+/// NAME (...)`, and the same for installed, removed, downgraded and
+/// reinstalled. Any other line is not one.
+#[must_use]
+pub fn alpm_done(line: &str) -> Option<&str> {
+    let rest = line.split("[ALPM] ").nth(1)?;
+    let mut words = rest.split_whitespace();
+    let verb = words.next()?;
+    if !matches!(
+        verb,
+        "upgraded" | "installed" | "removed" | "downgraded" | "reinstalled"
+    ) {
+        return None;
+    }
+    words.next()
+}
+
+/// A watch on one step, from a thread of its own; it stops (and its last
+/// reading is said) when dropped.
+#[derive(Debug)]
+pub struct Watch {
+    stop: Arc<AtomicBool>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+/// How often a watch looks.
+const EVERY: Duration = Duration::from_millis(250);
+
+fn spawn(mut look: impl FnMut() + Send + 'static) -> Watch {
+    let stop = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&stop);
+    let thread = std::thread::spawn(move || {
+        while !seen.load(Ordering::SeqCst) {
+            look();
+            std::thread::sleep(EVERY);
+        }
+        look();
+    });
+    Watch {
+        stop,
+        thread: Some(thread),
+    }
+}
+
+/// Watch the download of `incoming` into `caches`; `None` when progress
+/// is off or nothing is to come.
+#[must_use]
+pub fn watch_download(incoming: Vec<Incoming>, caches: Vec<PathBuf>) -> Option<Watch> {
+    let total: u64 = incoming.iter().map(|i| i.size).sum();
+    if !enabled() || incoming.is_empty() {
+        return None;
+    }
+    let mut last = None;
+    Some(spawn(move || {
+        let done = downloaded(&incoming, &caches);
+        if last != Some(done) {
+            last = Some(done);
+            step(&Step::Download { done, total });
+        }
+    }))
+}
+
+/// Watch pacman's log at `log` from where it ends now, for the packages
+/// [`expect`]ed (more when more come); `None` when progress is off.
+#[must_use]
+pub fn watch_install(log: &Path) -> Option<Watch> {
+    if !enabled() {
+        return None;
+    }
+    let total = EXPECTED.load(Ordering::SeqCst);
+    let log = log.to_path_buf();
+    let mut from = std::fs::metadata(&log).map_or(0, |m| m.len());
+    let mut done = 0usize;
+    step(&Step::Install {
+        done,
+        total,
+        package: String::new(),
+    });
+    Some(spawn(move || {
+        let Ok(text) = std::fs::read(&log) else {
+            return;
+        };
+        let Ok(start) = usize::try_from(from) else {
+            return;
+        };
+        if text.len() <= start {
+            return;
+        }
+        let new = String::from_utf8_lossy(&text[start..]);
+        // Only whole lines: a line still being written waits.
+        let Some(end) = new.rfind('\n') else {
+            return;
+        };
+        let mut last = None;
+        for l in new[..end].lines() {
+            if let Some(p) = alpm_done(l) {
+                done += 1;
+                last = Some(p.to_owned());
+                if let Ok(mut t) = TOUCHED.lock() {
+                    t.push(p.to_owned());
+                }
+            }
+        }
+        from += u64::try_from(end + 1).unwrap_or(0);
+        if let Some(package) = last {
+            step(&Step::Install {
+                done,
+                total: total.max(done),
+                package,
+            });
+        }
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(
+        clippy::expect_used,
+        reason = "a test fails loudly when its temp dir cannot be made"
+    )]
+    use super::*;
+
+    #[test]
+    fn a_step_is_one_line_of_json() {
+        assert_eq!(Step::Sync.json(), r#"{"step":"sync"}"#);
+        let d: serde_json::Value =
+            serde_json::from_str(&Step::Download { done: 5, total: 9 }.json()).expect("json");
+        assert_eq!(d["step"], "download");
+        assert_eq!(d["done"], 5);
+        assert_eq!(d["total"], 9);
+        let i: serde_json::Value = serde_json::from_str(
+            &Step::Install {
+                done: 2,
+                total: 3,
+                package: "mesa".into(),
+            }
+            .json(),
+        )
+        .expect("json");
+        assert_eq!(i["package"], "mesa");
+    }
+
+    #[test]
+    fn incoming_is_taken_from_pacman_print() {
+        let got = parse_incoming(
+            "mesa 23456 https://mirror/core/os/x86_64/mesa-1-1-x86_64.pkg.tar.zst\n\
+             local 10 file:///var/cache/pacman/pkg/local-1-any.pkg.tar.zst\n\
+             garbage\n\
+             nosize abc https://x/y\n",
+        );
+        assert_eq!(
+            got,
+            vec![
+                Incoming {
+                    name: "mesa".into(),
+                    file: "mesa-1-1-x86_64.pkg.tar.zst".into(),
+                    size: 23456
+                },
+                Incoming {
+                    name: "local".into(),
+                    file: "local-1-any.pkg.tar.zst".into(),
+                    size: 10
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn downloaded_counts_whole_files_and_parts() {
+        let t = std::env::temp_dir().join(format!("simurvan-progress-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        std::fs::create_dir_all(t.join("download-abc")).expect("dir");
+        std::fs::write(t.join("a.pkg"), vec![0; 3]).expect("a");
+        std::fs::write(t.join("download-abc/b.pkg.part"), vec![0; 40]).expect("b");
+        let inc = vec![
+            Incoming {
+                name: "a".into(),
+                file: "a.pkg".into(),
+                size: 100,
+            },
+            Incoming {
+                name: "b".into(),
+                file: "b.pkg".into(),
+                size: 30,
+            },
+            Incoming {
+                name: "c".into(),
+                file: "c.pkg".into(),
+                size: 7,
+            },
+        ];
+        // a: whole (its size, not what is on disk); b: its part, never past
+        // its size; c: nothing yet.
+        assert_eq!(downloaded(&inc, std::slice::from_ref(&t)), 130);
+        let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn a_restart_only_for_what_needs_one() {
+        let t = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(reboot_reason(true, &[]), Some("kernel"));
+        assert_eq!(reboot_reason(false, &t(&["amd-ucode"])), Some("microcode"));
+        assert_eq!(
+            reboot_reason(false, &t(&["intel-ucode"])),
+            Some("microcode")
+        );
+        assert_eq!(
+            reboot_reason(false, &t(&["mesa", "nvidia-utils"])),
+            Some("graphics")
+        );
+        assert_eq!(
+            reboot_reason(false, &t(&["nvidia-580xx-utils"])),
+            Some("graphics")
+        );
+        // The desktop, the shell, systemd, Mesa and apps start new on their
+        // own: no restart.
+        assert_eq!(
+            reboot_reason(
+                false,
+                &t(&["hyprland", "simurvan", "systemd", "mesa", "firefox"])
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn a_finished_package_is_read_from_the_log() {
+        assert_eq!(
+            alpm_done("[2026-12-27T03:40:00+0330] [ALPM] upgraded mesa (1-1 -> 2-1)"),
+            Some("mesa")
+        );
+        assert_eq!(
+            alpm_done("[2026-12-27T03:40:00+0330] [ALPM] installed fzf (0.5-1)"),
+            Some("fzf")
+        );
+        assert_eq!(
+            alpm_done("[2026-12-27T03:40:00+0330] [ALPM] removed old (1-1)"),
+            Some("old")
+        );
+        assert_eq!(
+            alpm_done("[2026-12-27T03:40:00+0330] [ALPM] transaction started"),
+            None
+        );
+        assert_eq!(
+            alpm_done("[2026-12-27T03:40:00+0330] [PACMAN] upgraded x"),
+            None
+        );
+    }
+}

@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (An update you can watch; ADR 0338)
+- Updates you can watch (ADR 0338): the panel says how big an update is and what each package changes, shows the step it is on with a bar (bytes downloaded, packages installed), and asks for a restart only after a new kernel, microcode or NVIDIA driver, with Later and Restart now. The shell starts again on its new files after the update, `simurvan restart shell` restarts it by hand, and Hyprland's config is read again after every transaction, so the "module not found" error after an update is gone.
+
 ### Fixed (The notification corner never leaves the screen; ADR 0336)
 
 - On a small screen the notification corner shows the decks that fit and counts the rest in its line; a deck of tall cards shows what fits and a line to the centre; the card you are answering always stays in view; a leading kana middle dot or Syriac mark no longer picks the text's direction.

@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "UpdateLogic.js" as Fmt
 
 // Updates and earlier systems (ADR 0210). `simurvan update --dry-run
 // --json` lists the upgrades without root; updating, listing the earlier
@@ -12,7 +13,9 @@ import Quickshell.Io
 Singleton {
     id: root
 
-    property var packages: []          // [{ name, from, to }]
+    property var packages: []          // [{ name, from, to, added, dropped, size }]
+    property var also: []              // [{ name, size }]: what comes along (ADR 0338)
+    property real download: 0          // bytes the update downloads, 0 when unknown
     property bool checking: false
     property bool checked: false
     property date checkedAt: new Date(0)
@@ -21,6 +24,16 @@ Singleton {
     property bool updating: false
     property string progress: ""       // the last line the update printed
     property bool restart: false       // a new kernel or an earlier system waits for a restart
+    // ADR 0338: what the update is doing, from its `simurvan-progress` lines.
+    // step: "", "sync", "download", "snapshot", "install", "check".
+    property string step: ""
+    property real stepDone: 0          // bytes downloaded, or packages installed
+    property real stepTotal: 0
+    property string stepPackage: ""    // the package installed last
+    // Why the new system needs a restart (`kernel`, `microcode`,
+    // `graphics`, or "" for none); `restartLater` once "Later" was chosen.
+    property string rebootWhy: ""
+    property bool restartLater: false
 
     property var snapshots: []         // [{ number, date, kind, pre, description }], newest first
     property bool snapshotsLoaded: false
@@ -81,9 +94,40 @@ Singleton {
             return;
         root.error = "";
         root.progress = "";
+        root.step = "";
+        root.stepDone = 0;
+        root.stepTotal = 0;
+        root.stepPackage = "";
         root.updating = true;
         updater.running = true;
     }
+    // ADR 0338: the restart a new kernel, microcode or graphics driver
+    // waits for, now or later.
+    function restartNow() {
+        Quickshell.execDetached(["systemctl", "reboot"]);
+    }
+    function later() {
+        root.restartLater = true;
+    }
+    // One progress line (`simurvan-progress {json}`) read into the step;
+    // false when the line is not one.
+    function readProgress(line) {
+        const p = Fmt.progressOf(line);
+        if (p === null)
+            return false;
+        if (p.step === "done") {
+            root.rebootWhy = p.reboot || "";
+            root.shellChanged = p.shell === true;
+            return true;
+        }
+        root.step = p.step;
+        root.stepDone = p.done || 0;
+        root.stepTotal = p.total || 0;
+        if (p.package)
+            root.stepPackage = p.package;
+        return true;
+    }
+    property bool shellChanged: false
     function loadSnapshots() {
         if (loadingSnapshots)
             return;
@@ -126,7 +170,10 @@ Singleton {
             }
             root.checkedAt = new Date();
             try {
-                root.packages = JSON.parse(checkOut.text).packages || [];
+                const got = JSON.parse(checkOut.text);
+                root.packages = got.packages || [];
+                root.also = got.also || [];
+                root.download = got.download || 0;
                 root.checked = true;
             } catch (e) {
                 root.error = "Could not read the list of updates";
@@ -135,10 +182,10 @@ Singleton {
     }
     Process {
         id: updater
-        command: ["pkexec", "simurvan", "update", "-y"]
+        command: ["pkexec", "simurvan", "update", "-y", "--progress"]
         stdout: SplitParser {
             onRead: line => {
-                if (line.trim() !== "")
+                if (!root.readProgress(line) && line.trim() !== "")
                     root.progress = line.trim();
             }
         }
@@ -147,7 +194,6 @@ Singleton {
         }
         onExited: code => {
             root.updating = false;
-            const said = root.progress + "\n" + updErr.text;
             // pkexec: 126 the password was not given, 127 not allowed.
             if (code === 126 || code === 127) {
                 root.error = "Not allowed: the password was not given";
@@ -157,12 +203,27 @@ Singleton {
                 root.error = root.lastLine(updErr.text, "The update stopped; nothing was changed");
                 return;
             }
-            if (/reboot|restart/i.test(said))
+            // ADR 0338: a restart only when the update says one is needed.
+            if (root.rebootWhy !== "") {
                 root.restart = true;
+                root.restartLater = false;
+            }
+            root.step = "";
             root.packages = [];
+            root.also = [];
+            root.download = 0;
             root.done("updated");
             root.check();
+            // The shell's own files changed: it starts again on them, once
+            // the update is over (never during it: the update runs under it).
+            if (root.shellChanged && root.rebootWhy === "")
+                shellAgain.restart();
         }
+    }
+    Timer {
+        id: shellAgain
+        interval: 1500
+        onTriggered: Quickshell.execDetached(["simurvan", "restart", "shell"])
     }
     Process {
         id: lister

@@ -187,9 +187,14 @@ enum Command {
         #[arg(long, requires = "recover")]
         reboot_if_needed: bool,
         /// With --dry-run: the upgrades as JSON, for the Updates panel
-        /// (ADR 0210).
+        /// (ADR 0210), each with its download size (ADR 0338).
         #[arg(long, requires = "dry_run")]
         json: bool,
+        /// Say each step as a line the Updates panel reads (`simurvan-progress
+        /// {json}`): the download in bytes, each package installed, and at
+        /// the end whether a restart is needed (ADR 0338).
+        #[arg(long, conflicts_with = "dry_run")]
+        progress: bool,
     },
     /// Make an earlier snapshot the whole system again, from the next boot.
     /// The current system is kept and can be restored. Needs root.
@@ -262,6 +267,10 @@ enum Command {
     /// and time (ADR 0218).
     #[command(subcommand)]
     System(SystemCmd),
+    /// Start a part of the desktop again (ADR 0338): `simurvan restart
+    /// shell` after an update, or when the shell misbehaves.
+    #[command(subcommand)]
+    Restart(RestartCmd),
     /// Firmware versions and updates from the device makers, through
     /// fwupd: nothing is asked of the LVFS until you say yes (ADR 0221).
     #[command(subcommand)]
@@ -319,6 +328,19 @@ enum EmojiCmd {
         #[arg(long = "layout")]
         layouts: Vec<String>,
     },
+}
+
+#[derive(Debug, Clone, Copy, Subcommand)]
+enum RestartCmd {
+    /// The desktop shell (bar, panels, notifications, menu), with
+    /// Hyprland's config read again first, so an error it kept goes too.
+    Shell,
+    /// Wi-Fi, off and on again.
+    Wifi,
+    /// Bluetooth, off and on again.
+    Bluetooth,
+    /// Sound (`PipeWire` and `WirePlumber`).
+    Sound,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1001,6 +1023,45 @@ fn monitors(c: MonitorsCmd) -> ExitCode {
     }
 }
 
+/// `simurvan update`, its arguments taken apart.
+fn update(c: Command) -> ExitCode {
+    match c {
+        Command::Update {
+            recover: true,
+            reboot_if_needed,
+            ..
+        } => sys_cmds::recover(reboot_if_needed),
+        Command::Update {
+            progress: true,
+            yes,
+            file,
+            add,
+            state_only,
+            ..
+        } => {
+            simurvan_system::progress::enable();
+            sys_cmds::update(false, yes, file, add, state_only)
+        }
+        Command::Update {
+            retry_pending: true,
+            file,
+            ..
+        } => sys_cmds::retry_pending(file),
+        Command::Update {
+            json: true, file, ..
+        } => sys_cmds::update_json(file),
+        Command::Update {
+            dry_run,
+            yes,
+            file,
+            add,
+            state_only,
+            ..
+        } => sys_cmds::update(dry_run, yes, file, add, state_only),
+        _ => ExitCode::from(EXIT_USAGE),
+    }
+}
+
 /// `simurvan rollback`, its arguments taken apart.
 fn rollback(c: Command) -> ExitCode {
     let Command::Rollback {
@@ -1066,27 +1127,7 @@ fn main() -> ExitCode {
         Command::NightLight { state } => shell_cmds::night_light(state),
         Command::Project(c) => project(c),
         Command::Apps(c) => apps_cmd(c),
-        Command::Update {
-            recover: true,
-            reboot_if_needed,
-            ..
-        } => sys_cmds::recover(reboot_if_needed),
-        Command::Update {
-            retry_pending: true,
-            file,
-            ..
-        } => sys_cmds::retry_pending(file),
-        Command::Update {
-            json: true, file, ..
-        } => sys_cmds::update_json(file),
-        Command::Update {
-            dry_run,
-            yes,
-            file,
-            add,
-            state_only,
-            ..
-        } => sys_cmds::update(dry_run, yes, file, add, state_only),
+        c @ Command::Update { .. } => update(c),
         c @ Command::Rollback { .. } => rollback(c),
         Command::Boot(BootCmd::Backup) => sys_cmds::boot_backup(),
         Command::Boot(BootCmd::Check) => sys_cmds::boot_check(),
@@ -1109,6 +1150,7 @@ fn main() -> ExitCode {
         Command::Bluetooth(BluetoothCmd::Agent) => bt_agent::run(),
         Command::Drives(DrivesCmd::Watch) => drives::run(),
         Command::System(c) => system(c),
+        Command::Restart(c) => restart(c),
         Command::Firmware(c) => firmware(c),
         Command::Here { show, program } => here::run(show, &program),
         Command::Clip(c) => clip(c),
@@ -2546,6 +2588,17 @@ fn firmware(c: FirmwareCmd) -> ExitCode {
         FirmwareCmd::Refresh => firmware_panel::refresh(),
         FirmwareCmd::Update { device, yes } => firmware_panel::update(&device, yes),
     }
+}
+
+/// `simurvan restart ...` (ADR 0338): the System panel's own restarts.
+fn restart(c: RestartCmd) -> ExitCode {
+    use system_panel::Action;
+    system_panel::act(&match c {
+        RestartCmd::Shell => Action::ShellRestart,
+        RestartCmd::Wifi => Action::WifiRestart,
+        RestartCmd::Bluetooth => Action::BluetoothRestart,
+        RestartCmd::Sound => Action::SoundRestart,
+    })
 }
 
 fn system(c: SystemCmd) -> ExitCode {

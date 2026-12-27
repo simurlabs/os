@@ -29,6 +29,7 @@
 //! that recovery undoes.
 
 use crate::journal::{self, Entry, Phase};
+use crate::progress;
 use crate::{Error, Exec, Machine, boot, fallback, layout, snapper, state};
 use std::path::{Path, PathBuf};
 
@@ -246,6 +247,7 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
     let (installs, base) = if opts.state_only {
         (Vec::new(), Vec::new())
     } else {
+        progress::step(&progress::Step::Sync);
         sync_for(m, &opts.add, true)?;
         // The base packages a fresh install has and this machine lacks
         // (ADR 0222), from the databases just synced: in the upgrade's own
@@ -254,7 +256,10 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
         // Every package before the snapshot: a download that fails (a cache
         // without a signature and the archive down too) stops here, with no
         // snapshot to clean up and nothing changed (ADR 0019).
-        download(m, &opts.add, &base)?;
+        let watch = watch_download(m, &opts.add, &base);
+        let fetched = download(m, &opts.add, &base);
+        drop(watch);
+        fetched?;
         // What the transaction installs, while nothing has changed yet: a
         // kept kernel directory of a release that comes back is moved out
         // of pacman's way just before it runs (modules::stash_for).
@@ -288,6 +293,7 @@ pub fn run<E: Exec>(m: &Machine<E>, opts: &Options) -> Result<Outcome, Error> {
     // hangup are held (ADR 0120, ADR 0154): before pacman they stop the update cleanly,
     // after it the update is carried to its verdict in this run.
     let ctrl_c = crate::interrupt::hold();
+    progress::step(&progress::Step::Snapshot);
     let upgrade = opts.add.is_empty() && !opts.state_only;
     let done = protect(m, &pass).and_then(|first| match &first {
         // A held-back retry is a second transaction: not after a Ctrl+C
@@ -604,7 +610,10 @@ fn pacman_with_kept<E: Exec>(
         warn_lone_pre(m, pre);
         return Err(e);
     }
+    let watch = progress::watch_install(&m.path(PACMAN_LOG));
     let ran = m.exec.live("env", args);
+    drop(watch);
+    progress::step(&progress::Step::Check);
     // Before anything reads the result: a kept directory pacman did not
     // replace goes back where it was (the undo, if one follows, starts
     // from the system as pacman left it, kept modules in place).
@@ -888,6 +897,47 @@ fn download<E: Exec>(m: &Machine<E>, add: &[String], base: &[String]) -> Result<
     Ok(())
 }
 
+/// pacman's package caches (`pacman-conf CacheDir`), or its default.
+fn caches<E: Exec>(m: &Machine<E>) -> Vec<String> {
+    m.exec.output("pacman-conf", &["CacheDir"]).map_or_else(
+        |_| vec!["/var/cache/pacman/pkg/".to_owned()],
+        |o| {
+            o.lines()
+                .map(|l| l.trim().to_owned())
+                .filter(|l| !l.is_empty())
+                .collect()
+        },
+    )
+}
+
+/// The download watched (ADR 0338): what the transaction brings, each
+/// with its size, from `pacman -Sp`, against pacman's caches. Only while
+/// progress is on: nothing extra runs otherwise. What cannot be read
+/// leaves the download unwatched, never stopped.
+fn watch_download<E: Exec>(
+    m: &Machine<E>,
+    add: &[String],
+    base: &[String],
+) -> Option<progress::Watch> {
+    if !progress::enabled() {
+        return None;
+    }
+    let mut args = if add.is_empty() {
+        let mut print = vec!["-Sup"];
+        print.extend(targets(add, base).into_iter().skip(1));
+        print
+    } else {
+        let mut print = vec!["-Sp"];
+        print.extend(targets(add, base));
+        print
+    };
+    args.extend(["--print-format", "%n %s %l"]);
+    let list = progress::parse_incoming(&m.exec.output("pacman", &args).ok()?);
+    progress::expect(list.len());
+    let caches = caches(m).iter().map(|c| m.path(c)).collect();
+    progress::watch_download(list, caches)
+}
+
 /// What [`download`] says when [`PACMAN_FETCH`] is not installed.
 fn missing_fetch_warning() -> String {
     format!(
@@ -924,15 +974,7 @@ fn incoming<E: Exec>(
     };
     args.extend(["--print-format", "%n %l"]);
     let list = m.exec.output("pacman", &args)?;
-    let caches: Vec<String> = m.exec.output("pacman-conf", &["CacheDir"]).map_or_else(
-        |_| vec!["/var/cache/pacman/pkg/".to_owned()],
-        |o| {
-            o.lines()
-                .map(|l| l.trim().to_owned())
-                .filter(|l| !l.is_empty())
-                .collect()
-        },
-    );
+    let caches = caches(m);
     let mut out = Vec::new();
     for line in list.lines() {
         let Some((name, loc)) = line.trim().split_once(' ') else {
@@ -2229,7 +2271,8 @@ fn private_dir(dir: &Path) -> Result<(), Error> {
 /// `NAME (new)` ([`NEW`]), then those it removes (ADR 0223), each as
 /// `NAME (dropped)` ([`DROPPED`]).
 fn pending<E: Exec>(m: &Machine<E>) -> Result<Outcome, Error> {
-    let mut list: Vec<String> = match m.exec.output("checkupdates", &["--nocolor"]) {
+    let db = format!("CHECKUPDATES_DB={}", checkup_db(m));
+    let mut list: Vec<String> = match m.exec.output("env", &[&db, "checkupdates", "--nocolor"]) {
         Ok(out) => out
             .lines()
             .map(str::trim)
@@ -2246,6 +2289,60 @@ fn pending<E: Exec>(m: &Machine<E>) -> Result<Outcome, Error> {
     } else {
         Outcome::Pending(list)
     })
+}
+
+/// Where `checkupdates` keeps its copy of the package databases for this
+/// user (`/tmp/checkup-db-UID`), named so the sizes are read from the same
+/// copy ([`sizes`], ADR 0338).
+fn checkup_db<E: Exec>(m: &Machine<E>) -> String {
+    let uid = std::fs::read_to_string(m.path("/proc/self/status"))
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find_map(|l| l.strip_prefix("Uid:"))
+                .and_then(|v| v.split_whitespace().nth(1).map(str::to_owned))
+        })
+        .unwrap_or_else(|| "0".into());
+    format!("/tmp/checkup-db-{uid}")
+}
+
+/// Each package a dry run lists (`list`, as [`run`] gives it) with what it
+/// downloads, in bytes, and every package it brings along that is not
+/// there yet (ADR 0338): `pacman -Sp` against the copy of the databases
+/// the dry run read, without root. A package pacman cannot size is left
+/// out; nothing here fails the dry run.
+#[must_use]
+pub fn sizes<E: Exec>(m: &Machine<E>, list: &[String]) -> Vec<(String, u64)> {
+    let names: Vec<&str> = list
+        .iter()
+        .filter(|l| !l.ends_with(DROPPED))
+        .filter_map(|l| l.split_whitespace().next())
+        .collect();
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let db = checkup_db(m);
+    let mut args = vec![
+        "-Sp",
+        "--dbpath",
+        db.as_str(),
+        "--logfile",
+        "/dev/null",
+        "--print-format",
+        "%n %s",
+    ];
+    args.extend(names);
+    m.exec
+        .output("pacman", &args)
+        .map(|out| {
+            out.lines()
+                .filter_map(|l| {
+                    let (n, s) = l.trim().split_once(' ')?;
+                    Some((n.to_owned(), s.trim().parse().ok()?))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// How a dry run marks a base package the update adds (ADR 0222): a fresh
@@ -5164,10 +5261,13 @@ mod tests {
         write(r, "proc/self/status", "Uid:\t1000\t1000\t1000\t1000\n");
         let script = Script::default()
             .out(
-                "checkupdates --nocolor",
+                "env CHECKUPDATES_DB=/tmp/checkup-db-1000 checkupdates --nocolor",
                 "linux 6.17.0 -> 6.18.0\nmesa 25.2 -> 25.3\n",
             )
-            .code("checkupdates --nocolor", 2);
+            .code(
+                "env CHECKUPDATES_DB=/tmp/checkup-db-1000 checkupdates --nocolor",
+                2,
+            );
         let m = machine(r, script);
         let dry = Options {
             dry_run: true,

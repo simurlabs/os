@@ -699,6 +699,9 @@ pub fn run(
             ))
         }
         Action::ShellRestart => {
+            // Hyprland's config read again first (ADR 0338): an error it
+            // kept from a reload half way through an update goes with it.
+            let _ = exec.output("hyprctl", &["reload"]);
             // Stopped, then started in a session of its own; the shell's
             // watch leaves a start by someone else alone (ADR 0161).
             let pattern = format!("qs -p {SHELL_DIR}");
@@ -1429,6 +1432,8 @@ mod tests {
     fn shell_restart_stops_this_persons_shell_then_starts_it_on_its_own() {
         let pat = format!("qs -p {SHELL_DIR}");
         let c = Calls::new(&[
+            // ADR 0338: Hyprland's config read again first.
+            ("hyprctl reload", Ok("ok\n")),
             ("id -u", Ok("1000\n")),
             (&format!("pkill -u 1000 -x -f {pat}"), Ok("")),
             (&format!("pgrep -u 1000 -x -f {pat}"), Err(())),

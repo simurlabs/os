@@ -21,6 +21,7 @@ def ok(name, cond):
 
 up = rd("shell/panels/pages/UpdatesPage.qml")
 sv = rd("shell/services/Updates.qml")
+logic = rd("shell/services/UpdateLogic.js")
 ui = rd("shell/services/Ui.qml")
 cli = rd("crates/simurvan-cli/src/main.rs") + rd("crates/simurvan-cli/src/sys_cmds.rs")
 doc = rd("docs/CLI.md")
@@ -40,7 +41,7 @@ ok("the earlier systems are read as JSON", '"rollback", "--list", "--json"' in s
 ok("the CLI documents both --json flags", "--dry-run --json" in doc and "--list --json" in doc)
 ok("opens with one large summary line", "id: summary" in up and "24 * Appearance.textScale" in up)
 ok("the summary says up to date, how many, or restart", all(w in up for w in ['"Up to date"', '" updates"', '"Restart to finish"']))
-ok("the update's own lines show while it runs", "SplitParser" in sv and "Updates.progress" in up)
+ok("ADR 0338: the update's steps show while it runs, read from its progress lines", "SplitParser" in sv and "root.readProgress(line)" in sv and "id: progressBlock" in up)
 ok("a refused password is said plainly", "126" in sv and "the password was not given" in sv)
 ok("rolling back takes Enter twice within 3 s", "Enter again to roll back" in up and "interval: 3000" in up and "armed:" in up)
 ok("what just happened is said on the summary", "summary.say(" in up and "interval: 1800" in up)
@@ -48,9 +49,9 @@ ok("the keys at the foot follow the chosen row", "hints: root.hints" in up and '
 ok("an empty list of earlier systems says what comes there", "The system before each update shows here." in up)
 ok("keeps the keyboard when rows go", "onActiveFocusItemChanged" in up and "Qt.callLater" in up and "KeyNavigation" not in up)
 ok("0222: a base package the update adds is said as new, from the JSON's added",
-   'modelData.added ? "new: every Simurvan system has it"' in up and '"added": true' in cli and 'Some(up::NEW)' in cli)
+   "Fmt.change(modelData)" in up and 'return "new";' in logic and '"added": true' in cli and 'Some(up::NEW)' in cli)
 ok("0223: a package that leaves the base set is said as leaving, from the JSON's dropped",
-   'modelData.dropped ? "leaves: no longer part of every Simurvan system"' in up and '"dropped": true' in cli and 'Some(up::DROPPED)' in cli)
+   "Fmt.change(modelData)" in up and 'return "leaves";' in logic and '"dropped": true' in cli and 'Some(up::DROPPED)' in cli)
 ok("colours are Theme tokens only", not re.search(r'"#[0-9a-fA-F]{3,8}"', up + sv))
 print(f"shell updates: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)

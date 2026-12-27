@@ -229,6 +229,7 @@ fn report_updated(updated: Updated) -> ExitCode {
         say!("The kernel or its settings changed: reboot when convenient.");
     }
     say!("Changed your mind? `sudo simurvan rollback {pre}` and reboot.");
+    simurvan_system::progress::finish(reboot);
     skipped_exit(&skipped)
 }
 
@@ -289,7 +290,8 @@ pub fn update_json(file: Option<PathBuf>) -> ExitCode {
         Ok(_) => Vec::new(),
         Err(e) => return fail(&e),
     };
-    crate::emit(&pending_json(&list)).map_or_else(|c| c, |()| ExitCode::SUCCESS)
+    let sizes = up::sizes(&Machine::system(), &list);
+    crate::emit(&pending_json(&list, &sizes)).map_or_else(|c| c, |()| ExitCode::SUCCESS)
 }
 
 pub fn update(
@@ -360,18 +362,7 @@ pub fn update(
             held,
         }),
         Ok(up::Outcome::UpdatedUnprotected { reboot, problems }) => {
-            say!("Updated without snapshots (update.snapshot_before_update is off).");
-            for p in &problems {
-                tell!("problem: {p}");
-            }
-            if reboot {
-                say!("The kernel was updated: reboot when convenient.");
-            }
-            if problems.is_empty() {
-                ExitCode::SUCCESS
-            } else {
-                ExitCode::from(EXIT_FAILED)
-            }
+            report_unprotected(reboot, &problems)
         }
         Ok(up::Outcome::Undone {
             pre,
@@ -399,6 +390,23 @@ pub fn update(
             ExitCode::from(EXIT_FAILED)
         }
         Err(e) => fail(&e),
+    }
+}
+
+/// An update made without snapshots, as `simurvan update` says it.
+fn report_unprotected(reboot: bool, problems: &[String]) -> ExitCode {
+    say!("Updated without snapshots (update.snapshot_before_update is off).");
+    for p in problems {
+        tell!("problem: {p}");
+    }
+    if reboot {
+        say!("The kernel was updated: reboot when convenient.");
+    }
+    simurvan_system::progress::finish(reboot);
+    if problems.is_empty() {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(EXIT_FAILED)
     }
 }
 
@@ -686,8 +694,13 @@ pub fn appdata(when: &str) -> ExitCode {
 
 /// `simurvan update --dry-run --json` (ADR 0210): the upgrades for the
 /// Updates panel, each `name old -> new` split into its parts.
-pub(crate) fn pending_json(list: &[String]) -> String {
-    let packages: Vec<serde_json::Value> = list
+/// The dry run's list as the Updates panel reads it (ADR 0210): each
+/// package with its versions, or marked added or dropped, and (ADR 0338)
+/// its download size in bytes when pacman gave one (`sizes`), what it
+/// brings along that is not there yet (`also`), and the whole download.
+pub(crate) fn pending_json(list: &[String], sizes: &[(String, u64)]) -> String {
+    let size_of = |n: &str| sizes.iter().find(|(s, _)| s == n).map(|(_, b)| *b);
+    let mut packages: Vec<serde_json::Value> = list
         .iter()
         .map(|l| {
             let mut parts = l.split_whitespace();
@@ -715,7 +728,26 @@ pub(crate) fn pending_json(list: &[String]) -> String {
             }
         })
         .collect();
-    format!("{}\n", serde_json::json!({ "packages": packages }))
+    for p in &mut packages {
+        let size = p["name"].as_str().and_then(size_of);
+        if let (Some(b), Some(o)) = (size, p.as_object_mut()) {
+            o.insert("size".into(), b.into());
+        }
+    }
+    let listed: Vec<&str> = list
+        .iter()
+        .filter_map(|l| l.split_whitespace().next())
+        .collect();
+    let also: Vec<serde_json::Value> = sizes
+        .iter()
+        .filter(|(n, _)| !listed.contains(&n.as_str()))
+        .map(|(n, b)| serde_json::json!({ "name": n, "size": b }))
+        .collect();
+    let download: u64 = sizes.iter().map(|(_, b)| b).sum();
+    format!(
+        "{}\n",
+        serde_json::json!({ "packages": packages, "also": also, "download": download })
+    )
 }
 
 /// `simurvan rollback --list --json` (ADR 0210): the snapshots for the
@@ -1504,7 +1536,7 @@ mod tests {
             "linux 6.12.1.arch1-1 -> 6.12.2.arch1-1".to_owned(),
             format!("fzf {}", simurvan_system::update::NEW),
         ];
-        let v: serde_json::Value = serde_json::from_str(&pending_json(&list)).expect("json");
+        let v: serde_json::Value = serde_json::from_str(&pending_json(&list, &[])).expect("json");
         assert_eq!(v["packages"][0].get("added"), None);
         assert_eq!(v["packages"][1]["name"], "fzf");
         assert_eq!(v["packages"][1]["added"], true);
@@ -1516,10 +1548,32 @@ mod tests {
     #[test]
     fn pending_json_marks_a_dropped_package() {
         let list = vec![format!("old-tool {}", simurvan_system::update::DROPPED)];
-        let v: serde_json::Value = serde_json::from_str(&pending_json(&list)).expect("json");
+        let v: serde_json::Value = serde_json::from_str(&pending_json(&list, &[])).expect("json");
         assert_eq!(v["packages"][0]["name"], "old-tool");
         assert_eq!(v["packages"][0]["dropped"], true);
         assert_eq!(v["packages"][0].get("added"), None);
+    }
+
+    /// ADR 0338: each package's download, what comes along, the whole.
+    #[test]
+    fn pending_json_sizes_the_download() {
+        let list = vec!["mesa 1-1 -> 2-1".to_owned(), "fzf (new)".to_owned()];
+        let sizes = vec![
+            ("mesa".to_owned(), 1000),
+            ("fzf".to_owned(), 20),
+            ("libdep".to_owned(), 5),
+        ];
+        let v: serde_json::Value =
+            serde_json::from_str(&pending_json(&list, &sizes)).expect("json");
+        assert_eq!(v["packages"][0]["size"], 1000);
+        assert_eq!(v["packages"][1]["size"], 20);
+        assert_eq!(v["also"][0]["name"], "libdep");
+        assert_eq!(v["also"][0]["size"], 5);
+        assert_eq!(v["download"], 1025);
+        // Unsized: no size, nothing more.
+        let n: serde_json::Value = serde_json::from_str(&pending_json(&list, &[])).expect("json");
+        assert_eq!(n["packages"][0].get("size"), None);
+        assert_eq!(n["download"], 0);
     }
 
     #[test]
@@ -1528,13 +1582,13 @@ mod tests {
             "linux 6.12.1.arch1-1 -> 6.12.2.arch1-1".to_owned(),
             "odd line".to_owned(),
         ];
-        let v: serde_json::Value = serde_json::from_str(&pending_json(&list)).expect("json");
+        let v: serde_json::Value = serde_json::from_str(&pending_json(&list, &[])).expect("json");
         assert_eq!(v["packages"][0]["name"], "linux");
         assert_eq!(v["packages"][0]["from"], "6.12.1.arch1-1");
         assert_eq!(v["packages"][0]["to"], "6.12.2.arch1-1");
         assert_eq!(v["packages"][1]["name"], "odd line");
         assert_eq!(v["packages"][1]["to"], "");
-        let none: serde_json::Value = serde_json::from_str(&pending_json(&[])).expect("json");
+        let none: serde_json::Value = serde_json::from_str(&pending_json(&[], &[])).expect("json");
         assert_eq!(none["packages"].as_array().map(Vec::len), Some(0));
     }
 
