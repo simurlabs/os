@@ -332,6 +332,7 @@ FocusScope {
         event.accepted = true;
     }
     Keys.onPressed: event => {
+        Ui.key(event);
         root.keys(event, false);
         // A key that types goes to the search.
         if (!event.accepted && event.text !== "" && event.text.charCodeAt(0) > 32 && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))) {
@@ -356,7 +357,10 @@ FocusScope {
         // The search's keys, before it edits: the arrows, Enter and Esc.
         Item {
             id: fieldKeys
-            Keys.onPressed: event => root.keys(event, true)
+            Keys.onPressed: event => {
+                Ui.key(event);
+                root.keys(event, true);
+            }
         }
         Row {
             id: panes

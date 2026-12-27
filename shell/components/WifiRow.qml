@@ -58,6 +58,7 @@ FocusScope {
     onActivated: connect()
 
     Keys.onPressed: event => {
+        Ui.key(event);
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
             row.connect();
             event.accepted = true;
@@ -189,7 +190,7 @@ FocusScope {
             id: forgetX
             anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            visible: row.net && row.net.active && row.net.known && hover.hovered && !row.busy && !row.armed
+            visible: row.net && row.net.active && row.net.known && (hover.hovered && !Ui.keysShown) && !row.busy && !row.armed
             name: "x"
             label: "Forget " + (row.net ? row.net.ssid : "")
             // Saman (2026-12-24): as large as the lock beside it.
@@ -199,7 +200,7 @@ FocusScope {
             size: 9
             color: Qt.alpha(Theme.text, 0.10)
             // Saman (2026-12-24): pointed at, a soft white ring.
-            border.width: xHover.hovered ? 1 : 0
+            border.width: (xHover.hovered && !Ui.keysShown) ? 1 : 0
             border.color: Qt.alpha(Theme.text, 0.45)
             HoverHandler {
                 id: xHover

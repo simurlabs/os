@@ -459,6 +459,7 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
+        Ui.key(event);
         const k = event.key;
         if (k === Qt.Key_Escape && root.cardOpen) {
             closeCard();
@@ -648,6 +649,7 @@ FocusScope {
                 // Screens left to right, as numbered.
                 readonly property var order: root.drafts.map((x, i) => i).sort((a, b) => (root.numbers[root.drafts[a].name] || 0) - (root.numbers[root.drafts[b].name] || 0))
                 Keys.onPressed: event => {
+                    Ui.key(event, true);
                     const k = event.key, shift = event.modifiers & Qt.ShiftModifier;
                     const dir = (k === Qt.Key_Left || k === Qt.Key_H) ? "left" : (k === Qt.Key_Right || k === Qt.Key_L) ? "right" : (k === Qt.Key_Up || k === Qt.Key_K) ? "up" : (k === Qt.Key_Down || k === Qt.Key_J) ? "down" : "";
                     if (shift && dir !== "") {
@@ -809,7 +811,7 @@ FocusScope {
                             width: chipRow.implicitWidth + 20
                             height: 30
                             radius: Theme.radiusSmall
-                            color: chosen ? Theme.accentSoft : chipMouse.containsMouse ? Theme.glassHover : "transparent"
+                            color: chosen && Ui.keysShown ? Theme.cursorFill : (chipMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
                             border.width: Theme.borderWidth
                             border.color: chosen ? Theme.accent : Theme.border
                             Row {
@@ -1341,7 +1343,7 @@ FocusScope {
             width: 24
             height: 24
             radius: height / 2
-            color: isMain ? Theme.accent : markHover.hovered ? (tile.pictured ? Qt.rgba(1, 1, 1, 0.30) : Theme.surface) : (tile.pictured ? Qt.rgba(1, 1, 1, 0.14) : Qt.alpha(Theme.raised, 0.8))
+            color: isMain ? Theme.accent : (markHover.hovered && !Ui.keysShown) ? (tile.pictured ? Qt.rgba(1, 1, 1, 0.30) : Theme.surface) : (tile.pictured ? Qt.rgba(1, 1, 1, 0.14) : Qt.alpha(Theme.raised, 0.8))
             border.width: isMain ? 0 : 1
             border.color: tile.pictured ? Qt.rgba(1, 1, 1, 0.22) : Theme.border
             scale: markMouse.pressed ? 0.9 : 1
@@ -1362,7 +1364,7 @@ FocusScope {
                 anchors.centerIn: parent
                 name: "home"
                 size: 13
-                color: mainMark.isMain ? Theme.base : (markHover.hovered ? tile.ink : tile.inkSoft)
+                color: mainMark.isMain ? Theme.base : ((markHover.hovered && !Ui.keysShown) ? tile.ink : tile.inkSoft)
             }
             HoverHandler {
                 id: markHover
@@ -1475,6 +1477,7 @@ FocusScope {
         Accessible.description: root.scaleText(sr.value)
         Accessible.focusable: true
         Keys.onPressed: event => {
+            Ui.key(event, true);
             const k = event.key;
             if (k === Qt.Key_Left || k === Qt.Key_H || k === Qt.Key_Minus) {
                 sr.step(-1);
@@ -1567,6 +1570,7 @@ FocusScope {
         Accessible.description: cr.at >= 0 ? cr.options[cr.at][1] : ""
         Accessible.focusable: true
         Keys.onPressed: event => {
+            Ui.key(event, true);
             const k = event.key;
             if (k === Qt.Key_Left || k === Qt.Key_H || k === Qt.Key_Right || k === Qt.Key_L) {
                 const i = cr.at + ((k === Qt.Key_Left || k === Qt.Key_H) ? -1 : 1);
@@ -1636,7 +1640,7 @@ FocusScope {
                     Layout.minimumWidth: 28
                     Layout.preferredHeight: 30
                     radius: Theme.radiusSmall
-                    color: pill ? Theme.accent : isChosen ? Theme.accentSoft : chipHover.hovered ? Qt.alpha(Theme.raised, 0.9) : Qt.alpha(Theme.raised, 0.45)
+                    color: pill ? Theme.accent : isChosen ? Theme.accentSoft : (chipHover.hovered && !Ui.keysShown) ? Qt.alpha(Theme.raised, 0.9) : Qt.alpha(Theme.raised, 0.45)
                     gradient: pill ? pillFill : null
                     border.color: pill ? "transparent" : isChosen ? Theme.accent : isInUse ? Qt.alpha(Theme.accent, 0.55) : Qt.alpha(Theme.border, 0.9)
                     border.width: 1
@@ -1679,7 +1683,7 @@ FocusScope {
                             "tnum": 1
                         }
                         strong: parent.isChosen
-                        color: parent.pill ? Theme.base : parent.isChosen ? Theme.accent : chipHover.hovered ? Theme.text : Theme.subtext
+                        color: parent.pill ? Theme.base : parent.isChosen ? Theme.accent : (chipHover.hovered && !Ui.keysShown) ? Theme.text : Theme.subtext
                     }
                     MouseArea {
                         id: chipMouse

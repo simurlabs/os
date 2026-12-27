@@ -18,6 +18,9 @@ FocusScope {
     // what it holds now when it holds something, else its name.
     property bool compact: false
     readonly property bool selected: activeFocus
+    // ADR 0346: one light. The keys' tile and the pointer's wear the same
+    // glass over the well and the same 1px glass edge.
+    readonly property bool lit: (selected && Ui.keysShown) || (hover.hovered && !Ui.keysShown)
     signal activated
     implicitHeight: compact ? 42 : 66
     activeFocusOnTab: true
@@ -26,22 +29,23 @@ FocusScope {
     Accessible.onPressAction: root.activated()
 
     Keys.onPressed: event => {
+        Ui.key(event);
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
             root.activated();
             event.accepted = true;
         }
     }
 
-    // ADR 0246: a soft raised tile, as the menu's live tiles; the chosen
-    // one and the one whose view is open wear a thin accent ring.
+    // ADR 0246: a soft raised tile, as the menu's live tiles; the one
+    // whose view is open wears a thin accent ring.
     Rectangle {
         anchors.fill: parent
         radius: Theme.radiusInner
         // ADR 0289: a quiet well with a hairline, as the panels' pills;
-        // the chosen one and the one whose view is open take the accent.
-        color: root.open ? Qt.alpha(Theme.accent, 0.12) : root.selected ? Theme.cursorFill : hover.hovered && tap.pressed ? Qt.tint(Qt.alpha(Theme.raised, 0.75), Theme.glassPressed) : hover.hovered ? Qt.tint(Qt.alpha(Theme.raised, 0.75), Theme.glassHover) : Qt.alpha(Theme.raised, 0.75)
-        border.color: root.selected || root.open ? Theme.accent : hover.hovered ? Theme.glassEdge : Qt.alpha(Theme.border, 0.9)
-        border.width: root.selected || root.open ? 1.5 : 1
+        // the one whose view is open takes the accent.
+        color: root.open ? Qt.alpha(Theme.accent, 0.12) : root.lit && tap.pressed ? Qt.tint(Qt.alpha(Theme.raised, 0.75), Theme.glassPressed) : root.lit ? Qt.tint(Qt.alpha(Theme.raised, 0.75), Theme.glassHover) : Qt.alpha(Theme.raised, 0.75)
+        border.color: root.open ? Theme.accent : root.lit ? Theme.glassEdge : Qt.alpha(Theme.border, 0.9)
+        border.width: 1
         scale: tap.pressed ? 0.97 : 1
         transformOrigin: Item.Center
         Behavior on color {
@@ -63,7 +67,7 @@ FocusScope {
             anchors.verticalCenter: parent.verticalCenter
             name: root.icon
             size: 16
-            color: root.selected || root.open ? Theme.accent : Theme.subtext
+            color: root.open ? Theme.accent : Theme.subtext
         }
         Label {
             anchors.verticalCenter: parent.verticalCenter
@@ -90,7 +94,7 @@ FocusScope {
         anchors.margins: 10
         name: root.icon
         size: 16
-        color: root.selected || root.open ? Theme.accent : Theme.subtext
+        color: root.open ? Theme.accent : Theme.subtext
     }
     Text {
         anchors.right: parent.right

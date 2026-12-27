@@ -25,10 +25,11 @@ Rectangle {
 
     implicitHeight: 44
     radius: Theme.radiusSmall
-    color: current ? Theme.accentSoft : (mouse.containsMouse ? (mouse.pressed ? Theme.glassPressed : Theme.glassHover) : "transparent")
+    color: current ? Theme.cursorFill : ((mouse.containsMouse && !Ui.keysShown) ? (mouse.pressed ? Theme.glassPressed : Theme.glassHover) : "transparent")
     activeFocusOnTab: true
 
     Keys.onPressed: event => {
+        Ui.key(event);
         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
             root.activated(); event.accepted = true;
         } else if (event.key === Qt.Key_Delete) {

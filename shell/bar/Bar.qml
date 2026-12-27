@@ -93,6 +93,7 @@ PanelWindow {
         id: keys
         focus: win.keyed
         Keys.onPressed: event => {
+            Ui.key(event);
             const all = win.cells();
             const k = event.key;
             const arrows = {};

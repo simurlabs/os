@@ -104,6 +104,7 @@ FocusScope {
         return true;
     }
     Keys.onPressed: event => {
+        Ui.key(event);
         if (root.act(event.key, (event.modifiers & Qt.ShiftModifier) !== 0))
             event.accepted = true;
     }
@@ -154,6 +155,7 @@ FocusScope {
                 summary.say(list[i].identity);
             }
             Keys.onPressed: event => {
+                Ui.key(event, true);
                 const k = event.key;
                 if (k === Qt.Key_Left || k === Qt.Key_H)
                     players.choose(players.at - 1);
@@ -183,7 +185,7 @@ FocusScope {
                         height: 28
                         radius: Theme.radiusSmall
                         // Fills only, as the do not disturb chips (ADR 0225).
-                        color: on ? Theme.accent : chipHover.hovered ? Theme.surface : Theme.raised
+                        color: on ? Theme.accent : (chipHover.hovered && !Ui.keysShown) ? Theme.surface : Theme.raised
                         Accessible.role: Accessible.RadioButton
                         Accessible.name: chip.modelData.identity + (chip.modelData.isPlaying ? ", playing" : "")
                         Accessible.checked: on
@@ -437,7 +439,7 @@ FocusScope {
                     }
                 }
                 Rectangle {
-                    visible: Media.canSeek && (seekArea.containsMouse || line.dragging)
+                    visible: Media.canSeek && ((seekArea.containsMouse && !Ui.keysShown) || line.dragging)
                     anchors.verticalCenter: parent.verticalCenter
                     x: parent.width * line.shown - width / 2
                     width: 12
@@ -599,7 +601,7 @@ FocusScope {
         implicitWidth: 36
         implicitHeight: 28
         radius: Theme.radiusSmall
-        color: on ? Theme.accent : ocHover.hovered ? Theme.surface : Theme.raised
+        color: on ? Theme.accent : (ocHover.hovered && !Ui.keysShown) ? Theme.surface : Theme.raised
         Accessible.role: Accessible.CheckBox
         Accessible.name: label
         Accessible.checked: on

@@ -523,6 +523,7 @@ FocusScope {
             // to left, ADR 0255); Home and End jump to the first and now;
             // Escape lets go.
             Keys.onPressed: event => {
+                Ui.key(event, true);
                 const n = pts.length, back = event.key === (past.rtl ? Qt.Key_Right : Qt.Key_Left), fwd = event.key === (past.rtl ? Qt.Key_Left : Qt.Key_Right);
                 if (n < 2)
                     return;

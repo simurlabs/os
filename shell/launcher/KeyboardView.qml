@@ -115,6 +115,7 @@ FocusScope {
         return false;
     }
     Keys.onPressed: event => {
+        Ui.key(event, true);
         const k = event.key;
         Ui.keysShown = true;
         // Esc closes the whole menu, from any page (ADR 0342); Backspace
@@ -220,6 +221,7 @@ FocusScope {
                 property int at: -1
                 readonly property int cur: at >= 0 ? at : KeyboardLogic.firstFree(root.languages[picked])
                 Keys.onPressed: event => {
+                    Ui.key(event);
                     const k = event.key;
                     const n = root.languages.length;
                     const lang = root.languages[langs.picked];
@@ -260,7 +262,7 @@ FocusScope {
                         width: parent ? parent.width : 0
                         implicitHeight: 40 + (open ? chipFlow.implicitHeight + 10 : 0)
                         Feel {
-                            selected: lang.open
+                            held: lang.open
                         }
                         MouseArea {
                             anchors.fill: parent
@@ -313,7 +315,7 @@ FocusScope {
                                     radius: Theme.radiusSmall
                                     // Fills only: the keyboard's chip a soft
                                     // accent; one already added says so.
-                                    color: cursor ? Theme.accentSoft : chipHover.hovered ? Qt.tint(Theme.surface, Theme.glassHover) : Theme.surface
+                                    color: cursor && Ui.keysShown ? Qt.tint(Theme.surface, Theme.cursorFill) : (chipHover.hovered && !Ui.keysShown) ? Qt.tint(Theme.surface, Theme.glassHover) : Theme.surface
                                     Accessible.role: Accessible.Button
                                     Accessible.name: modelData.title + (modelData.added ? ", added" : "")
                                     HoverHandler {
@@ -478,6 +480,7 @@ FocusScope {
         Accessible.role: Accessible.ListItem
         Accessible.name: Keyboard.titleOf(layout) + (typing ? ", typing now" : "")
         Keys.onPressed: event => {
+            Ui.key(event);
             const many = Keyboard.layouts.length > 1;
             // Delete only: Backspace is back (ADR 0342).
             if (event.key === Qt.Key_Delete && many) {

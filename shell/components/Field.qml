@@ -50,6 +50,7 @@ Rectangle {
         Accessible.passwordEdit: echoMode === TextInput.Password
         onAccepted: root.accepted()
         Keys.onPressed: event => {
+            Ui.key(event);
             if (root.secret && event.key === Qt.Key_H && (event.modifiers & Qt.ControlModifier)) {
                 root.reveal = !root.reveal; event.accepted = true;
             }

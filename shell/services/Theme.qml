@@ -83,15 +83,17 @@ Singleton {
 
     // ADR 0298: one language for how anything answers the pointer and the
     // keys, our own: glass tinted by the text's colour, lit from above, with
-    // a soft light that follows the pointer; the keyboard's cursor in the
-    // accent, so it is never mistaken for the pointer.
+    // a soft light that follows the pointer; the keyboard's cursor the same
+    // glass, shown only while the pointer is still (ADR 0346).
     readonly property color glassHover: Qt.alpha(text, 0.07)
     readonly property color glassEdge: Qt.alpha(text, 0.20)
     readonly property color glassSheen: Qt.alpha(text, 0.12)
     readonly property color glassLight: Qt.alpha(text, 0.10)
     readonly property color glassPressed: Qt.alpha(text, 0.13)
-    readonly property color cursorFill: Qt.alpha(accent, 0.12)
-    readonly property color cursorEdge: Qt.alpha(accent, 0.55)
+    // ADR 0346: the keys' light is the pointer's light, the same glass;
+    // one light at a time tells them apart, not a colour.
+    readonly property color cursorFill: glassHover
+    readonly property color cursorEdge: glassEdge
     // Arriving is quick, leaving is soft (ADR 0298).
     readonly property int glassIn: reducedMotion ? 0 : 90
     readonly property int glassOut: reducedMotion ? 0 : 240

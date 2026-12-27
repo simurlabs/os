@@ -99,6 +99,7 @@ PanelWindow {
 
         Keys.onEscapePressed: Fingerprint.cancel()
         Keys.onPressed: event => {
+            Ui.key(event);
             if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
                 Fingerprint.set();
             } else if (event.key === Qt.Key_R) {

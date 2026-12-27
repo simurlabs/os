@@ -90,6 +90,7 @@ FocusScope {
     Item {
         id: catcher
         Keys.onPressed: event => {
+            Ui.key(event);
             const k = event.key;
             const mods = {
                 super: (event.modifiers & Qt.MetaModifier) !== 0,
@@ -163,7 +164,7 @@ FocusScope {
                     Layout.preferredWidth: 1
                     implicitHeight: root.tileHeight
                     radius: Theme.radiusSmall
-                    color: tileMouse.containsMouse ? Qt.tint(Theme.surface, Theme.glassHover) : Theme.surface
+                    color: (tileMouse.containsMouse && !Ui.keysShown) ? Qt.tint(Theme.surface, Theme.glassHover) : Theme.surface
                     border.color: Theme.border
                     border.width: Theme.borderWidth
                     Accessible.role: Accessible.Button
@@ -271,7 +272,7 @@ FocusScope {
                         width: chipContent.implicitWidth + 24
                         height: 38
                         radius: Theme.radiusSmall
-                        color: on ? Theme.accent : chipMouse.containsMouse ? Theme.surface : Theme.raised
+                        color: on ? Theme.accent : (chipMouse.containsMouse && !Ui.keysShown) ? Theme.surface : Theme.raised
                         Accessible.role: Accessible.Button
                         Accessible.name: chip.modelData.title + ", key " + chip.modelData.digit + (chip.on ? ", shown" : "")
                         Row {
@@ -311,7 +312,7 @@ FocusScope {
                 width: pressContent.implicitWidth + 24
                 height: 38
                 radius: Theme.radiusSmall
-                color: root.waiting ? Theme.accent : pressMouse.containsMouse ? Theme.surface : Theme.raised
+                color: root.waiting ? Theme.accent : (pressMouse.containsMouse && !Ui.keysShown) ? Theme.surface : Theme.raised
                 Accessible.role: Accessible.Button
                 Accessible.name: "Press a key, Tab"
                 Row {
@@ -380,7 +381,7 @@ FocusScope {
                     width: entry ? entry.width : 0
                     height: entry ? entry.height : 0
                     radius: Theme.radiusSmall
-                    color: on ? Theme.accentSoft : rowMouse.containsMouse ? Theme.glassHover : "transparent"
+                    color: on ? Theme.accentSoft : (rowMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
                     border.color: on ? Theme.accent : "transparent"
                     border.width: on ? 2 : 0
                     Accessible.role: Accessible.ListItem

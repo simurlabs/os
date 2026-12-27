@@ -93,6 +93,7 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
+        Ui.key(event);
         if (event.key === Qt.Key_U && Updates.packages.length > 0) {
             Ui.close();
             Updates.openWindow();

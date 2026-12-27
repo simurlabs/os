@@ -24,8 +24,9 @@ Rectangle {
     implicitWidth: 172
     implicitHeight: 112
     radius: Theme.radiusInner + 4
-    color: hover.hovered || (root.selected && !root.ring) ? Qt.tint(Theme.raised, Theme.glassHover) : Theme.raised
-    border.width: root.ring ? 2 : 0
+    // ADR 0346: the keys' light is the pointer's glass, no ring drawn.
+    color: (hover.hovered && !Ui.keysShown) || root.selected ? Qt.tint(Theme.raised, Theme.glassHover) : Theme.raised
+    border.width: 0
     border.color: Theme.accent
     scale: press.pressed ? 0.97 : 1
     Behavior on color {

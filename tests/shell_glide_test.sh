@@ -39,8 +39,8 @@ ok("ScrollList: a refresh only moves the glass, so a row just left is still let 
 ok("Feel: in a gliding list a row hands its hover to the list and wears none of its own",
    "list.glideTo(root);" in feel and "list.glideAway(root);" in feel and "readonly property bool lit: hovered && !armed && !list" in feel)
 ok("Feel: a row tells the glass where the pointer is", "readonly property point pointer: hover.point.position" in feel)
-ok("Feel: pressed still deepens under the list's glass", "root.list && root.hovered && press.pressed ? Theme.glassHover" in feel)
-ok("Feel: the keys' cursor stays the row's own accent glass", "root.selected ? Theme.cursorFill" in feel)
+ok("Feel: pressed still deepens under the list's glass", "root.list && root.hovered && !Ui.keysShown && press.pressed ? Theme.glassHover" in feel)
+ok("Feel: the keys' cursor stays the row's own accent glass", "root.keyed ? Theme.cursorFill" in feel)
 ok("ADR 0299 written and indexed", os.path.exists(os.path.join(root, "docs/adr/0299-one-glass-that-glides.md")) and "0299-one-glass-that-glides.md" in rd("docs/adr/README.md"))
 ok("ScrollList: the glass follows its row's width and height and the list's width (#354 finding)",
    "function glideRefresh()" in sl and "onWidthChanged: root.glideRefresh()" in sl and "function onHeightChanged()" in sl and "target: root.glideTarget" in sl)

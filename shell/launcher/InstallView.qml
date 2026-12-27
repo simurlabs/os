@@ -280,8 +280,10 @@ FocusScope {
             return;
         event.accepted = true;
     }
-    Keys.onPressed: event => root.keys(event, false)
-
+    Keys.onPressed: event => {
+        Ui.key(event);
+        root.keys(event, false);
+    }
     // The page itself takes the keys (a row's click): the control that had
     // them lets go first, else the scope hands them straight back to it.
     function takeKeys() {
@@ -358,7 +360,10 @@ FocusScope {
                 // text's own (Left and Right move in the words).
                 Item {
                     id: keyTap
-                    Keys.onPressed: event => root.keys(event, true)
+                    Keys.onPressed: event => {
+                        Ui.key(event);
+                        root.keys(event, true);
+                    }
                 }
             }
         }
@@ -392,7 +397,7 @@ FocusScope {
                         width: 184
                         height: 42
                         radius: Theme.radiusSmall
-                        color: on ? Theme.raised : tabMouse.containsMouse ? Theme.glassHover : "transparent"
+                        color: on ? Theme.raised : (tabMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
                         Behavior on color {
                             ColorAnimation {
                                 duration: Theme.motion / 2
@@ -543,7 +548,7 @@ FocusScope {
                                 readonly property Item button: action
                                 readonly property bool graphical: r.kind === "pkg" ? r.pkg.app : r.kind === "mine" ? r.mine.app : true
                                 radius: Theme.radiusSmall
-                                color: row.chosen ? Theme.raised : faceMouse.containsMouse ? Theme.glassHover : "transparent"
+                                color: row.chosen ? Theme.raised : (faceMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
                                 Behavior on color {
                                     ColorAnimation {
                                         duration: Theme.motion / 2
@@ -734,6 +739,7 @@ FocusScope {
                             yes.forceActiveFocus();
                     }
                     Keys.onPressed: event => {
+                        Ui.key(event);
                         Ui.keysShown = true;
                         if (event.key === Qt.Key_Escape) {
                             root.closeSheet();

@@ -40,6 +40,7 @@ FocusScope {
     }
 
     Keys.onPressed: event => {
+        Ui.key(event, true);
         Ui.keysShown = true;
         const k = event.key;
         const n = root.rows.length;
@@ -96,7 +97,7 @@ FocusScope {
                         width: rowsCol.width
                         height: 50
                         radius: Theme.radiusInner
-                        color: row.chosen ? Theme.accentSoft : rowMouse.containsMouse ? Qt.alpha(Theme.text, 0.05) : "transparent"
+                        color: row.chosen ? Theme.cursorFill : (rowMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
                         Accessible.role: Accessible.Button
                         Accessible.name: row.modelData.title
                         Accessible.onPressAction: Menu.open(row.modelData)

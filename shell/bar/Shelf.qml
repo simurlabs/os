@@ -115,7 +115,18 @@ FocusScope {
     // The keys are in use: the one chosen shows its ring and its name.
     property bool keysShown: false
     property int hoverAt: -1
-    readonly property int named: root.hoverAt >= 0 && root.hoverAt < root.shown.length ? root.hoverAt : root.keysShown ? root.at : -1
+    // ADR 0346: one light at a time; the keys win until the pointer moves.
+    readonly property int named: root.keysShown ? root.at : root.hoverAt >= 0 && root.hoverAt < root.shown.length ? root.hoverAt : -1
+    property point lastPointer: Qt.point(-1, -1)
+    PointerWatch {
+        onMoved: p => {
+            const first = root.lastPointer.x < 0;
+            const still = Math.abs(p.x - root.lastPointer.x) < 1 && Math.abs(p.y - root.lastPointer.y) < 1;
+            root.lastPointer = Qt.point(p.x, p.y);
+            if (!first && !still)
+                root.keysShown = false;
+        }
+    }
     readonly property var namedDef: root.named >= 0 && root.named < root.shown.length ? root.shown[root.named] : null
 
     onShownChanged: {
@@ -155,6 +166,7 @@ FocusScope {
         afterClose.restart();
     }
     Keys.onPressed: event => {
+        Ui.key(event);
         const n = root.shown.length;
         if (event.key === Qt.Key_Escape) {
             root.done();
@@ -224,8 +236,8 @@ FocusScope {
                         width: 40
                         height: 40
                         radius: Theme.radiusInner
-                        color: slot.on ? Theme.accent : slot.live ? Theme.dangerSoft : slotMouse.containsMouse || slot.chosen ? Qt.alpha(Theme.text, 0.09) : "transparent"
-                        border.width: slot.chosen ? 2 : 0
+                        color: slot.on ? Theme.accent : slot.live ? Theme.dangerSoft : (slotMouse.containsMouse && !root.keysShown) || slot.chosen ? Qt.alpha(Theme.text, 0.09) : "transparent"
+                        border.width: 0
                         border.color: slot.on ? Theme.text : Theme.accent
                         opacity: slot.modelData.soon ? 0.45 : 1
                         Behavior on color {

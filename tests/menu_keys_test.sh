@@ -97,6 +97,7 @@ QtObject {
     property color success: "#7fbf7a"
     property color glassHover: Qt.alpha(text, 0.07)
     property color glassPressed: Qt.alpha(text, 0.13)
+    property color cursorFill: glassHover
     property int borderWidth: 1
     property int radiusSmall: 8
     property int radiusInner: 12
@@ -115,7 +116,7 @@ EOF
 cat >"$work/imports/qs/services/Ui.qml" <<'EOF'
 pragma Singleton
 import QtQuick
-QtObject { property bool keysShown: false; property bool rightToLeft: false; property string installWords: ""; property bool launcherOpen: true; property string defaultsKind: "" }
+QtObject { property bool keysShown: false; function key(event, letters) { const k = event.key; if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Tab, Qt.Key_Backtab, Qt.Key_Home, Qt.Key_End, Qt.Key_PageUp, Qt.Key_PageDown].indexOf(k) >= 0 || letters === true && [Qt.Key_H, Qt.Key_J, Qt.Key_K, Qt.Key_L].indexOf(k) >= 0) keysShown = true; } function pointerMoved(p) {} property bool rightToLeft: false; property string installWords: ""; property bool launcherOpen: true; property string defaultsKind: "" }
 EOF
 cat >"$work/imports/qs/services/Installs.qml" <<'EOF'
 pragma Singleton
@@ -373,8 +374,10 @@ Item {
         // Every ring in the small menu that is on.
         function rings() {
             const on = [];
-            if (filesTile.children[0].border.width === 2) on.push("Files");
-            if (soundTile.border.width === 2) on.push("Sound");
+            // ADR 0346: where the keys are, read from the tile; no ring is
+            // drawn, the keys' light is the pointer's glass.
+            if (filesTile.ring && filesTile.children[0].border.width === 0) on.push("Files");
+            if (soundTile.ring && soundTile.border.width === 0) on.push("Sound");
             for (let i = 0; i < 2; i++)
                 if (host.ring(menuTabs.itemAt(i)) !== null) on.push(menuTabs.itemAt(i).title);
             return on.join();
@@ -452,7 +455,7 @@ Item {
             menu.goZone("search");
             verify(filesTile.selected, "the first tile is chosen under the search");
             compare(menu.rings(), "", "with the keys in the search no tile rings (the pill does)");
-            compare(filesTile.children[0].color, Theme.accentSoft, "the chosen tile keeps its quiet fill");
+            verify(Qt.colorEqual(filesTile.children[0].color, Qt.tint(Theme.raised, Theme.cursorFill)), "the chosen tile wears the pointer's glass (ADR 0346)");
             keyClick(Qt.Key_Tab);
             compare(menu.zone, "body");
             compare(menu.rings(), "Files", "on the rows the chosen AppTile wears the ring, alone");

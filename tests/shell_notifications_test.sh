@@ -370,7 +370,7 @@ ok("0207: C twice within 3 s clears all, the rows go red, Esc keeps them", "root
 ok("0207: what just happened is said on the summary", 'summary.say("Closed")' in page and 'summary.say("Cleared " + n)' in page)
 ok("0207: the keyboard never falls off the panel when a row goes", "function refind()" in page and "Qt.callLater(" in page and "root.refind();" in page)
 ok("0207: the keys at the foot name the chosen row's effect", "readonly property var hints:" in page and "hints: root.hints" in page and '["Del", "Close"]' in page)
-ok("0207: nothing moves sideways from a notification", "Keys.onLeftPressed: event => event.accepted = true" in page)
+ok("0207: nothing moves sideways from a notification", re.search(r"Keys\.onLeftPressed: event => \{\s*Ui\.key\(event\);\s*event\.accepted = true;", page) is not None)
 ok("0225: the line under the count names what matters, after why cards wait", "Notify.headlineRow(Notifications.rows, Notifications.muted)" in page and 'root.headline !== "" ? root.headline' in page and page.find('"full screen": "An app fills') < page.find('root.headline !== "" ? root.headline'))
 ok("0225: a critical headline is said in red", "root.headRow.urgency === 2 ? Theme.danger" in page)
 ok("0225: do not disturb is one row of chips: Off, 1 hour, Until morning, On", "component DndRow: FocusScope" in page and all('text: "%s"' % t in page for t in ("Off", "1 hour", "Until morning", "On")) and "Notifications.setDndFor(c.id)" in page)

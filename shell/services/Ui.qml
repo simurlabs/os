@@ -17,6 +17,30 @@ Singleton {
     // (ADR 0208): a panel opened by its key or from bar mode, or any key
     // pressed in it. A click opens it without them.
     property bool keysShown: false
+    // ADR 0346: one light at a time. A real pointer move (its place in the
+    // window changing, not a row sliding under a still pointer) hands the
+    // light back to the pointer.
+    property point lastPointer: Qt.point(-1, -1)
+    function pointerMoved(p) {
+        if (Math.abs(p.x - lastPointer.x) < 1 && Math.abs(p.y - lastPointer.y) < 1)
+            return;
+        const first = lastPointer.x < 0;
+        lastPointer = Qt.point(p.x, p.y);
+        if (!first)
+            keysShown = false;
+    }
+    // Every key handler in the shell calls this first (ADR 0346): a key
+    // that moves hands the light to the keys whichever child takes it,
+    // since a child that accepts a key hides it from every ancestor. One
+    // comparison per key press, nothing per frame. `letters` is true where
+    // h, j, k and l move too (no text field takes them there).
+    // letters: the handler moves with h/j/k/l too (no text field takes them).
+    // Ctrl+J/K moves the menu's lists, so it always counts (review on #405).
+    function key(event, letters) {
+        const k = event.key;
+        if (k === Qt.Key_Left || k === Qt.Key_Right || k === Qt.Key_Up || k === Qt.Key_Down || k === Qt.Key_Tab || k === Qt.Key_Backtab || k === Qt.Key_Home || k === Qt.Key_End || k === Qt.Key_PageUp || k === Qt.Key_PageDown || letters === true && (k === Qt.Key_H || k === Qt.Key_J || k === Qt.Key_K || k === Qt.Key_L) || (event.modifiers & Qt.ControlModifier) && (k === Qt.Key_J || k === Qt.Key_K))
+            keysShown = true;
+    }
     // The page a sub-page returns to with Esc, or "" to close.
     property string parentPage: ""
     property bool switcher: false
@@ -186,6 +210,7 @@ Singleton {
     function open(name, from) {
         if (pages.indexOf(name) < 0) return;
         root.keysShown = root.barMode;
+        root.lastPointer = Qt.point(-1, -1);
         root.barMode = false;
         root.switcher = false;
         root.parentPage = from || "";

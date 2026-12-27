@@ -31,7 +31,8 @@ Rectangle {
     color: Theme.glassHover
     border.width: 1
     border.color: Theme.glassEdge
-    opacity: shown ? 1 : 0
+    // ADR 0346: one light at a time; a key that moves takes it.
+    opacity: shown && !Ui.keysShown ? 1 : 0
     Behavior on y {
         enabled: root.gliding && !Theme.reducedMotion
         YAnimator {

@@ -68,7 +68,7 @@ ok("0340: every row is a choice a screen reader names, selects and presses", "Ac
 ok("0340 review: Bar's arrows are the screen's edges in any language", "rtl" not in bv and 'root.place("left")' in bv)
 ok("0340 review: the Themes word is the theme on the screen", "Appearance.choice.by_hour ? Appearance.showing : Appearance.choice.theme" in sv)
 ok("0340 review: the row the keys are on is scrolled into sight", "function reveal()" in sv and "onAtChanged: Qt.callLater(root.reveal)" in sv)
-ok("0340: a lit row is its soft fill alone, no line at its start (Saman)", "width: 3" not in sr and "row.lit ? Theme.accentSoft" in sr)
+ok("0340: a lit row is its soft fill alone, no line at its start (Saman)", "width: 3" not in sr and "row.lit && Ui.keysShown ? Theme.cursorFill" in sr)
 ok("0340: System, Bar and the lists show no key hints at the foot (Saman)", all("KeyHints" not in f for f in (sv, bv, lv)))
 ok("0340: Bar's header is its name alone (Saman)", "Click an edge" not in bv)
 menu_pages = {n: read("shell/launcher/" + n) for n in ["AppearanceView.qml", "DefaultsView.qml", "KeyboardView.qml", "InstallView.qml", "ClipboardView.qml", "EmojiView.qml", "SymbolsView.qml", "ThemeRoom.qml", "BarView.qml", "SysListView.qml", "SystemView.qml"]}

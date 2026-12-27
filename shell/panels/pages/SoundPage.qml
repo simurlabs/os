@@ -73,6 +73,7 @@ FocusScope {
     }
     readonly property string micSaid: Sound.micVerdict(root.raw, root.source !== null && root.source.audio !== null && root.source.audio.muted)
     Keys.onPressed: event => {
+        Ui.key(event);
         if (event.key === Qt.Key_T && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier))) { root.testMic(); event.accepted = true; }
     }
 
@@ -367,6 +368,7 @@ FocusScope {
                     Accessible.name: root.nameOf(modelData)
                     Accessible.checked: inUse
                     Keys.onPressed: event => {
+                        Ui.key(event);
                         if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) { chips.chosen(modelData); event.accepted = true; }
                         else if (event.key === Qt.Key_Left || event.key === Qt.Key_Right) {
                             const next = chip.nextItemInFocusChain(event.key === Qt.Key_Right);
@@ -378,7 +380,7 @@ FocusScope {
                     Rectangle {
                         anchors.fill: parent
                         radius: Theme.radiusSmall
-                        color: chip.selected ? Theme.accentSoft : hov.hovered ? Qt.alpha(Theme.raised, 0.9) : Qt.alpha(Theme.raised, 0.45)
+                        color: (chip.selected && Ui.keysShown) || (hov.hovered && !Ui.keysShown) ? Qt.alpha(Theme.raised, 0.9) : Qt.alpha(Theme.raised, 0.45)
                         border.color: chip.selected && !chip.inUse ? Theme.accent : Qt.alpha(Theme.border, 0.9)
                         border.width: 1
                         Behavior on color { ColorAnimation { duration: Theme.motion } }
