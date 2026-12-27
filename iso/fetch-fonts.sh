@@ -25,7 +25,9 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
 fetch() { # fetch URL SHA256 FILE
-    curl -fsSL --retry 3 -o "$3" "$1"
+    # About a minute of tries for any error: a release host answering 503
+    # for a moment must not stop the build (ADR 0343).
+    curl -fsSL --retry 6 --retry-delay 10 --retry-all-errors --connect-timeout 20 -o "$3" "$1"
     echo "$2  $3" | sha256sum -c --quiet - || die "checksum mismatch: $1"
 }
 

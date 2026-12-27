@@ -36,3 +36,9 @@ program counts when the file it reaches in TREE is an executable file.
   folder links, a dangling link, a link only the host could satisfy, a
   file loop, folder loops (self and pair), and a relative link climbing
   past the root.
+- The first run of the ISO build with this fix stopped earlier, on four
+  HTTP 503s from GitHub's release downloads in `iso/fetch-fonts.sh`,
+  inside curl's default seconds of retries. Each font download now
+  retries any error six times, ten seconds apart, with a 20-second
+  connect timeout; the pinned checksum still decides
+  (tests/fetch_fonts_retry_test.sh).
