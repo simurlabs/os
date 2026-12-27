@@ -292,7 +292,15 @@ root_executable() {
         esac
         if [[ -L $tree$done/$part ]]; then
             ((++hops > 40)) && return 1
-            target=$(readlink -- "$tree$done/$part") || return 1
+            # Every byte of the target: $( ) drops trailing newlines, so a
+            # dot rides after it and readlink's own newline is all that is
+            # cut (review on #402).
+            target=$(
+                readlink -- "$tree$done/$part" || exit 1
+                printf .
+            ) || return 1
+            target=${target%.}
+            target=${target%$'\n'}
             [[ $target == /* ]] && done=""
             target=${target#/}
             # A slash after the link still asks for a folder.
