@@ -31,8 +31,13 @@ Singleton {
     property real stepTotal: 0
     property string stepPackage: ""    // the package installed last
     // Why the new system needs a restart (`kernel`, `microcode`,
-    // `graphics`, or "" for none); `restartLater` once "Later" was chosen.
+    // `graphics`, or "" for none), kept until the restart: a later update
+    // that needs none leaves it. `restartLater` once "Later" was chosen.
     property string rebootWhy: ""
+    // What the run under way said in its own done line (review on #397):
+    // reset when each run starts, so an old run's answer never acts again.
+    property string runReboot: ""
+    property bool runShell: false
     // The update's own window, in the middle of the screen in use (ADR
     // 0338): opened by Update now, it shows what will change and how big
     // it is, then the update as it runs. `installed`: the packages done so
@@ -64,6 +69,10 @@ Singleton {
             root.also = [];
             root.download = 0;
         }
+        // The finished run's marks go with its list; a run still under way
+        // keeps them when only its window is hidden.
+        if (root.finished)
+            root.clearMarks();
         root.pending = null;
         root.finished = false;
     }
@@ -132,9 +141,9 @@ Singleton {
         root.stepDone = 0;
         root.stepTotal = 0;
         root.stepPackage = "";
-        root.installed = {};
-        root.queue = [];
-        root.got = {};
+        root.clearMarks();
+        root.runReboot = "";
+        root.runShell = false;
         root.finished = false;
         root.updating = true;
         updater.running = true;
@@ -147,6 +156,12 @@ Singleton {
     function later() {
         root.restartLater = true;
     }
+    // A run's package marks: the queue, the bytes each has, the ticks.
+    function clearMarks() {
+        root.installed = {};
+        root.queue = [];
+        root.got = {};
+    }
     // One progress line (`simurvan-progress {json}`) read into the step;
     // false when the line is not one.
     function readProgress(line) {
@@ -154,8 +169,8 @@ Singleton {
         if (p === null)
             return false;
         if (p.step === "done") {
-            root.rebootWhy = p.reboot || "";
-            root.shellChanged = p.shell === true;
+            root.runReboot = p.reboot || "";
+            root.runShell = p.shell === true;
             return true;
         }
         if (p.step === "queue") {
@@ -168,20 +183,22 @@ Singleton {
                 got[n] = p.files[n];
             root.got = got;
         }
+        const was = root.step;
         root.step = p.step;
         root.stepDone = p.done || 0;
         root.stepTotal = p.total || 0;
         if (p.package) {
             root.stepPackage = p.package;
             if (p.step === "install") {
-                const done = Object.assign({}, root.installed);
+                // A new install pass (a retry after an undo, review on
+                // #397): only its own packages are ticked.
+                const done = was === "install" ? Object.assign({}, root.installed) : {};
                 done[p.package] = true;
                 root.installed = done;
             }
         }
         return true;
     }
-    property bool shellChanged: false
     function loadSnapshots() {
         if (loadingSnapshots)
             return;
@@ -264,7 +281,8 @@ Singleton {
                 return;
             }
             // ADR 0338: a restart only when the update says one is needed.
-            if (root.rebootWhy !== "") {
+            if (root.runReboot !== "") {
+                root.rebootWhy = root.runReboot;
                 root.restart = true;
                 root.restartLater = false;
             }
@@ -281,14 +299,23 @@ Singleton {
             root.check();
             // The shell's own files changed: it starts again on them, once
             // the update is over (never during it: the update runs under it).
-            if (root.shellChanged && root.rebootWhy === "")
+            // Not while a restart waits (a "Later" is not lost with it).
+            if (root.runShell && !root.restart)
                 shellAgain.restart();
         }
     }
     Timer {
         id: shellAgain
         interval: 1500
-        onTriggered: Quickshell.execDetached(["simurvan", "restart", "shell"])
+        // Never under a check, an update or a roll back still running (the
+        // shell owns their results): it waits for them, and goes only when
+        // no restart has come to wait meanwhile.
+        onTriggered: {
+            if (root.updating || root.checking || root.rollingBack >= 0)
+                shellAgain.restart();
+            else if (!root.restart)
+                Quickshell.execDetached(["simurvan", "restart", "shell"]);
+        }
     }
     Process {
         id: lister

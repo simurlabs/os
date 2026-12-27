@@ -77,6 +77,26 @@ restart cleared it (seen on a Nitro 5, 2026-12-25).
    transaction. Whatever a reload half way through found, the last one
    finds every file.
 
+8. **The update's own window.** Update now opens a square window in the
+   middle of the screen in use (`shell/bar/UpdateWindow.qml`): the count
+   and the download size large, chips for upgraded, new and leaving, the
+   list grouped. Once it runs, the list is one column in the order pacman
+   downloads (`queue` line), each package with a bar for its own bytes
+   (`files` in each `download` line, read from pacman's caches), then a
+   tick when its install line comes. The four steps are a path
+   (`shell/components/UpdateSteps.qml`, shared with the panel): done
+   nodes filled with a tick, the step now in the accent, the line between
+   them filling. Its mark is the refresh arrows in the theme's accent.
+9. **Each run answers for itself.** Every run the panel starts ends with
+   its own `done` line, an up-to-date or unchanged one too. The panel
+   resets that run's answer when it starts, keeps a restart that waits
+   (a "Later") until the restart, and starts the shell again only when no
+   restart waits and no check, update or roll back is running. A run
+   without snapshots is watched like one with them. `--progress` only
+   says a run: with `--retry-pending` it still retries only what is due.
+   A second install pass (a retry after an undo) ticks only its own
+   packages.
+
 ## Consequences
 
 - Before an update a person sees how big it is and what it changes.

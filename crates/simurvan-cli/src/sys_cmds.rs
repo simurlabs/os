@@ -241,6 +241,7 @@ fn report_updated(updated: Updated) -> ExitCode {
 pub fn retry_pending(file: Option<PathBuf>) -> ExitCode {
     if !simurvan_system::pending::due(&Machine::system(), simurvan_system::now_unix()) {
         say!("No skipped state fact is due to be tried again.");
+        simurvan_system::progress::finish(false);
         return ExitCode::SUCCESS;
     }
     update(false, true, file, Vec::new(), true)
@@ -325,6 +326,9 @@ pub fn update(
         }
         Ok(up::Outcome::UpToDate) => {
             say!("Everything is up to date.");
+            // Every run the panel watches ends with its own done line
+            // (review on #397): nothing changed, nothing to restart.
+            simurvan_system::progress::finish(false);
             ExitCode::SUCCESS
         }
         Ok(up::Outcome::Unchanged {
@@ -338,6 +342,7 @@ pub fn update(
             }
             if pacman_code == 0 {
                 say!("Nothing was changed.");
+                simurvan_system::progress::finish(false);
                 skipped_exit(&skipped)
             } else {
                 tell!("pacman stopped (exit {pacman_code}) before changing anything.");

@@ -1122,7 +1122,12 @@ fn unprotected<E: Exec>(
         let _ = crate::modules::unstash(m);
         return Err(e);
     }
+    // Watched like the protected path (review on #397): the packages it
+    // touches decide the restart prompt and the shell's restart.
+    let watch = progress::watch_install(&m.path(PACMAN_LOG));
     let ran = m.exec.live("pacman", pacman_args);
+    drop(watch);
+    progress::step(&progress::Step::Check);
     let unstashed = crate::modules::unstash(m);
     let code = ran?;
     unstashed?;

@@ -39,6 +39,10 @@ PanelWindow {
 
     onShownChanged: if (shown)
         Qt.callLater(() => win.first().forceActiveFocus())
+    // Its buttons change with the phase (Update, Hide, Restart now): the
+    // focus moves to the one that is there (review on #397).
+    onPhaseChanged: if (shown)
+        Qt.callLater(() => win.first().forceActiveFocus())
     function first() {
         if (restartNow.visible)
             return restartNow;
@@ -55,7 +59,7 @@ PanelWindow {
             })))
     readonly property var leaving: Updates.packages.filter(p => p.dropped)
     readonly property int count: Updates.packages.length + Updates.also.length
-    readonly property string phase: Updates.updating ? "running" : Updates.finished ? (Updates.rebootWhy !== "" ? "restart" : "done") : "ready"
+    readonly property string phase: Updates.updating ? "running" : Updates.finished ? (Updates.runReboot !== "" ? "restart" : "done") : "ready"
 
     // The desktop, dimmed: one thing to look at.
     Rectangle {
@@ -233,7 +237,7 @@ PanelWindow {
                             Item {
                                 id: runRow
                                 required property var modelData
-                                readonly property var st: Fmt.rowState(modelData.size, Updates.got[modelData.name], Updates.installed[modelData.name] === true || Updates.finished)
+                                readonly property var st: Fmt.rowState(modelData.size, Updates.got[modelData.name], Updates.installed[modelData.name] === true)
                                 // The row being downloaded or installed stays in view.
                                 onStChanged: if (st.state === "downloading" || (Updates.step === "install" && Updates.stepPackage === modelData.name))
                                     list.contentY = Math.max(0, Math.min(runRow.y + runRow.height - list.height + 8, list.contentHeight - list.height))
@@ -343,7 +347,7 @@ PanelWindow {
                                     model: modelData.rows
                                     Item {
                                         required property var modelData
-                                        readonly property bool ticked: Updates.installed[modelData.name] === true || Updates.finished
+                                        readonly property bool ticked: Updates.installed[modelData.name] === true
                                         Layout.fillWidth: true
                                         implicitHeight: 28
                                         Item {
@@ -470,7 +474,7 @@ PanelWindow {
                             width: parent.width * 0.28
                             color: Theme.accent
                             XAnimator on x {
-                                running: sweep.visible && win.shown
+                                running: sweep.visible && win.shown && !Theme.reducedMotion
                                 loops: Animation.Infinite
                                 from: -sweep.width
                                 to: track.width

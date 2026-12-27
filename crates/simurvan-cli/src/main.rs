@@ -1032,24 +1032,41 @@ fn monitors(c: MonitorsCmd) -> ExitCode {
 }
 
 /// `simurvan update`, its arguments taken apart.
+/// Which run `simurvan update` makes. Progress lines are a way of saying
+/// a run, never a run of their own (review on #397): `--retry-pending
+/// --progress` still only retries what is due.
+#[derive(Debug, PartialEq, Eq)]
+enum UpdateRun {
+    Recover,
+    RetryPending,
+    Json,
+    Run,
+}
+
+fn update_run(c: &Command) -> Option<UpdateRun> {
+    match c {
+        Command::Update { recover: true, .. } => Some(UpdateRun::Recover),
+        Command::Update {
+            retry_pending: true,
+            ..
+        } => Some(UpdateRun::RetryPending),
+        Command::Update { json: true, .. } => Some(UpdateRun::Json),
+        Command::Update { .. } => Some(UpdateRun::Run),
+        _ => None,
+    }
+}
+
 fn update(c: Command) -> ExitCode {
+    if matches!(c, Command::Update { progress: true, .. }) {
+        simurvan_system::progress::enable();
+    }
+    debug_assert!(update_run(&c).is_some());
     match c {
         Command::Update {
             recover: true,
             reboot_if_needed,
             ..
         } => sys_cmds::recover(reboot_if_needed),
-        Command::Update {
-            progress: true,
-            yes,
-            file,
-            add,
-            state_only,
-            ..
-        } => {
-            simurvan_system::progress::enable();
-            sys_cmds::update(false, yes, file, add, state_only)
-        }
         Command::Update {
             retry_pending: true,
             file,
@@ -3498,6 +3515,38 @@ mod project_add_tests {
         let text = with_project("", "app", Path::new(odd), Path::new(AT)).unwrap();
         let l = simurvan_config::load_str(&text, Path::new(AT)).unwrap();
         assert_eq!(l.config.projects[0].path, Path::new(odd));
+    }
+}
+
+#[cfg(test)]
+mod update_run_tests {
+    #![allow(
+        clippy::panic,
+        reason = "a test fails loudly on a parse it did not expect"
+    )]
+    use super::{Cli, UpdateRun, update_run};
+    use clap::Parser;
+
+    fn run_of(args: &[&str]) -> Option<UpdateRun> {
+        let cli = Cli::try_parse_from(args).unwrap_or_else(|e| panic!("{args:?}: {e}"));
+        update_run(&cli.command)
+    }
+
+    #[test]
+    fn progress_never_turns_a_retry_into_a_full_update() {
+        // Review on #397.
+        assert_eq!(
+            run_of(&["simurvan", "update", "--retry-pending", "-y", "--progress"]),
+            Some(UpdateRun::RetryPending)
+        );
+        assert_eq!(
+            run_of(&["simurvan", "update", "-y", "--progress"]),
+            Some(UpdateRun::Run)
+        );
+        assert_eq!(
+            run_of(&["simurvan", "update", "--retry-pending"]),
+            Some(UpdateRun::RetryPending)
+        );
     }
 }
 

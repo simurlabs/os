@@ -319,10 +319,7 @@ pub fn watch_download(incoming: Vec<Incoming>, caches: Vec<PathBuf>) -> Option<W
         return None;
     }
     step(&Step::Queue(
-        incoming
-            .iter()
-            .map(|i| (i.name.clone(), i.size))
-            .collect(),
+        incoming.iter().map(|i| (i.name.clone(), i.size)).collect(),
     ));
     let mut last: Vec<Option<u64>> = vec![None; incoming.len()];
     Some(spawn(move || {
@@ -486,7 +483,10 @@ mod tests {
         // a: whole (its size, not what is on disk); b: its part, never past
         // its size; c: nothing yet.
         assert_eq!(downloaded(&inc, std::slice::from_ref(&t)), 130);
-        assert_eq!(downloaded_each(&inc, std::slice::from_ref(&t)), vec![100, 30, 0]);
+        assert_eq!(
+            downloaded_each(&inc, std::slice::from_ref(&t)),
+            vec![100, 30, 0]
+        );
         let _ = std::fs::remove_dir_all(&t);
     }
 

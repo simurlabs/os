@@ -250,7 +250,7 @@ FocusScope {
                         color: Theme.accent
                         opacity: 0.85
                         XAnimator on x {
-                            running: sweep.visible && progressBlock.visible
+                            running: sweep.visible && progressBlock.visible && !Theme.reducedMotion
                             loops: Animation.Infinite
                             from: -sweep.width
                             to: track.width
