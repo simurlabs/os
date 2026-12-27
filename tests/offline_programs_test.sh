@@ -185,6 +185,13 @@ ln -s /usr/lib/quickshell "$tmp/root/opt/current"
 ln -s /opt/current/bin/quickshell "$tmp/root/usr/bin/qs"
 check "0343: a linked folder above the file's own folder is read inside the built root (review on #402)" root_executable "$tmp/root" /usr/bin/qs
 rm -rf -- "$tmp/root/usr/bin/qs" "$tmp/root/opt" "$tmp/root/usr/lib/quickshell"
+ln -s missing/../quickshell "$tmp/root/usr/bin/qs"
+refuse "0343: a link through a folder that is not there fails, as the kernel says (review on #402)" root_executable "$tmp/root" /usr/bin/qs
+rm -f -- "$tmp/root/usr/bin/qs" && ln -s quickshell/ "$tmp/root/usr/bin/qs"
+refuse "0343: a file named as a folder (quickshell/) fails" root_executable "$tmp/root" /usr/bin/qs
+rm -f -- "$tmp/root/usr/bin/qs" && ln -s ../bin/quickshell "$tmp/root/usr/bin/qs"
+check "0343: .. through a folder that is there resolves" root_executable "$tmp/root" /usr/bin/qs
+rm -f -- "$tmp/root/usr/bin/qs"
 ln -s ../../../../../usr/bin/quickshell "$tmp/root/usr/bin/qs"
 check "0343: a relative link never climbs out of the built root" root_executable "$tmp/root" /usr/bin/qs
 rm -f -- "$tmp/root/usr/bin/qs"
