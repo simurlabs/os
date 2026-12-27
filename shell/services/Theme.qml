@@ -63,6 +63,14 @@ Singleton {
     // each drawn to the same ink box, so none stands out. 16 is whole
     // pixels at scales 1, 1.25, 1.5 and 2.
     readonly property int barIcon: 16
+    // A tall, narrow glyph among them (the Bluetooth rune) is matched by
+    // eye, not by the wide icons' row (ADR 0347): its ink is this share of
+    // the icon box tall, 15 of 16 px, so it weighs as the line icons do.
+    readonly property real barGlyphTall: 15 / 16
+    // A bar cell's hover and open wash (ADR 0347): a capsule, its corner
+    // as round as the cell allows, drawn as min(half the cell's height,
+    // this).
+    readonly property int radiusPill: 999
 
     // Type
     // The interface font the Fonts room keeps (ADR 0339): the shell writes

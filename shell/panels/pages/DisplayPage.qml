@@ -60,7 +60,7 @@ FocusScope {
     // As tall as its rows, up to the room the screen leaves above or under
     // the bar; past that the rows scroll, and the chosen one is kept in
     // view.
-    readonly property real room: root.Window.window ? root.Window.window.height - (Layers.bar.height || 34) - 48 - 36 : col.implicitHeight
+    readonly property real room: root.Window.window ? root.Window.window.height - (Layers.bar.height || 32) - 48 - 36 : col.implicitHeight
     implicitHeight: Math.min(col.implicitHeight, root.room)
 
     // The screens, as `simurvan monitors list` gives them, and the panel's
