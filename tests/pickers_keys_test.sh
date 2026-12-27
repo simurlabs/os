@@ -279,7 +279,16 @@ Item {
             keyClick(Qt.Key_Down);
             keyClick(Qt.Key_Down);
             compare(v.g, 3, "Down: the last row");
-            tryVerify(() => flick.contentY > 0, 2000, "on a short screen the last row scrolls into sight");
+            // At once, not on a later turn of the event loop: the reveal
+            // lays the grid out itself before it reads a row's place, so
+            // it never reads a stale one (CI flake on #402).
+            verify(flick.contentY > 0, "on a short screen the last row scrolls into sight at once");
+            const row = findChild(v, "symbolsRow3");
+            verify(row !== null);
+            verify(row.y + row.height <= flick.contentY + flick.height + 0.5, "the whole last row shows");
+            // The screen gets shorter with the row chosen: it stays in sight.
+            symLoader.avail = 160;
+            tryVerify(() => row.y + row.height <= flick.contentY + flick.height + 0.5, 2000, "a shorter screen keeps the chosen row in sight");
             keyClick(Qt.Key_Down);
             compare(v.g, 0, "Down from the last row: round to the first");
             tryCompare(flick, "contentY", 0, 2000, "and back to the top");
