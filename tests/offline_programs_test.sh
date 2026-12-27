@@ -168,6 +168,20 @@ ln -s usr/bin "$tmp/root/bin"
 ln -s /bin/quickshell "$tmp/root/usr/bin/qs"
 check "0343: a link through a linked folder (/bin -> usr/bin) is read inside the built root" root_programs "$tmp/root" "$ROOT/packaging/programs.tsv"
 rm -f -- "$tmp/root/usr/bin/qs" "$tmp/root/bin"
+# Folders that loop, by themselves or in a pair, end too (review on #402).
+ln -s bin "$tmp/root/bin"
+ln -s /bin/quickshell "$tmp/root/usr/bin/qs"
+check "0343: a folder linked to itself fails, and ends" \
+    timeout 10 bash -c 'source "$1"; ! root_executable "$2" /usr/bin/qs' _ "$ROOT/iso/root-image.sh" "$tmp/root"
+rm -f -- "$tmp/root/bin"
+ln -s b "$tmp/root/a" && ln -s a "$tmp/root/b"
+rm -f -- "$tmp/root/usr/bin/qs" && ln -s /a/quickshell "$tmp/root/usr/bin/qs"
+check "0343: two folders linked to each other fail, and end" \
+    timeout 10 bash -c 'source "$1"; ! root_executable "$2" /usr/bin/qs' _ "$ROOT/iso/root-image.sh" "$tmp/root"
+rm -f -- "$tmp/root/a" "$tmp/root/b" "$tmp/root/usr/bin/qs"
+ln -s ../../../../../usr/bin/quickshell "$tmp/root/usr/bin/qs"
+check "0343: a relative link never climbs out of the built root" root_executable "$tmp/root" /usr/bin/qs
+rm -f -- "$tmp/root/usr/bin/qs"
 printf '#!/bin/sh\n' >"$tmp/root/usr/bin/qs" && chmod +x "$tmp/root/usr/bin/qs"
 # shellcheck disable=SC2016 # the line as written in make-image.sh
 check "0324: every ISO build holds its built root to the table" \
