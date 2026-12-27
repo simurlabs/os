@@ -731,6 +731,10 @@ jobs:
       # under Qt (ADR 0263).
       - name: The bar's late cells show
         run: bash tests/shell_bar_late_cells_test.sh
+      # The Bluetooth search service run against a fake adapter: one
+      # search, stopped on close, retried when refused (ADR 0349).
+      - name: The Bluetooth search runs as it should
+        run: bash tests/shell_bt_search_test.sh
       # Start the shell with no display and keep its log. Not gating yet:
       # promote it once the expected offscreen messages are known.
       - name: Offscreen start (informational)
