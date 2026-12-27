@@ -52,6 +52,7 @@ ids = [i.strip().strip('"') for l in lists for i in l.split(",") if i.strip()]
 ok("0340: every row of a short list is an action of the menu (" + ", ".join(i for i in ids if i not in actions) + ")", ids and all(i in actions for i in ids))
 ok("0340: the moves: password and fingerprint in Security, earlier systems and firmware in Updates, the restarts and the health check in Fix a problem",
    '"sys:password", "shell:fingerprint"' in lv and '"shell:earlier", "panel:firmware"' in lv and '"sys:shell-restart", "sys:doctor"' in lv)
+ok("0340: each section is a column, side by side (Saman)", "Row {" in sv and "readonly property real colWidth" in sv and "function horizontal(d)" in sv and "root.keepRow" in sv)
 ok("0340: a chevron on a tile that opens a page of the menu", 'startsWith("page:") || tile.modelData.id.startsWith("menu:")' in sv and "visible: tile.page" in sv)
 ok("0340: a tile's word is the shell's own or none (no made-up value)", "1920" not in sv and '"Speakers"' not in sv and '"Up to date"' not in sv)
 ok("0342: Esc closes, Backspace goes back, on System, Bar and the lists",

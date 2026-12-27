@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # System's grid by the keys (ADR 0340), real key presses in the real
 # SystemView, BarView and SysListView:
-#  - Right and Left walk the tiles in reading order, round at the ends;
-#    Down and Up keep the column (a shorter line's last tile), round
-#    between the last section and the first;
+#  - each section is a column: Down and Up walk it, round at its ends;
+#    Right and Left go to the next column on the same row (a shorter
+#    column's last tile, the row kept), round at the ends;
 #  - Enter opens a page of the card (Bar, Security, Updates, Fix a
 #    problem) or the menu's action by its id;
 #  - a letter goes to the search, and the words to the menu's search;
@@ -195,30 +195,30 @@ Item {
             return sysLoader.item;
         }
 
-        function test_1_the_grid_walks_as_drawn() {
+        function test_1_each_section_is_a_column() {
             const v = openSystem();
+            v.at = 0;
+            v.keepRow = -1;
             compare(tile(v).id, "panel:wifi", "the first tile is chosen");
+            keyClick(Qt.Key_Down);
+            compare(tile(v).id, "panel:bluetooth", "Down: the next in the column");
+            keyClick(Qt.Key_Up);
+            keyClick(Qt.Key_Up);
+            compare(tile(v).id, "panel:display", "Up from the top: round to the column's last");
             keyClick(Qt.Key_Right);
-            compare(tile(v).id, "panel:bluetooth", "Right: the next tile");
-            keyClick(Qt.Key_Left);
+            compare(tile(v).id, "shell:themes", "Right into a shorter column: its last tile");
+            keyClick(Qt.Key_Right);
+            compare(tile(v).id, "panel:keys", "Right: the next column");
+            keyClick(Qt.Key_Right);
+            compare(tile(v).id, "page:syslist:security", "the row kept through shorter columns");
+            keyClick(Qt.Key_Right);
+            compare(tile(v).id, "page:syslist:fix", "Care: its last");
+            keyClick(Qt.Key_Right);
+            compare(tile(v).id, "panel:display", "Right from the last column: round to the first");
             keyClick(Qt.Key_Left);
             compare(tile(v).id, "page:syslist:fix", "Left from the first: round to the last");
-            keyClick(Qt.Key_Right);
-            compare(tile(v).id, "panel:wifi", "Right from the last: round to the first");
-            keyClick(Qt.Key_Right);
-            keyClick(Qt.Key_Right);
-            keyClick(Qt.Key_Right);
-            compare(tile(v).id, "panel:display", "the fourth column");
             keyClick(Qt.Key_Down);
-            compare(tile(v).id, "shell:themes", "Down into a shorter line: its last tile");
-            keyClick(Qt.Key_Up);
-            compare(tile(v).id, "panel:display", "Up: the column kept, back on Display");
-            keyClick(Qt.Key_Down);
-            keyClick(Qt.Key_Up);
-            keyClick(Qt.Key_Up);
-            compare(tile(v).id, "page:syslist:fix", "Up from the first line: round to the last section");
-            keyClick(Qt.Key_Down);
-            compare(tile(v).id, "panel:display", "Down from the last section: round to the first");
+            compare(tile(v).id, "page:syslist:updates", "Down from the column's last: round to its top");
         }
 
         function test_2_enter_opens_a_page_or_an_action() {
