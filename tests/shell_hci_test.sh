@@ -89,10 +89,10 @@ dsp = rd("shell/panels/pages/DisplayPage.qml")
 # changed (ADR 0214): the large line is the screen's name, 22 px like Sound
 # changed (ADR 0287): no large line; what is said shows only while there is something to say.
 ok("Display says only what there is to say", "id: summary" in dsp and "22 * Appearance.textScale" not in dsp)
-ok("Display says what happened on the summary", 'summary.say("Kept")' in dsp and 'summary.say("Put back")' in dsp)
+ok("Display says what happened on the summary, and what a change being set does (ADR 0337)", "function say(t)" in dsp and "root.applying && root.pending" in dsp)
 # changed (ADR 0214): Enter tries a change (A still does)
 # changed (ADR 0287): no key hints row; the keys still work.
-ok("Display keys still work with no hints row", "KeyHints" not in dsp and "root.makeMain();" in dsp and "root.apply();" in dsp)
+ok("Display keys still work with no hints row", "KeyHints" not in dsp and "root.makeMain();" in dsp and "apply();" in dsp)
 ok("Display keeps the keyboard", "onActiveFocusItemChanged" in dsp and "KeyNavigation" not in dsp)
 # changed (ADR 0214): the rows show every choice as a chip instead of arrows
 ok("Display rows show their choices, Left and Right move them", "component ChoiceRow" in dsp and "Qt.Key_Left || k === Qt.Key_H" in dsp)

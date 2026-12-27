@@ -599,7 +599,7 @@ ok("0214: scale as written", scaleText(120) === "1×" && scaleText(150) === "1.2
 ok("0214: space at a scale, turned", space(2880, 1920, 240, 0) === "1440 × 960" && space(2880, 1920, 240, 1) === "960 × 1440");
 ok("0214: rate in a word", rateWord(120) === "smooth" && rateWord(75) === "smoother" && rateWord(60) === "standard");
 ok("0214: summary", summary(2880, 1920, 120, 240, 0) === "2880 × 1920 at 120 Hz · text 2×, space of 1440 × 960");
-ok("0214: rotation names", turnShort(0) === "Normal" && turnShort(1) === "Right" && turnShort(2) === "Upside down" && turnShort(3) === "Left" && turnShort(5) === "Right");
+ok("0214: rotation names", turnShort(0) === "Normal" && turnShort(1) === "Right" && turnShort(2) === "Flipped" && turnShort(3) === "Left" && turnShort(5) === "Right");
 ok("0214: a change said as from and to", changeLine(120, 60, "2880x1920", "2880x1920", 240, 240, 0, 0) === "120 Hz to 60 Hz" && changeLine(60, 60, "2880x1920", "1920x1280", 240, 160, 0, 1) === "2880 × 1920 to 1920 × 1280, text 2× to 1.33×, Normal to Right" && changeLine(60, 60, "a", "a", 120, 120, 0, 0) === "");
 ')
 tally < <(js "$D" '
@@ -637,6 +637,41 @@ ok("0254: variable refresh in words", vrrWord(0) === "Off" && vrrWord(1) === "On
 const pa = { parent: null }, pb = { parent: pa }, pc = { parent: pb };
 ok("0287 (#341 review): an item is inside its container, or is it", isInside(pc, pa) && isInside(pa, pa) && !isInside(pa, pc) && !isInside(null, pa));
 ok("0287: text sizes in whole and quarter steps, and the one in use", niceScales([120, 150, 160, 180, 192, 200, 240, 288], [192]).join() === "120,150,180,192,240" && niceScales([120, 160], [160]).join() === "120,160" && niceScales(null, []).length === 0);
+')
+tally < <(js "$D" '
+const modes = [
+  { width: 2560, height: 1440, refresh: 59.951, scales: [120, 150, 180] },
+  { width: 1920, height: 1080, refresh: 60, scales: [120, 150] },
+  { width: 2560, height: 1440, refresh: 165.08, scales: [120, 150, 180] },
+  { width: 2560, height: 1440, refresh: 120, scales: [120, 150, 180] },
+  { width: 2560, height: 1440, refresh: 60, scales: [120, 150, 180] },
+  { width: 2560, height: 1440, refresh: 100, scales: [120, 150, 180] },
+  { width: 1920, height: 1200, refresh: 60, scales: [120] },
+  { width: 2560, height: 1080, refresh: 60, scales: [120] },
+  { width: 1600, height: 900, refresh: 60, scales: [120] },
+  { width: 1280, height: 720, refresh: 60, scales: [120] },
+  { width: 1024, height: 576, refresh: 60, scales: [120] },
+  { width: 1920, height: 1080, refresh: 120, scales: [120, 150] }];
+ok("0337: sizes by the names people use", sizeName(3840, 2160) === "4K" && sizeName(5120, 2880) === "5K" && sizeName(2560, 1440) === "1440p" && sizeName(1920, 1080) === "1080p" && sizeName(2880, 1800) === "1800p");
+const z = sizesOf(modes, [2560, 1440]);
+ok("0337: the native size and smaller ones of its shape, largest first, at most four", z.map(x => x.label).join() === "1440p,1080p,900p,720p" && z[0].native && z[0].key === "2560x1440" && z[1].key === "1920x1080" && !z[1].native);
+ok("0337: another shape (1920 × 1200, an ultrawide) is not offered beside a 16:9 screen", !z.some(x => x.key === "1920x1200" || x.key === "2560x1080"));
+const u = sizesOf(modes, null);
+ok("0337: no native known: every shape, each name once (the largest keeps it), at most four", u.length === 4 && u[0].key === "2560x1440" && u.filter(x => x.label === "1080p").length === 1 && u.find(x => x.label === "1080p").key === "2560x1080" && sizesOf(null, null).length === 0);
+ok("0337: a size'"'"'s rates, fastest first, one per whole Hz, at most three", ratesOf(modes, "2560x1440").join() === "165.08,120,100" && ratesOf(modes, "1920x1080").join() === "120,60" && ratesOf(modes, "800x600").length === 0);
+ok("0337: 59.95 and 60 are one rate, the faster kept", ratesOf([{ width: 1, height: 1, refresh: 59.951 }, { width: 1, height: 1, refresh: 60 }], "1x1").join() === "60");
+ok("0337: rates in words, whole", rateLabel(144) === "144 Hz" && rateLabel(59.951) === "60 Hz" && rateLabel(165.08) === "165 Hz");
+let m = modeFor(modes, "2560x1440", 0, 150);
+ok("0337: a size at its fastest rate keeps a sharp text size", m.width === 2560 && m.refresh === 165.08 && m.step === 150);
+m = modeFor(modes, "1920x1200", 0, 180);
+ok("0337: a size that cannot show the text size sharp takes the nearest it can", m.width === 1920 && m.height === 1200 && m.step === 120);
+m = modeFor(modes, "1920x1080", 60, 150);
+ok("0337: a rate picks that mode", m.refresh === 60 && m.step === 150);
+const close = [{ width: 1, height: 1, refresh: 59.951, scales: [120] }, { width: 1, height: 1, refresh: 59.94, scales: [120] }];
+ok("0337 (review on #396): a rate names its mode exactly, never a near one", modeFor(close, "1x1", 59.95, 120).refresh === 59.951 && modeFor(close, "1x1", 59.94, 120).refresh === 59.94);
+ok("0337: a rate or a size the screen lacks: nothing", modeFor(modes, "1920x1080", 75, 120) === null && modeFor(modes, "800x600", 0, 120) === null);
+const sc = { inches: 27 };
+ok("0337: the card line: size by name, rate, diagonal as it will be; off, or a copy", cardLine(sc, { w: 2560, h: 1440, refresh: 120, enabled: true, mirror: "" }) === "1440p · 120 Hz · 27 in" && cardLine({}, { w: 1920, h: 1080, refresh: 59.951, enabled: true, mirror: "" }) === "1080p · 60 Hz" && cardLine(sc, { w: 1, h: 1, refresh: 60, enabled: false, mirror: "" }) === "Off" && cardLine(sc, { w: 1, h: 1, refresh: 60, enabled: true, mirror: "eDP-1" }) === "Showing a copy" && cardLine(null, null) === "");
 ')
 # ---- ADR 0317: an external screen's own brightness, paced
 L=$ROOT/shell/services/ScreenLight.js

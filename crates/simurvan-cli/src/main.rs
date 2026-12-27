@@ -673,6 +673,13 @@ enum MonitorsCmd {
         #[arg(allow_hyphen_values = true)]
         value: Option<String>,
     },
+    /// Set a whole layout at once and save it, with no trial (ADR 0337):
+    /// the Display panel's layout choices (brightness is `monitors brightness`). Put back when it cannot be saved.
+    Set {
+        /// Every screen at once, as JSON, as `try --layout` takes it.
+        #[arg(long)]
+        layout: String,
+    },
     /// Keep the change being tried: written to the panel's block of
     /// ~/.config/simurvan/monitors.lua.
     Keep,
@@ -1018,6 +1025,7 @@ fn monitors(c: MonitorsCmd) -> ExitCode {
         MonitorsCmd::Brightness { output, value } => {
             shell_cmds::screen_brightness(&output, value.as_deref())
         }
+        MonitorsCmd::Set { layout } => monitor_panel::set_layout(&layout),
         MonitorsCmd::Keep => monitor_panel::keep(),
         MonitorsCmd::Revert { trial, after } => monitor_panel::revert(trial.as_deref(), after),
     }

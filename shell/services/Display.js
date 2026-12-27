@@ -48,9 +48,10 @@ function summary(w, h, hz, step, turn) {
     return parts.join(" · ");
 }
 
-// Rotation, as the chips name it.
+// Rotation, as the chips name it: one short word each, so the four sit
+// on one line (ADR 0337).
 function turnShort(t) {
-    return ["Normal", "Right", "Upside down", "Left"][((t % 4) + 4) % 4];
+    return ["Normal", "Right", "Flipped", "Left"][((t % 4) + 4) % 4];
 }
 
 // A pending change, said as what will change ("120 Hz to 60 Hz").
@@ -489,4 +490,104 @@ function facts(s) {
         ppi: sized ? String(Math.round(Number(s.ppi))) : "",
         hz: Number(s.refresh) > 0 ? String(Math.round(Number(s.refresh))) : ""
     };
+}
+
+// ---- ADR 0337: the screen's card.
+
+// A rate as a key, to a hundredth (59.94), and in words, whole (60 Hz).
+function rateKey(hz) {
+    return Math.round(Number(hz) * 100) / 100;
+}
+function rateLabel(hz) {
+    return Math.round(rateKey(hz)) + " Hz";
+}
+
+// A size by the name people use for it (Saman, 2026-12-27): 4K, 1440p,
+// 1080p; 5K for 5120 × 2880; else its height and p.
+function sizeName(w, h) {
+    if (h === 2160)
+        return "4K";
+    if (w === 5120 && h === 2880)
+        return "5K";
+    return h + "p";
+}
+
+// The sizes worth offering, largest first, at most four: the native one
+// and the smaller ones of its shape (within 2 %), each name once (the
+// first, the largest, keeps it); every shape when the native size is not
+// known. { key "WxH", label, native }.
+function sizesOf(modes, native) {
+    const all = [];
+    const seen = {};
+    for (const m of modes || []) {
+        const key = m.width + "x" + m.height;
+        if (seen[key])
+            continue;
+        seen[key] = true;
+        all.push({ key: key, w: m.width, h: m.height });
+    }
+    all.sort((a, b) => b.w * b.h - a.w * a.h || b.w - a.w);
+    const shape = native && native[1] > 0 ? native[0] / native[1] : 0;
+    const names = {}, out = [];
+    for (const z of all) {
+        const nat = !!native && native[0] === z.w && native[1] === z.h;
+        if (shape > 0 && !nat && (z.w > native[0] || Math.abs(z.w / z.h - shape) / shape > 0.02))
+            continue;
+        const label = sizeName(z.w, z.h);
+        if (names[label])
+            continue;
+        names[label] = true;
+        out.push({ key: z.key, label: label, native: nat });
+        if (out.length === 4)
+            break;
+    }
+    return out;
+}
+
+// The rates worth offering for a size, fastest first, at most three, one
+// per whole Hz (59.95 and 60 are one: the faster stays).
+function ratesOf(modes, key) {
+    const byWhole = {};
+    for (const m of modes || []) {
+        if (m.width + "x" + m.height !== key)
+            continue;
+        const k = rateKey(m.refresh), r = Math.round(k);
+        if (!(r in byWhole) || k > byWhole[r])
+            byWhole[r] = k;
+    }
+    return Object.keys(byWhole).map(r => byWhole[r]).sort((a, b) => b - a).slice(0, 3);
+}
+
+// The mode for a size and a rate (0: the fastest the size offers), with
+// the text size to show it at: `step` when that mode shows it sharp, else
+// the sharp one nearest to it. Null when the screen has no such size.
+// Returns { width, height, refresh, step }.
+function modeFor(modes, key, hz, step) {
+    const of = (modes || []).filter(m => m.width + "x" + m.height === key);
+    if (of.length === 0)
+        return null;
+    // A rate names its mode exactly (to a hundredth); none, the fastest.
+    const m = hz > 0 ? of.find(x => rateKey(x.refresh) === rateKey(hz)) : of.reduce((a, x) => x.refresh > a.refresh ? x : a, of[0]);
+    if (!m)
+        return null;
+    const sharp = m.scales || [];
+    let s = step;
+    if (sharp.length > 0 && sharp.indexOf(step) < 0)
+        s = sharp.reduce((a, b) => Math.abs(b - step) < Math.abs(a - step) ? b : a, sharp[0]);
+    return { width: m.width, height: m.height, refresh: m.refresh, step: s };
+}
+
+// The line under the card's name: its size, rate and diagonal as it will
+// be (the draft), "1440p · 120 Hz · 27 in".
+function cardLine(s, d) {
+    if (!s || !d)
+        return "";
+    const parts = [sizeName(d.w, d.h), rateLabel(d.refresh)];
+    if (Number(s.inches) > 0)
+        parts.push(inchText(s.inches) + " in");
+    if (!d.enabled)
+        return "Off";
+    if (d.mirror)
+        return "Showing a copy";
+    return parts.join(" · ");
 }

@@ -69,7 +69,12 @@ FocusScope {
     property var drafts: []
     property string main: ""
     property bool loading: true
-    property string error: ""
+    // What went wrong, kept apart (review on #396): reading the screens,
+    // and the last change, which a read after it never clears. The change
+    // error goes when the next change is made.
+    property string readError: ""
+    property string setError: ""
+    readonly property string error: setError !== "" ? setError : readError
     property string chosenScreen: ""
     readonly property int at: {
         const i = screens.findIndex(s => s.name === chosenScreen);
@@ -82,8 +87,12 @@ FocusScope {
     readonly property int shownCount: drafts.filter(x => Display.shows(x)).length
     readonly property bool many: screens.length > 1
 
-    property bool trying: false
-    property int secondsLeft: 0
+    // ADR 0337: the chosen screen's card, opened from its own tile (a
+    // right click, a second click, or Menu / Shift+F10 on the map) or from
+    // a right click on its empty desktop. Every per-screen setting lives in
+    // it, so the panel itself is the screens and the light.
+    property bool cardOpen: false
+
     property bool applying: false
     property bool identifying: false
 
@@ -94,6 +103,9 @@ FocusScope {
     readonly property var scales: mode ? mode.scales : []
     readonly property bool changed: drafts.length === screens.length && screens.length > 0 && (screens.some((s, i) => Display.differs(s, drafts[i])) || (main !== "" && main !== nowMain))
     readonly property string pending: changed ? Display.pendingLine(screens, drafts, main, at) : ""
+
+    // The sizes the chosen screen offers, largest first, native marked.
+    readonly property var sizes: cur ? Display.sizesOf(cur.modes, cur.native) : []
 
     function scaleText(s) {
         return Display.scaleText(s);
@@ -113,6 +125,57 @@ FocusScope {
         return !!s && s.internal && s.disabled && !s.turned_off && shownCount > 0 && drafts[i] && !drafts[i].enabled;
     }
 
+    // A right click on a screen's empty desktop (ADR 0337) asks for that
+    // screen's card: opened once the screens are read.
+    function answerAsk() {
+        if (Ui.askScreen === "" || root.loading)
+            return;
+        const i = root.screens.findIndex(x => x.name === Ui.askScreen);
+        Ui.askScreen = "";
+        if (i >= 0)
+            openCard(i);
+    }
+    Connections {
+        target: Ui
+        function onAskScreenChanged() {
+            root.answerAsk();
+        }
+    }
+
+    function openCard(i) {
+        if (i < 0 || i >= screens.length)
+            return;
+        pick(i);
+        root.cardOpen = true;
+        Qt.callLater(() => card.forceActiveFocus());
+    }
+    function closeCard() {
+        if (!root.cardOpen)
+            return;
+        root.cardOpen = false;
+        map.forceActiveFocus();
+    }
+    // A size: at its fastest rate, the text size kept when that size can
+    // show it sharp, else the nearest one it can (Display.modeFor).
+    function setSize(k) {
+        const m = Display.modeFor(root.cur ? root.cur.modes : [], k, 0, root.d ? root.d.step : 120);
+        if (m)
+            edit(x => {
+                x.w = m.width;
+                x.h = m.height;
+                x.refresh = m.refresh;
+                x.step = m.step;
+            }, root.at);
+    }
+    function setRate(hz) {
+        const m = Display.modeFor(root.cur ? root.cur.modes : [], root.size, hz, root.d ? root.d.step : 120);
+        if (m)
+            edit(x => {
+                x.refresh = m.refresh;
+                x.step = m.step;
+            }, root.at);
+    }
+
     function pick(i) {
         if (i >= 0 && i < screens.length)
             root.chosenScreen = screens[i].name;
@@ -125,7 +188,7 @@ FocusScope {
     // whole again (Display.settle), so the drawing is always a layout that
     // can be tried. `keep` names the screen that keeps its place.
     function edit(fn, keep) {
-        if (root.trying || root.at < 0)
+        if (root.applying || root.at < 0)
             return;
         const copy = root.drafts.map(x => Object.assign({}, x));
         fn(copy[root.at], copy);
@@ -134,25 +197,14 @@ FocusScope {
             const n = root.drafts.find(x => Display.shows(x));
             root.main = n ? n.name : "";
         }
-    }
-    function undo() {
-        root.drafts = root.screens.map(s => Display.draftOf(s));
-        root.main = root.nowMain;
+        Qt.callLater(root.apply);
     }
 
-    function stepScale(by) {
-        const i = root.scales.indexOf(root.d.step) + by;
-        if (i >= 0 && i < root.scales.length)
-            setScale(root.scales[i]);
-    }
     function setScale(v) {
         edit(x => x.step = v, root.at);
     }
     function setTurn(v) {
         edit(x => x.turn = ((v % 4) + 4) % 4, root.at);
-    }
-    function setVrr(v) {
-        edit(x => x.vrr = v, root.at);
     }
 
     // On and off: never the last screen with a picture of its own, and
@@ -197,13 +249,19 @@ FocusScope {
                     o.mirror = "";
         });
     }
-    function makeMain() {
-        if (root.trying || !root.d || !Display.shows(root.d))
+    // ADR 0337: the main screen is chosen on the map, by the mark at each
+    // screen's top right corner (or M on the map), and tried at once.
+    function makeMain(i) {
+        const j = i === undefined ? root.at : i;
+        const x = j >= 0 && j < root.drafts.length ? root.drafts[j] : null;
+        if (root.applying || !x || !Display.shows(x) || root.main === x.name)
             return;
-        root.main = root.d.name;
+        pick(j);
+        root.main = x.name;
+        apply();
     }
     function move(dir) {
-        if (root.trying || !root.d || !Display.shows(root.d))
+        if (root.applying || !root.d || !Display.shows(root.d))
             return;
         const p = Display.nudge(root.drafts, root.at, dir);
         if (p)
@@ -221,35 +279,14 @@ FocusScope {
         }, i);
     }
 
+    // ADR 0337: every choice is set the moment it is made.
     function apply() {
-        // While a change is tried, Enter keeps it.
-        if (root.trying) {
-            keep();
-            return;
-        }
         if (!root.changed || root.applying)
             return;
         root.applying = true;
-        tryer.command = ["simurvan", "monitors", "try", "--layout", Display.layoutJson(root.screens, root.drafts, root.main)];
-        tryer.running = true;
-    }
-    function keep() {
-        if (!root.trying)
-            return;
-        countdown.stop();
-        root.trying = false;
-        Quickshell.execDetached(["simurvan", "monitors", "keep"]);
-        summary.say("Kept");
-        Qt.callLater(reload);
-    }
-    function revert() {
-        if (!root.trying)
-            return;
-        countdown.stop();
-        root.trying = false;
-        Quickshell.execDetached(["simurvan", "monitors", "revert"]);
-        summary.say("Put back");
-        revertDone.restart();
+        root.setError = "";
+        setter.command = ["simurvan", "monitors", "set", "--layout", Display.layoutJson(root.screens, root.drafts, root.main)];
+        setter.running = true;
     }
     function identify() {
         root.identifying = true;
@@ -359,11 +396,12 @@ FocusScope {
                 let got = [];
                 try {
                     got = JSON.parse(text);
-                    root.error = "";
+                    root.readError = "";
                 } catch (e) {
-                    root.error = "The screens could not be read.";
+                    root.readError = "The screens could not be read.";
                 }
                 root.loading = false;
+                root.applying = false;
                 root.screens = got;
                 root.drafts = got.map(s => Display.draftOf(s));
                 Qt.callLater(root.placeOnMap);
@@ -372,50 +410,31 @@ FocusScope {
                     const f = got.find(x => x.focused && !x.disabled) || got.find(x => !x.disabled) || got[0];
                     root.chosenScreen = f ? f.name : "";
                 }
+                root.answerAsk();
             }
         }
         onExited: code => {
             if (code !== 0) {
                 root.loading = false;
-                root.error = "The screens could not be read.";
+                root.applying = false;
+                root.readError = "The screens could not be read.";
             }
         }
     }
+    // ADR 0337: a change is set and saved by `simurvan monitors set`, with
+    // no trial. The page takes no other change until the screens are read
+    // back, so the next one is always made against what shows; a change
+    // that could not be set is said, and the page shows the screens as
+    // they are.
     Process {
-        id: tryer
+        id: setter
         stderr: StdioCollector {
-            id: tryErr
+            id: setErr
         }
         onExited: code => {
-            root.applying = false;
-            if (code === 0) {
-                root.trying = true;
-                root.secondsLeft = 15;
-                countdown.restart();
-                root.error = "";
-            } else {
-                root.error = tryErr.text.replace(/^error: /, "").trim() || "That change could not be made.";
-            }
+            root.setError = code === 0 ? "" : (setErr.text.replace(/^error: /, "").trim() || "That change could not be made.");
+            root.reload();
         }
-    }
-    Timer {
-        id: countdown
-        interval: 1000
-        repeat: true
-        onTriggered: {
-            root.secondsLeft -= 1;
-            if (root.secondsLeft <= 0) {
-                stop();
-                root.trying = false;   // the revert process put it back
-                summary.say("Put back");
-                revertDone.restart();
-            }
-        }
-    }
-    Timer {
-        id: revertDone
-        interval: 800
-        onTriggered: root.reload()
     }
     Timer {
         id: identifyEnd
@@ -427,7 +446,7 @@ FocusScope {
     Timer {
         id: relist
         interval: 400
-        onTriggered: if (!root.trying && !root.applying)
+        onTriggered: if (!root.applying)
             root.reload()
     }
     Connections {
@@ -441,17 +460,8 @@ FocusScope {
 
     Keys.onPressed: event => {
         const k = event.key;
-        if (root.trying && (k === Qt.Key_Return || k === Qt.Key_Enter)) {
-            keep();
-            event.accepted = true;
-        } else if (root.trying && k === Qt.Key_Escape) {
-            revert();
-            event.accepted = true;
-        } else if (!root.trying && k === Qt.Key_A && root.changed) {
-            apply();
-            event.accepted = true;
-        } else if (!root.trying && k === Qt.Key_Backspace && root.changed) {
-            undo();
+        if (k === Qt.Key_Escape && root.cardOpen) {
+            closeCard();
             event.accepted = true;
         } else if (k === Qt.Key_I && root.many) {
             identify();
@@ -521,7 +531,7 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.bottomMargin: 4
                 implicitHeight: sumCol.implicitHeight
-                visible: root.cur !== null && (summary.said !== "" || root.changed || (root.d !== null && !Display.shows(root.d)))
+                visible: root.cur !== null && (summary.said !== "" || root.applying || (root.d !== null && !Display.shows(root.d)))
                 Accessible.role: Accessible.StaticText
                 // What the line says; the screen's numbers are on the page.
                 Accessible.name: sumText.text
@@ -542,7 +552,7 @@ FocusScope {
                     Label {
                         id: sumText
                         width: parent.width
-                        text: summary.said !== "" ? "✓ " + summary.said : !root.cur ? "" : root.pending !== "" ? root.pending + (root.trying ? ". Enter keeps it, Esc puts it back." : ". Enter tries it.") : root.d && !Display.shows(root.d) ? Display.stateLine(root.cur, root.d, root.screens, root.drafts) : Display.summary(root.cur.width, root.cur.height, root.cur.refresh, root.cur.scale, root.cur.transform || 0)
+                        text: summary.said !== "" ? "✓ " + summary.said : !root.cur ? "" : root.applying && root.pending !== "" ? root.pending : root.d && !Display.shows(root.d) ? Display.stateLine(root.cur, root.d, root.screens, root.drafts) : Display.summary(root.cur.width, root.cur.height, root.cur.refresh, root.cur.scale, root.cur.transform || 0)
                         small: true
                         wrapMode: Text.WordWrap
                         elide: Text.ElideNone
@@ -623,9 +633,10 @@ FocusScope {
                 id: map
                 Layout.fillWidth: true
                 Layout.topMargin: 4
-                // Only with two or more screens: one screen needs no map.
-                visible: root.many
-                implicitHeight: root.many ? stage.height + (tray.visible ? tray.implicitHeight + 10 : 0) : 0
+                // Every screen, even one: its tile is where its card opens
+                // (ADR 0337). Arranging needs two.
+                visible: root.screens.length > 0
+                implicitHeight: visible ? stage.height + (tray.visible ? tray.implicitHeight + 10 : 0) : 0
                 activeFocusOnTab: true
                 // Left is left on every desk: the drawing is never mirrored.
                 LayoutMirroring.enabled: false
@@ -645,10 +656,13 @@ FocusScope {
                         const o = map.order, p = o.indexOf(root.at) + (dir === "left" ? -1 : 1);
                         if (p >= 0 && p < o.length)
                             root.pick(o[p]);
+                    } else if (k === Qt.Key_Menu || (k === Qt.Key_F10 && shift)) {
+                        root.openCard(root.at);
                     } else if (k === Qt.Key_M) {
                         root.makeMain();
-                    } else if ((k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) && !root.trying) {
-                        root.apply();
+                    } else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
+                        // Every change is already set (ADR 0337): Enter opens the screen.
+                        root.openCard(root.at);
                     } else {
                         return;
                     }
@@ -824,96 +838,202 @@ FocusScope {
                                 anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    root.pick(chip.index);
-                                    map.forceActiveFocus();
-                                }
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                // ADR 0337: an off screen or a copy has no tile;
+                                // its chip opens its card, by either button.
+                                onClicked: root.openCard(chip.index)
                             }
                         }
                     }
                 }
             }
 
-            // Try, keep, put back: only while a change waits or is tried.
-            Item {
-                id: strip
+            // The chosen screen's card (ADR 0337), under the map with its
+            // notch on that screen's tile: who it is, then every setting it
+            // has. Closed, the panel is the screens and the light.
+            FocusScope {
+                id: card
                 Layout.fillWidth: true
-                Layout.topMargin: 8
-                implicitHeight: 40
-                visible: root.screens.length > 0 && (root.trying || root.applying || root.changed)
-                // The time left, as a line that empties on the render thread.
-                Item {
-                    id: track
+                Layout.topMargin: 4
+                visible: root.cardOpen && root.cur !== null
+                implicitHeight: visible ? cardBody.implicitHeight + 10 : 0
+                activeFocusOnTab: false
+                Accessible.role: Accessible.Pane
+                Accessible.name: root.cur ? Display.screenTitle(root.cur) + " settings" : ""
+                onActiveFocusChanged: if (activeFocus)
+                    first.forceActiveFocus()
+                // The first row it shows, whichever that is for this screen.
+                readonly property Item first: [resRow, hzRow, scaleRow, turnRow, onRow, lightRow, mirrorRow].find(r => r.visible) || cardClose
+                // Where the chosen tile's middle is, across the card.
+                readonly property real aim: {
+                    if (!root.d || !Display.shows(root.d))
+                        return width / 2;
+                    const z = Display.logical(root.d);
+                    return Math.max(18, Math.min(width - 18, map.ox + (root.d.x + z.w / 2) * map.k));
+                }
+                // The notch, pointing up at the tile.
+                Rectangle {
+                    x: card.aim - width / 2
+                    y: 4
+                    width: 14
+                    height: 14
+                    rotation: 45
+                    color: Theme.raised
+                    border.width: Theme.borderWidth
+                    border.color: Theme.border
+                }
+                Rectangle {
+                    id: cardFace
+                    anchors.fill: parent
+                    anchors.topMargin: 10
+                    radius: Theme.radiusInner
+                    color: Theme.raised
+                    border.width: Theme.borderWidth
+                    border.color: Theme.border
+                    // The notch's seam, covered.
+                    Rectangle {
+                        x: card.aim - 8
+                        y: 0
+                        width: 16
+                        height: Theme.borderWidth + 1
+                        color: Theme.raised
+                    }
+                }
+                ColumnLayout {
+                    id: cardBody
                     anchors.left: parent.left
                     anchors.right: parent.right
-                    anchors.bottom: parent.bottom
-                    height: 3
-                    visible: root.trying
-                    clip: true
-                    Rectangle {
-                        anchors.fill: parent
-                        color: Theme.border
-                    }
-                    Rectangle {
-                        id: fill
-                        width: track.width
-                        height: parent.height
-                        color: Theme.accent
-                    }
-                    XAnimator {
-                        id: drain
-                        target: fill
-                        from: 0
-                        to: (track.LayoutMirroring.enabled ? 1 : -1) * track.width
-                        duration: 15000
-                    }
-                    Connections {
-                        target: root
-                        function onTryingChanged() {
-                            if (root.trying)
-                                drain.restart();
-                            else {
-                                drain.stop();
-                                fill.x = 0;
+                    anchors.top: parent.top
+                    anchors.topMargin: 16
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 12
+                    spacing: 0
+                    // Who it is: its number, its name, its size; a way out.
+                    Item {
+                        Layout.fillWidth: true
+                        implicitHeight: 40
+                        Label {
+                            id: cardNum
+                            anchors.left: parent.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: root.many
+                            text: root.cur ? String(root.numbers[root.cur.name] || "") : ""
+                            strong: true
+                            font.features: {
+                                "tnum": 1
+                            }
+                            color: Theme.accent
+                        }
+                        Column {
+                            anchors.left: cardNum.visible ? cardNum.right : parent.left
+                            anchors.leftMargin: cardNum.visible ? 10 : 0
+                            anchors.right: cardClose.left
+                            anchors.verticalCenter: parent.verticalCenter
+                            Label {
+                                width: parent.width
+                                text: root.cur ? Display.screenTitle(root.cur) : ""
+                                strong: true
+                                color: Theme.text
+                            }
+                            Label {
+                                width: parent.width
+                                text: root.cur && root.d ? Display.cardLine(root.cur, root.d) : ""
+                                small: true
+                                font.features: {
+                                    "tnum": 1
+                                }
+                                color: Theme.subtext
                             }
                         }
+                        IconButton {
+                            id: cardClose
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "x"
+                            label: "Close this screen's settings"
+                            onClicked: root.closeCard()
+                        }
                     }
-                }
-                Label {
-                    anchors.left: parent.left
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.verticalCenterOffset: -2
-                    width: parent.width - buttons.width - 12
-                    text: root.trying ? "Keep this? It goes back in " + root.secondsLeft + " s" : root.applying ? "Trying…" : "Nothing changes until you try it"
-                    font.features: {
-                        "tnum": 1
+                    ChoiceRow {
+                        id: resRow
+                        Layout.fillWidth: true
+                        visible: root.d !== null && Display.shows(root.d) && root.sizes.length > 1
+                        title: "Resolution"
+                        options: root.sizes.map(z => [z.key, z.label])
+                        chosen: root.size
+                        inUse: root.cur ? root.cur.width + "x" + root.cur.height : ""
+                        onPicked: v => root.setSize(v)
                     }
-                    color: root.trying ? Theme.text : Theme.muted
-                    small: !root.trying
-                }
-                Row {
-                    id: buttons
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.verticalCenterOffset: -2
-                    spacing: 8
-                    Button {
-                        visible: root.trying || root.changed
-                        text: root.trying ? "Put back" : "Undo"
-                        implicitHeight: 30
-                        activeFocusOnTab: false
-                        onClicked: root.trying ? root.revert() : root.undo()
+                    ChoiceRow {
+                        id: hzRow
+                        Layout.fillWidth: true
+                        visible: root.d !== null && Display.shows(root.d) && root.rates.length > 1
+                        title: "Refresh rate"
+                        options: Display.ratesOf(root.cur ? root.cur.modes : [], root.size).map(hz => [String(hz), Display.rateLabel(hz)])
+                        chosen: root.d ? String(Display.rateKey(root.d.refresh)) : ""
+                        inUse: root.cur ? String(Display.rateKey(root.cur.refresh)) : ""
+                        onPicked: v => root.setRate(Number(v))
                     }
-                    Button {
-                        visible: root.trying || root.changed
-                        primary: true
-                        text: root.trying ? "Keep" : "Try"
-                        implicitHeight: 30
-                        activeFocusOnTab: false
-                        onClicked: root.apply()
+                    StepRow {
+                        id: scaleRow
+                        Layout.fillWidth: true
+                        visible: root.d !== null && Display.shows(root.d)
+                        title: "Scale"
+                        steps: Display.niceScales(root.scales, [root.cur ? root.cur.scale : 0, root.d ? root.d.step : 0])
+                        value: root.d ? root.d.step : 0
+                        onPicked: v => root.setScale(v)
+                    }
+                    ChoiceRow {
+                        id: turnRow
+                        Layout.fillWidth: true
+                        visible: root.d !== null && Display.shows(root.d)
+                        title: "Rotation"
+                        options: [0, 1, 2, 3].map(t => [String(t), Display.turnShort(t)])
+                        chosen: root.d ? String(root.d.turn) : ""
+                        inUse: root.cur ? String(root.cur.transform || 0) : ""
+                        onPicked: v => root.setTurn(Number(v))
+                    }
+                    PanelRow {
+                        id: onRow
+                        Layout.fillWidth: true
+                        visible: root.many && root.d !== null
+                        icon: "monitor"
+                        title: "Use this screen"
+                        detail: root.lidOff(root.at) ? "Off while the lid is closed" : root.d && Display.shows(root.d) && root.shownCount <= 1 ? "The only screen on" : ""
+                        Toggle {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            label: "Use this screen"
+                            activeFocusOnTab: false
+                            opacity: root.lidOff(root.at) ? 0.4 : 1
+                            on: root.d ? root.d.enabled : false
+                            onToggled: onRow.activated()
+                        }
+                        onActivated: root.setOn(!(root.d && root.d.enabled))
+                    }
+                    // ADR 0317: this screen's own brightness, once it said it.
+                    VolumeRow {
+                        id: lightRow
+                        Layout.fillWidth: true
+                        visible: root.light >= 0
+                        icon: "sun"
+                        title: "Brightness"
+                        value: Math.max(0, root.light)
+                        onMoved: v => root.moveLight(v)
+                    }
+                    ChoiceRow {
+                        id: mirrorRow
+                        Layout.fillWidth: true
+                        visible: root.many && root.d !== null && root.d.enabled
+                        title: "Shows"
+                        options: [["", "Its own picture"]].concat(root.drafts.map((x, i) => [x, i]).filter(p => p[1] !== root.at && Display.shows(p[0])).map(p => [p[0].name, "Copy of " + root.wordOf(p[1])]))
+                        chosen: root.d ? root.d.mirror : ""
+                        inUse: root.cur ? (root.cur.mirror || "") : ""
+                        onPicked: v => root.setMirror(v)
                     }
                 }
             }
+            // End of the screen's card (ADR 0337).
 
             Item {
                 Layout.fillWidth: true
@@ -953,114 +1073,10 @@ FocusScope {
                     onToggled: nightRow.activated()
                 }
                 onActivated: {
-                    if (root.trying) {
-                        root.keep();
-                        return;
-                    }
                     const on = !Status.nightLight;
                     Status.setNightLight(on);
                     say(on ? "On" : "Off");
                 }
-            }
-
-            Hairline {
-                Layout.topMargin: 8
-                Layout.bottomMargin: 4
-                visible: root.cur !== null
-            }
-            // The chosen screen's own settings.
-            SectionTitle {
-                Layout.fillWidth: true
-                Layout.topMargin: 6
-                visible: root.many && root.cur !== null
-                text: root.cur ? (root.numbers[root.cur.name] || "") + "  " + Display.screenTitle(root.cur) : ""
-            }
-
-            PanelRow {
-                id: onRow
-                Layout.fillWidth: true
-                visible: root.many && root.d !== null
-                icon: "monitor"
-                title: "Use this screen"
-                detail: root.lidOff(root.at) ? "Off while the lid is closed" : root.d && Display.shows(root.d) && root.shownCount <= 1 ? "The only screen on" : ""
-                Toggle {
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    label: "Use this screen"
-                    activeFocusOnTab: false
-                    opacity: root.lidOff(root.at) ? 0.4 : 1
-                    on: root.d ? root.d.enabled : false
-                    onToggled: onRow.activated()
-                }
-                onActivated: root.setOn(!(root.d && root.d.enabled))
-            }
-            // ADR 0317: this screen's own brightness, once it said it.
-            VolumeRow {
-                id: lightRow
-                Layout.fillWidth: true
-                visible: root.light >= 0
-                icon: "sun"
-                title: "Brightness"
-                value: Math.max(0, root.light)
-                onMoved: v => root.moveLight(v)
-            }
-            PanelRow {
-                id: mainRow
-                Layout.fillWidth: true
-                visible: root.many && root.d !== null && Display.shows(root.d)
-                icon: "home"
-                title: "Main screen"
-                Toggle {
-                    anchors.right: parent.right
-                    anchors.verticalCenter: parent.verticalCenter
-                    label: "Main screen"
-                    activeFocusOnTab: false
-                    on: root.d ? root.main === root.d.name : false
-                    onToggled: mainRow.activated()
-                }
-                onActivated: root.makeMain()
-            }
-            ChoiceRow {
-                id: mirrorRow
-                Layout.fillWidth: true
-                visible: root.many && root.d !== null && root.d.enabled
-                title: "Shows"
-                options: [["", "Its own picture"]].concat(root.drafts.map((x, i) => [x, i]).filter(p => p[1] !== root.at && Display.shows(p[0])).map(p => [p[0].name, "Copy of " + root.wordOf(p[1])]))
-                chosen: root.d ? root.d.mirror : ""
-                inUse: root.cur ? (root.cur.mirror || "") : ""
-                onPicked: v => root.setMirror(v)
-            }
-
-            ChoiceRow {
-                id: scaleRow
-                Layout.fillWidth: true
-                visible: root.d !== null && Display.shows(root.d)
-                title: "Text size"
-                options: Display.niceScales(root.scales, [root.cur ? root.cur.scale : 0, root.d ? root.d.step : 0]).map(x => [String(x), root.scaleText(x)])
-                chosen: root.d ? String(root.d.step) : ""
-                inUse: root.cur ? String(root.cur.scale) : ""
-                onPicked: v => root.setScale(Number(v))
-            }
-            ChoiceRow {
-                id: turnRow
-                Layout.fillWidth: true
-                visible: root.d !== null && Display.shows(root.d)
-                title: "Rotation"
-                options: [0, 1, 2, 3].map(t => [String(t), Display.turnShort(t)])
-                chosen: root.d ? String(root.d.turn) : ""
-                inUse: root.cur ? String(root.cur.transform || 0) : ""
-                onPicked: v => root.setTurn(Number(v))
-            }
-            // Variable refresh, only where the screen and its cable take it.
-            ChoiceRow {
-                id: vrrRow
-                Layout.fillWidth: true
-                visible: root.cur !== null && root.cur.vrr_capable === true && root.d !== null && root.d.enabled
-                title: "Variable refresh"
-                options: [0, 1, 2].map(v => [String(v), Display.vrrWord(v)])
-                chosen: root.d ? String(root.d.vrr) : ""
-                inUse: root.cur ? String(root.cur.vrr || 0) : ""
-                onPicked: v => root.setVrr(Number(v))
             }
 
             // No screens read: say what is wrong, not an empty panel.
@@ -1311,32 +1327,53 @@ FocusScope {
             strong: true
             color: tile.ink
         }
-        // Main.
+        // ADR 0337: the main screen's mark, at every screen's top right
+        // corner: filled on the main one; a click on another makes it main.
         Rectangle {
-            visible: tile.dd !== null && root.main === tile.dd.name && root.many && tile.big
+            id: mainMark
+            // Over the tile's own pointer area, so a click here never drags.
+            z: 5
+            readonly property bool isMain: tile.dd !== null && root.main === tile.dd.name
+            visible: root.many && tile.width > 56 && tile.height > 40
             anchors.right: parent.right
-            anchors.rightMargin: 8
-            y: num.y
-            height: 22
-            width: mainRow2.implicitWidth + 14
+            anchors.rightMargin: Ui.barEdge === "right" ? Math.max(6, Math.min(tile.width, tile.height) * 0.06 + 4) : 6
+            y: Ui.barOnTop ? Math.max(6, tile.height * 0.06 + 4) : 6
+            width: 24
+            height: 24
             radius: height / 2
-            color: (tile.pictured ? Qt.rgba(1, 1, 1, 0.16) : Theme.raised)
-            Row {
-                id: mainRow2
+            color: isMain ? Theme.accent : markHover.hovered ? (tile.pictured ? Qt.rgba(1, 1, 1, 0.30) : Theme.surface) : (tile.pictured ? Qt.rgba(1, 1, 1, 0.14) : Qt.alpha(Theme.raised, 0.8))
+            border.width: isMain ? 0 : 1
+            border.color: tile.pictured ? Qt.rgba(1, 1, 1, 0.22) : Theme.border
+            scale: markMouse.pressed ? 0.9 : 1
+            Accessible.role: Accessible.Button
+            Accessible.name: tile.ss ? (isMain ? Display.screenWord(tile.ss) + " is the main screen" : "Make " + Display.screenWord(tile.ss) + " the main screen") : ""
+            Behavior on color {
+                ColorAnimation {
+                    duration: Theme.motionFast
+                }
+            }
+            Behavior on scale {
+                ScaleAnimator {
+                    duration: Theme.motionFast
+                    easing.type: Theme.curve
+                }
+            }
+            Icon {
                 anchors.centerIn: parent
-                spacing: 4
-                Icon {
-                    anchors.verticalCenter: parent.verticalCenter
-                    name: "home"
-                    size: 12
-                    color: tile.ink
-                }
-                Label {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: "Main"
-                    small: true
-                    color: tile.ink
-                }
+                name: "home"
+                size: 13
+                color: mainMark.isMain ? Theme.base : (markHover.hovered ? tile.ink : tile.inkSoft)
+            }
+            HoverHandler {
+                id: markHover
+                cursorShape: mainMark.isMain ? Qt.ArrowCursor : Qt.PointingHandCursor
+            }
+            MouseArea {
+                id: markMouse
+                anchors.fill: parent
+                anchors.margins: -4
+                enabled: !mainMark.isMain && !root.applying
+                onClicked: root.makeMain(tile.index)
             }
         }
         // Name, size and rate; what changes waits in the accent.
@@ -1366,16 +1403,24 @@ FocusScope {
             }
         }
 
+        // Its card (ADR 0337): a right click, or a click on the screen
+        // already chosen.
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            onTapped: root.openCard(tile.index)
+        }
         MouseArea {
             id: mouse
             anchors.fill: parent
             hoverEnabled: true
-            cursorShape: root.many && !root.trying ? (drag.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.PointingHandCursor
-            drag.target: root.many && !root.trying ? tile : null
+            property bool wasChosen: false
+            cursorShape: root.many && !root.applying ? (drag.active ? Qt.ClosedHandCursor : Qt.OpenHandCursor) : Qt.PointingHandCursor
+            drag.target: root.many && !root.applying ? tile : null
             drag.threshold: 4
             // The rows' scrolling never takes a drag from a screen.
             preventStealing: true
             onPressed: {
+                wasChosen = tile.chosen;
                 root.pick(tile.index);
                 map.forceActiveFocus();
                 map.held = map.live;
@@ -1394,6 +1439,8 @@ FocusScope {
                 map.held = null;
                 if (moved)
                     root.drop(tile.index, lx, ly);
+                else if (wasChosen)
+                    root.cardOpen ? root.closeCard() : root.openCard(tile.index);
                 tile.go();
             }
             onCanceled: {
@@ -1401,6 +1448,100 @@ FocusScope {
                 map.ghostOf = -1;
                 map.held = null;
                 tile.go();
+            }
+        }
+    }
+
+    // ADR 0337: one value stepped through its list on one line: the name
+    // at the start, then less, the value, more. Left and Right (or - and +)
+    // step; each step is set at once.
+    component StepRow: FocusScope {
+        id: sr
+        property string title: ""
+        property var steps: []
+        property int value: 0
+        readonly property int at: steps.indexOf(value)
+        readonly property bool selected: activeFocus
+        signal picked(int value)
+        function step(by) {
+            const i = sr.at + by;
+            if (sr.at >= 0 && i >= 0 && i < sr.steps.length)
+                sr.picked(sr.steps[i]);
+        }
+        activeFocusOnTab: true
+        implicitHeight: 44
+        Accessible.role: Accessible.SpinBox
+        Accessible.name: title
+        Accessible.description: root.scaleText(sr.value)
+        Accessible.focusable: true
+        Keys.onPressed: event => {
+            const k = event.key;
+            if (k === Qt.Key_Left || k === Qt.Key_H || k === Qt.Key_Minus) {
+                sr.step(-1);
+                event.accepted = true;
+            } else if (k === Qt.Key_Right || k === Qt.Key_L || k === Qt.Key_Plus || k === Qt.Key_Equal) {
+                sr.step(1);
+                event.accepted = true;
+            }
+        }
+        Feel {
+            selected: sr.selected
+            anchors.topMargin: -1
+            anchors.bottomMargin: 1
+        }
+        Label {
+            anchors.left: parent.left
+            anchors.leftMargin: 0
+            anchors.verticalCenter: parent.verticalCenter
+            width: 112
+            text: sr.title
+            color: sr.selected ? Theme.text : Theme.subtext
+        }
+        Row {
+            anchors.left: parent.left
+            anchors.leftMargin: 120
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 6
+            IconButton {
+                anchors.verticalCenter: parent.verticalCenter
+                name: "minus"
+                label: "Smaller"
+                enabled: sr.at > 0
+                opacity: enabled ? 1 : 0.35
+                onClicked: {
+                    sr.forceActiveFocus();
+                    sr.step(-1);
+                }
+            }
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(64, stepValue.implicitWidth + 24)
+                height: 30
+                radius: Theme.radiusSmall
+                color: Theme.accentSoft
+                border.width: 1
+                border.color: Theme.accent
+                Label {
+                    id: stepValue
+                    anchors.centerIn: parent
+                    text: root.scaleText(sr.value)
+                    strong: true
+                    font.features: {
+                        "tnum": 1
+                    }
+                    color: Theme.accent
+                }
+            }
+            IconButton {
+                anchors.verticalCenter: parent.verticalCenter
+                name: "plus"
+                label: "Larger"
+                enabled: sr.at >= 0 && sr.at < sr.steps.length - 1
+                opacity: enabled ? 1 : 0.35
+                onClicked: {
+                    sr.forceActiveFocus();
+                    sr.step(1);
+                }
             }
         }
     }
@@ -1431,9 +1572,6 @@ FocusScope {
                 const i = cr.at + ((k === Qt.Key_Left || k === Qt.Key_H) ? -1 : 1);
                 if (i >= 0 && i < cr.options.length)
                     cr.picked(cr.options[i][0]);
-                event.accepted = true;
-            } else if (k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) {
-                root.apply();
                 event.accepted = true;
             }
         }
@@ -1467,7 +1605,10 @@ FocusScope {
                 color: Theme.muted
             }
         }
-        Flow {
+        // ADR 0337: every choice on one line. A chip is as wide as its
+        // word; when the words do not fit, the chips share the line and
+        // a word too long is cut short.
+        RowLayout {
             id: chips
             anchors.left: headCol.right
             anchors.leftMargin: 8
@@ -1486,8 +1627,14 @@ FocusScope {
                     // fill; the rest a hairline that brightens under the
                     // pointer.
                     readonly property bool pill: isChosen && isInUse
-                    width: cl.implicitWidth + 24
-                    height: 30
+                    // As wide as its word, never wider; narrower, down to
+                    // 28, when the line is short.
+                    readonly property real natural: cl.implicitWidth + 24
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: natural
+                    Layout.maximumWidth: natural
+                    Layout.minimumWidth: 28
+                    Layout.preferredHeight: 30
                     radius: Theme.radiusSmall
                     color: pill ? Theme.accent : isChosen ? Theme.accentSoft : chipHover.hovered ? Qt.alpha(Theme.raised, 0.9) : Qt.alpha(Theme.raised, 0.45)
                     gradient: pill ? pillFill : null
@@ -1523,6 +1670,9 @@ FocusScope {
                     Label {
                         id: cl
                         anchors.centerIn: parent
+                        width: Math.min(implicitWidth, parent.width - 12)
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
                         text: parent.modelData[1]
                         small: true
                         font.features: {
@@ -1537,13 +1687,15 @@ FocusScope {
                         cursorShape: Qt.PointingHandCursor
                         onClicked: {
                             cr.forceActiveFocus();
-                            if (parent.isChosen)
-                                root.apply();
-                            else
+                            if (!parent.isChosen)
                                 cr.picked(parent.modelData[0]);
                         }
                     }
                 }
+            }
+            // The chips stay at the start; the rest of the line is room.
+            Item {
+                Layout.fillWidth: true
             }
         }
     }

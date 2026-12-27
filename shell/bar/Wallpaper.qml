@@ -55,4 +55,12 @@ PanelWindow {
         sourceSize.width: width
         sourceSize.height: height
     }
+
+    // ADR 0337: a right click on this screen's empty desktop opens its
+    // card in the Display panel. Only the right button: every other click
+    // on the desktop is the compositor's, as before.
+    TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: Ui.openScreen(win.modelData.name)
+    }
 }
