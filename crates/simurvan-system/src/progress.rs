@@ -143,9 +143,12 @@ pub fn step(step: &Step) {
 }
 
 /// One progress line, flushed at once (the reader shows it as it comes).
+/// It starts on a line of its own even when pacman, writing to the same
+/// output, left one unfinished: the reader skips the empty line this may
+/// leave.
 pub fn line(json: &str) {
     let mut out = std::io::stdout().lock();
-    let _ = writeln!(out, "{PREFIX}{json}");
+    let _ = write!(out, "\n{PREFIX}{json}\n");
     let _ = out.flush();
 }
 
@@ -231,6 +234,20 @@ pub fn alpm_done(line: &str) -> Option<&str> {
     words.next()
 }
 
+/// What `path` holds from byte `from` on; `None` when there is nothing
+/// new or it cannot be read.
+fn read_from(path: &Path, from: u64) -> Option<Vec<u8>> {
+    use std::io::{Read as _, Seek as _, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    if f.metadata().ok()?.len() <= from {
+        return None;
+    }
+    f.seek(SeekFrom::Start(from)).ok()?;
+    let mut buf = Vec::new();
+    f.read_to_end(&mut buf).ok()?;
+    Some(buf)
+}
+
 /// A watch on one step, from a thread of its own; it stops (and its last
 /// reading is said) when dropped.
 #[derive(Debug)]
@@ -302,16 +319,11 @@ pub fn watch_install(log: &Path) -> Option<Watch> {
         package: String::new(),
     });
     Some(spawn(move || {
-        let Ok(text) = std::fs::read(&log) else {
+        // Only what was written since the last look, never the whole log.
+        let Some(text) = read_from(&log, from) else {
             return;
         };
-        let Ok(start) = usize::try_from(from) else {
-            return;
-        };
-        if text.len() <= start {
-            return;
-        }
-        let new = String::from_utf8_lossy(&text[start..]);
+        let new = String::from_utf8_lossy(&text);
         // Only whole lines: a line still being written waits.
         let Some(end) = new.rfind('\n') else {
             return;
@@ -446,6 +458,16 @@ mod tests {
             ),
             None
         );
+    }
+
+    #[test]
+    fn the_log_is_read_from_where_it_was() {
+        let t = std::env::temp_dir().join(format!("simurvan-progress-log-{}", std::process::id()));
+        std::fs::write(&t, "abcdef").expect("log");
+        assert_eq!(read_from(&t, 2).as_deref(), Some(&b"cdef"[..]));
+        assert_eq!(read_from(&t, 6), None);
+        assert_eq!(read_from(&t.with_extension("none"), 0), None);
+        let _ = std::fs::remove_file(&t);
     }
 
     #[test]

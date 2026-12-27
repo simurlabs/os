@@ -69,7 +69,8 @@ FocusScope {
         if (!Updates.checked)
             return "R checks for updates.";
         const plan = Updates.packages.length > 0 ? Fmt.planLine(Updates.download, Updates.also.length) : "";
-        return (plan !== "" ? plan + " · " : "") + "checked at " + Qt.formatTime(Updates.checkedAt, "HH:mm");
+        // The plan when there is one; when it was checked is on Check again.
+        return plan !== "" ? plan : "Checked at " + Qt.formatTime(Updates.checkedAt, "HH:mm");
     }
     property bool allPackages: false
 
@@ -307,42 +308,33 @@ FocusScope {
             color: Theme.accentSoft
             border.width: 1
             border.color: Qt.alpha(Theme.accent, 0.35)
-            ColumnLayout {
+            // One line: the question, then Later and Restart now.
+            RowLayout {
                 id: cardCol
                 anchors.fill: parent
                 anchors.margins: 14
-                spacing: 10
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 10
-                    Icon {
-                        name: "power"
-                        size: 18
-                        color: Theme.accent
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        text: "Restart to finish?"
-                        strong: true
-                    }
+                spacing: 8
+                Icon {
+                    name: "power"
+                    size: 18
+                    color: Theme.accent
                 }
-                RowLayout {
+                Label {
                     Layout.fillWidth: true
-                    spacing: 8
-                    Item {
-                        Layout.fillWidth: true
-                    }
-                    Button {
-                        id: laterButton
-                        text: "Later"
-                        onClicked: Updates.later()
-                    }
-                    Button {
-                        id: nowButton
-                        text: "Restart now"
-                        primary: true
-                        onClicked: Updates.restartNow()
-                    }
+                    text: "Restart now?"
+                    strong: true
+                    elide: Text.ElideRight
+                }
+                Button {
+                    id: laterButton
+                    text: "Later"
+                    onClicked: Updates.later()
+                }
+                Button {
+                    id: nowButton
+                    text: "Restart now"
+                    primary: true
+                    onClicked: Updates.restartNow()
                 }
             }
         }
@@ -350,7 +342,8 @@ FocusScope {
         PanelRow {
             id: updateRow
             Layout.fillWidth: true
-            visible: Updates.packages.length > 0 || Updates.updating
+            // While it runs, the step above says it all (ADR 0338).
+            visible: Updates.packages.length > 0 && !Updates.updating
             icon: "download"
             title: Updates.updating ? "Updating" : "Update now"
             value: Updates.updating ? "" : Fmt.bytes(Updates.download) !== "" ? Fmt.bytes(Updates.download) : Updates.packages.length + (Updates.packages.length === 1 ? " package" : " packages")
@@ -371,7 +364,7 @@ FocusScope {
             Layout.fillWidth: true
             icon: "refresh"
             title: "Check again"
-            value: Updates.checking ? "Checking" : ""
+            value: Updates.checking ? "Checking" : Updates.checked && Updates.packages.length > 0 ? Qt.formatTime(Updates.checkedAt, "HH:mm") : ""
             busy: Updates.checking
             onActivated: Updates.check()
         }
