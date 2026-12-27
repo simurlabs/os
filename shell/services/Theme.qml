@@ -58,6 +58,16 @@ Singleton {
     readonly property int radiusOuter: 0
     readonly property int radiusInner: 12
     readonly property int radiusSmall: 8
+    // A panel row's light (Feel) reaches past its content by rowBleed at
+    // the sides and rowBleedY above and below (ADR 0200).
+    readonly property int rowBleed: 8
+    readonly property int rowBleedY: 2
+    // A panel slider's knob (ADR 0350): at rest, chosen, the halo round
+    // it, and the even gap kept between the lit knob and the row's light.
+    readonly property int sliderKnob: 16
+    readonly property int sliderKnobLit: 18
+    readonly property int sliderHalo: 4
+    readonly property int sliderInset: 6
 
     // The bar's icons at its end (ADR 0284): one size for all of them,
     // each drawn to the same ink box, so none stands out. 16 is whole

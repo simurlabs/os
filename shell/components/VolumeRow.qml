@@ -30,8 +30,14 @@ FocusScope {
     signal moved(real value)
     signal muteToggled
 
+    // ADR 0350: the knob fits inside the row's light. `reach` is the
+    // radius of the most the knob ever draws (chosen, with its halo); the
+    // track is inset at both ends so that, at either end, it keeps the
+    // same gap (Theme.sliderInset) to the light's side as to its foot.
+    readonly property real reach: Theme.sliderKnobLit / 2 + Theme.sliderHalo
+    readonly property real pad: reach + Theme.sliderInset - Theme.rowBleed
     // ADR 0293: the microphone test opens down under the row's own slider.
-    implicitHeight: 52 + (waveOpen ? 46 : 0)
+    implicitHeight: track.anchors.topMargin + track.height / 2 + reach + Theme.sliderInset - Theme.rowBleedY + (waveOpen ? 38 : 0)
     Behavior on implicitHeight { NumberAnimation { duration: Theme.motion; easing.type: Easing.OutCubic } }
     activeFocusOnTab: true
     Accessible.role: Accessible.Slider
@@ -64,7 +70,7 @@ FocusScope {
     }
 
     // ADR 0200: the same answer as every panel row when chosen.
-    Feel { selected: root.selected; anchors.topMargin: -2; anchors.bottomMargin: -2 }
+    Feel { selected: root.selected; anchors.topMargin: -Theme.rowBleedY; anchors.bottomMargin: -Theme.rowBleedY }
 
     readonly property color ink: root.muted ? Theme.muted : (root.selected ? Theme.accent : Theme.text)
 
@@ -138,9 +144,11 @@ FocusScope {
     Item {
         id: track
         anchors.left: parent.left
+        anchors.leftMargin: root.pad
         anchors.right: parent.right
+        anchors.rightMargin: root.pad
         anchors.top: parent.top
-        anchors.topMargin: 40
+        anchors.topMargin: 36
         height: 6
         readonly property real full: width / root.max
         // ADR 0246: a rounded track and a round knob that follow the hand
@@ -196,7 +204,8 @@ FocusScope {
             visible: !root.muted && (root.selected || knobMouse.pressed || root.pulse > 0.01)
             anchors.centerIn: knob
             // ADR 0293: it breathes with the app's sound.
-            width: knob.width + (root.selected || knobMouse.pressed ? 12 : 6) + 6 * root.pulse
+            // ADR 0350: never wider than the reach the row leaves room for.
+            width: Math.min(2 * root.reach, knob.width + (root.selected || knobMouse.pressed ? 2 : 1) * Theme.sliderHalo + Theme.sliderHalo * root.pulse)
             height: width
             radius: width / 2
             color: Qt.alpha(Theme.accent, (root.selected || knobMouse.pressed ? 0.18 : 0.05) + 0.12 * root.pulse)
@@ -205,9 +214,11 @@ FocusScope {
             id: knob
             objectName: "sliderKnob"
             readonly property real at: track.full * (root.muted ? 0 : Math.min(root.value, root.max))
-            x: Math.max(0, Math.min(track.width - width, at - width / 2))
+            // Its centre runs the whole track; the track's inset keeps it
+            // (and its halo) inside the row's light at both ends.
+            x: at - width / 2
             anchors.verticalCenter: parent.verticalCenter
-            width: root.selected ? 18 : 16
+            width: root.selected ? Theme.sliderKnobLit : Theme.sliderKnob
             height: width
             radius: width / 2
             color: root.muted ? Theme.muted : (root.value > 100 ? Theme.warning : Qt.lighter(Theme.accent, 1.22))
@@ -217,10 +228,12 @@ FocusScope {
         MouseArea {
             id: knobMouse
             anchors.fill: parent
+            anchors.leftMargin: -root.pad
+            anchors.rightMargin: -root.pad
             anchors.topMargin: -10
             anchors.bottomMargin: -8
-            onPressed: mouse => { root.forceActiveFocus(); root.set(root.magnet(mouse.x / track.full)); }
-            onPositionChanged: mouse => { if (pressed) root.set(root.magnet(mouse.x / track.full)); }
+            onPressed: mouse => { root.forceActiveFocus(); root.set(root.magnet((mouse.x - root.pad) / track.full)); }
+            onPositionChanged: mouse => { if (pressed) root.set(root.magnet((mouse.x - root.pad) / track.full)); }
         }
         // ADR 0302: the level while the hand holds it.
         SliderBubble {
