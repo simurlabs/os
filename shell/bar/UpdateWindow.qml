@@ -234,6 +234,9 @@ PanelWindow {
                                 id: runRow
                                 required property var modelData
                                 readonly property var st: Fmt.rowState(modelData.size, Updates.got[modelData.name], Updates.installed[modelData.name] === true || Updates.finished)
+                                // The row being downloaded or installed stays in view.
+                                onStChanged: if (st.state === "downloading" || (Updates.step === "install" && Updates.stepPackage === modelData.name))
+                                    list.contentY = Math.max(0, Math.min(runRow.y + runRow.height - list.height + 8, list.contentHeight - list.height))
                                 Layout.fillWidth: true
                                 implicitHeight: 36
                                 Item {
