@@ -131,9 +131,12 @@ Singleton {
         onExited: code => {
             const next = root.pending;
             root.pending = "";
-            if (code === 0)
+            // A choice kept clears any earlier failure: the error always
+            // speaks of the last write (review on #401).
+            if (code === 0) {
                 setter.was = setter.writing;
-            else
+                root.setError = "";
+            } else
                 root.setError = setErr.text.replace(/^error: /, "").trim() || "Could not change the font";
             if (next !== "" && next !== setter.was)
                 Qt.callLater(root.write, next);
