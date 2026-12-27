@@ -92,17 +92,12 @@ PanelWindow {
                 RowLayout {
                     Layout.fillWidth: true
                     spacing: 12
-                    Rectangle {
-                        implicitWidth: 36
-                        implicitHeight: 36
-                        radius: height / 2
-                        color: Theme.accentSoft
-                        Icon {
-                            anchors.centerIn: parent
-                            name: "download"
-                            size: 18
-                            color: Theme.accent
-                        }
+                    // The mark alone, in the theme's accent (Saman 2026-12-27).
+                    Icon {
+                        Layout.alignment: Qt.AlignVCenter
+                        name: "download"
+                        size: 24
+                        color: Theme.accent
                     }
                     ColumnLayout {
                         Layout.fillWidth: true
