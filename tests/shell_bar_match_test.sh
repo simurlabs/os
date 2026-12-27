@@ -32,5 +32,11 @@ ok("the sound cell draws the COSMIC icon", "CosmicGlyph { name: soundCell.cosmic
 ok("the Bluetooth cell draws the COSMIC icon", 'name: root.on ? "bluetooth-active" : "bluetooth-disabled"' in open(f"{s}/bar/BluetoothCell.qml").read())
 lic = f"{s}/components/icons/LICENSE-cosmic-icons"
 ok("licence notice: Cosmic Icons by System76, CC-BY-SA-4.0", os.path.exists(lic) and "System76" in open(lic).read() and "Attribution-ShareAlike 4.0" in open(lic).read() and "CC-BY-SA-4.0" in js)
+bt = open(f"{s}/bar/BluetoothCell.qml").read()
+# Saman 2026-12-28: a device connected shows as a small saffron dot under
+# the icon, outside the glyph, so the icon itself stays the source's shape.
+ok("a connected device: a dot under the icon, the glyph untouched",
+   "id: linked" in bt and "visible: root.on && root.connected > 0" in bt and "color: Theme.accent" in bt
+   and "anchors.top: glyph.bottom" in bt and 'name: root.on ? "bluetooth-active" : "bluetooth-disabled"' in bt)
 sys.exit(fail)
 PY
