@@ -75,7 +75,8 @@ import re, sys
 bad = []
 for f in sys.argv[1:]:
     s = open(f).read()
-    for m in re.finditer(r"Behavior on (\w+)\s*\{\s*(\w+)", s):
+    # An `enabled:` line may come first (ADR 0345); the animation follows it.
+    for m in re.finditer(r"Behavior on (\w+)\s*\{\s*(?:enabled:[^\n]*\n\s*)?(\w+)", s):
         prop, anim = m.group(1), m.group(2)
         if anim not in ("OpacityAnimator", "ScaleAnimator", "XAnimator", "YAnimator", "RotationAnimator", "ColorAnimation"):
             bad.append(f"{f}: Behavior on {prop} uses {anim}")
@@ -83,8 +84,29 @@ for f in sys.argv[1:]:
             bad.append(f"{f}: ColorAnimation on {prop}")
 sys.exit(1 if bad else print("\n".join(bad)) or 0)
 PY
-check "the reveal is animators only (opacity and scale of the card, the dim)" \
-    bash -c 'grep -qF "OpacityAnimator {" "$1" && grep -qF "ScaleAnimator {" "$1" && grep -qF "reveal.restart()" "$1"' _ "$LA"
+# ADR 0345 (Saman, 2026-12-27): the menu opens at once. No reveal: the card
+# and the dim are whole on the first frame after the key, and Hyprland does
+# not fade the menu's layer in either (no_anim, as the island and rail).
+check "ADR 0345: the menu has no open animation" python3 - "$LA" <<'PY'
+import sys
+s = open(sys.argv[1]).read()
+bad = [w for w in ("id: reveal", "reveal.restart()", "OpacityAnimator {\n            target: card", "ScaleAnimator {\n            target: card", "dim.opacity") if w in s]
+sys.exit(1 if bad else 0)
+PY
+# Opening resets the body to home (after a search, or from All apps): that
+# switch is set at once, never faded, so the first frame is the settled menu
+# (Greptile on #404). The views still fade when you move between them.
+check "ADR 0345: opening switches the body's view at once, with no fade" python3 - "$LA" <<'PY'
+import re, sys
+s = open(sys.argv[1]).read()
+behaviours = re.findall(r"Behavior on opacity \{\s*enabled: !win\.opening\s*OpacityAnimator \{\s*duration: Theme\.motionFast", s)
+handler = re.search(r"onOpenChanged: if \(open\) \{\s*win\.opening = true;(.*?)\n    \}\n", s, re.S)
+ok = len(behaviours) == 3 and "property bool opening: false" in s and handler and "Qt.callLater(() => win.opening = false)" in handler.group(1)
+sys.exit(0 if ok else 1)
+PY
+check "ADR 0345: Hyprland never fades the menu's layer in" \
+    grep -qF 'hl.layer_rule({ name = "simurvan-menu", match = { namespace = "^simurvan-menu$" }, no_anim = true })' "$ROOT/system/usr/share/simurvan/hypr/look.lua"
+check "ADR 0345: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0345-the-menu-opens-at-once.md" ]] && grep -qF "0345-the-menu-opens-at-once.md" "$1/docs/adr/README.md"' _ "$ROOT"
 check "no timer faster than 100 ms in the menu" \
     python3 - "${MENU[@]}" <<'PY'
 import re, sys

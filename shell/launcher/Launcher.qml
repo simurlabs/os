@@ -82,6 +82,8 @@ PanelWindow {
     property string tab: "apps"
     // Apps: the grid of every app instead of the home.
     property bool allApps: false
+    // True while an open resets the menu: its view switch is not faded (ADR 0345).
+    property bool opening: false
     // What the list shows: rows, with section headers.
     property var results: []
     property int current: 0
@@ -470,12 +472,7 @@ PanelWindow {
         }
     }
     onOpenChanged: if (open) {
-        if (Theme.reducedMotion) {
-            card.opacity = 1;
-            card.scale = 1;
-            dim.opacity = 1;
-        } else
-            reveal.restart();
+        win.opening = true;
         win.frequent = MenuText.frequent(Menu.items.filter(it => it.kind === "App"), Menu.used, Math.floor(Date.now() / 1000), 6);
         const g = Ui.menuGroup;
         win.tab = g !== "" && Menu.tabOf(g) !== "" ? Menu.tabOf(g) : "apps";
@@ -495,44 +492,13 @@ PanelWindow {
             if (Ui.menuPage === "")
                 field.input.forceActiveFocus();
         });
+        // The view the reset chose is set at once (ADR 0345); later moves fade.
+        Qt.callLater(() => win.opening = false);
     }
 
-    // The reveal (ADR 0245): the card comes up from 97% of its size and
-    // the light dim follows, 200 ms on the render thread; nothing with
-    // reduced motion. It starts part of the way in, so the very first
-    // frame after the key already shows the menu.
-    ParallelAnimation {
-        id: reveal
-        OpacityAnimator {
-            target: card
-            from: 0.4
-            to: 1
-            duration: Theme.motionSlow
-            easing.type: Theme.curve
-        }
-        ScaleAnimator {
-            target: card
-            from: 0.97
-            to: 1
-            duration: Theme.motionSlow
-            easing.type: Theme.curve
-        }
-        OpacityAnimator {
-            target: dim
-            from: 0
-            to: 1
-            duration: Theme.motionSlow
-            easing.type: Theme.curve
-        }
-    }
-    // Closed: the reveal stops where it is; the next open starts it again.
-    Connections {
-        target: win
-        function onOpenChanged() {
-            if (!win.open)
-                reveal.stop();
-        }
-    }
+    // The menu opens at once (ADR 0345, Saman): no reveal. The card and the
+    // dim are whole on the first frame after the key, and Hyprland does not
+    // fade the layer in (look.lua: no_anim on simurvan-menu).
 
     // tests/menu_perf_test.sh: the first frame after opening.
     PerfProbe {
@@ -1157,6 +1123,7 @@ PanelWindow {
                     // out (an animator sets opacity only when it ends).
                     visible: win.home || opacity > 0
                     Behavior on opacity {
+                        enabled: !win.opening
                         OpacityAnimator {
                             duration: Theme.motionFast
                         }
@@ -1228,6 +1195,7 @@ PanelWindow {
                     opacity: win.appGrid ? 1 : 0
                     visible: win.appGrid || opacity > 0
                     Behavior on opacity {
+                        enabled: !win.opening
                         OpacityAnimator {
                             duration: Theme.motionFast
                         }
@@ -1266,6 +1234,7 @@ PanelWindow {
                     opacity: !win.home && !win.appGrid ? 1 : 0
                     visible: (!win.home && !win.appGrid) || opacity > 0
                     Behavior on opacity {
+                        enabled: !win.opening
                         OpacityAnimator {
                             duration: Theme.motionFast
                         }
