@@ -84,7 +84,7 @@ EOF
 cat >"$work/imports/qs/services/Appearance.qml" <<'EOF'
 pragma Singleton
 import QtQuick
-QtObject { property real textScale: 1; property var choice: ({ theme: "night" }) }
+QtObject { property real textScale: 1; property var choice: ({ theme: "night", by_hour: false }); property string showing: "night" }
 EOF
 cat >"$work/imports/qs/services/Ui.qml" <<'EOF'
 pragma Singleton
@@ -148,6 +148,12 @@ Item {
     width: 980
     height: 640
     property int backs: 0
+    Flickable {
+        id: scroller
+        width: 900
+        height: host.height
+        contentHeight: sysLoader.height
+        clip: true
     Loader {
         id: sysLoader
         width: 900
@@ -157,6 +163,7 @@ Item {
             onBack: host.backs++
             Component.onCompleted: forceActiveFocus()
         }
+    }
     }
     Loader {
         id: barLoader
@@ -294,7 +301,39 @@ Item {
             compare(v.pick, 0, "right to left: Left goes into the settings");
             keyClick(Qt.Key_Right);
             compare(v.pick, -1, "and Right comes out");
+            // Bar's edges are the screen's: its arrows stay physical.
+            Ui.menuPage = "bar";
+            tryVerify(() => barLoader.item !== null && barLoader.item.activeFocus, 2000);
+            keyClick(Qt.Key_Left);
+            compare(Ui.barEdge, "left", "right to left, Bar: Left still moves the bar left");
+            keyClick(Qt.Key_Right);
+            compare(Ui.barEdge, "right", "and Right right");
+            keyClick(Qt.Key_Down);
             Ui.rightToLeft = false;
+        }
+
+        function test_5_the_theme_word_is_the_one_on_screen() {
+            const v = openSystem();
+            Appearance.choice = { theme: "sunset", by_hour: true };
+            Appearance.showing = "porcelain";
+            compare(v.sections[1].tiles[2].note, "Porcelain", "by the hour: the theme showing now");
+            Appearance.choice = { theme: "night", by_hour: false };
+            compare(v.sections[1].tiles[2].note, "Night", "else the one chosen");
+        }
+
+        function test_6_the_row_the_keys_are_on_stays_in_sight() {
+            const v = openSystem();
+            scroller.height = 160;
+            scroller.contentY = 0;
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_Down);
+            keyClick(Qt.Key_Down);
+            compare(v.sections[v.sec].title, "Care");
+            tryVerify(() => scroller.contentY > 0, 2000, "a short card scrolls to the section chosen");
+            keyClick(Qt.Key_Down);
+            tryCompare(scroller, "contentY", 0, 2000, "and back to the top with the first");
+            scroller.height = host.height;
         }
     }
 }

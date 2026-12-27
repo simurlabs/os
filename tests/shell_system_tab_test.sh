@@ -58,6 +58,10 @@ ok("0340: a tile's word is the shell's own or none (no made-up value)", "1920" n
 ok("0342: Esc closes, Backspace goes back, on System, Bar and the lists",
    all("Ui.launcherOpen = false" in f and "Qt.Key_Backspace" in f and "root.back()" in f for f in (sv, bv, lv)))
 ok("0340: every row is a choice a screen reader names, selects and presses", "Accessible.role: Accessible.Button" in sr and "Accessible.selected: row.chosen" in sr and "Accessible.onPressAction: row.clicked()" in sr and "Accessible.onPressAction: Menu.open(row.modelData)" in lv)
+ok("0340 review: back from a page System opened is System", 'if (win.tab === "settings" && Ui.menuPage !== "settings")' in L and 'else if (id.startsWith("menu:"))\n            Ui.menuPage = id.slice(5);' in sv)
+ok("0340 review: Bar's arrows are the screen's edges in any language", "rtl" not in bv and 'root.place("left")' in bv)
+ok("0340 review: the Themes word is the theme on the screen", "Appearance.choice.by_hour ? Appearance.showing : Appearance.choice.theme" in sv)
+ok("0340 review: the row the keys are on is scrolled into sight", "function reveal()" in sv and "onAtChanged: Qt.callLater(root.reveal)" in sv)
 ok("0185: no number radius in the new pages", not any(re.search(r'^\s*radius: [0-9]', f, re.M) for f in (sv, bv, lv, sr)))
 print(f"shell system tab: {passed} passed, {failed} failed")
 sys.exit(1 if failed else 0)
