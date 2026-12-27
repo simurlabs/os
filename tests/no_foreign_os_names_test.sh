@@ -7,8 +7,9 @@
 # listed in ALLOW with the reason; anything else on the same line still
 # fails, so an allowed identifier never carries prose with it.
 #
-# The third-party distro is in the list only as hex, assembled at run time,
-# so this file does not name it either. This file is the one place the
+# The third-party distro, the other desktop and its maker are in the
+# list only as hex, assembled at run time, so this file does not name
+# them either. This file is the one place the
 # other names are written, and the only file the search skips.
 #
 # Each line is read as a reader sees it (NFKC, format characters such as
@@ -31,6 +32,8 @@ def ci(p):
 
 DENY = [
     ("the third-party distro", ci(re.escape(bytes.fromhex("6f6d6172636879").decode()))),
+    ("the other desktop", ci(re.escape(bytes.fromhex("636f736d6963").decode()))),
+    ("its maker", ci(re.escape(bytes.fromhex("53797374656d3736").decode()))),
     ("Windows", re.compile(r"\bWindows|\bWINDOWS\b|ویندوز")),
     ("Windows", ci(r"\bwin(?:dows)? ?1[01]\b")),
     ("macOS", ci(r"\bmac ?os\b|\bos ?x\b|\bdarwin\b")),
