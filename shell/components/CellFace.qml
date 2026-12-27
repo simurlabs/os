@@ -105,9 +105,11 @@ Item {
         id: wash
         anchors.fill: parent
         opacity: 0
-        // Square and unsmoothed: its edges sit on whole pixels, no seam
-        // between two cells at a fractional scale.
-        antialiasing: false
+        // A capsule (ADR 0347): its corner is Theme.radiusPill clamped to
+        // half the cell's height; smoothed, since it no longer meets the
+        // next cell's wash edge to edge.
+        radius: Math.min(height / 2, Theme.radiusPill)
+        antialiasing: true
         color: root.alert ? Theme.dangerSoft
              : root.open || root.held ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.16 : 0.12)
              : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, Theme.dark ? 0.07 : 0.06)

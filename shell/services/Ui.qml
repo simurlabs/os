@@ -156,7 +156,7 @@ Singleton {
     readonly property bool barVertical: barEdge === "left" || barEdge === "right"
     // How thick the bar is: its height along the top or the bottom, its
     // width on a side.
-    readonly property int barThickness: Layers.bar.height || 34
+    readonly property int barThickness: Layers.bar.height || 32
     // A popup from a bar cell (a tip, a tray menu) opens toward the
     // desktop: this edge of the cell, and that way.
     readonly property int barInward: barEdge === "top" ? Edges.Bottom : barEdge === "left" ? Edges.Right : barEdge === "right" ? Edges.Left : Edges.Top

@@ -33,7 +33,7 @@ FocusScope {
     readonly property var arrivalSections: [head].concat(Array.prototype.slice.call(body.children))
     // The height of the screen the card is on (its panel window's).
     property real screenHeight: root.Window.window ? root.Window.window.height : (Screen.height > 0 ? Screen.height : 1080)
-    readonly property int side: Math.round(Math.max(560, Math.min(720, root.screenHeight - (Layers.bar.height || 34) - 48)))
+    readonly property int side: Math.round(Math.max(560, Math.min(720, root.screenHeight - (Layers.bar.height || 32) - 48)))
     readonly property int preferredWidth: root.side
     // A sheet keeps its own size (ADR 0274).
     readonly property bool sheet: true
@@ -43,7 +43,7 @@ FocusScope {
     readonly property string channel: AboutText.channel(root.a.channel)
     // What the screen leaves the card above the bar (Panel.qml caps the
     // card there too).
-    readonly property real room: root.screenHeight - (Layers.bar.height || 34) - 48
+    readonly property real room: root.screenHeight - (Layers.bar.height || 32) - 48
     // The card adds 18 px of padding on each side: the page is as tall as
     // the card is wide, less that, so the card is square; on a screen too
     // short for that, as tall as the screen leaves, and the groups scroll.
