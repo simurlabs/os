@@ -94,7 +94,8 @@ FocusScope {
 
     Keys.onPressed: event => {
         if (event.key === Qt.Key_U && Updates.packages.length > 0) {
-            Updates.update();
+            Ui.close();
+            Updates.openWindow();
             event.accepted = true;
         } else if (event.key === Qt.Key_R) {
             Updates.check();
@@ -348,7 +349,11 @@ FocusScope {
             title: Updates.updating ? "Updating" : "Update now"
             value: Updates.updating ? "" : Fmt.bytes(Updates.download) !== "" ? Fmt.bytes(Updates.download) : Updates.packages.length + (Updates.packages.length === 1 ? " package" : " packages")
             busy: Updates.updating
-            onActivated: Updates.update()
+            // ADR 0338: the update's own window shows what changes first.
+            onActivated: {
+                Ui.close();
+                Updates.openWindow();
+            }
         }
         PanelRow {
             id: restartRow

@@ -33,6 +33,40 @@ Singleton {
     // Why the new system needs a restart (`kernel`, `microcode`,
     // `graphics`, or "" for none); `restartLater` once "Later" was chosen.
     property string rebootWhy: ""
+    // The update's own window, in the middle of the screen in use (ADR
+    // 0338): opened by Update now, it shows what will change and how big
+    // it is, then the update as it runs. `installed`: the packages done so
+    // far, each ticked off in its list.
+    property bool windowOpen: false
+    property var installed: ({})
+    // The download, a package at a time (ADR 0338): the packages in the
+    // order pacman takes them, with their sizes, and the bytes each has.
+    property var queue: []
+    property var got: ({})
+    property bool finished: false      // the last update ended while the window was open
+    function openWindow() {
+        root.finished = false;
+        root.windowOpen = true;
+        if (!root.checked && !root.checking)
+            root.check();
+    }
+    // What a check found while a finished update's window was open,
+    // shown once it closes.
+    property var pending: null
+    function closeWindow() {
+        root.windowOpen = false;
+        if (root.finished && root.pending !== null) {
+            root.packages = root.pending.packages || [];
+            root.also = root.pending.also || [];
+            root.download = root.pending.download || 0;
+        } else if (root.finished) {
+            root.packages = [];
+            root.also = [];
+            root.download = 0;
+        }
+        root.pending = null;
+        root.finished = false;
+    }
     property bool restartLater: false
 
     property var snapshots: []         // [{ number, date, kind, pre, description }], newest first
@@ -98,6 +132,10 @@ Singleton {
         root.stepDone = 0;
         root.stepTotal = 0;
         root.stepPackage = "";
+        root.installed = {};
+        root.queue = [];
+        root.got = {};
+        root.finished = false;
         root.updating = true;
         updater.running = true;
     }
@@ -120,11 +158,27 @@ Singleton {
             root.shellChanged = p.shell === true;
             return true;
         }
+        if (p.step === "queue") {
+            root.queue = p.packages || [];
+            return true;
+        }
+        if (p.files) {
+            const got = Object.assign({}, root.got);
+            for (const n in p.files)
+                got[n] = p.files[n];
+            root.got = got;
+        }
         root.step = p.step;
         root.stepDone = p.done || 0;
         root.stepTotal = p.total || 0;
-        if (p.package)
+        if (p.package) {
             root.stepPackage = p.package;
+            if (p.step === "install") {
+                const done = Object.assign({}, root.installed);
+                done[p.package] = true;
+                root.installed = done;
+            }
+        }
         return true;
     }
     property bool shellChanged: false
@@ -171,6 +225,12 @@ Singleton {
             root.checkedAt = new Date();
             try {
                 const got = JSON.parse(checkOut.text);
+                // A finished update's window keeps showing what it did.
+                if (root.finished && root.windowOpen) {
+                    root.checked = true;
+                    root.pending = got;
+                    return;
+                }
                 root.packages = got.packages || [];
                 root.also = got.also || [];
                 root.download = got.download || 0;
@@ -209,9 +269,14 @@ Singleton {
                 root.restartLater = false;
             }
             root.step = "";
-            root.packages = [];
-            root.also = [];
-            root.download = 0;
+            // The window keeps the list it showed, every package ticked,
+            // until it is closed; the panel's list empties.
+            root.finished = root.windowOpen;
+            if (!root.windowOpen) {
+                root.packages = [];
+                root.also = [];
+                root.download = 0;
+            }
             root.done("updated");
             root.check();
             // The shell's own files changed: it starts again on them, once

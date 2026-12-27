@@ -98,11 +98,20 @@ pub fn enabled() -> bool {
 pub enum Step {
     /// The package lists are being brought up to date.
     Sync,
-    /// So many bytes of the packages are downloaded, of so many.
-    Download { done: u64, total: u64 },
+    /// So many bytes of the packages are downloaded, of so many; and each
+    /// package whose download moved since the last line, with its bytes.
+    Download {
+        done: u64,
+        total: u64,
+        files: Vec<(String, u64)>,
+    },
+    /// The packages the download brings, in the order pacman takes them,
+    /// each with its size: said once, before the first byte.
+    Queue(Vec<(String, u64)>),
     /// The snapshot from before the update is being taken.
     Snapshot,
-    /// So many packages are installed (or removed), of so many; the last.
+    /// So many packages are installed (or removed), of so many; the one
+    /// just done (a line for each package).
     Install {
         done: usize,
         total: usize,
@@ -118,9 +127,20 @@ impl Step {
     pub fn json(&self) -> String {
         match self {
             Self::Sync => serde_json::json!({ "step": "sync" }),
-            Self::Download { done, total } => {
-                serde_json::json!({ "step": "download", "done": done, "total": total })
+            Self::Download { done, total, files } => {
+                let files: serde_json::Map<String, serde_json::Value> = files
+                    .iter()
+                    .map(|(n, b)| (n.clone(), (*b).into()))
+                    .collect();
+                serde_json::json!({ "step": "download", "done": done, "total": total, "files": files })
             }
+            Self::Queue(list) => serde_json::json!({
+                "step": "queue",
+                "packages": list
+                    .iter()
+                    .map(|(n, b)| serde_json::json!({ "name": n, "size": b }))
+                    .collect::<Vec<_>>(),
+            }),
             Self::Snapshot => serde_json::json!({ "step": "snapshot" }),
             Self::Install {
                 done,
@@ -183,12 +203,12 @@ pub fn parse_incoming(text: &str) -> Vec<Incoming> {
         .collect()
 }
 
-/// How much of `incoming` is downloaded into `caches`: a file in a cache
-/// counts whole; one still coming counts what pacman has written of it,
-/// in its `download-*` directory as `FILE.part` (never more than the
-/// file's size).
+/// How much of each of `incoming` is downloaded into `caches`, in its
+/// order: a file in a cache counts whole; one still coming counts what
+/// pacman has written of it, in its `download-*` directory as `FILE.part`
+/// (never more than the file's size).
 #[must_use]
-pub fn downloaded(incoming: &[Incoming], caches: &[PathBuf]) -> u64 {
+pub fn downloaded_each(incoming: &[Incoming], caches: &[PathBuf]) -> Vec<u64> {
     let parts: Vec<PathBuf> = caches
         .iter()
         .filter_map(|c| std::fs::read_dir(c).ok())
@@ -214,7 +234,13 @@ pub fn downloaded(incoming: &[Incoming], caches: &[PathBuf]) -> u64 {
                 .find_map(|d| std::fs::metadata(d.join(&part)).ok())
                 .map_or(0, |m| m.len().min(i.size))
         })
-        .sum()
+        .collect()
+}
+
+/// How much of `incoming` is downloaded into `caches`, all together.
+#[must_use]
+pub fn downloaded(incoming: &[Incoming], caches: &[PathBuf]) -> u64 {
+    downloaded_each(incoming, caches).iter().sum()
 }
 
 /// A package pacman finished, from one line of its log: `[ALPM] upgraded
@@ -292,12 +318,32 @@ pub fn watch_download(incoming: Vec<Incoming>, caches: Vec<PathBuf>) -> Option<W
     if !enabled() || incoming.is_empty() {
         return None;
     }
-    let mut last = None;
+    step(&Step::Queue(
+        incoming
+            .iter()
+            .map(|i| (i.name.clone(), i.size))
+            .collect(),
+    ));
+    let mut last: Vec<Option<u64>> = vec![None; incoming.len()];
     Some(spawn(move || {
-        let done = downloaded(&incoming, &caches);
-        if last != Some(done) {
-            last = Some(done);
-            step(&Step::Download { done, total });
+        let each = downloaded_each(&incoming, &caches);
+        let files: Vec<(String, u64)> = incoming
+            .iter()
+            .zip(&each)
+            .zip(&mut last)
+            .filter_map(|((i, &now), seen)| {
+                (*seen != Some(now)).then(|| {
+                    *seen = Some(now);
+                    (i.name.clone(), now)
+                })
+            })
+            .collect();
+        if !files.is_empty() {
+            step(&Step::Download {
+                done: each.iter().sum(),
+                total,
+                files,
+            });
         }
     }))
 }
@@ -328,24 +374,21 @@ pub fn watch_install(log: &Path) -> Option<Watch> {
         let Some(end) = new.rfind('\n') else {
             return;
         };
-        let mut last = None;
+        // Each package its own line, so the window ticks every one off.
         for l in new[..end].lines() {
             if let Some(p) = alpm_done(l) {
                 done += 1;
-                last = Some(p.to_owned());
                 if let Ok(mut t) = TOUCHED.lock() {
                     t.push(p.to_owned());
                 }
+                step(&Step::Install {
+                    done,
+                    total: total.max(done),
+                    package: p.to_owned(),
+                });
             }
         }
         from += u64::try_from(end + 1).unwrap_or(0);
-        if let Some(package) = last {
-            step(&Step::Install {
-                done,
-                total: total.max(done),
-                package,
-            });
-        }
     }))
 }
 
@@ -360,11 +403,25 @@ mod tests {
     #[test]
     fn a_step_is_one_line_of_json() {
         assert_eq!(Step::Sync.json(), r#"{"step":"sync"}"#);
-        let d: serde_json::Value =
-            serde_json::from_str(&Step::Download { done: 5, total: 9 }.json()).expect("json");
+        let d: serde_json::Value = serde_json::from_str(
+            &Step::Download {
+                done: 5,
+                total: 9,
+                files: vec![("mesa".into(), 5)],
+            }
+            .json(),
+        )
+        .expect("json");
         assert_eq!(d["step"], "download");
         assert_eq!(d["done"], 5);
         assert_eq!(d["total"], 9);
+        assert_eq!(d["files"]["mesa"], 5);
+        let q: serde_json::Value =
+            serde_json::from_str(&Step::Queue(vec![("a".into(), 3), ("b".into(), 4)]).json())
+                .expect("json");
+        assert_eq!(q["step"], "queue");
+        assert_eq!(q["packages"][1]["name"], "b");
+        assert_eq!(q["packages"][1]["size"], 4);
         let i: serde_json::Value = serde_json::from_str(
             &Step::Install {
                 done: 2,
@@ -429,6 +486,7 @@ mod tests {
         // a: whole (its size, not what is on disk); b: its part, never past
         // its size; c: nothing yet.
         assert_eq!(downloaded(&inc, std::slice::from_ref(&t)), 130);
+        assert_eq!(downloaded_each(&inc, std::slice::from_ref(&t)), vec![100, 30, 0]);
         let _ = std::fs::remove_dir_all(&t);
     }
 

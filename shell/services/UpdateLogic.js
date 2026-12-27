@@ -126,3 +126,30 @@ function planLine(download, alsoCount) {
         parts.push(alsoCount + " new packages come along");
     return parts.join(" · ");
 }
+
+// One package while the update runs (ADR 0338): waiting, downloading
+// (with how far), downloaded, or installed; and what its row says.
+function rowState(size, got, installed) {
+    const s = Number(size) || 0, g = Number(got) || 0;
+    if (installed)
+        return { state: "installed", fraction: 1, text: "" };
+    if (s > 0 && g >= s)
+        return { state: "downloaded", fraction: 1, text: "Downloaded" };
+    if (g > 0)
+        return { state: "downloading", fraction: fraction(g, s), text: s > 0 ? bytes(g) + " of " + bytes(s) : bytes(g) };
+    return { state: "waiting", fraction: 0, text: bytes(s) };
+}
+
+// The packages while the update runs, top to bottom in the order they
+// download (`queue`), then those that leave (no download); before the
+// download is known, the list as checked.
+function runList(queue, packages) {
+    const q = queue || [], p = packages || [];
+    if (q.length === 0)
+        return p.slice();
+    const byName = {};
+    for (const x of p)
+        byName[x.name] = x;
+    const rows = q.map(x => Object.assign({}, byName[x.name] || { name: x.name, along: true }, { size: x.size }));
+    return rows.concat(p.filter(x => x.dropped));
+}
