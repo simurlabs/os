@@ -95,7 +95,7 @@ PanelWindow {
                     // The mark alone, in the theme's accent (Saman 2026-12-27).
                     Icon {
                         Layout.alignment: Qt.AlignVCenter
-                        name: "download"
+                        name: "refresh"
                         size: 24
                         color: Theme.accent
                     }
