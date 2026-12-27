@@ -158,7 +158,7 @@ pub const DEVELOPER: [&str; 15] = [
 /// boot. Everything else (languages, other browsers, Docker, office,
 /// media) is a choice in the Simurvan menu's Install section. Not on
 /// aarch64 until its copy carries them (ADR 0017).
-pub const APPS_X86_64: [&str; 32] = [
+pub const APPS_X86_64: [&str; 33] = [
     // The browser (simurvan-apps-online, ADR 0028 decision 6, finds it
     // installed and stands down).
     "chromium",
@@ -199,6 +199,8 @@ pub const APPS_X86_64: [&str; 32] = [
     "gnome-calculator",
     "satty",
     "wf-recorder",
+    // A colour from the screen, the Shelf's Pick a colour (ADR 0341).
+    "hyprpicker",
     "gnome-disk-utility",
     // The terminal's font with its icons.
     "ttf-jetbrains-mono-nerd",

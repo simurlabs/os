@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import Quickshell.Hyprland
 import "BarOrder.js" as BarOrder
 
 // Which panel is open. One panel at a time; the rail's switcher is separate
@@ -92,6 +93,9 @@ Singleton {
     property string shelfScreen: ""
     property bool shelfByKey: false
     function openShelf(screenName, byKey) {
+        // The rooms close first, each by its own rule (the Themes room
+        // puts the theme back, the Fingerprint room stops its read).
+        root.closeRooms();
         root.page = "";
         root.switcher = false;
         root.launcherOpen = false;
@@ -99,6 +103,14 @@ Singleton {
         root.shelfScreen = screenName || "";
         root.shelfByKey = byKey === true;
         root.shelfOpen = true;
+    }
+    // The screen in use, by name: the focused one, else the first screen,
+    // so a surface opened by a key is on exactly one screen, never all.
+    function screenInUse() {
+        if (Hyprland.focusedMonitor && Hyprland.focusedMonitor.name)
+            return Hyprland.focusedMonitor.name;
+        const all = Quickshell.screens;
+        return all.length > 0 ? all[0].name : "";
     }
     function closeShelf() {
         root.shelfOpen = false;
@@ -250,6 +262,7 @@ Singleton {
     property bool themesOpen: false
     function themes() {
         root.fingerprintOpen = false;
+        root.closeShelf();
         root.page = "";
         root.switcher = false;
         root.barMode = false;
@@ -261,6 +274,7 @@ Singleton {
     property bool fingerprintOpen: false
     function fingerprint(on) {
         if (on) {
+            root.closeShelf();
             root.page = "";
             root.switcher = false;
             root.barMode = false;

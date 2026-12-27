@@ -83,7 +83,10 @@ PanelWindow {
     onKeyedChanged: { selected = -1; if (keyed) keys.forceActiveFocus(); }
     function run(c) {
         if (!c) return;
-        c.activate();
+        // A cell may act otherwise for the keys (the Shelf's mark opens it
+        // with the keyboard, ADR 0341).
+        if (c.keyActivate !== undefined) c.keyActivate();
+        else c.activate();
         if (!c.stays || c.page !== "") Ui.barMode = false;
     }
     Item {
@@ -169,13 +172,15 @@ PanelWindow {
     // SUPER+Comma. Opened by the pointer it closes a moment after the
     // pointer has left both the mark and the shelf; opened by the key it
     // holds the keyboard until Esc, a tool or a click elsewhere.
-    readonly property bool shelfHere: Ui.shelfOpen && (Ui.shelfScreen === win.screenName || (Ui.shelfScreen === "" && win.here))
+    readonly property bool shelfHere: Ui.shelfOpen && Ui.shelfScreen === win.screenName
     readonly property bool markHovered: slots.shelf !== undefined && slots.shelf.item !== null && slots.shelf.item.hovered
     readonly property bool shelfHot: win.markHovered || shelfPointer.hovered
+    property bool shelfHeld: false
+    onMarkHoveredChanged: if (!win.markHovered) win.shelfHeld = false
     Timer {
         id: shelfOpenLater
         interval: 140
-        running: win.markHovered && !Ui.shelfOpen && !Ui.barMode && !Ui.launcherOpen
+        running: win.markHovered && !win.shelfHeld && !Ui.shelfOpen && !Ui.barMode && !Ui.launcherOpen
         onTriggered: Ui.openShelf(win.screenName, false)
     }
     Timer {
@@ -194,6 +199,28 @@ PanelWindow {
             return Qt.point(0, 0);
         const p = m.mapToItem(null, m.width / 2, m.height / 2);
         return Qt.point(p.x, p.y);
+    }
+    // Opened by the key it holds the keyboard, so a click anywhere else
+    // closes it (and lets the keyboard go): a clear layer under the shelf
+    // over the whole screen, only while it is open by the key.
+    PanelWindow {
+        id: shelfAway
+        screen: win.modelData
+        visible: win.shelfHere && Ui.shelfByKey
+        color: "transparent"
+        anchors.top: true
+        anchors.bottom: true
+        anchors.left: true
+        anchors.right: true
+        exclusionMode: ExclusionMode.Ignore
+        WlrLayershell.namespace: "simurvan-shelf-away"
+        WlrLayershell.layer: WlrLayer.Top
+        WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            onPressed: Ui.closeShelf()
+        }
     }
     PanelWindow {
         id: shelfWindow
@@ -221,10 +248,21 @@ PanelWindow {
             if (Ui.shelfByKey)
                 shelf.forceActiveFocus();
         }
+        // Opened by the pointer, then SUPER+Comma: the keys take it over
+        // in place, ring and name shown at once.
+        Connections {
+            target: Ui
+            function onShelfByKeyChanged() {
+                if (!shelfWindow.visible || !Ui.shelfByKey) return;
+                shelf.keysShown = true;
+                shelf.forceActiveFocus();
+            }
+        }
         HoverHandler { id: shelfPointer }
         Shelf {
             id: shelf
             anchors.fill: parent
+            screenName: win.screenName
             focus: Ui.shelfByKey
             onDone: Ui.closeShelf()
         }
@@ -923,7 +961,21 @@ PanelWindow {
             lit: win.shelfHere
             label: "Shelf: switches and capture"
             tip: ""
-            onClicked: win.shelfHere ? Ui.closeShelf() : Ui.openShelf(win.screenName, false)
+            onClicked: {
+                if (win.shelfHere) {
+                    // Closed by hand: the pointer still on the mark does
+                    // not open it again until it has left.
+                    win.shelfHeld = true;
+                    Ui.closeShelf();
+                } else {
+                    Ui.openShelf(win.screenName, false);
+                }
+            }
+            // Bar mode (SUPER+X, then H): open with the keyboard.
+            function keyActivate() {
+                if (win.shelfHere) Ui.closeShelf();
+                else Ui.openShelf(win.screenName, true);
+            }
             Icon { name: "sliders"; size: Theme.barIcon; color: shelfCell.ink }
         }
     }

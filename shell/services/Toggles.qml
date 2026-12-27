@@ -61,14 +61,18 @@ Singleton {
     property double recordStart: 0
     property string lastRecording: ""
     readonly property string videoDir: (Quickshell.env("XDG_VIDEOS_DIR") || (Quickshell.env("HOME") + "/Videos"))
-    // An area (slurp), or the whole screen in use when `whole` (ADR 0341).
-    function toggleRecord(whole) {
+    // An area (slurp), or with `output` the whole of that screen (ADR
+    // 0341): the screen the shelf was opened on, carried here, never looked
+    // up later; a name that is not one of the screens records nothing.
+    function toggleRecord(output) {
         if (recorder.running) { recorder.signal(2); return; }
         if (!canRecord) return;
+        const whole = typeof output === "string" && output !== "";
+        if (whole && !Quickshell.screens.some(s => s.name === output)) return;
         const name = videoDir + "/" + Qt.formatDateTime(new Date(), "yyyy-MM-dd_HH-mm-ss") + ".mp4";
-        recorder.command = ["sh", "-c", whole === true
-            ? 'mkdir -p "$(dirname "$1")" && exec wf-recorder -o "$(hyprctl -j monitors | jq -r ".[] | select(.focused) | .name")" -f "$1"'
-            : 'mkdir -p "$(dirname "$1")" && g=$(slurp) && exec wf-recorder -g "$g" -f "$1"', "record", name];
+        recorder.command = whole
+            ? ["sh", "-c", 'mkdir -p "$(dirname "$1")" && exec wf-recorder -o "$2" -f "$1"', "record", name, output]
+            : ["sh", "-c", 'mkdir -p "$(dirname "$1")" && g=$(slurp) && exec wf-recorder -g "$g" -f "$1"', "record", name];
         recorder.target = name;
         root.recordStart = Date.now();
         recorder.running = true;

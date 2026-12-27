@@ -16,114 +16,151 @@ FocusScope {
     // Room over the row for the name of the one chosen.
     readonly property int tipRoom: 40
 
-    // Each item: id, title, icon, letter, whether it is there and on, and
-    // what it does. A switch says on or off; a tool is there only when its
-    // program is installed.
-    readonly property var items: [
-        {
-            id: "dnd",
-            title: "Do not disturb",
-            icon: Status.dnd ? "bell-off" : "bell",
-            letter: "Z",
-            toggle: true,
-            on: Status.dnd === true,
-            there: Status.dnd !== null,
-            act: () => Status.setDnd(!Status.dnd)
-        },
-        {
-            id: "night",
-            title: "Night light",
-            icon: "moon",
-            letter: "L",
-            toggle: true,
-            on: Status.nightLight,
-            there: true,
-            act: () => Status.setNightLight(!Status.nightLight)
-        },
-        {
-            id: "awake",
-            title: "Keep awake",
-            icon: "coffee",
-            letter: "E",
-            toggle: true,
-            on: Toggles.keepAwake,
-            there: true,
-            act: () => Toggles.toggleKeepAwake()
-        },
-        {
-            id: "voice",
-            title: "Talk to the model",
-            icon: "mic",
-            letter: "T",
-            toggle: true,
-            on: false,
-            there: true,
-            soon: true,
-            act: () => {}
-        },
-        {
-            id: "area",
-            title: "Screenshot of an area",
-            icon: "scaling",
-            letter: "S",
-            there: true,
-            act: () => Toggles.screenshot(false)
-        },
-        {
-            id: "screen",
-            title: "Screenshot of the screen",
-            icon: "monitor",
-            letter: "A",
-            there: true,
-            act: () => Toggles.screenshot(true)
-        },
-        {
-            id: "rec",
-            title: Toggles.recording ? "Stop recording, " + Toggles.recordTime : "Record an area",
-            icon: "video",
-            letter: "R",
-            there: Toggles.canRecord || Toggles.recording,
-            live: Toggles.recording,
-            act: () => Toggles.toggleRecord(false)
-        },
-        {
-            id: "recall",
-            title: "Record the screen",
-            icon: "screen-share",
-            letter: "W",
-            there: Toggles.canRecord && !Toggles.recording,
-            act: () => Toggles.toggleRecord(true)
-        },
-        {
-            id: "colour",
-            title: "Pick a colour, copied",
-            icon: "target",
-            letter: "C",
-            there: Toggles.canPick,
-            act: () => Toggles.pickColour()
-        }
+    // The screen it is open on: Record the screen records this one.
+    property string screenName: ""
+
+    // The items, fixed: their id, letter, icon and whether each is a
+    // switch. What changes (on or off, the recording's time, a missing
+    // program) is read by the functions below, so the row's icons stay the
+    // same objects while a switch flips or the timer ticks.
+    readonly property var defs: [
+        { id: "dnd", letter: "Z", toggle: true },
+        { id: "night", letter: "L", toggle: true },
+        { id: "awake", letter: "E", toggle: true },
+        { id: "voice", letter: "T", toggle: true, soon: true },
+        { id: "area", letter: "S" },
+        { id: "screen", letter: "A" },
+        { id: "rec", letter: "R" },
+        { id: "recall", letter: "W" },
+        { id: "colour", letter: "C" }
     ]
-    readonly property var shown: root.items.filter(it => it.there)
+    function there(id) {
+        switch (id) {
+        case "dnd":
+            return Status.dnd !== null;
+        case "rec":
+            return Toggles.canRecord || Toggles.recording;
+        case "recall":
+            return Toggles.canRecord && !Toggles.recording;
+        case "colour":
+            return Toggles.canPick;
+        default:
+            return true;
+        }
+    }
+    function isOn(id) {
+        return id === "dnd" ? Status.dnd === true : id === "night" ? Status.nightLight === true : id === "awake" ? Toggles.keepAwake : false;
+    }
+    function isLive(id) {
+        return id === "rec" && Toggles.recording;
+    }
+    function titleOf(id) {
+        return ({
+                dnd: "Do not disturb",
+                night: "Night light",
+                awake: "Keep awake",
+                voice: "Talk to the model",
+                area: "Screenshot of an area",
+                screen: "Screenshot of the screen",
+                rec: Toggles.recording ? "Stop recording, " + Toggles.recordTime : "Record an area",
+                recall: "Record the screen",
+                colour: "Pick a colour, copied"
+            })[id] || "";
+    }
+    function iconOf(id) {
+        return ({
+                dnd: Status.dnd ? "bell-off" : "bell",
+                night: "moon",
+                awake: "coffee",
+                voice: "mic",
+                area: "scaling",
+                screen: "monitor",
+                rec: "video",
+                recall: "screen-share",
+                colour: "target"
+            })[id] || "";
+    }
+    function act(id) {
+        switch (id) {
+        case "dnd":
+            Status.setDnd(!Status.dnd);
+            break;
+        case "night":
+            Status.setNightLight(!Status.nightLight);
+            break;
+        case "awake":
+            Toggles.toggleKeepAwake();
+            break;
+        case "area":
+            Toggles.screenshot(false);
+            break;
+        case "screen":
+            Toggles.screenshot(true);
+            break;
+        case "rec":
+            Toggles.toggleRecord("");
+            break;
+        case "recall":
+            Toggles.toggleRecord(root.screenName);
+            break;
+        case "colour":
+            Toggles.pickColour();
+            break;
+        }
+    }
+    readonly property var shown: root.defs.filter(d => root.there(d.id))
     // Where the switches end and the tools begin, for the hairline.
-    readonly property int firstTool: root.shown.findIndex(it => !it.toggle)
+    readonly property int firstTool: root.shown.findIndex(d => !d.toggle)
     property int at: 0
     // The keys are in use: the one chosen shows its ring and its name.
     property bool keysShown: false
     property int hoverAt: -1
-    readonly property int named: root.hoverAt >= 0 ? root.hoverAt : root.keysShown ? root.at : -1
+    readonly property int named: root.hoverAt >= 0 && root.hoverAt < root.shown.length ? root.hoverAt : root.keysShown ? root.at : -1
+    readonly property var namedDef: root.named >= 0 && root.named < root.shown.length ? root.shown[root.named] : null
 
-    onShownChanged: root.at = Math.min(root.at, Math.max(0, root.shown.length - 1))
+    onShownChanged: {
+        root.at = Math.min(root.at, Math.max(0, root.shown.length - 1));
+        root.hoverAt = -1;
+    }
 
+    // The middle of item i's face along the row, from its place alone.
+    function faceMiddle(i) {
+        return i * 44 + (root.firstTool > 0 && i >= root.firstTool ? 13 : 0) + 20;
+    }
+
+    // A tool takes the screen: the shelf leaves first, and the tool starts
+    // once it is off the screen, so a capture never holds it.
+    property string pending: ""
+    Timer {
+        id: afterClose
+        interval: 220
+        onTriggered: {
+            const id = root.pending;
+            root.pending = "";
+            root.act(id);
+        }
+    }
     function run(i) {
-        const it = root.shown[i];
-        if (!it || it.soon)
+        const d = root.shown[i];
+        if (!d || d.soon)
             return;
-        it.act();
-        if (!it.toggle)
-            root.done();
+        if (d.toggle || root.isLive(d.id)) {
+            root.act(d.id);
+            if (!d.toggle)
+                root.done();
+            return;
+        }
+        root.pending = d.id;
+        root.done();
+        afterClose.restart();
     }
     Keys.onPressed: event => {
         const n = root.shown.length;
+        if (event.key === Qt.Key_Escape) {
+            root.done();
+            event.accepted = true;
+            return;
+        }
         if (n === 0)
             return;
         if (event.key === Qt.Key_Left || event.key === Qt.Key_Right || event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab) {
@@ -138,10 +175,8 @@ FocusScope {
             root.at = n - 1;
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space) {
             root.run(root.at);
-        } else if (event.key === Qt.Key_Escape) {
-            root.done();
         } else {
-            const i = root.shown.findIndex(it => it.letter === event.text.toUpperCase());
+            const i = root.shown.findIndex(d => d.letter === event.text.toUpperCase());
             if (i < 0)
                 return;
             root.at = i;
@@ -167,10 +202,11 @@ FocusScope {
                     id: slot
                     required property var modelData
                     required property int index
-                    readonly property bool on: slot.modelData.on === true
-                    readonly property bool live: slot.modelData.live === true
+                    readonly property bool on: root.isOn(slot.modelData.id)
+                    readonly property bool live: root.isLive(slot.modelData.id)
                     readonly property bool chosen: root.keysShown && root.at === slot.index
                     readonly property bool gap: slot.index === root.firstTool && slot.index > 0
+                    // faceMiddle() reads the same sizes.
                     width: 40 + (slot.gap ? 13 : 0)
                     height: 40
                     // A hairline between the switches and the tools.
@@ -199,13 +235,13 @@ FocusScope {
                         }
                         Icon {
                             anchors.centerIn: parent
-                            name: slot.modelData.icon
+                            name: root.iconOf(slot.modelData.id)
                             size: 19
                             color: slot.on ? Theme.accentInk : slot.live ? Theme.danger : slot.chosen ? Theme.accent : Theme.subtext
                         }
                     }
                     Accessible.role: slot.modelData.toggle ? Accessible.CheckBox : Accessible.Button
-                    Accessible.name: slot.modelData.title
+                    Accessible.name: root.titleOf(slot.modelData.id)
                     Accessible.checked: slot.on
                     Accessible.onPressAction: root.run(slot.index)
                     MouseArea {
@@ -230,13 +266,13 @@ FocusScope {
     }
 
     // ---- The name and the letter of the one pointed at or chosen, over
-    // it: one bubble, moved, never one per icon.
+    // it: one bubble, moved, never one per icon. Placed by the item's index,
+    // so it follows the item whatever the row redraws.
     Rectangle {
         id: tip
-        readonly property var item: root.named >= 0 ? rep.itemAt(root.named) : null
-        visible: tip.item !== null && tip.item !== undefined && root.shown[root.named] !== undefined
+        visible: root.namedDef !== null
         y: 0
-        x: tip.item ? Math.max(0, Math.min(root.width - width, card.x + row.x + tip.item.x + tip.item.width - 20 - width / 2)) : 0
+        x: Math.max(0, Math.min(root.width - width, card.x + row.x + root.faceMiddle(Math.max(0, root.named)) - width / 2))
         width: tipRow.implicitWidth + 20
         height: 30
         radius: height / 2
@@ -249,14 +285,14 @@ FocusScope {
             spacing: 8
             Label {
                 anchors.verticalCenter: parent.verticalCenter
-                readonly property var it: root.shown[root.named]
-                text: it ? it.title + (it.soon ? ", coming soon" : it.toggle ? (it.on ? ", on" : ", off") : "") : ""
+                readonly property var d: root.namedDef
+                text: d ? root.titleOf(d.id) + (d.soon ? ", coming soon" : d.toggle ? (root.isOn(d.id) ? ", on" : ", off") : "") : ""
                 small: true
                 color: Theme.text
             }
             Label {
                 anchors.verticalCenter: parent.verticalCenter
-                text: root.shown[root.named] ? root.shown[root.named].letter : ""
+                text: root.namedDef ? root.namedDef.letter : ""
                 small: true
                 strong: true
                 color: Theme.accent

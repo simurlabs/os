@@ -49,6 +49,7 @@ head	coreutils	base
 hyprctl	hyprland	hyprland
 hypridle	hypridle	hypridle
 hyprlock	hyprlock	hyprlock
+hyprpicker	hyprpicker	hyprpicker
 hyprsunset	hyprsunset	hyprsunset
 id	coreutils	base
 install	coreutils	base

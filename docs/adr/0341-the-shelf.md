@@ -3,7 +3,7 @@
 - Status: proposed (2026-12-27)
 - Date: 2026-12-27
 - Builds on: ADR 0190 (the switches in the bar), ADR 0192 (a calm bar), ADR 0245 (the menu's tabs), ADR 0282 (the bar's cells in order)
-- Changes: `shell/bar/Shelf.qml` (new), `shell/bar/Bar.qml` (the shelf's mark and window), `shell/services/Ui.qml` (`shelfOpen`, `openShelf`, `closeShelf`, `toggleShelf`), `shell/services/Toggles.qml` (`toggleRecord(whole)`, `pickColour`), `shell/services/BarOrder.js` (the `shelf` cell), `shell/services/Menu.qml` (`shell:shelf`), `shell/services/MenuText.js` (no Switches tab), `shell/shell.qml` (`shelf()`), `system/usr/share/simurvan/actions.json` (SUPER+Comma), tests
+- Changes: `shell/bar/Shelf.qml` (new), `shell/bar/Bar.qml` (the shelf's mark and window), `shell/services/Ui.qml` (`shelfOpen`, `openShelf`, `closeShelf`, `toggleShelf`), `shell/services/Toggles.qml` (`toggleRecord(whole)`, `pickColour`), `shell/services/BarOrder.js` (the `shelf` cell), `shell/services/Menu.qml` (`shell:shelf`), `shell/services/MenuText.js` (no Switches tab), `shell/shell.qml` (`shelf()`), `system/usr/share/simurvan/actions.json` (SUPER+Comma), `crates/simurvan-system/src/baseline.rs` and `packaging/programs.tsv` (hyprpicker), tests
 
 ## Context
 
@@ -37,11 +37,23 @@ bar under the pointer: the icons move while you aim at them.
 4. **By the keys.** SUPER+Comma opens it on the screen in use with the
    keyboard; the same key closes it. Left and Right (and Tab) move, the
    ends meet, Home and End jump, Enter or Space does, each item's letter
-   does at once (Z, L, E, T, S, A, R, W, C), Esc closes.
+   does at once (Z, L, E, T, S, A, R, W, C), Esc closes. A click anywhere
+   else closes it and lets the keyboard go (a clear layer under it, only
+   while it holds the keyboard). H in bar mode opens it with the keyboard
+   too; SUPER+Comma over a shelf the pointer opened hands it to the keys in
+   place. A key opens it on exactly one screen: the focused one, else the
+   first.
 5. **A switch stays, a tool goes.** A switch changes and the shelf stays
-   open to show it; a tool takes the screen, so the shelf closes for it.
+   open to show it; a tool takes the screen, so the shelf closes first and
+   the tool starts 220 ms later, once the shelf is off the screen (the
+   menu's wait before a capture), so no capture holds it.
+   Closed by a click on its mark, it does not open again under the
+   resting pointer until the pointer has left the mark. The Themes and
+   Fingerprint rooms close (each by its own rule) before it opens, and it
+   closes when either opens.
 6. **What is not there is not shown.** Recording needs wf-recorder, a
-   colour needs hyprpicker: without the program the item is left out,
+   colour needs hyprpicker, which now comes on the medium beside
+   wf-recorder (ADR 0324): without the program the item is left out,
    never a button that does nothing. Talk to the model has no engine yet:
    it is shown dim, says "coming soon" and does nothing.
 7. **In the bar, only what is on.** An off switch is not in the bar
@@ -49,9 +61,15 @@ bar under the pointer: the icons move while you aim at them.
    A recording shows its live cell with the time, as before.
 8. **No Switches tab.** The menu's Switches tab is gone; its actions are
    still found by the search, and the IPC's `menu switches` and
-   `menu tools` open the shelf.
-9. **The whole screen too.** `Toggles.toggleRecord(true)` records the
-   screen in use (`wf-recorder -o`), beside the area recording.
+   `menu tools` open the shelf (never close it; only SUPER+Comma toggles).
+9. **The whole screen too.** `Toggles.toggleRecord(output)` records the
+   screen the shelf was opened on (`wf-recorder -o`), carried from the
+   shelf and checked against the screens, never looked up when the
+   recording starts; with no name it records an area, as before.
+10. **The row stays put.** Its items are fixed; what changes (a switch's
+   state, the recording's time) is read where it is drawn, so a flip or a
+   tick redraws no icon, and the name bubble is placed by the item's
+   index.
 
 ## Consequences
 
