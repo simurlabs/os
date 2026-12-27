@@ -8,9 +8,11 @@
 #  2. drawn: every icon of BarIconsSheet.qml at 32 px under Qt's qml
 #     runtime (or a shot given in BAR_ICONS_SHOT), its ink measured: each
 #     centred in its cell; Wi-Fi, sound, Bluetooth and battery each fill
-#     one box, as wide as the display icon and as tall as the speaker, so
-#     the tall Bluetooth rune is no taller than the row (Saman: it read
-#     bigger than the rest). Skipped where Qt has no runtime and BAR_ICONS_SKIP=1.
+#     one box, as wide as the display icon and as tall as the speaker; the
+#     tall Bluetooth rune is optically matched instead, 14/16 of the icon
+#     box tall (Theme.barGlyphTall, ADR 0347: Saman, 2026-12-28, capped at
+#     the row it read smaller than the rest). Skipped where Qt has no
+#     runtime and BAR_ICONS_SKIP=1.
 #
 #   tests/shell_bar_icons_test.sh [SHELL_ROOT]
 set -uo pipefail
@@ -156,6 +158,12 @@ bw, bh = size["monitor"][0], size["sound"][1]
 for name in names[10:]:
     if name in size:
         lw, lh = size[name]
+        if name.startswith("Bluetooth"):
+            # Its ink is 14/16 of the box tall (s = 32: 28), whatever the state.
+            good = abs(lh - round(s * 14 / 16)) <= 1 and lw <= s
+            print(("ok   " if good else "FAIL ") + f"{name}: {lw} x {lh} px, {round(s * 14 / 16)} tall optically")
+            fails += not good
+            continue
         good = lw <= bw + 1 and lh <= bh + 1 and (lw >= bw - 1 or lh >= bh - 1)
         print(("ok   " if good else "FAIL ") + f"{name}: {lw} x {lh} px in the box of {bw} x {bh}")
         fails += not good

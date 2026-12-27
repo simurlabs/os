@@ -130,8 +130,8 @@ ok("ADR 0272: connected, a dot on each side; searching, waves; off, faint with a
    'fillColor: root.mode === "connected" ? root.color : "transparent"' in bicon
    and 'strokeColor: root.mode === "searching" ? root.color : "transparent"' in bicon
    and 'strokeColor: root.mode === "off" ? root.faint : root.color' in bicon and 'PathSvg { path: "M4 3L20 21" }' in bicon)
-ok("ADR 0272, 0347: the bar's cell draws COSMIC's icon from the adapter, with no number",
-   "CosmicGlyph {" in bcell and 'name: root.on ? "bluetooth-active" : "bluetooth-disabled"' in bcell
+ok("ADR 0272, 0347: the bar's cell draws Simurvan's rune from the adapter and the devices, with no number",
+   "BluetoothIcon {" in bcell and "connected: root.connected > 0" in bcell and "searching: root.on && root.adapter.discovering" in bcell
    and "text: root.connected" not in bcell and "Label {" not in bcell)
 ok("ADR 0272: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0272-the-bluetooth-icon-says-its-state.md"))
    and "0272-the-bluetooth-icon-says-its-state.md" in rd("docs/adr/README.md"))
