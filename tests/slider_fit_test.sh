@@ -103,6 +103,8 @@ Item {
     height: 200
     Item { id: other; focus: true; width: 1; height: 1; activeFocusOnTab: true }
     VolumeRow { id: row; x: 20; y: 20; width: 360; title: "Speakers" }
+    SignalSpy { id: mutes; target: row; signalName: "muteToggled" }
+    SignalSpy { id: moves; target: row; signalName: "moved" }
 
     TestCase {
         name: "SliderFit"
@@ -181,6 +183,31 @@ Item {
                 verify(Math.abs(left - bottom) <= 1, "width " + w + ": left " + left + " = bottom " + bottom);
             }
             row.width = 360;
+        }
+        // The mute icon's click area and the slider's never overlap: a
+        // click anywhere on the icon's target mutes and leaves the level
+        // alone, and just below it the slider takes the hand (PR 409).
+        function test_mute_apart() {
+            other.forceActiveFocus();
+            row.max = 100; row.value = 50; row.pulse = 0; row.muted = false;
+            wait(0);
+            const icon = findChild(row, "muteIcon");
+            const hit = findChild(row, "muteMouse");
+            const grab = findChild(row, "sliderMouse");
+            verify(icon !== null && hit !== null && grab !== null, "the mute and slider click areas are found");
+            const h = hit.mapToItem(row, 0, 0), g = grab.mapToItem(row, 0, 0);
+            verify(h.y + hit.height <= g.y + 0.01, "the mute target (to " + (h.y + hit.height) + ") ends before the slider's (from " + g.y + ")");
+            const cx = h.x + hit.width / 2;
+            for (const y of [h.y + 1, h.y + hit.height / 2, h.y + hit.height - 1]) {
+                mutes.clear(); moves.clear();
+                mouseClick(row, cx, y);
+                compare(mutes.count, 1, "a click at y " + y + " on the mute icon mutes");
+                compare(moves.count, 0, "a click at y " + y + " on the mute icon leaves the level");
+            }
+            mutes.clear(); moves.clear();
+            mouseClick(row, cx, g.y + 1);
+            compare(mutes.count, 0, "just below the mute icon the slider takes the click");
+            compare(moves.count, 1, "just below the mute icon the click sets the level");
         }
     }
 }
