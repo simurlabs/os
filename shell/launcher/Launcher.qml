@@ -283,6 +283,12 @@ PanelWindow {
             Ui.launcherOpen = false;
             return;
         }
+        // Back from a page System opened (Appearance, Keyboard, Default
+        // apps, Bar, its lists): System again (review on #400).
+        if (win.tab === "settings" && Ui.menuPage !== "settings") {
+            Ui.menuPage = "settings";
+            return;
+        }
         Ui.menuPage = "";
         // Back from the Install tab's page or System's: home, not an
         // empty tab.

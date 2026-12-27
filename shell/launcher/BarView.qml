@@ -20,15 +20,16 @@ FocusScope {
     }
     Keys.onPressed: event => {
         Ui.keysShown = true;
-        const rtl = Ui.rightToLeft;
+        // The edges are the screen's own, drawn where they are in any
+        // language: the arrows are too (review on #400).
         if (event.key === Qt.Key_Up)
             root.place("top");
         else if (event.key === Qt.Key_Down)
             root.place("bottom");
         else if (event.key === Qt.Key_Left)
-            root.place(rtl ? "right" : "left");
+            root.place("left");
         else if (event.key === Qt.Key_Right)
-            root.place(rtl ? "left" : "right");
+            root.place("right");
         else if (event.key === Qt.Key_Escape)
             Ui.launcherOpen = false;
         else if (event.key === Qt.Key_Backspace)

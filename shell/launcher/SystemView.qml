@@ -22,6 +22,9 @@ FocusScope {
         return s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
     }
     readonly property string powerWord: Status.powerProfile === "power-saver" ? "Power saver" : Status.powerProfile === "performance" ? "Performance" : Status.powerProfile === "balanced" ? "Balanced" : ""
+    // The theme on the screen: by the hour, the one showing now (as the
+    // Themes room has it), else the one chosen (review on #400).
+    readonly property string themeInUse: Appearance.choice.by_hour ? Appearance.showing : Appearance.choice.theme
     readonly property string layoutsWord: Keyboard.layouts.map(l => Keyboard.titleOf(l)).join(", ")
 
     // Each section and its settings: what a setting opens (an action of
@@ -78,7 +81,7 @@ FocusScope {
                     id: "shell:themes",
                     title: "Themes",
                     icon: "sun-moon",
-                    note: root.cap(Appearance.choice.theme)
+                    note: root.cap(root.themeInUse)
                 }
             ]
         },
@@ -171,14 +174,38 @@ FocusScope {
     readonly property var found: Lists.find(root.words, root.sections, Menu.items)
     property int foundAt: 0
     onWordsChanged: root.foundAt = 0
+    // The row the keys are on, in sight on a short screen: the card's
+    // page scrolls (review on #400).
+    onAtChanged: Qt.callLater(root.reveal)
+    onSecChanged: Qt.callLater(root.reveal)
+    function reveal() {
+        const row = root.at >= 0 ? setRows.itemAt(root.at) : secRows.itemAt(root.sec);
+        let view = root.parent;
+        while (view && view.contentY === undefined)
+            view = view.parent;
+        if (!row || !view)
+            return;
+        const p = row.mapToItem(view.contentItem, 0, 0);
+        // The first row brings the search back into sight with it.
+        const first = root.at >= 0 ? root.at === 0 : root.sec === 0;
+        if (p.y < view.contentY)
+            view.contentY = first ? 0 : Math.max(0, p.y - 8);
+        else if (p.y + row.height > view.contentY + view.height)
+            view.contentY = p.y + row.height - view.height + 8;
+    }
     readonly property var shown: root.words !== "" ? root.found : root.sections[root.sec].tiles
     readonly property int at: root.words !== "" ? root.foundAt : root.pick
 
     function opensPage(id) {
         return id.startsWith("page:") || id.startsWith("menu:");
     }
+    // A page of the menu opens inside the card, on the System tab, so
+    // back from it is System (review on #400); anything else is the
+    // menu's action.
     function open(id) {
         if (id.startsWith("page:"))
+            Ui.menuPage = id.slice(5);
+        else if (id.startsWith("menu:"))
             Ui.menuPage = id.slice(5);
         else
             Menu.openId(id);
@@ -279,6 +306,7 @@ FocusScope {
                 width: 220
                 spacing: 2
                 Repeater {
+                    id: secRows
                     model: root.sections
                     SystemRow {
                         required property var modelData
@@ -305,6 +333,7 @@ FocusScope {
                 width: secCol.visible ? panes.width - secCol.width - 1 - 2 * panes.spacing : panes.width
                 spacing: 2
                 Repeater {
+                    id: setRows
                     model: root.shown
                     SystemRow {
                         required property var modelData
