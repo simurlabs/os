@@ -225,9 +225,5 @@ FocusScope {
                 }
             }
         }
-        KeyHints {
-            Layout.fillWidth: true
-            hints: [["←↑↓→", "Move the bar"], ["R", "Put back in order"], ["Backspace", "Back"], ["Esc", "Close"]]
-        }
     }
 }
