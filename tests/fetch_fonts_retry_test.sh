@@ -15,10 +15,13 @@ check() {
 }
 line=$(grep -E '^\s*curl ' "$f")
 check "one download line" test "$(grep -cE '^\s*curl ' "$f")" -eq 1
-check "retries at least six times" grep -qE -- '--retry ([6-9]|[1-9][0-9])\b' <<<"$line"
+check "retries six times, as ADR 0343 says" grep -qE -- '--retry 6( |$)' <<<"$line"
 check "retries any error, 503 included" grep -qF -- '--retry-all-errors' <<<"$line"
-check "waits between tries" grep -qE -- '--retry-delay [0-9]+' <<<"$line"
-check "gives up on a dead host" grep -qE -- '--connect-timeout [0-9]+' <<<"$line"
+check "waits ten seconds between tries, as ADR 0343 says" grep -qE -- '--retry-delay 10( |$)' <<<"$line"
+check "gives up on a dead host after twenty seconds, as ADR 0343 says" grep -qE -- '--connect-timeout 20( |$)' <<<"$line"
+# The checks above are exact: a regression to other values fails them.
+check "a shorter delay is refused" bash -c '! grep -qE -- "--retry-delay 10( |\$)" <<<"--retry-delay 1 --connect-timeout 0"'
+check "a zero timeout is refused" bash -c '! grep -qE -- "--connect-timeout 20( |\$)" <<<"--retry-delay 1 --connect-timeout 0"' 
 check "the checksum still decides" grep -qF 'sha256sum -c --quiet -' "$f"
 printf 'fetch fonts retry: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

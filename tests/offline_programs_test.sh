@@ -185,6 +185,13 @@ ln -s /usr/lib/quickshell "$tmp/root/opt/current"
 ln -s /opt/current/bin/quickshell "$tmp/root/usr/bin/qs"
 check "0343: a linked folder above the file's own folder is read inside the built root (review on #402)" root_executable "$tmp/root" /usr/bin/qs
 rm -rf -- "$tmp/root/usr/bin/qs" "$tmp/root/opt" "$tmp/root/usr/lib/quickshell"
+ln -s "quickshell"$'\n' "$tmp/root/usr/bin/qs"
+refuse "0343: a link whose target ends in a newline is not read as the name without it (review on #402)" root_executable "$tmp/root" /usr/bin/qs
+rm -f -- "$tmp/root/usr/bin/qs"
+printf '#!/bin/sh\n' >"$tmp/root/usr/bin/nl"$'\n' && chmod +x "$tmp/root/usr/bin/nl"$'\n'
+ln -s "nl"$'\n' "$tmp/root/usr/bin/qs"
+check "0343: a target whose name ends in a newline is found as it is" root_executable "$tmp/root" /usr/bin/qs
+rm -f -- "$tmp/root/usr/bin/qs" "$tmp/root/usr/bin/nl"$'\n'
 ln -s missing/../quickshell "$tmp/root/usr/bin/qs"
 refuse "0343: a link through a folder that is not there fails, as the kernel says (review on #402)" root_executable "$tmp/root" /usr/bin/qs
 rm -f -- "$tmp/root/usr/bin/qs" && ln -s quickshell/ "$tmp/root/usr/bin/qs"
