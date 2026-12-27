@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The menu opens at once; ADR 0345)
+- The menu has no open animation: it is whole on the first frame after SUPER+Space, and Hyprland no longer fades its layer in. In the headless preview the menu is settled a median 38 ms after opening instead of 331 ms (first open 96 ms instead of 401 ms).
+
 ### Changed (One light at a time; ADR 0346)
 - Moving on with the keys turns off the row the mouse lit, and a real mouse move hands the light back; only one row is ever lit (ADR 0346).
 - A row the keys light looks exactly like a row under the pointer, the same soft glass, with no dark band, accent tone or ring (ADR 0346).
