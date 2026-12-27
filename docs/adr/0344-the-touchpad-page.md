@@ -77,3 +77,8 @@ the whole page could stay empty.
   new name (another machine) starts on until turned off there.
 - The page and the System tile read the pointer when they open, one
   `hyprctl` round each.
+
+A touchpad turned off is still known when Hyprland leaves a disabled
+device out of `hyprctl -j devices`: the names the kept block turns on or
+off join the listed ones (`known_pads`), so the Touchpad row stays on the
+page and turning it on reaches the device again.

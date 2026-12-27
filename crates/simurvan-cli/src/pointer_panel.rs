@@ -185,10 +185,62 @@ pub fn touchpad_names(devices_json: &str) -> Vec<String> {
     )
 }
 
-fn pads() -> Vec<String> {
-    hyprctl(&["-j", "devices"])
-        .map(|d| touchpad_names(&d))
+/// The touchpads the panel's kept block in input.lua names, in order.
+#[must_use]
+pub fn kept_pads(file: &str) -> Vec<String> {
+    let Some(start) = file.find(BEGIN) else {
+        return Vec::new();
+    };
+    let block = &file[start..];
+    let block = block.find(END).map_or(block, |e| &block[..e]);
+    block
+        .lines()
+        .filter(|l| l.starts_with("hl.device("))
+        .filter_map(|l| l.split_once("name = \"").map(|(_, rest)| rest))
+        .filter_map(|rest| {
+            let mut o = String::new();
+            let mut it = rest.chars();
+            while let Some(c) = it.next() {
+                match c {
+                    '"' => return Some(o),
+                    '\\' => match it.next()? {
+                        'n' => o.push('\n'),
+                        e => o.push(e),
+                    },
+                    c => o.push(c),
+                }
+            }
+            None
+        })
+        .collect()
+}
+
+/// The touchpads to read and to set: those Hyprland lists, then any the
+/// kept block names that it does not. Hyprland may leave a disabled device
+/// out of its list; its kept name keeps the row on the page and lets
+/// "on" reach it again (ADR 0344).
+#[must_use]
+pub fn known_pads(listed: Vec<String>, file: &str) -> Vec<String> {
+    let mut all = listed;
+    for n in kept_pads(file) {
+        if !all.contains(&n) {
+            all.push(n);
+        }
+    }
+    all
+}
+
+fn kept_file() -> String {
+    user_file()
+        .and_then(|p| std::fs::read_to_string(p).ok())
         .unwrap_or_default()
+}
+
+fn pads() -> Vec<String> {
+    let listed = hyprctl(&["-j", "devices"])
+        .map(|d| touchpad_names(&d))
+        .unwrap_or_default();
+    known_pads(listed, &kept_file())
 }
 
 #[derive(Debug, Deserialize)]
@@ -228,9 +280,7 @@ where
 
 fn current(pads: &[String]) -> Result<Pointer, ExitCode> {
     let on = |n, d: bool| option(n).map(|o| o.int.map_or(d, |v| v != 0));
-    let kept = user_file()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .unwrap_or_default();
+    let kept = kept_file();
     Ok(Pointer {
         touchpad: !pads.is_empty(),
         touchpad_enabled: kept_enabled(&kept),
@@ -491,12 +541,14 @@ mod tests {
         assert_eq!(kept_pads(&file), vec!["pad \"one\"".to_string()]);
         // Hyprland may drop a disabled device from its list: the kept name
         // still counts, so the row stays and turning it on reaches it.
-        assert_eq!(known_pads(Vec::new(), &file), vec!["pad \"one\"".to_string()]);
+        assert_eq!(
+            known_pads(Vec::new(), &file),
+            vec!["pad \"one\"".to_string()]
+        );
         assert_eq!(
             known_pads(vec!["pad \"one\"".into(), "b".into()], &file),
             vec!["pad \"one\"".to_string(), "b".to_string()]
         );
-        assert!(kept_pads("no block").is_empty());
+        assert_eq!(kept_pads("no block"), Vec::<String>::new());
     }
-
 }
