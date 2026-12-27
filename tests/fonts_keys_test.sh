@@ -256,6 +256,16 @@ Item {
             const rows = find(v, []);
             compare(rows.length, 4, "one row a font");
             compare(rows.filter(r => r.used).map(r => r.modelData.family), ["Inter"], "one tick, on the system font");
+            // The New mark shows on a font not seen before, and only there.
+            function marks(item, out) {
+                if (item.text === "New" && item.visible)
+                    out.push(item);
+                for (let i = 0; i < item.children.length; i++)
+                    marks(item.children[i], out);
+                return out;
+            }
+            const fresh = rows.filter(r => marks(r, []).length > 0).map(r => r.modelData.family);
+            compare(fresh, ["Nimbus Sans"], "New on the fresh font alone");
         }
 
         function test_5_the_lit_row_stays_in_sight() {
