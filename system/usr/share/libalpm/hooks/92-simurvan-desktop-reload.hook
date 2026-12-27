@@ -1,10 +1,11 @@
-# Simurvan (ADR 0338): read every running desktop's Hyprland config again
-# once a transaction has changed Simurvan's part of it. Hyprland reloads
-# by itself when a file it reads changes, and pacman replaces those files
-# one at a time: a reload that falls between two of them finds a module
-# missing ("module '/usr/share/simurvan/hypr/simurvan' not found") and
-# keeps that error, and the emergency key bindings, until the next reload.
-# This is that reload, after the last file is in place.
+# Simurvan (ADR 0338, ADR 0351): after a transaction that changed the
+# desktop's files, every running Hyprland reads its config again once,
+# with every file in place, and takes back its own reload and errors
+# (paused by 91-simurvan-desktop-pause). A Hyprland whose binary the
+# transaction replaced reads nothing it predates: it is marked, and the
+# shell asks for a restart. The shell is marked stale; it starts again
+# once, after the update (shell-after-update). Nothing is restarted here,
+# as root, inside pacman.
 
 [Trigger]
 Type = Path
@@ -12,6 +13,11 @@ Operation = Install
 Operation = Upgrade
 Operation = Remove
 Target = usr/share/simurvan/hypr/*
+Target = usr/share/simurvan/shell/*
+Target = usr/bin/Hyprland
+Target = usr/bin/quickshell
+Target = usr/lib/qt6/*
+Target = usr/lib/libQt6*
 
 [Action]
 Description = Reading the desktops' Hyprland config again (Simurvan)...

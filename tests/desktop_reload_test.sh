@@ -44,7 +44,7 @@ SIMURVAN_RUN_USER=$t/run SIMURVAN_HYPRCTL=$t/bin/hyprctl bash "$BIN"
 ok "it ends well whatever it meets" test $? -eq 0
 ok "each running desktop of this user is reloaded, with its own runtime dir" has "$t/calls" "sigA $t/run/$me reload"
 ok "a socket that is not one, or a runtime dir that is not a user id, is left" lacks "$t/calls" "sigB|sigC"
-ok "one reload per desktop" test "$(wc -l <"$t/calls")" -eq 1
+ok "one reload per desktop" test "$(grep -c " reload$" "$t/calls")" -eq 1
 SIMURVAN_RUN_USER=$t/none SIMURVAN_HYPRCTL=$t/bin/false bash "$BIN"
 ok "no desktop at all: nothing, and still a clean end" test $? -eq 0
 

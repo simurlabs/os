@@ -26,6 +26,18 @@ const BT_LIMIT: Duration = Duration::from_secs(10);
 const TIMEOUT: &str = "/usr/bin/timeout";
 /// Where the kernel lists Bluetooth adapters (`hci0`, ...).
 const BT_CLASS: &str = "/sys/class/bluetooth";
+/// The running Hyprland's binary was replaced by an update (ADR 0351):
+/// the post-transaction hook left `simurvan-desktop-stale` in this
+/// session's runtime dir.
+#[must_use]
+pub fn desktop_replaced(runtime_dir: Option<&std::ffi::OsStr>) -> bool {
+    runtime_dir.is_some_and(|d| {
+        std::path::Path::new(d)
+            .join("simurvan-desktop-stale")
+            .exists()
+    })
+}
+
 /// The shell, as the session starts it (`/usr/share/simurvan/bin/session`).
 pub const SHELL_DIR: &str = "/usr/share/simurvan/shell";
 const CLIENT_ENV: &str = "/usr/share/simurvan/bin/client-env";
@@ -703,7 +715,12 @@ pub fn run(
             // kept from a reload half way through an update goes with it.
             // Bounded (review on #397): a Hyprland that stops answering
             // never holds the restart.
-            let _ = limited(exec, READ_LIMIT, "hyprctl", &["reload"]);
+            // Not a Hyprland whose binary an update replaced (ADR 0351):
+            // it predates the config installed with it, and reading it
+            // would show errors for what it does not know.
+            if !desktop_replaced(std::env::var_os("XDG_RUNTIME_DIR").as_deref()) {
+                let _ = limited(exec, READ_LIMIT, "hyprctl", &["reload"]);
+            }
             // Stopped, then started in a session of its own; the shell's
             // watch leaves a start by someone else alone (ADR 0161).
             let pattern = format!("qs -p {SHELL_DIR}");
@@ -1457,6 +1474,17 @@ mod tests {
             *s.0.borrow(),
             vec![format!("{CLIENT_ENV} qs -p {SHELL_DIR}")]
         );
+    }
+
+    #[test]
+    fn a_replaced_desktop_is_known_by_its_mark() -> std::io::Result<()> {
+        let d = std::env::temp_dir().join(format!("simurvan-0351-{}", std::process::id()));
+        std::fs::create_dir_all(&d)?;
+        assert!(!desktop_replaced(Some(d.as_os_str())));
+        assert!(!desktop_replaced(None));
+        std::fs::write(d.join("simurvan-desktop-stale"), "")?;
+        assert!(desktop_replaced(Some(d.as_os_str())));
+        std::fs::remove_dir_all(&d)
     }
 
     #[test]

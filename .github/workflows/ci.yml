@@ -466,6 +466,8 @@ jobs:
       - run: bash tests/lid_test.sh
       # ADR 0338: Hyprland's config read again after a transaction.
       - run: bash tests/desktop_reload_test.sh
+      # ADR 0351: no Quickshell or Hyprland error after an update.
+      - run: bash tests/update_restart_test.sh
       # ADR 0242: what the GPU asks of the desktop (the cursor on VMware's
       # and VirtualBox's GPUs; no effects where Hyprland draws on the CPU).
       - run: bash tests/gpu_lua_test.sh

@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# The shell starts again on its new files exactly once after an update
+# (ADR 0351), as its own user. Run by the shell when it sees the mark the
+# post-transaction hook left (simurvan-shell-stale): it waits until pacman
+# is done (its lock is gone) and the files have settled, then takes the
+# mark (one rename: whoever gets it restarts, every other caller leaves)
+# and runs the safe restart, `simurvan restart shell`. No mark, nothing.
+set -u
+LOCK=${SIMURVAN_LOCK:-/var/lib/pacman/db.lck}
+CLI=${SIMURVAN_CLI:-simurvan}
+SETTLE=${SIMURVAN_SETTLE:-1.5}
+dir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+stale=$dir/simurvan-shell-stale
+[[ -e $stale ]] || exit 0
+# Ten minutes at most: a lock left by a pacman that died never holds it.
+for _ in $(seq 1 1200); do
+    [[ -e $LOCK ]] || break
+    sleep 0.5
+done
+sleep "$SETTLE"
+[[ ! -e $LOCK ]] || exit 0
+mine=$stale.$$
+mv -- "$stale" "$mine" 2>/dev/null || exit 0
+rm -f -- "$mine"
+exec "$CLI" restart shell

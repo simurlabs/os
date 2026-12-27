@@ -313,11 +313,9 @@ Singleton {
             }
             root.done("updated");
             root.check();
-            // The shell's own files changed: it starts again on them, once
-            // the update is over (never during it: the update runs under it).
-            // Not while a restart waits (a "Later" is not lost with it).
-            if (root.runShell && !root.restart)
-                shellAgain.restart();
+            // The shell starts again on its new files through its stale
+            // mark (ADR 0351), the same way after an update run anywhere.
+            staleCheck.restart();
         }
     }
     Timer {
@@ -330,7 +328,46 @@ Singleton {
             if (root.updating || root.checking || root.rollingBack >= 0)
                 shellAgain.restart();
             else if (!root.restart)
-                Quickshell.execDetached(["simurvan", "restart", "shell"]);
+                Quickshell.execDetached(["/usr/share/simurvan/bin/shell-after-update"]);
+        }
+    }
+    // ADR 0351: the marks the post-transaction hook leaves in this
+    // session's runtime dir, after an update run from this panel, a shell
+    // or pacman itself. The shell's own files, Quickshell or Qt changed:
+    // it starts again once (shell-after-update waits for pacman and takes
+    // the mark, so one restart however many ask). Hyprland's binary was
+    // replaced: the running one keeps its config and asks, calmly, for a
+    // restart; nothing logs out by itself.
+    readonly property string runDir: Quickshell.env("XDG_RUNTIME_DIR") || ""
+    FileView {
+        id: shellStale
+        path: root.runDir === "" ? "" : root.runDir + "/simurvan-shell-stale"
+        printErrors: false
+        onLoaded: shellAgain.restart()
+    }
+    FileView {
+        id: desktopStale
+        path: root.runDir === "" ? "" : root.runDir + "/simurvan-desktop-stale"
+        printErrors: false
+        onLoaded: {
+            if (root.rebootWhy === "") {
+                root.rebootWhy = "desktop";
+                root.restart = true;
+                root.restartLater = false;
+            }
+        }
+    }
+    Timer {
+        id: staleCheck
+        interval: 2000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            if (!shellAgain.running && !root.updating) {
+                shellStale.reload();
+                desktopStale.reload();
+            }
         }
     }
     Process {

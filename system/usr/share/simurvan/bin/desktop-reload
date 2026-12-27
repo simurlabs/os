@@ -1,25 +1,74 @@
 #!/usr/bin/env bash
-# Every running Hyprland reads its config again (ADR 0338), as the user it
-# runs as: run by the pacman hook 92-simurvan-desktop-reload after a
-# transaction changed /usr/share/simurvan/hypr. A desktop that does not
-# answer within a few seconds is left; nothing here stops the transaction.
+# The desktops around a transaction (ADR 0338, ADR 0351), each as the user
+# it runs as. `--pause` (hook 91, before): Hyprland stops reloading by
+# itself and hides config errors. No argument (hook 92, after): Hyprland
+# reads its config once and takes both back; one whose binary was replaced
+# is left paused and marked (simurvan-desktop-stale) for a restart, and
+# every session's shell is marked stale (simurvan-shell-stale) for
+# shell-after-update. A desktop that does not answer within a few seconds
+# is left; nothing here stops the transaction or restarts anything.
 set -u
 RUN=${SIMURVAN_RUN_USER:-/run/user}
 HYPRCTL=${SIMURVAN_HYPRCTL:-hyprctl}
+PROC=${SIMURVAN_PROC:-/proc}
+mode=${1:-}
+PAUSE='hl.config({ misc = { disable_autoreload = true }, debug = { suppress_errors = true } })'
+RESUME='hl.config({ misc = { disable_autoreload = false }, debug = { suppress_errors = false } })'
+
+# as UID USER SIG ARGS...: hyprctl for one desktop, as its own user.
+as() {
+    local uid=$1 user=$2 sig=$3
+    shift 3
+    if ((EUID == 0)); then
+        timeout 5 runuser -u "$user" -- env XDG_RUNTIME_DIR="$RUN/$uid" \
+            HYPRLAND_INSTANCE_SIGNATURE="$sig" "$HYPRCTL" "$@" >/dev/null 2>&1 || true
+    elif ((EUID == uid)); then
+        XDG_RUNTIME_DIR="$RUN/$uid" HYPRLAND_INSTANCE_SIGNATURE="$sig" \
+            timeout 5 "$HYPRCTL" "$@" >/dev/null 2>&1 || true
+    fi
+}
+
+# mark UID USER NAME: an empty file in the session's runtime dir, its user's.
+mark() {
+    local f=$RUN/$1/$3
+    if ((EUID == 0)); then
+        runuser -u "$2" -- touch "$f" 2>/dev/null || true
+    elif ((EUID == $1)); then
+        touch "$f" 2>/dev/null || true
+    fi
+}
+
+# replaced DIR: the compositor of this instance runs a binary the
+# transaction removed, so it predates the config just installed.
+replaced() {
+    local pid=""
+    [[ -r $1/hyprland.lock ]] && IFS= read -r pid <"$1/hyprland.lock"
+    [[ $pid =~ ^[0-9]+$ ]] || return 1
+    [[ $(readlink "$PROC/$pid/exe" 2>/dev/null) == *" (deleted)" ]]
+}
+
+declare -A seen=()
 for sock in "$RUN"/*/hypr/*/.socket.sock; do
     [[ -S $sock ]] || continue
-    sig=${sock%/.socket.sock}
-    sig=${sig##*/}
+    dir=${sock%/.socket.sock}
+    sig=${dir##*/}
     uid=${sock#"$RUN"/}
     uid=${uid%%/*}
     [[ $uid =~ ^[0-9]+$ ]] || continue
     user=$(id -nu "$uid" 2>/dev/null) || continue
-    if ((EUID == 0)); then
-        timeout 5 runuser -u "$user" -- env XDG_RUNTIME_DIR="$RUN/$uid" \
-            HYPRLAND_INSTANCE_SIGNATURE="$sig" "$HYPRCTL" reload >/dev/null 2>&1 || true
-    elif ((EUID == uid)); then
-        XDG_RUNTIME_DIR="$RUN/$uid" HYPRLAND_INSTANCE_SIGNATURE="$sig" \
-            timeout 5 "$HYPRCTL" reload >/dev/null 2>&1 || true
+    if [[ $mode == --pause ]]; then
+        as "$uid" "$user" "$sig" eval "$PAUSE"
+        continue
+    fi
+    if replaced "$dir"; then
+        mark "$uid" "$user" simurvan-desktop-stale
+    else
+        as "$uid" "$user" "$sig" reload
+        as "$uid" "$user" "$sig" eval "$RESUME"
+    fi
+    if [[ -z ${seen[$uid]:-} ]]; then
+        seen[$uid]=1
+        mark "$uid" "$user" simurvan-shell-stale
     fi
 done
 exit 0
