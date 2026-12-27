@@ -62,7 +62,7 @@ ok("System's Input has Keyboard, Touchpad, Shortcuts in order; Default apps is i
 ok("the tile is named as the page, with a live word only when real",
    'title: Pointer.touchpad ? "Touchpad" : "Mouse"' in sv and 'note: Pointer.loaded && Pointer.touchpad && Pointer.tapToClick ? "Tap to click" : ""' in sv)
 ok("the search finds it by touchpad, mouse, pointer, tap, scroll, speed", 'words: "touchpad mouse pointer tap scroll speed"' in sv)
-ok("System reads the pointer for the tile", "Component.onCompleted: Pointer.refresh()" in sv)
+ok("System reads the pointer for the tile", "Pointer.refresh();" in sv)
 for name, f in [("PanelRow", pr), ("AppRow", ar)]:
     ok(f"{name}: Kept is a green tick alone, the word still read out",
        'readonly property bool kept: said === "Kept"' in f and "root.kept ?" in f and 'name: "check"' in f

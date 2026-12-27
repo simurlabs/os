@@ -167,14 +167,29 @@ QtObject {
     function open(it) { opened = opened.concat([it.id]); }
 }
 EOF
+mkdir -p "$work/imports/Quickshell/Widgets"
 cat >"$work/imports/Quickshell/qmldir" <<'EOF'
 module Quickshell
 singleton Quickshell 1.0 Quickshell.qml
+singleton DesktopEntries 1.0 DesktopEntries.qml
+EOF
+cat >"$work/imports/Quickshell/DesktopEntries.qml" <<'EOF'
+pragma Singleton
+import QtQuick
+QtObject { function heuristicLookup(name) { return null; } }
+EOF
+cat >"$work/imports/Quickshell/Widgets/qmldir" <<'EOF'
+module Quickshell.Widgets
+IconImage 1.0 IconImage.qml
+EOF
+cat >"$work/imports/Quickshell/Widgets/IconImage.qml" <<'EOF'
+import QtQuick
+Image { property real implicitSize: 0; width: implicitSize; height: implicitSize }
 EOF
 cat >"$work/imports/Quickshell/Quickshell.qml" <<'EOF'
 pragma Singleton
 import QtQuick
-QtObject { function env(n) { return ""; } }
+QtObject { function env(n) { return ""; } function iconPath(n, f) { return ""; } }
 EOF
 
 cat >"$work/tst_system_keys.qml" <<EOF
@@ -484,10 +499,8 @@ Item {
             const v = openSystem();
             scroller.height = 160;
             scroller.contentY = 0;
-            keyClick(Qt.Key_Down);
-            keyClick(Qt.Key_Down);
-            keyClick(Qt.Key_Down);
-            keyClick(Qt.Key_Down);
+            for (let i = 0; i < 5; i++)
+                keyClick(Qt.Key_Down);
             compare(v.sections[v.sec].title, "Care");
             tryVerify(() => scroller.contentY > 0, 2000, "a short card scrolls to the section chosen");
             keyClick(Qt.Key_Down);
