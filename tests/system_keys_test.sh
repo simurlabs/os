@@ -322,6 +322,16 @@ Item {
             keyClick(Qt.Key_Space);
             compare(v.pick, 0, "Space on a section: into its settings, never an error");
             keyClick(Qt.Key_Left);
+            // From the empty search, too: Space acts, it types nothing.
+            v.focusField();
+            keyClick(Qt.Key_Space);
+            compare(v.pick, 0, "from the empty search, Space on a section goes in");
+            compare(v.words, "");
+            Menu.opened = [];
+            keyClick(Qt.Key_Space);
+            compare(Menu.opened, ["panel:wifi"], "and Space on a setting opens it");
+            verify(v.Window.activeFocusItem !== null);
+            v.pick = -1;
         }
 
         function test_4c_the_search_knows_every_way_of_writing() {
