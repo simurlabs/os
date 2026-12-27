@@ -56,3 +56,13 @@ three times and watch which one it was doing.
   what Esc, Backspace, Ctrl+1–4 and Tab in a picker do.
 - Clearing the words takes Backspace (or Ctrl+A, then Backspace); Esc no
   longer does.
+
+## Note (2026-12-27): the Symbols reveal is laid out first
+
+The Symbols grid brought the chosen row into sight on a later turn of the
+event loop, which raced the grid's layout: in CI the last row sometimes
+stayed hidden on a short screen (tests/pickers_keys_test.sh, #402). The
+reveal now runs at once, calls the grid's `forceLayout()` before it reads
+a row's place, and runs again when the space changes, so the chosen row
+stays in sight. The test checks the scroll at once and after the screen
+gets shorter.
