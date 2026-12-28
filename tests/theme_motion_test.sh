@@ -227,6 +227,7 @@ check "stage installs each theme.json" grep -qF 'install -Dm644 -- "$j" "$share/
 check "stage renders from its own copies" grep -qF 'export SIMURVAN_SHARE_THEMES=$share/themes' "$STAGE"
 check "stage builds every .frag to .qsb" grep -qF '"$qsb" --glsl "100es,120,150" --hlsl 50 --msl 12 -o "$f.qsb" "$f"' "$STAGE"
 check "the package requires qsb" grep -qF 'SIMURVAN_REQUIRE_QSB=1 "$(_src)/packaging/stage.sh"' "$ROOT/packaging/simurvan/PKGBUILD"
+check "  ... installed for the build (makepkg runs --nodeps)" grep -qF 'pacman --config "$PACMAN_CONF" -S --needed --noconfirm qt6-shadertools' "$ROOT/packaging/build-packages.sh"
 check "  ... and makes with qt6-shadertools" grep -q 'makedepends=(.*qt6-shadertools' "$ROOT/packaging/simurvan/PKGBUILD"
 check "QtMultimedia in the base set" grep -qF '"qt6-multimedia",' "$ROOT/crates/simurvan-system/src/baseline.rs"
 check "  ... with its FFmpeg backend" grep -qF '"qt6-multimedia-ffmpeg",' "$ROOT/crates/simurvan-system/src/baseline.rs"
