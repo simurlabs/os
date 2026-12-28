@@ -217,3 +217,35 @@ fn a_small_cap_is_said_in_kib() {
     assert!(why.contains("512 KiB"), "{why}");
     assert!(!why.contains("0 MiB"), "{why}");
 }
+
+/// review on #416: a film folder that cannot be read is said, never
+/// passed over: a copy that left out a film its theme plays would say it
+/// succeeded. Only a folder that is not there is no films.
+#[test]
+fn a_film_folder_that_cannot_be_read_is_said() {
+    use std::os::unix::fs::PermissionsExt;
+    let src = tempfile::tempdir().unwrap();
+    theme_with_films(src.path());
+    let loops = src.path().join("backgrounds/loops");
+    std::fs::set_permissions(&loops, std::fs::Permissions::from_mode(0o111)).unwrap();
+    // Root reads any folder; the case does not arise there.
+    let readable = std::fs::read_dir(&loops).is_ok();
+    let got = install::film_files(src.path());
+    std::fs::set_permissions(&loops, std::fs::Permissions::from_mode(0o755)).unwrap();
+    if readable {
+        return;
+    }
+    let why = got.unwrap_err();
+    assert!(why.contains("backgrounds/loops"), "{why}");
+    // A theme with no film folders at all has no films there, and no error.
+    let bare = tempfile::tempdir().unwrap();
+    put(
+        bare.path(),
+        "theme.json",
+        manifest("bare", r#"{"kind":"still"}"#).as_bytes(),
+    );
+    assert_eq!(
+        install::film_files(bare.path()).unwrap(),
+        Vec::<PathBuf>::new()
+    );
+}

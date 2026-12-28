@@ -149,13 +149,37 @@ fn=$(sed -n '/^lock_state_open() {/,/^}/p' "$SESSION")
 rm -rf "$run/simurvan"
 ( eval "$fn"; XDG_RUNTIME_DIR=$run lock_state_open )
 check "a new session's lock-state is open" grep -qx open "$run/simurvan/lock-state"
+# A guard that runs keeps its word: the session's "open" never lands over
+# a live guard's "locked".
+cat >"$bin/hyprlock" <<'S'
+#!/usr/bin/env bash
+echo "$$" >"$WORK/hyprlock.pid"
+exec sleep 30
+S
+rm -f "$TMP/hyprlock.pid"
+guard_bg
+gpid=$!
+for _ in $(seq 50); do [[ -s $TMP/hyprlock.pid ]] && break; sleep 0.1; done
+( eval "$fn"; XDG_RUNTIME_DIR=$run lock_state_open )
+check "a guard that runs keeps its word" grep -qx locked "$run/simurvan/lock-state"
+kill -TERM "$gpid" 2>/dev/null
+wait "$gpid" 2>/dev/null
+[[ -s $TMP/hyprlock.pid ]] && kill "$(cat "$TMP/hyprlock.pid")" 2>/dev/null || true
+cp "$TMP/hyprlock.kept" "$bin/hyprlock"
 printf 'locked\n' >"$run/simurvan/lock-state"
-( exec 9>"$run/simurvan/lock-guard"; flock -n 9; eval "$fn"; XDG_RUNTIME_DIR=$run lock_state_open )
-check "a guard holding its lock keeps its word" grep -qx locked "$run/simurvan/lock-state"
 ( eval "$fn"; XDG_RUNTIME_DIR=$run lock_state_open )
 check "a locked left by a killed guard is cleared at login" grep -qx open "$run/simurvan/lock-state"
-check "the session writes open holding the guard's lock (review on #416)" \
-    bash -c 'sed -n "/^lock_state_open() {/,/^}/p" "$1" | grep -q "9>\"\$run/lock-guard\""' _ "$SESSION"
+# CodeRabbit on #416: the session's write never holds the guard's lock, so
+# a lock asked for meanwhile never takes it for a guard and starts one.
+mkdir -p "$TMP/slowmv"
+printf '#!/usr/bin/env bash\nsleep 0.6\nexec %q "$@"\n' "$(command -v mv)" >"$TMP/slowmv/mv"
+chmod +x "$TMP/slowmv/mv"
+( eval "$fn"; PATH="$TMP/slowmv:$PATH" XDG_RUNTIME_DIR=$run lock_state_open ) &
+spid=$!
+sleep 0.3
+check "while the session writes open, the guard's lock is free" flock -n "$run/simurvan/lock-guard" true
+wait "$spid"
+check "... and the session's open is written" grep -qx open "$run/simurvan/lock-state"
 
 # ---- 2. Motion stops when the session locks ----------------------------
 motion=$(<"$MOTION")
