@@ -1,0 +1,7 @@
+{
+  "name": "wifi",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "WifiPage.qml",
+  "description": "Wi-Fi: the network in use, networks nearby, passwords and sign-in pages"
+}

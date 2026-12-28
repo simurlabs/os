@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Window
 import qs.services
 import qs.components
-import "../services/KeyboardLogic.js" as KeyboardLogic
+import "../../services/KeyboardLogic.js" as KeyboardLogic
 
 // Keyboard, inside the Simurvan menu (ADR 0227; Setup, Keyboard), as
 // Appearance is (ADR 0195): the menu's card turns into it, Esc goes back.

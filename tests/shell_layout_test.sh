@@ -73,6 +73,8 @@ ok("only Panel.qml sits in panels/ itself (%s)" % loose, loose == ["Panel.qml"])
 panel = rd(os.path.join(shell, "panels", "Panel.qml"))
 ok("the panel builds <page>/<Page>Page.qml",
    'Qt.resolvedUrl(Ui.page + "/" + Ui.page.charAt(0).toUpperCase() + Ui.page.slice(1) + "Page.qml")' in panel)
+ui_pages = re.search(r'readonly property var pages: \[(.*)\]', rd(os.path.join(shell, "services", "Ui.qml")))
+ok("every page Ui.pages lists has its folder", ui_pages is not None and sorted(re.findall(r'"([a-z]+)"', ui_pages.group(1))) == sorted(PANELS))
 dirs = sorted(d for d in os.listdir(os.path.join(shell, "panels")) if os.path.isdir(os.path.join(shell, "panels", d)))
 ok("every panel folder is a known page (%s)" % dirs, dirs == sorted(PANELS))
 
@@ -167,7 +169,7 @@ for f in outside:
     if not os.path.isfile(f) or f.endswith((".png", ".svg", ".ttf", ".otf", ".pkg.tar.zst")):
         continue
     s = rd(f)
-    for m in re.finditer(r'(?<![\w/.-])shell/((?:[\w-]+/)*[\w-]+\.(?:qml|json|js))(?!\w)', s):
+    for m in re.finditer(r'(?:(?<![\w/.-])shell|\$S)/((?:[\w-]+/)*[\w-]+\.(?:qml|json|js))(?!\w)', s):
         p = "shell/" + m.group(1)
         before = s[max(0, m.start() - 60):m.start()]
         # A path named to say it is gone, or the installed tree.

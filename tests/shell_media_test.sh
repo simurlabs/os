@@ -21,7 +21,7 @@ def ok(name, cond):
     else:
         fails.append(name)
 
-mp = rd("shell/panels/pages/MediaPage.qml")
+mp = rd("shell/panels/media/MediaPage.qml")
 ms = rd("shell/services/Media.qml")
 ml = rd("shell/services/MediaLogic.js")
 pl = mp + ml  # the page and the words it takes from MediaLogic.js

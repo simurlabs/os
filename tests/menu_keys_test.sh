@@ -234,6 +234,8 @@ import QtTest
 import qs.components
 import qs.services
 import "file://$ROOT/shell/launcher"
+import "file://$ROOT/shell/launcher/defaults"
+import "file://$ROOT/shell/launcher/install"
 import "file://$ROOT/shell/services/MenuText.js" as MenuText
 
 Item {

@@ -1,5 +1,6 @@
 import QtQuick
 import qs.services
+import qs.components
 
 // ADR 0331: which band this network is joined on. Above, quietly, the band
 // and channel in use now and how strong. Auto lets the card and the router

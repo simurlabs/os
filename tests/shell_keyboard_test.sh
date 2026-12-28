@@ -33,8 +33,8 @@ def ok(name, cond):
         fails.append(name)
 
 # changed (ADR 0227): the settings moved from the bar's panel to the menu.
-page = rd("shell/launcher/KeyboardView.qml")
-bar = rd("shell/panels/pages/KeyboardPage.qml")
+page = rd("shell/launcher/keyboard/KeyboardView.qml")
+bar = rd("shell/panels/keyboard/KeyboardPage.qml")
 ptr = rd("shell/services/Pointer.qml")
 rs = rd("crates/simurvan-cli/src/pointer_panel.rs")
 cli = rd("crates/simurvan-cli/src/main.rs")
@@ -52,7 +52,7 @@ ok("held keys are kept once the steps stop", "repeatLater.restart()" in page and
 # choose a language there, and move on through the rows elsewhere.
 ok("Up and Down move through the rows outside the list", "move(true)" in page and "move(false)" in page and "function holds(item)" in page)
 # changed (ADR 0344): the touchpad and mouse are their own page, PointerView.
-pv = rd("shell/launcher/PointerView.qml")
+pv = rd("shell/launcher/pointer/PointerView.qml")
 ok("ADR 0344: Keyboard keeps no pointer row", "Pointer." not in page and "Touchpad and mouse" not in page)
 ok("touchpad rows (the touchpad itself and three settings) show only with a touchpad", pv.count("Pointer.loaded && Pointer.touchpad") == 4)
 for what, call in [("tap to click", "Pointer.setTap("), ("natural scrolling", "Pointer.setNatural("),

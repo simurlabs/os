@@ -10,10 +10,13 @@ import qs.bar
 import qs.panels
 import qs.greeter
 import qs.launcher
+import qs.launcher.appearance
+import qs.launcher.system
 
 // Simurvan shell: the Project Rail, the bar, the panels and the menu.
 // Installed read-only at /usr/share/simurvan/shell, one directory per
-// part: bar/ (the bar, its tray, the rail), launcher/ (the menu), panels/ (the panels and their pages),
+// part: bar/ (the bar, its tray, the rail), launcher/ (the menu, one folder
+// per menu page), panels/ (the panel, one folder per page; ADR 0352),
 // greeter/ (the login screen), services/, components/, settings/ (the
 // system layer of bar.json and panels.json; services/Layers.qml reads them
 // with /etc/simurvan and ~/.config/simurvan on top, ADR 0028).

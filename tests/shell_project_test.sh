@@ -23,7 +23,7 @@ def ok(name, cond):
     else:
         fails.append(name)
 
-pp = rd("shell/panels/pages/ProjectPage.qml")
+pp = rd("shell/panels/project/ProjectPage.qml")
 pl = rd("shell/services/ProjectLogic.js")
 ps = rd("shell/services/Projects.qml")
 main = rd("crates/simurvan-cli/src/main.rs")

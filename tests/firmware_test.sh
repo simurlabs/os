@@ -122,7 +122,7 @@ ok("Firmware has its key", fwa.get("bind") == "CTRL + F" and fwa.get("do") == "s
 ui = rd("shell/services/Ui.qml")
 ok("Firmware is a panel", '"firmware"' in re.search(r"readonly property var pages: \[([^\]]*)\]", ui).group(1) if ui else False)
 svc = rd("shell/services/Firmware.qml")
-page = rd("shell/panels/pages/FirmwarePage.qml")
+page = rd("shell/panels/firmware/FirmwarePage.qml")
 ok("the shell reads simurvan firmware status", '["simurvan", "firmware", "status"]' in svc)
 ok("consent and updates go through pkexec; reading does not",
    '["pkexec", "simurvan", "firmware", "consent", yes ? "on" : "off"]' in svc

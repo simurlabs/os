@@ -33,7 +33,7 @@ UNIT=$ROOT/system/usr/lib/systemd/user/simurvan-hypridle.service
 AUTOSTART=$ROOT/system/usr/share/simurvan/hypr/autostart.lua
 KEYS=$ROOT/system/usr/share/simurvan/hypr/keys.lua
 LOOK=$ROOT/system/usr/share/simurvan/hypr/look.lua
-POWER=$ROOT/shell/panels/pages/PowerPage.qml
+POWER=$ROOT/shell/panels/power/PowerPage.qml
 PASS=0 FAIL=0
 check() { # check <name> <cmd...>
     local name=$1

@@ -1,0 +1,7 @@
+{
+  "name": "appearance",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "AppearanceView.qml",
+  "description": "Menu page Appearance: the desktop's look, a live picture, and the theme room"
+}

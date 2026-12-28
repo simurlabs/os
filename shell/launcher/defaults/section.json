@@ -1,0 +1,7 @@
+{
+  "name": "defaults",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "DefaultsView.qml",
+  "description": "Menu page Default apps: the app that opens each kind of file"
+}

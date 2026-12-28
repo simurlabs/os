@@ -17,7 +17,7 @@ import pathlib, re, sys
 root = pathlib.Path(sys.argv[1]) / "shell"
 ui = (root / "services/Ui.qml").read_text()
 panel = (root / "panels/Panel.qml").read_text()
-pages = {p.stem[:-4].lower(): p.read_text() for p in (root / "panels/pages").glob("*Page.qml")}
+pages = {p.stem[:-4].lower(): p.read_text() for p in (root / "panels").glob("*/*Page.qml")}
 sheets = {"calendar", "keys", "about", "project"}
 passed = failed = 0
 def ok(name, cond):

@@ -162,6 +162,7 @@ import QtTest
 import qs.components
 import qs.services
 import "file://$ROOT/shell/launcher"
+import "file://$ROOT/shell/launcher/fonts"
 
 Item {
     id: host

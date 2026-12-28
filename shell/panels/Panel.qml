@@ -185,7 +185,7 @@ PanelWindow {
                         width: frame.width
                         height: item ? item.implicitHeight : 0
                         focus: true
-                        source: win.open ? Qt.resolvedUrl("pages/" + Ui.page.charAt(0).toUpperCase() + Ui.page.slice(1) + "Page.qml") : ""
+                        source: win.open ? Qt.resolvedUrl(Ui.page + "/" + Ui.page.charAt(0).toUpperCase() + Ui.page.slice(1) + "Page.qml") : ""
                         // ADR 0301: the page arrives in layers.
                         onLoaded: {
                             arrival.play(item);

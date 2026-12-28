@@ -1,0 +1,7 @@
+{
+  "name": "firmware",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "FirmwarePage.qml",
+  "description": "Firmware: each device's firmware version and any update its maker offers"
+}

@@ -140,7 +140,7 @@ check "the lists reuse their rows" bash -c '[[ $(grep -c "reuseItems: true" "$1"
 # never waits on a search (the words are searched once the typing rests,
 # the newest only, by `simurvan apps search` from its own index), and
 # nothing on the page runs a command.
-IV=$ROOT/shell/launcher/InstallView.qml
+IV=$ROOT/shell/launcher/install/InstallView.qml
 INS=$ROOT/shell/services/Installs.qml
 check "the Install page animates by animators only" \
     bash -c 'test -s "$1" && ! grep -nE "\b(NumberAnimation|PropertyAnimation|SmoothedAnimation|SpringAnimation)\b|Behavior on (width|height|x|y|implicitWidth|implicitHeight)" "$1" && grep -qF "XAnimator on x" "$1"' _ "$IV"
@@ -163,7 +163,7 @@ check "no blur, monospace or blur effect on the Install page; figures tabular" \
 # answer as the kit's), the list read once when it opens by `simurvan
 # defaults list --json` (no poll, no file read by the page), each call
 # stopped after a few seconds.
-DV=$ROOT/shell/launcher/DefaultsView.qml
+DV=$ROOT/shell/launcher/defaults/DefaultsView.qml
 DS=$ROOT/shell/services/Defaults.qml
 check "Default apps is built only while open" \
     bash -c 'grep -qF "active: Ui.menuPage === \"defaults\" && win.onThisScreen" "$1"' _ "$LA"

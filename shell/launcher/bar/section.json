@@ -1,0 +1,7 @@
+{
+  "name": "bar",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "BarView.qml",
+  "description": "Menu page Bar: the edge the bar sits on, shown on a small screen"
+}

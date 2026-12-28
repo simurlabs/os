@@ -1,0 +1,7 @@
+{
+  "name": "updates",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "UpdatesPage.qml",
+  "description": "Updates: up to date or what waits, the step while it updates, then the result"
+}

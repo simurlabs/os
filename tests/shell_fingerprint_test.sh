@@ -170,7 +170,7 @@ ok("0325: the print box", width === 260 && height === 300);
 ')
 
 S=$ROOT/shell/services/Fingerprint.qml
-R=$ROOT/shell/launcher/FingerprintRoom.qml
+R=$ROOT/shell/launcher/system/FingerprintRoom.qml
 check "0325: the reader is asked of fprintd, and the menu shows the entry only with one" \
     bash -c 'grep -qF "GetDefaultDevice" "$1" && grep -qF "if (when === \"fingerprint\")" "$2" && grep -qF "return Fingerprint.hasReader;" "$2"' _ "$S" "$ROOT/shell/services/System.qml"
 check "0325: the menu's System group has Fingerprint" \

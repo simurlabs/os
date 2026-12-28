@@ -33,10 +33,10 @@ tally() {
 L=$ROOT/shell/services/PortalLogic.js
 S=$ROOT/shell/services/Portal.qml
 N=$ROOT/shell/services/Net.qml
-P=$ROOT/shell/panels/pages/WifiPage.qml
-R=$ROOT/shell/components/WifiRow.qml
-C=$ROOT/shell/components/SignInCard.qml
-B=$ROOT/shell/components/BandChoice.qml
+P=$ROOT/shell/panels/wifi/WifiPage.qml
+R=$ROOT/shell/panels/wifi/WifiRow.qml
+C=$ROOT/shell/panels/wifi/SignInCard.qml
+B=$ROOT/shell/panels/wifi/BandChoice.qml
 W=$ROOT/shell/signin/SignIn.qml
 V=$ROOT/shell/signin/SignInPage.qml
 NM=$ROOT/system/usr/lib/NetworkManager/conf.d/50-simurvan-connectivity.conf

@@ -27,7 +27,7 @@ tally() {
 
 L=$ROOT/shell/services/EmojiLogic.js
 S=$ROOT/shell/services/Emoji.qml
-V=$ROOT/shell/launcher/EmojiView.qml
+V=$ROOT/shell/launcher/emoji/EmojiView.qml
 LA=$ROOT/shell/launcher/Launcher.qml
 
 tally < <(node - "$L" <<'EOF'

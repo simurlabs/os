@@ -1,0 +1,7 @@
+{
+  "name": "system",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "SystemView.qml",
+  "description": "Menu page System: settings by section, short lists, and the fingerprint room"
+}

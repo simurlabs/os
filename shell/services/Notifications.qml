@@ -9,7 +9,7 @@ import "Notify.js" as Notify
 
 // Notifications (ADR 0194): the shell is the desktop's notification
 // service. Cards on the bar's side (bar/Toasts.qml), the centre
-// (panels/pages/NotificationsPage.qml, SUPER+CTRL+I) and the bar's bell
+// (panels/notifications/NotificationsPage.qml, SUPER+CTRL+I) and the bar's bell
 // read this one list. mako stays installed: D-Bus starts it when a
 // notification comes and the shell is not running, and the shell takes the
 // service back from it when it starts.

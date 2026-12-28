@@ -25,7 +25,7 @@ def ok(name, cond):
     else:
         fails.append(name)
 
-kp = rd("shell/panels/pages/KeysPage.qml")
+kp = rd("shell/panels/keys/KeysPage.qml")
 kl = rd("shell/services/KeysLogic.js")
 kc = rd("shell/components/KeyChord.qml")
 aq = rd("shell/services/Actions.qml")
@@ -224,7 +224,7 @@ def modifiers(text):
     if re.search(r"\balt\b|AltModifier", text):
         mods.add("ALT")
     return mods
-menu_files = ["shell/launcher/Launcher.qml", "shell/launcher/InstallView.qml", "shell/launcher/AppearanceView.qml", "shell/launcher/KeyboardView.qml", "shell/launcher/DefaultsView.qml", "shell/launcher/ClipboardView.qml", "shell/launcher/EmojiView.qml"]
+menu_files = ["shell/launcher/Launcher.qml", "shell/launcher/install/InstallView.qml", "shell/launcher/appearance/AppearanceView.qml", "shell/launcher/keyboard/KeyboardView.qml", "shell/launcher/defaults/DefaultsView.qml", "shell/launcher/clipboard/ClipboardView.qml", "shell/launcher/emoji/EmojiView.qml"]
 missing = set()
 for f in menu_files:
     for line in rd(f).splitlines():

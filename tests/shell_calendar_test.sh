@@ -29,7 +29,7 @@ def ok(name, cond):
     else:
         fails.append(name)
 
-page = rd("shell/panels/pages/CalendarPage.qml")
+page = rd("shell/panels/calendar/CalendarPage.qml")
 ok("the chosen day's number comes first, large", "text: root.chosen.getDate()" in page and "72 * root.k * Appearance.textScale" in page)
 ok("the days have no borders", "border.color" not in page and "border.width" not in page)
 ok("other months' days stay, faint", "!day.inMonth ? Theme.border" in page)

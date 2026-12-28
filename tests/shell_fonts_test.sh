@@ -23,8 +23,8 @@ def ok(name, cond):
         failed += 1; print("FAIL " + name)
 
 L = read("shell/launcher/Launcher.qml")
-sv = read("shell/launcher/SystemView.qml")
-fv = read("shell/launcher/FontsView.qml")
+sv = read("shell/launcher/system/SystemView.qml")
+fv = read("shell/launcher/fonts/FontsView.qml")
 svc = read("shell/services/Fonts.qml")
 rs = read("crates/simurvan-cli/src/font_panel.rs")
 main = read("crates/simurvan-cli/src/main.rs")

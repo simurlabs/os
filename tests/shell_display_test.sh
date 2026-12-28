@@ -31,7 +31,7 @@ def ok(name, cond):
     else:
         fails.append(name)
 
-page = rd("shell/panels/pages/DisplayPage.qml")
+page = rd("shell/panels/display/DisplayPage.qml")
 mp = rd("crates/simurvan-cli/src/monitor_panel.rs")
 cli = rd("crates/simurvan-cli/src/main.rs")
 

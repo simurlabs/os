@@ -1,6 +1,7 @@
 import QtQuick
 import qs.services
-import "../services/WifiRows.js" as WifiRows
+import qs.components
+import "../../services/WifiRows.js" as WifiRows
 
 // One Wi-Fi network (ADR 0204): its number (1 to 9 join from anywhere on
 // the page), its signal, its name and one quiet word. It answers like every

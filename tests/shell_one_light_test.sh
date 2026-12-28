@@ -56,14 +56,14 @@ ok("Launcher: the highlight does not glide in from the top on a fresh list",
 # Every keyboard-lit fill in a list, grid or row is the glass, never the
 # accent's opaque soft tone.
 cursor_files = {
-    "shell/launcher/SystemRow.qml": r"row\.lit \?",
-    "shell/launcher/SysListView.qml": r"row\.chosen \?",
-    "shell/launcher/FontsView.qml": r"row\.chosen \?",
-    "shell/launcher/SymbolsView.qml": r"cell\.chosen \?",
+    "shell/launcher/system/SystemRow.qml": r"row\.lit \?",
+    "shell/launcher/system/SysListView.qml": r"row\.chosen \?",
+    "shell/launcher/fonts/FontsView.qml": r"row\.chosen \?",
+    "shell/launcher/symbols/SymbolsView.qml": r"cell\.chosen \?",
     "shell/components/AppTile.qml": r"root\.selected \?",
     "shell/components/ListRow.qml": r"current \?",
-    "shell/launcher/KeyboardView.qml": r"cursor \?",
-    "shell/panels/pages/KeyboardPage.qml": r"cursor \?",
+    "shell/launcher/keyboard/KeyboardView.qml": r"cursor \?",
+    "shell/panels/keyboard/KeyboardPage.qml": r"cursor \?",
 }
 for f, pat in cursor_files.items():
     t = rd(f)
@@ -71,12 +71,12 @@ for f, pat in cursor_files.items():
     ok(f + ": the keys' light is the glass, not accentSoft", t != "" and bad is None and "Theme.cursorFill" in t)
 
 # Every hover look in these lists is gated by the keys.
-hover_files = ["shell/launcher/SystemRow.qml", "shell/launcher/SysListView.qml", "shell/launcher/FontsView.qml",
-               "shell/launcher/SymbolsView.qml", "shell/components/AppTile.qml", "shell/components/ListRow.qml",
-               "shell/launcher/ClipboardView.qml", "shell/launcher/EmojiView.qml", "shell/launcher/InstallView.qml",
-               "shell/launcher/KeyboardView.qml", "shell/panels/pages/KeyboardPage.qml", "shell/panels/pages/KeysPage.qml",
+hover_files = ["shell/launcher/system/SystemRow.qml", "shell/launcher/system/SysListView.qml", "shell/launcher/fonts/FontsView.qml",
+               "shell/launcher/symbols/SymbolsView.qml", "shell/components/AppTile.qml", "shell/components/ListRow.qml",
+               "shell/launcher/clipboard/ClipboardView.qml", "shell/launcher/emoji/EmojiView.qml", "shell/launcher/install/InstallView.qml",
+               "shell/launcher/keyboard/KeyboardView.qml", "shell/panels/keyboard/KeyboardPage.qml", "shell/panels/keys/KeysPage.qml",
                "shell/components/LiveTile.qml", "shell/components/ToolTile.qml", "shell/bar/Shelf.qml",
-               "shell/panels/pages/NotificationsPage.qml", "shell/panels/pages/SoundPage.qml", "shell/panels/pages/DisplayPage.qml"]
+               "shell/panels/notifications/NotificationsPage.qml", "shell/panels/sound/SoundPage.qml", "shell/panels/display/DisplayPage.qml"]
 for f in hover_files:
     t = rd(f)
     ungated = [l.strip() for l in t.splitlines()
@@ -140,7 +140,7 @@ if ungated:
 tool = rd("shell/components/ToolTile.qml")
 ok("ToolTile: the keys' tile wears the hover's glass and 1px glass edge, no accent ring",
    "1.5" not in tool and "root.selected ? Theme.cursorFill" not in tool and "root.selected || root.open ? Theme.accent" not in tool)
-clip = rd("shell/launcher/ClipboardView.qml")
+clip = rd("shell/launcher/clipboard/ClipboardView.qml")
 ok("ClipboardView: the hover edge is gated by the keys", "row.on || rowMouse.containsMouse ? 1" not in clip)
 
 # Every hover look (fill, edge, text, opacity, scale, visibility) on the
@@ -178,7 +178,7 @@ for d, _, fs in os.walk(os.path.join(root, "shell")):
         for i, a in enumerate(starts):
             body = t[a:starts[i + 1] if i + 1 < len(starts) else len(t)]
             plain = [m for m in re.finditer(r"(\S+\s*&&\s*)?\(?\s*(?:event\.key|k) === Qt\.Key_[HJKL]\b", body) if not (m.group(1) or "").lstrip("(").startswith(("ctrl", "event.modifiers", "root.secret"))]
-            if plain and rel != "shell/panels/pages/PowerPage.qml" and "Ui.key(event, true)" not in body.split("\n", 3)[0] + body.split("\n", 3)[1]:
+            if plain and rel != "shell/panels/power/PowerPage.qml" and "Ui.key(event, true)" not in body.split("\n", 3)[0] + body.split("\n", 3)[1]:
                 letters_missing.append(rel + ":" + str(t[:a].count("\n") + 1))
 ok("a handler that moves with h/j/k/l calls Ui.key(event, true)", not letters_missing)
 if letters_missing:
@@ -195,7 +195,7 @@ for d, _, fs in os.walk(os.path.join(root, "shell")):
 ok("no keyboard cursor is drawn in accentSoft (the dark band)", not cursor_dark)
 if cursor_dark:
     print("     " + "\n     ".join(cursor_dark[:8]))
-sym = rd("shell/launcher/SymbolsView.qml")
+sym = rd("shell/launcher/symbols/SymbolsView.qml")
 ok("Symbols: the chosen cell's edge is the glass edge, only with the keys",
    "border.width: (cell.chosen && Ui.keysShown) ? 1 : 0" in sym and "border.color: Theme.cursorEdge" in sym)
 
@@ -203,8 +203,8 @@ ok("Symbols: the chosen cell's edge is the glass edge, only with the keys",
 # as hover does: glass over the raised fill, never a bare 7% glass that
 # drops the button's own background.
 seg = rd("shell/components/Segmented.qml")
-bt = rd("shell/panels/pages/BluetoothPage.qml")
-snd = rd("shell/panels/pages/SoundPage.qml")
+bt = rd("shell/panels/bluetooth/BluetoothPage.qml")
+snd = rd("shell/panels/sound/SoundPage.qml")
 ok("Segmented: keys and hover are one look over the raised fill",
    "Ui.keysShown ? Theme.cursorFill" not in seg and "Qt.tint(Qt.alpha(Theme.raised, 0.75), Theme.glassHover)" in seg and "(root.activeFocus && Ui.keysShown) || (hover.containsMouse && !Ui.keysShown)" in seg)
 ok("Bluetooth cards: the keys tint the raised fill, as hover does",

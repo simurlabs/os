@@ -1,0 +1,7 @@
+{
+  "name": "notifications",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "NotificationsPage.qml",
+  "description": "Notifications: the notification history, apps muted, do not disturb"
+}

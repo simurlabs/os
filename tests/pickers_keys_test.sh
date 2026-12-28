@@ -151,6 +151,9 @@ import QtTest
 import qs.components
 import qs.services
 import "file://$ROOT/shell/launcher"
+import "file://$ROOT/shell/launcher/clipboard"
+import "file://$ROOT/shell/launcher/emoji"
+import "file://$ROOT/shell/launcher/symbols"
 import "file://$ROOT/shell/services/MenuText.js" as MenuText
 
 Item {

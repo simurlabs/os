@@ -1,0 +1,7 @@
+{
+  "name": "time",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "TimePage.qml",
+  "description": "Date and time: the time zone, time from the network, zones found by city"
+}

@@ -1,0 +1,7 @@
+{
+  "name": "symbols",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "SymbolsView.qml",
+  "description": "Menu page Symbols: Persian marks, arrows and the marks a keyboard does not show"
+}

@@ -1,0 +1,7 @@
+{
+  "name": "project",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "ProjectPage.qml",
+  "description": "New project: a folder, found by words, becomes a project in one key"
+}

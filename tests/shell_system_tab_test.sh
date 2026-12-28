@@ -24,11 +24,11 @@ def ok(name, cond):
 
 mt = read("shell/services/MenuText.js")
 L = read("shell/launcher/Launcher.qml")
-sv = read("shell/launcher/SystemView.qml")
-bv = read("shell/launcher/BarView.qml")
-lv = read("shell/launcher/SysListView.qml")
-sl = read("shell/launcher/SystemLists.js")
-sr = read("shell/launcher/SystemRow.qml")
+sv = read("shell/launcher/system/SystemView.qml")
+bv = read("shell/launcher/bar/BarView.qml")
+lv = read("shell/launcher/system/SysListView.qml")
+sl = read("shell/launcher/system/SystemLists.js")
+sr = read("shell/launcher/system/SystemRow.qml")
 ui0 = read("shell/services/Ui.qml")
 menu = read("shell/services/Menu.qml")
 actions = {a["id"] for a in json.loads(read("system/usr/share/simurvan/actions.json"))["actions"]}
@@ -47,7 +47,7 @@ tiles = re.findall(r'id: "([a-z]+:[a-z:-]+)"', sv)
 pages = [t for t in tiles if t.startswith("page:")]
 acts = [t for t in tiles if not t.startswith("page:")]
 ok("0340: nineteen tiles in six sections, Fonts (ADR 0339) and Touchpad (ADR 0344) with them (" + str(len(tiles)) + ")", len(tiles) == 19 and sv.count("title: \"") >= 22)
-dv = read("shell/launcher/DefaultsView.qml")
+dv = read("shell/launcher/defaults/DefaultsView.qml")
 ok("0344: Default apps is its own section, after Input, its icon a window of apps", re.search(r'title: "Input",.*?title: "Default apps",\s*icon: "app-window"', sv, re.S) is not None and "Input and apps" not in sv)
 ok("0344: its rows are the kinds Defaults reads, each with the app that opens it now or no word", "Defaults.rows" in sv and '"page:defaults:" + r.kind' in sv and 'r.default ? r.default.name : ""' in sv and "Defaults.load()" in sv)
 ok("0344: the list not read, the whole page is still a row", 'id: "menu:defaults"' in sv)
@@ -71,7 +71,7 @@ ok("0340 review: the row the keys are on is scrolled into sight", "function reve
 ok("0340: a lit row is its soft fill alone, no line at its start (Saman)", "width: 3" not in sr and "row.lit && Ui.keysShown ? Theme.cursorFill" in sr)
 ok("0340: System, Bar and the lists show no key hints at the foot (Saman)", all("KeyHints" not in f for f in (sv, bv, lv)))
 ok("0340: Bar's header is its name alone (Saman)", "Click an edge" not in bv)
-menu_pages = {n: read("shell/launcher/" + n) for n in ["AppearanceView.qml", "DefaultsView.qml", "KeyboardView.qml", "InstallView.qml", "ClipboardView.qml", "EmojiView.qml", "SymbolsView.qml", "ThemeRoom.qml", "BarView.qml", "SysListView.qml", "SystemView.qml"]}
+menu_pages = {os.path.basename(n): read("shell/launcher/" + n) for n in ["appearance/AppearanceView.qml", "defaults/DefaultsView.qml", "keyboard/KeyboardView.qml", "install/InstallView.qml", "clipboard/ClipboardView.qml", "emoji/EmojiView.qml", "symbols/SymbolsView.qml", "appearance/ThemeRoom.qml", "bar/BarView.qml", "system/SysListView.qml", "system/SystemView.qml"]}
 ok("0340: no page of the menu has key hints at its foot (Saman: every page)", not [n for n, t in menu_pages.items() if "KeyHints" in t])
 ok("0340: page headers are the name alone (Saman: every page)", "in the Simurvan menu" not in menu_pages["AppearanceView.qml"] and "The app that opens each kind of link" not in menu_pages["DefaultsView.qml"] and "Shift+Enter copies  " not in menu_pages["SymbolsView.qml"])
 ui = read("shell/services/Ui.qml")
@@ -80,7 +80,7 @@ ok("0340 review: back from a page System opened is System, however the menu open
 ok("0340 review: the IPC sets the page first, then the group, so a group opens its tab's page with the menu open too", sh.index("Ui.menuPage = group ? \"\" : page;") < sh.index("Ui.menuGroup = group ? page : \"\";") and 'Ui.menuGroup = "";\n            Ui.menuGroup = group ? page : "";' in sh)
 ok("0340 review: the words erased on the System tab, System is back; no menu-page handler in the card (ADR 0342)", "function settleSystem()" in L and "Qt.callLater(win.settleSystem)" in L and "function onMenuPageChanged()" not in L)
 ok("0340 review: typing on the strip leaves the page whole for the search", "else if (closePage)\n            Ui.menuPage = \"\";" in L)
-ok("0340 review: the search folds as the menu's does and reads each action's words", ".import \"../services/MenuText.js\" as MenuText" in sl and "MenuText.fold(s)" in sl and "(it ? it.words : \"\")" in sl)
+ok("0340 review: the search folds as the menu's does and reads each action's words", ".import \"../../services/MenuText.js\" as MenuText" in sl and "MenuText.fold(s)" in sl and "(it ? it.words : \"\")" in sl)
 ok("0340 review: Space on a section goes in; a lit list row stays in sight", "((enter || k === Qt.Key_Space) && root.pick < 0)" in sv and "(enter || k === Qt.Key_Space) && root.pick >= 0" in sv and "function reveal()" in lv)
 ok("0185: no number radius in the new pages", not any(re.search(r'^\s*radius: [0-9]', f, re.M) for f in (sv, bv, lv, sr)))
 print(f"shell system tab: {passed} passed, {failed} failed")

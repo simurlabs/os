@@ -1,7 +1,7 @@
 import QtQuick
 import qs.services
 import qs.components
-import "../services/ClipboardLogic.js" as Logic
+import "../../services/ClipboardLogic.js" as Logic
 
 // What a copy is, as a small tile (ADR 0329): a picture's own thumbnail,
 // a colour's swatch, or a glyph for the rest; a key's in the warning tone.

@@ -1,0 +1,7 @@
+{
+  "name": "keyboard",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "KeyboardPage.qml",
+  "description": "Keyboard: the layout typing now and the person's layouts as chips"
+}

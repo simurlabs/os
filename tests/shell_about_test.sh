@@ -73,7 +73,7 @@ ok("the ratio is the window's own (fractional), not the screen's whole number",
    "root.QsWindow.window.devicePixelRatio" in mark and "Screen.devicePixelRatio >" not in mark)
 ok("its arrival runs on the render thread", "OpacityAnimator" in mark and "ScaleAnimator" in mark)
 
-page = rd("shell/panels/pages/AboutPage.qml")
+page = rd("shell/panels/about/AboutPage.qml")
 sysq = rd("shell/services/System.qml")
 ok("the room shows the logo", "SimurghLogo {" in page)
 ok("it reads the machine once when it opens", "Component.onCompleted: System.loadAbout()" in page and '["simurvan", "system", "about"]' in sysq)
@@ -272,7 +272,7 @@ import QtQuick
 import QtTest
 import Quickshell
 import qs.services
-import "file://$ROOT/shell/panels/pages"
+import "file://$ROOT/shell/panels/about"
 import "file://$ROOT/shell/services/About.js" as AboutText
 
 Item {

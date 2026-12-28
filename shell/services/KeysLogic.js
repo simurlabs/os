@@ -2,7 +2,7 @@
 
 // The Keys panel (ADR 0229): what it shows and where its keys go. Pure
 // functions over plain values: services/Actions.qml hands them the
-// actions of actions.json, panels/pages/KeysPage.qml a key it received,
+// actions of actions.json, panels/keys/KeysPage.qml a key it received,
 // and tests/shell_keys_test.sh runs them with node.
 
 // The order a chord is said in: SUPER first, then Ctrl, Alt, Shift, then

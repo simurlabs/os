@@ -189,7 +189,7 @@ check "SH-L5: no Wi-Fi argument list of Status.qml puts a name before --" bash -
 # empty field was still a password (Status.qml adds --password-stdin for
 # anything but undefined) and an open hidden network got "needs a
 # password". An empty field is no password.
-WP=$ROOT/shell/panels/pages/WifiPage.qml
+WP=$ROOT/shell/panels/wifi/WifiPage.qml
 # An enterprise network (ADR 0187) always has its password: the only other
 # call, inside `if (Ui.wifiEnterprise)`.
 check "UI-11: the Wi-Fi page sends a password only when one was typed" bash -c 'grep -qxF "            Status.connect(ssid, passField.text !== \"\" ? passField.text : undefined);" "$1" && [ "$(grep -c "Status.connect(" "$1")" = 2 ] && grep -qxF "        if (Ui.wifiEnterprise) {" "$1"' _ "$WP"
@@ -363,7 +363,7 @@ check "0074: it logs the speed line when the desktop is on the screen" bash -c '
 # swapped on every screen (Ui.coverDrawn), never a step of the line.
 check "the speed line says when the desktop's first frame was on every screen (first=)" bash -c 'grep -qF "\" first=\" + first" "$1" && grep -qF "const drawn = Ui.handoffAt.drawn;" "$1" && grep -A2 "Object.keys(n).length >= Quickshell.screens.length) {" "$2" | grep -qF "root.handoffAt = Object.assign({}, root.handoffAt, { drawn: Date.now() });"' _ "$C2" "$ROOT/shell/services/Ui.qml"
 check "0074: logout fades the cover in, then Hyprland exits" bash -c 'grep -A9 "id: fadeIn" "$1" | grep -qF "onFinished: leave.running = true" && grep -qF "command: [\"hyprctl\", \"dispatch\", \"hl.dsp.exit()\"]" "$1"' _ "$C2"
-check "0074: the power page logs out through the cover" grep -qF 'Ui.logout();' "$ROOT/shell/panels/pages/PowerPage.qml"
+check "0074: the power page logs out through the cover" grep -qF 'Ui.logout();' "$ROOT/shell/panels/power/PowerPage.qml"
 check "0074: the shell starts the wallpaper and the cover" bash -c 'grep -qF "Wallpaper {}" "$1" && grep -qF "HandoffCover {}" "$1"' _ "$ROOT/shell/shell.qml"
 check "0074: the wallpaper, the island and the rail each say they are up" bash -c 'grep -qF "Ui.handoffScreen(\"wallpaper\")" "$1" && grep -qF "Ui.handoffScreen(\"island\")" "$2" && grep -qF "Ui.handoffScreen(\"rail\")" "$3"' _ "$ROOT/shell/bar/Wallpaper.qml" "$ROOT/shell/bar/Bar.qml" "$ROOT/shell/bar/Rail.qml"
 check "0074: the wallpaper is the theme's base, under everything" bash -c 'grep -qF "color: shown ? Theme.base : \"transparent\"" "$1" && grep -qF "WlrLayer.Background" "$1" && grep -qF "\"simurvan-wallpaper\"" "$1"' _ "$ROOT/shell/bar/Wallpaper.qml"
@@ -503,7 +503,7 @@ ok("0211: a weak signal costs one step", verdict(p(18, 0, 2), 20).word === "Good
 ok("0211: never below Unsteady while it answers", verdict(p(180, 4, 50), 10).word === "Unsteady");
 ok("0211: every verdict but Checking says what it means", [p(18, 0, 2), p(70, 0, 5), p(180, 0, 2), p(null, 100, null)].every(x => verdict(x, 82).note !== ""));
 ')
-check "ADR 0211: the Wi-Fi page reads the verdict from Quality.js" grep -qF 'Quality.verdict(Net.internetPing' "$ROOT/shell/panels/pages/WifiPage.qml"
+check "ADR 0211: the Wi-Fi page reads the verdict from Quality.js" grep -qF 'Quality.verdict(Net.internetPing' "$ROOT/shell/panels/wifi/WifiPage.qml"
 
 # ---- the Wi-Fi rows: the network in use is one, first under Saved (job b6)
 WR=$ROOT/shell/services/WifiRows.js
@@ -526,8 +526,8 @@ ok("0294: without a Wi-Fi device the list stands", withLive(L, null).map(x => x.
 const twin = withLive([n("Same", true, false), n("Same", false, false)], { enabled: true, ssid: "Same", signal: 50 });
 ok("0294: one row only is in use when two share a name", twin.filter(x => x.active).length === 1);
 ')
-check "wifi rows: the Wi-Fi page lists its rows from WifiRows.js, the Saved heading by saved()" bash -c 'grep -qF "import \"../../services/WifiRows.js\" as WifiRows" "$1" && grep -qF "WifiRows.rows(root.nets)" "$1" && grep -qF "model: root.listed" "$1" && grep -qF "WifiRows.saved(modelData) ? \"Saved\"" "$1" && ! grep -qF "filter(n => !n.active)" "$1"' _ "$ROOT/shell/panels/pages/WifiPage.qml"
-check "wifi rows: the row in use wears a check and still forgets on Delete twice (ADR 0289)" bash -c 'grep -qF "visible: row.net && row.net.active && !row.armed" "$1" && grep -qF "Status.forget(net.ssid)" "$1"' _ "$ROOT/shell/components/WifiRow.qml"
+check "wifi rows: the Wi-Fi page lists its rows from WifiRows.js, the Saved heading by saved()" bash -c 'grep -qF "import \"../../services/WifiRows.js\" as WifiRows" "$1" && grep -qF "WifiRows.rows(root.nets)" "$1" && grep -qF "model: root.listed" "$1" && grep -qF "WifiRows.saved(modelData) ? \"Saved\"" "$1" && ! grep -qF "filter(n => !n.active)" "$1"' _ "$ROOT/shell/panels/wifi/WifiPage.qml"
+check "wifi rows: the row in use wears a check and still forgets on Delete twice (ADR 0289)" bash -c 'grep -qF "visible: row.net && row.net.active && !row.armed" "$1" && grep -qF "Status.forget(net.ssid)" "$1"' _ "$ROOT/shell/panels/wifi/WifiRow.qml"
 
 # ---- ADR 0212: what the Bluetooth panel says
 B=$ROOT/shell/services/Bt.js
@@ -553,7 +553,7 @@ ok("0264: the code as a phone shows it", spacedCode("004242") === "004 242" && s
 ok("0264: only a PIN or code is typed", asksText({ ask: "pin" }) && asksText({ ask: "passkey" }) && !asksText({ ask: "confirm" }) && !asksText(null));
 ok("0264: what is typed is checked", typedOk({ ask: "passkey" }, "012345") && !typedOk({ ask: "passkey" }, "1234567") && !typedOk({ ask: "passkey" }, "12a") && typedOk({ ask: "pin" }, "0000") && !typedOk({ ask: "pin" }, "") && !typedOk({ ask: "pin" }, "12345678901234567"));
 ')
-check "ADR 0212: the Bluetooth page reads its words from Bt.js" grep -qF 'import "../../services/Bt.js" as Bt' "$ROOT/shell/panels/pages/BluetoothPage.qml"
+check "ADR 0212: the Bluetooth page reads its words from Bt.js" grep -qF 'import "../../services/Bt.js" as Bt' "$ROOT/shell/panels/bluetooth/BluetoothPage.qml"
 
 # ---- ADR 0213: what the Sound panel says
 S=$ROOT/shell/services/Sound.js
@@ -588,7 +588,7 @@ ok("0293: what plays, once, and how many more", appDetail(["YouTube", "Meet"]) =
 ok("0293: the level of an app is its loudest stream", groupLevel([0.4, 1.2, 0.9]) === 1.2 && groupLevel([]) === 0);
 ok("0293: the glow rises at once, falls softly, and only shows the level with reduced motion", pulseStep(0.2, 0.7, false) === 0.7 && Math.abs(pulseStep(1, 0, false) - 0.82) < 1e-9 && pulseStep(0.01, 0, false) === 0 && pulseStep(1, 0.3, true) === 0.3 && pulseStep(0, 3, false) === 1);
 ')
-check "ADR 0213: the Sound page reads its words from Sound.js" grep -qF 'import "../../services/Sound.js" as Sound' "$ROOT/shell/panels/pages/SoundPage.qml"
+check "ADR 0213: the Sound page reads its words from Sound.js" grep -qF 'import "../../services/Sound.js" as Sound' "$ROOT/shell/panels/sound/SoundPage.qml"
 
 # ---- ADR 0214: what the Display panel says
 D=$ROOT/shell/services/Display.js
@@ -704,7 +704,7 @@ ok("0317 (Greptile on #374): a move on another screen never takes one screen\x27
 const busy = plan(fresh(), { t: "move", name: "DP-1", percent: 40, now: 0 }).st;
 ok("0317: a read is shown only while nothing for that screen waits or is written", !takesRead(busy, "DP-1") && takesRead(busy, "HDMI-A-1") && takesRead(fresh(), "DP-1"));
 ')
-check "ADR 0317: the Display page paces its writes with ScreenLight.js" grep -qF 'import "../../services/ScreenLight.js" as ScreenLight' "$ROOT/shell/panels/pages/DisplayPage.qml"
+check "ADR 0317: the Display page paces its writes with ScreenLight.js" grep -qF 'import "../../services/ScreenLight.js" as ScreenLight' "$ROOT/shell/panels/display/DisplayPage.qml"
 
 # ---- ADR 0323: an administrator's password, asked for by the shell
 K=$ROOT/shell/services/PolkitAsk.js
@@ -762,13 +762,13 @@ ok("0322: no size from the EDID: neither size nor density", facts({ width: 1920,
 ok("0322: a high refresh as whole Hz, none unknown", facts({ width: 2560, height: 1440, refresh: 143.97 }).hz === "144" && facts({ width: 2560, height: 1440, refresh: 0 }).hz === "");
 ok("0322: nothing without a screen or a mode", facts(null) === null && facts({ width: 0, height: 0 }) === null);
 ')
-check "ADR 0322: the facts sit at the bottom of the map card, from Display.facts of the chosen screen" grep -qF 'readonly property var facts: Display.facts(root.cur)' "$ROOT/shell/panels/pages/DisplayPage.qml"
-check "ADR 0322: the tiles keep their room above the facts" grep -qF 'readonly property real desk: stage.height - (factsRow.visible ? factsRow.height : 0)' "$ROOT/shell/panels/pages/DisplayPage.qml"
+check "ADR 0322: the facts sit at the bottom of the map card, from Display.facts of the chosen screen" grep -qF 'readonly property var facts: Display.facts(root.cur)' "$ROOT/shell/panels/display/DisplayPage.qml"
+check "ADR 0322: the tiles keep their room above the facts" grep -qF 'readonly property real desk: stage.height - (factsRow.visible ? factsRow.height : 0)' "$ROOT/shell/panels/display/DisplayPage.qml"
 # Saman (2026-12-25): the facts are read, never pointed at: no hover, no
 # tip, no pointer of their own.
 # Saman (2026-12-25 15:44): every figure in one colour, the density too.
-check "ADR 0322: the facts' figures are all one colour (no accent in the row)" bash -c 'f=$1; b=$(sed -n "/id: factsRow/,/end of factsRow/p" "$f"); [ -n "$b" ] && ! grep -q "Theme.accent" <<<"$b"' _ "$ROOT/shell/panels/pages/DisplayPage.qml"
-check "ADR 0322: the facts row takes no pointer (no MouseArea, HoverHandler or tip in it)" bash -c 'f=$1; b=$(sed -n "/id: factsRow/,/end of factsRow/p" "$f"); [ -n "$b" ] && ! grep -qE "MouseArea|HoverHandler|ToolTip|Tip \{|cursorShape|hoverEnabled" <<<"$b"' _ "$ROOT/shell/panels/pages/DisplayPage.qml"
+check "ADR 0322: the facts' figures are all one colour (no accent in the row)" bash -c 'f=$1; b=$(sed -n "/id: factsRow/,/end of factsRow/p" "$f"); [ -n "$b" ] && ! grep -q "Theme.accent" <<<"$b"' _ "$ROOT/shell/panels/display/DisplayPage.qml"
+check "ADR 0322: the facts row takes no pointer (no MouseArea, HoverHandler or tip in it)" bash -c 'f=$1; b=$(sed -n "/id: factsRow/,/end of factsRow/p" "$f"); [ -n "$b" ] && ! grep -qE "MouseArea|HoverHandler|ToolTip|Tip \{|cursorShape|hoverEnabled" <<<"$b"' _ "$ROOT/shell/panels/display/DisplayPage.qml"
 
 # ---- ADR 0318: what a locked drive's card says
 A=$ROOT/shell/services/DriveAsk.js
@@ -803,7 +803,7 @@ check "the Button says when it is pressed, and whether a click came from the poi
 check "a library that throws while it loads is a failed check" bash -c 'd=$(mktemp -d); echo "throw new Error(\"x\")" > "$d/bad.js"; out=$(ROOT="'"$ROOT"'" bash -c "source <(sed -n \"/^js()/,/^}/p\" \"'"$ROOT"'/tests/shell_logic_test.sh\"); js \"$d/bad.js\" \"ok(\\\"never\\\", true)\""); rm -rf "$d"; [ "$out" != "${out#FAIL cannot load}" ]'
 check "ADR 0318 (Greptile on #377): the card is placed by the bar's edge, never only top or bottom" bash -c 'f=$1; grep -qF "DriveAsk.place(Ui.barEdge, Ui.barThickness, 12)" "$f" && ! grep -q "barOnTop" "$f"' _ "$ROOT/shell/bar/DriveAsk.qml"
 
-check "ADR 0214: the Display page reads its words from Display.js" grep -qF 'import "../../services/Display.js" as Display' "$ROOT/shell/panels/pages/DisplayPage.qml"
+check "ADR 0214: the Display page reads its words from Display.js" grep -qF 'import "../../services/Display.js" as Display' "$ROOT/shell/panels/display/DisplayPage.qml"
 
 # ---- ADR 0215: what the Battery panel says
 B=$ROOT/shell/services/Battery.js
@@ -859,7 +859,7 @@ ok("0292: a bolt only on a stretch wide enough", boltSpots([[0.1, 0.3], [0.5, 0.
 const cs = smoothSegments([{ x: 0, y: 0.2 }, { x: 0.5, y: 0.6 }, { x: 1, y: 0.6 }]);
 ok("0292: the bolt sits on the curve", Math.abs(curveY(cs, 0) - 0.2) < 1e-6 && Math.abs(curveY(cs, 0.5) - 0.6) < 1e-6 && Math.abs(curveY(cs, 0.75) - 0.6) < 1e-6 && curveY([], 0.5) === 0);
 ')
-check "ADR 0215: the Battery page reads its words from Battery.js" grep -qF 'import "../../services/Battery.js" as Battery' "$ROOT/shell/panels/pages/BatteryPage.qml"
+check "ADR 0215: the Battery page reads its words from Battery.js" grep -qF 'import "../../services/Battery.js" as Battery' "$ROOT/shell/panels/battery/BatteryPage.qml"
 
 # ---- ADR 0217: the Simurvan menu's words, sums and sections
 M=$ROOT/shell/services/MenuText.js
@@ -1017,10 +1017,10 @@ check "ADR 0255: each tab of the strip takes the keys, with the accent ring" bas
 check "ADR 0255: the strip answers its keys, and a tab reached by Tab from a page holds them" bash -c 'grep -qF "id: railTabs" "$1" && grep -qF "win.railKey(event);" "$1" && grep -qF "win.zone = \"rail\";" "$1" && grep -qF "const t = railTabs.itemAt(win.railAt);" "$1"' _ "$LA"
 check "ADR 0255: the search pill, the rows and the tiles show where the keys are" bash -c 'grep -qF "border.width: win.zone === \"search\" && (win.searching || Ui.keysShown)" "$1" && grep -qF "selected: win.homeAt === index && win.zone !== \"rail\"" "$1" && grep -qF "selected: app.index === win.current && win.zone !== \"rail\"" "$1"' _ "$LA"
 check "ADR 0255: Ctrl+Tab moves between the tabs from a page inside the card too (ADR 0342: alone, Tab goes between the pickers)" bash -c 'grep -qF "if (!ctrl || !tab)" "$1" && grep -qF "PickerKeys {" "$1"' _ "$LA"
-check "ADR 0255: the pages Back is a Tab stop, Enter or Space presses it" bash -c 'grep -qF "activeFocusOnTab: root.tabStop" "$1" && grep -qF "FocusRing {}" "$1" && grep -qF "event.key === Qt.Key_Space" "$1" && [[ $(grep -c "label: \"Back to the menu\"; tabStop: true" "$2" "$3" | grep -c ":1") -eq 2 ]]' _ "$ROOT/shell/components/IconButton.qml" "$ROOT/shell/launcher/AppearanceView.qml" "$ROOT/shell/launcher/InstallView.qml"
+check "ADR 0255: the pages Back is a Tab stop, Enter or Space presses it" bash -c 'grep -qF "activeFocusOnTab: root.tabStop" "$1" && grep -qF "FocusRing {}" "$1" && grep -qF "event.key === Qt.Key_Space" "$1" && [[ $(grep -c "label: \"Back to the menu\"; tabStop: true" "$2" "$3" | grep -c ":1") -eq 2 ]]' _ "$ROOT/shell/components/IconButton.qml" "$ROOT/shell/launcher/appearance/AppearanceView.qml" "$ROOT/shell/launcher/install/InstallView.qml"
 check "ADR 0255: the menu's keys are pressed in CI (menu_keys_test.sh)" grep -qF 'bash tests/menu_keys_test.sh' "$ROOT/.github/workflows/ci.yml"
 check "ADR 0256: the bar's cells are pointed at in CI (bar_cell_test.sh)" grep -qF 'bash tests/bar_cell_test.sh' "$ROOT/.github/workflows/ci.yml"
-check "ADR 0255: Segmented and the keyboard chips move the way they are drawn right to left" bash -c 'grep -qF "root.LayoutMirroring.enabled ? Qt.Key_Right : Qt.Key_Left" "$1" && grep -qF "(k === Qt.Key_Right) !== root.LayoutMirroring.enabled" "$2"' _ "$ROOT/shell/components/Segmented.qml" "$ROOT/shell/launcher/KeyboardView.qml"
+check "ADR 0255: Segmented and the keyboard chips move the way they are drawn right to left" bash -c 'grep -qF "root.LayoutMirroring.enabled ? Qt.Key_Right : Qt.Key_Left" "$1" && grep -qF "(k === Qt.Key_Right) !== root.LayoutMirroring.enabled" "$2"' _ "$ROOT/shell/components/Segmented.qml" "$ROOT/shell/launcher/keyboard/KeyboardView.qml"
 
 # ---- ADR 0218: what the About and Time zone panels say
 A=$ROOT/shell/services/About.js
@@ -1062,7 +1062,7 @@ ok("0257: no figure the machine did not give", glance({ memory_bytes: 4294967296
 const t = text(f).split("\n");
 ok("0257: the copied text, for a bug report", t[0] === "Simurvan 0.1.0-alpha.2 (testing)" && t[1] === "Build: r1500.g0123abcd, 2026-12-20" && t.indexOf("Display: eDP-1 2880x1920 @ 120 Hz, scale 2, BOE NE135") > 0 && t.indexOf("Display: DP-1 2560x1440 @ 59.94 Hz, scale 1") > 0 && t.indexOf("Memory: 8 GB used of 16 GB") > 0 && t.indexOf("Desktop shell: 0.1.0-alpha.2, Quickshell 0.3.2") > 0 && t.indexOf("Compositor: Hyprland 0.52.1") > 0 && t.indexOf("Packages: 1043") > 0 && t.indexOf("Installed: 2026-12-08") > 0 && t.indexOf("Last update: 2026-12-21") > 0 && t.indexOf("Uptime: 1 hour, 1 minute") > 0 && text(f).indexOf("simurgh") < 0 && t[t.length - 1] === "" && t.every(l => l === "" || /^[^:]+: |^Simurvan /.test(l)));
 ')
-check "ADR 0218: the About page reads its words from About.js" grep -qF 'import "../../services/About.js" as AboutText' "$ROOT/shell/panels/pages/AboutPage.qml"
+check "ADR 0218: the About page reads its words from About.js" grep -qF 'import "../../services/About.js" as AboutText' "$ROOT/shell/panels/about/AboutPage.qml"
 Z=$ROOT/shell/services/TimeZones.js
 tally < <(js "$Z" '
 const zs = ["Africa/Cairo", "America/Argentina/Buenos_Aires", "America/New_York", "Asia/Tehran", "Europe/Berlin", "Europe/Bern", "UTC"];
@@ -1088,7 +1088,7 @@ ok("defaults: a choice that failed says its words", errorWords("error: x is not 
 ok("defaults: and without words, the fallback", errorWords("  ", "The choice could not be kept") === "The choice could not be kept");
 ')
 check "ADR 0259: Default apps reads its calls through DefaultsList.js" grep -qF 'import "DefaultsList.js" as DefaultsList' "$ROOT/shell/services/Defaults.qml"
-check "ADR 0218: the Time zone page reads its search from TimeZones.js" grep -qF 'import "../../services/TimeZones.js" as Zones' "$ROOT/shell/panels/pages/TimePage.qml"
+check "ADR 0218: the Time zone page reads its search from TimeZones.js" grep -qF 'import "../../services/TimeZones.js" as Zones' "$ROOT/shell/panels/time/TimePage.qml"
 
 
 # ---- ADR 0271: the Wi-Fi graph, real speeds, kept while the panel is shut
@@ -1297,7 +1297,7 @@ ok("0338: a package while it runs: waiting, downloading, downloaded, installed",
 ok("0338: the running list goes in download order, then what leaves", JSON.stringify(runList([{ name: "b", size: 2 }, { name: "a", size: 1 }, { name: "dep", size: 5 }], [{ name: "a", from: "1", to: "2" }, { name: "b" }, { name: "old", dropped: true }]).map(r => r.name)) === JSON.stringify(["b", "a", "dep", "old"]) && runList([{ name: "dep", size: 5 }], []).map(r => r.along)[0] === true && runList([], [{ name: "x" }]).length === 1);
 ok("0338: the plan in one line", planLine(184 * 1048576, 0) === "184 MB to download" && planLine(184 * 1048576, 3) === "184 MB to download · 3 new packages come along" && planLine(0, 1) === "1 new package comes along" && planLine(0, 0) === "");
 ')
-UP=$ROOT/shell/panels/pages/UpdatesPage.qml
+UP=$ROOT/shell/panels/updates/UpdatesPage.qml
 US=$ROOT/shell/services/Updates.qml
 check "0338: the update runs with its progress lines, and the service reads them" bash -c 'grep -qF "[\"pkexec\", \"simurvan\", \"update\", \"-y\", \"--progress\"]" "$1" && grep -qF "if (!root.readProgress(line) && line.trim() !== \"\")" "$1" && grep -qF "const p = Fmt.progressOf(line);" "$1"' _ "$US"
 check "0338: a restart only when the update says one is needed; never guessed from its words" bash -c 'grep -qF "if (root.runReboot !== \"\") {" "$1" && ! grep -qF "/reboot|restart/i.test" "$1"' _ "$US"

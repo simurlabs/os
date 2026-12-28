@@ -39,7 +39,7 @@ def ok(name, cond):
     else:
         fails.append(name)
 
-page = rd("shell/panels/pages/BluetoothPage.qml")
+page = rd("shell/panels/bluetooth/BluetoothPage.qml")
 svc = rd("shell/services/BtSearch.qml")
 rows = page.split("component DeviceRow")[1] if "component DeviceRow" in page else ""
 

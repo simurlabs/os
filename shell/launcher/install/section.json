@@ -1,0 +1,7 @@
+{
+  "name": "install",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "InstallView.qml",
+  "description": "Menu page Install: apps by section, any package by name, what you installed"
+}

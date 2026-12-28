@@ -20,10 +20,10 @@ def ok(name, cond):
     else:
         failed += 1; print("FAIL " + name)
 
-pv = read("shell/launcher/PointerView.qml")
-kv = read("shell/launcher/KeyboardView.qml")
+pv = read("shell/launcher/pointer/PointerView.qml")
+kv = read("shell/launcher/keyboard/KeyboardView.qml")
 L = read("shell/launcher/Launcher.qml")
-sv = read("shell/launcher/SystemView.qml")
+sv = read("shell/launcher/system/SystemView.qml")
 pr = read("shell/components/PanelRow.qml")
 ar = read("shell/components/AppRow.qml")
 rs = read("crates/simurvan-cli/src/pointer_panel.rs")
