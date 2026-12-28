@@ -164,7 +164,13 @@ Considered and not done:
    `hyprctl monitors` differs at its end from its start, whatever the
    reports say (Greptile on #421). A screen is a monitor's own `name`
    in `hyprctl monitors -j`, not the nested workspaces' names, so a
-   workspace switch is no change (Graphite on #421). A shell
+   workspace switch is no change (Graphite on #421). Still is verified
+   only when every screen Hyprland shows sent a usable report (one with
+   none, or marked gone, may still move), else UNVERIFIED; and a half
+   verified at its switch that ends without a verified report (one gone
+   while it settles, or removed while it measures) prints its rows
+   marked INVALID and exits 3; the bench reads the reports again once
+   settled and at the end (CodeRabbit on #421). A shell
    that reports nothing (main, before this) gives rows marked UNVERIFIED.
    Under the rows it says that igpu_busy is rc6, not render load, and
    asks for intel-gpu-tools (`intel_gpu_top`, with

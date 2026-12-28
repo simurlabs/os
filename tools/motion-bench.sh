@@ -475,7 +475,8 @@ main() {
     half() { # half moving|still -> its row in $row
         set_motion "$1" || return 1
         v=$(wait_for "$1" "$since")
-        case ${v%% *} in
+        local first=${v%% *}
+        case $first in
             wrong)
                 echo "motion-bench: the $1 half is not $1: ${v#* }; stopped (nothing measured would be the $1 wallpaper's)" >&2
                 return 3 ;;
@@ -483,15 +484,28 @@ main() {
             *) echo "  $1: ${v#* }" ;;
         esac
         sleep "$SETTLE"
-        local t0 changed s0 s1
+        local t0 changed s0 s1 settled bad="" w
+        # Read again once settled, and at the end: a half verified at its
+        # switch whose reports then go (marked gone while it settles, or
+        # removed while it measures; changed_since sees neither) is not
+        # verified any more (CodeRabbit on #421).
+        settled=$(motion_verdict "$1" "$since")
         s0=$(screens_key)
         t0=$(now_ms)
         row=$(measure "$1")
         v=$(motion_verdict "$1" "$since")
         changed=$(changed_since "$t0" "$since" | tr '\n' ' ')
         s1=$(screens_key)
-        if [[ ${v%% *} == wrong ]]; then
-            invalid+=("the $1 half did not stay $1 (${v#* }): its row is not the $1 wallpaper's")
+        for w in "$settled" "$v"; do
+            if [[ ${w%% *} == wrong ]]; then
+                bad="the $1 half did not stay $1 (${w#* }): its row is not the $1 wallpaper's"
+            elif [[ ${w%% *} == unverified && $first == ok ]]; then
+                bad="the $1 half lost its reports (${w#* }): nothing shows its row is the $1 wallpaper's"
+            fi
+            [[ -n $bad ]] && break
+        done
+        if [[ -n $bad ]]; then
+            invalid+=("$bad")
         elif [[ -n $changed ]]; then
             invalid+=("the $1 half: its state changed during the half on ${changed% } (a pause, a window, the battery, a screen unplugged): its row mixes states")
         elif [[ $s0 != "$s1" ]]; then
