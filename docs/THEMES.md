@@ -294,6 +294,15 @@ again before each lock when what it comes from changed;
 `simurvan theme still` makes it by hand and prints its path. While the
 screen is locked the moving background stops.
 
+### The login screen (ADR 0358)
+
+The login screen wears your theme's `accent`: the Simurgh, its halo and the
+password line, on the same night background (your picture is never shown
+there). An accent under 3:1 on the night `#1A1D24` keeps saffron, so a dark
+accent is fine for the desktop and still leaves a visible bird. The colour
+reaches the login screen at the next `simurvan theme apply` (any theme
+change, and every login); with several people, the last one wins.
+
 ### Your theme over a built-in one
 
 A folder of yours with a built-in's name (`~/.config/simurvan/themes/night/`)

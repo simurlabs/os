@@ -15,6 +15,7 @@ use std::str::FromStr;
 pub mod apps;
 pub mod background;
 pub mod generate;
+pub mod greeter_accent;
 pub mod install;
 pub mod manifest;
 pub mod motion;

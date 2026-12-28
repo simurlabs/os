@@ -308,6 +308,8 @@ ok("0074: a cover never waits more than 8 s", coverLimit === 8000);
 ok("0079: a picture is named for the screen size, its ratio and the art", coverKey(1280, 800, 1) === "1280x800-s1-" + coverArt && coverKey(1280, 800, 2) === "1280x800-s2-" + coverArt && coverKey(2048, 1152, 1.25) === "2048x1152-s1.25-" + coverArt);
 ok("0079: ... never with an @ (Qt reads @2x in a name as a ratio)", coverKey(1280, 800, 2).indexOf("@") < 0);
 ok("0079: ... sizes and ratios that differ give names that differ", coverKey(1280, 800, 1) !== coverKey(1280, 801, 1) && coverKey(1280, 800, 1) !== coverKey(1280, 800, 1.5));
+ok("0358: a tinted picture is named for its tint too; untinted names are as before", coverKey(1280, 800, 1, { tinted: true, accent: "#7AA2F7" }) === "1280x800-s1-" + coverArt + "-7AA2F7" && coverKey(1280, 800, 1, { tinted: false, accent: "#D9B66C" }) === coverKey(1280, 800, 1) && coverKey(1280, 800, 1, { tinted: true, accent: "#7AA2F7" }) !== coverKey(1280, 800, 1, { tinted: true, accent: "#86A8FF" }));
+ok("0358: ... and never from anything but #RRGGBB", coverKey(1280, 800, 1, { tinted: true, accent: "../x" }) === coverKey(1280, 800, 1));
 ok("0079: its files: the picture, the strip, and the names written first",
    (f => f.picture === "/d/cover-k.ppm" && f.strip === "/d/strip-k.ppm" && f.partPicture === "/d/part-cover-k.ppm" && f.partStrip === "/d/part-strip-k.ppm")(coverFiles("/d", "k")));
 ok("0079: the strip is the track, one row, centred under the bird",
@@ -336,7 +338,7 @@ ok("0160: only laptop panels: the top left", primary([scr("eDP-2", 1920, 0), scr
 # the picture is drawn from: change any of it and the name changes, so a
 # picture made by other code is never shown (update coverArt in Handoff.js
 # to the hash this prints).
-art=$(cd "$ROOT/shell/greeter" && { cat art/halo-hd.png art/simurgh.svg art/gilt.svg art/line.png CoverScene.qml Simurgh.qml Zafaran.js; grep -v '^var coverArt = ' Handoff.js; } | sha256sum | cut -c1-12)
+art=$(cd "$ROOT/shell/greeter" && { cat art/halo-hd.png art/simurgh.svg art/gilt.svg art/line.png CoverScene.qml Line.qml Simurgh.qml Zafaran.js; grep -v '^var coverArt = ' Handoff.js; } | sha256sum | cut -c1-12)
 check "0079: Handoff.coverArt is the hash of what the cover's picture is drawn from ($art)" grep -qxF "var coverArt = \"$art\";" "$H"
 C2=$ROOT/shell/greeter/HandoffCover.qml
 CF=$ROOT/shell/greeter/CoverFace.qml
@@ -347,7 +349,7 @@ check "0079: the speed line says which first frame it was (cover=picture|drawn)"
 check "0079: the picture is shown at once, pixel for pixel, opaque" bash -c '[ "$(grep -c "asynchronous: false" "$1")" -eq 2 ] && [ "$(grep -c "smooth: false" "$1")" -eq 2 ] && [ "$(grep -c "cache: false" "$1")" -eq 2 ] && ! grep -q "mipmap" "$1"' _ "$CF"
 check "0079: ... only when both are whole and the size they must be" bash -c 'grep -qF "picture.sourceSize.width === pixels.width && picture.sourceSize.height === pixels.height" "$1" && grep -qF "strip.sourceSize.width === Math.round(row.width * ratio) && strip.sourceSize.height === Math.round(ratio)" "$1"' _ "$CF"
 check "0079: ... and otherwise the same picture, drawn" bash -c 'grep -qF "active: face.decided && !face.shown" "$1" && grep -A1 "active: face.decided && !face.shown" "$1" | grep -qF "anchors.fill: parent" && grep -qF "sourceComponent: CoverScene {" "$1"' _ "$CF"
-check "0079: the scene drawn once into a texture and shown pixel for pixel" bash -c 'grep -qx "    layer.enabled: true" "$1" && grep -qx "    layer.smooth: false" "$1"' _ "$CS"
+check "0079: the scene drawn once into a texture and shown pixel for pixel (on the GPU; under a software scene graph, whose layer draws nothing at a ratio other than 1, QPainter draws it alike without one)" bash -c 'grep -qx "    layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software" "$1" && grep -qx "    layer.smooth: false" "$1"' _ "$CS"
 check "0074: the cover fills from Handoff.js and leaves when complete" bash -c 'grep -qF "progress = H.shown(progress, seen)" "$1" && grep -qF "H.complete(seen)" "$1"' _ "$C2"
 check "0074: the cover only in a session greetd started, once" bash -c 'grep -qF "Quickshell.env(\"SIMURVAN_HANDOFF\") === \"1\"" "$1" && grep -qF "/simurvan-handoff-done" "$1"' _ "$C2"
 # Audit UI-10: the mark is never looked for or left in /tmp, where any

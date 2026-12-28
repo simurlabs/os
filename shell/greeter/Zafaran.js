@@ -216,3 +216,32 @@ function hint(caps, other) {
 function failureWords(text) {
     return String(text || "").trim();
 }
+
+// ADR 0358: the theme's accent on the login screen. The record root writes
+// (/var/lib/simurvan/greeter-accent/accent.json, `simurvan theme
+// greeter-accent`, crates/simurvan-theme/src/greeter_accent.rs) is one
+// fixed line of two colours, already held to its contrast guard there; it
+// is taken here only in exactly that form. Anything else (no file, another
+// form, another version) is today's saffron and gilt, untinted, so the
+// login screen draws exactly as before.
+var accentRecord = /^\{"version":1,"accent":"(#[0-9A-F]{6})","light":"(#[0-9A-F]{6})"\}\n?$/;
+function tint(text) {
+    const s = typeof text === "string" && text.length <= 128 ? text : "";
+    const m = accentRecord.exec(s);
+    if (!m || (m[1] === saffron && m[2] === gilt))
+        return { tinted: false, accent: saffron, light: gilt };
+    return { tinted: true, accent: m[1], light: m[2] };
+}
+
+// The Simurgh in another colour, still a vector: its SVG (one fill, `from`)
+// with that fill set to `to`, as a data: URL Qt's SVG reader draws at the
+// size asked (sourceSize), so the bird is as sharp at every scale as the
+// shipped file. "" when the SVG has no such fill or `to` is not #RRGGBB.
+function recolour(svg, from, to) {
+    const hex = /^#[0-9A-Fa-f]{6}$/;
+    const text = String(svg || "");
+    const fill = 'fill="' + from + '"';
+    if (!hex.test(String(to)) || text.indexOf(fill) < 0)
+        return "";
+    return "data:image/svg+xml;base64," + Qt.btoa(text.split(fill).join('fill="' + to + '"'));
+}
