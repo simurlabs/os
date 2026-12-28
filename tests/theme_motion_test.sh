@@ -96,6 +96,10 @@ ok("kind: nothing is still", ctx.kind(undefined, "") === "still");
 // Intro and pacing.
 ok("intro: half way", Math.abs(ctx.introAt(1.2, 2.4) - 0.5) < 1e-9);
 ok("intro: none is done at once", ctx.introAt(0, 0) === 1);
+// Greptile on #415: intro style "none" skips the intro.
+ok("intro style none: 0 s", ctx.introSeconds({ intro_style: "none", intro_seconds: 2.4 }) === 0);
+ok("intro style kindle: its seconds", ctx.introSeconds({ intro_style: "kindle", intro_seconds: 2.4 }) === 2.4);
+ok("intro: missing is 2.4 s", ctx.introSeconds({}) === 2.4);
 ok("advance: 1/15 s at speed 1", Math.abs(ctx.advance(0, 1 / 15, 1, 48, false, 15) - 1 / 15) < 1e-9);
 ok("advance: wraps at the period once the intro is over", ctx.advance(47.99, 0.05, 1, 48, true, 15) < 0.1);
 ok("advance: a suspend moves at most two frames", ctx.advance(10, 3600, 1, 48, true, 15) <= 10 + 2 / 15 + 1e-9);
@@ -191,6 +195,16 @@ check "still: the frame at still_at" grep -q 'root.time = root.stillAt' "$MW"
 check "the still cache path" grep -q '/simurvan/still"' "$MW"
 check "  ... named <theme>-<W>x<H>.png" grep -q 'Logic.stillFile(root.stillDir, root.themeName, root.width, root.height)' "$MW"
 check "QtMultimedia only through a Loader" bash -c '! grep -q "import QtMultimedia" "$1" && grep -q "source: active ? \"MovingFilm.qml\"" "$1"' _ "$MW"
+# Greptile on #415: a new film clears an earlier failure and keeps a pause.
+check "a new film clears the failure" grep -q 'function reset()' "$FILM"
+check "  ... called when intro or loop change" bash -c 'grep -q "onIntroChanged: root.reset()" "$1" && grep -q "onLoopChanged: root.reset()" "$1"' _ "$FILM"
+check "  ... and plays only when not paused" grep -q 'if (!root.paused)' "$FILM"
+# Greptile on #415: the still is drawn by its own shader, never by moving
+# the live one, and the cache is tried again until it is saved.
+check "the still is grabbed from its own shader" grep -q 'id: stillShot' "$MW"
+check "  ... the live time is never moved for it" bash -c '! grep -q "keepTime" "$1"' _ "$MW"
+check "  ... the cache timer repeats until saved" grep -q 'repeat: true; // until saved' "$MW"
+check "intro seconds follow the style" grep -q 'Logic.introSeconds(root.bg)' "$MW"
 check "a film is muted (no audio output)" grep -q 'audioOutput: null' "$FILM"
 check "  ... loops after its intro" grep -q 'MediaPlayer.Infinite' "$FILM"
 check "  ... pauses when frozen" grep -q 'item.paused = Qt.binding(() => root.decision.mode !== "moving")' "$MW"

@@ -353,3 +353,22 @@ fn the_shell_is_given_the_plan() {
         serde_json::from_str(&render::render(&sunset, render::Target::Quickshell)).unwrap();
     assert_eq!(v["background"]["kind"], "still");
 }
+
+#[test]
+fn films_never_come_from_outside_the_folder() {
+    // Greptile on #415: a linked folder on the way out is no film either.
+    let dir = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    touch(&outside.path().join("sea.mp4"));
+    touch(&outside.path().join("loops/forest.mp4"));
+    let folder = own_theme(dir.path(), r#"{"kind":"video","loop":"films/sea.mp4"}"#);
+    std::os::unix::fs::symlink(outside.path(), folder.join("films")).unwrap();
+    let e = Theme::from_folder(&folder).unwrap_err().to_string();
+    assert!(e.contains("background.loop"), "{e}");
+    let folder = own_theme(&dir.path().join("b"), r#"{"kind":"still","path":"wallpapers/1-forest.jpg"}"#);
+    touch(&folder.join("wallpapers/1-forest.jpg"));
+    std::os::unix::fs::symlink(outside.path(), folder.join("backgrounds")).unwrap();
+    let plan = background::plan_in(&Theme::from_folder(&folder).unwrap(), None);
+    assert!(plan.films_by_stem.is_empty(), "{plan:?}");
+    assert_eq!(plan.kind, Kind::Still);
+}
