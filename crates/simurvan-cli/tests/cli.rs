@@ -1257,6 +1257,9 @@ fn simurvan_in(config: &std::path::Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_simurvan"))
         .args(args)
         .env("XDG_CONFIG_HOME", config)
+        // CodeRabbit on #414: never the developer's own state folder, where
+        // a fallback note may be cleared.
+        .env("XDG_STATE_HOME", config.join(".state"))
         .output()
         .expect("run simurvan")
 }

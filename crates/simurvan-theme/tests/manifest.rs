@@ -517,3 +517,94 @@ fn an_earlier_name_finds_ones_own_over_the_built_in() {
     assert_eq!(r.theme.display_name, "My Night");
     assert!(r.over_builtin);
 }
+
+/// CodeRabbit on #414: a path part that is not UTF-8 is refused, never
+/// dropped before the allow-list (`wallpapers/<?>/1-a.jpg` is no
+/// `wallpapers/1-a.jpg`).
+#[test]
+fn a_path_part_that_is_not_utf8_is_refused() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt as _;
+    let src = tempfile::tempdir().unwrap();
+    write(src.path(), "theme.json", &named("odd", "Odd"));
+    let bad = src
+        .path()
+        .join("wallpapers")
+        .join(OsStr::from_bytes(b"\xff"));
+    std::fs::create_dir_all(&bad).unwrap();
+    std::fs::write(bad.join("1-a.jpg"), b"x").unwrap();
+    let why = simurvan_theme::install::check_tree(src.path()).unwrap_err();
+    assert!(why.contains("refused"), "{why}");
+}
+
+/// CodeRabbit on #414: an install reads each file once, through the handle
+/// it checked (no link followed, regular, not executable, within its
+/// size), and the copy it made is what is checked again and kept: a
+/// source changed after the look cannot slip past it.
+#[test]
+fn an_import_copies_only_what_it_checked_and_checks_the_copy() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let src = tempfile::tempdir().unwrap();
+    write(src.path(), "theme.json", &named("calm", "Calm"));
+    write(src.path(), "wallpapers/1-calm.jpg", "jpg");
+    write(src.path(), "README.md", "words");
+    let into = tempfile::tempdir().unwrap();
+    let dest = into.path().join("calm");
+    std::fs::create_dir(&dest).unwrap();
+    let files = simurvan_theme::install::import(src.path(), &dest).unwrap();
+    assert_eq!(
+        files,
+        simurvan_theme::install::check_tree(&dest).unwrap(),
+        "the copy holds exactly what was imported"
+    );
+    for f in &files {
+        let mode = std::fs::metadata(dest.join(f)).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o644, "{}", f.display());
+    }
+    // A file over its size is refused while it is read, whatever its
+    // size looked like before.
+    let big = tempfile::tempdir().unwrap();
+    write(big.path(), "theme.json", &named("big", "Big"));
+    std::fs::write(
+        big.path().join("README.md"),
+        vec![b'a'; usize::try_from(simurvan_theme::install::MAX_FILE).unwrap() + 1],
+    )
+    .unwrap();
+    let dest = into.path().join("big");
+    std::fs::create_dir(&dest).unwrap();
+    let why = simurvan_theme::install::import(big.path(), &dest).unwrap_err();
+    assert!(why.contains("README.md"), "{why}");
+    // A link is refused, never followed.
+    let link = tempfile::tempdir().unwrap();
+    write(link.path(), "theme.json", &named("link", "Link"));
+    std::os::unix::fs::symlink("/etc/passwd", link.path().join("README.md")).unwrap();
+    let dest = into.path().join("link");
+    std::fs::create_dir(&dest).unwrap();
+    assert!(simurvan_theme::install::import(link.path(), &dest).is_err());
+}
+
+/// CodeRabbit on #414: where a person's own theme is, as one answer that
+/// lookup and removal both use: a folder holding a theme file, else the
+/// single `<name>.toml`; a folder with no theme file in it is not one.
+#[test]
+fn a_persons_theme_is_found_in_one_place() {
+    use simurvan_theme::OwnSource;
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "stray/notes.txt", "keep");
+    let night = simurvan_theme::BUILTIN
+        .iter()
+        .find(|(n, _)| *n == "night")
+        .map(|(_, s)| s.replace("name = \"night\"", "name = \"stray\""))
+        .unwrap();
+    write(dir.path(), "stray.toml", &night);
+    assert_eq!(
+        simurvan_theme::own_source(dir.path(), "stray"),
+        Some(OwnSource::File(dir.path().join("stray.toml")))
+    );
+    write(dir.path(), "stray/theme.json", &named("stray", "Stray"));
+    assert_eq!(
+        simurvan_theme::own_source(dir.path(), "stray"),
+        Some(OwnSource::Folder(dir.path().join("stray")))
+    );
+    assert_eq!(simurvan_theme::own_source(dir.path(), "none"), None);
+}

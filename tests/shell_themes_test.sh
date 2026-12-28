@@ -136,6 +136,13 @@ ok("the CLI starts, finds and checks your own themes", "fn theme_new(" in main a
 # Greptile on #301: an own theme edited since it was tried is rendered
 # again, never shown in its old colours.
 ok("an own theme's cached colours are dropped when the list is read again", re.search(r'for \(const t of l\) \{ if \(t\.own && w\[t\.name\] !== undefined\) \{ delete w\[t\.name\];', svc) is not None)
+# CodeRabbit on #414: a name now stands for one's own theme or the
+# built-in behind it, so a cached render is dropped when the theme under the
+# name was or is one's own, or the name is gone from the list.
+ok("a cached render is dropped when the theme under its name changes", "const was = {};" in svc
+   and "for (const t of root.list) was[t.name] = t.own === true;" in svc
+   and re.search(r'for \(const t of l\) \{ if \(\(t\.own \|\| was\[t\.name\]\) && w\[t\.name\] !== undefined\)', svc) is not None
+   and re.search(r'for \(const n of Object\.keys\(w\)\) \{ if \(!l\.some\(t => t\.name === n\)\)', svc) is not None)
 
 # Appearance.
 ok("Appearance no longer chooses the theme, the accent or By hour", "component Swatch" not in apv and "Appearance.set({ by_hour" not in apv and "Appearance.set({ accent" not in apv)

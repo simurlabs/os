@@ -176,6 +176,65 @@ fi
 check "remove one's own" "$BIN" theme remove forest
 check "it is gone" test ! -e "$OWN/forest"
 check "a built-in cannot be removed" fails "$BIN" theme remove night
+# CodeRabbit on #414: remove takes the theme lookup reads, nothing else: a
+# single stray.toml is the theme when the stray/ folder beside it holds no
+# theme file, so the folder (and what is in it) stays.
+"$BIN" theme new stray-src --from night >/dev/null 2>&1
+sed 's/^name = "stray-src"$/name = "stray"/' "$OWN/stray-src/colors.toml" >"$OWN/stray.toml"
+rm -rf "$OWN/stray-src"
+mkdir -p "$OWN/stray" && echo keep >"$OWN/stray/notes.txt"
+check "the single file is the theme lookup finds" "$BIN" theme check stray
+check "remove takes the file lookup found" "$BIN" theme remove stray
+check "stray.toml is gone" test ! -e "$OWN/stray.toml"
+check "the folder that was no theme is untouched" test -f "$OWN/stray/notes.txt"
+check "nothing to remove then" fails "$BIN" theme remove stray
+rm -rf "$OWN/stray"
+# CodeRabbit on #414: removing the theme being worn puts on what stands
+# behind it at once (the built-in of its name), not at the next login.
+mkdir -p "$TMP/src/night"
+manifest night "My Night" >"$TMP/src/night/theme.json"
+"$BIN" theme install "$TMP/src/night" >/dev/null 2>&1
+"$BIN" theme set night >/dev/null 2>&1
+worn=$(cat "$XDG_CONFIG_HOME/simurvan/theme.json")
+check "the override is worn" has "$worn" '"base": "#16244F"'
+out=$("$BIN" theme remove night 2>&1)
+check "remove the worn override" test $? -eq 0
+check "the built-in is worn again now" grep -qF '"base": "#14171D"' "$XDG_CONFIG_HOME/simurvan/theme.json"
+
+# CodeRabbit on #414: an earlier name checks the same own theme as its name
+mkdir -p "$OWN/night"
+manifest night "My Night" 9 >"$OWN/night/theme.json"
+out=$("$BIN" theme check shab 2>&1)
+check "check shab checks your broken Night" test $? -ne 0
+check "and names its field" has "$out" "background.params.speed"
+# CodeRabbit on #414: the fallback note is about the theme, under its name
+rm -f "$XDG_STATE_HOME/simurvan/theme-error.json"
+"$BIN" theme render quickshell --theme shab >/dev/null 2>&1
+check "the note names night, not shab" grep -qF '"theme":"night"' "$XDG_STATE_HOME/simurvan/theme-error.json"
+manifest night "My Night" >"$OWN/night/theme.json"
+"$BIN" theme render quickshell --theme shab >/dev/null 2>&1
+check "the note is cleared through the earlier name" test ! -e "$XDG_STATE_HOME/simurvan/theme-error.json"
+# CodeRabbit on #414: the warning is said even with nowhere to keep it
+manifest night "My Night" 9 >"$OWN/night/theme.json"
+err=$(env -u HOME -u XDG_STATE_HOME "$BIN" theme render quickshell --theme night 2>&1 >/dev/null)
+check "warned with no state location" has "$err" "background.params.speed"
+rm -rf "$OWN/night"
+
+# CodeRabbit on #414: a saved Appearance choice whose theme cannot be worn
+# keeps its other choices; the theme falls back, nothing is overwritten.
+mkdir -p "$TMP/src/pale"
+manifest pale Pale >"$TMP/src/pale/theme.json"
+"$BIN" theme install "$TMP/src/pale" >/dev/null 2>&1
+"$BIN" appearance set --theme pale --gaps 12 >/dev/null 2>&1
+manifest pale Pale 9 >"$OWN/pale/theme.json"
+"$BIN" theme apply >/dev/null 2>"$TMP/err"
+check "apply still works with the theme broken" test $? -eq 0
+check "and says the theme was not worn" grep -qF "pale" "$TMP/err"
+"$BIN" appearance set --border 2 >/dev/null 2>&1
+check "an unrelated change keeps the theme" grep -qF '"theme": "pale"' "$XDG_CONFIG_HOME/simurvan/appearance.json"
+check "and the other choices" grep -qF '"gaps": 12' "$XDG_CONFIG_HOME/simurvan/appearance.json"
+check "the change itself is kept" grep -qF '"border": 2' "$XDG_CONFIG_HOME/simurvan/appearance.json"
+check "a broken theme is still refused as a new choice" fails "$BIN" appearance set --theme pale
 
 printf 'theme_manifest: %d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]]

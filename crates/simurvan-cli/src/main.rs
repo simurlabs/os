@@ -3742,3 +3742,30 @@ mod monitors_brightness_args_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod copy_own_files_tests {
+    #![allow(
+        clippy::unwrap_used,
+        reason = "a test fails loudly on a broken fixture"
+    )]
+    use super::copy_own_files;
+
+    /// CodeRabbit on #414: a picture that cannot be copied fails the copy,
+    /// so the staged theme is thrown away, never kept without it.
+    #[test]
+    fn a_picture_that_cannot_be_copied_fails_the_copy() {
+        let from = tempfile::tempdir().unwrap();
+        let into = tempfile::tempdir().unwrap();
+        let mut base = simurvan_theme::builtin("night").unwrap().unwrap();
+        base.dir = Some(from.path().to_path_buf());
+        base.pictures = vec![
+            from.path()
+                .join("wallpapers/1-gone.jpg")
+                .display()
+                .to_string(),
+        ];
+        let why = copy_own_files(&base, into.path()).unwrap_err();
+        assert!(why.contains("1-gone.jpg"), "{why}");
+    }
+}
