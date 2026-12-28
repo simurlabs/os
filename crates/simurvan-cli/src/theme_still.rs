@@ -348,7 +348,7 @@ pub(crate) fn refresh(
     // rename), so its header is enough.
     // One refresh at a time for this person (CodeRabbit on #416): the
     // stamp's removal, the still and the new stamp are one change.
-    let _held = hold(state);
+    let _held = hold(state)?;
     let (quick, _) = choose_as(t, cache, false);
     if std::fs::read_to_string(&stamp_path)
         .is_ok_and(|s| stamp_holds(&s, &t.name, t.colors.base, &quick))
@@ -407,18 +407,21 @@ pub(crate) fn usable_for(state: &Path, theme: &str) -> Option<PathBuf> {
 }
 
 /// Hold `<state>/still.lock` until the guard is dropped: refreshes run one
-/// at a time. Without the lock file (a read-only state folder) the
-/// refresh goes ahead; its own writes then say what failed.
-fn hold(state: &Path) -> Option<std::fs::File> {
-    std::fs::create_dir_all(state).ok()?;
+/// at a time. A lock that cannot be held fails the refresh (review on
+/// #416): two refreshes writing unguarded could leave a still beside
+/// another theme's stamp.
+fn hold(state: &Path) -> Result<std::fs::File, String> {
+    let path = state.join(LOCK);
+    let why = |e: std::io::Error| format!("{}: {e}", path.display());
+    std::fs::create_dir_all(state).map_err(|e| format!("{}: {e}", state.display()))?;
     let f = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(state.join(LOCK))
-        .ok()?;
-    f.lock().ok()?;
-    Some(f)
+        .open(&path)
+        .map_err(why)?;
+    f.lock().map_err(why)?;
+    Ok(f)
 }
 
 /// Throw away a still that could not be made again, and its stamp, so the
