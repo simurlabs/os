@@ -464,6 +464,16 @@ st HDMI-A-1 '{"screen":"HDMI-A-1","mode":"gone","ticking":false}'
 check "  ... a report marked gone is not read" bash -c 'source "$1"; v=$(MOTION_STATE=$2 motion_verdict still 0); test "${v%% *}" = ok && ! grep -q HDMI <<<"$v"' _ "$BENCH" "$sd"
 rm -f "$sd/HDMI-A-1.json"
 check "  ... the screens from hyprctl monitors -j" bash -c 'source "$1"; unset MOTION_BENCH_SCREENS; hyprctl() { printf "[{\"id\": 0, \"name\": \"eDP-1\", \"description\": \"x\"}, {\"id\": 1, \"name\": \"DP-2\"}]\n"; }; test "$(screens_now | tr "\n" " ")" = "eDP-1 DP-2 "' _ "$BENCH"
+# Graphite on #421: hyprctl monitors -j nests the active and special
+# workspace in each monitor, each with its own "name" ("1", ""), and a
+# description may hold braces or the word name; only a monitor's own name
+# is a screen, so switching workspaces does not change the screens.
+hypr_real() { # hypr_real WORKSPACE -> monitors as Hyprland prints them
+    printf '[{\n    "id": 0,\n    "name": "eDP-1",\n    "description": "Panel {\\"name\\": x} name",\n    "make": "BOE",\n    "width": 1920,\n    "activeWorkspace": {\n        "id": %s,\n        "name": "%s"\n    },\n    "specialWorkspace": {\n        "id": 0,\n        "name": ""\n    },\n    "reserved": [0, 30, 0, 0],\n    "availableModes": ["1920x1080@60.00Hz"]\n},{\n    "id": 1,\n    "name": "DP-2",\n    "description": "name",\n    "make": "name",\n    "activeWorkspace": {\n        "id": 4,\n        "name": "web"\n    },\n    "specialWorkspace": {\n        "id": -98,\n        "name": "special:scratch"\n    }\n}]\n' "$1" "$1"
+}
+export -f hypr_real
+check "  ... only each monitor's own name, not its workspaces' or its description's" bash -c 'source "$1"; unset MOTION_BENCH_SCREENS; hyprctl() { hypr_real 1; }; test "$(screens_now | tr "\n" " ")" = "eDP-1 DP-2 "' _ "$BENCH"
+check "  ... so a workspace switch does not change the screens" bash -c 'source "$1"; unset MOTION_BENCH_SCREENS; hyprctl() { hypr_real 1; }; a=$(screens_key); hyprctl() { hypr_real 3; }; test "$a" = "$(screens_key)"' _ "$BENCH"
 # Greptile on #421: a pause and a restart within one half (a fullscreen
 # window opened and closed) rewrites the report, so a report written
 # after the half's start marks its row INVALID.
