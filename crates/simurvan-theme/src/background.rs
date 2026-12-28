@@ -74,14 +74,22 @@ impl Films {
     }
 }
 
+/// `file` is a regular file (never a link) whose real path is inside the
+/// real `folder`: no linked folder on the way leads out of the theme.
+pub fn inside(folder: &Path, file: &Path) -> bool {
+    std::fs::symlink_metadata(file).is_ok_and(|m| m.is_file())
+        && match (folder.canonicalize(), file.canonicalize()) {
+            (Ok(root), Ok(real)) => real.starts_with(root),
+            _ => false,
+        }
+}
+
 /// `<dir>/<stem>.<ext>` for the first ending in [`VIDEO_EXTENSIONS`] that
-/// is a regular file (never a link), as a full path.
-fn film(dir: &Path, stem: &str) -> Option<String> {
+/// is a regular file inside `folder` ([`inside`]), as a full path.
+fn film(folder: &Path, dir: &Path, stem: &str) -> Option<String> {
     VIDEO_EXTENSIONS.iter().find_map(|ext| {
         let p = dir.join(format!("{stem}.{ext}"));
-        std::fs::symlink_metadata(&p)
-            .is_ok_and(|m| m.is_file())
-            .then(|| p.display().to_string())
+        inside(folder, &p).then(|| p.display().to_string())
     })
 }
 
@@ -101,16 +109,16 @@ pub fn picture_stem(path: &str) -> Option<String> {
 /// `backgrounds/loops/<stem>.*`), only the stems that have one.
 pub fn detect_films(folder: &Path, stems: &[String]) -> (Films, BTreeMap<String, Films>) {
     let own = Films {
-        intro: film(folder, "intro"),
-        looped: film(folder, "loop"),
+        intro: film(folder, folder, "intro"),
+        looped: film(folder, folder, "loop"),
     };
     let intros = folder.join("backgrounds").join("intros");
     let loops = folder.join("backgrounds").join("loops");
     let mut by_stem = BTreeMap::new();
     for stem in stems {
         let f = Films {
-            intro: film(&intros, stem),
-            looped: film(&loops, stem),
+            intro: film(folder, &intros, stem),
+            looped: film(folder, &loops, stem),
         };
         if !f.is_empty() {
             by_stem.insert(stem.clone(), f);

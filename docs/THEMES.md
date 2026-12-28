@@ -231,9 +231,12 @@ Every mistake is named by its field, such as
 
 Night, Porcelain and Lapis move: their `theme.json` names
 `abrisham-silk`, `chini-tiles` and `lajvard-night`. To change how one
-moves, copy it as your own theme (`simurvan theme new night --from
-night`) and set its shader's params, `intro.seconds` or `motion`, for
-example a calmer Night:
+moves, copy its `theme.json` into a theme of your own with the same
+name, which is worn over the built-in (`mkdir -p
+~/.config/simurvan/themes/night && cp
+/usr/share/simurvan/themes/night/theme.json ~/.config/simurvan/themes/night/`),
+then set its shader's params, `intro.seconds` (or `"style": "none"` for
+no intro) or `motion`, for example a calmer Night:
 
 ```json
 "background": { "kind": "shader", "shader": "abrisham-silk",

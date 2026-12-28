@@ -16,14 +16,17 @@ Item {
     property bool started: false
     property bool inIntro: root.intro !== ""
 
-    onIntroChanged: {
+    // A new film starts afresh (review on #415): an earlier one's failure
+    // is forgotten, and it plays only while the wallpaper is not frozen.
+    function reset() {
+        root.failed = false;
+        root.started = false;
         root.inIntro = root.intro !== "";
-        player.play();
-    }
-    onLoopChanged: {
-        if (!root.inIntro)
+        if (!root.paused)
             player.play();
     }
+    onIntroChanged: root.reset()
+    onLoopChanged: root.reset()
     onPausedChanged: root.paused ? player.pause() : player.play()
 
     MediaPlayer {

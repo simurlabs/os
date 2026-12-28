@@ -36,9 +36,29 @@ Item {
         }
     }
 
+    // One of Simurvan's shaders with the theme's colours; the live layer
+    // and the still's own shot are each one.
+    component Look: ShaderEffect {
+        property size res
+        property real time
+        property real intro
+        readonly property real period: root.period
+        readonly property vector4d params: root.paramVec
+        readonly property color base: Theme.base
+        readonly property color deep: Qt.darker(Theme.base, Theme.dark ? 1.45 : 1.06)
+        readonly property color accent: Theme.accent
+        readonly property color accent2: Theme.turquoise
+        readonly property color glow: Theme.warning
+        readonly property color ember: Theme.danger
+        fragmentShader: Qt.resolvedUrl("../shaders/" + root.bg.shader + ".frag.qsb")
+        onStatusChanged: if (status === ShaderEffect.Error)
+            console.warn("simurvan: moving wallpaper", root.bg.shader, "did not load; the still stays:", log)
+    }
+
     // ---- The shader --------------------------------------------------
     readonly property real period: root.bg.period > 0 ? root.bg.period : 48
-    readonly property real introSeconds: root.bg.intro_seconds >= 0 ? root.bg.intro_seconds : 2.4
+    // Style "none" has no intro (review on #415).
+    readonly property real introSeconds: Logic.introSeconds(root.bg)
     readonly property real stillAt: root.bg.still_at >= 0 ? root.bg.still_at : 6
     readonly property var params: root.bg.params || ({})
     readonly property real speed: root.params.speed > 0 ? root.params.speed : 1
@@ -110,21 +130,10 @@ Item {
             active: root.kind === "shader"
             asynchronous: true
             readonly property bool ready: status === Loader.Ready && item !== null && item.status === ShaderEffect.Compiled
-            sourceComponent: ShaderEffect {
-                readonly property size res: canvas.layer.textureSize
-                readonly property real time: root.time
-                readonly property real intro: Logic.introAt(root.introElapsed, root.introSeconds)
-                readonly property real period: root.period
-                readonly property vector4d params: root.paramVec
-                readonly property color base: Theme.base
-                readonly property color deep: Qt.darker(Theme.base, Theme.dark ? 1.45 : 1.06)
-                readonly property color accent: Theme.accent
-                readonly property color accent2: Theme.turquoise
-                readonly property color glow: Theme.warning
-                readonly property color ember: Theme.danger
-                fragmentShader: Qt.resolvedUrl("../shaders/" + root.bg.shader + ".frag.qsb")
-                onStatusChanged: if (status === ShaderEffect.Error)
-                    console.warn("simurvan: moving wallpaper", root.bg.shader, "did not load; the still stays:", log)
+            sourceComponent: Look {
+                res: canvas.layer.textureSize
+                time: root.time
+                intro: Logic.introAt(root.introElapsed, root.introSeconds)
             }
         }
     }
@@ -149,34 +158,52 @@ Item {
     }
 
     // ---- The still for the lock screen and the login ------------------
-    // The shader's own frame at still_at, grabbed once per theme and size
-    // to ~/.cache/simurvan/still/<theme>-<W>x<H>.png.
+    // The shader's own frame at still_at, drawn by a shader of its own at
+    // the screen's full size (never by moving the live one, review on
+    // #415), grabbed once per theme and size to
+    // ~/.cache/simurvan/still/<theme>-<W>x<H>.png. Under the live layer,
+    // which is opaque, and loaded only until the file is saved.
     readonly property string stillDir: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/simurvan/still"
+    readonly property string stillFile: Logic.stillFile(root.stillDir, root.themeName, root.width, root.height)
     property string grabbed: ""
+    property bool grabbing: false
+    readonly property bool shooting: shaderLoader.ready && root.themeName !== "" && root.width > 0 && root.grabbed !== root.stillFile
     // Makes the folder (FileView makes the path it writes).
     FileView {
         id: keep
         path: root.stillDir + "/.keep"
         printErrors: false
     }
+    Loader {
+        id: stillShot
+        z: -1
+        anchors.fill: parent
+        active: root.shooting
+        sourceComponent: Look {
+            res: Qt.size(root.width, root.height)
+            time: root.stillAt
+            intro: 1
+        }
+    }
     function grabStill() {
-        const file = Logic.stillFile(root.stillDir, root.themeName, root.width, root.height);
-        if (root.grabbed === file || !shaderLoader.ready || !root.introDone || root.width <= 0)
+        const shot = stillShot.item;
+        if (root.grabbing || !shot || shot.status !== ShaderEffect.Compiled)
             return;
-        root.grabbed = file;
-        const keepTime = root.time;
-        root.time = root.stillAt;
+        const file = root.stillFile;
+        root.grabbing = true;
         keep.setText("");
-        canvas.grabToImage(r => {
-            r.saveToFile(file);
-            if (!root.still)
-                root.time = keepTime;
-        }, Qt.size(root.width, root.height));
+        const asked = shot.grabToImage(r => {
+            root.grabbing = false;
+            if (r.saveToFile(file))
+                root.grabbed = file;
+        });
+        if (!asked)
+            root.grabbing = false;
     }
     Timer {
-        // After the intro has settled, never during it.
-        interval: Math.max(500, root.introSeconds * 1000 + 500)
-        running: shaderLoader.ready && root.grabbed !== Logic.stillFile(root.stillDir, root.themeName, root.width, root.height)
+        interval: 700
+        repeat: true // until saved
+        running: root.shooting
         onTriggered: root.grabStill()
     }
 }

@@ -365,7 +365,10 @@ fn films_never_come_from_outside_the_folder() {
     std::os::unix::fs::symlink(outside.path(), folder.join("films")).unwrap();
     let e = Theme::from_folder(&folder).unwrap_err().to_string();
     assert!(e.contains("background.loop"), "{e}");
-    let folder = own_theme(&dir.path().join("b"), r#"{"kind":"still","path":"wallpapers/1-forest.jpg"}"#);
+    let folder = own_theme(
+        &dir.path().join("b"),
+        r#"{"kind":"still","path":"wallpapers/1-forest.jpg"}"#,
+    );
     touch(&folder.join("wallpapers/1-forest.jpg"));
     std::os::unix::fs::symlink(outside.path(), folder.join("backgrounds")).unwrap();
     let plan = background::plan_in(&Theme::from_folder(&folder).unwrap(), None);

@@ -964,7 +964,7 @@ impl Theme {
         {
             for (key, film) in [("intro", intro), ("loop", looped)] {
                 if let Some(f) = film
-                    && !std::fs::symlink_metadata(folder.join(f)).is_ok_and(|m| m.is_file())
+                    && !background::inside(folder, &folder.join(f))
                 {
                     return Err(ThemeError::Manifest {
                         path: file.display().to_string(),

@@ -113,6 +113,15 @@ function introAt(elapsed, seconds) {
     return Math.max(0, Math.min(1, elapsed / seconds));
 }
 
+// The intro's length for a plan: its seconds, none for style "none",
+// 2.4 s when the plan does not say.
+function introSeconds(background) {
+    const b = background || {};
+    if (b.intro_style === "none")
+        return 0;
+    return b.intro_seconds >= 0 ? b.intro_seconds : 2.4;
+}
+
 // The next shader time: `dt` seconds of the wall clock later at `speed`;
 // once the intro is over it wraps at the loop's period (every motion is a
 // function of time / period, so the wrap is seamless). A long gap (a
