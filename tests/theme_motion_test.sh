@@ -132,6 +132,11 @@ ok("coverage: two thirds do not", !ctx.covered(false, [{ x: 0, y: 0, w: 1280, h:
 // A layer at the screen's own size only adds a pass.
 ok("layer only below full size", typeof ctx.useLayer === "function" && ctx.useLayer(0.75) && ctx.useLayer(0.5) && !ctx.useLayer(1));
 ok("the still is grabbed at most 5 times", ctx.STILL_TRIES === 5);
+// CodeRabbit on #421: windows on top of each other (grouped tabs share one
+// rectangle) are counted once: the union, not the sum.
+ok("coverage: two tabs on one 45 % rectangle are 45 %", Math.abs(ctx.coverage([{ x: 0, y: 0, w: 960, h: 972 }, { x: 0, y: 0, w: 960, h: 972 }], 1920, 1080) - 0.45) < 1e-9);
+ok("coverage: two tabs on one rectangle do not cover", !ctx.covered(false, [{ x: 0, y: 0, w: 1440, h: 1080 }, { x: 0, y: 0, w: 1440, h: 1080 }], 1920, 1080));
+ok("coverage: a partial overlap is counted once", Math.abs(ctx.coverage([{ x: 0, y: 0, w: 100, h: 100 }, { x: 50, y: 50, w: 100, h: 100 }], 200, 200) - 17500 / 40000) < 1e-9);
 EOF
 )
 
@@ -284,6 +289,9 @@ check "the layer only below the screen's size" grep -q 'layer.enabled: root.kind
 check "the moving layer says when it covers the picture" grep -q 'readonly property bool covering: root.drawn && root.opacity === 1' "$MW"
 check "  ... and the picture is not drawn under it" grep -q 'visible: win.shown && win.picture !== "" && status === Image.Ready && !moving.covering' "$WP"
 check "the still's grab is tried a bounded number of times" grep -q 'root.grabTries < Logic.STILL_TRIES' "$MW"
+# CodeRabbit on #421: the shot stays loaded through the fifth try's grab.
+check "  ... the shot stays loaded while a grab runs" grep -q '(root.grabbing || root.grabTries < Logic.STILL_TRIES)' "$MW"
+check "  ... grabbing is set before the try is counted" bash -c 'awk "/function grabStill/,/^    }/" "$1" | grep -n -e "root.grabbing = true" -e "root.grabTries += 1" | head -1 | grep -q grabbing' _ "$MW"
 # A tool for measuring, not part of the installed system (ADR 0324 lists
 # only what the system runs): tools/, run from a checkout or a raw URL.
 BENCH=$ROOT/tools/motion-bench.sh
@@ -343,6 +351,24 @@ check "  ... a settings file that is a link is refused, its target untouched" "$
 check "  ... no backup, no run: the settings untouched" "${AS[@]}" bash -c '
     ! TMPDIR=$1/none XDG_CONFIG_HOME=$1/cfg MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=1 MOTION_BENCH_SETTLE=0 "$2" >/dev/null 2>&1 &&
     grep -qx "{\"motion\":\"moving\",\"reduce_on_battery\":false}" "$1/cfg/simurvan/wallpaper.json"' _ "$bh" "$BENCH"
+# CodeRabbit on #421: a settings file that cannot be written stops the run
+# (non-zero, no rows); one changed by someone else during the run is left
+# as it is, and the backup's path is said.
+mkdir -p "$bh/rcfg/simurvan"
+printf '{"motion":"moving"}\n' >"$bh/rcfg/simurvan/wallpaper.json"
+own
+chmod 0444 "$bh/rcfg/simurvan/wallpaper.json"
+check "  ... a settings file it cannot write stops it, non-zero" "${AS[@]}" bash -c '
+    ! XDG_CONFIG_HOME=$1/rcfg MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=1 MOTION_BENCH_SETTLE=0 "$2" >"$1/rout" 2>&1 && ! grep -q "^moving " "$1/rout"' _ "$bh" "$BENCH"
+mkdir -p "$bh/ccfg/simurvan"
+printf '{"motion":"moving"}\n' >"$bh/ccfg/simurvan/wallpaper.json"
+own
+check "  ... a change made during the run is kept, the backup named" "${AS[@]}" bash -c '
+    c=$1/ccfg/simurvan/wallpaper.json
+    ( sleep 1; printf "{\"motion\":\"still\",\"mine\":1}\n" >"$c" ) &
+    ! XDG_CONFIG_HOME=$1/ccfg MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=2 MOTION_BENCH_SETTLE=0 "$2" >"$1/cout" 2>&1
+    r=$?; wait
+    ((r == 0)) && grep -q "\"mine\":1" "$c" && grep -q "backup kept at" "$1/cout"' _ "$bh" "$BENCH"
 rm -rf -- "$bh"
 # Greptile on #421: the picture comes back at once when the moving layer
 # goes (its fade is only for its first decode, not for being uncovered).
