@@ -99,13 +99,16 @@ fn one_table_for_rust_and_the_shell() {
 
 #[test]
 fn built_in_looks_are_saman_s_mapping() {
+    // ADR 0363: every built-in loop stays at 15 frames a second; Saman's
+    // measurement found the moving wallpaper within noise of the still, so
+    // fewer frames (a change in how it looks) were not taken.
     let want = [
-        ("lapis", "lajvard-night", 0.5),
-        ("porcelain", "chini-tiles", 0.75),
-        ("night", "abrisham-silk", 0.5),
+        ("lapis", "lajvard-night", 0.5, 15),
+        ("porcelain", "chini-tiles", 0.75, 15),
+        ("night", "abrisham-silk", 0.5, 15),
     ];
     assert_eq!(background::BUILTIN_MANIFESTS.len(), want.len());
-    for (name, shader, scale) in want {
+    for (name, shader, scale, fps) in want {
         let m = background::builtin_manifest_in(None, name).expect(name);
         assert_eq!(m.name, name);
         match &m.background {
@@ -117,7 +120,7 @@ fn built_in_looks_are_saman_s_mapping() {
             }
             other => panic!("{name}: {other:?}"),
         }
-        assert_eq!(m.motion.fps, 15, "{name}");
+        assert_eq!(m.motion.fps, fps, "{name}");
         assert!((m.motion.scale - scale).abs() < 1e-9, "{name}");
         assert_eq!(m.motion.battery_fps, 5, "{name}");
         assert!((m.motion.battery_scale - 1.0 / 3.0).abs() < 1e-9, "{name}");

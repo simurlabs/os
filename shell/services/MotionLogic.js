@@ -49,25 +49,75 @@ function forFilm(decision, input) {
     return decision;
 }
 
-// Share of a w×h screen the rectangles ({x, y, w, h}, screen-relative,
-// tiled so they do not overlap) cover, clipped to the screen; 0–1.
+// Share of a w×h screen the rectangles ({x, y, w, h}, screen-relative)
+// cover, clipped to the screen; 0–1. Their union: windows on top of each
+// other (grouped tabs share one rectangle) count once (CodeRabbit on #421).
+// Column by column between the rectangles' edges, the rows they cover
+// merged; a screen holds a handful of windows.
 function coverage(rects, w, h) {
     if (!(w > 0) || !(h > 0) || !rects)
         return 0;
-    let sum = 0;
+    const boxes = [];
     for (const r of rects) {
         const x0 = Math.max(0, r.x), y0 = Math.max(0, r.y);
         const x1 = Math.min(w, r.x + r.w), y1 = Math.min(h, r.y + r.h);
         if (x1 > x0 && y1 > y0)
-            sum += (x1 - x0) * (y1 - y0);
+            boxes.push([x0, y0, x1, y1]);
+    }
+    const xs = [];
+    for (const q of boxes)
+        xs.push(q[0], q[2]);
+    xs.sort((p, q) => p - q);
+    let sum = 0;
+    for (let i = 0; i + 1 < xs.length; i++) {
+        const a = xs[i], b = xs[i + 1];
+        if (b <= a)
+            continue;
+        const rows = boxes.filter(q => q[0] <= a && q[2] >= b).map(q => [q[1], q[3]]).sort((p, q) => p[0] - q[0]);
+        let covered = 0, top = -1, bottom = -1;
+        for (const [y0, y1] of rows) {
+            if (y0 > bottom) {
+                covered += bottom - top;
+                top = y0;
+                bottom = y1;
+            } else if (y1 > bottom) {
+                bottom = y1;
+            }
+        }
+        covered += bottom - top;
+        sum += covered * (b - a);
     }
     return Math.min(1, sum / (w * h));
 }
 
-// Covered: a fullscreen window, or windows over at least 97 % of it.
+// Covered: a fullscreen window, or windows over at least 97 % of it
+// (ADR 0355). ADR 0363 tried 85 % (one tiled window under the bar covers
+// about 92 %), but that freezes the wallpaper in the bar's strip and the
+// gaps, a visible change, and Saman's measurement found the moving
+// wallpaper within noise of the still: so 97 % stays.
+var COVERED_AT = 0.97;
 function covered(fullscreen, rects, w, h) {
-    return !!fullscreen || coverage(rects, w, h) >= 0.97;
+    return !!fullscreen || coverage(rects, w, h) >= COVERED_AT;
 }
+
+// Frames a second for the Timer (ADR 0363): a loop at its own fps (the
+// decision's), the intro at 15 at least, since it moves fast (Chini's ink
+// draws out at about 560 px a second) while its loop barely moves. On
+// battery (slowed) the battery fps holds in the intro too.
+function paceFps(fps, introDone, slowed) {
+    const f = fps > 0 ? fps : 15;
+    return introDone || slowed ? f : Math.max(f, 15);
+}
+
+// A layer drawn at the screen's own size only adds a pass (the shader
+// draws straight into the window then).
+function useLayer(scale) {
+    return scale < 1;
+}
+
+// The still's grab is tried this many times, then given up: a cache that
+// cannot be written must not keep a full-size shader under the live one.
+var STILL_TRIES = 5;
 
 // A picture's stem as films are named for it (background.rs
 // picture_stem): "/x/wallpapers/1-forest.jpg" and "/x/forest.jpg" are "forest".
@@ -96,6 +146,17 @@ function films(background, picture) {
     const pick = own || (b.films || {});
     const intro = pick.intro || "", loop = pick.loop || "";
     return intro === "" && loop === "" ? null : { intro: intro, loop: loop };
+}
+
+// What a film does when its player reaches the end (CodeRabbit on #421):
+// an intro with a loop goes on to the loop ("loop"); an intro with no loop
+// has ended ("ended"): Qt clears the video then, so the film steps aside
+// and the picture under it, the theme's still, shows again. A loop plays
+// over and over and goes on ("").
+function filmEnd(inIntro, loop) {
+    if (!inIntro)
+        return "";
+    return loop ? "loop" : "ended";
 }
 
 // What the layer draws: "shader", "video" or "still".
