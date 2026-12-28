@@ -210,7 +210,7 @@ FILM=$ROOT/shell/bar/MovingFilm.qml
 check "the wallpaper holds the moving layer" grep -q 'MovingWallpaper {' "$WP"
 check "  ... over the picture, which stays as the still" grep -q 'Image {' "$WP"
 check "frames are paced by a Timer" grep -q 'id: pacing' "$MW"
-check "  ... at the decision's fps" grep -q 'interval: Math.round(1000 / Math.max(1, root.decision.fps' "$MW"
+check "  ... at the decision's fps" grep -q 'interval: Math.round(1000 / Logic.paceFps(root.decision.fps' "$MW"
 check "  ... and only while moving and seen" grep -q 'running: root.visible && root.moving' "$MW"
 check "no NumberAnimation drives the time" bash -c '! grep -qE "NumberAnimation[^}]*(time|intro)" "$1" && ! grep -q "on time" "$1"' _ "$MW"
 check "drawn into a smaller layer (textureSize)" grep -q 'layer.textureSize: Qt.size(Math.max(1, Math.round(root.width \* root.drawScale))' "$MW"
