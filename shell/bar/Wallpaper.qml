@@ -45,8 +45,12 @@ PanelWindow {
     Image {
         id: pic
         anchors.fill: parent
-        visible: win.shown && win.picture !== "" && status === Image.Ready
-        opacity: visible ? 1 : 0
+        // Not drawn while the moving wallpaper covers it (ADR 0363): a full
+        // screen of texture under an opaque layer, every frame, for nothing.
+        visible: win.shown && win.picture !== "" && status === Image.Ready && !moving.covering
+        // Fades in once decoded, never for being uncovered: when the moving
+        // wallpaper goes, the picture is there at once (Greptile on #421).
+        opacity: win.shown && win.picture !== "" && status === Image.Ready ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.reducedMotion ? 0 : 420; easing.type: Easing.OutCubic } }
         source: win.picture !== "" ? "file://" + win.picture : ""
         fillMode: Image.PreserveAspectCrop
@@ -59,6 +63,7 @@ PanelWindow {
     // The moving wallpaper (ADR 0355) over the picture and the colour,
     // which stay under it as the still and the fallback.
     MovingWallpaper {
+        id: moving
         anchors.fill: parent
         screen: win.modelData
         picture: win.picture

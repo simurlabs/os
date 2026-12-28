@@ -8,9 +8,12 @@ import "../services/MotionLogic.js" as Logic
 // which stay under it as the still: a shader of Simurvan's own, built to
 // .qsb at package time, or a film of the theme's own. It is drawn only
 // when Motion says so for this screen, at its frames a second (a Timer
-// writes the time, so the shell never draws at the monitor's rate) and
-// its share of the resolution (layer.textureSize), and it comes in with
-// the theme's intro on login and on a theme switch. Anything that fails
+// writes the time, so the shell never draws at the monitor's rate; the
+// loop at the theme's own, the intro at 15 at least, ADR 0363) and its
+// share of the resolution (layer.textureSize), and it comes in with
+// the theme's intro on login and on a theme switch. Once it covers the
+// screen the picture under it is not drawn (ADR 0363): each frame then
+// costs the shader's own pixels and one pass to the screen. Anything that fails
 // (no .qsb, no GPU path, no QtMultimedia, a film that does not play)
 // hides it: the colour and the picture under it are the fallback.
 Item {
@@ -27,6 +30,9 @@ Item {
     readonly property bool still: root.decision.mode === "still"
     // Seen: what is drawn here, either moving or its still frame.
     readonly property bool drawn: (shaderLoader.ready || filmLoader.ready) && root.kind !== "still"
+    // Opaque over the whole screen, faded in: the picture and the colour
+    // under it need not be drawn (Wallpaper.qml, ADR 0363).
+    readonly property bool covering: root.drawn && root.opacity === 1
     visible: root.drawn
     opacity: root.drawn ? 1 : 0
     Behavior on opacity {
@@ -97,11 +103,14 @@ Item {
     readonly property string themeName: Theme.data.name || ""
     onThemeNameChanged: restart()
     onStillChanged: stilled()
-    Component.onCompleted: restart()
+    Component.onCompleted: {
+        root.restart();
+        root.writeReport();
+    }
 
     Timer {
         id: pacing
-        interval: Math.round(1000 / Math.max(1, root.decision.fps || 15))
+        interval: Math.round(1000 / Logic.paceFps(root.decision.fps, root.introDone, Motion.slowed))
         repeat: true
         running: root.visible && root.moving && root.kind === "shader" && shaderLoader.ready
         onRunningChanged: root.lastTick = Date.now()
@@ -111,16 +120,18 @@ Item {
             root.lastTick = now;
             if (!root.introDone)
                 root.introElapsed += Math.min(dt, 0.25);
-            root.time = Logic.advance(root.time, dt, root.speed, root.period, root.introDone, root.decision.fps || 15);
+            root.time = Logic.advance(root.time, dt, root.speed, root.period, root.introDone, Logic.paceFps(root.decision.fps, root.introDone, Motion.slowed));
         }
     }
 
     // Drawn into a layer at a share of the screen, upscaled smoothly: the
     // art is soft, so half the size costs a quarter and looks the same.
+    // At the screen's own size there is no layer: it would only add a
+    // pass (ADR 0363). The shader then draws straight into the window.
     Item {
         id: canvas
         anchors.fill: parent
-        layer.enabled: root.kind === "shader" && shaderLoader.ready
+        layer.enabled: root.kind === "shader" && shaderLoader.ready && Logic.useLayer(root.drawScale)
         layer.smooth: true
         layer.textureSize: Qt.size(Math.max(1, Math.round(root.width * root.drawScale)), Math.max(1, Math.round(root.height * root.drawScale)))
 
@@ -131,7 +142,7 @@ Item {
             asynchronous: true
             readonly property bool ready: status === Loader.Ready && item !== null && item.status === ShaderEffect.Compiled
             sourceComponent: Look {
-                res: canvas.layer.textureSize
+                res: canvas.layer.enabled ? canvas.layer.textureSize : Qt.size(canvas.width, canvas.height)
                 time: root.time
                 intro: Logic.introAt(root.introElapsed, root.introSeconds)
             }
@@ -167,7 +178,12 @@ Item {
     readonly property string stillFile: Logic.stillFile(root.stillDir, root.themeName, root.width, root.height)
     property string grabbed: ""
     property bool grabbing: false
-    readonly property bool shooting: shaderLoader.ready && root.themeName !== "" && root.width > 0 && root.grabbed !== root.stillFile
+    // Tries for this file; a cache that cannot be written gives up after
+    // Logic.STILL_TRIES, so the full-size shot never stays under the live
+    // layer, drawn again with every frame (ADR 0363).
+    property int grabTries: 0
+    onStillFileChanged: root.grabTries = 0
+    readonly property bool shooting: shaderLoader.ready && root.themeName !== "" && root.width > 0 && root.grabbed !== root.stillFile && (root.grabbing || root.grabTries < Logic.STILL_TRIES)
     // Makes the folder (FileView makes the path it writes).
     FileView {
         id: keep
@@ -190,7 +206,10 @@ Item {
         if (root.grabbing || !shot || shot.status !== ShaderEffect.Compiled)
             return;
         const file = root.stillFile;
+        // Grabbing first: the shot stays loaded through this try's grab,
+        // the fifth's too (CodeRabbit on #421).
         root.grabbing = true;
+        root.grabTries += 1;
         keep.setText("");
         const asked = shot.grabToImage(r => {
             root.grabbing = false;
@@ -206,4 +225,51 @@ Item {
         running: root.shooting
         onTriggered: root.grabStill()
     }
+
+    // ---- What it is doing, for tools/motion-bench.sh (ADR 0363) ---------
+    // One small file per screen in the runtime folder, rewritten only when
+    // something in it changes (an event, never a clock): whether the Timer
+    // ticks, and every fact that decides it, so the bench knows it measured
+    // what it set and can say why not.
+    readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || ""
+    readonly property string screenName: (root.screen && root.screen.name) ? String(root.screen.name).replace(/[^A-Za-z0-9._-]/g, "_") : ""
+    readonly property string report: {
+        const i = Motion.input(root.screen);
+        return JSON.stringify({
+            screen: root.screenName,
+            kind: root.kind,
+            mode: root.decision.mode,
+            fps: Logic.paceFps(root.decision.fps, root.introDone, Motion.slowed),
+            ticking: root.kind === "shader" ? pacing.running : (root.kind === "video" && filmLoader.ready && root.visible && root.decision.mode === "moving"),
+            layer: canvas.layer.enabled,
+            drawn: root.drawn && root.visible,
+            chosen: Motion.stillChosen ? "still" : "moving",
+            covered: i.covered,
+            on_battery: i.on_battery,
+            power_saver: i.power_saver,
+            reduced_motion: i.reduced_motion,
+            locked_or_idle: i.locked_or_idle
+        });
+    }
+    // Written at once (a few bytes on the runtime tmpfs), so the last one,
+    // "gone" when the screen's wallpaper goes, is not left to an event loop
+    // that may end first (Greptile on #421).
+    FileView {
+        id: reporter
+        path: root.runtimeDir !== "" && root.screenName !== "" ? root.runtimeDir + "/simurvan/motion/" + root.screenName + ".json" : ""
+        printErrors: false
+        blockWrites: true
+    }
+    property bool gone: false
+    function writeReport() {
+        if (reporter.path !== "" && !root.gone)
+            reporter.setText(root.report + "\n");
+    }
+    function writeGone() {
+        root.gone = true;
+        if (reporter.path !== "")
+            reporter.setText(JSON.stringify({ screen: root.screenName, mode: "gone", ticking: false }) + "\n");
+    }
+    onReportChanged: root.writeReport()
+    Component.onDestruction: root.writeGone()
 }

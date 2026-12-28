@@ -86,6 +86,7 @@ jobs:
       - run: shellcheck -x -P tests tests/*.sh tests/e2e/*.sh tests/e2e/hardware/*.sh tests/limine/*.sh tests/ci/*.sh
       - run: shellcheck -x -P SCRIPTDIR iso/*.sh iso/profile/profiledef.sh iso/profile/airootfs/usr/local/bin/simurvan-install iso/profile/airootfs/usr/local/lib/simurvan/netcheck iso/profile/airootfs/usr/local/lib/simurvan/live-identity iso/profile/airootfs/usr/local/lib/simurvan/boot-screen iso/profile/airootfs/root/.automated_script.sh iso/profile/airootfs/etc/initcpio/hooks/* iso/profile/airootfs/etc/initcpio/install/* system/usr/share/simurvan/bin/* system/etc/initcpio/install/*
       - run: shellcheck -x -P SCRIPTDIR packaging/*.sh packaging/*/*.install packaging/hardware-kernels/*.sh packaging/simurvan-nvim/*.sh && shellcheck -x -P . packaging/*/PKGBUILD
+      - run: shellcheck -x -P SCRIPTDIR tools/*.sh
       # No script is left off the lines above, the linters are the pinned
       # ones, and actionlint refuses to pass with its ShellCheck rule off.
       - run: bash tests/ci_lint_test.sh

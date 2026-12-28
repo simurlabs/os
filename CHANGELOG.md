@@ -8,6 +8,11 @@ versioning: [SemVer](https://semver.org).
 ### Fixed (the desktop no longer crashes while windows change; ADR 0364)
 - The desktop shell could close itself all at once ("pure virtual method called") while windows were opening, closing or moving between workspaces, because the bar follows each workspace's windows. Simurvan's Quickshell now updates each window's and each screen's details one at a time, which avoids the crash.
 
+### Changed (the moving wallpaper costs what it shows; ADR 0363)
+- The picture under a moving background is no longer drawn while the moving background covers it, at full size the moving background draws without an extra pass, and the lock screen's still is tried at most 5 times if it cannot be saved. Nothing you see changes.
+- Tabbed groups of windows on one spot now count once when deciding whether windows cover the screen.
+- New for measuring: `tools/motion-bench.sh` (in the source tree, not installed) measures what the moving background costs on your machine (GPU busy, watts, the shell's CPU), moving against still, 30 s each, and puts your setting back after. It checks with the shell that each half really was moving or still, stops and says why when it was not, marks a half INVALID when the wallpaper's state or the connected screens changed during it, and marks its numbers UNVERIFIED with an older shell.
+
 ### Fixed (the live ISO check logs in on tty2 reliably; ADR 0361)
 - The end-to-end test of the live ISO no longer fails now and then on its first USB stick: it waits until the second console shows its login prompt before typing the login, and until the shell answers before typing commands, instead of a fixed three seconds that a slow first boot outran.
 

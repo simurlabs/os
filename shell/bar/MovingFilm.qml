@@ -1,18 +1,23 @@
 import QtQuick
 import QtMultimedia
+import "../services/MotionLogic.js" as Logic
 
 // A theme's film (ADR 0355): its intro once, then its loop over and over,
 // muted, filling the screen. Hardware decoding where the platform has
 // it (QtMultimedia's FFmpeg backend picks VA-API or another). Paused
-// when the wallpaper is frozen; a film that fails says so and is hidden.
+// when the wallpaper is frozen; a film that fails says so and is hidden,
+// and so is an intro with no loop once it has ended (Qt clears the video
+// at its end): the picture under it shows again (CodeRabbit on #421).
 Item {
     id: root
     property string intro: ""
     property string loop: ""
     property bool paused: false
-    // Playing (or paused on a frame it has drawn), never failed.
-    readonly property bool playing: !failed && started
+    // Playing (or paused on a frame it has drawn), never failed or ended.
+    readonly property bool playing: !failed && started && !ended
     property bool failed: false
+    // An intro with no loop that has played to its end.
+    property bool ended: false
     property bool started: false
     property bool inIntro: root.intro !== ""
 
@@ -21,13 +26,17 @@ Item {
     function reset() {
         root.failed = false;
         root.started = false;
+        root.ended = false;
         root.inIntro = root.intro !== "";
         if (!root.paused)
             player.play();
     }
     onIntroChanged: root.reset()
     onLoopChanged: root.reset()
-    onPausedChanged: root.paused ? player.pause() : player.play()
+    // An ended intro stays ended: a resume (a window closed) does not play
+    // it again.
+    onPausedChanged: if (!root.ended)
+        root.paused ? player.pause() : player.play()
 
     MediaPlayer {
         id: player
@@ -36,9 +45,14 @@ Item {
         videoOutput: out
         audioOutput: null
         onMediaStatusChanged: {
-            if (mediaStatus === MediaPlayer.EndOfMedia && root.inIntro && root.loop !== "") {
+            if (mediaStatus !== MediaPlayer.EndOfMedia)
+                return;
+            const next = Logic.filmEnd(root.inIntro, root.loop);
+            if (next === "loop") {
                 root.inIntro = false;
                 play();
+            } else if (next === "ended") {
+                root.ended = true;
             }
         }
         onPlaybackStateChanged: if (playbackState === MediaPlayer.PlayingState)
