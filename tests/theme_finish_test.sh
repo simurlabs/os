@@ -61,6 +61,14 @@ guard() { # guard [env...]: one run of `lock --guard`
         SIMURVAN_LOCK_FINGERPRINT_BIN=/nonexistent SIMURVAN_MACHINE_TXT=/nonexistent \
         SIMURVAN_HYPRLOCK_CONF=/nonexistent bash "$LOCK" --guard
 }
+# guard_bg: one run of `lock --guard` in the background; $! is the guard
+# itself (env execs bash), so it is ended by its own PID, never by a name
+# another process could share (CodeRabbit on #416).
+guard_bg() {
+    env PATH="$bin:$PATH" XDG_RUNTIME_DIR="$run" SIMURVAN_HYPRLOCK=hyprlock \
+        SIMURVAN_LOCK_FINGERPRINT_BIN=/nonexistent SIMURVAN_MACHINE_TXT=/nonexistent \
+        SIMURVAN_HYPRLOCK_CONF=/nonexistent bash "$LOCK" --guard &
+}
 rm -f "$TMP/seen" "$TMP/calls"
 guard
 check "the lock screen runs while lock-state says locked" grep -qx locked "$TMP/seen"
@@ -78,7 +86,9 @@ check "the lock screen starts after a slow still" grep -q '^hyprlock' "$TMP/call
 cat >"$bin/stubborn" <<'S'
 #!/usr/bin/env bash
 trap '' TERM
-sleep 15
+sleep 15 &
+echo "$!" >"$WORK/stubborn-sleep.pid"
+wait "$!"
 S
 chmod +x "$bin/stubborn"
 rm -f "$TMP/calls"
@@ -97,20 +107,35 @@ guard SIMURVAN_LOCK_STILL_CMD=/nonexistent/simurvan
 check "no simurvan: the lock screen still starts" grep -q '^hyprlock' "$TMP/calls"
 # What the killed still left running (its sleep) never held the guard's
 # lock: the lock above started while it still ran.
-pkill -f "sleep 15" 2>/dev/null || true
+[[ -s $TMP/stubborn-sleep.pid ]] && kill "$(cat "$TMP/stubborn-sleep.pid")" 2>/dev/null || true
 # Ended by a signal (the session's end): open again.
 cat >"$bin/hyprlock" <<'S'
 #!/usr/bin/env bash
+echo "$$" >"$WORK/hyprlock.pid"
 cat "$XDG_RUNTIME_DIR/simurvan/lock-state" >>"$WORK/seen"
-sleep 30
+exec sleep 30
 S
-guard &
+guard_bg
 gpid=$!
 for _ in $(seq 50); do [[ -s $TMP/seen ]] && grep -qx locked "$run/simurvan/lock-state" && break; sleep 0.1; done
-pkill -TERM -f "bash $LOCK --guard" 2>/dev/null
+kill -TERM "$gpid" 2>/dev/null
 wait "$gpid" 2>/dev/null
 check "lock-state says open after the guard is ended by a signal" grep -qx open "$run/simurvan/lock-state"
-pkill -f "$bin/hyprlock" 2>/dev/null || true
+[[ -s $TMP/hyprlock.pid ]] && kill "$(cat "$TMP/hyprlock.pid")" 2>/dev/null || true
+# CodeRabbit on #416: the lock screen keeps failing but Hyprland holds the
+# session locked: lock-state stays "locked", so motion stays stopped under
+# the compositor's lock until a lock screen runs again.
+cp "$bin/hyprlock" "$TMP/hyprlock.kept"
+cp "$bin/hyprctl" "$TMP/hyprctl.kept"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$bin/hyprlock"
+printf '#!/usr/bin/env bash\necho %s\n' "'[{\"solitaryBlockedBy\": [\"LOCK\"]}]'" >"$bin/hyprctl"
+SIMURVAN_LOCK_TRIES=2 SIMURVAN_LOCK_PAUSE=0 guard
+check "retries spent with Hyprland still locked: lock-state stays locked" grep -qx locked "$run/simurvan/lock-state"
+printf '#!/usr/bin/env bash\necho %s\n' "'[{\"solitaryBlockedBy\": []}]'" >"$bin/hyprctl"
+SIMURVAN_LOCK_TRIES=2 SIMURVAN_LOCK_PAUSE=0 guard
+check "retries spent and the screen not locked: lock-state says open" grep -qx open "$run/simurvan/lock-state"
+cp "$TMP/hyprlock.kept" "$bin/hyprlock"
+cp "$TMP/hyprctl.kept" "$bin/hyprctl"
 
 # review on #416: the session writes "open" before the shell starts (a
 # watch on a file missing at the shell's start sees nothing), and keeps a

@@ -561,6 +561,76 @@ mod tests {
         assert_eq!(usable(state.path()), None);
     }
 
+    /// An own theme `name` in `<dir>/<name>` with `base` as its colour and
+    /// a picture that does not decode.
+    fn broken_picture_theme(dir: &Path, name: &str, base: &str) -> Theme {
+        let src = dir.join(name);
+        let night = simurvan_theme::BUILTIN
+            .iter()
+            .find(|(n, _)| *n == "night")
+            .unwrap()
+            .1
+            .replace("name = \"night\"", &format!("name = \"{name}\""));
+        let base_line = night
+            .lines()
+            .find(|l| l.starts_with("base "))
+            .unwrap()
+            .to_owned();
+        let colours = night.replace(&base_line, &format!("base = \"{base}\""));
+        std::fs::create_dir_all(src.join("wallpapers")).unwrap();
+        std::fs::write(src.join("colors.toml"), colours).unwrap();
+        std::fs::write(src.join("wallpapers/1-x.jpg"), b"not a picture").unwrap();
+        Theme::from_folder(&src).unwrap()
+    }
+
+    /// CodeRabbit on #416: a picture that does not decode gives the base
+    /// colour; a new base colour with the same picture is a change.
+    #[test]
+    fn a_new_colour_behind_a_broken_picture_is_noticed() {
+        let own = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let t = broken_picture_theme(own.path(), "calm", "#102030");
+        let made = refresh(&t, None, state.path(), &atomic).unwrap();
+        assert!(matches!(made.source, Source::Colour(_)), "{made:?}");
+        let t = broken_picture_theme(own.path(), "calm", "#405060");
+        let again = refresh(&t, None, state.path(), &atomic).unwrap();
+        assert!(again.written, "the old colour was kept");
+        let img = whole_png(&again.path, None).unwrap();
+        assert_eq!(img.to_rgb8().get_pixel(0, 0).0, [0x40, 0x50, 0x60]);
+    }
+
+    /// CodeRabbit on #416: the stamp goes before the still is replaced, so
+    /// a stamp that could not be written never vouches for another
+    /// theme's still.
+    #[test]
+    fn a_failed_stamp_never_vouches_for_another_still() {
+        let state = tempfile::tempdir().unwrap();
+        let night = theme("night");
+        assert!(refresh(&night, None, state.path(), &atomic).unwrap().written);
+        let stamp_fails = |p: &Path, b: &[u8]| {
+            if p.file_name() == Some(std::ffi::OsStr::new(STAMP)) {
+                return Err(std::io::Error::other("full disk"));
+            }
+            atomic(p, b)
+        };
+        assert!(refresh(&theme("porcelain"), None, state.path(), &stamp_fails).is_err());
+        let back = refresh(&night, None, state.path(), &atomic).unwrap();
+        assert!(back.written, "porcelain's still was taken as night's");
+    }
+
+    /// CodeRabbit on #416: a still is named only for the theme it was
+    /// made for.
+    #[test]
+    fn a_still_is_named_only_for_its_own_theme() {
+        let state = tempfile::tempdir().unwrap();
+        refresh(&theme("night"), None, state.path(), &atomic).unwrap();
+        assert_eq!(
+            usable_for(state.path(), "night"),
+            Some(state.path().join(STILL))
+        );
+        assert_eq!(usable_for(state.path(), "porcelain"), None);
+    }
+
     #[test]
     fn a_picture_of_ones_own_is_written_again_as_png() {
         let own = tempfile::tempdir().unwrap();
