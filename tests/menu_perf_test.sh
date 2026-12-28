@@ -465,7 +465,14 @@ PY
     grow_panel=$(( (after - mid2) / 1024 ))
     check "memory growth over 20 menu opens ${grow_menu} MiB, at most 12" test "$grow_menu" -le 12
     check "memory growth over 20 Wi-Fi panel opens ${grow_panel} MiB, at most 120" test "$grow_panel" -le 120
-    if grep -Ei 'is not a type|not installed|ReferenceError|TypeError|SyntaxError|Cannot assign|Unable to assign' "$work/qs.log" | grep -E "launcher/|panels/|components/"; then
+    # ADR 0359: an error is a fact, not a time. MENU_PERF_QML_ERRORS names a
+    # file that gets what was seen (empty when nothing was), so CI holds it
+    # in a step of its own that fails a pull request too; this timing step
+    # may not (a missing Wi-Fi widget rode in here to main, unseen).
+    qml_errors=$(grep -Ei 'is not a type|not installed|ReferenceError|TypeError|SyntaxError|Cannot assign|Unable to assign' "$work/qs.log" | grep -E "launcher/|panels/|components/")
+    [[ -n ${MENU_PERF_QML_ERRORS:-} ]] && printf '%s' "$qml_errors" >"$MENU_PERF_QML_ERRORS"
+    if [[ -n $qml_errors ]]; then
+        printf '%s\n' "$qml_errors"
         ok "the menu and the panels run without QML errors" 1
     else
         ok "the menu and the panels run without QML errors" 0
