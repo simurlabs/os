@@ -75,6 +75,7 @@ fn cached_size(file: &str, theme: &str) -> Option<(u32, u32)> {
 
 /// The PNG at `p`, when it is a regular file (never a link) that decodes
 /// whole to `want` pixels (any size when `None`).
+#[cfg(test)]
 fn whole_png(p: &Path, want: Option<(u32, u32)>) -> Option<image::DynamicImage> {
     if !std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file()) {
         return None;
@@ -91,6 +92,36 @@ fn whole_png(p: &Path, want: Option<(u32, u32)>) -> Option<image::DynamicImage> 
     }
 }
 
+/// The most bytes a cached frame or a picture may hold when it is read.
+const MAX_BYTES: u64 = 256 * 1024 * 1024;
+
+/// The bytes of the regular file `p`, opened without following a link and
+/// read once, at most [`MAX_BYTES`]: what is checked is what is kept, so a
+/// file rewritten in place after the look cannot slip half into the still.
+fn read_once(p: &Path) -> Option<Vec<u8>> {
+    use std::io::Read as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(p)
+        .ok()?;
+    if !f.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    f.take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= MAX_BYTES).then_some(bytes)
+}
+
+/// The bytes of the PNG at `p`, read once ([`read_once`]), when they
+/// decode whole to `want` pixels.
+fn whole_png_bytes(p: &Path, want: (u32, u32)) -> Option<Vec<u8>> {
+    let bytes = read_once(p)?;
+    let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?;
+    (img.width() == want.0 && img.height() == want.1).then_some(bytes)
+}
+
 /// The size a PNG's header gives, when `p` is a regular file that is one.
 fn png_size(p: &Path) -> Option<(u32, u32)> {
     if !std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file()) {
@@ -105,10 +136,10 @@ fn png_size(p: &Path) -> Option<(u32, u32)> {
         .ok()
 }
 
-/// The largest whole cached still of `theme` in `cache`; with `whole`
-/// false, the largest by its name alone, unread (the cheap look before a
-/// lock, compared with the stamp).
-fn best_cached(cache: &Path, theme: &str, whole: bool) -> Option<PathBuf> {
+/// The largest whole cached still of `theme` in `cache`, with the bytes
+/// that were checked; with `whole` false, the largest by its name alone,
+/// unread (the cheap look before a lock, compared with the stamp).
+fn best_cached(cache: &Path, theme: &str, whole: bool) -> Option<(PathBuf, Option<Vec<u8>>)> {
     let mut sizes: Vec<(u64, PathBuf, (u32, u32))> = std::fs::read_dir(cache)
         .ok()?
         .flatten()
@@ -119,77 +150,125 @@ fn best_cached(cache: &Path, theme: &str, whole: bool) -> Option<PathBuf> {
         })
         .collect();
     sizes.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-    sizes
-        .into_iter()
-        .find(|(_, p, size)| !whole || whole_png(p, Some(*size)).is_some())
-        .map(|(_, p, _)| p)
+    sizes.into_iter().find_map(|(_, p, size)| {
+        if whole {
+            whole_png_bytes(&p, size).map(|b| (p, Some(b)))
+        } else {
+            Some((p, None))
+        }
+    })
 }
 
-/// Where `t`'s still comes from, first that can be had (the module's
-/// list). A cached frame counts only while the theme is drawn by a shader,
-/// so a theme that changed to a still or a film never shows an old frame.
-pub(crate) fn choose(t: &Theme, cache: Option<&Path>) -> Source {
+/// Where `t`'s still comes from, with the bytes that were checked (a
+/// cached frame's or a picture's, read once), first that can be had (the
+/// module's list). A cached frame counts only while the theme is drawn by
+/// a shader, so a theme that changed to a still or a film never shows an
+/// old frame.
+pub(crate) fn choose(t: &Theme, cache: Option<&Path>) -> (Source, Option<Vec<u8>>) {
     choose_as(t, cache, true)
 }
 
-/// [`choose`]; with `whole` false a cached frame is taken by its name,
-/// unread.
-fn choose_as(t: &Theme, cache: Option<&Path>, whole: bool) -> Source {
+/// [`choose`]; with `whole` false a cached frame or the picture is taken
+/// by its name, unread.
+fn choose_as(t: &Theme, cache: Option<&Path>, whole: bool) -> (Source, Option<Vec<u8>>) {
     if matches!(background::plan(t).kind, Kind::Shader { .. })
-        && let Some(found) = cache.and_then(|c| best_cached(c, &t.name, whole))
+        && let Some((found, bytes)) = cache.and_then(|c| best_cached(c, &t.name, whole))
     {
-        return Source::Cached(found);
+        return (Source::Cached(found), bytes);
     }
-    if let Some(p) = t.wallpaper_path().map(PathBuf::from)
-        && whole_picture(&p)
-    {
-        return Source::Picture(p);
+    if let Some(p) = t.wallpaper_path().map(PathBuf::from) {
+        if !whole {
+            if std::fs::metadata(&p).is_ok_and(|m| m.is_file()) {
+                return (Source::Picture(p), None);
+            }
+        } else if let Some(bytes) = read_once(&p).filter(|b| picture_ok(b)) {
+            return (Source::Picture(p), Some(bytes));
+        }
     }
-    Source::Colour(t.colors.base)
+    (Source::Colour(t.colors.base), None)
 }
 
-fn whole_picture(p: &Path) -> bool {
-    std::fs::metadata(p).is_ok_and(|m| m.is_file())
-        && image::ImageReader::open(p)
-            .ok()
-            .and_then(|r| r.with_guessed_format().ok())
-            .and_then(|r| r.into_dimensions().ok())
-            .is_some_and(|(w, h)| w > 0 && h > 0 && w <= MAX_SIDE && h <= MAX_SIDE)
+/// The bytes are a picture of a sane size (its header read).
+fn picture_ok(bytes: &[u8]) -> bool {
+    image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()
+        .and_then(|r| r.into_dimensions().ok())
+        .is_some_and(|(w, h)| w > 0 && h > 0 && w <= MAX_SIDE && h <= MAX_SIDE)
 }
 
-/// The stamp for `source`: what it is and when its file last changed, so a
-/// new frame or picture under the same name is noticed.
-fn stamp(theme: &str, source: &Source) -> String {
-    let mtime = |p: &Path| {
-        std::fs::metadata(p)
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_nanos())
+/// When the file at `p` last changed, in nanoseconds since the epoch (0
+/// when it cannot be read).
+fn changed(p: &Path) -> String {
+    std::fs::metadata(p)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_nanos())
+        .to_string()
+}
+
+/// A source as the stamp keeps it: what it is and when its file last
+/// changed, so a new frame or picture under the same name is noticed.
+fn key(source: &Source) -> serde_json::Value {
+    let when = match source {
+        Source::Cached(p) | Source::Picture(p) => changed(p),
+        Source::Colour(_) => "0".to_owned(),
     };
-    let changed = match source {
-        Source::Cached(p) | Source::Picture(p) => mtime(p),
-        Source::Colour(_) => 0,
-    };
+    serde_json::json!({ "source": source.describe(), "changed": when })
+}
+
+/// The file a source is made from, if any.
+fn file_of(source: &Source) -> Option<&Path> {
+    match source {
+        Source::Cached(p) | Source::Picture(p) => Some(p),
+        Source::Colour(_) => None,
+    }
+}
+
+/// The stamp: the theme, the cheap look's source ([`choose_as`] unread)
+/// and the source the still was made from, each with when it changed.
+/// Both are kept (review on #416): the cheap look alone missed a change to
+/// a smaller frame or the picture used when the largest was cut short; the
+/// used one alone would read a cut frame again at every lock.
+fn stamp(theme: &str, quick: &Source, used: &Source) -> String {
     serde_json::json!({
         "theme": theme,
-        "source": source.describe(),
-        "changed": changed.to_string(),
+        "quick": key(quick),
+        "used": file_of(used).map(|p| p.display().to_string()),
+        "used_changed": file_of(used).map(changed),
     })
     .to_string()
 }
 
-/// The PNG bytes of the still from `source`.
-fn png_of(source: &Source) -> Result<Vec<u8>, String> {
-    let img = match source {
-        // Already a whole PNG of the shell's: kept byte for byte.
-        Source::Cached(p) => return std::fs::read(p).map_err(|e| format!("{}: {e}", p.display())),
-        Source::Picture(p) => image::ImageReader::open(p)
-            .and_then(image::ImageReader::with_guessed_format)
-            .map_err(|e| format!("{}: {e}", p.display()))?
-            .decode()
-            .map_err(|e| format!("{}: {e}", p.display()))?,
-        Source::Colour(c) => image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+/// The stamp kept still holds: the same theme and cheap look, and the
+/// file the still was made from unchanged since.
+fn stamp_holds(kept: &str, theme: &str, quick: &Source) -> bool {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(kept) else {
+        return false;
+    };
+    let used_holds = match (v["used"].as_str(), v["used_changed"].as_str()) {
+        (Some(p), Some(when)) => changed(Path::new(p)) == when,
+        (None, None) => v["used"].is_null() && v["used_changed"].is_null(),
+        _ => false,
+    };
+    v["theme"] == theme && v["quick"] == key(quick) && used_holds
+}
+
+/// The PNG bytes of the still from `source`, made from the `bytes` that
+/// were checked when it was chosen (never the file read again).
+fn png_of(source: &Source, bytes: Option<&[u8]>) -> Result<Vec<u8>, String> {
+    let shown = |p: &Path| p.display().to_string();
+    let img = match (source, bytes) {
+        // Already a whole PNG of the shell's, checked: kept byte for byte.
+        (Source::Cached(_), Some(b)) => return Ok(b.to_vec()),
+        (Source::Picture(p), Some(b)) => {
+            image::load_from_memory(b).map_err(|e| format!("{}: {e}", shown(p)))?
+        }
+        (Source::Cached(p) | Source::Picture(p), None) => {
+            return Err(format!("{}: was not read", shown(p)));
+        }
+        (Source::Colour(c), _) => image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
             COLOUR_SIDE,
             COLOUR_SIDE,
             image::Rgb([c.0, c.1, c.2]),
@@ -240,36 +319,52 @@ pub(crate) fn refresh(
     let path = state.join(STILL);
     let stamp_path = state.join(STAMP);
     // The cheap look first (asked before each lock): the source by name
-    // and time against the stamp, and the still's own header. The still
-    // is only ever written whole (a rename), so its header is enough.
-    let quick = choose_as(t, cache, false);
-    // Kept as the stamp whatever the full look below takes, so a frame the
-    // full look passes over (cut short) is not looked at again until it
-    // changes.
-    let want = stamp(&t.name, &quick);
-    if std::fs::read_to_string(&stamp_path).is_ok_and(|s| s == want) && png_size(&path).is_some() {
+    // and time, and the file the still was made from, against the stamp,
+    // and the still's own header. The still is only ever written whole (a
+    // rename), so its header is enough.
+    let (quick, _) = choose_as(t, cache, false);
+    if std::fs::read_to_string(&stamp_path).is_ok_and(|s| stamp_holds(&s, &t.name, &quick))
+        && png_size(&path).is_some()
+    {
         return Ok(Made {
             path,
             source: quick,
             written: false,
         });
     }
-    let mut source = choose(t, cache);
-    let bytes = match png_of(&source) {
+    let (mut source, checked) = choose(t, cache);
+    let bytes = match png_of(&source, checked.as_deref()) {
         Ok(b) => b,
         Err(why) => {
             eprintln!("warning: {why}; the lock screen shows the theme's colour");
             source = Source::Colour(t.colors.base);
-            png_of(&source)?
+            png_of(&source, None)?
         }
     };
     write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    write(&stamp_path, want.as_bytes()).map_err(|e| format!("{}: {e}", stamp_path.display()))?;
+    let kept = stamp(&t.name, &quick, &source);
+    write(&stamp_path, kept.as_bytes()).map_err(|e| format!("{}: {e}", stamp_path.display()))?;
     Ok(Made {
         path,
         source,
         written: true,
     })
+}
+
+/// The still a lock screen may name: `<state>/still.png` when it is a PNG
+/// there (its header read), else none, so the lock screen shows the
+/// picture. `theme render` and `theme apply` both ask this, after `apply`
+/// made the still, so they say the same text (review on #416).
+pub(crate) fn usable(state: &Path) -> Option<PathBuf> {
+    let p = state.join(STILL);
+    png_size(&p).map(|_| p)
+}
+
+/// Throw away a still that could not be made again, and its stamp, so the
+/// lock screen shows the picture rather than another theme's frame.
+pub(crate) fn forget(state: &Path) {
+    let _ = std::fs::remove_file(state.join(STILL));
+    let _ = std::fs::remove_file(state.join(STAMP));
 }
 
 #[cfg(test)]
@@ -327,7 +422,7 @@ mod tests {
         // Another theme's frame is not this one's.
         png(&cache.path().join("lapis-512x288.png"), 512, 288, [0, 0, 0]);
         assert_eq!(
-            choose(&t, Some(cache.path())),
+            choose(&t, Some(cache.path())).0,
             Source::Cached(cache.path().join("night-128x72.png"))
         );
         // A link is never read.
@@ -338,7 +433,7 @@ mod tests {
         )
         .unwrap();
         assert!(!matches!(
-            choose(&t, Some(linked.path())),
+            choose(&t, Some(linked.path())).0,
             Source::Cached(_)
         ));
     }
@@ -350,7 +445,7 @@ mod tests {
         let cache = tempfile::tempdir().unwrap();
         let sunset = theme("sunset");
         png(&cache.path().join("sunset-64x36.png"), 64, 36, [1, 1, 1]);
-        let got = choose(&sunset, Some(cache.path()));
+        let got = choose(&sunset, Some(cache.path())).0;
         assert!(!matches!(got, Source::Cached(_)), "{got:?}");
         // Here, the installed pictures are not on disk: the colour.
         if sunset
@@ -359,6 +454,66 @@ mod tests {
         {
             assert_eq!(got, Source::Colour(sunset.colors.base));
         }
+    }
+
+    /// review on #416: the still is made from the bytes that were checked,
+    /// never the cached file read again (the shell rewrites it in place).
+    #[test]
+    fn the_still_is_the_bytes_that_were_checked() {
+        let t = theme("night");
+        let cache = tempfile::tempdir().unwrap();
+        let frame = cache.path().join("night-64x36.png");
+        png(&frame, 64, 36, [3, 4, 5]);
+        let whole = std::fs::read(&frame).unwrap();
+        let (source, bytes) = choose(&t, Some(cache.path()));
+        assert_eq!(source, Source::Cached(frame.clone()));
+        // The shell starts writing the frame again, in place.
+        std::fs::write(&frame, &whole[..whole.len() / 3]).unwrap();
+        assert_eq!(png_of(&source, bytes.as_deref()).unwrap(), whole);
+    }
+
+    /// review on #416: when the largest frame is cut short and a smaller
+    /// one is the still, a new smaller frame is still noticed.
+    #[test]
+    fn a_frame_used_in_place_of_a_cut_one_is_followed() {
+        let t = theme("night");
+        let cache = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let cut = cache.path().join("night-128x72.png");
+        png(&cut, 128, 72, [1, 1, 1]);
+        let bytes = std::fs::read(&cut).unwrap();
+        std::fs::write(&cut, &bytes[..bytes.len() / 2]).unwrap();
+        let small = cache.path().join("night-64x36.png");
+        png(&small, 64, 36, [10, 10, 10]);
+        let made = refresh(&t, Some(cache.path()), state.path(), &atomic).unwrap();
+        assert_eq!(made.source, Source::Cached(small.clone()));
+        assert!(
+            !refresh(&t, Some(cache.path()), state.path(), &atomic)
+                .unwrap()
+                .written
+        );
+        // The shell draws the small frame again (another moment).
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        png(&small, 64, 36, [200, 200, 200]);
+        let again = refresh(&t, Some(cache.path()), state.path(), &atomic).unwrap();
+        assert!(again.written);
+        let img = whole_png(&again.path, Some((64, 36))).unwrap();
+        assert_eq!(img.to_rgb8().get_pixel(0, 0).0, [200, 200, 200]);
+    }
+
+    /// review on #416: a lock screen names the still only when it is there;
+    /// a still that could not be made again is thrown away.
+    #[test]
+    fn only_a_still_that_is_there_is_named() {
+        let state = tempfile::tempdir().unwrap();
+        assert_eq!(usable(state.path()), None);
+        std::fs::create_dir(state.path().join(STILL)).unwrap();
+        assert_eq!(usable(state.path()), None, "a folder is no still");
+        std::fs::remove_dir(state.path().join(STILL)).unwrap();
+        png(&state.path().join(STILL), 4, 4, [0, 0, 0]);
+        assert_eq!(usable(state.path()), Some(state.path().join(STILL)));
+        forget(state.path());
+        assert_eq!(usable(state.path()), None);
     }
 
     #[test]

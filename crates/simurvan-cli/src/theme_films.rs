@@ -123,7 +123,44 @@ fn sets(t: &Theme) -> Vec<Set> {
 }
 
 /// Run `cmd` to its end within [`RUN_LIMIT`]; its standard output.
-fn run(mut cmd: Command) -> Result<Vec<u8>, String> {
+fn run(cmd: Command) -> Result<Vec<u8>, String> {
+    use std::io::Read as _;
+    run_with(cmd, |mut out| {
+        let mut b = Vec::new();
+        out.read_to_end(&mut b).map(|_| b)
+    })
+}
+
+/// The last `keep` whole frames of `size` bytes `r` gives, read as a
+/// stream: never more than `keep` frames held (review on #416).
+pub(crate) fn last_frames(
+    mut r: impl std::io::Read,
+    size: usize,
+    keep: usize,
+) -> std::io::Result<Vec<Vec<u8>>> {
+    let mut held: std::collections::VecDeque<Vec<u8>> = std::collections::VecDeque::new();
+    loop {
+        let mut frame = vec![0_u8; size];
+        let mut got = 0;
+        while got < size {
+            match r.read(&mut frame[got..])? {
+                0 => return Ok(held.into_iter().collect()),
+                n => got += n,
+            }
+        }
+        if held.len() == keep {
+            held.pop_front();
+        }
+        held.push_back(frame);
+    }
+}
+
+/// Run `cmd` to its end within [`RUN_LIMIT`], its standard output read by
+/// `read` on a thread of its own; what `read` made.
+fn run_with<T: Send + 'static>(
+    mut cmd: Command,
+    read: impl FnOnce(std::process::ChildStdout) -> std::io::Result<T> + Send + 'static,
+) -> Result<T, String> {
     use std::io::Read as _;
     let mut child = cmd
         .stdin(Stdio::null())
@@ -131,12 +168,9 @@ fn run(mut cmd: Command) -> Result<Vec<u8>, String> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| e.to_string())?;
-    let mut out = child.stdout.take().ok_or("no output")?;
+    let out = child.stdout.take().ok_or("no output")?;
     let mut err = child.stderr.take().ok_or("no output")?;
-    let reader = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        out.read_to_end(&mut b).map(|_| b)
-    });
+    let reader = std::thread::spawn(move || read(out));
     let err_reader = std::thread::spawn(move || {
         let mut s = String::new();
         let _ = err.read_to_string(&mut s);
@@ -172,6 +206,8 @@ struct Probe {
     video: bool,
     audio: bool,
     starts: Vec<f64>,
+    /// The container's length in seconds, when it says.
+    duration: Option<f64>,
 }
 
 fn probe(ff: &Ff, film: &Path) -> Result<Probe, String> {
@@ -180,7 +216,7 @@ fn probe(ff: &Ff, film: &Path) -> Result<Probe, String> {
         "-v",
         "error",
         "-show_entries",
-        "stream=codec_type,start_time:format=start_time",
+        "stream=codec_type,start_time:format=start_time,duration",
         "-of",
         "json",
     ])
@@ -200,38 +236,53 @@ fn probe(ff: &Ff, film: &Path) -> Result<Probe, String> {
         video: kind("video"),
         audio: kind("audio"),
         starts,
+        duration: num(&v["format"]["duration"]),
     })
 }
 
-/// Frames of `file` as RGB at [`W`]×[`H`]: the first (`last == false`), or
-/// the last two of its final seconds (`last == true`, fewer when there are
-/// fewer). A picture is one frame.
-fn frames(ff: &Ff, file: &Path, last: bool) -> Result<Vec<Vec<u8>>, String> {
+/// From how far into a film of `duration` seconds its last frames are
+/// read: its last three seconds; a short or unknown one from its start
+/// (`-sseof` past a film's start reads nothing at times, so it is never
+/// used).
+fn tail_from(duration: Option<f64>) -> Option<f64> {
+    duration.filter(|d| *d > 4.0).map(|d| d - 3.0)
+}
+
+/// Which frames [`frames`] reads.
+#[derive(Debug, Clone, Copy)]
+enum Which {
+    /// The first frame (a picture's only one).
+    First,
+    /// The last two, of a film this many seconds long when known.
+    Last(Option<f64>),
+}
+
+/// Frames of `file` as RGB at [`W`]×[`H`], as `which` says (the last two
+/// read as [`tail_from`] says; fewer when there are fewer).
+fn frames(ff: &Ff, file: &Path, which: Which) -> Result<Vec<Vec<u8>>, String> {
     let mut c = Command::new(&ff.ffmpeg);
     c.args(["-v", "error", "-nostdin"]);
-    if last {
-        c.args(["-sseof", "-3"]);
+    if let Which::Last(length) = which
+        && let Some(from) = tail_from(length)
+    {
+        c.args(["-ss", &format!("{from:.3}")]);
     }
     c.arg("-i").arg(file).args([
         "-an",
         "-vf",
         &format!("scale={W}:{H}:flags=area,format=rgb24"),
     ]);
-    if !last {
+    if matches!(which, Which::First) {
         c.args(["-frames:v", "1"]);
     }
     c.args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
-    let out = run(c)?;
     let size = (W * H * 3) as usize;
-    if out.len() < size {
+    let keep = if matches!(which, Which::First) { 1 } else { 2 };
+    let got = run_with(c, move |out| last_frames(out, size, keep))?;
+    if got.is_empty() {
         return Err("no frame could be read".to_owned());
     }
-    let all: Vec<Vec<u8>> = out.chunks_exact(size).map(<[u8]>::to_vec).collect();
-    Ok(if last {
-        all[all.len().saturating_sub(2)..].to_vec()
-    } else {
-        all[..1].to_vec()
-    })
+    Ok(got)
 }
 
 /// The mean difference per channel of two frames of one size, 0–255.
@@ -273,10 +324,12 @@ fn name(p: &Path) -> String {
 
 fn check_set(ff: &Ff, s: &Set, problems: &mut Vec<String>) {
     let label = &s.label;
+    let mut length = std::collections::HashMap::new();
     for film in s.intro.iter().chain(&s.looped) {
         match probe(ff, film) {
             Err(e) => problems.push(format!("{label}: {}: not read: {e}", name(film))),
             Ok(p) => {
+                length.insert(film.clone(), p.duration);
                 if !p.video {
                     problems.push(format!("{label}: {}: has no video stream", name(film)));
                 }
@@ -295,7 +348,8 @@ fn check_set(ff: &Ff, s: &Set, problems: &mut Vec<String>) {
             }
         }
     }
-    let first = |f: &Path| frames(ff, f, false).map(|mut v| v.remove(0));
+    let first = |f: &Path| frames(ff, f, Which::First).map(|mut v| v.remove(0));
+    let last = |f: &PathBuf| frames(ff, f, Which::Last(length.get(f).copied().flatten()));
     let Some(looped) = &s.looped else {
         return;
     };
@@ -306,7 +360,7 @@ fn check_set(ff: &Ff, s: &Set, problems: &mut Vec<String>) {
             return;
         }
     };
-    match frames(ff, looped, true) {
+    match last(looped) {
         Ok(end) => {
             let (ok, d) = seamless(&end, &loop_first);
             if !ok {
@@ -319,7 +373,7 @@ fn check_set(ff: &Ff, s: &Set, problems: &mut Vec<String>) {
         Err(e) => problems.push(format!("{label}: {}: {e}", name(looped))),
     }
     if let Some(intro) = &s.intro {
-        match frames(ff, intro, true) {
+        match last(intro) {
             Ok(end) => {
                 let (ok, d) = seamless(&end, &loop_first);
                 if !ok {
@@ -370,6 +424,16 @@ pub(crate) fn check(t: &Theme, ff: Option<&Ff>) -> Outcome {
     Outcome::Checked { films, problems }
 }
 
+/// Whether `theme check` may say a theme with this outcome is `ok`: only
+/// when its films were proven, or it has none (review on #416).
+pub(crate) fn ok_line(outcome: &Outcome) -> bool {
+    match outcome {
+        Outcome::None => true,
+        Outcome::Skipped => false,
+        Outcome::Checked { problems, .. } => problems.is_empty(),
+    }
+}
+
 /// The line `theme check` says for `name`'s films, and whether it failed.
 pub(crate) fn said(name: &str, outcome: &Outcome) -> (Option<String>, bool) {
     match outcome {
@@ -405,6 +469,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_end_of_a_film_is_read_from_its_last_seconds() {
+        assert_eq!(tail_from(None), None);
+        assert_eq!(tail_from(Some(1.0)), None);
+        assert_eq!(tail_from(Some(4.0)), None);
+        assert_eq!(tail_from(Some(10.0)), Some(7.0));
+    }
+
+    #[test]
     fn frames_compare_by_mean_difference() {
         let a = vec![10_u8; 12];
         let mut b = a.clone();
@@ -425,6 +497,36 @@ mod tests {
         assert!(seamless(&[f(40), f(50)], &f(60)).0);
         assert!(!seamless(&[f(48), f(50)], &f(90)).0);
         assert!(!seamless(&[], &f(1)).0);
+    }
+
+    /// review on #416: the end of a film is read as a stream and only the
+    /// last frames are held; a part frame at the end is no frame.
+    #[test]
+    fn only_the_last_frames_are_held() {
+        let stream: Vec<u8> = (1..=5_u8).flat_map(|f| vec![f; 4]).chain([9, 9]).collect();
+        let got = last_frames(std::io::Cursor::new(stream), 4, 2).unwrap();
+        assert_eq!(got, vec![vec![4; 4], vec![5; 4]]);
+        let one = last_frames(std::io::Cursor::new(vec![7_u8; 4]), 4, 2).unwrap();
+        assert_eq!(one, vec![vec![7; 4]]);
+        assert_eq!(
+            last_frames(std::io::Cursor::new(vec![1_u8; 3]), 4, 2).unwrap(),
+            Vec::<Vec<u8>>::new()
+        );
+    }
+
+    /// review on #416: films not checked never read as a theme that is ok.
+    #[test]
+    fn unchecked_films_are_not_ok() {
+        assert!(!ok_line(&Outcome::Skipped));
+        assert!(ok_line(&Outcome::None));
+        assert!(ok_line(&Outcome::Checked {
+            films: 1,
+            problems: vec![]
+        }));
+        assert!(!ok_line(&Outcome::Checked {
+            films: 1,
+            problems: vec!["x".into()]
+        }));
     }
 
     #[test]

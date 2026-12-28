@@ -42,13 +42,22 @@ fn film_ending(f: &str) -> Option<&'static str> {
         .find(|e| e.eq_ignore_ascii_case(ext))
 }
 
+/// `f`'s ending is one the wallpaper layer finds a film by: exactly one of
+/// [`VIDEO_EXTENSIONS`], in lowercase as it looks (ADR 0355), so a film
+/// carried is a film played (review on #416: `intro.MP4` was carried by
+/// install, dropped by a copy and never played).
+fn found_ending(f: &str) -> bool {
+    f.rsplit_once('.')
+        .is_some_and(|(_, ext)| VIDEO_EXTENSIONS.contains(&ext))
+}
+
 /// `<stem>.<film ending>` where the stem is a picture's stem as films are
 /// named for it (lowercase letters, digits and dashes, ADR 0355).
 fn stem_film(f: &str) -> bool {
     let Some((stem, _)) = f.rsplit_once('.') else {
         return false;
     };
-    film_ending(f).is_some()
+    found_ending(f)
         && !stem.is_empty()
         && stem.len() <= 48
         && stem.starts_with(|c: char| c.is_ascii_alphanumeric())
@@ -69,7 +78,7 @@ fn found_film(rel: &Path) -> bool {
     };
     match parts.as_slice() {
         [f] => {
-            film_ending(f).is_some()
+            found_ending(f)
                 && f.rsplit_once('.')
                     .is_some_and(|(s, _)| s == "intro" || s == "loop")
         }

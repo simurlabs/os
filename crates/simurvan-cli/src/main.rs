@@ -1838,12 +1838,13 @@ fn theme_check(only: Option<&str>) -> ExitCode {
         let issues = t.check();
         // A theme with films: proven gapless when ffmpeg is here, said to
         // be skipped when it is not, never ok unchecked (ADR 0357).
-        let (films, films_failed) = theme_films::said(
-            &name,
-            &theme_films::check(&t, ffmpeg.get_or_init(theme_films::Ff::find).as_ref()),
-        );
-        let mut text = if issues.is_empty() && !films_failed {
+        let outcome = theme_films::check(&t, ffmpeg.get_or_init(theme_films::Ff::find).as_ref());
+        let (films, films_failed) = theme_films::said(&name, &outcome);
+        let mut text = if issues.is_empty() && theme_films::ok_line(&outcome) {
             format!("{name}: ok\n")
+        } else if issues.is_empty() && !films_failed {
+            // Colours pass, films unchecked: said so, never `ok`.
+            format!("{name}: colours ok\n")
         } else if issues.is_empty() {
             failed = true;
             String::new()
@@ -2275,12 +2276,14 @@ fn person_texts(
     state: &Path,
     reduced: bool,
 ) -> Vec<(simurvan_theme::render::Target, String)> {
-    // Always the stable path, as `theme render` says it: the file is made
-    // here, again before each lock, and by `theme still`.
+    // The stable path once the still is made, as `theme render` then says
+    // it too; when it cannot be made, an old one is thrown away and the
+    // lock screen shows the picture, as before (review on #416).
     if let Err(why) = make_still(t, state) {
-        eprintln!("warning: the lock screen's still was not made: {why}");
+        eprintln!("warning: the lock screen's still was not made: {why}; it shows the picture");
+        theme_still::forget(state);
     }
-    let still = Some(state.join(theme_still::STILL).display().to_string());
+    let still = theme_still::usable(state).map(|p| p.display().to_string());
     simurvan_theme::render::Target::ALL
         .into_iter()
         .map(|target| {
@@ -2293,7 +2296,7 @@ fn person_texts(
 }
 
 /// This person's lock screen still, `$XDG_STATE_HOME/simurvan/still.png`
-/// (ADR 0357), when the state location is known.
+/// (ADR 0357), when it is there ([`theme_still::usable`]).
 fn lock_still_path() -> Option<String> {
     let env = |k| std::env::var_os(k).map(PathBuf::from);
     theme_apply::dirs(
@@ -2302,7 +2305,8 @@ fn lock_still_path() -> Option<String> {
         env("XDG_STATE_HOME"),
         env("HOME"),
     )
-    .map(|d| d.state.join(theme_still::STILL).display().to_string())
+    .and_then(|d| theme_still::usable(&d.state))
+    .map(|p| p.display().to_string())
 }
 
 /// Make the lock screen's still for `t` in `state` (ADR 0357).

@@ -1250,6 +1250,7 @@ dependencies = [
  "clap",
  "futures-lite",
  "image",
+ "libc",
  "serde",
  "serde_json",
  "sha2",

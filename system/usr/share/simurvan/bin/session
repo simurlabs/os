@@ -182,6 +182,23 @@ fi
 # Hyprland and the shell read the theme files when they start.
 [[ -n $theme_apply ]] && wait "$theme_apply"
 
+# The lock's word (ADR 0357; review on #416): "open" in
+# $XDG_RUNTIME_DIR/simurvan/lock-state before the shell starts, so its
+# watch has a file from the first lock on (a watch on a file missing when
+# the shell starts sees nothing). A lock screen up in another session of
+# this person (its guard holding lock-guard) keeps its word; a "locked"
+# left by a guard that was killed is cleared.
+lock_state_open() {
+    [[ -n ${XDG_RUNTIME_DIR:-} && -d $XDG_RUNTIME_DIR ]] || return 0
+    local run=$XDG_RUNTIME_DIR/simurvan
+    [[ -d $run ]] || mkdir -m 0700 -- "$run" 2>/dev/null || return 0
+    if [[ -e $run/lock-guard ]] && ! flock -n "$run/lock-guard" true 2>/dev/null; then
+        return 0
+    fi
+    printf 'open\n' >"$run/lock-state.tmp" 2>/dev/null && mv -f -- "$run/lock-state.tmp" "$run/lock-state"
+}
+lock_state_open
+
 run=(Hyprland)
 command -v start-hyprland >/dev/null && run=(start-hyprland)
 if command -v systemd-cat >/dev/null; then
