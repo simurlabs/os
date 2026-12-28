@@ -79,6 +79,38 @@ pub enum Background {
         /// The time in the loop whose frame is the still.
         still_at: f64,
     },
+    /// A film of the theme's own (ADR 0355): an `intro` played once, then a
+    /// `loop` played over and over, each a file inside the theme's folder
+    /// (`.mp4`, `.webm` or `.mkv`); at least one of them. Its still is
+    /// `path` (a picture, as for a still), else the base colour.
+    Video {
+        intro: Option<String>,
+        looped: Option<String>,
+        path: Option<String>,
+    },
+}
+
+/// The endings a theme's film may have (ADR 0355).
+pub const VIDEO_EXTENSIONS: [&str; 3] = ["mp4", "webm", "mkv"];
+
+/// A film path a manifest may name: relative, inside the theme's folder
+/// (no `..`, no leading `/`), plain parts, one of [`VIDEO_EXTENSIONS`].
+pub fn video_path_ok(p: &str) -> bool {
+    let Some((_, ext)) = p.rsplit_once('.') else {
+        return false;
+    };
+    VIDEO_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str())
+        && !p.starts_with('/')
+        && p.len() <= 200
+        && p.split('/').all(|part| {
+            !part.is_empty()
+                && part != "."
+                && part != ".."
+                && !part.starts_with('.')
+                && part
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        })
 }
 
 /// A built-in shader's declared parameters: name, lowest, highest, default.
@@ -450,16 +482,16 @@ fn read_background(r: &mut Reader, v: Option<&Value>) -> Background {
         return still;
     };
     let allowed = [
-        "kind", "path", "shader", "params", "intro", "period", "still_at",
+        "kind", "path", "shader", "params", "intro", "period", "still_at", "loop",
     ];
     let Some(o) = r.object(v, "background", &allowed) else {
         return still;
     };
     match r.string(o, "kind", "background.kind") {
         Some("still") => {
-            for k in ["shader", "params", "intro", "period", "still_at"] {
+            for k in ["shader", "params", "intro", "period", "still_at", "loop"] {
                 if o.contains_key(k) {
-                    r.err(&format!("background.{k}"), "is for a shader, not a still");
+                    r.err(&format!("background.{k}"), "is not for a still");
                 }
             }
             let path = match o.get("path") {
@@ -476,17 +508,67 @@ fn read_background(r: &mut Reader, v: Option<&Value>) -> Background {
             Background::Still { path }
         }
         Some("shader") => read_shader(r, o).unwrap_or(still),
+        Some("video") => read_video(r, o).unwrap_or(still),
         Some(_) => {
-            r.err("background.kind", "must be still or shader");
+            r.err("background.kind", "must be still, shader or video");
             still
         }
         None => still,
     }
 }
 
+fn read_video(r: &mut Reader, o: &Map<String, Value>) -> Option<Background> {
+    for k in ["shader", "params", "period", "still_at"] {
+        if o.contains_key(k) {
+            r.err(&format!("background.{k}"), "is for a shader, not a video");
+        }
+    }
+    let mut film = |key: &str| match o.get(key) {
+        None => None,
+        Some(Value::String(p)) if video_path_ok(p) => Some(p.clone()),
+        Some(_) => {
+            r.err(
+                &format!("background.{key}"),
+                format!(
+                    "must be a file inside the theme's folder ending in .{}, such as {key}.mp4",
+                    VIDEO_EXTENSIONS.join(", .")
+                ),
+            );
+            None
+        }
+    };
+    let intro = film("intro");
+    let looped = film("loop");
+    let path = match o.get("path") {
+        None => None,
+        Some(Value::String(p)) if still_path_ok(p) => Some(p.clone()),
+        Some(_) => {
+            r.err(
+                "background.path",
+                "must be wallpapers/<n>-<name>.jpg inside the theme's folder, such as wallpapers/1-forest.jpg",
+            );
+            None
+        }
+    };
+    if intro.is_none() && looped.is_none() {
+        if !o.contains_key("intro") && !o.contains_key("loop") {
+            r.err("background.loop", "a video needs an intro, a loop or both");
+        }
+        return None;
+    }
+    Some(Background::Video {
+        intro,
+        looped,
+        path,
+    })
+}
+
 fn read_shader(r: &mut Reader, o: &Map<String, Value>) -> Option<Background> {
     if o.contains_key("path") {
         r.err("background.path", "is for a still, not a shader");
+    }
+    if o.contains_key("loop") {
+        r.err("background.loop", "is for a video, not a shader");
     }
     let ids: Vec<&str> = SHADERS.iter().map(|s| s.id).collect();
     let id = r.string(o, "shader", "background.shader")?;
@@ -631,6 +713,23 @@ impl Manifest {
                 "period": period,
                 "still_at": still_at,
             }),
+            Background::Video {
+                intro,
+                looped,
+                path,
+            } => {
+                let mut b = json!({ "kind": "video" });
+                if let Some(p) = intro {
+                    b["intro"] = json!(p);
+                }
+                if let Some(p) = looped {
+                    b["loop"] = json!(p);
+                }
+                if let Some(p) = path {
+                    b["path"] = json!(p);
+                }
+                b
+            }
         };
         let colors: Map<String, Value> = self
             .colors

@@ -50,6 +50,10 @@ pub struct MotionInput {
     pub covered: bool,
     /// The session is locked, idle, or the screen is off.
     pub locked_or_idle: bool,
+    /// The person turned "Reduce on battery" off (ADR 0355): on battery
+    /// the wallpaper moves as on mains, and a low battery keeps it moving.
+    /// The power-saver profile still shows the still frame.
+    pub battery_full_motion: bool,
 }
 
 /// What the wallpaper does.
@@ -74,7 +78,8 @@ pub fn decide(p: &MotionPrefs, i: &MotionInput) -> MotionMode {
     if i.reduced_motion || i.still_chosen || i.power_saver {
         return MotionMode::Still;
     }
-    if i.on_battery
+    let battery_rules = i.on_battery && !i.battery_full_motion;
+    if battery_rules
         && i.battery_percent
             .is_some_and(|pct| pct < p.still_below_percent)
     {
@@ -83,7 +88,7 @@ pub fn decide(p: &MotionPrefs, i: &MotionInput) -> MotionMode {
     if i.covered {
         return MotionMode::Frozen;
     }
-    if i.on_battery {
+    if battery_rules {
         MotionMode::Moving {
             fps: p.battery_fps,
             scale: p.battery_scale,

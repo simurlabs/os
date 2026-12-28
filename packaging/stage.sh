@@ -56,7 +56,31 @@ install -Dm644 -- "$ROOT/packaging/repo.conf" "$share/config/repo.conf"
 install -Dm644 -- "$ROOT/installer/packages/base.txt" "$share/packages/base.txt"
 
 cp -r -- "$ROOT/shell" "$share/shell"
+# The moving wallpapers' shaders (ADR 0355), built here so nothing
+# compiles at login: shell/shaders/<id>.frag to <id>.frag.qsb beside it,
+# for every graphics API Qt may pick. The package build requires qsb
+# (SIMURVAN_REQUIRE_QSB=1, qt6-shadertools); a hand-built test system
+# without it gets no .qsb, and the wallpaper keeps its still.
+qsb=$(command -v qsb || command -v qsb6 || true)
+[[ -n $qsb || ! -x /usr/lib/qt6/bin/qsb ]] || qsb=/usr/lib/qt6/bin/qsb
+if [[ -n $qsb ]]; then
+    for f in "$share"/shell/shaders/*.frag; do
+        "$qsb" --glsl "100es,120,150" --hlsl 50 --msl 12 -o "$f.qsb" "$f" >/dev/null || die "qsb could not build ${f##*/}"
+    done
+elif [[ ${SIMURVAN_REQUIRE_QSB:-0} == 1 ]]; then
+    die "qsb not found (qt6-shadertools): the moving wallpapers' shaders cannot be built"
+fi
 install -d -- "$share/themes" "$share/nvim/themes"
+# Built-in themes with a theme.json (ADR 0355) first, so the theme files
+# rendered below read this package's copy, never one installed on the
+# build machine.
+for j in "$ROOT"/themes/*/theme.json; do
+    [[ -e $j ]] || continue
+    t=${j%/theme.json}
+    t=${t##*/}
+    install -Dm644 -- "$j" "$share/themes/$t/theme.json"
+done
+export SIMURVAN_SHARE_THEMES=$share/themes
 for t in night porcelain lapis soar calm sunrise lagoon valley dawn sunset; do
     "$BIN" theme render quickshell --theme "$t" --output "$share/themes/$t.json"
     # Simurvan's Neovim (ADR 0235) before the person's first theme apply

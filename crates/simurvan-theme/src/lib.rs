@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 pub mod apps;
+pub mod background;
 pub mod generate;
 pub mod install;
 pub mod manifest;
@@ -956,8 +957,26 @@ impl Theme {
             });
         }
         t.pictures = read_pictures(folder)?;
-        if let Some(manifest::Background::Still { path: Some(p) }) =
+        // A video's films must be in the folder, as its still must be
+        // (ADR 0355); a missing one is the manifest's mistake, said.
+        if let Some(manifest::Background::Video { intro, looped, .. }) =
             t.manifest.as_ref().map(|m| &m.background)
+        {
+            for (key, film) in [("intro", intro), ("loop", looped)] {
+                if let Some(f) = film
+                    && !background::inside(folder, &folder.join(f))
+                {
+                    return Err(ThemeError::Manifest {
+                        path: file.display().to_string(),
+                        errors: format!("background.{key}: {f} is not in the theme's folder"),
+                    });
+                }
+            }
+        }
+        if let Some(
+            manifest::Background::Still { path: Some(p) }
+            | manifest::Background::Video { path: Some(p), .. },
+        ) = t.manifest.as_ref().map(|m| &m.background)
         {
             let first = folder.join(p).display().to_string();
             if !std::fs::symlink_metadata(&first).is_ok_and(|m| m.is_file()) {
@@ -1111,8 +1130,11 @@ impl Theme {
         // A manifest's still with no path is the base colour (ADR 0354):
         // the folder's pictures stay the theme's (a copy keeps them, the
         // Appearance page can still choose one), but none is its own.
-        if let Some(manifest::Background::Still { path: None }) =
-            self.manifest.as_ref().map(|m| &m.background)
+        // A video's still is chosen the same way (ADR 0355).
+        if let Some(
+            manifest::Background::Still { path: None }
+            | manifest::Background::Video { path: None, .. },
+        ) = self.manifest.as_ref().map(|m| &m.background)
         {
             return None;
         }
@@ -1495,8 +1517,12 @@ mod tests {
             );
             for e in std::fs::read_dir(&folder).unwrap().filter_map(Result::ok) {
                 let f = e.file_name().to_string_lossy().into_owned();
+                // theme.json only for a built-in that has one embedded
+                // (ADR 0355), so the installed and built-in copies agree.
+                let manifest = f == manifest::MANIFEST_FILE
+                    && background::BUILTIN_MANIFESTS.iter().any(|(b, _)| *b == n);
                 assert!(
-                    ["colors.toml", "wallpapers", "preview.png"].contains(&f.as_str()),
+                    manifest || ["colors.toml", "wallpapers", "preview.png"].contains(&f.as_str()),
                     "themes/{n}/{f} is not part of a theme"
                 );
             }

@@ -41,7 +41,7 @@ pub const BASE_KERNEL: [&str; 5] = [
 
 /// The rest of what is installed besides `installer/packages/base.txt`,
 /// after [`BASE_KERNEL`] and the CPU's microcode ([`base_packages`]).
-pub const BASE_TOOLS: [&str; 28] = [
+pub const BASE_TOOLS: [&str; 30] = [
     "btrfs-progs",
     "dosfstools",
     "cryptsetup",
@@ -76,6 +76,12 @@ pub const BASE_TOOLS: [&str; 28] = [
     // base.txt, until the aarch64 lock carries it (ADR 0224); the Firmware
     // panel says so where it is missing.
     "fwupd",
+    // A theme's own film as its moving wallpaper (ADR 0355): QtMultimedia
+    // and its FFmpeg backend (hardware decoding through VA-API where there
+    // is one). Here, not in base.txt, until the aarch64 lock carries them;
+    // without them the wallpaper shows the theme's still.
+    "qt6-multimedia",
+    "qt6-multimedia-ffmpeg",
     // The terminal (ADR 0220): Tab completion for commands' options, and
     // which package has a program not installed (pkgfile; its list is
     // refreshed daily by pkgfile-update.timer). Here, not in base.txt,

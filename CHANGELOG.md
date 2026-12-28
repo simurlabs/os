@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (moving backgrounds; ADR 0355)
+- Night, Porcelain and Lapis now have moving backgrounds: silk ribbons (Night), turning porcelain stars (Porcelain) and a lapis night sky with saffron dust (Lapis). Each comes in with a short intro when you log in or switch themes, then loops seamlessly.
+- They are gentle on power: 15 frames a second at half resolution, 5 at a third on battery, a still picture under 20 % battery or with the power saver, frozen behind a fullscreen or tiled window, stopped when you are away. Reduce motion shows the still picture. Settings: `motion` (`moving` or `still`) and `reduce_on_battery` in `~/.config/simurvan/wallpaper.json`.
+- Your own theme can play a film: put `intro.mp4` and/or `loop.mp4` (or `.webm`, `.mkv`) in its folder, or `backgrounds/loops/<picture>.mp4` for one picture, and apply it. If the film cannot play, the still picture shows.
+
 ### Added (theme.json v1 and your theme over a built-in one; ADR 0354)
 - A theme folder may hold `theme.json`: a versioned manifest with three seed colours, any colour by hand, a still background or one of Simurvan's own moving backgrounds with checked settings, and motion defaults. Every mistake is named by its field (`background.params.speed: must be 0.25–2`), and text must read at 7:1. `colors.toml` themes keep working.
 - Your theme can now have a built-in's name, such as `~/.config/simurvan/themes/night/`, and is worn in its place ("yours, over Night"). If it is broken, the built-in one is worn and the reason is said, never a broken desktop.

@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "name": "night",
+  "display_name": "Night",
+  "version": "1.0.0",
+  "author": "Simurvan",
+  "variant": "dark",
+  "seed": {
+    "accent": "#D9B66C",
+    "base": "#14171D",
+    "text": "#ECE6D8"
+  },
+  "colors": {
+    "base": "#14171D",
+    "surface": "#1A1D24",
+    "raised": "#222630",
+    "border": "#323745",
+    "text": "#ECE6D8",
+    "subtext": "#C2BCAE",
+    "muted": "#9A9588",
+    "accent": "#D9B66C",
+    "accent_soft": "#3A3324",
+    "turquoise": "#5FC4B8",
+    "success": "#7CCB8E",
+    "warning": "#E8B35A",
+    "danger": "#EC9A79"
+  },
+  "background": {
+    "kind": "shader",
+    "shader": "abrisham-silk",
+    "params": {
+      "speed": 1.0,
+      "ribbons": 4.0,
+      "glow": 0.5
+    },
+    "intro": {
+      "style": "unfurl",
+      "seconds": 2.4
+    },
+    "period": 40.0,
+    "still_at": 16.0
+  },
+  "motion": {
+    "fps": 15,
+    "scale": 0.5,
+    "battery_fps": 5,
+    "battery_scale": 0.3333333333333333,
+    "still_below_percent": 20
+  }
+}

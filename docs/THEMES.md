@@ -227,6 +227,45 @@ A theme folder may hold `theme.json` beside, or instead of, `colors.toml`
 Every mistake is named by its field, such as
 `background.params.speed: must be 0.25–2`.
 
+### A moving background: a shader's settings, or a film of your own (ADR 0355)
+
+Night, Porcelain and Lapis move: their `theme.json` names
+`abrisham-silk`, `chini-tiles` and `lajvard-night`. To change how one
+moves, copy its `theme.json` into a theme of your own with the same
+name, which is worn over the built-in (`mkdir -p
+~/.config/simurvan/themes/night && cp
+/usr/share/simurvan/themes/night/theme.json ~/.config/simurvan/themes/night/`),
+then set its shader's params, `intro.seconds` (or `"style": "none"` for
+no intro) or `motion`, for example a calmer Night:
+
+```json
+"background": { "kind": "shader", "shader": "abrisham-silk",
+  "params": { "speed": 0.6, "ribbons": 3, "glow": 0.3 },
+  "intro": { "style": "unfurl", "seconds": 2.4 }, "period": 40, "still_at": 16 },
+"motion": { "fps": 12, "scale": 0.5 }
+```
+
+A film needs no settings at all. Put it in your theme's folder and apply
+the theme (`simurvan theme set <name>`):
+
+- `intro.mp4` plays once when you log in or switch to the theme, then
+  `loop.mp4` plays over and over (`.webm` and `.mkv` work too; either one
+  alone works). Make the loop's last frame meet its first.
+- For one picture only: `backgrounds/intros/<stem>.mp4` and
+  `backgrounds/loops/<stem>.mp4`, where `<stem>` is the picture's name
+  without its number: `wallpapers/1-forest.jpg` is `forest`. The film of
+  the picture shown wins over the theme's own.
+- Or name them: `"background": { "kind": "video", "intro":
+  "films/dawn.mp4", "loop": "films/sea.webm", "path":
+  "wallpapers/1-sea.jpg" }`. Named files must be in the folder; `path` is
+  the still.
+
+Films are muted, play with hardware decoding where there is one, pause
+behind a fullscreen or tiled window, and show the still picture on
+battery, with the power saver, with Reduce motion or `"motion": "still"`
+in `~/.config/simurvan/wallpaper.json`, and whenever a film cannot play.
+Keep them short and small: they live in your folder, not in Simurvan.
+
 ### Your theme over a built-in one
 
 A folder of yours with a built-in's name (`~/.config/simurvan/themes/night/`)

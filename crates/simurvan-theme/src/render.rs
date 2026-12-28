@@ -381,6 +381,10 @@ fn quickshell(t: &Theme) -> String {
     // The theme's picture, a full path, or "" (the base colour; ADR 0231).
     let wallpaper = t.wallpaper_path().unwrap_or_default();
     let _ = writeln!(s, "  \"wallpaper\": {},", json_string(&wallpaper));
+    // What the wallpaper layer draws and how it moves (ADR 0355).
+    let (background, motion) = crate::background::plan(t).to_json();
+    let _ = writeln!(s, "  \"background\": {background},");
+    let _ = writeln!(s, "  \"motion\": {motion},");
     let _ = writeln!(s, "  \"colors\": {{");
     for (i, (k, v)) in pairs.iter().enumerate() {
         let comma = if i + 1 < pairs.len() { "," } else { "" };

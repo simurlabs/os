@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "name": "porcelain",
+  "display_name": "Porcelain",
+  "version": "1.0.0",
+  "author": "Simurvan",
+  "variant": "light",
+  "seed": {
+    "accent": "#1D44C2",
+    "base": "#F6F3EC",
+    "text": "#13203F"
+  },
+  "colors": {
+    "base": "#F6F3EC",
+    "surface": "#FFFDF8",
+    "raised": "#ECEFF5",
+    "border": "#D6DCE8",
+    "text": "#13203F",
+    "subtext": "#46536E",
+    "muted": "#5D6785",
+    "accent": "#1D44C2",
+    "accent_soft": "#DCE6FB",
+    "turquoise": "#0A6E6D",
+    "success": "#23774A",
+    "warning": "#9A5B00",
+    "danger": "#B3261E"
+  },
+  "background": {
+    "kind": "shader",
+    "shader": "chini-tiles",
+    "params": {
+      "speed": 1.0,
+      "sheen": 0.5,
+      "breathe": 0.5
+    },
+    "intro": {
+      "style": "draw",
+      "seconds": 2.4
+    },
+    "period": 60.0,
+    "still_at": 20.0
+  },
+  "motion": {
+    "fps": 15,
+    "scale": 0.75,
+    "battery_fps": 5,
+    "battery_scale": 0.3333333333333333,
+    "still_below_percent": 20
+  }
+}

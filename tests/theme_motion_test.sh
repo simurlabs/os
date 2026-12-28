@@ -1,0 +1,253 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016  # literal $ in the node script
+# ADR 0355: moving backgrounds.
+#   1. The decision, under node: shell/services/MotionLogic.js decide()
+#      against tests/data/motion_decide.json, the table the Rust
+#      motion::decide is held to too (one rule, two languages); films on
+#      battery, coverage, stems, the films chosen for a picture, pacing.
+#   2. The built-in manifests: valid JSON, Saman's mapping (lapis →
+#      lajvard-night, porcelain → chini-tiles, night → abrisham-silk), every
+#      shader id has its .frag, and (when qsb is here) every .frag builds.
+#   3. Films through the binary (SIMURVAN_BIN, when built): a theme of
+#      one's own with intro.mp4/loop.webm, a stem-matched film and an
+#      explicit manifest, rendered for the shell.
+#   4. The wiring, read as text: Timer pacing (no NumberAnimation on the
+#      time), layer.textureSize, the still fallback, the pause bindings,
+#      QtMultimedia only through a Loader, the still cache path.
+#   5. Packaging: theme.json and .qsb installed, qsb required by the
+#      package, QtMultimedia in the base set.
+set -uo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+command -v node >/dev/null || { echo "missing: node"; exit 1; }
+PASS=0 FAIL=0
+check() { # check <name> <cmd...>
+    local name=$1
+    shift
+    if "$@" >/dev/null 2>&1; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL %s\n' "$name"; fi
+}
+tally() {
+    local line
+    while IFS= read -r line; do
+        case $line in
+            "PASS "*) PASS=$((PASS + 1)) ;;
+            *) FAIL=$((FAIL + 1)); printf '%s\n' "$line" ;;
+        esac
+    done
+}
+LOGIC=$ROOT/shell/services/MotionLogic.js
+TABLE=$ROOT/tests/data/motion_decide.json
+
+# ---- 1. The decision, under node ------------------------------------
+tally < <(node - "$LOGIC" "$TABLE" <<'EOF'
+const fs = require("fs"), vm = require("vm");
+const ok = (name, cond) => console.log((cond ? "PASS " : "FAIL ") + name);
+let src;
+try { src = fs.readFileSync(process.argv[2], "utf8"); }
+catch (e) { console.log("FAIL cannot read MotionLogic.js"); process.exit(0); }
+const ctx = {};
+vm.createContext(ctx);
+try { vm.runInContext(src.replace(/^\.pragma library\s*$/m, ""), ctx); }
+catch (e) { console.log("FAIL cannot load MotionLogic.js: " + e); process.exit(0); }
+const t = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
+ok("the table has its cases", t.cases.length >= 15);
+for (const c of t.cases) {
+    const got = ctx.decide(c.prefs || t.prefs, c.input);
+    const w = c.want;
+    let same = got.mode === w.mode;
+    if (same && w.mode === "moving")
+        same = got.fps === w.fps && Math.abs(got.scale - w.scale) < 1e-9;
+    ok("table: " + c.name + " (got " + JSON.stringify(got) + ")", same);
+}
+const P = ctx.prefs({});
+ok("defaults: 15 fps, 1/2, battery 5 fps 1/3, still under 20",
+   P.fps === 15 && P.scale === 0.5 && P.battery_fps === 5 && Math.abs(P.battery_scale - 1 / 3) < 1e-9 && P.still_below_percent === 20);
+ok("fps held to 30 at most", ctx.prefs({ fps: 60 }).fps === 30);
+ok("Chini's 0.75 kept", ctx.prefs({ scale: 0.75 }).scale === 0.75);
+// Films on battery show their still; on mains they play; frozen stays.
+const bat = { on_battery: true, battery_percent: 80 };
+ok("a film on battery: still", ctx.forFilm(ctx.decide(P, bat), bat).mode === "still");
+ok("a film on mains: moving", ctx.forFilm(ctx.decide(P, {}), {}).mode === "moving");
+const full = { on_battery: true, battery_percent: 80, battery_full_motion: true };
+ok("a film on battery with Reduce on battery off: moving", ctx.forFilm(ctx.decide(P, full), full).mode === "moving");
+ok("a covered film: frozen", ctx.forFilm(ctx.decide(P, { covered: true }), {}).mode === "frozen");
+// Coverage: tiled windows over 97 % of the screen cover it.
+ok("coverage: two halves cover", ctx.covered(false, [{ x: 0, y: 0, w: 960, h: 1080 }, { x: 960, y: 0, w: 960, h: 1080 }], 1920, 1080));
+ok("coverage: gaps of 10 px still cover", ctx.covered(false, [{ x: 10, y: 10, w: 1900, h: 1060 }], 1920, 1080));
+ok("coverage: one half does not", !ctx.covered(false, [{ x: 0, y: 0, w: 960, h: 1080 }], 1920, 1080));
+ok("coverage: fullscreen covers", ctx.covered(true, [], 1920, 1080));
+ok("coverage: clipped to the screen", ctx.coverage([{ x: -100, y: -100, w: 5000, h: 5000 }], 1920, 1080) === 1);
+ok("coverage: no screen size is 0", ctx.coverage([{ x: 0, y: 0, w: 10, h: 10 }], 0, 0) === 0);
+// Stems as the backend names them.
+ok("stem: 1-forest.jpg is forest", ctx.stem("/x/wallpapers/1-forest.jpg") === "forest");
+ok("stem: 12-sea-cliff.jpg is sea-cliff", ctx.stem("/x/12-sea-cliff.jpg") === "sea-cliff");
+ok("stem: an installed forest.jpg is forest", ctx.stem("/usr/share/simurvan/wallpapers/forest.jpg") === "forest");
+// The films chosen for the picture shown.
+const bg = { kind: "video", films: { intro: "/t/intro.mp4", loop: "/t/loop.mp4" },
+             films_by_stem: { forest: { intro: "", loop: "/t/backgrounds/loops/forest.mp4" } } };
+ok("films: the picture's own first", ctx.films(bg, "/t/wallpapers/1-forest.jpg").loop === "/t/backgrounds/loops/forest.mp4");
+ok("films: ... its intro only when it has one", ctx.films(bg, "/t/wallpapers/1-forest.jpg").intro === "");
+ok("films: else the theme's own", ctx.films(bg, "/t/wallpapers/2-sea.jpg").intro === "/t/intro.mp4");
+ok("films: none for a shader", ctx.films({ kind: "shader", shader: "chini-tiles" }, "") === null);
+ok("kind: video with no film for this picture and none of its own is still",
+   ctx.kind({ kind: "video", films: { intro: "", loop: "" }, films_by_stem: { sea: { loop: "/s.mp4" } } }, "/t/1-forest.jpg") === "still");
+ok("kind: shader", ctx.kind({ kind: "shader", shader: "lajvard-night" }, "") === "shader");
+ok("kind: nothing is still", ctx.kind(undefined, "") === "still");
+// Intro and pacing.
+ok("intro: half way", Math.abs(ctx.introAt(1.2, 2.4) - 0.5) < 1e-9);
+ok("intro: none is done at once", ctx.introAt(0, 0) === 1);
+// Greptile on #415: intro style "none" skips the intro.
+ok("intro style none: 0 s", ctx.introSeconds({ intro_style: "none", intro_seconds: 2.4 }) === 0);
+ok("intro style kindle: its seconds", ctx.introSeconds({ intro_style: "kindle", intro_seconds: 2.4 }) === 2.4);
+ok("intro: missing is 2.4 s", ctx.introSeconds({}) === 2.4);
+ok("advance: 1/15 s at speed 1", Math.abs(ctx.advance(0, 1 / 15, 1, 48, false, 15) - 1 / 15) < 1e-9);
+ok("advance: wraps at the period once the intro is over", ctx.advance(47.99, 0.05, 1, 48, true, 15) < 0.1);
+ok("advance: a suspend moves at most two frames", ctx.advance(10, 3600, 1, 48, true, 15) <= 10 + 2 / 15 + 1e-9);
+ok("advance: speed doubles the step", Math.abs(ctx.advance(0, 0.1, 2, 48, true, 15) - 0.2) < 1e-9);
+ok("still file", ctx.stillFile("/h/.cache/simurvan/still", "lapis", 1920, 1080) === "/h/.cache/simurvan/still/lapis-1920x1080.png");
+EOF
+)
+
+# ---- 2. Built-in manifests and shaders --------------------------------
+SHADERS=$ROOT/shell/shaders
+for pair in lapis:lajvard-night porcelain:chini-tiles night:abrisham-silk; do
+    t=${pair%%:*} s=${pair#*:}
+    j=$ROOT/themes/$t/theme.json
+    check "themes/$t/theme.json is JSON" node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$j"
+    check "themes/$t wears $s" node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.exit(m.name===process.argv[2]&&m.background.kind==="shader"&&m.background.shader===process.argv[3]&&m.background.intro.seconds===2.4&&m.motion.fps===15?0:1)' "$j" "$t" "$s"
+    check "the $s shader's source is there" test -s "$SHADERS/$s.frag"
+    check "  ... and is GLSL 440 for qsb" grep -q '^#version 440' "$SHADERS/$s.frag"
+    check "  ... reads the shell's uniforms" grep -q 'uniform buf' "$SHADERS/$s.frag"
+    check "  ... the theme.json is embedded" grep -qF "themes/$t/theme.json" "$ROOT/crates/simurvan-theme/src/background.rs"
+    check "  ... the Rust allow-list has $s" grep -qF "id: \"$s\"" "$ROOT/crates/simurvan-theme/src/manifest.rs"
+done
+check "porcelain draws Chini at 3/4" node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.exit(m.motion.scale===0.75?0:1)' "$ROOT/themes/porcelain/theme.json"
+nfrag=$(find "$SHADERS" -name '*.frag' | wc -l)
+check "one .frag per shader id, none else (got $nfrag)" test "$nfrag" -eq 3
+QSB=$(command -v qsb || command -v qsb6 || true)
+[[ -n $QSB || ! -x /usr/lib/qt6/bin/qsb ]] || QSB=/usr/lib/qt6/bin/qsb
+if [[ -n $QSB ]]; then
+    tmp=$(mktemp -d)
+    for f in "$SHADERS"/*.frag; do
+        check "qsb builds ${f##*/}" "$QSB" --glsl "100es,120,150" --hlsl 50 --msl 12 -o "$tmp/${f##*/}.qsb" "$f"
+    done
+    rm -rf -- "$tmp"
+else
+    echo "SKIP qsb not here: the shaders are built by the package (qt6-shadertools)"
+fi
+check "no .qsb committed (built at package time)" test -z "$(cd "$ROOT" && git ls-files 'shell/shaders/*.qsb')"
+
+# ---- 3. Films through the binary --------------------------------------
+BIN=${SIMURVAN_BIN:-$ROOT/target/debug/simurvan}
+if [[ -x $BIN ]]; then
+    home=$(mktemp -d)
+    own=$home/.config/simurvan/themes
+    mk() { # mk NAME BACKGROUND_JSON
+        mkdir -p "$own/$1"
+        node -e 'const fs=require("fs"); const m=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); m.name=process.argv[2]; m.display_name="Mine"; m.background=JSON.parse(process.argv[3]); fs.writeFileSync(process.argv[4], JSON.stringify(m));' \
+            "$ROOT/themes/night/theme.json" "$1" "$2" "$own/$1/theme.json"
+    }
+    render() { HOME=$home XDG_CONFIG_HOME=$home/.config SIMURVAN_SHARE_THEMES=$home/none "$BIN" theme render quickshell --theme "$1" 2>/dev/null; }
+    field() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s); console.log(eval("v."+process.argv[1]));})' "$1"; }
+    mk films '{"kind":"shader","shader":"abrisham-silk"}'
+    check "own shader theme renders a shader" test "$(render films | field background.kind)" = shader
+    : >"$own/films/intro.mp4"
+    : >"$own/films/loop.webm"
+    check "intro.mp4 + loop.webm are found: video" test "$(render films | field background.kind)" = video
+    check "  ... the intro's full path" test "$(render films | field background.films.intro)" = "$own/films/intro.mp4"
+    check "  ... the loop's full path" test "$(render films | field background.films.loop)" = "$own/films/loop.webm"
+    mk stems '{"kind":"still","path":"wallpapers/1-forest.jpg"}'
+    mkdir -p "$own/stems/wallpapers" "$own/stems/backgrounds/loops"
+    : >"$own/stems/wallpapers/1-forest.jpg"
+    : >"$own/stems/backgrounds/loops/forest.mkv"
+    check "backgrounds/loops/<stem>.mkv is matched to its picture" \
+        test "$(render stems | field 'background.films_by_stem.forest.loop')" = "$own/stems/backgrounds/loops/forest.mkv"
+    mk named '{"kind":"video","loop":"films/sea.mp4"}'
+    mkdir -p "$own/named/films"
+    : >"$own/named/films/sea.mp4"
+    : >"$own/named/loop.mp4"
+    check "a film named in theme.json wins" test "$(render named | field background.films.loop)" = "$own/named/films/sea.mp4"
+    check "the built-in lapis renders lajvard-night" test "$(render lapis | field background.shader)" = lajvard-night
+    check "  ... with its motion numbers" test "$(render lapis | field motion.battery_fps)" = 5
+    rm -rf -- "$home"
+else
+    echo "SKIP no simurvan binary: films through the binary (set SIMURVAN_BIN)"
+fi
+
+# ---- 4. The wiring, as text --------------------------------------------
+MW=$ROOT/shell/bar/MovingWallpaper.qml
+WP=$ROOT/shell/bar/Wallpaper.qml
+MQ=$ROOT/shell/services/Motion.qml
+FILM=$ROOT/shell/bar/MovingFilm.qml
+check "the wallpaper holds the moving layer" grep -q 'MovingWallpaper {' "$WP"
+check "  ... over the picture, which stays as the still" grep -q 'Image {' "$WP"
+check "frames are paced by a Timer" grep -q 'id: pacing' "$MW"
+check "  ... at the decision's fps" grep -q 'interval: Math.round(1000 / Math.max(1, root.decision.fps' "$MW"
+check "  ... and only while moving and seen" grep -q 'running: root.visible && root.moving' "$MW"
+check "no NumberAnimation drives the time" bash -c '! grep -qE "NumberAnimation[^}]*(time|intro)" "$1" && ! grep -q "on time" "$1"' _ "$MW"
+check "drawn into a smaller layer (textureSize)" grep -q 'layer.textureSize: Qt.size(Math.max(1, Math.round(root.width \* root.drawScale))' "$MW"
+check "the precompiled .qsb is loaded" grep -q 'fragmentShader: Qt.resolvedUrl("../shaders/" + root.bg.shader + ".frag.qsb")' "$MW"
+check "a shader that fails leaves the still" grep -q 'ShaderEffect.Error' "$MW"
+check "  ... shown only once compiled" grep -q 'item.status === ShaderEffect.Compiled' "$MW"
+check "the intro uniform" grep -q 'intro: Logic.introAt(root.introElapsed, root.introSeconds)' "$MW"
+check "the intro on a theme switch" grep -q 'onThemeNameChanged: restart()' "$MW"
+check "still: the frame at still_at" grep -q 'root.time = root.stillAt' "$MW"
+check "the still cache path" grep -q '/simurvan/still"' "$MW"
+check "  ... named <theme>-<W>x<H>.png" grep -q 'Logic.stillFile(root.stillDir, root.themeName, root.width, root.height)' "$MW"
+check "QtMultimedia only through a Loader" bash -c '! grep -q "import QtMultimedia" "$1" && grep -q "source: active ? \"MovingFilm.qml\"" "$1"' _ "$MW"
+# Greptile on #415: a new film clears an earlier failure and keeps a pause.
+check "a new film clears the failure" grep -q 'function reset()' "$FILM"
+check "  ... called when intro or loop change" bash -c 'grep -q "onIntroChanged: root.reset()" "$1" && grep -q "onLoopChanged: root.reset()" "$1"' _ "$FILM"
+check "  ... and plays only when not paused" grep -q 'if (!root.paused)' "$FILM"
+# Greptile on #415: the still is drawn by its own shader, never by moving
+# the live one, and the cache is tried again until it is saved.
+check "the still is grabbed from its own shader" grep -q 'id: stillShot' "$MW"
+check "  ... the live time is never moved for it" bash -c '! grep -q "keepTime" "$1"' _ "$MW"
+check "  ... the cache timer repeats until saved" grep -q 'repeat: true // until saved' "$MW"
+check "intro seconds follow the style" grep -q 'Logic.introSeconds(root.bg)' "$MW"
+check "a film is muted (no audio output)" grep -q 'audioOutput: null' "$FILM"
+check "  ... loops after its intro" grep -q 'MediaPlayer.Infinite' "$FILM"
+check "  ... pauses when frozen" grep -q 'item.paused = Qt.binding(() => root.decision.mode !== "moving")' "$MW"
+check "  ... and fails to the still" grep -q 'root.failed = true' "$FILM"
+check "films use the film decision (still on battery)" grep -q 'Motion.filmDecision(root.screen)' "$MW"
+check "Motion decides through MotionLogic.decide" grep -q 'Logic.decide(root.prefs, root.input(screen))' "$MQ"
+check "  ... power saver from Status" grep -q 'Status.powerProfile === "power-saver"' "$MQ"
+check "  ... idle from the compositor" grep -q 'IdleMonitor' "$MQ"
+check "  ... fullscreen per screen" grep -q 'ws.hasFullscreen' "$MQ"
+check "  ... reduce motion" grep -q 'reduced_motion: Theme.reducedMotion' "$MQ"
+check "  ... the settings: Motion and Reduce on battery" bash -c 'grep -q "root.settings.motion === \"still\"" "$1" && grep -q "reduce_on_battery !== false" "$1"' _ "$MQ"
+check "  ... starts no program" bash -c '! grep -q "Process" "$1"' _ "$MQ"
+check "the wallpaper section is a layer" grep -q 'Section { id: wallpaperSection; name: "wallpaper" }' "$ROOT/shell/services/Layers.qml"
+check "  ... its system defaults: moving, reduce on battery" node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.exit(m.motion==="moving"&&m.reduce_on_battery===true?0:1)' "$ROOT/shell/settings/wallpaper.json"
+check "the Rust decision says it shares the table" grep -q 'motion_decide.json' "$ROOT/crates/simurvan-theme/tests/motion_background.rs"
+
+# ---- 5. Packaging -------------------------------------------------------
+STAGE=$ROOT/packaging/stage.sh
+check "stage installs each theme.json" grep -qF 'install -Dm644 -- "$j" "$share/themes/$t/theme.json"' "$STAGE"
+check "stage renders from its own copies" grep -qF 'export SIMURVAN_SHARE_THEMES=$share/themes' "$STAGE"
+check "stage builds every .frag to .qsb" grep -qF '"$qsb" --glsl "100es,120,150" --hlsl 50 --msl 12 -o "$f.qsb" "$f"' "$STAGE"
+check "the package requires qsb" grep -qF 'SIMURVAN_REQUIRE_QSB=1 "$(_src)/packaging/stage.sh"' "$ROOT/packaging/simurvan/PKGBUILD"
+check "  ... installed for the build (makepkg runs --nodeps)" grep -qF 'pacman --config "$PACMAN_CONF" -S --needed --noconfirm qt6-shadertools' "$ROOT/packaging/build-packages.sh"
+check "  ... and makes with qt6-shadertools" grep -q 'makedepends=(.*qt6-shadertools' "$ROOT/packaging/simurvan/PKGBUILD"
+check "QtMultimedia in the base set" grep -qF '"qt6-multimedia",' "$ROOT/crates/simurvan-system/src/baseline.rs"
+check "  ... with its FFmpeg backend" grep -qF '"qt6-multimedia-ffmpeg",' "$ROOT/crates/simurvan-system/src/baseline.rs"
+if [[ -x $BIN ]]; then
+    dest=$(mktemp -d)
+    if bash "$STAGE" "$dest" "$BIN" >/dev/null 2>&1; then
+        for t in night porcelain lapis; do
+            check "staged /usr/share/simurvan/themes/$t/theme.json" test -s "$dest/usr/share/simurvan/themes/$t/theme.json"
+        done
+        check "staged the shaders' sources" test -s "$dest/usr/share/simurvan/shell/shaders/chini-tiles.frag"
+        if [[ -n $QSB ]]; then
+            check "staged the .qsb" test -s "$dest/usr/share/simurvan/shell/shaders/chini-tiles.frag.qsb"
+        fi
+        check "the staged lapis.json carries its shader" grep -q '"shader":"lajvard-night"' "$dest/usr/share/simurvan/themes/lapis.json"
+    else
+        FAIL=$((FAIL + 1))
+        echo "FAIL packaging/stage.sh did not stage"
+    fi
+    rm -rf -- "$dest"
+fi
+
+echo "theme motion: $PASS passed, $FAIL failed"
+((FAIL == 0))

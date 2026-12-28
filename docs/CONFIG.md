@@ -86,6 +86,7 @@ layers (`layers`) and the default apps (`apps`).
 | `keys` | the keys of [KEYBINDINGS.md](KEYBINDINGS.md); they open `simurvan.apps` | your own `hl.bind(...)` |
 | `bar` (JSON) | the clock: `clock_date` (`true`/`false`, the date beside the time) and `clock_hours` (`24` or `12` with AM/PM), set by a middle click on the clock or the menu's Bar page, which write them into your layer (ADR 0353; without them the older `clock` Qt format and `"date": "none"` still apply); the date's calendar (`date`: `gregorian` or `jalali`), workspace count | `{ "clock_date": false, "clock_hours": 12 }` |
 | `panels` (JSON) | the quick-settings panels (width) | |
+| `wallpaper` (JSON) | the moving wallpaper (ADR 0355): `motion` (`moving` or `still`) and `reduce_on_battery` (`true`: on battery 5 fps at a third of the resolution, the still under 20 %) | `{ "motion": "still" }` |
 
 Files and links opened from other apps follow the XDG defaults set at
 first login in `~/.config/mimeapps.list` (folders: Nautilus; web pages:

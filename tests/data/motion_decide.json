@@ -1,0 +1,24 @@
+{
+  "//": "One table for the moving wallpaper's decision (ADR 0354, 0355), read by the Rust test (crates/simurvan-theme/tests/motion_background.rs, motion::decide) and the shell's test (tests/theme_motion_test.sh, shell/services/MotionLogic.js decide). Change a rule here and both must follow.",
+  "prefs": { "fps": 15, "scale": 0.5, "battery_fps": 5, "battery_scale": 0.3333333333333333, "still_below_percent": 20 },
+  "cases": [
+    { "name": "mains, nothing in the way", "input": {}, "want": { "mode": "moving", "fps": 15, "scale": 0.5 } },
+    { "name": "battery 80%", "input": { "on_battery": true, "battery_percent": 80 }, "want": { "mode": "moving", "fps": 5, "scale": 0.3333333333333333 } },
+    { "name": "battery level unknown", "input": { "on_battery": true }, "want": { "mode": "moving", "fps": 5, "scale": 0.3333333333333333 } },
+    { "name": "battery 20% is not under 20", "input": { "on_battery": true, "battery_percent": 20 }, "want": { "mode": "moving", "fps": 5, "scale": 0.3333333333333333 } },
+    { "name": "battery 19%", "input": { "on_battery": true, "battery_percent": 19 }, "want": { "mode": "still" } },
+    { "name": "low charge on mains still moves", "input": { "battery_percent": 5 }, "want": { "mode": "moving", "fps": 15, "scale": 0.5 } },
+    { "name": "power saver", "input": { "power_saver": true }, "want": { "mode": "still" } },
+    { "name": "reduce motion", "input": { "reduced_motion": true }, "want": { "mode": "still" } },
+    { "name": "Motion: Still", "input": { "still_chosen": true }, "want": { "mode": "still" } },
+    { "name": "fullscreen or covered", "input": { "covered": true }, "want": { "mode": "frozen" } },
+    { "name": "covered on battery", "input": { "covered": true, "on_battery": true, "battery_percent": 60 }, "want": { "mode": "frozen" } },
+    { "name": "locked or idle wins over all", "input": { "locked_or_idle": true, "reduced_motion": true, "covered": true }, "want": { "mode": "stopped" } },
+    { "name": "still wins over covered", "input": { "still_chosen": true, "covered": true }, "want": { "mode": "still" } },
+    { "name": "Reduce on battery off: battery moves as mains", "input": { "on_battery": true, "battery_percent": 50, "battery_full_motion": true }, "want": { "mode": "moving", "fps": 15, "scale": 0.5 } },
+    { "name": "Reduce on battery off: low battery keeps moving", "input": { "on_battery": true, "battery_percent": 10, "battery_full_motion": true }, "want": { "mode": "moving", "fps": 15, "scale": 0.5 } },
+    { "name": "Reduce on battery off: power saver still stills", "input": { "on_battery": true, "power_saver": true, "battery_full_motion": true }, "want": { "mode": "still" } },
+    { "name": "theme's own numbers (Chini 0.75)", "prefs": { "fps": 15, "scale": 0.75, "battery_fps": 5, "battery_scale": 0.3333333333333333, "still_below_percent": 20 }, "input": {}, "want": { "mode": "moving", "fps": 15, "scale": 0.75 } },
+    { "name": "theme's own threshold", "prefs": { "fps": 30, "scale": 0.5, "battery_fps": 10, "battery_scale": 0.5, "still_below_percent": 40 }, "input": { "on_battery": true, "battery_percent": 39 }, "want": { "mode": "still" } }
+  ]
+}

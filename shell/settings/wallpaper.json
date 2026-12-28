@@ -1,0 +1,5 @@
+{
+  "//": "Simurvan's desktop wallpaper (system layer, ADR 0028, ADR 0355). /etc/simurvan/wallpaper.json and then ~/.config/simurvan/wallpaper.json are read on top; a key there wins. motion: moving or still. reduce_on_battery: on battery 5 fps at a third of the resolution, and the still frame under the theme's threshold (20 %).",
+  "motion": "moving",
+  "reduce_on_battery": true
+}
