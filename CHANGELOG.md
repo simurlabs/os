@@ -9,7 +9,7 @@ versioning: [SemVer](https://semver.org).
 - Porcelain's moving background now draws 4 frames a second and Lapis's 10 (Night stays at 15): their motion is slow enough that the extra frames moved nothing you could see. The intros still play at 15.
 - The moving background freezes once windows cover 85 % of the screen (it used to need 97 %, which one tiled window under the bar never reached), so a desktop in use no longer keeps redrawing it behind your windows.
 - The picture under a moving background is no longer drawn while the moving background covers it, and the lock screen's still is tried at most 5 times if it cannot be saved.
-- New: `/usr/share/simurvan/bin/motion-bench` measures what the moving background costs on your machine (GPU busy, watts, the shell's CPU), moving against still, 30 s each, and puts your setting back after.
+- New for measuring: `tools/motion-bench.sh` (in the source tree, not installed) measures what the moving background costs on your machine (GPU busy, watts, the shell's CPU), moving against still, 30 s each, and puts your setting back after.
 ### Fixed (the live ISO check logs in on tty2 reliably; ADR 0361)
 - The end-to-end test of the live ISO no longer fails now and then on its first USB stick: it waits until the second console shows its login prompt before typing the login, and until the shell answers before typing commands, instead of a fixed three seconds that a slow first boot outran.
 

@@ -3,7 +3,7 @@
 - Status: proposed (2026-12-28)
 - Date: 2026-12-28
 - Builds on: ADR 0355 (moving backgrounds), ADR 0357 (themes finished: the still and the lock)
-- Changes: `shell/services/MotionLogic.js` (`COVERED_AT`, `paceFps`, `useLayer`, `STILL_TRIES`), `shell/services/Motion.qml` (`slowed`), `shell/bar/MovingWallpaper.qml`, `shell/bar/Wallpaper.qml`, `themes/{porcelain,lapis}/theme.json` (`motion.fps`), `system/usr/share/simurvan/bin/motion-bench` (new), `tests/theme_motion_test.sh`, `crates/simurvan-theme/tests/{motion_background.rs,golden.tsv}`, `docs/THEMES.md`
+- Changes: `shell/services/MotionLogic.js` (`COVERED_AT`, `paceFps`, `useLayer`, `STILL_TRIES`), `shell/services/Motion.qml` (`slowed`), `shell/bar/MovingWallpaper.qml`, `shell/bar/Wallpaper.qml`, `themes/{porcelain,lapis}/theme.json` (`motion.fps`), `tools/motion-bench.sh` (new), `.github/workflows/ci.yml` (shellcheck of `tools/`), `tests/theme_motion_test.sh`, `crates/simurvan-theme/tests/{motion_background.rs,golden.tsv}`, `docs/THEMES.md`
 - ADR 0361 is taken by an open pull request (#420) and 0362 may be in use by another branch, so this is 0363.
 
 ## Context
@@ -97,7 +97,10 @@ Considered and not done:
 6. **The still's grab is tried 5 times** (`MotionLogic.STILL_TRIES`),
    counted again for a new file (a new theme or size), then given up: the
    full-size shot never stays under the live layer.
-7. **`motion-bench`** (`/usr/share/simurvan/bin/motion-bench`): Motion set
+7. **`tools/motion-bench.sh`**, a tool for measuring in the source tree,
+   not installed (ADR 0324 holds the installed system to what it runs,
+   and this reads intel_gpu_top and nvidia-smi when they are there): run
+   from a checkout or its raw URL. Motion set
    to Moving for 30 s, then Still for 30 s, the person's settings file put
    back after (also on Ctrl+C), and the two printed side by side: Intel
    GPU busy from its idle counter (i915 `rc6_residency_ms`, xe

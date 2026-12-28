@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# motion-bench: what the moving wallpaper costs on this machine (ADR 0363).
+# motion-bench.sh: what the moving wallpaper costs on this machine (ADR 0363).
+# A tool for measuring, run from a checkout or its raw URL; not installed.
 #
-#   motion-bench [--dry-run | --watts]
+#   tools/motion-bench.sh [--dry-run | --watts]
 #
 # Sets Motion to Moving for 30 s, then to Still for 30 s (the person's
 # `wallpaper` settings file, which the shell watches, ADR 0028 and 0355),
