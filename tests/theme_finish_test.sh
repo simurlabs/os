@@ -87,7 +87,6 @@ guard SIMURVAN_LOCK_STILL_CMD=stubborn SIMURVAN_LOCK_STILL_WAIT=0.2
 took=$(($(date +%s) - start))
 check "a still that ignores TERM is killed (took ${took}s)" test "$took" -le 3
 check "and the lock screen starts" grep -q '^hyprlock' "$TMP/calls"
-pkill -f "$bin/stubborn" 2>/dev/null || true
 # review on #416: the cleanup is set before locked is said.
 check "the EXIT trap is set before lock-state says locked" bash -c '
     t=$(grep -n "trap .mark open. EXIT" "$1" | cut -d: -f1)
@@ -96,6 +95,9 @@ check "the EXIT trap is set before lock-state says locked" bash -c '
 rm -f "$TMP/calls"
 guard SIMURVAN_LOCK_STILL_CMD=/nonexistent/simurvan
 check "no simurvan: the lock screen still starts" grep -q '^hyprlock' "$TMP/calls"
+# What the killed still left running (its sleep) never held the guard's
+# lock: the lock above started while it still ran.
+pkill -f "sleep 15" 2>/dev/null || true
 # Ended by a signal (the session's end): open again.
 cat >"$bin/hyprlock" <<'S'
 #!/usr/bin/env bash
