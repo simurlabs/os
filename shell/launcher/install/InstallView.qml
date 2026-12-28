@@ -336,10 +336,10 @@ FocusScope {
         Installs.dismiss();
         Installs.refresh();
         Installs.loadMine();
-        root.takeWords();
         // The package list read once the page is drawn: a file, no
         // program (ADR 0312), for the count in the field and the section.
         Qt.callLater(() => Installs.packagesWanted = true);
+        root.takeWords();
     }
 
     ColumnLayout {
