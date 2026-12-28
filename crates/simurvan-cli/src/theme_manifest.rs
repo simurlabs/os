@@ -1,0 +1,373 @@
+//! `simurvan theme set | install | remove | new --from-seed/--from-image`
+//! and the fallback note (ADR 0354).
+
+use crate::appearance_panel::{self, Change, Choice};
+use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE, emit, write_atomic};
+use simurvan_theme::manifest::{self, MANIFEST_FILE};
+use simurvan_theme::{COLORS_FILE, Rgb, Theme, Variant, generate, install as data};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+
+/// Where the reason a theme of one's own was not worn is kept, for the
+/// shell to show: `$XDG_STATE_HOME/simurvan/theme-error.json`.
+pub fn state_file() -> Option<PathBuf> {
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .map(|h| h.join(".local/state"))
+        })?;
+    Some(state.join("simurvan").join("theme-error.json"))
+}
+
+/// Say, and keep for the shell, why one's own `name` gave way to the
+/// built-in one; with no reason, clear a note about `name`.
+pub fn note_fallback(name: &str, why: Option<&str>) {
+    let Some(path) = state_file() else {
+        return;
+    };
+    let Some(why) = why else {
+        let about_it = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .is_some_and(|v| v["theme"] == name);
+        if about_it {
+            let _ = std::fs::remove_file(&path);
+        }
+        return;
+    };
+    eprintln!("warning: your theme {name} is not used, the built-in {name} is:\n{why}");
+    let text = serde_json::json!({
+        "theme": name,
+        "using": "built-in",
+        "error": why,
+        "check": format!("simurvan theme check {name}"),
+    })
+    .to_string()
+        + "\n";
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Err(e) = write_atomic(&path, text.as_bytes(), false) {
+        eprintln!("warning: {}: {e}", path.display());
+    }
+}
+
+/// `simurvan theme set <name>`: kept as the Appearance choice and worn now.
+pub fn set(name: &str, apply: &dyn Fn(&str, &Choice) -> ExitCode) -> ExitCode {
+    match simurvan_theme::resolve(name) {
+        Some(Ok(_)) => {}
+        Some(Err(e)) => {
+            eprintln!("error: theme {name} is broken: {e}");
+            return ExitCode::from(EXIT_FAILED);
+        }
+        None => {
+            eprintln!("error: unknown theme `{name}`; see `simurvan theme list`");
+            return ExitCode::from(EXIT_USAGE);
+        }
+    }
+    appearance_panel::set(
+        Change {
+            theme: Some(simurvan_theme::canonical(name).to_owned()),
+            ..Change::default()
+        },
+        apply,
+    )
+}
+
+fn fail(code: u8, why: impl std::fmt::Display) -> ExitCode {
+    eprintln!("error: {why}");
+    ExitCode::from(code)
+}
+
+fn own_dir() -> Result<PathBuf, ExitCode> {
+    simurvan_theme::own_dir().ok_or_else(|| {
+        fail(
+            EXIT_FAILED,
+            "no HOME or XDG_CONFIG_HOME to keep your themes in",
+        )
+    })
+}
+
+/// The pixels of a picture, made small first.
+fn pixels(path: &Path) -> Result<Vec<Rgb>, String> {
+    let img = image::ImageReader::open(path)
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .with_guessed_format()
+        .map_err(|e| format!("{}: {e}", path.display()))?
+        .decode()
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(img
+        .thumbnail(96, 96)
+        .to_rgb8()
+        .pixels()
+        .map(|p| Rgb(p[0], p[1], p[2]))
+        .collect())
+}
+
+/// `simurvan theme new <name> --from-seed #RRGGBB | --from-image <file>`.
+pub fn new_grown(
+    name: &str,
+    seed: Option<&str>,
+    image: Option<&Path>,
+    variant: &str,
+    title: Option<&str>,
+) -> ExitCode {
+    if !simurvan_theme::own_name_ok(name) {
+        return fail(
+            EXIT_USAGE,
+            format!(
+                "`{name}` cannot be a theme's name: a lowercase letter, then lowercase letters, digits or dashes (at most 32)"
+            ),
+        );
+    }
+    let variant = match variant {
+        "dark" => Variant::Dark,
+        "light" => Variant::Light,
+        _ => return fail(EXIT_USAGE, "--variant must be dark or light"),
+    };
+    let (accent, base) = match (seed, image) {
+        (Some(s), _) => match s.parse::<Rgb>() {
+            Ok(c) => (c, None),
+            Err(why) => return fail(EXIT_USAGE, format!("--from-seed {why}")),
+        },
+        (None, Some(p)) => match pixels(p) {
+            Ok(px) => {
+                let (a, b) = generate::seeds_from_pixels(&px);
+                (a, Some(b))
+            }
+            Err(why) => return fail(EXIT_USAGE, why),
+        },
+        (None, None) => return fail(EXIT_USAGE, "give --from-seed or --from-image"),
+    };
+    let mut m = generate::from_seed(name, accent, base, variant);
+    if let Some(t) = title {
+        if let Err(why) = simurvan_theme::safe::words_ok(t, simurvan_theme::safe::MAX_DISPLAY_NAME)
+        {
+            return fail(EXIT_USAGE, format!("--title {why}"));
+        }
+        t.clone_into(&mut m.display_name);
+    }
+    if let Err(e) = m.to_theme() {
+        return fail(EXIT_FAILED, manifest::joined(&e));
+    }
+    let dir = match own_dir() {
+        Ok(d) => d,
+        Err(code) => return code,
+    };
+    let folder = dir.join(name);
+    if std::fs::symlink_metadata(&folder).is_ok()
+        || std::fs::symlink_metadata(dir.join(format!("{name}.toml"))).is_ok()
+    {
+        return fail(
+            EXIT_USAGE,
+            format!(
+                "{} is there already; change it, or choose another name",
+                folder.display()
+            ),
+        );
+    }
+    let path = folder.join(MANIFEST_FILE);
+    let written = std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::create_dir(&folder))
+        .and_then(|()| {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+        })
+        .and_then(|mut f| std::io::Write::write_all(&mut f, m.to_json().as_bytes()));
+    if let Err(e) = written {
+        return fail(EXIT_IO, format!("{}: {e}", path.display()));
+    }
+    match emit(&format!(
+        "{}\nAccent {}, grown and checked; wear it with `simurvan theme set {name}`.\n",
+        path.display(),
+        m.seed.accent
+    )) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(code) => code,
+    }
+}
+
+/// The name a theme folder gives itself, read before anything is copied.
+fn name_in(src: &Path) -> Result<String, String> {
+    let json = src.join(MANIFEST_FILE);
+    if json.is_file() {
+        let text =
+            std::fs::read_to_string(&json).map_err(|e| format!("{}: {e}", json.display()))?;
+        return manifest::parse(&text)
+            .map(|m| m.name)
+            .map_err(|e| format!("{}:\n{}", json.display(), manifest::joined(&e)));
+    }
+    let toml = src.join(COLORS_FILE);
+    let text = std::fs::read_to_string(&toml).map_err(|e| format!("{}: {e}", toml.display()))?;
+    Theme::from_toml_str(&text)
+        .map(|t| t.name)
+        .map_err(|e| format!("{}: {e}", toml.display()))
+}
+
+/// Removes the staging folder however `install` ends.
+struct Staging(PathBuf);
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The folder to install from: `source` itself, or a git repository
+/// cloned (shallow, no prompts) into `staging`.
+fn fetched(source: &str, staging: &Path) -> Result<PathBuf, ExitCode> {
+    if source.starts_with("https://") || source.starts_with("file://") {
+        let into = staging.join("fetched");
+        let ok = Command::new("git")
+            .args([
+                "clone",
+                "--quiet",
+                "--depth",
+                "1",
+                "--no-tags",
+                "--",
+                source,
+            ])
+            .arg(&into)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .status()
+            .is_ok_and(|s| s.success());
+        if !ok {
+            return Err(fail(
+                EXIT_FAILED,
+                format!("could not fetch {source} with git"),
+            ));
+        }
+        return Ok(into);
+    }
+    if source.contains("://") || source.starts_with("git@") {
+        return Err(fail(
+            EXIT_USAGE,
+            "a git URL must start with https:// (or file://)",
+        ));
+    }
+    Ok(PathBuf::from(source))
+}
+
+/// `simurvan theme install <folder | https:// or file:// git URL>`.
+pub fn install(source: &str) -> ExitCode {
+    let dir = match own_dir() {
+        Ok(d) => d,
+        Err(code) => return code,
+    };
+    if let Err(e) = std::fs::create_dir_all(&dir) {
+        return fail(EXIT_IO, format!("{}: {e}", dir.display()));
+    }
+    let staging = Staging(dir.join(format!(".install-{}", std::process::id())));
+    let _ = std::fs::remove_dir_all(&staging.0);
+    if let Err(e) = std::fs::create_dir(&staging.0) {
+        return fail(EXIT_IO, format!("{}: {e}", staging.0.display()));
+    }
+    let src = match fetched(source, &staging.0) {
+        Ok(p) => p,
+        Err(code) => return code,
+    };
+    if !std::fs::symlink_metadata(&src).is_ok_and(|m| m.is_dir()) {
+        return fail(EXIT_USAGE, format!("{source} is not a theme folder"));
+    }
+    let files = match data::check_tree(&src) {
+        Ok(f) => f,
+        Err(why) => return fail(EXIT_FAILED, why),
+    };
+    let name = match name_in(&src) {
+        Ok(n) => n,
+        Err(why) => return fail(EXIT_FAILED, why),
+    };
+    if !simurvan_theme::own_name_ok(&name) {
+        return fail(EXIT_FAILED, format!("`{name}` cannot be a theme's name"));
+    }
+    let target = dir.join(&name);
+    if std::fs::symlink_metadata(&target).is_ok() {
+        return fail(
+            EXIT_USAGE,
+            format!(
+                "{} is there already; `simurvan theme remove {name}` first",
+                target.display()
+            ),
+        );
+    }
+    let stage = staging.0.join("theme").join(&name);
+    for rel in &files {
+        let to = stage.join(rel);
+        let done = to
+            .parent()
+            .map_or(Ok(()), std::fs::create_dir_all)
+            .and_then(|()| std::fs::copy(src.join(rel), &to).map(|_| ()));
+        if let Err(e) = done {
+            return fail(EXIT_IO, format!("{}: {e}", rel.display()));
+        }
+    }
+    match Theme::from_folder(&stage) {
+        Ok(t) => {
+            let issues = t.check();
+            if !issues.is_empty() {
+                let text: Vec<String> = issues.into_iter().map(|i| i.message).collect();
+                return fail(EXIT_FAILED, text.join("\n"));
+            }
+        }
+        Err(e) => return fail(EXIT_FAILED, e),
+    }
+    if let Err(e) = std::fs::rename(&stage, &target) {
+        return fail(EXIT_IO, format!("{}: {e}", target.display()));
+    }
+    let over = if simurvan_theme::is_builtin(&name) {
+        ", worn over the built-in one of its name"
+    } else {
+        ""
+    };
+    match emit(&format!(
+        "installed {name} in {}{over}; wear it with `simurvan theme set {name}`\n",
+        target.display()
+    )) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(code) => code,
+    }
+}
+
+/// `simurvan theme remove <name>`: one's own only.
+pub fn remove(name: &str) -> ExitCode {
+    if !simurvan_theme::own_name_ok(name) {
+        return fail(EXIT_USAGE, format!("`{name}` is not a theme's name"));
+    }
+    let dir = match own_dir() {
+        Ok(d) => d,
+        Err(code) => return code,
+    };
+    let folder = dir.join(name);
+    let file = dir.join(format!("{name}.toml"));
+    let done = if std::fs::symlink_metadata(&folder).is_ok_and(|m| m.is_dir()) {
+        std::fs::remove_dir_all(&folder)
+    } else if std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
+        std::fs::remove_file(&file)
+    } else if simurvan_theme::is_builtin(name) {
+        return fail(
+            EXIT_USAGE,
+            format!("{name} is a built-in theme; only your own can be removed"),
+        );
+    } else {
+        return fail(EXIT_USAGE, format!("you have no theme called {name}"));
+    };
+    if let Err(e) = done {
+        return fail(EXIT_IO, format!("{}: {e}", folder.display()));
+    }
+    let back = if simurvan_theme::is_builtin(name) {
+        "; the built-in one of its name is back"
+    } else {
+        ""
+    };
+    match emit(&format!("removed your {name}{back}\n")) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(code) => code,
+    }
+}

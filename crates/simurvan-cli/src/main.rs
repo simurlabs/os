@@ -59,6 +59,7 @@ mod status_wake;
 mod sys_cmds;
 mod system_panel;
 mod theme_apply;
+mod theme_manifest;
 use shell_cmds::{NetCmd, OnOff, PowerAuto, WifiCmd};
 
 const EXIT_FAILED: u8 = 1;
@@ -943,20 +944,48 @@ enum ThemeCmd {
         /// A theme's name, or a theme file's path; without it, every theme.
         theme: Option<String>,
     },
-    /// Start a theme of your own (ADR 0252, 0283): a copy of another theme
-    /// in ~/.config/simurvan/themes/<name>/colors.toml, named and ready to
-    /// change.
+    /// Start a theme of your own (ADR 0252, 0283, 0354): a copy of another
+    /// theme in ~/.config/simurvan/themes/<name>/, named and ready to
+    /// change; with --from-seed or --from-image, a theme.json grown from
+    /// one colour or a picture, every colour checked for contrast.
     /// It shows in the Themes room (SUPER+SHIFT+T) at once.
     New {
         /// Its name: lowercase letters, digits and dashes, such as
-        /// `forest-night`.
+        /// `forest-night`. A built-in theme's name makes yours wear over it.
         name: String,
         /// The theme to start from (sunset when not given).
-        #[arg(long, default_value = "sunset")]
+        #[arg(long, default_value = "sunset", conflicts_with_all = ["from_seed", "from_image"])]
         from: String,
         /// Its name as shown; without it, made from the name.
         #[arg(long)]
         title: Option<String>,
+        /// Grow the whole theme from one colour, #RRGGBB (the accent).
+        #[arg(long, conflicts_with = "from_image")]
+        from_seed: Option<String>,
+        /// Grow the whole theme from a picture's colours (PNG or JPEG).
+        #[arg(long)]
+        from_image: Option<PathBuf>,
+        /// With --from-seed or --from-image: dark or light (dark when not given).
+        #[arg(long, default_value = "dark")]
+        variant: String,
+    },
+    /// Wear a theme now (ADR 0354): the same as choosing it in the Themes
+    /// room; the desktop changes without a restart.
+    Set {
+        /// A theme's name, built-in or your own.
+        name: String,
+    },
+    /// Copy a theme into your own themes (ADR 0354) from a folder or a git
+    /// repository (https:// or file://), after checking every file: data
+    /// only, nothing that runs, no links. Nothing in it is run.
+    Install {
+        /// A theme folder, or a git URL.
+        source: String,
+    },
+    /// Remove a theme of your own (ADR 0354); built-in themes stay.
+    Remove {
+        /// Your theme's name.
+        name: String,
     },
     /// Render a theme for an app (hyprland, foot, fuzzel, quickshell, mako, hyprlock, nvim, gtk4,
     /// gtk3, btop, bat, fzf, lazygit, mpv, imv, lazydocker, zed, qt, qutebrowser) to stdout or
@@ -1027,7 +1056,28 @@ fn theme(t: ThemeCmd) -> ExitCode {
             }
         }
         ThemeCmd::Check { theme } => theme_check(theme.as_deref()),
-        ThemeCmd::New { name, from, title } => theme_new(&name, &from, title.as_deref()),
+        ThemeCmd::New {
+            name,
+            from,
+            title,
+            from_seed,
+            from_image,
+            variant,
+        } => match (from_seed, from_image) {
+            (None, None) => theme_new(&name, &from, title.as_deref()),
+            (seed, image) => theme_manifest::new_grown(
+                &name,
+                seed.as_deref(),
+                image.as_deref(),
+                &variant,
+                title.as_deref(),
+            ),
+        },
+        ThemeCmd::Set { name } => {
+            theme_manifest::set(&name, &|n, c| theme_apply_named(n, Some(c), false))
+        }
+        ThemeCmd::Install { source } => theme_manifest::install(&source),
+        ThemeCmd::Remove { name } => theme_manifest::remove(&name),
         ThemeCmd::Render {
             target,
             theme,
@@ -1538,8 +1588,14 @@ fn rebuild_hardware_record(
 }
 
 fn load_theme(name: &str) -> Result<simurvan_theme::Theme, ExitCode> {
-    match simurvan_theme::find(name) {
-        Some(Ok(t)) => Ok(t),
+    match simurvan_theme::resolve(name) {
+        Some(Ok(r)) => {
+            // A broken theme of one's own over a built-in (ADR 0354): the
+            // built-in one is worn, and why is said here and kept for the
+            // shell to show.
+            theme_manifest::note_fallback(name, r.own_error.as_deref());
+            Ok(r.theme)
+        }
         Some(Err(e)) => {
             eprintln!("error: theme {name} is broken: {e}");
             Err(ExitCode::from(EXIT_FAILED))
@@ -1562,28 +1618,56 @@ fn own_theme_names() -> Vec<String> {
 /// Every theme's name: the built-in ones in the Themes room's order, then
 /// the person's own.
 fn all_theme_names() -> Vec<String> {
-    appearance_panel::THEMES
+    let mut names: Vec<String> = appearance_panel::THEMES
         .iter()
         .map(|n| (*n).to_owned())
-        .chain(own_theme_names())
-        .collect()
+        .collect();
+    for n in own_theme_names() {
+        if !names.contains(&n) {
+            names.push(n);
+        }
+    }
+    names
 }
 
 fn theme_list() -> ExitCode {
     for (name, _) in simurvan_theme::BUILTIN {
-        match load_theme(name) {
-            Ok(t) => {
-                if let Err(code) = emit(&format!("{name}\t{:?}\t{}\n", t.variant, t.display_name)) {
-                    return code;
+        // One's own of a built-in's name wears over it (ADR 0354).
+        let (t, mark) = match simurvan_theme::resolve(name) {
+            Some(Ok(r)) => {
+                if let Some(why) = &r.own_error {
+                    eprintln!("warning: your {name} is not used, the built-in one is:\n{why}");
                 }
+                let mark = if r.over_builtin {
+                    simurvan_theme::builtin(name)
+                        .and_then(Result::ok)
+                        .map(|b| format!("\tyours, over {}", b.display_name))
+                        .unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                (r.theme, mark)
             }
-            Err(code) => return code,
+            Some(Err(e)) => {
+                eprintln!("error: theme {name} is broken: {e}");
+                return ExitCode::from(EXIT_FAILED);
+            }
+            None => continue,
+        };
+        if let Err(code) = emit(&format!(
+            "{name}\t{:?}\t{}{mark}\n",
+            t.variant, t.display_name
+        )) {
+            return code;
         }
     }
     // A person's own (ADR 0252), marked as theirs; a broken one is said
     // and left out, never stopping the list.
-    for name in own_theme_names() {
-        match simurvan_theme::find(&name) {
+    for name in own_theme_names()
+        .into_iter()
+        .filter(|n| !simurvan_theme::is_builtin(n))
+    {
+        match simurvan_theme::own_dir().and_then(|d| simurvan_theme::own_in(&d, &name)) {
             Some(Ok(t)) => {
                 if let Err(code) = emit(&format!(
                     "{name}\t{:?}\t{}\tyours\n",
@@ -1605,21 +1689,37 @@ fn theme_list() -> ExitCode {
 fn theme_list_json() -> ExitCode {
     let mut out = Vec::new();
     for name in appearance_panel::THEMES {
-        let t = match load_theme(name) {
-            Ok(t) => t,
-            Err(code) => return code,
+        let r = match simurvan_theme::resolve(name) {
+            Some(Ok(r)) => r,
+            Some(Err(e)) => {
+                eprintln!("error: theme {name} is broken: {e}");
+                return ExitCode::from(EXIT_FAILED);
+            }
+            None => continue,
         };
-        out.push(theme_card(&t));
+        if let Some(why) = &r.own_error {
+            eprintln!("warning: your {name} is not used, the built-in one is:\n{why}");
+        }
+        let mut card = theme_card(&r.theme);
+        card["over_builtin"] = serde_json::json!(r.over_builtin);
+        card["fallback"] = serde_json::json!(r.own_error);
+        out.push(card);
     }
     // Then the person's own (ADR 0252), after the built-in ones; one that
     // does not read or fails its checks is said and left out, so the room
     // never offers a theme that cannot be kept.
-    for name in own_theme_names() {
-        match simurvan_theme::find(&name) {
+    for name in own_theme_names()
+        .into_iter()
+        .filter(|n| !simurvan_theme::is_builtin(n))
+    {
+        match simurvan_theme::own_dir().and_then(|d| simurvan_theme::own_in(&d, &name)) {
             Some(Ok(t)) => {
                 let issues = t.check();
                 if issues.is_empty() {
-                    out.push(theme_card(&t));
+                    let mut card = theme_card(&t);
+                    card["over_builtin"] = serde_json::json!(false);
+                    card["fallback"] = serde_json::Value::Null;
+                    out.push(card);
                 } else {
                     for i in issues {
                         eprintln!("warning: {}", i.message);
@@ -1680,11 +1780,27 @@ fn theme_check(only: Option<&str>) -> ExitCode {
     for name in names {
         let is_file = Path::new(&name)
             .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("toml"));
+            .is_some_and(|e| e.eq_ignore_ascii_case("toml") || e.eq_ignore_ascii_case("json"));
         let t = if is_file || name.contains('/') || Path::new(&name).is_dir() {
             match theme_from_path(Path::new(&name)) {
                 Ok(t) => t,
                 Err(code) => return code,
+            }
+        } else if let Some(own) =
+            simurvan_theme::own_dir().and_then(|d| simurvan_theme::own_in(&d, &name))
+        {
+            // One's own is checked as it is, never through the fallback
+            // that wears the built-in in its place (ADR 0354).
+            match own {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    if only.is_some() {
+                        return ExitCode::from(EXIT_FAILED);
+                    }
+                    failed = true;
+                    continue;
+                }
             }
         } else {
             match load_theme(&name) {
@@ -1721,9 +1837,9 @@ fn theme_check(only: Option<&str>) -> ExitCode {
 /// folder (the folder a pull request adds to themes/), its `colors.toml`
 /// (read with its folder), or a single file of one's own from before.
 fn theme_from_path(path: &Path) -> Result<simurvan_theme::Theme, ExitCode> {
-    let in_folder = path
-        .file_name()
-        .is_some_and(|f| f == simurvan_theme::COLORS_FILE);
+    let in_folder = path.file_name().is_some_and(|f| {
+        f == simurvan_theme::COLORS_FILE || f == simurvan_theme::manifest::MANIFEST_FILE
+    });
     let folder = if path.is_dir() {
         Some(path.to_path_buf())
     } else if in_folder {
