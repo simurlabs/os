@@ -79,6 +79,24 @@ if "error" not in f:
        f["custom"] == ["hh:mm:ss", "", ""])
     ok("the time's room is its widest form, so it never jitters", f["wide"] == [["00:00"], ["00:00 AM", "00:00 PM"]])
 
+# ---- the user's layer is written only once it was read (review on #413)
+w = node("shell/services/LayerWrite.js", ["parse", "afterFail", "decide"], '''
+const NF = 2;
+return {
+  ok: m.parse('{"height": 40}'), arr: m.parse("[1]"), bad: m.parse("{nope"), empty: m.parse(""),
+  missing: m.afterFail(NF, NF), perm: m.afterFail(3, NF), notfile: m.afterFail(4, NF), unknown: m.afterFail(1, NF),
+  d: ["loading", "ready", "missing", "broken", "unreadable", "anything"].map(m.decide)
+};''')
+ok("LayerWrite.js loads: " + str(w.get("error", ""))[:200], "error" not in w)
+if "error" not in w:
+    ok("a JSON object read is ready with its keys", w["ok"] == {"state": "ready", "data": {"height": 40}})
+    ok("a file that is not a JSON object is broken, with no keys", w["arr"]["state"] == "broken" and w["bad"]["state"] == "broken"
+       and w["empty"]["state"] == "broken" and w["bad"]["data"] == {})
+    ok("only a file that is not there counts as an empty layer; a denied or odd read is unreadable",
+       w["missing"] == "missing" and w["perm"] == "unreadable" and w["notfile"] == "unreadable" and w["unknown"] == "unreadable")
+    ok("a write waits while the first read runs, goes ahead once read or missing, never over a broken or unreadable file",
+       w["d"] == ["wait", "write", "write", "refuse", "refuse", "refuse"])
+
 # ---- the clock on the bar's exact middle
 lay = node("shell/services/BarOrder.js", ["layout", "move", "defaults"], '''
 const L = 1366;
@@ -143,10 +161,20 @@ ok("Clock.qml uses ClockFormat.js and a minute timer, never seconds",
 ok("Clock.qml keeps the choice through the layers, written to the user's layer",
    "function cycle()" in clock and "function setChoice(" in clock and "Layers.write(\"bar\"" in clock)
 ok("Layers writes a user layer atomically, and never over a file it could not read",
-   "atomicWrites: true" in layers and "function write(" in layers and "broken" in layers)
+   "atomicWrites: true" in layers and "function write(" in layers and 'import "LayerWrite.js" as LayerWrite' in layers
+   and "LayerWrite.decide(" in layers)
+ok("Layers knows a missing file from an unreadable one (FileViewError.FileNotFound), and flushes a waiting write after the read",
+   "FileViewError.FileNotFound" in layers and "LayerWrite.afterFail(" in layers and 'property string readState: "loading"' in layers
+   and layers.count("root.flush()") >= 2)
+ok("the write merges into what was read, at write time (a function of the user's layer)",
+   "s.pending(s.user.data)" in layers and 'Layers.write("bar", u => ClockFormat.saved(u, ' in clock)
+ok("no detached mkdir races the write: FileView makes the folder itself, and a failed save is said",
+   "execDetached" not in layers and "onSaveFailed" in layers)
 ok("the menu's Bar page has the two switches, flipped by Enter, Space or a click, no side arrows",
    'title: "Show the date"' in view and 'title: "24-hour clock"' in view
    and "component ToggleRow: PanelRow" in view and "steps: true" not in view)
+ok("Up from the first switch gives the keys back to the picture: the row lets go of focus first",
+   re.search(r"dateRow\.focus = false;\s*\n\s*root\.forceActiveFocus\(\)", view) is not None)
 ok("the switches read and write Clock's choice",
    "Clock.choice.date" in view and "Clock.choice.hours === 24" in view and "Clock.setChoice(" in view)
 ok("no radius number in the clock's QML", not re.search(r"radius:\s*\d", view) and not re.search(r"radius:\s*\d", clock))
