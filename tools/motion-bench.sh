@@ -250,6 +250,21 @@ shell_since() {
     done
     printf '%s\n' "$newest"
 }
+# monitor_names < hyprctl monitors -j -> each monitor's own "name", one a
+# line. Each monitor nests its active and special workspace, each with a
+# "name" of its own, so only a "name" key directly in a monitor object
+# (depth 1) counts. JSON strings are read whole (escapes included), so a
+# brace or the word name inside a description is not mistaken for one;
+# a key is a string followed by a colon (Graphite on #421).
+monitor_names() {
+    grep -oE '"([^"\\]|\\.)*"[[:space:]]*:|"([^"\\]|\\.)*"|[{}]' |
+        awk '
+            $0 == "{" { depth++; want = 0; next }
+            $0 == "}" { depth--; want = 0; next }
+            want { want = 0; if (substr($0, length($0)) != ":") { v = substr($0, 2, length($0) - 2); if (v != "") print v }; next }
+            depth == 1 && $0 ~ /^"name"[[:space:]]*:$/ { want = 1 }
+        '
+}
 # screens_now -> the screens Hyprland shows now, one name a line, or
 # nothing when it cannot be asked (then every report is read).
 screens_now() {
@@ -258,7 +273,7 @@ screens_now() {
         return 0
     fi
     command -v hyprctl >/dev/null || return 0
-    hyprctl monitors -j 2>/dev/null | grep -oE '"name":[[:space:]]*"[^"]*"' | sed -E 's/.*"([^"]*)"$/\1/'
+    hyprctl monitors -j 2>/dev/null | monitor_names
 }
 # screens_key -> the screens Hyprland shows now as one sorted line, to
 # compare a half's start with its end.
