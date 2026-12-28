@@ -336,7 +336,7 @@ ok("0160: only laptop panels: the top left", primary([scr("eDP-2", 1920, 0), scr
 # the picture is drawn from: change any of it and the name changes, so a
 # picture made by other code is never shown (update coverArt in Handoff.js
 # to the hash this prints).
-art=$(cd "$ROOT/shell/greeter" && { cat art/halo-hd.png art/simurgh.svg art/gilt.svg art/line.png CoverScene.qml Simurgh.qml Zafaran.js; grep -v '^var coverArt = ' Handoff.js; } | sha256sum | cut -c1-12)
+art=$(cd "$ROOT/shell/greeter" && { cat art/halo-hd.png art/simurgh.svg art/gilt.svg art/line.png CoverScene.qml Line.qml Simurgh.qml Zafaran.js; grep -v '^var coverArt = ' Handoff.js; } | sha256sum | cut -c1-12)
 check "0079: Handoff.coverArt is the hash of what the cover's picture is drawn from ($art)" grep -qxF "var coverArt = \"$art\";" "$H"
 C2=$ROOT/shell/greeter/HandoffCover.qml
 CF=$ROOT/shell/greeter/CoverFace.qml

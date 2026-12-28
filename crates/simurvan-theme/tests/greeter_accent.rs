@@ -2,6 +2,8 @@
 //! `greeter`, no homes) reads one tiny, root-owned record of colours; these
 //! tests hold its schema, its contrast guard and how it is written.
 
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
 use simurvan_theme::Rgb;
 use simurvan_theme::greeter_accent::{
     self as ga, FILE, GILT, MAX_BYTES, MIN_LIGHT_CONTRAST, MIN_MARK_CONTRAST, NIGHT, SAFFRON,
@@ -101,7 +103,8 @@ fn write_is_atomic_0644_and_replaces() {
     // The next person's accent replaces it; nothing else is left behind.
     let r2 = ga::write(&dir, rgb("#1F3A93")).expect("write 2");
     assert!(r2.fallback);
-    assert_eq!(ga::parse(&std::fs::read(&path).expect("read")), Some(r2));
+    let back = ga::parse(&std::fs::read(&path).expect("read")).expect("parse");
+    assert_eq!((back.accent, back.light), (r2.accent, r2.light));
     let names: Vec<_> = std::fs::read_dir(&dir)
         .expect("ls")
         .map(|e| e.expect("e").file_name())
@@ -122,7 +125,10 @@ fn write_refuses_a_linked_or_open_directory_and_a_linked_file() {
     let open = t.path().join("open");
     std::fs::create_dir(&open).expect("mk");
     std::fs::set_permissions(&open, std::fs::Permissions::from_mode(0o777)).expect("chmod");
-    assert!(ga::write(&open, rgb("#7AA2F7")).is_err(), "writable by others");
+    assert!(
+        ga::write(&open, rgb("#7AA2F7")).is_err(),
+        "writable by others"
+    );
 
     let d = t.path().join("d");
     std::fs::create_dir(&d).expect("mk");
@@ -144,7 +150,15 @@ fn write_refuses_a_linked_or_open_directory_and_a_linked_file() {
 fn parse_hex_arg_is_strict() {
     assert_eq!(ga::parse_arg("#7AA2F7"), Some(rgb("#7AA2F7")));
     assert_eq!(ga::parse_arg("#7aa2f7"), Some(rgb("#7AA2F7")));
-    for bad in ["7AA2F7", "#7AA2F", "#7AA2F7 ", "#GGGGGG", "", "#7AA2F7\n", "--dir=/"] {
+    for bad in [
+        "7AA2F7",
+        "#7AA2F",
+        "#7AA2F7 ",
+        "#GGGGGG",
+        "",
+        "#7AA2F7\n",
+        "--dir=/",
+    ] {
         assert_eq!(ga::parse_arg(bad), None, "{bad:?}");
     }
 }

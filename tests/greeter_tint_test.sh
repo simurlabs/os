@@ -42,15 +42,14 @@ trap 'rm -rf -- "$work"' EXIT
 
 # --- the record, written by the binary -----------------------------------
 d=$work/greeter-accent
-check "the binary writes the record for a readable accent" \
-    "$BIN" theme greeter-accent '#7aa2f7' --dir "$d"
+check "the binary writes the record for a readable accent" bash -c '"$1" theme greeter-accent "#7aa2f7" --dir "$2" >/dev/null' _ "$BIN" "$d"
 check "the record is one fixed line with the accent kept" \
     grep -qxE '\{"version":1,"accent":"#7AA2F7","light":"#[0-9A-F]{6}"\}' "$d/accent.json"
 check "the record is 0644 in a 0755 directory" \
     bash -c '[[ $(stat -c %a "$1/accent.json") == 644 && $(stat -c %a "$1") == 755 ]]' _ "$d"
 check "the record is small" bash -c '(( $(stat -c %s "$1/accent.json") <= 128 ))' _ "$d"
 check "a dim accent falls back to saffron and gilt" bash -c '
-    "$1" theme greeter-accent "#1F3A93" --dir "$2" &&
+    "$1" theme greeter-accent "#1F3A93" --dir "$2" >/dev/null &&
     grep -qxF "{\"version\":1,\"accent\":\"#D9B66C\",\"light\":\"#F0D79C\"}" "$2/accent.json"' _ "$BIN" "$d"
 for bad in 'red' '#12345' '#1234567' '7AA2F7' '#GGGGGG' '--dir=/'; do
     check "a bad accent ($bad) is refused and writes nothing" bash -c '
@@ -108,17 +107,35 @@ check "no helper installed: nothing is asked" bash -c '
 
 # --- the greeter's side ----------------------------------------------------
 GQ=$G/Greeter.qml
-check "Greeter.qml reads the record at the fixed path" grep -qF '"/var/lib/simurvan/greeter-accent/accent.json"' "$GQ"
+AR=$G/AccentRecord.qml
+check "the record is read at its fixed path" grep -qF '"/var/lib/simurvan/greeter-accent/accent.json"' "$AR"
 check "the record is read once at start: a blocking FileView, never watched" bash -c '
     awk "/id: accentFile/,/^    }/" "$1" | grep -qF "blockLoading: true" &&
-    ! awk "/id: accentFile/,/^    }/" "$1" | grep -q "watchChanges: true"' _ "$GQ"
-check "no process and no timer reads the record" bash -c '! grep -nE "Process|Timer" "$1" | grep -q accent' _ "$GQ"
-check "the screen's colours come from Z.tint of the record" grep -qF 'Z.tint(accentFile.text())' "$GQ"
+    ! grep -q "watchChanges: true" "$1"' _ "$AR"
+check "no process and no timer reads the record" bash -c '! grep -qE "Process|Timer|execDetached" "$1"' _ "$AR"
+check "the screen's colours come from Z.tint of the record" grep -qF 'Z.tint(accentFile.text())' "$AR"
+check "the SVGs are read only when tinted, and an SVG that does not take the fill leaves it untinted" bash -c '
+    [[ $(grep -c "path: record.asked.tinted ? Quickshell.shellPath(\"greeter/art/" "$1") -eq 2 ]] &&
+    grep -qF "return b !== \"\" && g !== \"\" ? { tint: t, bird: b, gilt: g } : plain;" "$1"' _ "$AR"
+check "the login screen uses the record" bash -c 'grep -qF "AccentRecord { id: accent }" "$1" && grep -qF "readonly property var marks: accent.marks" "$1"' _ "$GQ"
 check "a tinted screen has no hour light (the bird is the accent)" grep -qF 'light = root.tint.tinted ? null : Z.hourLight(' "$GQ"
 check "the bird, its field and the cover's pictures get the tint" bash -c '
     grep -qF "tint: root.tint" "$1" && [[ $(grep -cF "tint: root.tint" "$1") -ge 3 ]]' _ "$GQ"
 check "the desktop's drawn cover reads the same record" bash -c '
-    grep -qF "/var/lib/simurvan/greeter-accent/accent.json" "$1" && grep -qF "Z.tint(" "$1"' _ "$G/HandoffCover.qml"
+    grep -qF "AccentRecord { id: accent }" "$1" && grep -qF "tint: accent.marks.tint" "$1"' _ "$G/HandoffCover.qml"
+check "the cover's pictures wait for a tinted halo to be painted" bash -c '
+    grep -qF "if (started || !ready ||" "$1" && grep -qF "onReadyChanged: Qt.callLater(make)" "$1"' _ "$G/CoverGrab.qml"
+check "the line keeps art/line.png when untinted, a gradient of the accent when tinted" bash -c '
+    grep -qF "source: line.tinted ? \"\" : line.picture" "$1" && grep -qF "orientation: Gradient.Horizontal" "$1" &&
+    [[ $(grep -c "Line {" "$2") -eq 2 && $(grep -c "Line {" "$3") -eq 2 ]] && ! grep -qF "art/line.png" "$2" "$3"' _ "$G/Line.qml" "$G/Hairline.qml" "$G/CoverScene.qml"
+check "the palette is one: Rust's saffron, gilt and night are Zafaran.js's" bash -c '
+    for c in "night:1A,1D,24" "saffron:D9,B6,6C" "gilt:F0,D7,9C"; do
+        n=${c%%:*}
+        v=${c#*:}
+        IFS=, read -r r g b <<<"$v"
+        grep -qE "^var $n = \"#$r$g$b\";" "$1" || exit 1
+        grep -qiF "Rgb(0x$r, 0x$g, 0x$b)" "$2" || exit 1
+    done' _ "$G/Zafaran.js" "$ROOT/crates/simurvan-theme/src/greeter_accent.rs"
 check "the greeter never reads a home" bash -c '
     ! grep -nE "/home/|~/|\\bHOME\\b|XDG_CONFIG_HOME|XDG_STATE_HOME|\\.config/simurvan" "$1"/*.qml "$1"/*.js "$2"' _ "$G" "$ROOT/shell/greeter.qml"
 

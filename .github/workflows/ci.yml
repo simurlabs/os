@@ -535,6 +535,11 @@ jobs:
       # (audit LOGIN-TAB).
       - name: The password field's keys (qmltestrunner)
         run: pacman -S --noconfirm --needed qt6-declarative && bash tests/greeter_keys_test.sh
+      # ADR 0358: the login screen's tint drawn by Qt at scale 1 and 2: the
+      # Simurgh recoloured as a vector at the screen's own pixels, smooth
+      # edges, the field in the accent, the cover waiting for its halo.
+      - name: The login screen's tint (qmltestrunner)
+        run: pacman -S --noconfirm --needed qt6-declarative qt6-svg && bash tests/greeter_tint_qml_test.sh
       # ADR 0255: every part of the menu by keyboard: its tabs reached by
       # Tab with the accent ring, a page's Back by Tab, Enter and Space,
       # choices that move as drawn right to left, the Install page
@@ -635,6 +640,10 @@ jobs:
       # ADR 0354: theme.json v1, a theme of one's own over a built-in, the
       # generator, install and remove, through the binary just built.
       - run: SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/theme_manifest_test.sh
+      # ADR 0358: the login screen follows the theme's accent through a tiny
+      # root-owned record (helper, polkit, tmpfiles, the binary's guard) and
+      # its Simurgh stays a vector.
+      - run: pacman -S --noconfirm --needed nodejs && SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/greeter_tint_test.sh
       # ADR 0355: moving backgrounds through the binary: films found in a
       # theme folder, built-in shaders, the package staged with its .qsb
       # (qt6-shadertools builds every .frag).

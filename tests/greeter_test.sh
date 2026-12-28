@@ -628,11 +628,11 @@ for hour in dawn dusk night; do
     check "0082: its bird and halo are drawn and pinned (art/simurgh-$hour.svg, art/halo-$hour.png)" bash -c 'for f in shell/greeter/art/simurgh-$2.svg shell/greeter/art/halo-$2.png; do [ -s "$1/$f" ] && grep -qF "  $f" "$1/packaging/art/boot-art.sha256" || exit 1; done' _ "$ROOT" "$hour"
 done
 check "0082: the login screen has no light until its first frame (that frame is the boot screen's)" bash -c 'grep -qxF "    property var light: null" "$1" && [ "$(grep -c "readHour();" "$1")" -eq 1 ] && grep -A6 "function sayDrawn() {" "$1" | grep -qF "readHour();" && grep -qxF "                    light: root.light" "$1"' _ "$GQ"
-check "0082: the hour from the local clock alone" grep -qF 'light = Z.hourLight(Z.minuteOf(new Date()));' "$GQ"
+check "0082: the hour from the local clock alone (none on a tinted screen, ADR 0358)" grep -qF 'light = root.tint.tinted ? null : Z.hourLight(Z.minuteOf(new Date()));' "$GQ"
 check "0082: read each minute while it waits, never with motion reduced (fixed)" grep -qF 'running: root.said && root.motion > 0 && root.phase === "idle"' "$GQ"
 check "0082: held lets the hour go: gilt and the same cover picture at every hour" grep -qF 'readonly property var lightNow: held || light === null ? Z.bootLight() : light' "$SQ"
 check "0082: the cover's bird has no light" bash -c '! grep -qE "light:|hourLight" "$1" "$2" "$3"' _ "$ROOT/shell/greeter/CoverScene.qml" "$ROOT/shell/greeter/CoverFace.qml" "$ROOT/shell/greeter/HandoffCover.qml"
-check "0082: an hour's images load only while it has a weight, off the first frame's way" bash -c '[ "$(grep -c "source: bird.hourWeights\[index\] > 0 ?" "$1")" -eq 2 ] && [ "$(grep -c "asynchronous: true" "$1")" -ge 3 ]' _ "$SQ"
+check "0082: an hour's images load only while it has a weight (and the bird is untinted, ADR 0358), off the first frame's way" bash -c '[ "$(grep -c "source: !bird.tint.tinted && bird.hourWeights\[index\] > 0 ?" "$1")" -eq 2 ] && [ "$(grep -c "asynchronous: true" "$1")" -ge 3 ]' _ "$SQ"
 check "0082: nothing but light: still with motion reduced" bash -c '[ "$(grep -c "Behavior on w[A-Z][a-z]* { enabled: !bird.still;" "$1")" -eq 4 ] && grep -qF "Behavior on glow { enabled: !bird.still;" "$1"' _ "$SQ"
 check "0082: the light is drawn in CI at three sizes (login_light_test.sh)" grep -qF 'bash tests/login_light_test.sh' "$ROOT/.github/workflows/ci.yml"
 # ADR 0079: the login screen makes the desktop's cover's first frame while

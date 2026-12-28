@@ -1,0 +1,233 @@
+#!/usr/bin/env bash
+# ADR 0358: the login screen's tint, drawn by Qt itself (qmltestrunner on
+# the offscreen platform, at scale 1 and 2). The Simurgh is the real
+# Simurgh.qml with its SVG recoloured as text (Zafaran.js recolour), so:
+#   - untinted, the mark is saffron, exactly as before; tinted, it is the
+#     accent (within 2/255), and its light (the held bird) is the light
+#   - the mark is drawn from the vector at the screen's own pixels: the
+#     Image's sourceSize is its size times the pixel ratio, and the picture
+#     Qt made is that size (never a smaller bitmap scaled up)
+#   - its edges are smooth: along the outline there are partly covered
+#     pixels (antialiasing), at both scales
+#   - the field's dots and hairline wear the accent, the password shown
+#     the light; the line's fade is the picture's when untinted
+#   - a tinted cover scene says it is whole only once its halo is painted
+#     (CoverGrab.qml waits for that before making the cover's pictures)
+#
+# Needs Qt 6's qmltestrunner with QtTest, QtQuick and the SVG image plugin
+# (Arch: qt6-declarative qt6-svg). CI: the Arch job.
+set -uo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+RUNNER=${SIMURVAN_QMLTESTRUNNER:-}
+if [[ -z $RUNNER ]]; then
+    for c in /usr/lib/qt6/bin/qmltestrunner /usr/lib/*/qt6/bin/qmltestrunner qmltestrunner6 qmltestrunner; do
+        if command -v "$c" >/dev/null 2>&1; then RUNNER=$c; break; fi
+    done
+fi
+[[ -n $RUNNER ]] || { echo "greeter_tint_qml_test: missing: qmltestrunner (Qt 6)" >&2; exit 1; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/greeter-tint.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+
+cat >"$work/tst_tint.qml" <<EOF
+import QtQuick
+import QtQuick.Window
+import QtTest
+import "file://$ROOT/shell/greeter"
+import "file://$ROOT/shell/greeter/Zafaran.js" as Z
+
+Item {
+    id: screen
+    width: 1280
+    height: 800
+
+    readonly property var layout: Z.layout(width, height)
+    readonly property string record: '{"version":1,"accent":"#7AA2F7","light":"#E4ECFD"}\n'
+    property string birdText: ""
+    property string giltText: ""
+
+    function readArt(name) {
+        const x = new XMLHttpRequest();
+        x.open("GET", "file://$ROOT/shell/greeter/art/" + name, false);
+        x.send();
+        return x.responseText;
+    }
+
+    Simurgh {
+        id: plain
+        x: screen.layout.x
+        y: screen.layout.y
+        width: screen.layout.width
+        height: screen.layout.height
+        motion: 0
+        breathing: false
+    }
+    Loader {
+        id: tintedLoader
+        active: false
+        x: screen.layout.x
+        y: screen.layout.y
+        width: screen.layout.width
+        height: screen.layout.height
+        sourceComponent: Simurgh {
+            motion: 0
+            breathing: false
+            tint: Z.tint(screen.record)
+            mark: Z.recolour(screen.birdText, Z.saffron, "#7AA2F7")
+            giltMark: Z.recolour(screen.giltText, Z.gilt, "#E4ECFD")
+        }
+    }
+    Hairline {
+        id: field
+        anchors.fill: parent
+        layout: screen.layout
+        motion: 0
+        tint: Z.tint(screen.record)
+        person: "saman"
+    }
+    Loader {
+        id: coverLoader
+        active: false
+        width: screen.width
+        height: screen.height
+        sourceComponent: CoverScene {
+            motion: 0
+            progress: 1
+            tint: Z.tint(screen.record)
+            mark: Z.recolour(screen.birdText, Z.saffron, "#7AA2F7")
+            giltMark: Z.recolour(screen.giltText, Z.gilt, "#E4ECFD")
+        }
+    }
+
+    TestCase {
+        name: "GreeterTint"
+        when: windowShown
+
+        function find(item, name) {
+            if (item.objectName === name)
+                return item;
+            for (const c of item.children) {
+                const f = find(c, name);
+                if (f)
+                    return f;
+            }
+            return null;
+        }
+        function near(c, hex) {
+            const v = parseInt(String(hex).slice(1), 16);
+            const want = { r: (v >> 16 & 255) / 255, g: (v >> 8 & 255) / 255, b: (v & 255) / 255 };
+            return Math.abs(c.r - want.r) <= 2 / 255 && Math.abs(c.g - want.g) <= 2 / 255 && Math.abs(c.b - want.b) <= 2 / 255;
+        }
+        // The colour of the first opaque pixel of an Image's own picture.
+        function opaque(img) {
+            const g = grabImage(img);
+            for (let y = 0; y < g.height; y += 2)
+                for (let x = 0; x < g.width; x += 2) {
+                    const c = g.pixel(x, y);
+                    if (c.a > 0.999)
+                        return c;
+                }
+            return null;
+        }
+        // Partly covered pixels on the outline: antialiased edges.
+        function soft(img) {
+            const g = grabImage(img);
+            let partial = 0, solid = 0;
+            for (let y = 0; y < g.height; y += 1)
+                for (let x = 0; x < g.width; x += 3) {
+                    const a = g.pixel(x, y).a;
+                    if (a > 0.02 && a < 0.98)
+                        partial++;
+                    else if (a >= 0.98)
+                        solid++;
+                }
+            return { partial: partial, solid: solid };
+        }
+
+        function initTestCase() {
+            screen.birdText = screen.readArt("simurgh.svg");
+            screen.giltText = screen.readArt("gilt.svg");
+            verify(screen.birdText.indexOf('fill="#D9B66C"') > 0, "the bird's SVG has its one saffron fill");
+            tintedLoader.active = true;
+            coverLoader.active = true;
+        }
+
+        function test_1_untinted_is_saffron() {
+            const m = find(plain, "mark");
+            verify(m !== null, "the mark's Image");
+            tryCompare(m, "status", Image.Ready);
+            compare(String(m.source).slice(-15), "art/simurgh.svg");
+            const c = opaque(m);
+            verify(c !== null && near(c, Z.saffron), "saffron: " + c);
+        }
+
+        function test_2_tinted_is_the_accent_from_the_vector() {
+            const b = tintedLoader.item;
+            const m = find(b, "mark");
+            tryCompare(m, "status", Image.Ready);
+            verify(String(m.source).indexOf("data:image/svg+xml;base64,") === 0, "an SVG, recoloured");
+            const c = opaque(m);
+            verify(c !== null && near(c, "#7AA2F7"), "the accent: " + c);
+        }
+
+        function test_3_drawn_at_the_screens_own_pixels() {
+            const dpr = Screen.devicePixelRatio;
+            for (const b of [plain, tintedLoader.item]) {
+                const m = find(b, "mark");
+                compare(m.sourceSize.width, Math.ceil(b.width * dpr), "sourceSize is the width times the ratio (" + dpr + ")");
+                compare(m.sourceSize.height, Math.ceil(b.height * dpr));
+                // The picture Qt made from the vector is that size.
+                verify(Math.abs(m.implicitWidth - m.sourceSize.width) <= 1, "rendered at " + m.implicitWidth + " for " + m.sourceSize.width);
+            }
+        }
+
+        function test_4_edges_are_smooth() {
+            const s = soft(find(tintedLoader.item, "mark"));
+            verify(s.solid > 0, "the bird is drawn");
+            verify(s.partial > s.solid * 0.02, "antialiased outline: " + s.partial + " partial, " + s.solid + " solid");
+        }
+
+        function test_5_held_is_the_light() {
+            const b = tintedLoader.item;
+            b.held = true;
+            const g = find(b, "giltMark");
+            tryCompare(g, "status", Image.Ready);
+            tryCompare(g, "opacity", 1);
+            const c = opaque(g);
+            verify(c !== null && near(c, "#E4ECFD"), "the light: " + c);
+            b.held = false;
+        }
+
+        function test_6_field_wears_the_accent() {
+            const dot = find(field, "dot");
+            verify(dot !== null);
+            verify(near(dot.color, "#7AA2F7"), "dots in the accent: " + dot.color);
+            const line = find(field, "line");
+            verify(line !== null);
+            let tintedLine = null;
+            for (const c of line.children)
+                if (c.tinted !== undefined)
+                    tintedLine = c;
+            verify(tintedLine !== null && tintedLine.tinted, "the hairline drawn in the accent");
+        }
+
+        function test_7_cover_waits_for_its_halo() {
+            const scene = coverLoader.item;
+            verify(scene !== null);
+            tryCompare(scene, "ready", true, 5000);
+        }
+    }
+}
+EOF
+
+out=$(QT_QPA_PLATFORM=offscreen QT_FORCE_STDERR_LOGGING=1 QML_XHR_ALLOW_FILE_READ=1 "$RUNNER" -input "$work/tst_tint.qml" 2>&1)
+rc=$?
+printf '%s\n' "$out"
+out2=$(QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=2 QT_FORCE_STDERR_LOGGING=1 QML_XHR_ALLOW_FILE_READ=1 "$RUNNER" -input "$work/tst_tint.qml" 2>&1)
+rc2=$?
+printf '%s\n' "$out2"
+fail=$(grep -c '^FAIL!  :' <<<"$out$out2")
+pass=$(grep -c '^PASS   :' <<<"$out$out2")
+echo "greeter_tint_qml: $pass passed, $fail failed (qmltestrunner exit $rc at scale 1, $rc2 at scale 2)"
+((rc == 0 && rc2 == 0 && fail == 0 && pass >= 18))
