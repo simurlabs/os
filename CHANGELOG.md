@@ -9,6 +9,10 @@ versioning: [SemVer](https://semver.org).
 - The Simurgh and the password line on the login screen now take the accent colour of the theme you chose; the night background and everything else stay as they were. The Simurgh is still drawn from its vector at your screen's own pixels, sharp at any scale.
 - An accent too dark to see on the night (under 3:1) keeps the saffron Simurgh. With several people, the last one to choose a theme or log in sets it. Nothing from your home is read by the login screen: only the two colours are kept, in `/var/lib/simurvan/greeter-accent/accent.json`.
 
+### Fixed (updates reach machines again; the Wi-Fi panel always opens; ADR 0359)
+- The Wi-Fi panel could open empty: one of its parts (the network rows, the band choice or the sign-in card, a different one each time) was not found. Every panel section now lists its own parts, so the page always finds them.
+- Updates had stopped: main's checks failed on every change since the shell's files moved into section folders, so no new packages were built. They pass again, and a QML error now fails a pull request too instead of reaching main unseen.
+
 ### Added (moving backgrounds; ADR 0355)
 - Night, Porcelain and Lapis now have moving backgrounds: silk ribbons (Night), turning porcelain stars (Porcelain) and a lapis night sky with saffron dust (Lapis). Each comes in with a short intro when you log in or switch themes, then loops seamlessly.
 - They are gentle on power: 15 frames a second at half resolution, 5 at a third on battery, a still picture under 20 % battery or with the power saver, frozen behind a fullscreen or tiled window, stopped when you are away. Reduce motion shows the still picture. Settings: `motion` (`moving` or `still`) and `reduce_on_battery` in `~/.config/simurvan/wallpaper.json`.

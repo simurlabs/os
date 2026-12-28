@@ -155,6 +155,13 @@ S
     fx=$bpw/fx
     mkdir -p "$fx/packaging/simurvan"
     cp -- "$ROOT/packaging/build-packages.sh" "$fx/packaging/"
+    # ADR 0359: and every helper it runs from its checkout, read from the
+    # script itself, as a real checkout has them: simurvan's build fetches
+    # qt6-shadertools through packaging/pacman-fetch.sh (ADR 0355), which
+    # this copy once lacked, so SH-12 failed on every pull request after.
+    fx_helpers=$(grep -oE '"\$ROOT/packaging/[A-Za-z0-9_.-]+\.sh"' "$ROOT/packaging/build-packages.sh" | tr -d '"' | sed 's|^\$ROOT/packaging/||' | sort -u)
+    check "SH-12: build-packages.sh's helpers are read from it (${fx_helpers//$'\n'/ })" test -n "$fx_helpers"
+    for h in $fx_helpers; do cp -- "$ROOT/packaging/$h" "$fx/packaging/"; done
     cp -- "$ROOT/packaging/simurvan/PKGBUILD" "$fx/packaging/simurvan/"
     cp -- "$ROOT/.gitignore" "$fx/"
     echo one >"$fx/kept" && echo gone >"$fx/deleted"
