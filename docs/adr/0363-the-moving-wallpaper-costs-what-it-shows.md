@@ -155,7 +155,11 @@ Considered and not done:
    which the end check alone would miss; Greptile on #421). Reports older
    than the running shell are not read, nor one marked gone (a screen's
    wallpaper writes "gone" as it goes, synchronously) or of a screen
-   `hyprctl monitors` no longer shows (Greptile on #421). A shell
+   `hyprctl monitors` no longer shows (Greptile on #421); those still
+   count as a change during a half, so a screen unplugged mid-half marks
+   its row INVALID, and so does a half whose list of screens from
+   `hyprctl monitors` differs at its end from its start, whatever the
+   reports say (Greptile on #421). A shell
    that reports nothing (main, before this) gives rows marked UNVERIFIED.
    Under the rows it says that igpu_busy is rc6, not render load, and
    asks for intel-gpu-tools (`intel_gpu_top`, with

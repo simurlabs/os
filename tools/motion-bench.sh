@@ -260,31 +260,46 @@ screens_now() {
     command -v hyprctl >/dev/null || return 0
     hyprctl monitors -j 2>/dev/null | grep -oE '"name":[[:space:]]*"[^"]*"' | sed -E 's/.*"([^"]*)"$/\1/'
 }
-# report_files SINCE -> the reports to read: written since the running
-# shell started, not marked gone (a screen's wallpaper marks its report
-# when it goes), and of a screen Hyprland still shows (Greptile on #421).
-report_files() {
-    local since=${1:-0} f name screens
-    screens=$(screens_now)
+# screens_key -> the screens Hyprland shows now as one sorted line, to
+# compare a half's start with its end.
+screens_key() {
+    screens_now | sort -u | tr '\n' ' '
+}
+# all_reports SINCE -> every report written since the running shell
+# started, of any screen, gone or not: what can tell that something
+# changed (a screen unplugged during a half changes what the GPU draws).
+all_reports() {
+    local since=${1:-0} f
     for f in "$MOTION_STATE"/*.json; do
         [[ -f $f ]] || continue
         (($(stat -c %Y -- "$f" 2>/dev/null || echo 0) >= since)) || continue
+        printf '%s\n' "$f"
+    done
+}
+# report_files SINCE -> the reports to judge the wallpaper by: of those,
+# not marked gone (a screen's wallpaper marks its report when it goes),
+# and of a screen Hyprland still shows (Greptile on #421).
+report_files() {
+    local f name screens
+    screens=$(screens_now)
+    while IFS= read -r f; do
         [[ $(jget "$f" mode) == gone ]] && continue
         name=$(jget "$f" screen)
         [[ -n $screens ]] && ! grep -qxF -- "$name" <<<"$screens" && continue
         printf '%s\n' "$f"
-    done
+    done < <(all_reports "${1:-0}")
 }
 # changed_since T0_MS [SINCE] -> the screens whose report was written after
 # T0_MS: a pause and a restart within a half (a fullscreen window opened
 # and closed) rewrite it, and the end check alone would not see it
-# (Greptile on #421).
+# (Greptile on #421). Every report counts here, a gone screen's too: only
+# the verdict keeps to the screens shown.
 changed_since() {
     local t0=$1 f m
     while IFS= read -r f; do
         m=$(date -r "$f" +%s%3N 2>/dev/null) || continue
         ((m > t0)) && jget "$f" screen
-    done < <(report_files "${2:-0}")
+    done < <(all_reports "${2:-0}")
 }
 # motion_verdict moving|still SINCE -> "ok|wrong|unverified <why>": whether
 # the shell's reports (no older than SINCE) say the wallpaper is what the
@@ -435,15 +450,19 @@ main() {
             *) echo "  $1: ${v#* }" ;;
         esac
         sleep "$SETTLE"
-        local t0 changed
+        local t0 changed s0 s1
+        s0=$(screens_key)
         t0=$(now_ms)
         row=$(measure "$1")
         v=$(motion_verdict "$1" "$since")
         changed=$(changed_since "$t0" "$since" | tr '\n' ' ')
+        s1=$(screens_key)
         if [[ ${v%% *} == wrong ]]; then
             invalid+=("the $1 half did not stay $1 (${v#* }): its row is not the $1 wallpaper's")
         elif [[ -n $changed ]]; then
-            invalid+=("the $1 half: its state changed during the half on ${changed% } (a pause, a window, the battery): its row mixes states")
+            invalid+=("the $1 half: its state changed during the half on ${changed% } (a pause, a window, the battery, a screen unplugged): its row mixes states")
+        elif [[ $s0 != "$s1" ]]; then
+            invalid+=("the $1 half: the screens changed during the half (${s0% } -> ${s1% }): its row mixes screens")
         fi
         if ! untouched; then
             return 1

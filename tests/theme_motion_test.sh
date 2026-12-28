@@ -310,7 +310,8 @@ bh=$(mktemp -d)
 # Greptile on #421: the bench's checks must not read the screens of the
 # machine they run on. A stand-in hyprctl that shows only a screen no
 # fake report names (DP-9) is first on PATH for every check below, as on
-# a developer's machine; the checks name their screens themselves.
+# a developer's machine; the checks name their screens themselves
+# (MOTION_BENCH_SCREENS), and the two that test reading hyprctl unset it.
 mkdir -p "$bh/fakebin"
 printf 'DP-9\n' >"$bh/hypr-screens"
 cat >"$bh/fakebin/hyprctl" <<'HYPR'
@@ -323,6 +324,7 @@ printf ']\n'
 HYPR
 chmod 0755 "$bh/fakebin/hyprctl"
 export PATH="$bh/fakebin:$PATH" HYPR_SCREENS="$bh/hypr-screens"
+export MOTION_BENCH_SCREENS="eDP-1 HDMI-A-1"
 mkdir -p "$bh/cfg/simurvan"
 printf '{"motion":"moving","reduce_on_battery":false}\n' >"$bh/cfg/simurvan/wallpaper.json"
 # The bench refuses root (Greptile on #421), and CI's Arch job runs as
@@ -497,6 +499,7 @@ check "  ... a run whose report is rewritten mid-half prints INVALID, exit 3, se
 # says so (a shell that did not mark it gone): still INVALID.
 own
 check "  ... a run whose screens change mid-half (no report written) prints INVALID, exit 3, settings back" "${AS[@]}" bash -c '
+    unset MOTION_BENCH_SCREENS
     s=$1/sstate; mkdir -p "$s"
     printf "eDP-1 HDMI-A-1\n" >"$1/scr"
     shell() { local was="" m
