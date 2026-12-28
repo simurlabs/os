@@ -26,6 +26,9 @@ use std::path::{Path, PathBuf};
 pub(crate) const STILL: &str = "still.png";
 /// What the still was made from, beside it.
 const STAMP: &str = "still.json";
+/// The file refreshes hold one at a time. It stays: removing a lock file
+/// another refresh is waiting on lets two refreshes hold two files.
+const LOCK: &str = "still.lock";
 /// The side of the base colour's PNG, in pixels.
 const COLOUR_SIDE: u32 = 16;
 /// The largest still read, in pixels on a side (8K).
@@ -240,12 +243,21 @@ fn file_of(source: &Source) -> Option<&Path> {
 /// Both are kept (review on #416): the cheap look alone missed a change to
 /// a smaller frame or the picture used when the largest was cut short; the
 /// used one alone would read a cut frame again at every lock.
-fn stamp(theme: &str, quick: &Source, used: &Source, read_at: Option<&str>) -> String {
+fn stamp(
+    theme: &str,
+    colour: simurvan_theme::Rgb,
+    quick: &Source,
+    used: &Source,
+    read_at: Option<&str>,
+) -> String {
     // The time the used file had when its bytes were read (review on
     // #416): a frame finished after the read is a change the next ask sees.
     let used_changed = file_of(used).map(|p| read_at.map_or_else(|| changed(p), str::to_owned));
     serde_json::json!({
         "theme": theme,
+        // The colour a picture that does not decode falls to (CodeRabbit
+        // on #416): a new base colour behind the same picture is a change.
+        "colour": colour.hex(),
         "quick": key(quick),
         "used": file_of(used).map(|p| p.display().to_string()),
         "used_changed": used_changed,
@@ -255,7 +267,7 @@ fn stamp(theme: &str, quick: &Source, used: &Source, read_at: Option<&str>) -> S
 
 /// The stamp kept still holds: the same theme and cheap look, and the
 /// file the still was made from unchanged since.
-fn stamp_holds(kept: &str, theme: &str, quick: &Source) -> bool {
+fn stamp_holds(kept: &str, theme: &str, colour: simurvan_theme::Rgb, quick: &Source) -> bool {
     let Ok(v) = serde_json::from_str::<serde_json::Value>(kept) else {
         return false;
     };
@@ -264,7 +276,7 @@ fn stamp_holds(kept: &str, theme: &str, quick: &Source) -> bool {
         (None, None) => v["used"].is_null() && v["used_changed"].is_null(),
         _ => false,
     };
-    v["theme"] == theme && v["quick"] == key(quick) && used_holds
+    v["theme"] == theme && v["colour"] == colour.hex() && v["quick"] == key(quick) && used_holds
 }
 
 /// The PNG bytes of the still from `source`, made from the `bytes` that
@@ -334,8 +346,12 @@ pub(crate) fn refresh(
     // and time, and the file the still was made from, against the stamp,
     // and the still's own header. The still is only ever written whole (a
     // rename), so its header is enough.
+    // One refresh at a time for this person (CodeRabbit on #416): the
+    // stamp's removal, the still and the new stamp are one change.
+    let _held = hold(state);
     let (quick, _) = choose_as(t, cache, false);
-    if std::fs::read_to_string(&stamp_path).is_ok_and(|s| stamp_holds(&s, &t.name, &quick))
+    if std::fs::read_to_string(&stamp_path)
+        .is_ok_and(|s| stamp_holds(&s, &t.name, t.colors.base, &quick))
         && png_size(&path).is_some()
     {
         return Ok(Made {
@@ -355,8 +371,15 @@ pub(crate) fn refresh(
             png_of(&source, None)?
         }
     };
+    // The old stamp goes first (CodeRabbit on #416): if the new one cannot
+    // be written, no stamp vouches for this still as another theme's.
+    match std::fs::remove_file(&stamp_path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("{}: {e}", stamp_path.display())),
+    }
     write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    let kept = stamp(&t.name, &quick, &source, read_at.as_deref());
+    let kept = stamp(&t.name, t.colors.base, &quick, &source, read_at.as_deref());
     write(&stamp_path, kept.as_bytes()).map_err(|e| format!("{}: {e}", stamp_path.display()))?;
     Ok(Made {
         path,
@@ -372,6 +395,30 @@ pub(crate) fn refresh(
 pub(crate) fn usable(state: &Path) -> Option<PathBuf> {
     let p = state.join(STILL);
     png_size(&p).map(|_| p)
+}
+
+/// [`usable`], only when its stamp says it was made for `theme`
+/// (review on #416): another theme's still is never named for this
+/// one, whose lock screen then shows its own picture.
+pub(crate) fn usable_for(state: &Path, theme: &str) -> Option<PathBuf> {
+    let kept = std::fs::read_to_string(state.join(STAMP)).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&kept).ok()?;
+    (v["theme"] == theme).then(|| usable(state)).flatten()
+}
+
+/// Hold `<state>/still.lock` until the guard is dropped: refreshes run one
+/// at a time. Without the lock file (a read-only state folder) the
+/// refresh goes ahead; its own writes then say what failed.
+fn hold(state: &Path) -> Option<std::fs::File> {
+    std::fs::create_dir_all(state).ok()?;
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(state.join(LOCK))
+        .ok()?;
+    f.lock().ok()?;
+    Some(f)
 }
 
 /// Throw away a still that could not be made again, and its stamp, so the
@@ -583,7 +630,7 @@ mod tests {
         Theme::from_folder(&src).unwrap()
     }
 
-    /// CodeRabbit on #416: a picture that does not decode gives the base
+    /// review on #416: a picture that does not decode gives the base
     /// colour; a new base colour with the same picture is a change.
     #[test]
     fn a_new_colour_behind_a_broken_picture_is_noticed() {
@@ -599,14 +646,18 @@ mod tests {
         assert_eq!(img.to_rgb8().get_pixel(0, 0).0, [0x40, 0x50, 0x60]);
     }
 
-    /// CodeRabbit on #416: the stamp goes before the still is replaced, so
+    /// review on #416: the stamp goes before the still is replaced, so
     /// a stamp that could not be written never vouches for another
     /// theme's still.
     #[test]
     fn a_failed_stamp_never_vouches_for_another_still() {
         let state = tempfile::tempdir().unwrap();
         let night = theme("night");
-        assert!(refresh(&night, None, state.path(), &atomic).unwrap().written);
+        assert!(
+            refresh(&night, None, state.path(), &atomic)
+                .unwrap()
+                .written
+        );
         let stamp_fails = |p: &Path, b: &[u8]| {
             if p.file_name() == Some(std::ffi::OsStr::new(STAMP)) {
                 return Err(std::io::Error::other("full disk"));
@@ -618,7 +669,7 @@ mod tests {
         assert!(back.written, "porcelain's still was taken as night's");
     }
 
-    /// CodeRabbit on #416: a still is named only for the theme it was
+    /// review on #416: a still is named only for the theme it was
     /// made for.
     #[test]
     fn a_still_is_named_only_for_its_own_theme() {
@@ -695,12 +746,16 @@ mod tests {
         );
         let again = refresh(&t, Some(cache.path()), state.path(), &w).unwrap();
         assert!(!again.written);
-        // No temporary file is left beside it.
+        // No temporary file is left beside it; the lock file refreshes
+        // take turns on is kept on purpose (see LOCK).
         let left: Vec<_> = std::fs::read_dir(state.path())
             .unwrap()
             .flatten()
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .collect();
-        assert!(left.iter().all(|f| f == STILL || f == STAMP), "{left:?}");
+        assert!(
+            left.iter().all(|f| f == STILL || f == STAMP || f == LOCK),
+            "{left:?}"
+        );
     }
 }

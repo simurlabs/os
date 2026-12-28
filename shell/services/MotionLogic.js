@@ -90,7 +90,10 @@ function films(background, picture) {
         return null;
     const by = b.films_by_stem || {};
     const s = stem(picture);
-    const pick = (s !== "" && by[s]) ? by[s] : (b.films || {});
+    // Only the stem's own entry: a picture named constructor or __proto__
+    // is no film of its own (as background::Plan::films_for chooses).
+    const own = s !== "" && Object.prototype.hasOwnProperty.call(by, s) ? by[s] : null;
+    const pick = own || (b.films || {});
     const intro = pick.intro || "", loop = pick.loop || "";
     return intro === "" && loop === "" ? null : { intro: intro, loop: loop };
 }

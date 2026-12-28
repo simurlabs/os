@@ -2213,7 +2213,7 @@ fn theme_render(target: &str, theme: Option<&str>, output: Option<&Path>) -> Exi
     };
     // The text `theme apply` writes for this person (audit RX-UI-12), the
     // lock screen naming this person's still (ADR 0357).
-    let still = lock_still_path();
+    let still = lock_still_path(&t.name);
     let text = simurvan_theme::render::for_person_with_still(
         &t,
         target,
@@ -2283,7 +2283,7 @@ fn person_texts(
         eprintln!("warning: the lock screen's still was not made: {why}; it shows the picture");
         theme_still::forget(state);
     }
-    let still = theme_still::usable(state).map(|p| p.display().to_string());
+    let still = theme_still::usable_for(state, &t.name).map(|p| p.display().to_string());
     simurvan_theme::render::Target::ALL
         .into_iter()
         .map(|target| {
@@ -2296,8 +2296,9 @@ fn person_texts(
 }
 
 /// This person's lock screen still, `$XDG_STATE_HOME/simurvan/still.png`
-/// (ADR 0357), when it is there ([`theme_still::usable`]).
-fn lock_still_path() -> Option<String> {
+/// (ADR 0357), when it is there and was made for `theme`
+/// ([`theme_still::usable_for`]; review on #416).
+fn lock_still_path(theme: &str) -> Option<String> {
     let env = |k| std::env::var_os(k).map(PathBuf::from);
     theme_apply::dirs(
         env("XDG_CONFIG_HOME"),
@@ -2305,7 +2306,7 @@ fn lock_still_path() -> Option<String> {
         env("XDG_STATE_HOME"),
         env("HOME"),
     )
-    .and_then(|d| theme_still::usable(&d.state))
+    .and_then(|d| theme_still::usable_for(&d.state, theme))
     .map(|p| p.display().to_string())
 }
 

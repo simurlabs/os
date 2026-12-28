@@ -279,6 +279,15 @@ pub fn import(src: &Path, dest: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
+/// A path that is simply not there (or under a file, not a folder): no
+/// film, and no error. Any other failure to look is said.
+fn absent(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+    )
+}
+
 /// The films in the theme folder `src` (ADR 0357), relative and sorted:
 /// the ones found where films are found and the ones its manifest names,
 /// each a regular file (never a link) inside `src`, none over
@@ -293,7 +302,8 @@ pub fn film_files(src: &Path) -> Result<Vec<PathBuf>, String> {
     let mut look = |rel: PathBuf| -> Result<(), String> {
         let p = src.join(&rel);
         match std::fs::symlink_metadata(&p) {
-            Err(_) => Ok(()),
+            Err(e) if absent(&e) => Ok(()),
+            Err(e) => Err(format!("{}: {e}", rel.display())),
             Ok(m) if m.file_type().is_symlink() => Err(format!(
                 "{}: refused: a symbolic link; a theme holds its own files",
                 rel.display()
@@ -325,10 +335,16 @@ pub fn film_files(src: &Path) -> Result<Vec<PathBuf>, String> {
                 "backgrounds/{kind}: refused: a symbolic link; a theme holds its own files"
             ));
         }
-        let Ok(rd) = std::fs::read_dir(&dir) else {
-            continue;
+        // Only a folder that is not there holds no films (CodeRabbit on
+        // #416): one that cannot be read is said, so a copy never leaves
+        // out a film the theme plays and still succeeds.
+        let rd = match std::fs::read_dir(&dir) {
+            Ok(rd) => rd,
+            Err(e) if absent(&e) => continue,
+            Err(e) => return Err(format!("backgrounds/{kind}: {e}")),
         };
-        for e in rd.flatten() {
+        for e in rd {
+            let e = e.map_err(|e| format!("backgrounds/{kind}: {e}"))?;
             let rel = PathBuf::from("backgrounds").join(kind).join(e.file_name());
             if found_film(&rel) {
                 look(rel)?;

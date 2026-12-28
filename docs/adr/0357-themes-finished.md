@@ -104,8 +104,13 @@ finished at the root, "very principled and stable".
    `locked_or_idle`, the most binding rule of `motion::decide`: stopped.
    Missing or anything but `locked` is open. The session writes `open`
    before the shell starts (a `FileView` does not watch a file missing at
-   its start; review on #416), unless a guard of this person holds its
-   lock, and so also clears a `locked` left by a killed guard. logind's `LockedHint` was not
+   its start; review on #416), unless a guard of this person runs, and so
+   also clears a `locked` left by a killed guard. A guard holds
+   `lock-state.lock` shared for its life; the session takes it alone
+   (`flock -n -x`) for its write, never the guard's own lock, which a lock
+   asked for meanwhile would take for a running guard (CodeRabbit on
+   #416). A guard starting during that write waits for it, so its
+   `locked` lands after. logind's `LockedHint` was not
    used: nothing in the shell reads D-Bus for logind, and reading it
    would mean a new process or a new D-Bus client for one bit the guard
    already knows.
@@ -134,9 +139,11 @@ finished at the root, "very principled and stable".
 - The shell still writes its cached frame in place (QML has no rename);
   the reader's whole-file check (1) is what keeps a half frame off the
   lock screen.
-- A guard killed with SIGKILL leaves `locked` until the next lock,
-  unlock or login; the wallpaper then stays still, never moves under a
-  lock.
+- A guard killed with SIGKILL leaves `locked` until a new guarded lock
+  ends or the session starts again; unlocking a lock screen that outlived
+  its guard does not clear it. The same holds on purpose when the lock
+  screen keeps failing while Hyprland holds the session locked. The
+  wallpaper then stays still, never moves under a lock.
 - The frame-by-frame E2E of plan 5.3 (no black or jumped frame on screen)
   needs a GPU session; this proves the files, not the playback.
 - GPU, decode and still-making times were not measured on hardware (the
