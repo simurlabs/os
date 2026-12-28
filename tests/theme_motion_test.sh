@@ -294,14 +294,24 @@ fi
 bh=$(mktemp -d)
 mkdir -p "$bh/cfg/simurvan"
 printf '{"motion":"moving","reduce_on_battery":false}\n' >"$bh/cfg/simurvan/wallpaper.json"
-check "  ... --dry-run says its plan" bash -c 'XDG_CONFIG_HOME=$1/cfg "$2" --dry-run | grep -q "moving 30 s, then still 30 s"' _ "$bh" "$BENCH"
-check "  ... --dry-run leaves the settings as they were" bash -c 'XDG_CONFIG_HOME=$1/cfg "$2" --dry-run >/dev/null; grep -qx "{\"motion\":\"moving\",\"reduce_on_battery\":false}" "$1/cfg/simurvan/wallpaper.json"' _ "$bh" "$BENCH"
+# The bench refuses root (Greptile on #421), and CI's Arch job runs as
+# root: there its runs are made as nobody, over files nobody owns.
+AS=()
+if ((EUID == 0)); then
+    check "  ... refuses to run as root" bash -c '! "$1" --dry-run >/dev/null 2>&1' _ "$BENCH"
+    AS=(setpriv --reuid=65534 --regid=65534 --clear-groups --)
+    chmod 0755 "$bh"
+fi
+own() { ((EUID == 0)) && chown -R 65534:65534 "$bh"; return 0; }
+own
+check "  ... --dry-run says its plan" "${AS[@]}" bash -c 'XDG_CONFIG_HOME=$1/cfg "$2" --dry-run | grep -q "moving 30 s, then still 30 s"' _ "$bh" "$BENCH"
+check "  ... --dry-run leaves the settings as they were" "${AS[@]}" bash -c 'XDG_CONFIG_HOME=$1/cfg "$2" --dry-run >/dev/null; grep -qx "{\"motion\":\"moving\",\"reduce_on_battery\":false}" "$1/cfg/simurvan/wallpaper.json"' _ "$bh" "$BENCH"
 check "  ... busy from the GPU's idle time" bash -c 'source "$1"; test "$(busy_from_idle 30000 3000)" = 90.0' _ "$BENCH"
 check "  ... busy never below 0" bash -c 'source "$1"; test "$(busy_from_idle 1000 1200)" = 0.0' _ "$BENCH"
 check "  ... watts from microjoules" bash -c 'source "$1"; test "$(watts_from_uj 30000000 30000)" = 1.00' _ "$BENCH"
 check "  ... a counter that wrapped" bash -c 'source "$1"; test "$(watts_from_uj -1000000 1000 2000000)" = 1.00' _ "$BENCH"
 check "  ... CPU share from clock ticks" bash -c 'source "$1"; test "$(cpu_share 300 30000 100)" = 10.0' _ "$BENCH"
-check "  ... the settings restored after a run (fake sysfs, 1 s)" bash -c '
+check "  ... the settings restored after a run (fake sysfs, 1 s)" "${AS[@]}" bash -c '
     XDG_CONFIG_HOME=$1/cfg MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=1 MOTION_BENCH_SETTLE=0 "$2" >"$1/out" 2>&1
     grep -qx "{\"motion\":\"moving\",\"reduce_on_battery\":false}" "$1/cfg/simurvan/wallpaper.json" && grep -q "moving" "$1/out" && grep -q "still" "$1/out"' _ "$bh" "$BENCH"
 # Greptile on #421: the settings are only ever written as the person, never
@@ -310,9 +320,10 @@ check "  ... never runs as root (only --watts reads RAPL through sudo)" bash -c 
 printf 'mine\n' >"$bh/target.json"
 mkdir -p "$bh/lcfg/simurvan"
 ln -s "$bh/target.json" "$bh/lcfg/simurvan/wallpaper.json"
-check "  ... a settings file that is a link is refused, its target untouched" bash -c '
+own
+check "  ... a settings file that is a link is refused, its target untouched" "${AS[@]}" bash -c '
     ! XDG_CONFIG_HOME=$1/lcfg MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=1 MOTION_BENCH_SETTLE=0 "$2" >/dev/null 2>&1 && test "$(cat "$1/target.json")" = mine' _ "$bh" "$BENCH"
-check "  ... no backup, no run: the settings untouched" bash -c '
+check "  ... no backup, no run: the settings untouched" "${AS[@]}" bash -c '
     ! TMPDIR=$1/none XDG_CONFIG_HOME=$1/cfg MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=1 MOTION_BENCH_SETTLE=0 "$2" >/dev/null 2>&1 &&
     grep -qx "{\"motion\":\"moving\",\"reduce_on_battery\":false}" "$1/cfg/simurvan/wallpaper.json"' _ "$bh" "$BENCH"
 rm -rf -- "$bh"
