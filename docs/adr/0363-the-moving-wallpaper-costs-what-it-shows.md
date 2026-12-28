@@ -115,7 +115,10 @@ Considered and not done:
    on #421): that is a fix whatever the threshold.
 4. **No picture under a covering layer**: once the moving wallpaper is
    drawn and faded in (`covering`), the picture under it is not drawn;
-   it is back the moment the layer goes (a failure, a theme switch).
+   it is back the moment the layer goes (a failure, a theme switch, an
+   intro with no loop that has played to its end: Qt clears the video
+   then, so the film is no longer playing and stops covering,
+   `MotionLogic.filmEnd`; CodeRabbit on #421).
 5. **No layer at full size** (`MotionLogic.useLayer`): at a share of 1
    the shader draws straight into the window; a layer there only adds a
    pass.

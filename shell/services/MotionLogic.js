@@ -148,6 +148,17 @@ function films(background, picture) {
     return intro === "" && loop === "" ? null : { intro: intro, loop: loop };
 }
 
+// What a film does when its player reaches the end (CodeRabbit on #421):
+// an intro with a loop goes on to the loop ("loop"); an intro with no loop
+// has ended ("ended"): Qt clears the video then, so the film steps aside
+// and the picture under it, the theme's still, shows again. A loop plays
+// over and over and goes on ("").
+function filmEnd(inIntro, loop) {
+    if (!inIntro)
+        return "";
+    return loop ? "loop" : "ended";
+}
+
 // What the layer draws: "shader", "video" or "still".
 function kind(background, picture) {
     const b = background || {};
