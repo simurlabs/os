@@ -99,6 +99,11 @@ no contrast check, so a broken theme reaches the screen.
      now must be wearable (`check`). When the kept theme cannot be worn,
      `theme apply` wears system.toml's theme with the record's other
      choices and says why; an unrelated change keeps the record whole.
+   - *One choice of the worn theme.* `worn_theme` (the page's theme when
+     it can be worn, else system.toml's) is used by `theme apply`, every
+     Appearance change, By hour and `theme remove`'s check of what is
+     worn, so an unrelated change is worn and removing the theme shown
+     after a fallback puts on what stands behind it.
    - *Root recognises the new format without reading it.* The owner-only
      check used under `sudo` (and by doctor) counts a folder holding a
      regular `theme.json` the owner owns, as it counts `colors.toml`.

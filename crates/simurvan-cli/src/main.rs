@@ -1073,14 +1073,13 @@ fn theme(t: ThemeCmd) -> ExitCode {
                 title.as_deref(),
             ),
         },
-        ThemeCmd::Set { name } => {
-            theme_manifest::set(&name, &|n, c| theme_apply_named(n, Some(c), false))
-        }
+        ThemeCmd::Set { name } => theme_manifest::set(&name, &apply_choice),
         ThemeCmd::Install { source } => theme_manifest::install(&source),
         ThemeCmd::Remove { name } => {
-            let worn = appearance_panel::configured()
-                .map(|(n, _)| n)
-                .or_else(|| configured_theme().ok());
+            // The theme worn now, by the same choice `theme apply` makes,
+            // read before the removal changes it.
+            let page = appearance_panel::configured().map(|(n, _)| n);
+            let worn = worn_theme(page.as_deref(), false).ok();
             theme_manifest::remove(&name, worn.as_deref(), &|| theme_apply_cmd(None, false))
         }
         ThemeCmd::Render {
@@ -2195,9 +2194,7 @@ fn theme_render(target: &str, theme: Option<&str>, output: Option<&Path>) -> Exi
 fn appearance(c: AppearanceCmd) -> ExitCode {
     match c {
         AppearanceCmd::Get => appearance_panel::get(),
-        AppearanceCmd::Tick => {
-            appearance_panel::tick(&|name, c| theme_apply_named(name, Some(c), false))
-        }
+        AppearanceCmd::Tick => appearance_panel::tick(&apply_choice),
         AppearanceCmd::Set {
             theme,
             by_hour,
@@ -2222,7 +2219,7 @@ fn appearance(c: AppearanceCmd) -> ExitCode {
                 edge,
                 wallpaper,
             },
-            &|name, c| theme_apply_named(name, Some(c), false),
+            &apply_choice,
         ),
     }
 }
@@ -2231,28 +2228,43 @@ fn theme_apply_cmd(theme: Option<&str>, force: bool) -> ExitCode {
     // The Appearance page's choice (ADR 0195) dresses any theme; with no
     // theme given, the page's theme wins over system.toml's once it is used.
     let page = appearance_panel::configured();
-    let name = match (theme, &page) {
-        (Some(name), _) => name.to_owned(),
-        // The page's theme when it can be worn; else system.toml's, the
-        // page's other choices still kept and worn (CodeRabbit on #414).
-        (None, Some((name, _))) if matches!(simurvan_theme::resolve(name), Some(Ok(_))) => {
-            name.clone()
-        }
-        (None, Some((name, _))) => {
-            eprintln!(
-                "warning: your Appearance theme {name} cannot be worn now (simurvan theme check {name}); system.toml's theme is, your other choices are kept"
-            );
-            match configured_theme() {
-                Ok(name) => name,
-                Err(code) => return code,
-            }
-        }
-        (None, None) => match configured_theme() {
+    let name = match theme {
+        Some(name) => name.to_owned(),
+        None => match worn_theme(page.as_ref().map(|(n, _)| n.as_str()), true) {
             Ok(name) => name,
             Err(code) => return code,
         },
     };
     theme_apply_named(&name, page.as_ref().map(|(_, c)| c), force)
+}
+
+/// The theme worn for the Appearance page's `wanted` one (ADR 0354), the
+/// one choice every path makes (`theme apply`, Appearance changes, By
+/// hour, `theme remove`): the page's theme when it can be worn; else
+/// system.toml's, the page's other choices still kept and worn; with no
+/// page, system.toml's. `say` tells why the page's theme was passed over.
+fn worn_theme(wanted: Option<&str>, say: bool) -> Result<String, ExitCode> {
+    match wanted {
+        Some(name) if matches!(simurvan_theme::resolve(name), Some(Ok(_))) => Ok(name.to_owned()),
+        Some(name) => {
+            if say {
+                eprintln!(
+                    "warning: your Appearance theme {name} cannot be worn now (simurvan theme check {name}); system.toml's theme is, your other choices are kept"
+                );
+            }
+            configured_theme()
+        }
+        None => configured_theme(),
+    }
+}
+
+/// Apply an Appearance choice whose theme for now is `wanted`, on the
+/// theme [`worn_theme`] chooses.
+fn apply_choice(wanted: &str, choice: &appearance_panel::Choice) -> ExitCode {
+    match worn_theme(Some(wanted), true) {
+        Ok(name) => theme_apply_named(&name, Some(choice), false),
+        Err(code) => code,
+    }
 }
 
 fn theme_apply_named(
