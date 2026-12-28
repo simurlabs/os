@@ -235,6 +235,22 @@ check "an unrelated change keeps the theme" grep -qF '"theme": "pale"' "$XDG_CON
 check "and the other choices" grep -qF '"gaps": 12' "$XDG_CONFIG_HOME/simurvan/appearance.json"
 check "the change itself is kept" grep -qF '"border": 2' "$XDG_CONFIG_HOME/simurvan/appearance.json"
 check "a broken theme is still refused as a new choice" fails "$BIN" appearance set --theme pale
+# Greptile on #414: an unrelated change is worn too, on the theme that can
+# be worn (system.toml's), never lost on the broken one.
+"$BIN" appearance set --border 3 >/dev/null 2>&1
+check "an unrelated change applies with the theme broken" test $? -eq 0
+check "and is worn now" grep -qF '"window_border": 3' "$XDG_CONFIG_HOME/simurvan/theme.json"
+# Greptile on #414: remove re-applies when the theme it takes is the one
+# actually worn after that fallback (system.toml names your Night).
+mkdir -p "$TMP/src/night2/night"
+manifest night "My Night" >"$TMP/src/night2/night/theme.json"
+"$BIN" theme install "$TMP/src/night2/night" >/dev/null 2>&1
+printf 'schema_version = 1\n[appearance]\ntheme = "night"\n' >"$XDG_CONFIG_HOME/simurvan/system.toml"
+"$BIN" theme apply >/dev/null 2>&1
+check "the fallback wears your Night" grep -qF '"base": "#16244F"' "$XDG_CONFIG_HOME/simurvan/theme.json"
+"$BIN" theme remove night >/dev/null 2>&1
+check "removing the Night actually worn puts the built-in on" grep -qF '"base": "#14171D"' "$XDG_CONFIG_HOME/simurvan/theme.json"
+rm -f "$XDG_CONFIG_HOME/simurvan/system.toml"
 
 printf 'theme_manifest: %d passed, %d failed\n' "$PASS" "$FAIL"
 [[ $FAIL -eq 0 ]]
