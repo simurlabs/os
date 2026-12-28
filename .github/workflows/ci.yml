@@ -97,6 +97,8 @@ jobs:
       # The shell's plain JavaScript (the login screen's PAM conversation,
       # the Wi-Fi panel's simurvan arguments), run with the runner's node.
       - run: bash tests/shell_logic_test.sh
+      # ADR 0352: the shell's files, one folder per section, every path resolves.
+      - run: bash tests/shell_layout_test.sh
       # ADR 0329: the clipboard's history, its tab and SUPER+V.
       - run: bash tests/shell_clipboard_test.sh
       # ADR 0330: the Emoji tab, its search and SUPER+.
