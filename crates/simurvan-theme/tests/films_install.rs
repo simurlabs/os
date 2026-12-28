@@ -201,3 +201,19 @@ fn a_copy_lists_the_films_it_carries() {
     }
     assert_eq!(std::fs::read(into.path().join("intro.mp4")).unwrap(), MP4);
 }
+
+/// review on #416: a small file's cap is said in a unit that is not zero.
+#[test]
+fn a_small_cap_is_said_in_kib() {
+    let src = tempfile::tempdir().unwrap();
+    put(
+        src.path(),
+        "theme.json",
+        manifest("big", r#"{"kind":"still"}"#).as_bytes(),
+    );
+    let f = std::fs::File::create(src.path().join("README.md")).unwrap();
+    f.set_len(install::MAX_FILE + 1).unwrap();
+    let why = install::check_tree(src.path()).unwrap_err();
+    assert!(why.contains("512 KiB"), "{why}");
+    assert!(!why.contains("0 MiB"), "{why}");
+}

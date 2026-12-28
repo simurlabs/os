@@ -499,6 +499,72 @@ mod tests {
         assert!(!seamless(&[], &f(1)).0);
     }
 
+    /// review on #416: a flash on the last frame cannot raise its own
+    /// allowance; the step allowed is the one before it.
+    #[test]
+    fn a_last_frame_flash_is_no_step() {
+        let f = |v: u8| vec![v; 30];
+        // White, white, black, then white again: a black flash.
+        assert!(!seamless(&[f(255), f(255), f(0)], &f(255)).0);
+        // Motion carried on, frame by frame, passes.
+        assert!(seamless(&[f(30), f(40), f(50)], &f(60)).0);
+        // Two frames only: the strict tolerance.
+        assert!(!seamless(&[f(40), f(50)], &f(60)).0);
+        assert!(seamless(&[f(50), f(50)], &f(51)).0);
+    }
+
+    /// review on #416: an intro with no loop is decoded too, never passed
+    /// on its metadata alone.
+    #[test]
+    fn an_intro_alone_is_decoded() {
+        let Some(ff) = ff() else { return };
+        let (_tmp, dir) = folder();
+        film(&ff, &dir.join("intro.mp4"), &colour("0x204060", 1.0), &[]);
+        let t = theme_in(&dir);
+        let broken = Ff {
+            ffmpeg: PathBuf::from("/bin/false"),
+            ffprobe: ff.ffprobe.clone(),
+        };
+        let Outcome::Checked { problems, .. } = check(&t, Some(&broken)) else {
+            panic!("not checked");
+        };
+        assert!(!problems.is_empty(), "an undecoded intro passed");
+        match check(&t, Some(&ff)) {
+            Outcome::Checked { problems, .. } => assert!(problems.is_empty(), "{problems:?}"),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// review on #416: every picture of a stem is that film's poster.
+    #[test]
+    fn every_poster_of_a_stem_is_checked() {
+        let Some(ff) = ff() else { return };
+        let (_tmp, dir) = folder();
+        std::fs::create_dir_all(dir.join("backgrounds/loops")).unwrap();
+        std::fs::create_dir_all(dir.join("wallpapers")).unwrap();
+        film(
+            &ff,
+            &dir.join("backgrounds/loops/forest.mp4"),
+            &colour("0x306030", 1.0),
+            &[],
+        );
+        for (n, rgb) in [(1, [0x30, 0x60, 0x30]), (2, [250, 0, 250])] {
+            image::RgbImage::from_pixel(64, 36, image::Rgb(rgb))
+                .save_with_format(
+                    dir.join(format!("wallpapers/{n}-forest.jpg")),
+                    image::ImageFormat::Jpeg,
+                )
+                .unwrap();
+        }
+        let t = theme_in(&dir);
+        let Outcome::Checked { problems, .. } = check(&t, Some(&ff)) else {
+            panic!("not checked");
+        };
+        let all = problems.join("\n");
+        assert!(all.contains("2-forest.jpg"), "{all}");
+        assert!(!all.contains("1-forest.jpg"), "{all}");
+    }
+
     /// review on #416: the end of a film is read as a stream and only the
     /// last frames are held; a part frame at the end is no frame.
     #[test]
