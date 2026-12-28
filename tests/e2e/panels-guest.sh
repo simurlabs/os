@@ -250,12 +250,32 @@ toast_never() { # toast_never SECONDS: no card rises meanwhile
 }
 panel_notifications_a() {
     panel_begin notifications
-    in_session 20 notify-send -a "E2E Panels" -t 6000 "Panels note one" "from the panels test" &&
-        wait_until 6 layer_up simurvan-notifications && wait_until 10 note_kept "Panels note one" &&
+    local note_id=""
+    in_session 20 notify-send --print-id -a "E2E Panels" -t 6000 "Panels note one" "from the panels test" &&
+        note_id=$(out) && wait_until 6 layer_up simurvan-notifications && wait_until 10 note_kept "Panels note one" &&
         pok "notify-send reaches the shell's daemon: a card rose (layer simurvan-notifications) and the centre keeps it" ||
         pbad "a notification reaches the shell" "notify-send: $(err); kept: $(jq -c '[.history[]?.summary]' "$NOTES" 2>&1)"
-    wait_until 20 layer_gone simurvan-notifications ||
-        pbad "the card goes when its time is up (6 s)" "the card is still up after 20 s"
+    # ADR 0335: a card stays until it is closed, whatever time its sender
+    # asked for (Notify.timeoutFor: 0 unless transient), so a message is
+    # never gone before it was read (ADR 0360: the check follows it).
+    sleep 8
+    layer_up simurvan-notifications &&
+        pok "a plain card stays past its sender's time until it is closed (asked 6 s, still up at 8 s)" ||
+        pbad "a plain card stays past its sender's time until it is closed" "the card went by itself"
+    # Its sender closes it (CloseNotification, as an app does): the card
+    # goes, the centre keeps the words.
+    [[ $note_id =~ ^[0-9]+$ ]] &&
+        in_session 10 gdbus call --session --dest org.freedesktop.Notifications \
+            --object-path /org/freedesktop/Notifications \
+            --method org.freedesktop.Notifications.CloseNotification "$note_id" &&
+        wait_until 5 layer_gone simurvan-notifications && note_kept "Panels note one" &&
+        pok "its sender closes it (CloseNotification): the card goes, the centre keeps it" ||
+        pbad "its sender closes the card" "id '$note_id'; $(err); layers: $(layer_up simurvan-notifications && echo up || echo gone)"
+    # Only a card its sender marks transient goes by itself, after its time.
+    in_session 20 notify-send --transient -a "E2E Panels" -t 3000 "Panels note passing" "a passing note" &&
+        wait_until 6 layer_up simurvan-notifications && wait_until 15 layer_gone simurvan-notifications &&
+        pok "a transient card goes when its time is up (3 s)" ||
+        pbad "a transient card goes when its time is up (3 s)" "notify-send: $(err); the card is still up after 15 s"
     panel_sweep notifications
     # M on the newest card's row mutes its app (ADR 0225), kept on disk.
     if panel_open notifications; then

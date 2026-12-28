@@ -16,6 +16,9 @@ versioning: [SemVer](https://semver.org).
 - An accent too dark to see on the night (under 3:1) keeps the saffron Simurgh. With several people, the last one to choose a theme or log in sets it. Nothing from your home is read by the login screen: only the two colours are kept, in `/var/lib/simurvan/greeter-accent/accent.json`.
 - On a high-resolution screen drawn without a graphics driver (software drawing), the first frame after you log in is no longer black: it shows the Simurgh and the night as on every other screen.
 
+### Fixed (the notification check on the installed system follows cards that stay; ADR 0360)
+- The end-to-end test of the installed system no longer expects a notification card to vanish on its own: since cards stay until you close them, it now checks that a card stays, that the app that sent it can close it, and that only a passing (transient) note goes by itself.
+
 ### Fixed (updates reach machines again; the Wi-Fi panel always opens; ADR 0359)
 - The Wi-Fi panel could open empty: one of its parts (the network rows, the band choice or the sign-in card, a different one each time) was not found. Every panel section now lists its own parts, so the page always finds them.
 - Updates had stopped: main's checks failed on every change since the shell's files moved into section folders, so no new packages were built. They pass again, and a QML error now fails a pull request too instead of reaching main unseen.
