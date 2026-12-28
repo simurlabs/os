@@ -1343,6 +1343,7 @@ dependencies = [
 name = "simurvan-theme"
 version = "0.1.0-alpha.2"
 dependencies = [
+ "libc",
  "serde",
  "serde_json",
  "sha2",

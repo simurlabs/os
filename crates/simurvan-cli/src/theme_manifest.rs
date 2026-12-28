@@ -24,8 +24,15 @@ pub fn state_file() -> Option<PathBuf> {
 }
 
 /// Say, and keep for the shell, why one's own `name` gave way to the
-/// built-in one; with no reason, clear a note about `name`.
+/// built-in one; with no reason, clear a note about `name`. The note is
+/// about the theme, so an earlier name is kept and cleared as its name
+/// now (review on #414). The warning is always said; only keeping it
+/// needs a state location.
 pub fn note_fallback(name: &str, why: Option<&str>) {
+    let name = simurvan_theme::canonical(name);
+    if let Some(why) = why {
+        eprintln!("warning: your theme {name} is not used, the built-in {name} is:\n{why}");
+    }
     let Some(path) = state_file() else {
         return;
     };
@@ -39,7 +46,6 @@ pub fn note_fallback(name: &str, why: Option<&str>) {
         }
         return;
     };
-    eprintln!("warning: your theme {name} is not used, the built-in {name} is:\n{why}");
     let text = serde_json::json!({
         "theme": name,
         "using": "built-in",
@@ -307,10 +313,11 @@ pub fn install(source: &str) -> ExitCode {
     if !std::fs::symlink_metadata(&src).is_ok_and(|m| m.is_dir()) {
         return fail(EXIT_USAGE, format!("{source} is not a theme folder"));
     }
-    let files = match data::check_tree(&src) {
-        Ok(f) => f,
-        Err(why) => return fail(EXIT_FAILED, why),
-    };
+    // A first look, to name the theme and refuse early; the copy below is
+    // checked again as it is made.
+    if let Err(why) = data::check_tree(&src) {
+        return fail(EXIT_FAILED, why);
+    }
     let name = match name_in(&src) {
         Ok(n) => n,
         Err(why) => return fail(EXIT_FAILED, why),
@@ -318,17 +325,16 @@ pub fn install(source: &str) -> ExitCode {
     if !simurvan_theme::own_name_ok(&name) {
         return fail(EXIT_FAILED, format!("`{name}` cannot be a theme's name"));
     }
-    // Copied, then checked as the theme it will be, inside `place`: a
-    // theme that does not pass leaves nothing behind.
+    // Copied through checked handles and checked again (data::import),
+    // then checked as the theme it will be, inside `place`: a theme that
+    // does not pass leaves nothing behind. The copy, not the source, is
+    // what is judged and kept (CodeRabbit on #414).
     let copied = place(&dir, &name, &|folder| {
-        for rel in &files {
-            let to = folder.join(rel);
-            to.parent()
-                .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| std::fs::copy(src.join(rel), &to).map(|_| ()))
-                .map_err(|e| format!("{}: {e}", rel.display()))?;
-        }
+        data::import(&src, folder)?;
         let t = Theme::from_folder(folder).map_err(|e| e.to_string())?;
+        if t.name != name {
+            return Err(format!("the copy names itself {}, not {name}", t.name));
+        }
         let issues: Vec<String> = t.check().into_iter().map(|i| i.message).collect();
         if issues.is_empty() {
             Ok(())
@@ -354,8 +360,12 @@ pub fn install(source: &str) -> ExitCode {
     }
 }
 
-/// `simurvan theme remove <name>`: one's own only.
-pub fn remove(name: &str) -> ExitCode {
+/// `simurvan theme remove <name>`: one's own only, the very source the
+/// lookup reads ([`simurvan_theme::own_source`]), taken out of the themes
+/// in one rename before it is deleted, so no half theme is ever looked up.
+/// When it was the theme being worn, `reapply` puts on what stands behind
+/// it now (the built-in of its name, or the configured fallback).
+pub fn remove(name: &str, worn: Option<&str>, reapply: &dyn Fn() -> ExitCode) -> ExitCode {
     if !simurvan_theme::own_name_ok(name) {
         return fail(EXIT_USAGE, format!("`{name}` is not a theme's name"));
     }
@@ -363,30 +373,44 @@ pub fn remove(name: &str) -> ExitCode {
         Ok(d) => d,
         Err(code) => return code,
     };
-    let folder = dir.join(name);
-    let file = dir.join(format!("{name}.toml"));
-    let done = if std::fs::symlink_metadata(&folder).is_ok_and(|m| m.is_dir()) {
-        std::fs::remove_dir_all(&folder)
-    } else if std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file()) {
-        std::fs::remove_file(&file)
-    } else if simurvan_theme::is_builtin(name) {
-        return fail(
-            EXIT_USAGE,
-            format!("{name} is a built-in theme; only your own can be removed"),
-        );
-    } else {
+    let Some(source) = simurvan_theme::own_source(&dir, name) else {
+        if simurvan_theme::is_builtin(name) {
+            return fail(
+                EXIT_USAGE,
+                format!("{name} is a built-in theme; only your own can be removed"),
+            );
+        }
         return fail(EXIT_USAGE, format!("you have no theme called {name}"));
     };
-    if let Err(e) = done {
-        return fail(EXIT_IO, format!("{}: {e}", folder.display()));
+    let (path, folder) = match &source {
+        simurvan_theme::OwnSource::Folder(p) => (p, true),
+        simurvan_theme::OwnSource::File(p) => (p, false),
+    };
+    let trash = dir.join(format!(".remove-{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&trash);
+    let _ = std::fs::remove_file(&trash);
+    if let Err(e) = std::fs::rename(path, &trash) {
+        return fail(EXIT_IO, format!("{}: {e}", path.display()));
+    }
+    let gone = if folder {
+        std::fs::remove_dir_all(&trash)
+    } else {
+        std::fs::remove_file(&trash)
+    };
+    if let Err(e) = gone {
+        // Already out of the themes; only the hidden leftover remains.
+        eprintln!("warning: {}: {e}", trash.display());
     }
     let back = if simurvan_theme::is_builtin(name) {
         "; the built-in one of its name is back"
     } else {
         ""
     };
-    match emit(&format!("removed your {name}{back}\n")) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(code) => code,
+    if let Err(code) = emit(&format!("removed your {name}{back}\n")) {
+        return code;
     }
+    if worn.map(simurvan_theme::canonical) == Some(name) {
+        return reapply();
+    }
+    ExitCode::SUCCESS
 }

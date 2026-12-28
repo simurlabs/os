@@ -1077,7 +1077,12 @@ fn theme(t: ThemeCmd) -> ExitCode {
             theme_manifest::set(&name, &|n, c| theme_apply_named(n, Some(c), false))
         }
         ThemeCmd::Install { source } => theme_manifest::install(&source),
-        ThemeCmd::Remove { name } => theme_manifest::remove(&name),
+        ThemeCmd::Remove { name } => {
+            let worn = appearance_panel::configured()
+                .map(|(n, _)| n)
+                .or_else(|| configured_theme().ok());
+            theme_manifest::remove(&name, worn.as_deref(), &|| theme_apply_cmd(None, false))
+        }
         ThemeCmd::Render {
             target,
             theme,
@@ -1786,8 +1791,8 @@ fn theme_check(only: Option<&str>) -> ExitCode {
                 Ok(t) => t,
                 Err(code) => return code,
             }
-        } else if let Some(own) =
-            simurvan_theme::own_dir().and_then(|d| simurvan_theme::own_in(&d, &name))
+        } else if let Some(own) = simurvan_theme::own_dir()
+            .and_then(|d| simurvan_theme::own_in(&d, simurvan_theme::canonical(&name)))
         {
             // One's own is checked as it is, never through the fallback
             // that wears the built-in in its place (ADR 0354).
@@ -1916,8 +1921,7 @@ fn theme_new(name: &str, from: &str, title: Option<&str>) -> ExitCode {
     // over one that is there (ADR 0354).
     let placed = theme_manifest::place(&dir, name, &|folder| {
         std::fs::write(folder.join(file), &text).map_err(|e| format!("{file}: {e}"))?;
-        copy_own_files(&base, folder);
-        Ok(())
+        copy_own_files(&base, folder)
     });
     let folder = match placed {
         Ok(f) => f,
@@ -1935,19 +1939,17 @@ fn theme_new(name: &str, from: &str, title: Option<&str>) -> ExitCode {
 /// What else an own theme holds comes along with its colours (ADR 0283,
 /// Greptile on #337): its pictures, in their order and with their names; a
 /// picture its file names beside it; and its checked `override/` files.
-/// A file that cannot be copied is said and left out.
-fn copy_own_files(base: &simurvan_theme::Theme, folder: &Path) {
+/// A file that cannot be copied fails the copy, so the staged theme is
+/// thrown away rather than kept without it (review on #414).
+fn copy_own_files(base: &simurvan_theme::Theme, folder: &Path) -> Result<(), String> {
     let Some(dir) = &base.dir else {
-        return;
+        return Ok(());
     };
     let copy = |from: &Path, to: &Path| {
-        let done = to
-            .parent()
+        to.parent()
             .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::copy(from, to));
-        if let Err(e) = done {
-            eprintln!("warning: {} was not copied: {e}", from.display());
-        }
+            .and_then(|()| std::fs::copy(from, to).map(|_| ()))
+            .map_err(|e| format!("{} was not copied: {e}", from.display()))
     };
     for p in &base.pictures {
         let from = Path::new(p);
@@ -1956,14 +1958,14 @@ fn copy_own_files(base: &simurvan_theme::Theme, folder: &Path) {
             &folder
                 .join("wallpapers")
                 .join(from.file_name().unwrap_or_default()),
-        );
+        )?;
     }
     if base.pictures.is_empty()
         && let Some(w) = &base.wallpaper
     {
         let beside = dir.join(w);
         if beside.is_file() {
-            copy(&beside, &folder.join(w));
+            copy(&beside, &folder.join(w))?;
         }
     }
     for (target, text) in &base.overrides {
@@ -1974,12 +1976,11 @@ fn copy_own_files(base: &simurvan_theme::Theme, folder: &Path) {
             continue;
         };
         let to = folder.join("override").join(file);
-        let done = std::fs::create_dir_all(folder.join("override"))
-            .and_then(|()| std::fs::write(&to, text));
-        if let Err(e) = done {
-            eprintln!("warning: {} was not written: {e}", to.display());
-        }
+        std::fs::create_dir_all(folder.join("override"))
+            .and_then(|()| std::fs::write(&to, text))
+            .map_err(|e| format!("{} was not written: {e}", to.display()))?;
     }
+    Ok(())
 }
 
 /// A theme's name as shown: the words given, else its name's words, each
@@ -2232,7 +2233,20 @@ fn theme_apply_cmd(theme: Option<&str>, force: bool) -> ExitCode {
     let page = appearance_panel::configured();
     let name = match (theme, &page) {
         (Some(name), _) => name.to_owned(),
-        (None, Some((name, _))) => name.clone(),
+        // The page's theme when it can be worn; else system.toml's, the
+        // page's other choices still kept and worn (CodeRabbit on #414).
+        (None, Some((name, _))) if matches!(simurvan_theme::resolve(name), Some(Ok(_))) => {
+            name.clone()
+        }
+        (None, Some((name, _))) => {
+            eprintln!(
+                "warning: your Appearance theme {name} cannot be worn now (simurvan theme check {name}); system.toml's theme is, your other choices are kept"
+            );
+            match configured_theme() {
+                Ok(name) => name,
+                Err(code) => return code,
+            }
+        }
         (None, None) => match configured_theme() {
             Ok(name) => name,
             Err(code) => return code,
@@ -3751,7 +3765,7 @@ mod copy_own_files_tests {
     )]
     use super::copy_own_files;
 
-    /// CodeRabbit on #414: a picture that cannot be copied fails the copy,
+    /// review on #414: a picture that cannot be copied fails the copy,
     /// so the staged theme is thrown away, never kept without it.
     #[test]
     fn a_picture_that_cannot_be_copied_fails_the_copy() {

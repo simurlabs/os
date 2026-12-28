@@ -3,7 +3,7 @@
 - Status: proposed (2026-12-28)
 - Date: 2026-12-28
 - Builds on: ADR 0074 (the first frame is the base colour), ADR 0135 (reduce motion), ADR 0231 (English theme names), ADR 0251 (the Themes room), ADR 0252 (themes of one's own), ADR 0283 (a theme is a folder; seeds grow roles; strings are data)
-- Changes: `crates/simurvan-theme/src/{manifest.rs,generate.rs,install.rs,motion.rs}` (new), `crates/simurvan-theme/src/lib.rs` (`resolve`, `resolve_in`, `is_builtin`, `is_theme_folder`, `own_name_ok`, `Theme::from_folder` reads `theme.json`), `crates/simurvan-cli/src/theme_manifest.rs` (new), `crates/simurvan-cli/src/main.rs` (`theme list|check|new|set|install|remove`), `crates/simurvan-cli/Cargo.toml` (`image`, PNG and JPEG only), `crates/simurvan-theme/tests/manifest.rs` (new), `crates/simurvan-cli/tests/cli.rs`, `tests/theme_manifest_test.sh` (new), `tests/shell_themes_test.sh`, `.github/workflows/ci.yml`, `docs/THEMES.md`, `docs/CONFIG.md`, `docs/CLI.md`
+- Changes: `crates/simurvan-theme/src/{manifest.rs,generate.rs,install.rs,motion.rs}` (new), `crates/simurvan-theme/src/lib.rs` (`resolve`, `resolve_in`, `is_builtin`, `is_theme_folder`, `own_name_ok`, `Theme::from_folder` reads `theme.json`), `crates/simurvan-cli/src/theme_manifest.rs` (new), `crates/simurvan-cli/src/main.rs` (`theme list|check|new|set|install|remove`), `crates/simurvan-cli/src/appearance_panel.rs` (`check_record`), `crates/simurvan-config/src/validate.rs` (the owner-only check counts `theme.json` folders), `shell/services/Themes.qml`, `crates/simurvan-cli/Cargo.toml` (`image`, PNG and JPEG only), `crates/simurvan-theme/tests/manifest.rs` (new), `crates/simurvan-cli/tests/cli.rs`, `tests/theme_manifest_test.sh` (new), `tests/shell_themes_test.sh`, `.github/workflows/ci.yml`, `docs/THEMES.md`, `docs/CONFIG.md`, `docs/CLI.md`
 
 ## Context
 
@@ -73,6 +73,38 @@ no contrast check, so a broken theme reaches the screen.
    one; a still without a `path` is the base colour even when the folder
    holds pictures (they stay the theme's, so a copy keeps them; only
    `picture_path` follows the manifest).
+   Second review round (on 92736da7), each rule at its module boundary:
+   - *Lookup and removal share one answer.* `own_source(dir, name)` says
+     where one's own theme is (a folder holding `theme.json` or
+     `colors.toml`, else the single `<name>.toml`); `own_in` reads it and
+     `remove` deletes exactly it, after one rename out of the themes
+     folder, so no half theme is ever looked up and a folder that holds no
+     theme file is never touched. Removing the theme being worn applies
+     at once what stands behind it.
+   - *Install judges the copy, not the source.* `install::import` opens
+     every file without following a link, checks it again through that
+     handle (regular, not executable, within its size while it is read),
+     writes it new as `0644`, then checks the copied tree, which must
+     hold exactly the files checked. A source changed after the first
+     look cannot bring anything else. A path part that is not UTF-8 is
+     refused, never dropped before the allow-list.
+   - *A copy is whole or nothing.* `new --from` fails when a picture or
+     override cannot be copied, and the staged folder is thrown away.
+   - *Names are canonical everywhere.* `theme check`, the fallback note
+     and `remove`'s worn check use the theme's name now (`shab` is
+     `night`); the fallback warning is said even with no state location,
+     only keeping it needs one.
+   - *A theme's health never costs other choices.* A kept Appearance
+     record needs only a theme's *name* (`check_record`); a theme chosen
+     now must be wearable (`check`). When the kept theme cannot be worn,
+     `theme apply` wears system.toml's theme with the record's other
+     choices and says why; an unrelated change keeps the record whole.
+   - *Root recognises the new format without reading it.* The owner-only
+     check used under `sudo` (and by doctor) counts a folder holding a
+     regular `theme.json` the owner owns, as it counts `colors.toml`.
+   - *The Themes room re-renders by what the name stands for.* A cached
+     render is dropped when the theme under its name was or is one's own,
+     or the name left the list.
 5. **Generator.** From one seed: the base takes the seed's hue at a fixed
    lightness (dark 0.20, light 0.97) with a little chroma, the text the
    far end of lightness in the same hue, the seed is the accent; every

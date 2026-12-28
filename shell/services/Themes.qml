@@ -115,13 +115,24 @@ Singleton {
                     const l = JSON.parse(text);
                     if (Array.isArray(l) && l.length > 0) {
                         // A person's own theme may have changed since it
-                        // was last tried (ADR 0252): its colours are
-                        // rendered again when it is tried next.
+                        // was last tried (ADR 0252), and a name stands for
+                        // one's own theme or the built-in behind it
+                        // (ADR 0354): a render is dropped when the theme
+                        // under its name was or is one's own, or the name
+                        // is gone, and rendered again when tried next.
                         const w = Object.assign({}, root.worn);
+                        const was = {};
+                        for (const t of root.list) was[t.name] = t.own === true;
                         let stale = false;
                         for (const t of l) {
-                            if (t.own && w[t.name] !== undefined) {
+                            if ((t.own || was[t.name]) && w[t.name] !== undefined) {
                                 delete w[t.name];
+                                stale = true;
+                            }
+                        }
+                        for (const n of Object.keys(w)) {
+                            if (!l.some(t => t.name === n)) {
+                                delete w[n];
                                 stale = true;
                             }
                         }

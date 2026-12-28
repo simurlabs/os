@@ -518,7 +518,7 @@ fn an_earlier_name_finds_ones_own_over_the_built_in() {
     assert!(r.over_builtin);
 }
 
-/// CodeRabbit on #414: a path part that is not UTF-8 is refused, never
+/// review on #414: a path part that is not UTF-8 is refused, never
 /// dropped before the allow-list (`wallpapers/<?>/1-a.jpg` is no
 /// `wallpapers/1-a.jpg`).
 #[test]
@@ -537,7 +537,7 @@ fn a_path_part_that_is_not_utf8_is_refused() {
     assert!(why.contains("refused"), "{why}");
 }
 
-/// CodeRabbit on #414: an install reads each file once, through the handle
+/// review on #414: an install reads each file once, through the handle
 /// it checked (no link followed, regular, not executable, within its
 /// size), and the copy it made is what is checked again and kept: a
 /// source changed after the look cannot slip past it.
@@ -558,7 +558,10 @@ fn an_import_copies_only_what_it_checked_and_checks_the_copy() {
         "the copy holds exactly what was imported"
     );
     for f in &files {
-        let mode = std::fs::metadata(dest.join(f)).unwrap().permissions().mode();
+        let mode = std::fs::metadata(dest.join(f))
+            .unwrap()
+            .permissions()
+            .mode();
         assert_eq!(mode & 0o777, 0o644, "{}", f.display());
     }
     // A file over its size is refused while it is read, whatever its
@@ -583,7 +586,7 @@ fn an_import_copies_only_what_it_checked_and_checks_the_copy() {
     assert!(simurvan_theme::install::import(link.path(), &dest).is_err());
 }
 
-/// CodeRabbit on #414: where a person's own theme is, as one answer that
+/// review on #414: where a person's own theme is, as one answer that
 /// lookup and removal both use: a folder holding a theme file, else the
 /// single `<name>.toml`; a folder with no theme file in it is not one.
 #[test]

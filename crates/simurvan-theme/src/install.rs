@@ -4,7 +4,9 @@
 //! fetched) into one's own themes only after every file in it has been
 //! looked at: no symbolic link, nothing executable, nothing that runs
 //! code, only the files a theme is made of, each small. Nothing in it is
-//! ever run.
+//! ever run. [`import`] reads each file once, through the handle it
+//! checks, and checks the copy again: the copy is what is kept, so a
+//! source changed after the look cannot bring anything else.
 
 use crate::{COLORS_FILE, OVERRIDABLE, manifest::MANIFEST_FILE, safe};
 use std::path::{Path, PathBuf};
@@ -22,7 +24,15 @@ const RUNS: [&str; 14] = [
 ];
 
 fn allowed(rel: &Path) -> bool {
-    let parts: Vec<&str> = rel.iter().filter_map(|p| p.to_str()).collect();
+    // A part that is not UTF-8 is refused, never dropped before the
+    // allow-list is read (CodeRabbit on #414).
+    let Some(parts) = rel
+        .iter()
+        .map(|p| p.to_str())
+        .collect::<Option<Vec<&str>>>()
+    else {
+        return false;
+    };
     match parts.as_slice() {
         [f] => [
             MANIFEST_FILE,
@@ -108,8 +118,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
                 "{shown}: refused: not a file a theme is made of ({MANIFEST_FILE}, {COLORS_FILE}, preview.png, README.md, LICENSE, wallpapers/<n>-<name>.jpg, override/<app file>)"
             ));
         }
-        let picture = ext == "jpg" || ext == "png";
-        let cap = if picture { MAX_PICTURE } else { MAX_FILE };
+        let cap = cap_for(&rel);
         if meta.len() > cap {
             return Err(format!("{shown}: is {} bytes, at most {cap}", meta.len()));
         }
@@ -119,4 +128,85 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// The most the file at `rel` may weigh.
+fn cap_for(rel: &Path) -> u64 {
+    let ext = rel
+        .extension()
+        .and_then(|x| x.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if ext == "jpg" || ext == "png" {
+        MAX_PICTURE
+    } else {
+        MAX_FILE
+    }
+}
+
+/// Copy the theme folder `src` into the empty folder `dest`, data only
+/// (ADR 0354): the files [`check_tree`] allows, each opened without
+/// following a link and checked again through that handle (a regular
+/// file, not executable, within its size while it is read), written new
+/// as `0644`; then `dest` itself is checked and must hold exactly those
+/// files. On an error `dest` may hold part of the copy; the caller stages
+/// it and throws it away.
+///
+/// # Errors
+/// The first file that may not come, and why.
+pub fn import(src: &Path, dest: &Path) -> Result<Vec<PathBuf>, String> {
+    let files = check_tree(src)?;
+    for rel in &files {
+        copy_checked(&src.join(rel), &dest.join(rel), rel)?;
+    }
+    let kept = check_tree(dest)?;
+    if kept != files {
+        return Err(format!(
+            "{}: the copy does not hold the files that were checked",
+            dest.display()
+        ));
+    }
+    Ok(files)
+}
+
+fn copy_checked(from: &Path, to: &Path, rel: &Path) -> Result<(), String> {
+    use std::io::{Read as _, Write as _};
+    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+    let shown = rel.display();
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(from)
+        .map_err(|e| format!("{shown}: refused: {e}"))?;
+    let meta = f.metadata().map_err(|e| format!("{shown}: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("{shown}: refused: not a regular file"));
+    }
+    if meta.permissions().mode() & 0o111 != 0 {
+        return Err(format!(
+            "{shown}: refused: executable; a theme carries data only"
+        ));
+    }
+    let cap = cap_for(rel);
+    let mut bytes = Vec::new();
+    f.take(cap + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("{shown}: {e}"))?;
+    if bytes.len() as u64 > cap {
+        return Err(format!("{shown}: is more than {cap} bytes"));
+    }
+    if let Some(dir) = to.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{shown}: {e}"))?;
+    }
+    let mut out = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o644)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(to)
+        .map_err(|e| format!("{shown}: {e}"))?;
+    out.write_all(&bytes)
+        .and_then(|()| out.set_permissions(std::fs::Permissions::from_mode(0o644)))
+        .and_then(|()| out.sync_all())
+        .map_err(|e| format!("{shown}: {e}"))
 }

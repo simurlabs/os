@@ -981,21 +981,40 @@ impl Theme {
     }
 }
 
-/// A person's own theme from `dir` by name (ADR 0252, 0283), `None` when
-/// it has neither a folder nor a single file there. A folder comes before
-/// a file of the same name.
-pub fn own_in(dir: &Path, name: &str) -> Option<Result<Theme, ThemeError>> {
+/// Where a person's own theme is kept (ADR 0252, 0283, 0354).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OwnSource {
+    /// `<dir>/<name>/`, holding `theme.json` or `colors.toml`.
+    Folder(PathBuf),
+    /// `<dir>/<name>.toml`, a single file from before.
+    File(PathBuf),
+}
+
+/// The one answer to where a person's own theme `name` is in `dir`, used
+/// by lookup and by removal alike: a theme folder comes before a single
+/// file of the same name; a folder with no theme file in it is no theme.
+/// `None` for a name one's own theme may not have.
+pub fn own_source(dir: &Path, name: &str) -> Option<OwnSource> {
     if !own_name_ok(name) {
         return None;
     }
     let folder = dir.join(name);
     if is_theme_folder(&folder) {
-        return Some(Theme::from_folder(&folder));
+        return Some(OwnSource::Folder(folder));
     }
-    let path = dir.join(format!("{name}.toml"));
-    if !path.is_file() {
-        return None;
-    }
+    let file = dir.join(format!("{name}.toml"));
+    std::fs::symlink_metadata(&file)
+        .is_ok_and(|m| m.is_file())
+        .then_some(OwnSource::File(file))
+}
+
+/// A person's own theme from `dir` by name (ADR 0252, 0283), `None` when
+/// it has neither a folder nor a single file there ([`own_source`]).
+pub fn own_in(dir: &Path, name: &str) -> Option<Result<Theme, ThemeError>> {
+    let path = match own_source(dir, name)? {
+        OwnSource::Folder(folder) => return Some(Theme::from_folder(&folder)),
+        OwnSource::File(file) => file,
+    };
     let shown = path.display().to_string();
     Some(read_small(&path).and_then(|text| {
         let mut t = Theme::from_toml_str(&text)?;

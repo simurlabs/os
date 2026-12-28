@@ -135,7 +135,7 @@ ok("the CLI starts, finds and checks your own themes", "fn theme_new(" in main a
 
 # Greptile on #301: an own theme edited since it was tried is rendered
 # again, never shown in its old colours.
-ok("an own theme's cached colours are dropped when the list is read again", re.search(r'for \(const t of l\) \{ if \(t\.own && w\[t\.name\] !== undefined\) \{ delete w\[t\.name\];', svc) is not None)
+ok("an own theme's cached colours are dropped when the list is read again", re.search(r'for \(const t of l\) \{ if \(\(t\.own \|\| was\[t\.name\]\) && w\[t\.name\] !== undefined\) \{ delete w\[t\.name\];', svc) is not None)
 # CodeRabbit on #414: a name now stands for one's own theme or the
 # built-in behind it, so a cached render is dropped when the theme under the
 # name was or is one's own, or the name is gone from the list.

@@ -13,7 +13,7 @@ simurvan-theme = { path = "../simurvan-theme" }
 serde.workspace = true
 toml.workspace = true
 thiserror.workspace = true
-libc = "0.2"
+libc.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
