@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (the desktop no longer crashes while windows change; ADR 0364)
+- The desktop shell could close itself all at once ("pure virtual method called") while windows were opening, closing or moving between workspaces, because the bar follows each workspace's windows. Simurvan's Quickshell now updates each window's and each screen's details one at a time, which avoids the crash.
+
 ### Fixed (the live ISO check logs in on tty2 reliably; ADR 0361)
 - The end-to-end test of the live ISO no longer fails now and then on its first USB stick: it waits until the second console shows its login prompt before typing the login, and until the shell answers before typing commands, instead of a fixed three seconds that a slow first boot outran.
 

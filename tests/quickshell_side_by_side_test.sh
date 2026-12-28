@@ -50,9 +50,9 @@ check "the patch touches the polkit service only (flow, its plan)" \
     test "$files" = "src/services/polkit/flow.cpp src/services/polkit/flow.hpp src/services/polkit/sidebyside.hpp "
 sum=$(sha256sum "$PATCH" | cut -d' ' -f1)
 check "the PKGBUILD carries this patch, by its sum" grep -q "'$sum'" "$PKGBUILD"
-check "... in its sources" grep -qE '^ +side-by-side\.patch\)$' "$PKGBUILD"
+check "... in its sources" grep -qE '^ +side-by-side\.patch\)?$' "$PKGBUILD"
 check "... applied in prepare()" grep -qxF '	patch -Np1 --no-backup-if-mismatch -i ../side-by-side.patch' "$PKGBUILD"
-check "... with a new pkgrel (another build of 0.3.2)" grep -qx 'pkgrel=1.3' "$PKGBUILD"
+check "... with a new pkgrel (another build of 0.3.2; 1.4 adds ADR 0364's patch)" grep -qx 'pkgrel=1.4' "$PKGBUILD"
 check "the source is the tag from git, never the forge's remade archive, with makepkg's sum for it" \
     bash -c 'grep -qF "source=(\"\$pkgname::git+\$url.git#tag=v\$pkgver\"" "$1" && grep -qF "sha256sums=('"'"'eeef0482d592600f02d62b92f06656022ec8f1d86cfadd575fc76d222b93f4e8'"'"'" "$1" && ! grep -q "archive/v" "$1"' _ "$PKGBUILD"
 check "... git to fetch it" bash -c 'sed -n "/^makedepends=(/,/)/p" "$1" | grep -qw git' _ "$PKGBUILD"
