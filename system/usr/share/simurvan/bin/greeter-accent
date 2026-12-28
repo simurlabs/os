@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# The login screen's accent (ADR 0358). Run as root through pkexec by
+# `simurvan theme apply` (each theme choice, each login), which polkit
+# allows the active local session only, without a password
+# (org.simurvan.greeter-accent). It takes one #RRGGBB and nothing else;
+# `simurvan theme greeter-accent` checks it again, keeps it only when it
+# reads on the login screen's night (else saffron) and writes the record
+# /var/lib/simurvan/greeter-accent/accent.json whole (0644, root's 0755
+# directory). The login screen (the user `greeter`) reads that record and
+# nothing of anyone's home.
+set -eu
+[[ $# -eq 1 && $1 =~ ^#[0-9A-Fa-f]{6}$ ]] || { echo "usage: greeter-accent '#RRGGBB'" >&2; exit 2; }
+exec /usr/bin/simurvan theme greeter-accent -- "$1"

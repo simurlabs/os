@@ -43,6 +43,20 @@ Item {
     property bool held: false
     // The entrance (the login screen sets it; the desktop's cover never).
     property bool entrance: false
+    // ADR 0358: the theme's accent (Z.tint of the record root writes), or
+    // saffron and gilt, untinted. The mark is always a vector: `mark` and
+    // `giltMark` are the shipped SVGs, or those SVGs with their one fill
+    // set to the accent and its light (Z.recolour, data: URLs of SVG),
+    // drawn by Qt at the screen's own pixels (pixels); never a picture of
+    // the bird tinted or scaled.
+    property var tint: Z.tint("")
+    property string mark: "art/simurgh.svg"
+    property string giltMark: "art/gilt.svg"
+    // Whole: untinted, the tinted halo painted, or its picture failed to
+    // load (then there is no halo to wait for, here or on the cover):
+    // CoverGrab.qml waits for this before it makes the cover's pictures.
+    property bool haloDone: false
+    readonly property bool ready: !tint.tinted || haloDone || haloProbe.status === Image.Error
     // The hour's light (Z.hourLight), or null: the boot screen's saffron.
     property var light: null
     readonly property var lightNow: held || light === null ? Z.bootLight() : light
@@ -99,6 +113,7 @@ Item {
     // (with no hour, the saffron halo alone, as it always was).
     Item {
         id: halo
+        objectName: "halo"
         x: -192 * bird.k
         y: -192 * bird.k
         width: haloSaffron.implicitWidth * bird.k
@@ -114,7 +129,39 @@ Item {
             source: "art/halo-hd.png"
             smooth: true
             mipmap: true
+            visible: !bird.tint.tinted
             opacity: bird.wDay
+        }
+        // ADR 0358: the halo in the accent. The halo is light, a blur, not
+        // the mark: its picture's alpha painted once in the accent
+        // (source-in) at the halo's size, by QPainter (software
+        // rendering too); repainted only when its size changes.
+        // Says whether the halo's picture loads at all (never drawn).
+        Image {
+            id: haloProbe
+            visible: false
+            source: bird.tint.tinted ? "art/halo-hd.png" : ""
+        }
+        Canvas {
+            id: haloTinted
+            anchors.fill: parent
+            visible: bird.tint.tinted
+            readonly property url picture: Qt.resolvedUrl("art/halo-hd.png")
+            Component.onCompleted: if (bird.tint.tinted) loadImage(picture)
+            onImageLoaded: requestPaint()
+            onPainted: if (isImageLoaded(picture)) bird.haloDone = true
+            onWidthChanged: if (bird.tint.tinted) requestPaint()
+            onHeightChanged: if (bird.tint.tinted) requestPaint()
+            onPaint: {
+                const ctx = getContext("2d");
+                ctx.reset();
+                if (!isImageLoaded(picture))
+                    return;
+                ctx.drawImage(picture, 0, 0, width, height);
+                ctx.globalCompositeOperation = "source-in";
+                ctx.fillStyle = bird.tint.accent;
+                ctx.fillRect(0, 0, width, height);
+            }
         }
         Repeater {
             model: 3
@@ -122,8 +169,8 @@ Item {
                 required property int index
                 anchors.fill: parent
                 // Loaded only while its hour has a weight, off the first
-                // frame's way.
-                source: bird.hourWeights[index] > 0 ? "art/halo-" + bird.hourNames[index] + ".png" : ""
+                // frame's way; a tinted bird has no hour (ADR 0358).
+                source: !bird.tint.tinted && bird.hourWeights[index] > 0 ? "art/halo-" + bird.hourNames[index] + ".png" : ""
                 asynchronous: true
                 smooth: true
                 mipmap: true
@@ -144,10 +191,12 @@ Item {
         transform: Scale { origin.x: body.width / 2; origin.y: body.height; xScale: body.fold }
 
         Image {
+            objectName: "mark"
             anchors.fill: parent
-            source: "art/simurgh.svg"
+            source: bird.mark
             sourceSize: bird.pixels
             smooth: true
+            antialiasing: true
         }
         // The hour's light: each other hour's bird over the saffron one.
         Repeater {
@@ -155,7 +204,7 @@ Item {
             Image {
                 required property int index
                 anchors.fill: parent
-                source: bird.hourWeights[index] > 0 ? "art/simurgh-" + bird.hourNames[index] + ".svg" : ""
+                source: !bird.tint.tinted && bird.hourWeights[index] > 0 ? "art/simurgh-" + bird.hourNames[index] + ".svg" : ""
                 sourceSize: bird.pixels
                 asynchronous: true
                 smooth: true
@@ -164,10 +213,12 @@ Item {
         }
         // Its light: gilt over saffron when the password was good.
         Image {
+            objectName: "giltMark"
             anchors.fill: parent
-            source: "art/gilt.svg"
+            source: bird.giltMark
             sourceSize: bird.pixels
             smooth: true
+            antialiasing: true
             opacity: bird.held ? 1 : 0
             Behavior on opacity { enabled: !bird.still; NumberAnimation { duration: bird.motion * 3; easing.type: Easing.OutCubic } }
         }

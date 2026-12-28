@@ -37,11 +37,19 @@ Item {
     property bool decided: false
     property real progress: 0
     property int motion: 160
+    // ADR 0358: the login screen's tint and Simurgh SVGs (AccentRecord.qml),
+    // for the cover drawn when there is no picture.
+    property var tint: Z.tint("")
+    property string mark: "art/simurgh.svg"
+    property string giltMark: "art/gilt.svg"
+    // The login screen's pictures were made in another tint than the one
+    // worn now (a theme changed before logout): drawn instead.
+    property bool stale: false
 
-    readonly property var files: H.coverFiles(dir, H.coverKey(screenWidth, screenHeight, ratio))
+    readonly property var files: H.coverFiles(dir, H.coverKey(screenWidth, screenHeight, ratio, tint))
     readonly property var pixels: H.coverPixels(screenWidth, screenHeight, ratio)
     readonly property var row: H.stripRect(screenWidth, Z.layout(screenWidth, screenHeight))
-    readonly property bool shown: primary && picture.status === Image.Ready && strip.status === Image.Ready
+    readonly property bool shown: primary && !stale && picture.status === Image.Ready && strip.status === Image.Ready
         && picture.sourceSize.width === pixels.width && picture.sourceSize.height === pixels.height
         && strip.sourceSize.width === Math.round(row.width * ratio) && strip.sourceSize.height === Math.round(ratio)
 
@@ -81,6 +89,9 @@ Item {
             motion: face.motion
             progress: face.progress
             bird: face.primary
+            tint: face.tint
+            mark: face.mark
+            giltMark: face.giltMark
         }
     }
 }

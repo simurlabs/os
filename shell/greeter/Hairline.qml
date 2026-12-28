@@ -40,6 +40,9 @@ FocusScope {
     id: field
 
     required property var layout
+    // ADR 0358: the theme's accent (Z.tint of the record root writes), or
+    // saffron and gilt, untinted, as the boot screen draws them.
+    property var tint: Z.tint("")
     property int motion: 160
     readonly property bool still: motion === 0
     // idle | auth | launching (Greeter.qml)
@@ -162,9 +165,9 @@ FocusScope {
         cursorDelegate: Item {}
         selectByMouse: false
         clip: true
-        color: Z.gilt
+        color: field.tint.light
         selectionColor: "transparent"
-        selectedTextColor: Z.gilt
+        selectedTextColor: field.tint.light
         // Shown only through onRevealedChanged: in over Z.revealMs, out at once.
         opacity: 0
         font.family: "Inter"
@@ -248,7 +251,7 @@ FocusScope {
                 height: field.layout.dot
                 radius: field.layout.dot / 2
                 antialiasing: true
-                color: Z.saffron
+                color: field.tint.accent
                 // Hidden, a dot waits where it will appear: the next key
                 // shows it in place while the row slides to stay centred.
                 x: shown ? field.dotsAt[index] : Z.dots(field.layout, field.width, index + 1)[index]
@@ -274,10 +277,9 @@ FocusScope {
         opacity: field.going ? 0.3 : Z.lineAlpha
         Behavior on opacity { enabled: !field.still; NumberAnimation { duration: field.motion } }
 
-        Image {
+        Line {
             anchors.fill: parent
-            source: "art/line.png"
-            smooth: true
+            color: field.tint.tinted ? field.tint.accent : ""
             opacity: field.wrong ? 0 : 1
             Behavior on opacity { enabled: !field.still; NumberAnimation { duration: field.motion * 2 } }
         }
@@ -301,11 +303,10 @@ FocusScope {
         width: Math.round(line.width * field.progress)
         clip: true
         Behavior on width { enabled: !field.still; NumberAnimation { duration: H.fillDuration(field.motion); easing.type: Easing.OutCubic } }
-        Image {
+        Line {
             width: line.width
             height: 1
-            source: "art/line.png"
-            smooth: true
+            color: field.tint.tinted ? field.tint.accent : ""
         }
     }
 

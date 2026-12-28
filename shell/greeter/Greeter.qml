@@ -82,8 +82,15 @@ Scope {
     // screen waits; with motion reduced read once, and fixed.
     property var light: null
     function readHour() {
-        light = Z.hourLight(Z.minuteOf(new Date()));
+        light = root.tint.tinted ? null : Z.hourLight(Z.minuteOf(new Date()));
     }
+
+    // ADR 0358: the theme's accent, from root's tiny record, read once
+    // before the first frame (AccentRecord.qml); untinted without one. A
+    // tinted bird has no hour light.
+    AccentRecord { id: accent }
+    readonly property var marks: accent.marks
+    readonly property var tint: marks.tint
     Timer {
         interval: 60000
         repeat: true
@@ -440,6 +447,9 @@ Scope {
                         screenHeight: win.modelData.height
                         ratio: Screen.devicePixelRatio
                         motion: root.motion
+                        tint: root.tint
+                        mark: root.marks.bird
+                        giltMark: root.marks.gilt
                         onMade: (ok, parts, finals) => root.keepCover(ok, parts, finals)
                     }
                 }
@@ -463,6 +473,9 @@ Scope {
                     held: root.phase === "launching"
                     entrance: true
                     light: root.light
+                    tint: root.tint
+                    mark: root.marks.bird
+                    giltMark: root.marks.gilt
                 }
 
                 Hairline {
@@ -470,6 +483,7 @@ Scope {
                     visible: win.primary
                     anchors.fill: parent
                     layout: face.layout
+                    tint: root.tint
                     motion: root.motion
                     phase: root.phase
                     progress: root.progress
