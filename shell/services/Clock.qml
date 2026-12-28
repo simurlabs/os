@@ -2,6 +2,7 @@ pragma Singleton
 
 import QtQuick
 import Quickshell
+import "ClockFormat.js" as ClockFormat
 
 // Time and the date for the island: Gregorian in English everywhere, the
 // Persian (Solar Hijri) one where the bar section asks for it, which the
@@ -9,14 +10,47 @@ import Quickshell
 Singleton {
     id: root
 
+    // Ticks on each minute's boundary, never every second: the bar shows
+    // no seconds (ADR 0353).
     SystemClock {
         id: clock
         precision: SystemClock.Minutes
     }
 
     readonly property date now: clock.date
-    // The bar section (ADR 0028 layers): "clock" is a Qt time format.
-    readonly property string time: Qt.formatTime(now, Layers.bar.clock || "HH:mm")
+    // The bar's clock (ADR 0353): whether the date shows, and 24 or 12
+    // hours, from the bar section's layers (ADR 0028); a middle click on
+    // the clock or the menu's Bar page changes it.
+    readonly property var fromLayers: ClockFormat.choice(Layers.bar)
+    // A choice made but not yet in the layers (its write waits for the
+    // user file's first read): shown at once, and what the next click
+    // moves on from. Let go once the layers show it (the write landed) or
+    // the write is refused; another layer finishing its read leaves it.
+    property var wanted: null
+    onFromLayersChanged: root.wanted = ClockFormat.settle(root.wanted, root.fromLayers)
+    Connections {
+        target: Layers
+        function onRefused(name) {
+            if (name === "bar")
+                root.wanted = null;
+        }
+    }
+    readonly property var choice: ClockFormat.current(root.wanted, root.fromLayers)
+    // An older hand-written "clock" Qt format, kept until a choice is made.
+    readonly property string custom: ClockFormat.customFormat(Layers.bar)
+    readonly property string time: custom !== "" ? Qt.formatTime(now, custom) : ClockFormat.time(now, choice)
+    // The widest the time can be, for its room on the bar.
+    readonly property var widest: custom !== "" ? [time] : ClockFormat.widest(choice)
+    // Kept in the user's layer of the bar section, every other key kept.
+    function setChoice(c) {
+        root.wanted = ClockFormat.current(c, root.fromLayers);
+        // Each write carries the whole choice, so the last one waiting is
+        // the one kept.
+        Layers.write("bar", u => ClockFormat.saved(u, c));
+    }
+    function cycle() {
+        setChoice(ClockFormat.next(choice));
+    }
     readonly property var jalali: toJalali(now.getFullYear(), now.getMonth() + 1, now.getDate())
     readonly property string dateFa: weekdaysFa[now.getDay()] + " " + digitsFa(jalali[2]) + " " + monthsFa[jalali[1] - 1]
     // English whatever the system's locale: the UI is English (ADR 0138).

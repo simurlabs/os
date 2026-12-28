@@ -113,11 +113,17 @@ function edgeAt(x, y, w, h) {
 // Where each shown cell sits along a bar `length` long: `sizes` gives each
 // shown cell's size (a cell not in it is hidden). The start zone from the
 // start, the end zone up to the end, the centre in the middle but never
-// over the other two. When the cells need more than the bar has (a bar on
-// a side of a short screen, in bar mode), the zones follow one another
-// from the start, moved back by `scroll` (0 up to the overflow). Gives
+// over the other two. `pin` (the bar gives "clock", ADR 0353) is a cell
+// of the centre zone whose own middle is the bar's middle: the centre
+// cells before it run back from it, the ones after it on from it, so a
+// cell dropped or carried beside it, or its own width changing, never
+// moves it. Only when one side cannot fit its half does the centre slide
+// as little as it must, so no cell ever lies over another. When the cells
+// need more than the bar has (a bar on a side of a short screen, in bar
+// mode), the zones follow one another from the start, moved back by
+// `scroll` (0 up to the overflow). Gives
 // { places: { id: { start, size } }, overflow }.
-function layout(order, sizes, length, scroll) {
+function layout(order, sizes, length, scroll, pin) {
     const total = { start: 0, center: 0, end: 0 };
     for (const z of zones)
         for (const id of order[z])
@@ -128,7 +134,16 @@ function layout(order, sizes, length, scroll) {
         const shift = Math.max(0, Math.min(scroll || 0, overflow));
         at = { start: -shift, center: total.start - shift, end: total.start + total.center - shift };
     } else {
-        const mid = Math.round((length - total.center) / 2);
+        let mid = Math.round((length - total.center) / 2);
+        if (pin && sizes[pin] !== undefined && order.center.indexOf(pin) >= 0) {
+            // The centre cells before the pin, then the pin on the middle.
+            let before = 0;
+            for (const id of order.center) {
+                if (id === pin) break;
+                if (sizes[id] !== undefined) before += sizes[id];
+            }
+            mid = Math.round((length - sizes[pin]) / 2) - before;
+        }
         at = { start: 0, center: Math.max(total.start, Math.min(mid, length - total.end - total.center)), end: length - total.end };
     }
     const places = {};

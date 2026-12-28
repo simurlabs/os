@@ -6,8 +6,10 @@ import qs.components
 // Bar, a page of the menu's System tab (ADR 0340): where the bar sits,
 // shown on a small screen. Each edge of the picture is the bar's place;
 // a click on one, or the arrow toward it, moves the bar there at once.
-// Under it, the two things a bar needs besides: its icons put back in
-// their first order, and Bar mode (every part by its letter).
+// Under it, the clock's format (ADR 0353): the date beside the time, and
+// 24 hours or 12 with AM or PM, each a switch that Enter, Space or a click
+// flips (Tab reaches them, Up and Down move between them); then its icons
+// put back in their first order, and Bar mode (every part by its letter).
 FocusScope {
     id: root
     signal back
@@ -19,8 +21,29 @@ FocusScope {
         Ui.setBarEdge(edge);
     }
     Keys.onPressed: event => {
-        Ui.key(event);
+        Ui.key(event, true);
         Ui.keysShown = true;
+        // On the clock's switches Up and Down move between them; above
+        // the first, the keys go back to the picture.
+        if (dateRow.activeFocus || hoursRow.activeFocus) {
+            if (event.key === Qt.Key_Down || event.key === Qt.Key_J) {
+                hoursRow.forceActiveFocus();
+                event.accepted = true;
+                return;
+            }
+            if (event.key === Qt.Key_Up || event.key === Qt.Key_K) {
+                // A FocusScope gives focus back to its focused child, so
+                // the row lets go of it first (as InstallView.takeKeys).
+                if (hoursRow.activeFocus) {
+                    dateRow.forceActiveFocus();
+                } else {
+                    dateRow.focus = false;
+                    root.forceActiveFocus();
+                }
+                event.accepted = true;
+                return;
+            }
+        }
         // The edges are the screen's own, drawn where they are in any
         // language: the arrows are too (review on #400).
         if (event.key === Qt.Key_Up)
@@ -172,6 +195,33 @@ FocusScope {
             color: Theme.subtext
         }
 
+        // ---- The clock (ADR 0353): also a middle click on the clock.
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            ToggleRow {
+                id: dateRow
+                icon: "calendar"
+                title: "Show the date"
+                on: Clock.choice.date
+                onFlip: Clock.setChoice({
+                    date: !Clock.choice.date,
+                    hours: Clock.choice.hours
+                })
+            }
+            ToggleRow {
+                id: hoursRow
+                icon: "clock"
+                title: "24-hour clock"
+                detail: Clock.choice.hours === 24 ? "" : "12 hours, AM and PM"
+                on: Clock.choice.hours === 24
+                onFlip: Clock.setChoice({
+                    date: Clock.choice.date,
+                    hours: Clock.choice.hours === 24 ? 12 : 24
+                })
+            }
+        }
+
         // ---- Two quiet rows.
         Rectangle {
             Layout.fillWidth: true
@@ -220,5 +270,18 @@ FocusScope {
                 }
             }
         }
+    }
+
+    // A plain row that is on or off: Enter, Space or a click flips it; no
+    // side arrows (ADR 0344). It says Enabled, with a check, or Disabled.
+    component ToggleRow: PanelRow {
+        property bool on: false
+        readonly property bool toggles: true
+        signal flip
+        Layout.fillWidth: true
+        value: on ? "Enabled" : "Disabled"
+        valueColor: on ? Theme.accent : Theme.muted
+        tick: on
+        onActivated: flip()
     }
 }

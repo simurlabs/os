@@ -84,7 +84,7 @@ layers (`layers`) and the default apps (`apps`).
 | `autostart` | what starts with the desktop: hypridle (the user service `simurvan-hypridle.service`, restarted when it dies, never given up during a session, and a crash said in a notification; ADR 0132, ADR 0158), the shell, mako, hyprsunset, the polkit agent | |
 | `rules` | window rules | |
 | `keys` | the keys of [KEYBINDINGS.md](KEYBINDINGS.md); they open `simurvan.apps` | your own `hl.bind(...)` |
-| `bar` (JSON) | clock format, date calendar, workspace count | `{ "clock": "hh:mm" }` |
+| `bar` (JSON) | the clock: `clock_date` (`true`/`false`, the date beside the time) and `clock_hours` (`24` or `12` with AM/PM), set by a middle click on the clock or the menu's Bar page, which write them into your layer (ADR 0353; without them the older `clock` Qt format and `"date": "none"` still apply); the date's calendar (`date`: `gregorian` or `jalali`), workspace count | `{ "clock_date": false, "clock_hours": 12 }` |
 | `panels` (JSON) | the quick-settings panels (width) | |
 
 Files and links opened from other apps follow the XDG defaults set at

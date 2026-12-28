@@ -605,7 +605,8 @@ PanelWindow {
             const s = slots[id];
             if (s && s.shown) sizes[id] = win.vertical ? s.height : s.width;
         }
-        const r = BarOrder.layout(order, sizes, win.vertical ? bar.height : bar.width, win.scroll);
+        // The clock's middle is the bar's middle (ADR 0353).
+        const r = BarOrder.layout(order, sizes, win.vertical ? bar.height : bar.width, win.scroll, "clock");
         if (real) {
             win.overflow = r.overflow;
             if (win.scroll > r.overflow) win.scroll = r.overflow;
@@ -872,7 +873,10 @@ PanelWindow {
     }
 
     // The time, and beside it the date: the calendar. On a side the hours
-    // over the minutes.
+    // over the minutes. A middle click moves to the next format (ADR 0353):
+    // the date or not, 24 or 12 hours. The time keeps the room of its
+    // widest form with tabular digits, so nothing beside it moves from one
+    // minute to the next; the cell's middle is the bar's (BarOrder.layout).
     Component {
         id: clockKind
         BarCell {
@@ -881,23 +885,30 @@ PanelWindow {
             page: "calendar"
             screenName: win.screenName
             label: "Calendar, " + Clock.time
+            tip: label + " · middle click: another format"
             spacing: 8
             readonly property bool persian: Layers.bar.date === "jalali"
+            onMiddleClicked: Clock.cycle()
             Label {
-                text: win.vertical ? Clock.time.replace(":", "\n") : Clock.time
+                id: timeText
+                text: win.vertical ? Clock.time.replace(":", "\n").replace(" ", "\n") : Clock.time
                 horizontalAlignment: Text.AlignHCenter
+                width: win.vertical ? implicitWidth : Math.max(implicitWidth, Math.ceil(Math.max(wideA.advanceWidth, wideB.advanceWidth)))
                 lineHeight: win.vertical ? 0.95 : 1
                 strong: true
                 font.family: Theme.font
                 font.features: { "tnum": 1 }
                 font.pixelSize: 13
                 color: clock.lit ? Theme.accent : Theme.text
+                TextMetrics { id: wideA; font: timeText.font; text: Clock.widest[0] }
+                TextMetrics { id: wideB; font: timeText.font; text: Clock.widest[Clock.widest.length - 1] }
             }
             Label {
-                // The bar section: "date" is "gregorian" (the default),
-                // "jalali" (the machine layer's in Asia/Tehran, ADR 0138)
-                // or "none".
-                visible: Layers.bar.date !== "none" && !win.vertical
+                // The calendar is the bar section's "date": "gregorian"
+                // (the default) or "jalali" (the machine layer's in
+                // Asia/Tehran, ADR 0138); whether it shows is Clock's
+                // choice.
+                visible: Clock.choice.date && !win.vertical
                 text: clock.persian ? Clock.dateFa : Clock.dateEn
                 font.family: clock.persian ? Theme.fontFa : Theme.font
                 font.pixelSize: 12

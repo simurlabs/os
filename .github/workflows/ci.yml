@@ -106,6 +106,8 @@ jobs:
       # ADR 0185-0188: the bar, its panels, their keys and the menu agree.
       - run: bash tests/shell_bar_test.sh
       - run: bash tests/shell_bar_sizes_test.sh
+      # ADR 0353: the bar clock's formats, kept choice and exact middle.
+      - run: bash tests/shell_bar_clock_test.sh
       - run: bash tests/shell_shelf_test.sh
       # ADR 0342: the pickers and the menu's Esc and Backspace.
       - run: bash tests/shell_pickers_test.sh
