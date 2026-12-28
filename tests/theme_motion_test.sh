@@ -433,6 +433,37 @@ check "  ... one screen moving, another frozen: ok, the other named" bash -c 'v=
 rm -f "$sd/HDMI-A-1.json"
 touch -d '2000-01-01' "$sd/eDP-1.json"
 check "  ... a report older than the running shell is not read" bash -c 'source "$1"; v=$(MOTION_STATE=$2 motion_verdict moving 1000000000); test "${v%% *}" = unverified' _ "$BENCH" "$sd"
+# Greptile on #421: a screen that is gone does not count. The shell marks
+# its report gone when the screen's wallpaper goes, and the bench reads
+# only screens Hyprland still shows (MOTION_BENCH_SCREENS in tests).
+check "  ... a screen's wallpaper marks its report gone when it goes" grep -q 'Component.onDestruction: root.writeGone()' "$MW"
+check "  ... and that write is not left to an event loop that ends" grep -q 'blockWrites: true' "$MW"
+st eDP-1 "$still_ok"
+st HDMI-A-1 "${mv_ok//eDP-1/HDMI-A-1}"
+check "  ... a report from an unplugged screen is not read (still: ok)" bash -c 'source "$1"; v=$(MOTION_BENCH_SCREENS=eDP-1 MOTION_STATE=$2 motion_verdict still 0); test "${v%% *}" = ok' _ "$BENCH" "$sd"
+check "  ... but it is while Hyprland shows that screen" bash -c 'source "$1"; v=$(MOTION_BENCH_SCREENS="eDP-1 HDMI-A-1" MOTION_STATE=$2 motion_verdict still 0); test "${v%% *}" = wrong' _ "$BENCH" "$sd"
+st HDMI-A-1 '{"screen":"HDMI-A-1","mode":"gone","ticking":false}'
+check "  ... a report marked gone is not read" bash -c 'source "$1"; v=$(MOTION_STATE=$2 motion_verdict still 0); test "${v%% *}" = ok && ! grep -q HDMI <<<"$v"' _ "$BENCH" "$sd"
+rm -f "$sd/HDMI-A-1.json"
+check "  ... the screens from hyprctl monitors -j" bash -c 'source "$1"; hyprctl() { printf "[{\"id\": 0, \"name\": \"eDP-1\", \"description\": \"x\"}, {\"id\": 1, \"name\": \"DP-2\"}]\n"; }; test "$(screens_now | tr "\n" " ")" = "eDP-1 DP-2 "' _ "$BENCH"
+# Greptile on #421: a pause and a restart within one half (a fullscreen
+# window opened and closed) rewrites the report, so a report written
+# after the half's start marks its row INVALID.
+st eDP-1 "$mv_ok"
+check "  ... a report rewritten during the half is named" bash -c 'source "$1"; t=$(( $(date +%s%3N) - 5000 )); test "$(MOTION_STATE=$2 changed_since "$t")" = eDP-1' _ "$BENCH" "$sd"
+check "  ... one written before it is not" bash -c 'source "$1"; t=$(( $(date +%s%3N) + 5000 )); test -z "$(MOTION_STATE=$2 changed_since "$t")"' _ "$BENCH" "$sd"
+check "  ... a half whose report changed is INVALID" grep -q 'its state changed during the half' "$BENCH"
+mkdir -p "$bh/icfg/simurvan"
+printf '{"motion":"moving"}\n' >"$bh/icfg/simurvan/wallpaper.json"
+own
+check "  ... a run whose report is rewritten mid-half prints INVALID, exit 3, settings back" "${AS[@]}" bash -c '
+    s=$1/istate; mkdir -p "$s"
+    w() { printf "{\"screen\":\"eDP-1\",\"kind\":\"shader\",\"mode\":\"%s\",\"ticking\":%s}\n" "$1" "$2" >"$s/eDP-1.json"; }
+    w moving true
+    ( sleep 0.5; w frozen false; sleep 0.3; w moving true; sleep 0.7; w still false ) &
+    XDG_CONFIG_HOME=$1/icfg MOTION_STATE=$s MOTION_BENCH_SINCE=0 MOTION_BENCH_SCREENS=eDP-1 MOTION_BENCH_WAIT=2 MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=1 MOTION_BENCH_SETTLE=0 "$2" >"$1/iout" 2>&1
+    r=$?; wait
+    ((r == 3)) && grep -q "INVALID: the moving half" "$1/iout" && grep -qx "{\"motion\":\"moving\"}" "$1/icfg/simurvan/wallpaper.json"' _ "$bh" "$BENCH"
 # A whole run against a report that says frozen: stopped, non-zero, no
 # rows, settings put back.
 mkdir -p "$bh/vcfg/simurvan"
