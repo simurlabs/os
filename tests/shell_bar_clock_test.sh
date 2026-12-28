@@ -79,6 +79,28 @@ if "error" not in f:
        f["custom"] == ["hh:mm:ss", "", ""])
     ok("the time's room is its widest form, so it never jitters", f["wide"] == [["00:00"], ["00:00 AM", "00:00 PM"]])
 
+# ---- clicks made before the first read all count (review on #413)
+q = node("shell/services/ClockFormat.js", ["current", "next", "choice"], '''
+const layers = m.choice({});
+let wanted = null;
+for (let i = 0; i < 2; i++) wanted = m.next(m.current(wanted, layers));
+const two = m.current(wanted, layers);
+let w2 = null;
+w2 = { date: !m.current(w2, layers).date, hours: m.current(w2, layers).hours };
+w2 = { date: m.current(w2, layers).date, hours: m.current(w2, layers).hours === 24 ? 12 : 24 };
+return { two: two, both: m.current(w2, layers), none: m.current(null, layers) };''')
+ok("ClockFormat.current loads: " + str(q.get("error", ""))[:200], "error" not in q)
+if "error" not in q:
+    ok("two middle clicks while the file is still read advance twice", q["two"] == {"date": False, "hours": 12})
+    ok("both switches flipped before the read both count", q["both"] == {"date": False, "hours": 12})
+    ok("with nothing waiting the layers' choice shows", q["none"] == {"date": True, "hours": 24})
+clk = rd("shell/services/Clock.qml")
+ok("Clock shows the choice waiting to be written, and lets it go once the layers show it or the write is refused",
+   "property var wanted: null" in clk and "ClockFormat.current(root.wanted, root.fromLayers)" in clk
+   and "onFromLayersChanged: root.wanted = null" in clk and "function onRefused(" in clk)
+ok("Layers says when a waiting write was refused", "signal refused(string name)" in rd("shell/services/Layers.qml")
+   and "root.refused(s.name)" in rd("shell/services/Layers.qml"))
+
 # ---- the user's layer is written only once it was read (review on #413)
 w = node("shell/services/LayerWrite.js", ["parse", "afterFail", "decide"], '''
 const NF = 2;
