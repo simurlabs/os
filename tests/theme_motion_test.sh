@@ -284,8 +284,12 @@ check "the layer only below the screen's size" grep -q 'layer.enabled: root.kind
 check "the moving layer says when it covers the picture" grep -q 'readonly property bool covering: root.drawn && root.opacity === 1' "$MW"
 check "  ... and the picture is not drawn under it" grep -q 'visible: win.shown && win.picture !== "" && status === Image.Ready && !moving.covering' "$WP"
 check "the still's grab is tried a bounded number of times" grep -q 'root.grabTries < Logic.STILL_TRIES' "$MW"
-BENCH=$ROOT/system/usr/share/simurvan/bin/motion-bench
+# A tool for measuring, not part of the installed system (ADR 0324 lists
+# only what the system runs): tools/, run from a checkout or a raw URL.
+BENCH=$ROOT/tools/motion-bench.sh
 check "the bench script is there and runs" test -x "$BENCH"
+check "  ... and the Shell job shellchecks tools/" grep -q 'shellcheck -x -P SCRIPTDIR tools/\*.sh' "$ROOT/.github/workflows/ci.yml"
+check "  ... and it is not shipped as a system program" test ! -e "$ROOT/system/usr/share/simurvan/bin/motion-bench"
 if command -v shellcheck >/dev/null; then
     check "  ... shellcheck clean" shellcheck -x -P SCRIPTDIR "$BENCH"
 else
