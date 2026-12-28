@@ -579,6 +579,40 @@ mod tests {
         assert!(!all.contains("1-forest.jpg"), "{all}");
     }
 
+    /// Greptile on #416: a film's posters are the pictures that play it,
+    /// chosen as the wallpaper layer chooses (Plan::films_for): the
+    /// theme's own film is checked against every picture without a film
+    /// of its own, and never against a picture that has one.
+    #[test]
+    fn each_film_is_checked_against_the_pictures_that_play_it() {
+        let (_tmp, dir) = folder();
+        for f in [
+            "wallpapers/1-forest.jpg",
+            "wallpapers/2-sea.jpg",
+            "wallpapers/3-dune.jpg",
+            "backgrounds/loops/forest.mp4",
+            "intro.mp4",
+            "loop.mp4",
+        ] {
+            let p = dir.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"x").unwrap();
+        }
+        let t = theme_in(&dir);
+        let got = sets(&t);
+        let posters = |label: &str| -> Vec<String> {
+            got.iter()
+                .find(|s| s.label == label)
+                .unwrap_or_else(|| panic!("no set {label}"))
+                .posters
+                .iter()
+                .map(|p| name(p))
+                .collect()
+        };
+        assert_eq!(posters("the theme's film"), ["2-sea.jpg", "3-dune.jpg"]);
+        assert_eq!(posters("forest's film"), ["1-forest.jpg"]);
+    }
+
     /// review on #416: the end of a film is read as a stream and only the
     /// last frames are held; a part frame at the end is no frame.
     #[test]

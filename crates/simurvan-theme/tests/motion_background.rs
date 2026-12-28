@@ -311,6 +311,38 @@ fn films_for_one_picture_match_its_stem() {
     );
 }
 
+/// Greptile on #416: the films a picture plays, chosen once in Rust as the
+/// shell's MotionLogic.films() chooses them: the picture's own (by its
+/// stem), else the theme's own, else none.
+#[test]
+fn the_film_a_picture_plays_is_chosen_as_the_shell_chooses_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = own_theme(dir.path(), r#"{"kind":"still"}"#);
+    touch(&folder.join("wallpapers/1-forest.jpg"));
+    touch(&folder.join("wallpapers/2-sea.jpg"));
+    touch(&folder.join("backgrounds/loops/forest.mp4"));
+    let t = Theme::from_folder(&folder).unwrap();
+    let plan = background::plan_in(&t, None);
+    let forest = folder.join("wallpapers/1-forest.jpg");
+    let sea = folder.join("wallpapers/2-sea.jpg");
+    assert_eq!(
+        plan.films_for(forest.to_str()),
+        plan.films_by_stem.get("forest"),
+        "a picture's own film first"
+    );
+    assert_eq!(plan.films_for(sea.to_str()), None, "no theme film: none");
+    assert_eq!(plan.films_for(None), None);
+    touch(&folder.join("intro.mp4"));
+    let plan = background::plan_in(&Theme::from_folder(&folder).unwrap(), None);
+    assert_eq!(plan.films_for(sea.to_str()), Some(&plan.films), "else the theme's own");
+    assert_eq!(plan.films_for(None), Some(&plan.films));
+    assert_eq!(
+        plan.films_for(forest.to_str()),
+        plan.films_by_stem.get("forest"),
+        "the theme's own never covers a picture with its own"
+    );
+}
+
 #[test]
 fn a_named_film_wins_and_must_be_there() {
     let dir = tempfile::tempdir().unwrap();
