@@ -88,6 +88,13 @@ const bg = { kind: "video", films: { intro: "/t/intro.mp4", loop: "/t/loop.mp4" 
 ok("films: the picture's own first", ctx.films(bg, "/t/wallpapers/1-forest.jpg").loop === "/t/backgrounds/loops/forest.mp4");
 ok("films: ... its intro only when it has one", ctx.films(bg, "/t/wallpapers/1-forest.jpg").intro === "");
 ok("films: else the theme's own", ctx.films(bg, "/t/wallpapers/2-sea.jpg").intro === "/t/intro.mp4");
+// CodeRabbit on #416: a stem that names an inherited property (constructor,
+// toString, __proto__) is no film of its own; the theme's own plays, as
+// background::Plan::films_for chooses.
+const parsed = JSON.parse(JSON.stringify(bg));
+ok("films: a picture named constructor plays the theme's own", (ctx.films(parsed, "/t/wallpapers/2-constructor.jpg") || {}).loop === "/t/loop.mp4");
+ok("films: ... and toString too", (ctx.films(parsed, "/t/wallpapers/toString.jpg") || {}).loop === "/t/loop.mp4");
+ok("films: ... and __proto__ too", (ctx.films(parsed, "/t/wallpapers/__proto__.jpg") || {}).loop === "/t/loop.mp4");
 ok("films: none for a shader", ctx.films({ kind: "shader", shader: "chini-tiles" }, "") === null);
 ok("kind: video with no film for this picture and none of its own is still",
    ctx.kind({ kind: "video", films: { intro: "", loop: "" }, films_by_stem: { sea: { loop: "/s.mp4" } } }, "/t/1-forest.jpg") === "still");

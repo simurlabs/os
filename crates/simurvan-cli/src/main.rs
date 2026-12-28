@@ -59,7 +59,9 @@ mod status_wake;
 mod sys_cmds;
 mod system_panel;
 mod theme_apply;
+mod theme_films;
 mod theme_manifest;
+mod theme_still;
 use shell_cmds::{NetCmd, OnOff, PowerAuto, WifiCmd};
 
 const EXIT_FAILED: u8 = 1;
@@ -982,6 +984,18 @@ enum ThemeCmd {
         /// A theme folder, or a git URL.
         source: String,
     },
+    /// Make the lock screen's still (ADR 0357): the worn theme's frame
+    /// (a shader's frame the shell drew, else its picture, else its
+    /// colour) as one whole PNG in ~/.local/state/simurvan/still.png;
+    /// made again only when what it comes from changed. Prints its path.
+    Still {
+        /// A theme's name; without it, the one worn.
+        #[arg(long)]
+        theme: Option<String>,
+        /// Print nothing.
+        #[arg(long)]
+        quiet: bool,
+    },
     /// Remove a theme of your own (ADR 0354); built-in themes stay.
     Remove {
         /// Your theme's name.
@@ -1056,6 +1070,7 @@ fn theme(t: ThemeCmd) -> ExitCode {
             }
         }
         ThemeCmd::Check { theme } => theme_check(theme.as_deref()),
+        ThemeCmd::Still { theme, quiet } => theme_still_cmd(theme.as_deref(), quiet),
         ThemeCmd::New {
             name,
             from,
@@ -1777,6 +1792,7 @@ fn theme_card(t: &simurvan_theme::Theme) -> serde_json::Value {
 /// name, or a theme file's path: ADR 0252).
 fn theme_check(only: Option<&str>) -> ExitCode {
     let mut failed = false;
+    let ffmpeg = std::cell::OnceCell::new();
     let names = match only {
         Some(n) => vec![n.to_owned()],
         None => all_theme_names(),
@@ -1820,12 +1836,26 @@ fn theme_check(only: Option<&str>) -> ExitCode {
         };
         let name = t.name.clone();
         let issues = t.check();
-        let text = if issues.is_empty() {
+        // A theme with films: proven gapless when ffmpeg is here, said to
+        // be skipped when it is not, never ok unchecked (ADR 0357).
+        let outcome = theme_films::check(&t, ffmpeg.get_or_init(theme_films::Ff::find).as_ref());
+        let (films, films_failed) = theme_films::said(&name, &outcome);
+        let mut text = if issues.is_empty() && theme_films::ok_line(&outcome) {
             format!("{name}: ok\n")
+        } else if issues.is_empty() && !films_failed {
+            // Colours pass, films unchecked: said so, never `ok`.
+            format!("{name}: colours ok\n")
+        } else if issues.is_empty() {
+            failed = true;
+            String::new()
         } else {
             failed = true;
             lines(issues.iter().map(|i| &i.message))
         };
+        if let Some(f) = films {
+            text.push_str(&f);
+            text.push('\n');
+        }
         if let Err(code) = emit(&text) {
             return code;
         }
@@ -1966,6 +1996,13 @@ fn copy_own_files(base: &simurvan_theme::Theme, folder: &Path) -> Result<(), Str
         if beside.is_file() {
             copy(&beside, &folder.join(w))?;
         }
+    }
+    // The theme's films come along under install's rules (ADR 0357): each
+    // a regular file inside the folder, its body the container its ending
+    // says, within its cap; the manifest is copied as it is, so its names
+    // still find them.
+    for rel in simurvan_theme::install::film_files(dir)? {
+        simurvan_theme::install::copy_file(dir, folder, &rel)?;
     }
     for (target, text) in &base.overrides {
         let Some((_, file)) = simurvan_theme::OVERRIDABLE
@@ -2174,8 +2211,15 @@ fn theme_render(target: &str, theme: Option<&str>, output: Option<&Path>) -> Exi
         Ok(t) => t,
         Err(code) => return code,
     };
-    // The text `theme apply` writes for this person (audit RX-UI-12).
-    let text = simurvan_theme::render::for_person(&t, target, reduced_motion());
+    // The text `theme apply` writes for this person (audit RX-UI-12), the
+    // lock screen naming this person's still (ADR 0357).
+    let still = lock_still_path(&t.name);
+    let text = simurvan_theme::render::for_person_with_still(
+        &t,
+        target,
+        reduced_motion(),
+        still.as_deref(),
+    );
     match output {
         None => emit(&text).map_or_else(|c| c, |()| ExitCode::SUCCESS),
         Some(path) => match write_atomic(path, text.as_bytes(), false) {
@@ -2221,6 +2265,104 @@ fn appearance(c: AppearanceCmd) -> ExitCode {
             },
             &apply_choice,
         ),
+    }
+}
+
+/// Every target's text for this person (ADR 0080), the lock screen's
+/// showing the still made for `t` in `state` first (ADR 0357); when the
+/// still cannot be made the lock screen shows the picture, as before.
+fn person_texts(
+    t: &simurvan_theme::Theme,
+    state: &Path,
+    reduced: bool,
+) -> Vec<(simurvan_theme::render::Target, String)> {
+    // The stable path once the still is made, as `theme render` then says
+    // it too; when it cannot be made, an old one is thrown away and the
+    // lock screen shows the picture, as before (review on #416).
+    if let Err(why) = make_still(t, state) {
+        eprintln!("warning: the lock screen's still was not made: {why}; it shows the picture");
+        theme_still::forget(state);
+    }
+    let still = theme_still::usable_for(state, &t.name).map(|p| p.display().to_string());
+    simurvan_theme::render::Target::ALL
+        .into_iter()
+        .map(|target| {
+            (
+                target,
+                simurvan_theme::render::for_person_with_still(t, target, reduced, still.as_deref()),
+            )
+        })
+        .collect()
+}
+
+/// This person's lock screen still, `$XDG_STATE_HOME/simurvan/still.png`
+/// (ADR 0357), when it is there and was made for `theme`
+/// ([`theme_still::usable_for`]; review on #416).
+fn lock_still_path(theme: &str) -> Option<String> {
+    let env = |k| std::env::var_os(k).map(PathBuf::from);
+    theme_apply::dirs(
+        env("XDG_CONFIG_HOME"),
+        env("XDG_DATA_HOME"),
+        env("XDG_STATE_HOME"),
+        env("HOME"),
+    )
+    .and_then(|d| theme_still::usable_for(&d.state, theme))
+    .map(|p| p.display().to_string())
+}
+
+/// Make the lock screen's still for `t` in `state` (ADR 0357).
+fn make_still(t: &simurvan_theme::Theme, state: &Path) -> Result<theme_still::Made, String> {
+    let env = |k| std::env::var_os(k).map(PathBuf::from);
+    let cache = theme_still::cache_dir(env("XDG_CACHE_HOME"), env("HOME"));
+    theme_still::refresh(t, cache.as_deref(), state, &|p, b| {
+        write_atomic(p, b, false).map(|_| ())
+    })
+}
+
+/// `simurvan theme still` (ADR 0357): the worn theme's still frame for the
+/// lock screen, made again only when what it is made from changed; prints
+/// its path. The lock asks before each lock, bounded, so a frame the shell
+/// drew since the theme was applied is the one shown.
+fn theme_still_cmd(theme: Option<&str>, quiet: bool) -> ExitCode {
+    let page = appearance_panel::configured();
+    let name = match theme {
+        Some(name) => name.to_owned(),
+        None => match worn_theme(page.as_ref().map(|(n, _)| n.as_str()), false) {
+            Ok(name) => name,
+            Err(code) => return code,
+        },
+    };
+    let t = match load_theme(&name) {
+        Ok(t) => match page.as_ref().map(|(_, c)| c) {
+            Some(c) if theme.is_none() => appearance_panel::dress(t, c),
+            _ => t,
+        },
+        Err(code) => return code,
+    };
+    let env = |k| std::env::var_os(k).map(PathBuf::from);
+    let Some(dirs) = theme_apply::dirs(
+        env("XDG_CONFIG_HOME"),
+        env("XDG_DATA_HOME"),
+        env("XDG_STATE_HOME"),
+        env("HOME"),
+    ) else {
+        eprintln!("error: cannot find the state location; set $HOME");
+        return ExitCode::from(EXIT_IO);
+    };
+    match make_still(&t, &dirs.state) {
+        Ok(made) => {
+            if quiet {
+                return ExitCode::SUCCESS;
+            }
+            match emit(&format!("{}\n", made.path.display())) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(code) => code,
+            }
+        }
+        Err(why) => {
+            eprintln!("error: {why}");
+            ExitCode::from(EXIT_IO)
+        }
     }
 }
 
@@ -2281,15 +2423,6 @@ fn theme_apply_named(
         Err(code) => return code,
     };
     let reduced = reduced_motion();
-    let texts: Vec<_> = simurvan_theme::render::Target::ALL
-        .into_iter()
-        .map(|target| {
-            (
-                target,
-                simurvan_theme::render::for_person(&t, target, reduced),
-            )
-        })
-        .collect();
     let env = |k| std::env::var_os(k).map(PathBuf::from);
     let Some(dirs) = theme_apply::dirs(
         env("XDG_CONFIG_HOME"),
@@ -2300,6 +2433,7 @@ fn theme_apply_named(
         eprintln!("error: cannot find the config and state locations; set $HOME");
         return ExitCode::from(EXIT_IO);
     };
+    let texts = person_texts(&t, &dirs.state, reduced);
     let report = theme_apply::apply(
         &texts,
         &dirs.config,
