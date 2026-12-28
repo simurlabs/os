@@ -61,6 +61,45 @@ Item {
         z: -1
     }
 
+    // How the window is read. QtQuickTest's grabImage(item) grabs the
+    // window and crops it at the item's x, y, width and height times the
+    // grabbed image's own ratio, which the offscreen grab leaves at 1 even
+    // when the window draws at 2: so grabImage(screen) at scale 2 was the
+    // window's top left quarter (1280x800 of 2560x1600), and no bird was
+    // where it was read (Arch CI on #417). This frame is far larger than
+    // any window, so its crop is always the whole grab, whatever ratio Qt
+    // gives the image; where things are in it is then measured, not
+    // assumed (the corner marks below).
+    Item {
+        id: grabFrame
+        x: 0
+        y: 0
+        width: 100000
+        height: 100000
+        visible: false
+    }
+    // Two marks in the window's far corners, above everything, in colours
+    // nothing else wears: a grab is read only once both are found where
+    // the window's size times the grab's ratio puts them.
+    Rectangle {
+        id: markNear
+        x: 0
+        y: 0
+        width: 8
+        height: 8
+        color: "#FF00FF"
+        z: 100
+    }
+    Rectangle {
+        id: markFar
+        x: screen.width - 8
+        y: screen.height - 8
+        width: 8
+        height: 8
+        color: "#00FF00"
+        z: 100
+    }
+
     function readArt(name) {
         const x = new XMLHttpRequest();
         x.open("GET", "file://$ROOT/shell/greeter/art/" + name, false);
@@ -180,35 +219,40 @@ Item {
             return c.r + c.g + c.b;
         }
         // What is drawn where an item is, read from one grab of the whole
-        // window. grabImage(item) crops at the item's x and y in its
-        // parent, not in the window, so a grab of a mark (at 0, 0 in its
-        // bird) read the window's top left corner (Arch CI on #417); and
-        // its pixels are the window's own, the screen's ratio times the
-        // item's size. Here the item's place is mapped into the window and
-        // scaled by the grab's own ratio (its width over the window's).
+        // window (grabFrame). grabImage(item) crops at the item's x and y in
+        // its parent, not in the window, so a grab of a mark (at 0, 0 in its
+        // bird) read the window's top left corner (Arch CI on #417). Here
+        // the grab's ratio is its width over the window's; it must be the
+        // same both ways, the corner marks must be where it says, and the
+        // item's place, mapped into the window, must lie inside it, or the
+        // test fails by name instead of reading the wrong pixels.
         function shot(item) {
-            const g = grabImage(screen);
+            const g = grabImage(grabFrame);
             const k = g.width / screen.width;
-            // The grab is the whole window at the screen's own pixels, or
-            // every colour read from it is of the wrong place: with
-            // QT_SCALE_FACTOR=2 the offscreen grab was 1280x800, the top
-            // left quarter of a 2560x1600 window (Arch CI on #417).
-            verify(Math.abs(g.width - screen.width * Screen.devicePixelRatio) <= 1
-                   && Math.abs(g.height - screen.height * Screen.devicePixelRatio) <= 1,
-                   "the grab is the whole window at its ratio: " + g.width + "x" + g.height + " for " + screen.width + "x" + screen.height + " at " + Screen.devicePixelRatio);
-            // Said once per run, so a grab of the wrong size shows in the log.
+            // Said once per run, before any check, so a grab of the wrong
+            // size or ratio shows in the log even when it fails.
             if (!screen.saidGrab) {
                 screen.saidGrab = true;
-                console.log("grab " + g.width + "x" + g.height + " of a " + screen.width + "x" + screen.height + " window, ratio " + Screen.devicePixelRatio);
+                console.log("grab " + g.width + "x" + g.height + " of a " + screen.width + "x" + screen.height + " window, drawn at " + k + ", screen ratio " + Screen.devicePixelRatio);
             }
-            const p = item.mapToItem(screen, 0, 0);
-            return {
+            verify(k > 0 && Math.abs(g.height - screen.height * k) <= 1,
+                   "the grab is the whole window: " + g.width + "x" + g.height + " for " + screen.width + "x" + screen.height);
+            for (const m of [markNear, markFar]) {
+                const c = g.pixel(Math.floor((m.x + m.width / 2) * k), Math.floor((m.y + m.height / 2) * k));
+                verify(near(c, String(m.color)), "the corner mark at " + m.x + "," + m.y + " is where the grab's ratio " + k + " puts it: " + c);
+            }
+            const p = item.mapToItem(null, 0, 0);
+            const r = {
                 g: g,
-                x0: Math.max(0, Math.floor(p.x * k)),
-                y0: Math.max(0, Math.floor(p.y * k)),
-                x1: Math.min(g.width, Math.ceil((p.x + item.width) * k)),
-                y1: Math.min(g.height, Math.ceil((p.y + item.height) * k))
+                k: k,
+                x0: Math.floor(p.x * k),
+                y0: Math.floor(p.y * k),
+                x1: Math.ceil((p.x + item.width) * k),
+                y1: Math.ceil((p.y + item.height) * k)
             };
+            verify(r.x0 >= 0 && r.y0 >= 0 && r.x1 <= g.width && r.y1 <= g.height && r.x1 > r.x0 && r.y1 > r.y0,
+                   "the item lies inside the grab: " + r.x0 + "," + r.y0 + " to " + r.x1 + "," + r.y1 + " in " + g.width + "x" + g.height);
+            return r;
         }
         // The colour of a wholly covered pixel of what is drawn at an
         // Image, on the black backdrop: the brightest one (an edge pixel is
@@ -273,6 +317,11 @@ Item {
 
         function test_3_drawn_at_the_screens_own_pixels() {
             const dpr = Screen.devicePixelRatio;
+            // The window itself draws at the screen's ratio, so the pixels
+            // read below are HiDPI ones: a screen that says 2 while its
+            // window draws at 1 (the offscreen platform's own dpr setting)
+            // proved nothing about HiDPI (Arch CI on #417).
+            compare(shot(plain).k, dpr, "the window draws at the screen's ratio");
             for (const b of [plain, tintedLoader.item]) {
                 const m = find(b, "mark");
                 compare(m.sourceSize.width, Math.ceil(b.width * dpr), "sourceSize is the width times the ratio (" + dpr + ")");
@@ -369,29 +418,33 @@ Item {
 }
 EOF
 
-# Each run on an offscreen screen of its own that holds the whole window:
-# 1280x800 at ratio 1, and 2560x1600 pixels at ratio 2, a screen whose own
-# ratio is 2 as a HiDPI display's is. QT_SCALE_FACTOR=2 is not used: its
-# window grab on the offscreen platform was the top left quarter of the
-# window (1280x800 of 2560x1600), so no bird was where it was read (Arch
-# CI on #417).
+# Each run on an offscreen screen that holds the whole window. The second
+# run is at QT_SCALE_FACTOR=2, which makes the window itself draw at ratio
+# 2 (2560x1600 pixels for its 1280x800). The offscreen platform's own
+# "dpr" screen setting is not used: the screen then says 2 while its window
+# still draws at 1, so nothing would be HiDPI (Arch CI on #417).
 cat >"$work/screen1.json" <<'J'
 { "screens": [ { "name": "one", "x": 0, "y": 0, "width": 1280, "height": 800, "logicalDpi": 96, "dpr": 1.0 } ] }
 J
 cat >"$work/screen2.json" <<'J'
-{ "screens": [ { "name": "two", "x": 0, "y": 0, "width": 2560, "height": 1600, "logicalDpi": 96, "dpr": 2.0 } ] }
+{ "screens": [ { "name": "two", "x": 0, "y": 0, "width": 2560, "height": 1600, "logicalDpi": 96, "dpr": 1.0 } ] }
 J
 out=$(QT_QPA_PLATFORM="offscreen:configfile=$work/screen1.json" QT_FORCE_STDERR_LOGGING=1 QML_XHR_ALLOW_FILE_READ=1 "$RUNNER" -input "$work/tst_tint.qml" 2>&1)
 rc=$?
 printf '%s\n' "$out"
-out2=$(QT_QPA_PLATFORM="offscreen:configfile=$work/screen2.json" QT_FORCE_STDERR_LOGGING=1 QML_XHR_ALLOW_FILE_READ=1 "$RUNNER" -input "$work/tst_tint.qml" 2>&1)
+out2=$(QT_QPA_PLATFORM="offscreen:configfile=$work/screen2.json" QT_SCALE_FACTOR=2 QT_FORCE_STDERR_LOGGING=1 QML_XHR_ALLOW_FILE_READ=1 "$RUNNER" -input "$work/tst_tint.qml" 2>&1)
 rc2=$?
 printf '%s\n' "$out2"
 fail=$(grep -c '^FAIL!  :' <<<"$out$out2")
 pass=$(grep -c '^PASS   :' <<<"$out$out2")
-# The second run is at ratio 2, or it proves nothing about HiDPI.
-if ! grep -q 'window, ratio 2$' <<<"$out2"; then
-    echo "FAIL!  : the second run's screen is not at ratio 2"
+# The second run's window draws at ratio 2, or it proves nothing about
+# HiDPI; the first at 1.
+if ! grep -q 'window, drawn at 1, screen ratio 1$' <<<"$out"; then
+    echo "FAIL!  : the first run's window does not draw at ratio 1"
+    fail=$((fail + 1))
+fi
+if ! grep -q 'window, drawn at 2, screen ratio 2$' <<<"$out2"; then
+    echo "FAIL!  : the second run's window does not draw at ratio 2"
     fail=$((fail + 1))
 fi
 echo "greeter_tint_qml: $pass passed, $fail failed (qmltestrunner exit $rc at scale 1, $rc2 at scale 2)"
