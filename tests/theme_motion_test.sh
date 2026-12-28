@@ -318,6 +318,19 @@ check "  ... CPU share from clock ticks" bash -c 'source "$1"; test "$(cpu_share
 check "  ... the settings restored after a run (fake sysfs, 1 s)" "${AS[@]}" bash -c '
     XDG_CONFIG_HOME=$1/cfg MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=1 MOTION_BENCH_SETTLE=0 "$2" >"$1/out" 2>&1
     grep -qx "{\"motion\":\"moving\",\"reduce_on_battery\":false}" "$1/cfg/simurvan/wallpaper.json" && grep -q "moving" "$1/out" && grep -q "still" "$1/out"' _ "$bh" "$BENCH"
+# Greptile on #421: NVIDIA is asked only about its display device, by its
+# address, and only when that device is awake (its HDMI sound being awake
+# says nothing about the GPU).
+nv=$bh/nvsys/bus/pci/devices
+mkdir -p "$nv/0000:01:00.0/power" "$nv/0000:01:00.1/power"
+printf '0x10de\n' | tee "$nv/0000:01:00.0/vendor" >"$nv/0000:01:00.1/vendor"
+printf '0x030000\n' >"$nv/0000:01:00.0/class"
+printf '0x040300\n' >"$nv/0000:01:00.1/class"
+printf 'suspended\n' >"$nv/0000:01:00.0/power/runtime_status"
+printf 'active\n' >"$nv/0000:01:00.1/power/runtime_status"
+check "  ... NVIDIA asleep with its sound awake: not asked" bash -c 'MOTION_BENCH_SYS=$1/nvsys; source "$2"; test -z "$(nvidia_gpu_awake)"' _ "$bh" "$BENCH"
+check "  ... NVIDIA awake: asked by its address" bash -c 'printf "active\n" >"$1/nvsys/bus/pci/devices/0000:01:00.0/power/runtime_status"; MOTION_BENCH_SYS=$1/nvsys; source "$2"; test "$(nvidia_gpu_awake)" = 0000:01:00.0' _ "$bh" "$BENCH"
+check "  ... nvidia-smi is given that address" grep -q 'nvidia-smi --id="$nvid"' "$BENCH"
 # Greptile on #421: the settings are only ever written as the person, never
 # through a link, and never without a backup made first.
 check "  ... never runs as root (only --watts reads RAPL through sudo)" bash -c 'grep -q "if ((EUID == 0)); then" "$1" && grep -q "sudo -n cat -- \"\$1\"" "$1" && ! grep -q "sudo -E" "$1"' _ "$BENCH"
