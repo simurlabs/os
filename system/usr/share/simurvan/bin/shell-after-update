@@ -4,22 +4,52 @@
 # post-transaction hook left (simurvan-shell-stale): it waits until pacman
 # is done (its lock is gone) and the files have settled, then takes the
 # mark (one rename: whoever gets it restarts, every other caller leaves)
-# and runs the safe restart, `simurvan restart shell`. No mark, nothing.
+# and runs the safe restart, `simurvan restart shell`. A restart that
+# fails puts the mark back, so the next look tries again. No mark, nothing.
+#
+# --resume: this session's Hyprland is still paused (simurvan-paused in
+# its instance dir) once pacman is done: the post hook never ran (the
+# transaction failed) or the desktop did not answer it. It reads its
+# config once (bounded), which brings back its reload and errors as set.
 set -u
 LOCK=${SIMURVAN_LOCK:-/var/lib/pacman/db.lck}
 CLI=${SIMURVAN_CLI:-simurvan}
+HYPRCTL=${SIMURVAN_HYPRCTL:-hyprctl}
 SETTLE=${SIMURVAN_SETTLE:-1.5}
 dir=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
+
+# idle: pacman is done (ten minutes at most: a lock left by a pacman that
+# died never holds it), and the files have settled.
+idle() {
+    local _
+    for _ in $(seq 1 1200); do
+        [[ -e $LOCK ]] || break
+        sleep 0.5
+    done
+    sleep "$SETTLE"
+    [[ ! -e $LOCK ]]
+}
+
+if [[ ${1:-} == --resume ]]; then
+    sig=${HYPRLAND_INSTANCE_SIGNATURE:-}
+    [[ -n $sig && $sig != */* ]] || exit 0
+    paused=$dir/hypr/$sig/simurvan-paused
+    [[ -e $paused ]] || exit 0
+    idle || exit 0
+    [[ -e $paused ]] || exit 0
+    if timeout -k 1 5 "$HYPRCTL" reload >/dev/null 2>&1; then
+        rm -f -- "$paused"
+    fi
+    exit 0
+fi
+
 stale=$dir/simurvan-shell-stale
 [[ -e $stale ]] || exit 0
-# Ten minutes at most: a lock left by a pacman that died never holds it.
-for _ in $(seq 1 1200); do
-    [[ -e $LOCK ]] || break
-    sleep 0.5
-done
-sleep "$SETTLE"
-[[ ! -e $LOCK ]] || exit 0
+idle || exit 0
 mine=$stale.$$
 mv -- "$stale" "$mine" 2>/dev/null || exit 0
-rm -f -- "$mine"
-exec "$CLI" restart shell
+if "$CLI" restart shell; then
+    rm -f -- "$mine"
+else
+    mv -- "$mine" "$stale" 2>/dev/null || true
+fi

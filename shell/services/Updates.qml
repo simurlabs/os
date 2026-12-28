@@ -338,16 +338,37 @@ Singleton {
     // the mark, so one restart however many ask). Hyprland's binary was
     // replaced: the running one keeps its config and asks, calmly, for a
     // restart; nothing logs out by itself.
+    // The desktop's marks are its own Hyprland's (its instance dir): a new
+    // Hyprland in the same login never inherits them.
     readonly property string runDir: Quickshell.env("XDG_RUNTIME_DIR") || ""
+    readonly property string hyprDir: {
+        const sig = Quickshell.env("HYPRLAND_INSTANCE_SIGNATURE") || "";
+        return root.runDir === "" || sig === "" || sig.indexOf("/") >= 0 ? "" : root.runDir + "/hypr/" + sig;
+    }
     FileView {
         id: shellStale
         path: root.runDir === "" ? "" : root.runDir + "/simurvan-shell-stale"
         printErrors: false
         onLoaded: shellAgain.restart()
     }
+    // Still paused once pacman is done (the transaction failed before its
+    // post hook, or the desktop did not answer it): read the config again.
+    FileView {
+        id: desktopPaused
+        path: root.hyprDir === "" ? "" : root.hyprDir + "/simurvan-paused"
+        printErrors: false
+        onLoaded: {
+            if (!resumeDesktop.running)
+                resumeDesktop.running = true;
+        }
+    }
+    Process {
+        id: resumeDesktop
+        command: ["/usr/share/simurvan/bin/shell-after-update", "--resume"]
+    }
     FileView {
         id: desktopStale
-        path: root.runDir === "" ? "" : root.runDir + "/simurvan-desktop-stale"
+        path: root.hyprDir === "" ? "" : root.hyprDir + "/simurvan-desktop-stale"
         printErrors: false
         onLoaded: {
             if (root.rebootWhy === "") {
@@ -367,6 +388,7 @@ Singleton {
             if (!shellAgain.running && !root.updating) {
                 shellStale.reload();
                 desktopStale.reload();
+                desktopPaused.reload();
             }
         }
     }

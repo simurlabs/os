@@ -28,14 +28,28 @@ const TIMEOUT: &str = "/usr/bin/timeout";
 const BT_CLASS: &str = "/sys/class/bluetooth";
 /// The running Hyprland's binary was replaced by an update (ADR 0351):
 /// the post-transaction hook left `simurvan-desktop-stale` in this
-/// session's runtime dir.
+/// Hyprland's own instance dir (`$XDG_RUNTIME_DIR/hypr/<signature>`), so
+/// a later Hyprland in the same login never inherits the mark.
 #[must_use]
-pub fn desktop_replaced(runtime_dir: Option<&std::ffi::OsStr>) -> bool {
-    runtime_dir.is_some_and(|d| {
-        std::path::Path::new(d)
+pub fn desktop_replaced(
+    runtime_dir: Option<&std::ffi::OsStr>,
+    signature: Option<&std::ffi::OsStr>,
+) -> bool {
+    let (Some(d), Some(sig)) = (runtime_dir, signature) else {
+        return false;
+    };
+    let sig = std::path::Path::new(sig);
+    let mut parts = sig.components();
+    let one_name = matches!(
+        (parts.next(), parts.next()),
+        (Some(std::path::Component::Normal(_)), None)
+    );
+    one_name
+        && std::path::Path::new(d)
+            .join("hypr")
+            .join(sig)
             .join("simurvan-desktop-stale")
             .exists()
-    })
 }
 
 /// The shell, as the session starts it (`/usr/share/simurvan/bin/session`).
@@ -718,7 +732,10 @@ pub fn run(
             // Not a Hyprland whose binary an update replaced (ADR 0351):
             // it predates the config installed with it, and reading it
             // would show errors for what it does not know.
-            if !desktop_replaced(std::env::var_os("XDG_RUNTIME_DIR").as_deref()) {
+            if !desktop_replaced(
+                std::env::var_os("XDG_RUNTIME_DIR").as_deref(),
+                std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").as_deref(),
+            ) {
                 let _ = limited(exec, READ_LIMIT, "hyprctl", &["reload"]);
             }
             // Stopped, then started in a session of its own; the shell's
@@ -1477,13 +1494,25 @@ mod tests {
     }
 
     #[test]
-    fn a_replaced_desktop_is_known_by_its_mark() -> std::io::Result<()> {
+    fn a_replaced_desktop_is_known_by_its_own_mark() -> std::io::Result<()> {
+        use std::ffi::OsStr;
         let d = std::env::temp_dir().join(format!("simurvan-0351-{}", std::process::id()));
-        std::fs::create_dir_all(&d)?;
-        assert!(!desktop_replaced(Some(d.as_os_str())));
-        assert!(!desktop_replaced(None));
+        let old = d.join("hypr").join("sigOld");
+        std::fs::create_dir_all(&old)?;
+        std::fs::create_dir_all(d.join("hypr").join("sigNew"))?;
+        let run = Some(d.as_os_str());
+        assert!(!desktop_replaced(run, Some(OsStr::new("sigOld"))));
+        assert!(!desktop_replaced(None, Some(OsStr::new("sigOld"))));
+        assert!(!desktop_replaced(run, None));
+        std::fs::write(old.join("simurvan-desktop-stale"), "")?;
+        assert!(desktop_replaced(run, Some(OsStr::new("sigOld"))));
+        // A new Hyprland in the same login (the runtime dir kept) is not
+        // the one that was replaced (review on #411).
+        assert!(!desktop_replaced(run, Some(OsStr::new("sigNew"))));
+        // A per-user mark, as an earlier hook left it, means nothing.
         std::fs::write(d.join("simurvan-desktop-stale"), "")?;
-        assert!(desktop_replaced(Some(d.as_os_str())));
+        assert!(!desktop_replaced(run, Some(OsStr::new("sigNew"))));
+        assert!(!desktop_replaced(run, Some(OsStr::new("../sigOld"))));
         std::fs::remove_dir_all(&d)
     }
 
