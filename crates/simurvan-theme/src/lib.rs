@@ -969,13 +969,7 @@ impl Theme {
             t.pictures.retain(|x| *x != first);
             t.pictures.insert(0, first);
         }
-        // A still with no path is the base colour (ADR 0354), whatever
-        // pictures the folder holds.
-        if let Some(manifest::Background::Still { path: None }) =
-            t.manifest.as_ref().map(|m| &m.background)
-        {
-            t.pictures.clear();
-        }
+
         let preview = folder.join("preview.png");
         if std::fs::symlink_metadata(&preview).is_ok_and(|m| m.is_file()) {
             t.preview = Some(preview.display().to_string());
@@ -1095,6 +1089,14 @@ impl Theme {
     /// beside it when it is there, else among the installed pictures
     /// (ADR 0231, 0252).
     pub fn picture_path(&self) -> Option<String> {
+        // A manifest's still with no path is the base colour (ADR 0354):
+        // the folder's pictures stay the theme's (a copy keeps them, the
+        // Appearance page can still choose one), but none is its own.
+        if let Some(manifest::Background::Still { path: None }) =
+            self.manifest.as_ref().map(|m| &m.background)
+        {
+            return None;
+        }
         if let Some(first) = self.pictures.first() {
             return Some(first.clone());
         }

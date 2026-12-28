@@ -71,7 +71,8 @@ no contrast check, so a broken theme reaches the screen.
    it became. `version` follows SemVer 2.0.0 (pre-release and build
    included); a present but empty string is refused like any other bad
    one; a still without a `path` is the base colour even when the folder
-   holds pictures.
+   holds pictures (they stay the theme's, so a copy keeps them; only
+   `picture_path` follows the manifest).
 5. **Generator.** From one seed: the base takes the seed's hue at a fixed
    lightness (dark 0.20, light 0.97) with a little chroma, the text the
    far end of lightness in the same hue, the seed is the accent; every
