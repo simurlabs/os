@@ -198,7 +198,7 @@ sys.exit(0 if [x["data"] for x in k["arguments"]["keys"]] == ["ctrl", "alt", "f2
     # nothing is typed until tty2 shows its prompt (two rows of text, two
     # looks in a row), and no command until root's shell has written more
     # than that (two looks in a row).
-    SCREENS=light,light,t0,t0,t1,t2,t2,t2,t2,t9,t9 SCREENS_THEN=t9 python3 "$work/monitor.py" "$work/qmp5.sock" "$work/record5" &
+    SCREENS=light,light,t0,t0,t1,t2,t2,t2,t2,t9,t9,t9,t1,t1 SCREENS_THEN=t1 python3 "$work/monitor.py" "$work/qmp5.sock" "$work/record5" &
     monitor_pid=$!
     for _ in $(seq 50); do [[ -S $work/qmp5.sock ]] && break; sleep 0.1; done
     QMP_TTY_WAIT=30 QMP_DIAG_MODE=disks QMP_DIAG_PAUSE=0 timeout 30 python3 "$DIAG" "$work/qmp5.sock" "$work/shots" iso-file 2>"$work/err5"
@@ -231,11 +231,23 @@ looks = [i for i in range(ret + 1, nxt) if cmds[i].get("execute") == "screendump
 # t2 t2 t9 t9: four looks, the shell seen twice in a row at the last.
 sys.exit(0 if len(looks) == 4 else 1)
 ' "$work/record5"
+    ok "no command before root's shell cleared its screen on Ctrl+L (one row of text at the top, twice): a password prompt never does" python3 -c '
+import json, sys
+cmds = [json.loads(l) for l in open(sys.argv[1])]
+def keys(c):
+    return [k["data"] for k in c["arguments"]["keys"]] if c.get("execute") == "send-key" else None
+f2 = next(i for i, c in enumerate(cmds) if keys(c) == ["ctrl", "alt", "f2"])
+cl = next(i for i, c in enumerate(cmds) if i > f2 and keys(c) == ["ctrl", "l"])
+nxt = next(i for i in range(cl + 1, len(cmds)) if keys(cmds[i]) is not None)
+looks = [i for i in range(cl + 1, nxt) if cmds[i].get("execute") == "screendump" and cmds[i]["arguments"].get("format") == "ppm"]
+# t9 t1 t1: three looks, the cleared screen twice in a row at the last.
+sys.exit(0 if len(looks) == 3 and keys(cmds[nxt]) == ["e"] else 1)
+' "$work/record5"
     ok "and then the whole check is typed" bash -c "grep -qx root '$work/typed5' && grep -qx 'simurvan-installer --disks >/dev/ttyS0 2>/dev/ttyS0' '$work/typed5' && test \"\$(tail -n 1 '$work/typed5')\" = 'echo E2E-DISKS-END >/dev/ttyS0'"
     ok "and says nothing about waiting in vain" bash -c "! grep -q 'tty2' '$work/err5'"
     # A look just after Ctrl+Alt+F2 can still show the installer's screen,
     # steady and full of text: that is not tty2's prompt.
-    SCREENS=i5,i5,i5,i5,t0,t2,t2,t9,t9 SCREENS_THEN=t9 python3 "$work/monitor.py" "$work/qmp7.sock" "$work/record7" &
+    SCREENS=i5,i5,i5,i5,t0,t2,t2,t9,t9 SCREENS_THEN=t1 python3 "$work/monitor.py" "$work/qmp7.sock" "$work/record7" &
     monitor_pid=$!
     for _ in $(seq 50); do [[ -S $work/qmp7.sock ]] && break; sleep 0.1; done
     QMP_TTY_WAIT=30 QMP_DIAG_MODE=disks QMP_DIAG_PAUSE=0 timeout 30 python3 "$DIAG" "$work/qmp7.sock" "$work/shots" image 2>/dev/null
@@ -252,6 +264,38 @@ looks = [i for i, c in enumerate(cmds) if f2 < i < r and c.get("execute") == "sc
 # i5 i5 t0 t2 t2: five looks.
 sys.exit(0 if len(looks) == 5 else 1)
 ' "$work/record7"
+    # The same in the diagnosis of a live system that never came up
+    # (Greptile on #420): the details screen, still shown after the
+    # switch, is not tty2's prompt either; it is looked at just before.
+    SCREENS=i5,i5,i5,t0,t2,t2,t9,t9 SCREENS_THEN=t1 python3 "$work/monitor.py" "$work/qmp8.sock" "$work/record8" &
+    monitor_pid=$!
+    for _ in $(seq 50); do [[ -S $work/qmp8.sock ]] && break; sleep 0.1; done
+    QMP_TTY_WAIT=30 QMP_DIAG_PAUSE=0 timeout 30 python3 "$DIAG" "$work/qmp8.sock" "$work/shots" files 2>/dev/null
+    wait "$monitor_pid" 2>/dev/null
+    monitor_pid=
+    ok "diagnosis: the details screen, still shown after the switch, is not taken for tty2's prompt" python3 -c '
+import json, sys
+cmds = [json.loads(l) for l in open(sys.argv[1])]
+def keys(c):
+    return [k["data"] for k in c["arguments"]["keys"]] if c.get("execute") == "send-key" else None
+def ppm(c):
+    return c.get("execute") == "screendump" and c["arguments"].get("format") == "ppm"
+f2 = next(i for i, c in enumerate(cmds) if keys(c) == ["ctrl", "alt", "f2"])
+r = next(i for i, c in enumerate(cmds) if i > f2 and keys(c) == ["r"])
+before = [i for i in range(f2) if ppm(cmds[i])]
+looks = [i for i in range(f2 + 1, r) if ppm(cmds[i])]
+# One look before the switch (i5), then i5 i5 t0 t2 t2: five looks.
+sys.exit(0 if len(before) == 1 and len(looks) == 5 else 1)
+' "$work/record8"
+    # A login that asks for a password (CodeRabbit on #420): its prompt is
+    # one more row, as a shell's would be, but it never clears on Ctrl+L.
+    SCREENS=light,light,t2,t2 SCREENS_THEN=t3 python3 "$work/monitor.py" "$work/qmp9.sock" "$work/record9" &
+    monitor_pid=$!
+    for _ in $(seq 50); do [[ -S $work/qmp9.sock ]] && break; sleep 0.1; done
+    QMP_TTY_WAIT=0.3 QMP_DIAG_MODE=disks QMP_DIAG_PAUSE=0 timeout 30 python3 "$DIAG" "$work/qmp9.sock" "$work/shots" image 2>"$work/err9"
+    wait "$monitor_pid" 2>/dev/null
+    monitor_pid=
+    ok "a password prompt is not taken for root's shell, and it is said" grep -q "root's shell did not answer" "$work/err9"
     # A tty2 that never shows a prompt: bounded, said, typed anyway.
     SCREENS=light,light SCREENS_THEN=t0 python3 "$work/monitor.py" "$work/qmp6.sock" "$work/record6" &
     monitor_pid=$!
