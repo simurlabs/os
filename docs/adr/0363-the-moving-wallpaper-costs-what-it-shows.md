@@ -105,8 +105,10 @@ Considered and not done:
    watts when it runs as the user, AMD `gpu_busy_percent`, NVIDIA's
    utilisation and watts only when the card is awake already, the shell's
    own CPU, and RAPL package and uncore watts (root only on most kernels:
-   `sudo -E`). No root needed for the rest. `--dry-run` says the plan and
-   the sources found and changes nothing.
+   with `--watts`, sudo asks once and reads only those counters). It
+   refuses to run as root, writes the settings file only after a backup is
+   made, and refuses one that is a link (Greptile on #421). `--dry-run`
+   says the plan and the sources found and changes nothing.
 
 ## Proxy numbers (no GPU here)
 

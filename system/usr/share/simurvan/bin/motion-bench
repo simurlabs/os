@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # motion-bench: what the moving wallpaper costs on this machine (ADR 0363).
 #
-#   motion-bench [--dry-run]
+#   motion-bench [--dry-run | --watts]
 #
 # Sets Motion to Moving for 30 s, then to Still for 30 s (the person's
 # `wallpaper` settings file, which the shell watches, ADR 0028 and 0355),
@@ -16,8 +16,9 @@
 #     awake already (asking a sleeping card would wake it and count that).
 #   - CPU: the shell's (qs) own share of one core.
 #   - Watts: RAPL package and uncore (the Intel iGPU on laptops), which most
-#     kernels let only root read; run with sudo -E for them (sudo -E keeps
-#     XDG_CONFIG_HOME and HOME, so it switches your settings, not root's).
+#     kernels let only root read: with --watts, sudo asks once and reads
+#     only those counters (sudo -n cat); everything else, the settings file
+#     above all, stays yours. The script itself refuses to run as root.
 #
 # Run it from a terminal that covers less than the screen (half of it, or
 # floating): windows over 85 % of a screen freeze the wallpaper (ADR 0363),
@@ -75,6 +76,18 @@ RAPL_PKG=$SYS/class/powercap/intel-rapl:0
 RAPL_UNCORE=$(first_file "$SYS/class/powercap/intel-rapl:0:1" || true)
 [[ -n $RAPL_UNCORE && $(<"$RAPL_UNCORE/name") != uncore ]] 2>/dev/null && RAPL_UNCORE=""
 IGT=$(command -v intel_gpu_top || true)
+WATTS=false
+# read_energy FILE: a RAPL counter, through sudo only with --watts.
+read_energy() {
+    local v
+    [[ -n ${1:-} && -e $1 ]] || return 0
+    if [[ -r $1 ]]; then
+        read_num "$1"
+    elif $WATTS; then
+        v=$(sudo -n cat -- "$1" 2>/dev/null) || return 0
+        [[ $v =~ ^[0-9]+$ ]] && printf '%s\n' "$v"
+    fi
+}
 HZ=$(getconf CLK_TCK 2>/dev/null || echo 100)
 
 # The NVIDIA card is asked only when it is awake already.
@@ -99,11 +112,22 @@ qs_ticks() { # the shell's utime + stime, in clock ticks
 # ---- The settings ----------------------------------------------------------
 BACKUP=""
 HAD=false
+# A backup first, or no run: the file is only ever written once it is
+# kept. A link is refused (it is not the person's file to write through).
 save_settings() {
-    if [[ -f $CONF ]]; then
-        HAD=true
-        BACKUP=$(mktemp) && cp -p -- "$CONF" "$BACKUP"
+    if [[ -L $CONF ]]; then
+        echo "motion-bench: $CONF is a link; not touched" >&2
+        return 1
     fi
+    [[ -e $CONF ]] || return 0
+    BACKUP=$(mktemp) || { echo "motion-bench: no backup of $CONF could be made; not touched" >&2; return 1; }
+    if ! cp -p -- "$CONF" "$BACKUP"; then
+        rm -f -- "$BACKUP"
+        BACKUP=""
+        echo "motion-bench: no backup of $CONF could be made; not touched" >&2
+        return 1
+    fi
+    HAD=true
 }
 restore_settings() {
     if $HAD && [[ -n $BACKUP && -f $BACKUP ]]; then
@@ -134,8 +158,8 @@ measure() {
     fi
     t0=$(now_ms)
     i0=$(read_num "$IDLE_FILE")
-    p0=$(read_num "$RAPL_PKG/energy_uj")
-    u0=$(read_num "${RAPL_UNCORE:+$RAPL_UNCORE/energy_uj}")
+    p0=$(read_energy "$RAPL_PKG/energy_uj")
+    u0=$(read_energy "${RAPL_UNCORE:+$RAPL_UNCORE/energy_uj}")
     q0=$(qs_ticks)
     local s
     for ((s = 0; s < EACH; s++)); do
@@ -149,15 +173,15 @@ measure() {
     done
     t1=$(now_ms)
     i1=$(read_num "$IDLE_FILE")
-    p1=$(read_num "$RAPL_PKG/energy_uj")
-    u1=$(read_num "${RAPL_UNCORE:+$RAPL_UNCORE/energy_uj}")
+    p1=$(read_energy "$RAPL_PKG/energy_uj")
+    u1=$(read_energy "${RAPL_UNCORE:+$RAPL_UNCORE/energy_uj}")
     q1=$(qs_ticks)
     [[ -n $igt_pid ]] && wait "$igt_pid" 2>/dev/null
     el=$((t1 - t0))
     local busy="-" pkg="-" unc="-" qs="-" render="-" igtw="-" nvu="-" nvw="-"
     [[ -n $i0 && -n $i1 ]] && busy=$(busy_from_idle "$el" $((i1 - i0)))
-    [[ -n $p0 && -n $p1 ]] && pkg=$(watts_from_uj $((p1 - p0)) "$el" "$(read_num "$RAPL_PKG/max_energy_range_uj")")
-    [[ -n $u0 && -n $u1 ]] && unc=$(watts_from_uj $((u1 - u0)) "$el" "$(read_num "$RAPL_UNCORE/max_energy_range_uj")")
+    [[ -n $p0 && -n $p1 ]] && pkg=$(watts_from_uj $((p1 - p0)) "$el" "$(read_energy "$RAPL_PKG/max_energy_range_uj")")
+    [[ -n $u0 && -n $u1 ]] && unc=$(watts_from_uj $((u1 - u0)) "$el" "$(read_energy "$RAPL_UNCORE/max_energy_range_uj")")
     [[ $q1 -gt 0 ]] && qs=$(cpu_share $((q1 - q0)) "$el" "$HZ")
     if [[ -s $work/igt.json ]]; then
         local flat
@@ -181,13 +205,24 @@ say_sources() {
     echo "  Intel GPU clock: ${FREQ_FILE:-none}"
     echo "  intel_gpu_top: ${IGT:-not installed (intel-gpu-tools)}"
     echo "  AMD GPU busy: ${AMD_FILE:-none}"
-    if [[ -r $RAPL_PKG/energy_uj ]]; then echo "  RAPL watts: readable"; elif [[ -e $RAPL_PKG/energy_uj ]]; then echo "  RAPL watts: root only (run with sudo -E for watts)"; else echo "  RAPL watts: none"; fi
+    if [[ -r $RAPL_PKG/energy_uj ]]; then
+        echo "  RAPL watts: readable"
+    elif [[ -e $RAPL_PKG/energy_uj ]]; then
+        if $WATTS; then echo "  RAPL watts: through sudo (--watts)"; else echo "  RAPL watts: root only (add --watts: sudo reads only those counters)"; fi
+    else
+        echo "  RAPL watts: none"
+    fi
 }
 
 main() {
     local dry=false
+    if ((EUID == 0)); then
+        echo "motion-bench: run it as yourself (it switches your own wallpaper setting); --watts asks sudo only for the power counters" >&2
+        return 1
+    fi
     case ${1:-} in
         --dry-run) dry=true ;;
+        --watts) WATTS=true ;;
         -h | --help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; return 0 ;;
         "") ;;
         *) echo "motion-bench: unknown argument: $1 (try --help)" >&2; return 2 ;;
@@ -195,7 +230,10 @@ main() {
     echo "motion-bench: moving ${EACH} s, then still ${EACH} s (${SETTLE} s to settle after each switch); $CONF is put back after"
     say_sources
     $dry && return 0
-    save_settings
+    if $WATTS && [[ -e $RAPL_PKG/energy_uj && ! -r $RAPL_PKG/energy_uj ]]; then
+        sudo -v || { echo "motion-bench: sudo said no; run without --watts" >&2; return 1; }
+    fi
+    save_settings || return 1
     trap 'restore_settings' EXIT
     trap 'exit 130' INT TERM
     local moving still
