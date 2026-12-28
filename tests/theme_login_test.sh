@@ -90,16 +90,19 @@ E() { # E CMD...: as the person, with the stand-ins
         SIMURVAN_LEAVE_FRAME_CMD="$bin/leave-frame" SIMURVAN_SETUP_USER_CMD="$bin/setup-user" SIMURVAN_SKEL="$ROOT/system/usr/share/simurvan/skel" "$@"
 }
 login() { E bash "$B/session" >"$work/console" 2>&1; }
+# THEME's render for the person whose home this is (the lock screen's file
+# names their still, ADR 0357).
+render_for() { env -u XDG_CONFIG_HOME -u XDG_STATE_HOME -u XDG_DATA_HOME HOME="${c%/.config}" "$BIN" theme render "$@"; }
 is_theme() { # is_theme THEME: all nineteen files are THEME's render
     local i
     for i in "${!files[@]}"; do
-        cmp -s <("$BIN" theme render "${targets[$i]}" --theme "$1") "${c%/.config}/${files[$i]}" || return 1
+        cmp -s <(render_for "${targets[$i]}" --theme "$1") "${c%/.config}/${files[$i]}" || return 1
     done
 }
 started_with() { # started_with THEME: Hyprland started with THEME's nineteen files
     local i
     for i in "${!files[@]}"; do
-        cmp -s <("$BIN" theme render "${targets[$i]}" --theme "$1") "$work/at-hyprland/${files[$i]//\//_}" || return 1
+        cmp -s <(render_for "${targets[$i]}" --theme "$1") "$work/at-hyprland/${files[$i]//\//_}" || return 1
     done
 }
 times() { local f; for f in "${files[@]}"; do stat -c '%n %Y.%y' -- "${c%/.config}/$f"; done; }

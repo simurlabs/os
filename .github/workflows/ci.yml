@@ -119,6 +119,9 @@ jobs:
       # ADR 0355: the moving wallpaper's decision (one table with Rust),
       # its wiring and packaging, under node; the binary part runs on Arch.
       - run: bash tests/theme_motion_test.sh
+      # ADR 0357: the lock's guard says when the session is locked, the
+      # wallpaper stops on it; the binary and ffmpeg parts run on Arch.
+      - run: bash tests/theme_finish_test.sh
       # ADR 0245: the menu's speed budget (the code rules, the timed search).
       - run: bash tests/menu_perf_test.sh
       # ADR 0234: the Install section, its list and the packages on the snapshot.
@@ -639,6 +642,9 @@ jobs:
       # theme folder, built-in shaders, the package staged with its .qsb
       # (qt6-shadertools builds every .frag).
       - run: pacman -S --noconfirm --needed nodejs qt6-shadertools && SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/theme_motion_test.sh
+      # ADR 0357: themes finished: the lock screen's still, films carried by
+      # install and new, and the gapless proof with ffmpeg (films made here).
+      - run: pacman -S --noconfirm --needed ffmpeg nodejs && SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/theme_finish_test.sh
       # ADR 0237: all supported apps follow the theme, checked with the apps
       # themselves: GTK's CSS parsers, libadwaita under a display through
       # the settings portal, btop, fzf, LazyGit and LazyDocker in a
