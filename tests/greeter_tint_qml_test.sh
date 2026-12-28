@@ -189,6 +189,13 @@ Item {
         function shot(item) {
             const g = grabImage(screen);
             const k = g.width / screen.width;
+            // The grab is the whole window at the screen's own pixels, or
+            // every colour read from it is of the wrong place: with
+            // QT_SCALE_FACTOR=2 the offscreen grab was 1280x800, the top
+            // left quarter of a 2560x1600 window (Arch CI on #417).
+            verify(Math.abs(g.width - screen.width * Screen.devicePixelRatio) <= 1
+                   && Math.abs(g.height - screen.height * Screen.devicePixelRatio) <= 1,
+                   "the grab is the whole window at its ratio: " + g.width + "x" + g.height + " for " + screen.width + "x" + screen.height + " at " + Screen.devicePixelRatio);
             // Said once per run, so a grab of the wrong size shows in the log.
             if (!screen.saidGrab) {
                 screen.saidGrab = true;
@@ -362,21 +369,30 @@ Item {
 }
 EOF
 
-# The offscreen screen holds the whole window at both scales: its default
-# is 800x600 pixels, 400x300 at scale 2, smaller than the 1280x800 window,
-# so at scale 2 the grab held a cut window and the birds were never in it
-# (Arch CI on #417).
-cat >"$work/screen.json" <<'J'
-{ "screens": [ { "name": "test", "x": 0, "y": 0, "width": 2560, "height": 1600, "logicalDpi": 96, "dpr": 1.0 } ] }
+# Each run on an offscreen screen of its own that holds the whole window:
+# 1280x800 at ratio 1, and 2560x1600 pixels at ratio 2, a screen whose own
+# ratio is 2 as a HiDPI display's is. QT_SCALE_FACTOR=2 is not used: its
+# window grab on the offscreen platform was the top left quarter of the
+# window (1280x800 of 2560x1600), so no bird was where it was read (Arch
+# CI on #417).
+cat >"$work/screen1.json" <<'J'
+{ "screens": [ { "name": "one", "x": 0, "y": 0, "width": 1280, "height": 800, "logicalDpi": 96, "dpr": 1.0 } ] }
 J
-QPA="offscreen:configfile=$work/screen.json"
-out=$(QT_QPA_PLATFORM=$QPA QT_FORCE_STDERR_LOGGING=1 QML_XHR_ALLOW_FILE_READ=1 "$RUNNER" -input "$work/tst_tint.qml" 2>&1)
+cat >"$work/screen2.json" <<'J'
+{ "screens": [ { "name": "two", "x": 0, "y": 0, "width": 2560, "height": 1600, "logicalDpi": 96, "dpr": 2.0 } ] }
+J
+out=$(QT_QPA_PLATFORM="offscreen:configfile=$work/screen1.json" QT_FORCE_STDERR_LOGGING=1 QML_XHR_ALLOW_FILE_READ=1 "$RUNNER" -input "$work/tst_tint.qml" 2>&1)
 rc=$?
 printf '%s\n' "$out"
-out2=$(QT_QPA_PLATFORM=$QPA QT_SCALE_FACTOR=2 QT_FORCE_STDERR_LOGGING=1 QML_XHR_ALLOW_FILE_READ=1 "$RUNNER" -input "$work/tst_tint.qml" 2>&1)
+out2=$(QT_QPA_PLATFORM="offscreen:configfile=$work/screen2.json" QT_FORCE_STDERR_LOGGING=1 QML_XHR_ALLOW_FILE_READ=1 "$RUNNER" -input "$work/tst_tint.qml" 2>&1)
 rc2=$?
 printf '%s\n' "$out2"
 fail=$(grep -c '^FAIL!  :' <<<"$out$out2")
 pass=$(grep -c '^PASS   :' <<<"$out$out2")
+# The second run is at ratio 2, or it proves nothing about HiDPI.
+if ! grep -q 'window, ratio 2$' <<<"$out2"; then
+    echo "FAIL!  : the second run's screen is not at ratio 2"
+    fail=$((fail + 1))
+fi
 echo "greeter_tint_qml: $pass passed, $fail failed (qmltestrunner exit $rc at scale 1, $rc2 at scale 2)"
 ((rc == 0 && rc2 == 0 && fail == 0 && pass >= 20))
