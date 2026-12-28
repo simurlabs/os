@@ -3,7 +3,7 @@
 - Status: proposed (2026-12-28)
 - Date: 2026-12-28
 - Builds on: ADR 0335 (a notification stays until you close it), ADR 0228 (every panel tested on the installed system)
-- Changes: `tests/e2e/panels-guest.sh` (`panel_notifications_a`), `tests/panels_e2e_test.sh` (a drift check)
+- Changes: `tests/e2e/panels-guest.sh` (`panel_notifications_a`), `tests/panels_e2e_test.sh` (a drift check, and the guest's notification run against stand-ins)
 
 ## Context
 
@@ -43,6 +43,14 @@ connects the sender's close, the guest sends a transient card for the
 time check, checks the plain card stays, closes it with
 CloseNotification, and no longer waits for a plain card to time out.
 A change to either side fails on the pull request, not on main.
+
+The timing is also run, not only read (Greptile on #419): the same test
+runs `panel_notifications_a` against stand-ins, a virtual clock that
+`sleep` and `wait_until` move and a card daemon of one of three kinds.
+ADR 0335's daemon passes every check; a daemon that times out a plain
+card fails the "stays" check, and one that never lets a transient card
+go fails the "goes" check. Dropping the guest's 8 s wait or its wait
+for the transient card to go makes one of these fail.
 
 ## Consequences
 
