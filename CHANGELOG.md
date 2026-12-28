@@ -10,6 +10,8 @@ versioning: [SemVer](https://semver.org).
 - The moving background freezes once windows cover 85 % of the screen (it used to need 97 %, which one tiled window under the bar never reached), so a desktop in use no longer keeps redrawing it behind your windows.
 - The picture under a moving background is no longer drawn while the moving background covers it, and the lock screen's still is tried at most 5 times if it cannot be saved.
 - New: `/usr/share/simurvan/bin/motion-bench` measures what the moving background costs on your machine (GPU busy, watts, the shell's CPU), moving against still, 30 s each, and puts your setting back after.
+### Fixed (the live ISO check logs in on tty2 reliably; ADR 0361)
+- The end-to-end test of the live ISO no longer fails now and then on its first USB stick: it waits until the second console shows its login prompt before typing the login, and until the shell answers before typing commands, instead of a fixed three seconds that a slow first boot outran.
 
 ### Added (themes finished; ADR 0357)
 - The lock screen shows your theme's own still frame, blurred and dimmed: the frame of Night's, Porcelain's or Lapis's moving background, else the theme's picture, else its colour. `simurvan theme still` makes it by hand.
