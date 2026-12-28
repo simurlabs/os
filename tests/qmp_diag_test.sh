@@ -55,6 +55,12 @@ def ppm(kind):
             lit = y // 16 < n and y % 16 == 8
             rows.append((fg * 8 + bg * (w - 8)) if lit else bg * w)
         return b"P6\n%d %d\n255\n" % (w, h) + b"".join(rows)
+    if kind.startswith("i"):
+        # The installer's screen: light, with N rows of dark text.
+        n = int(kind[1:])
+        w, h = 64, 16 * 30
+        bg, fg = b"\xf0\xf0\xf0", b"\x20\x20\x20"
+        return b"P6\n%d %d\n255\n" % (w, h) + b"".join((fg * 8 + bg * (w - 8)) if (y // 16 < n and y % 16 == 8) else bg * w for y in range(h))
     w, h = 64, 48
     px = b"\x00\x00\x00" if kind == "black" else b"\xf0\xf0\xf0"
     return b"P6\n%d %d\n255\n" % (w, h) + px * (w * h)
@@ -227,6 +233,25 @@ sys.exit(0 if len(looks) == 4 else 1)
 ' "$work/record5"
     ok "and then the whole check is typed" bash -c "grep -qx root '$work/typed5' && grep -qx 'simurvan-installer --disks >/dev/ttyS0 2>/dev/ttyS0' '$work/typed5' && test \"\$(tail -n 1 '$work/typed5')\" = 'echo E2E-DISKS-END >/dev/ttyS0'"
     ok "and says nothing about waiting in vain" bash -c "! grep -q 'tty2' '$work/err5'"
+    # A look just after Ctrl+Alt+F2 can still show the installer's screen,
+    # steady and full of text: that is not tty2's prompt.
+    SCREENS=i5,i5,i5,i5,t0,t2,t2,t9,t9 SCREENS_THEN=t9 python3 "$work/monitor.py" "$work/qmp7.sock" "$work/record7" &
+    monitor_pid=$!
+    for _ in $(seq 50); do [[ -S $work/qmp7.sock ]] && break; sleep 0.1; done
+    QMP_TTY_WAIT=30 QMP_DIAG_MODE=disks QMP_DIAG_PAUSE=0 timeout 30 python3 "$DIAG" "$work/qmp7.sock" "$work/shots" image 2>/dev/null
+    wait "$monitor_pid" 2>/dev/null
+    monitor_pid=
+    ok "the installer's screen, still shown after the switch, is not taken for tty2's prompt" python3 -c '
+import json, sys
+cmds = [json.loads(l) for l in open(sys.argv[1])]
+def keys(c):
+    return [k["data"] for k in c["arguments"]["keys"]] if c.get("execute") == "send-key" else None
+f2 = next(i for i, c in enumerate(cmds) if keys(c) == ["ctrl", "alt", "f2"])
+r = next(i for i, c in enumerate(cmds) if i > f2 and keys(c) == ["r"])
+looks = [i for i, c in enumerate(cmds) if f2 < i < r and c.get("execute") == "screendump" and c["arguments"].get("format") == "ppm"]
+# i5 i5 t0 t2 t2: five looks.
+sys.exit(0 if len(looks) == 5 else 1)
+' "$work/record7"
     # A tty2 that never shows a prompt: bounded, said, typed anyway.
     SCREENS=light,light SCREENS_THEN=t0 python3 "$work/monitor.py" "$work/qmp6.sock" "$work/record6" &
     monitor_pid=$!
