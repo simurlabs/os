@@ -100,11 +100,11 @@ fn one_table_for_rust_and_the_shell() {
 #[test]
 fn built_in_looks_are_saman_s_mapping() {
     // ADR 0363: each loop's frames a second follow how fast its art
-    // really moves (Chini's ink turns about 1 px a second; Lajvard's dust
+    // really moves (Chini's ink turns about 1 px a second, its sheen is a 265 px glow; Lajvard's dust
     // drifts about 5; Abrisham's ribbons sway up to about 29).
     let want = [
         ("lapis", "lajvard-night", 0.5, 10),
-        ("porcelain", "chini-tiles", 0.75, 6),
+        ("porcelain", "chini-tiles", 0.75, 4),
         ("night", "abrisham-silk", 0.5, 15),
     ];
     assert_eq!(background::BUILTIN_MANIFESTS.len(), want.len());

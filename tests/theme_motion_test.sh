@@ -118,8 +118,8 @@ ok("advance: speed doubles the step", Math.abs(ctx.advance(0, 0.1, 2, 48, true, 
 ok("still file", ctx.stillFile("/h/.cache/simurvan/still", "lapis", 1920, 1080) === "/h/.cache/simurvan/still/lapis-1920x1080.png");
 // ADR 0363: the cost. The intro (fast: Chini's ink draws out at about
 // 560 px a second) is paced at 15 fps at least; the loop at its own.
-ok("pace: the intro at 15 fps at least", typeof ctx.paceFps === "function" && ctx.paceFps(6, false, false) === 15);
-ok("pace: the loop at the theme's own fps", typeof ctx.paceFps === "function" && ctx.paceFps(6, true, false) === 6);
+ok("pace: the intro at 15 fps at least", typeof ctx.paceFps === "function" && ctx.paceFps(4, false, false) === 15);
+ok("pace: the loop at the theme's own fps", typeof ctx.paceFps === "function" && ctx.paceFps(4, true, false) === 4);
 ok("pace: a faster theme keeps its fps in the intro", typeof ctx.paceFps === "function" && ctx.paceFps(30, false, false) === 30);
 ok("pace: on battery the intro keeps the battery fps", typeof ctx.paceFps === "function" && ctx.paceFps(5, false, true) === 5);
 ok("pace: nothing is 15", typeof ctx.paceFps === "function" && ctx.paceFps(undefined, true, false) === 15);
@@ -137,7 +137,7 @@ EOF
 
 # ---- 2. Built-in manifests and shaders --------------------------------
 SHADERS=$ROOT/shell/shaders
-for pair in lapis:lajvard-night:10 porcelain:chini-tiles:6 night:abrisham-silk:15; do
+for pair in lapis:lajvard-night:10 porcelain:chini-tiles:4 night:abrisham-silk:15; do
     t=${pair%%:*} rest=${pair#*:}
     s=${rest%%:*} fps=${rest#*:}
     j=$ROOT/themes/$t/theme.json
