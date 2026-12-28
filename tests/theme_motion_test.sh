@@ -118,16 +118,19 @@ ok("advance: speed doubles the step", Math.abs(ctx.advance(0, 0.1, 2, 48, true, 
 ok("still file", ctx.stillFile("/h/.cache/simurvan/still", "lapis", 1920, 1080) === "/h/.cache/simurvan/still/lapis-1920x1080.png");
 // ADR 0363: the cost. The intro (fast: Chini's ink draws out at about
 // 560 px a second) is paced at 15 fps at least; the loop at its own.
-ok("pace: the intro at 15 fps at least", typeof ctx.paceFps === "function" && ctx.paceFps(4, false, false) === 15);
+ok("pace: the intro at 15 fps at least (a theme of one's own at 4)", typeof ctx.paceFps === "function" && ctx.paceFps(4, false, false) === 15);
 ok("pace: the loop at the theme's own fps", typeof ctx.paceFps === "function" && ctx.paceFps(4, true, false) === 4);
 ok("pace: a faster theme keeps its fps in the intro", typeof ctx.paceFps === "function" && ctx.paceFps(30, false, false) === 30);
 ok("pace: on battery the intro keeps the battery fps", typeof ctx.paceFps === "function" && ctx.paceFps(5, false, true) === 5);
 ok("pace: nothing is 15", typeof ctx.paceFps === "function" && ctx.paceFps(undefined, true, false) === 15);
 // One tiled window on a 1920x1080 screen under a 40 px bar, 14 px gaps:
 // only the bar's strip and the gaps show (92 %), so it freezes.
-ok("covered at 85 %", ctx.COVERED_AT === 0.85);
-ok("coverage: one tiled window under the bar covers", ctx.covered(false, [{ x: 14, y: 54, w: 1892, h: 1012 }], 1920, 1080));
-ok("coverage: two tiled windows under the bar cover", ctx.covered(false, [{ x: 14, y: 54, w: 943, h: 1012 }, { x: 963, y: 54, w: 943, h: 1012 }], 1920, 1080));
+// Saman's measurement on main (2026-12-28 22:5x): moving within noise of
+// still, so freezing the bar's strip and the gaps (a visible change) is not
+// worth it: covered stays at 97 % as ADR 0355 had it.
+ok("covered at 97 %, as before", ctx.COVERED_AT === 0.97);
+ok("coverage: one tiled window under the bar does not freeze it", !ctx.covered(false, [{ x: 14, y: 54, w: 1892, h: 1012 }], 1920, 1080));
+ok("coverage: a window over the whole screen does", ctx.covered(false, [{ x: 0, y: 0, w: 1920, h: 1080 }], 1920, 1080));
 ok("coverage: two thirds do not", !ctx.covered(false, [{ x: 0, y: 0, w: 1280, h: 1080 }], 1920, 1080));
 // A layer at the screen's own size only adds a pass.
 ok("layer only below full size", typeof ctx.useLayer === "function" && ctx.useLayer(0.75) && ctx.useLayer(0.5) && !ctx.useLayer(1));
@@ -142,7 +145,7 @@ EOF
 
 # ---- 2. Built-in manifests and shaders --------------------------------
 SHADERS=$ROOT/shell/shaders
-for pair in lapis:lajvard-night:10 porcelain:chini-tiles:4 night:abrisham-silk:15; do
+for pair in lapis:lajvard-night:15 porcelain:chini-tiles:15 night:abrisham-silk:15; do
     t=${pair%%:*} rest=${pair#*:}
     s=${rest%%:*} fps=${rest#*:}
     j=$ROOT/themes/$t/theme.json
@@ -324,7 +327,7 @@ check "  ... watts from microjoules" bash -c 'source "$1"; test "$(watts_from_uj
 check "  ... a counter that wrapped" bash -c 'source "$1"; test "$(watts_from_uj -1000000 1000 2000000)" = 1.00' _ "$BENCH"
 check "  ... CPU share from clock ticks" bash -c 'source "$1"; test "$(cpu_share 300 30000 100)" = 10.0' _ "$BENCH"
 check "  ... the settings restored after a run (fake sysfs, 1 s)" "${AS[@]}" bash -c '
-    XDG_CONFIG_HOME=$1/cfg MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=1 MOTION_BENCH_SETTLE=0 "$2" >"$1/out" 2>&1
+    XDG_CONFIG_HOME=$1/cfg MOTION_STATE=$1/none MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=1 MOTION_BENCH_SETTLE=0 "$2" >"$1/out" 2>&1
     grep -qx "{\"motion\":\"moving\",\"reduce_on_battery\":false}" "$1/cfg/simurvan/wallpaper.json" && grep -q "moving" "$1/out" && grep -q "still" "$1/out"' _ "$bh" "$BENCH"
 # Greptile on #421: NVIDIA is asked only about its display device, by its
 # address, and only when that device is awake (its HDMI sound being awake
@@ -369,6 +372,79 @@ check "  ... a change made during the run is kept, the backup named" "${AS[@]}" 
     ! XDG_CONFIG_HOME=$1/ccfg MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=2 MOTION_BENCH_SETTLE=0 "$2" >"$1/cout" 2>&1
     r=$?; wait
     ((r == 0)) && grep -q "\"mine\":1" "$c" && grep -q "backup kept at" "$1/cout"' _ "$bh" "$BENCH"
+# Greptile on #421: a write that emptied the file and then failed (a full
+# disk) is the bench's own doing: the file is put back from the backup.
+mkdir -p "$bh/fcfg/simurvan"
+printf '{"motion":"still","mine":2}\n' >"$bh/fcfg/simurvan/wallpaper.json"
+check "  ... a write that truncated and failed is put back from the backup" bash -c '
+    export XDG_CONFIG_HOME=$1/fcfg TMPDIR=$1
+    source "$2"
+    declare -F write_settings >/dev/null || exit 1
+    write_settings() { : >"$CONF"; return 1; }
+    save_settings || exit 1
+    b=$BACKUP
+    set_motion moving 2>/dev/null && exit 1
+    restore_settings 2>/dev/null
+    grep -qx "{\"motion\":\"still\",\"mine\":2}" "$CONF" && test ! -e "$b"' _ "$bh" "$BENCH"
+check "  ... a write that failed before touching the file leaves it, backup gone" bash -c '
+    export XDG_CONFIG_HOME=$1/fcfg TMPDIR=$1
+    source "$2"
+    write_settings() { return 1; }
+    save_settings || exit 1
+    b=$BACKUP
+    set_motion moving 2>/dev/null && exit 1
+    restore_settings 2>/dev/null
+    grep -qx "{\"motion\":\"still\",\"mine\":2}" "$CONF" && test ! -e "$b"' _ "$bh" "$BENCH"
+# Saman 2026-12-28 22:56: the bench must know it measured what it says. The
+# shell reports each screen's wallpaper ($XDG_RUNTIME_DIR/simurvan/motion/
+# <screen>.json); the bench reads it after each switch and at each half's
+# end, stops when a half is not what it set, and says so loudly when the
+# shell reports nothing (older than ADR 0363).
+check "the wallpaper reports its state per screen" grep -q '"/simurvan/motion/"' "$MW"
+check "  ... ticking is the Timer's own running" grep -q 'ticking: root.kind === "shader" ? pacing.running' "$MW"
+check "  ... with why: covered, battery, power saver, reduced motion, idle or locked, the setting" bash -c 'for k in covered on_battery power_saver reduced_motion locked_or_idle chosen layer drawn kind mode fps; do grep -q "$k: " "$1" || exit 1; done' _ "$MW"
+check "  ... written only when it changes (no clock)" grep -q 'onReportChanged: root.writeReport()' "$MW"
+sd=$bh/state
+mkdir -p "$sd"
+st() { printf '%s\n' "$2" >"$sd/$1.json"; }
+verdict() { bash -c 'source "$1"; MOTION_STATE=$2 motion_verdict "$3" 0' _ "$BENCH" "$sd" "$1"; }
+export BENCH sd
+export -f verdict
+mv_ok='{"screen":"eDP-1","kind":"shader","mode":"moving","fps":15,"ticking":true,"layer":true,"drawn":true,"chosen":"moving","covered":false,"on_battery":false,"power_saver":false,"reduced_motion":false,"locked_or_idle":false}'
+still_ok='{"screen":"eDP-1","kind":"shader","mode":"still","fps":15,"ticking":false,"layer":true,"drawn":true,"chosen":"still","covered":false,"on_battery":false,"power_saver":false,"reduced_motion":false,"locked_or_idle":false}'
+check "  ... no report: unverified, said" bash -c 'source "$1"; v=$(MOTION_STATE=$2/none motion_verdict moving 0); test "${v%% *}" = unverified' _ "$BENCH" "$bh"
+st eDP-1 "$mv_ok"
+check "  ... moving and ticking: ok" bash -c 'test "$(verdict moving | cut -d" " -f1)" = ok' 
+check "  ... the same report is not still" bash -c 'test "$(verdict still | cut -d" " -f1)" = wrong'
+st eDP-1 "${mv_ok/\"covered\":false/\"covered\":true}"
+st eDP-1 "$(sed 's/"mode":"moving"/"mode":"frozen"/; s/"ticking":true/"ticking":false/' <<<"${mv_ok/\"covered\":false/\"covered\":true}")"
+check "  ... frozen by windows: wrong, and says covered" bash -c 'v=$(verdict moving); test "${v%% *}" = wrong && grep -q covered <<<"$v"'
+st eDP-1 "$(sed 's/"mode":"moving"/"mode":"still"/; s/"ticking":true/"ticking":false/; s/"power_saver":false/"power_saver":true/' <<<"$mv_ok")"
+check "  ... still by the power saver: wrong, and says power saver" bash -c 'v=$(verdict moving); test "${v%% *}" = wrong && grep -q "power saver" <<<"$v"'
+st eDP-1 "$(sed 's/"kind":"shader"/"kind":"still"/; s/"mode":"moving"/"mode":"moving"/; s/"ticking":true/"ticking":false/; s/"drawn":true/"drawn":false/' <<<"$mv_ok")"
+check "  ... a theme that does not move: wrong, and says so" bash -c 'v=$(verdict moving); test "${v%% *}" = wrong && grep -q "does not move" <<<"$v"'
+st eDP-1 "$still_ok"
+check "  ... still and not ticking: ok" bash -c 'test "$(verdict still | cut -d" " -f1)" = ok'
+st eDP-1 "${still_ok/\"ticking\":false/\"ticking\":true}"
+check "  ... still but the Timer still runs: wrong" bash -c 'test "$(verdict still | cut -d" " -f1)" = wrong'
+st eDP-1 "$mv_ok"
+st HDMI-A-1 "$(sed 's/eDP-1/HDMI-A-1/; s/"mode":"moving"/"mode":"frozen"/; s/"ticking":true/"ticking":false/; s/"covered":false/"covered":true/' <<<"$mv_ok")"
+check "  ... one screen moving, another frozen: ok, the other named" bash -c 'v=$(verdict moving); test "${v%% *}" = ok && grep -q HDMI-A-1 <<<"$v"'
+rm -f "$sd/HDMI-A-1.json"
+touch -d '2000-01-01' "$sd/eDP-1.json"
+check "  ... a report older than the running shell is not read" bash -c 'source "$1"; v=$(MOTION_STATE=$2 motion_verdict moving 1000000000); test "${v%% *}" = unverified' _ "$BENCH" "$sd"
+# A whole run against a report that says frozen: stopped, non-zero, no
+# rows, settings put back.
+mkdir -p "$bh/vcfg/simurvan"
+printf '{"motion":"moving","reduce_on_battery":false}\n' >"$bh/vcfg/simurvan/wallpaper.json"
+st eDP-1 "$(sed 's/"mode":"moving"/"mode":"frozen"/; s/"ticking":true/"ticking":false/; s/"covered":false/"covered":true/' <<<"$mv_ok")"
+own
+check "  ... a run whose moving half is frozen stops, non-zero, no rows, settings back" "${AS[@]}" bash -c '
+    ! XDG_CONFIG_HOME=$1/vcfg MOTION_STATE=$1/state MOTION_BENCH_SINCE=0 MOTION_BENCH_WAIT=1 MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=1 MOTION_BENCH_SETTLE=0 "$2" >"$1/vout" 2>&1 &&
+    ! grep -q "^moving " "$1/vout" && grep -q covered "$1/vout" &&
+    grep -qx "{\"motion\":\"moving\",\"reduce_on_battery\":false}" "$1/vcfg/simurvan/wallpaper.json"' _ "$bh" "$BENCH"
+check "  ... a run with no report says UNVERIFIED" bash -c 'grep -q UNVERIFIED "$1/out"' _ "$bh"
+check "  ... and says rc6 busy is not render load, and how to get Render/3D" bash -c 'grep -q "not render load" "$1/out" && grep -q "intel-gpu-tools" "$1/out"' _ "$bh"
 rm -rf -- "$bh"
 # Greptile on #421: the picture comes back at once when the moving layer
 # goes (its fade is only for its first decode, not for being uncovered).

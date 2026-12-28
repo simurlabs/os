@@ -99,12 +99,12 @@ fn one_table_for_rust_and_the_shell() {
 
 #[test]
 fn built_in_looks_are_saman_s_mapping() {
-    // ADR 0363: each loop's frames a second follow how fast its art
-    // really moves (Chini's ink turns about 1 px a second, its sheen is a 265 px glow; Lajvard's dust
-    // drifts about 5; Abrisham's ribbons sway up to about 29).
+    // ADR 0363: every built-in loop stays at 15 frames a second; Saman's
+    // measurement found the moving wallpaper within noise of the still, so
+    // fewer frames (a change in how it looks) were not taken.
     let want = [
-        ("lapis", "lajvard-night", 0.5, 10),
-        ("porcelain", "chini-tiles", 0.75, 4),
+        ("lapis", "lajvard-night", 0.5, 15),
+        ("porcelain", "chini-tiles", 0.75, 15),
         ("night", "abrisham-silk", 0.5, 15),
     ];
     assert_eq!(background::BUILTIN_MANIFESTS.len(), want.len());
@@ -385,7 +385,7 @@ fn the_shell_is_given_the_plan() {
     assert!(v["background"]["params"]["nebula"].is_number());
     assert_eq!(v["background"]["films"]["loop"], "");
     assert!(v["background"]["films_by_stem"].is_object());
-    assert_eq!(v["motion"]["fps"], 10);
+    assert_eq!(v["motion"]["fps"], 15);
     assert_eq!(v["motion"]["battery_fps"], 5);
     let sunset = simurvan_theme::builtin("sunset").unwrap().unwrap();
     let v: Value =
