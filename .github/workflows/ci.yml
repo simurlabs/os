@@ -511,7 +511,7 @@ jobs:
         run: |
           pacman -S --noconfirm --needed nodejs
           rc=0
-          MENU_PERF_LIVE=1 MENU_PERF_QML_ERRORS="$RUNNER_TEMP/menu-qml-errors.txt" bash tests/menu_perf_test.sh target/debug/simurvan || rc=1
+          MENU_PERF_QML_ERRORS="$RUNNER_TEMP/menu-qml-errors.txt" MENU_PERF_LIVE=1 bash tests/menu_perf_test.sh target/debug/simurvan || rc=1
           BAR_START_LIVE=1 BAR_START_TIME_ONLY=1 bash tests/bar_start_test.sh target/debug/simurvan || rc=1
           exit "$rc"
       # ADR 0359: the QML errors the live run saw are a fact, not a time, so
