@@ -85,7 +85,7 @@ struct Set {
     label: String,
     intro: Option<PathBuf>,
     looped: Option<PathBuf>,
-    poster: Option<PathBuf>,
+    posters: Vec<PathBuf>,
 }
 
 /// The films of `t`, as the wallpaper layer would find them (ADR 0355):
@@ -95,13 +95,13 @@ fn sets(t: &Theme) -> Vec<Set> {
     let plan = background::plan(t);
     let mut out = Vec::new();
     let path = |s: &Option<String>| s.as_ref().map(PathBuf::from);
-    let push = |out: &mut Vec<Set>, label: String, f: &Films, poster: Option<PathBuf>| {
+    let push = |out: &mut Vec<Set>, label: String, f: &Films, posters: Vec<PathBuf>| {
         if !f.is_empty() {
             out.push(Set {
                 label,
                 intro: path(&f.intro),
                 looped: path(&f.looped),
-                poster,
+                posters,
             });
         }
     };
@@ -109,15 +109,18 @@ fn sets(t: &Theme) -> Vec<Set> {
         &mut out,
         "the theme's film".to_owned(),
         &plan.films,
-        t.picture_path().map(PathBuf::from),
+        t.picture_path().map(PathBuf::from).into_iter().collect(),
     );
     for (stem, f) in &plan.films_by_stem {
-        let poster = t
+        // Every picture of the stem plays this film (review on #416), so
+        // each is its poster.
+        let posters = t
             .pictures
             .iter()
-            .find(|p| background::picture_stem(p).as_deref() == Some(stem.as_str()))
-            .map(PathBuf::from);
-        push(&mut out, format!("{stem}'s film"), f, poster);
+            .filter(|p| background::picture_stem(p).as_deref() == Some(stem.as_str()))
+            .map(PathBuf::from)
+            .collect();
+        push(&mut out, format!("{stem}'s film"), f, posters);
     }
     out
 }
@@ -253,12 +256,12 @@ fn tail_from(duration: Option<f64>) -> Option<f64> {
 enum Which {
     /// The first frame (a picture's only one).
     First,
-    /// The last two, of a film this many seconds long when known.
+    /// The last three, of a film this many seconds long when known.
     Last(Option<f64>),
 }
 
-/// Frames of `file` as RGB at [`W`]×[`H`], as `which` says (the last two
-/// read as [`tail_from`] says; fewer when there are fewer).
+/// Frames of `file` as RGB at [`W`]×[`H`], as `which` says (the last
+/// three read as [`tail_from`] says; fewer when there are fewer).
 fn frames(ff: &Ff, file: &Path, which: Which) -> Result<Vec<Vec<u8>>, String> {
     let mut c = Command::new(&ff.ffmpeg);
     c.args(["-v", "error", "-nostdin"]);
@@ -277,7 +280,7 @@ fn frames(ff: &Ff, file: &Path, which: Which) -> Result<Vec<Vec<u8>>, String> {
     }
     c.args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
     let size = (W * H * 3) as usize;
-    let keep = if matches!(which, Which::First) { 1 } else { 2 };
+    let keep = if matches!(which, Which::First) { 1 } else { 3 };
     let got = run_with(c, move |out| last_frames(out, size, keep))?;
     if got.is_empty() {
         return Err("no frame could be read".to_owned());
@@ -300,19 +303,25 @@ pub(crate) fn difference(a: &[u8], b: &[u8]) -> f64 {
     mean
 }
 
-/// A handoff from `before` (the last two frames of the film before it) to
-/// `after`'s first frame is seamless: within [`TOLERANCE`], or no larger a
-/// change than twice the last step. The difference it makes.
+/// A handoff from `before` (the last frames of the film before it, oldest
+/// first) to `after`'s first frame is seamless: within [`TOLERANCE`], or
+/// no larger a change than twice the film's step **before** its last frame
+/// (review on #416: a flash on the last frame would otherwise raise its
+/// own allowance), and the last frame itself no larger a step than that.
+/// With fewer than three frames, the strict tolerance. The jump it makes.
 pub(crate) fn seamless(before: &[Vec<u8>], after: &[u8]) -> (bool, f64) {
     let Some(last) = before.last() else {
         return (false, f64::INFINITY);
     };
     let jump = difference(last, after);
-    let step = match before {
-        [a, b] => difference(a, b),
-        _ => 0.0,
+    let (allowed, last_step_ok) = match before {
+        [.., a, b, c] => {
+            let allowed = TOLERANCE.max(2.0 * difference(a, b));
+            (allowed, difference(b, c) <= allowed)
+        }
+        _ => (TOLERANCE, true),
     };
-    (jump <= TOLERANCE.max(2.0 * step), jump)
+    (last_step_ok && jump <= allowed, jump)
 }
 
 fn name(p: &Path) -> String {
@@ -351,6 +360,13 @@ fn check_set(ff: &Ff, s: &Set, problems: &mut Vec<String>) {
     let first = |f: &Path| frames(ff, f, Which::First).map(|mut v| v.remove(0));
     let last = |f: &PathBuf| frames(ff, f, Which::Last(length.get(f).copied().flatten()));
     let Some(looped) = &s.looped else {
+        // An intro alone is decoded too, never passed on its metadata
+        // alone (review on #416).
+        if let Some(intro) = &s.intro
+            && let Err(e) = last(intro)
+        {
+            problems.push(format!("{label}: {}: {e}", name(intro)));
+        }
         return;
     };
     let loop_first = match first(looped) {
@@ -387,9 +403,7 @@ fn check_set(ff: &Ff, s: &Set, problems: &mut Vec<String>) {
             Err(e) => problems.push(format!("{label}: {}: {e}", name(intro))),
         }
     }
-    if let Some(poster) = &s.poster
-        && poster.is_file()
-    {
+    for poster in s.posters.iter().filter(|p| p.is_file()) {
         match first(poster) {
             Ok(p) => {
                 let d = difference(&p, &loop_first);
@@ -494,8 +508,8 @@ mod tests {
         let f = |v: u8| vec![v; 30];
         assert!(seamless(&[f(50), f(50)], &f(51)).0);
         assert!(!seamless(&[f(50), f(50)], &f(90)).0);
-        assert!(seamless(&[f(40), f(50)], &f(60)).0);
-        assert!(!seamless(&[f(48), f(50)], &f(90)).0);
+        assert!(seamless(&[f(30), f(40), f(50)], &f(60)).0);
+        assert!(!seamless(&[f(46), f(48), f(50)], &f(90)).0);
         assert!(!seamless(&[], &f(1)).0);
     }
 

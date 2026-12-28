@@ -62,7 +62,7 @@ MODE_FILE=$RUN/lock-mode
 STATE_FILE=$RUN/lock-state
 # The lock screen's still (ADR 0357): `simurvan theme still` makes the
 # worn theme's frame again only when what it comes from changed, bounded
-# by STILL_WAIT seconds; the lock never waits longer, and never fails on it.
+# by STILL_WAIT seconds (half a second more, then KILL); never fails the lock.
 STILL_CMD=${SIMURVAN_LOCK_STILL_CMD:-simurvan}
 STILL_WAIT=${SIMURVAN_LOCK_STILL_WAIT:-1}
 SELF=$(readlink -f -- "$0")
@@ -134,7 +134,9 @@ mark() { # mark locked|open
 }
 still() {
     command -v -- "$STILL_CMD" >/dev/null 2>&1 || return 0
-    timeout -- "$STILL_WAIT" "$STILL_CMD" theme still --quiet </dev/null >/dev/null 2>&1 || true
+    # KILL half a second after the TERM, so a still that ignores TERM
+    # never holds the lock screen back (review on #416).
+    timeout --kill-after=0.5 -- "$STILL_WAIT" "$STILL_CMD" theme still --quiet </dev/null >/dev/null 2>&1 || true
 }
 remember() {
     [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || return 0
@@ -197,9 +199,10 @@ if $guard; then
     exec 9>"$GUARD" || exit 1
     flock -n 9 || exit 0 # another guard has the lock screen
     # Locked from here to the guard's end, whichever way it ends (bash
-    # runs the EXIT trap on HUP, INT and TERM too).
-    mark locked
+    # runs the EXIT trap on HUP, INT and TERM too); the trap first, so no
+    # signal between them leaves "locked" behind (review on #416).
     trap 'mark open' EXIT
+    mark locked
     still
     mode=$(first_mode)
     # Once, for every start of this lock screen; the glyph and the words

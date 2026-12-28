@@ -226,10 +226,14 @@ fn walk(root: &Path, dir: &Path, named: &[PathBuf], out: &mut Vec<PathBuf>) -> R
 
 /// The refusal of a file over its cap, in bytes and in MiB.
 fn too_big(shown: &str, len: u64, cap: u64) -> String {
-    format!(
-        "{shown}: refused: {len} bytes, more than the {} MiB a file of its kind may weigh",
-        cap / (1024 * 1024)
-    )
+    // In MiB from one MiB up, else in KiB, so a limit is never said as 0
+    // (review on #416).
+    let limit = if cap >= 1024 * 1024 {
+        format!("{} MiB", cap / (1024 * 1024))
+    } else {
+        format!("{} KiB", cap / 1024)
+    };
+    format!("{shown}: refused: {len} bytes, more than the {limit} a file of its kind may weigh")
 }
 
 /// The most the file at `rel` may weigh.

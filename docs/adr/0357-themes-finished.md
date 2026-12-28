@@ -43,7 +43,7 @@ finished at the root, "very principled and stable".
 2. **Who makes it.** `theme apply` (each login, each theme change, ADR
    0080) before it writes the lock screen's theme file; the lock's guard
    before each lock (`simurvan theme still --quiet`, bounded by
-   `SIMURVAN_LOCK_STILL_WAIT`, 1 s), so a frame the shell drew after the
+   `SIMURVAN_LOCK_STILL_WAIT`, 1 s, then KILL half a second after), so a frame the shell drew after the
    theme was applied is the one shown; and by hand. A slow or missing
    `simurvan` never holds the lock up or fails it.
 3. **hyprlock names the stable path.** `$simurvan_wallpaper` in
@@ -75,12 +75,14 @@ finished at the root, "very principled and stable".
    would play (its own and each picture's) with ffprobe and ffmpeg: a
    video stream, no audio stream, video and container timestamps from 0
    (within 1 ms); the intro's last frame against the loop's first, the
-   loop's last against its first; the poster (the theme's picture for
-   that film) against the loop's first frame. Frames are scaled to 64×36
+   loop's last against its first; every poster (each picture that
+   plays that film) against the loop's first frame; an intro with no loop
+   is decoded too. Frames are scaled to 64×36
    by one filter and compared as the mean difference per channel: a
-   handoff passes within 3.0, or within twice the film's own last step,
-   so motion carried through the handoff passes and a jump or a black
-   frame fails; the poster within 6.0 (a JPEG's loss). Without ffmpeg or
+   handoff passes within 3.0, or within twice the film's step before its
+   last frame, with that last frame no larger a step itself, so motion
+   carried through the handoff passes and a jump or a black frame,
+   even on the last frame, fails (review on #416); the poster within 6.0 (a JPEG's loss). Without ffmpeg or
    ffprobe the check says `films: skipped: ffmpeg not installed`, never
    ok: the theme's line is then `colours ok`, never `ok`. Each run is
    bounded (60 s); a film's end is read as a stream holding only its last
@@ -92,8 +94,8 @@ finished at the root, "very principled and stable".
    guard is the one way a lock screen starts (the Lock key, the Power
    panel, Sleep, hypridle's `lock_cmd`, `loginctl lock-session` through
    hypridle). It writes `locked` to `$XDG_RUNTIME_DIR/simurvan/lock-state`
-   when it starts and `open` when it ends (an EXIT trap, which bash runs
-   on HUP, INT and TERM too), each time by a rename. Motion.qml reads it
+   when it starts and `open` when it ends (an EXIT trap set before it says
+   `locked`, which bash runs on HUP, INT and TERM too), each time by a rename. Motion.qml reads it
    through a `FileView` watch (no process, no clock, ADR 0332) into
    `locked_or_idle`, the most binding rule of `motion::decide`: stopped.
    Missing or anything but `locked` is open. The session writes `open`
