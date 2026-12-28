@@ -3,7 +3,7 @@
 - Status: proposed (2026-12-28)
 - Date: 2026-12-28
 - Builds on: ADR 0355 (moving backgrounds), ADR 0357 (themes finished: the still and the lock)
-- Changes: `shell/services/MotionLogic.js` (`COVERED_AT`, `paceFps`, `useLayer`, `STILL_TRIES`), `shell/services/Motion.qml` (`slowed`), `shell/bar/MovingWallpaper.qml`, `shell/bar/Wallpaper.qml`, `themes/{porcelain,lapis}/theme.json` (`motion.fps`), `tools/motion-bench.sh` (new), `.github/workflows/ci.yml` (shellcheck of `tools/`), `tests/theme_motion_test.sh`, `crates/simurvan-theme/tests/{motion_background.rs,golden.tsv}`, `docs/THEMES.md`
+- Changes: `shell/services/MotionLogic.js` (`coverage` as a union, `paceFps`, `useLayer`, `STILL_TRIES`), `shell/services/Motion.qml` (`slowed`), `shell/bar/MovingWallpaper.qml` (and its state report), `shell/bar/Wallpaper.qml`, `tools/motion-bench.sh` (new), `.github/workflows/ci.yml` (shellcheck of `tools/`), `tests/theme_motion_test.sh`, `crates/simurvan-theme/tests/motion_background.rs`, `docs/THEMES.md`
 - ADR 0361 is taken by an open pull request (#420) and 0362 may be in use by another branch, so this is 0363.
 
 ## Context
@@ -15,6 +15,27 @@ mains, a foot/btop window over most of the screen): the iGPU 38 % busy at
 machine with no visible loss of beauty. Other programs were open (a
 browser among them), so how much of the 38 % is the wallpaper's is not
 known yet; `motion-bench` (below) measures exactly that.
+
+### The first real numbers (2026-12-28 22:5x)
+
+Saman ran `motion-bench` on the same laptop against **main** (before this
+change), without intel-gpu-tools, so the iGPU figure is rc6 busy:
+
+| half | igpu_busy (rc6) | iGPU clock | package | uncore | qs CPU |
+|---|---|---|---|---|---|
+| moving | 29.0 % | 417 MHz | 16.58 W | 1.00 W | 0.2 % |
+| still | 33.9 % | 453 MHz | 19.07 W | 1.67 W | 0.2 % |
+
+The still half read *higher* than the moving one: on main the moving
+wallpaper's cost is within the noise of the still, and the 30–38 % iGPU
+busy is the baseline of the other programs on the screen, not the
+wallpaper. Two limits on reading it: rc6 busy is the time any part of the
+GPU was awake (the display, video, every program's drawing), not render
+load; and main's shell does not say what the wallpaper did, so this run
+cannot prove its moving half moved (the shell's CPU was the same 0.2 % in
+both halves). Hence point 8 below. The "38 % → about 10 %" in an earlier
+draft of this record was arithmetic on frames, not a measurement, and is
+withdrawn.
 
 ### Where the cost comes from (read from the code)
 
@@ -45,6 +66,10 @@ is about frames a second times a mostly fixed chain. What drove it:
    again every 700 ms. A cache that could not be written kept both
    forever.
 
+Points 1 and 2 were read from the code before any real number; the
+measurement above did not bear them out, so they are not acted on
+(Decision 1 and 3). Points 3 and 4 are waste whatever they cost.
+
 Checked and found not to be a driver:
 
 - `layer.textureSize` does cut the shader's work: Qt draws the layer's
@@ -71,25 +96,23 @@ Considered and not done:
 
 ## Decision
 
-1. **Each loop at the frames its art needs** (`theme.json`
-   `motion.fps`): Chini **4** (its lines move 0.3 px a frame, under the
-   eye's resolving step of about 1 arcminute ≈ 1 px on a 15.6" 1080p
-   screen at 60 cm; the sheen steps 20 px of a 265 px glow, about 0.6/255
-   of brightness a frame), Lajvard **10** (its dust drifts about 5 px a
-   second, 0.5 px a frame; the nebula is soft), Abrisham stays **15** (a
-   ribbon's bright edge, about 3 px wide, sways up to about 29 px a
-   second). A theme of one's own still defaults to 15.
-2. **The intro at 15 at least** (`MotionLogic.paceFps`): the intro moves
-   fast (Chini's ink draws out at about 560 px a second), so for its
-   2.4 s the Timer runs at the larger of the loop's fps and 15, then at
-   the loop's. On battery (`Motion.slowed`) the battery fps holds in the
-   intro too.
-3. **Covered at 85 %** (`MotionLogic.COVERED_AT`): windows over 85 % of a
-   screen freeze it, so a desktop in use (one or two tiled windows) does,
-   as ADR 0355 meant ("tiled desktops usually do; only the gaps show").
-   The windows are counted as their union, so grouped tabs on one
-   rectangle count once (CodeRabbit on #421). The same decision table is
-   unchanged: `covered` is still one fact.
+1. **Built-in loops stay at 15 frames a second.** An earlier draft cut
+   Chini to 4 and Lajvard to 10 (their art moves under a pixel a frame
+   there). Fewer frames change how a loop looks, if only slightly, and
+   the measurement above found nothing to win, so it is not done; a
+   theme can still set its own `motion.fps`.
+2. **The intro at 15 at least** (`MotionLogic.paceFps`): for a theme of
+   one's own with a slow loop, the intro (fast: Chini's ink draws out at
+   about 560 px a second) runs at the larger of the loop's fps and 15 for
+   its seconds, then at the loop's. On battery (`Motion.slowed`) the
+   battery fps holds in the intro too. At 15 (every built-in) nothing
+   changes.
+3. **Covered stays at 97 %** (`MotionLogic.COVERED_AT`), as ADR 0355 had
+   it. 85 % was tried (one tiled window under the bar covers about 92 %),
+   but it freezes the wallpaper in the bar's strip and the gaps, a change
+   you can see, for no measured gain. The windows are now counted as
+   their union, so grouped tabs on one rectangle count once (CodeRabbit
+   on #421): that is a fix whatever the threshold.
 4. **No picture under a covering layer**: once the moving wallpaper is
    drawn and faded in (`covering`), the picture under it is not drawn;
    it is back the moment the layer goes (a failure, a theme switch).
@@ -114,8 +137,25 @@ Considered and not done:
    refuses to run as root, writes the settings file only after a backup is
    made, refuses one that is a link (Greptile on #421), stops when it
    cannot write it, and leaves alone (backup kept, path said) a file
-   someone changed during the run (CodeRabbit on #421). `--dry-run`
-   says the plan and the sources found and changes nothing.
+   someone changed during the run (CodeRabbit on #421), and puts the file
+   back after a write of its own that failed half way (Greptile on #421).
+   `--dry-run` says the plan and the sources found and changes nothing.
+8. **The bench knows what it measured.** Each screen's wallpaper writes
+   `$XDG_RUNTIME_DIR/simurvan/motion/<screen>.json` whenever what it does
+   changes (an event, never a clock): its kind, its mode, its fps, whether
+   its Timer ticks (`pacing.running`; a film: playing), its layer, and
+   every fact that decides it (Motion set to Still, covered, on battery,
+   power saver, reduced motion, idle or locked). After each switch the
+   bench waits up to 5 s for the report to agree, and reads it again at
+   the half's end. A moving half where nothing ticks, or a still half
+   where a Timer still ticks, stops the run with the reason and no rows;
+   one that changed during the half prints its rows marked INVALID and
+   exits 3. Reports older than the running shell are not read. A shell
+   that reports nothing (main, before this) gives rows marked UNVERIFIED.
+   Under the rows it says that igpu_busy is rc6, not render load, and
+   asks for intel-gpu-tools (`intel_gpu_top`, with
+   `kernel.perf_event_paranoid=0` for the run) for Render/3D busy and GPU
+   watts.
 
 ## Proxy numbers (no GPU here)
 
@@ -130,38 +170,37 @@ These show relative fragment work only; **they are not GPU numbers**.
 | Lapis (Lajvard, ½) | 161.1 | 40.3 | 61.2 | 79.1 | 238.6 |
 | Night (Abrisham, ½) | 159.5 | 39.8 | 60.4 | 79.2 | 235.3 |
 
-Per second (ms a frame × frames a second), the case Saman measured
-(Porcelain has no picture of its own; partly covered): before 43.4 × 15 =
-651 ms/s, after 43.4 × 4 = 174 ms/s, **3.75× less**; with a picture,
-before 62.6 × 15 = 939 ms/s. Covered over 85 %: nothing is drawn.
-Lapis 61.2 × 15 = 918 → × 10 = 612 ms/s; Night unchanged at 15 unless
-covered or with a picture.
+These say which parts of a frame cost the most fragment work (the
+picture under the layer, the still's shot), which is what points 4–6
+remove. They say nothing about watts or the share of a real GPU, and no
+estimate of either is made from them.
 
-Pixels a second at 1920×1080 (shaded by the shader + written to the
-screen by the shell), Porcelain: before 15 × (1.17 M + 2 × 2.07 M) =
-17.5 M + 62.2 M; after 4 × the same = 4.7 M + 16.6 M; Hyprland's whole
-screen 15 → 4 times a second. Lapis: 15 → 10 × (0.52 M + 4.15 M).
+### Zero-risk, kept
 
-An estimate, not a measurement: if the iGPU's busy share follows the
-frames, Porcelain's 38 % would be about 10 % (38 × 4 ⁄ 15) while the
-wallpaper shows, and nothing over the still while a window covers 85 %.
-`motion-bench` on the laptop decides it.
+What stays changes no pixel on screen while moving: the picture is not
+drawn only where an opaque layer covers it (4), a layer at full size
+drew the same pixels with one more pass (5), the still's grab is
+bounded (6, the lock falls back as ADR 0357 says if all 5 fail), the
+union is a counting fix (3), and the intro pacing changes nothing for a
+loop at 15 (2). The report (8) is a small file in the runtime folder
+written on change.
 
 ## Consequences
 
-- Porcelain moves 4 times a second and Lapis 10 times; their intros at 15.
-  Their shell theme files changed, so `golden.tsv` was made again: only
-  `lapis.quickshell` and `porcelain.quickshell` changed.
-- A desktop with one or two tiled windows shows the wallpaper's frozen
-  frame in the bar's strip and the gaps; an empty or floating desktop
-  moves as before.
+- Every built-in theme moves as before, at 15 frames a second, and
+  freezes as before (fullscreen, or windows over 97 %).
 - A cache that cannot be written gives no still for the lock after 5
   tries in one session (the lock falls back as ADR 0357 says).
+- `$XDG_RUNTIME_DIR/simurvan/motion/` holds one small file per screen
+  (a screen unplugged leaves its file until logout; the bench reads only
+  files newer than the running shell).
 
 ## Not checked
 
-- No GPU numbers: no GPU or Quickshell where this was built. The proxy
-  above is a CPU rasteriser; the 38 % → about 10 % is arithmetic.
+- No GPU numbers here: no GPU or Quickshell where this was built. The
+  only real numbers are Saman's run on main above (rc6, no Render/3D).
+- Whether the moving half of that run moved: not shown (main has no
+  report). A run of this branch's bench with intel-gpu-tools settles it.
 - The shell was not run: the QML was checked by tests that read it as
   text and by the logic under node, not on screen.
 - Hyprland's own share of each frame (recompositing the screen) was not

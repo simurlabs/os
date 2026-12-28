@@ -103,7 +103,10 @@ Item {
     readonly property string themeName: Theme.data.name || ""
     onThemeNameChanged: restart()
     onStillChanged: stilled()
-    Component.onCompleted: restart()
+    Component.onCompleted: {
+        root.restart();
+        root.writeReport();
+    }
 
     Timer {
         id: pacing
@@ -222,4 +225,40 @@ Item {
         running: root.shooting
         onTriggered: root.grabStill()
     }
+
+    // ---- What it is doing, for tools/motion-bench.sh (ADR 0363) ---------
+    // One small file per screen in the runtime folder, rewritten only when
+    // something in it changes (an event, never a clock): whether the Timer
+    // ticks, and every fact that decides it, so the bench knows it measured
+    // what it set and can say why not.
+    readonly property string runtimeDir: Quickshell.env("XDG_RUNTIME_DIR") || ""
+    readonly property string screenName: (root.screen && root.screen.name) ? String(root.screen.name).replace(/[^A-Za-z0-9._-]/g, "_") : ""
+    readonly property string report: {
+        const i = Motion.input(root.screen);
+        return JSON.stringify({
+            screen: root.screenName,
+            kind: root.kind,
+            mode: root.decision.mode,
+            fps: Logic.paceFps(root.decision.fps, root.introDone, Motion.slowed),
+            ticking: root.kind === "shader" ? pacing.running : (root.kind === "video" && filmLoader.ready && root.visible && root.decision.mode === "moving"),
+            layer: canvas.layer.enabled,
+            drawn: root.drawn && root.visible,
+            chosen: Motion.stillChosen ? "still" : "moving",
+            covered: i.covered,
+            on_battery: i.on_battery,
+            power_saver: i.power_saver,
+            reduced_motion: i.reduced_motion,
+            locked_or_idle: i.locked_or_idle
+        });
+    }
+    FileView {
+        id: reporter
+        path: root.runtimeDir !== "" && root.screenName !== "" ? root.runtimeDir + "/simurvan/motion/" + root.screenName + ".json" : ""
+        printErrors: false
+    }
+    function writeReport() {
+        if (reporter.path !== "")
+            reporter.setText(root.report + "\n");
+    }
+    onReportChanged: root.writeReport()
 }

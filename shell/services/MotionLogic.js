@@ -90,11 +90,12 @@ function coverage(rects, w, h) {
     return Math.min(1, sum / (w * h));
 }
 
-// Covered: a fullscreen window, or windows over at least 85 % of it
-// (ADR 0363). One tiled window under the bar leaves only the bar's strip
-// and the gaps (about 92 % of a 1080p screen covered), which is no picture
-// worth drawing every frame; at 97 % that desktop never froze.
-var COVERED_AT = 0.85;
+// Covered: a fullscreen window, or windows over at least 97 % of it
+// (ADR 0355). ADR 0363 tried 85 % (one tiled window under the bar covers
+// about 92 %), but that freezes the wallpaper in the bar's strip and the
+// gaps, a visible change, and Saman's measurement found the moving
+// wallpaper within noise of the still: so 97 % stays.
+var COVERED_AT = 0.97;
 function covered(fullscreen, rects, w, h) {
     return !!fullscreen || coverage(rects, w, h) >= COVERED_AT;
 }

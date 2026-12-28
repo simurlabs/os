@@ -223,9 +223,7 @@ A theme folder may hold `theme.json` beside, or instead of, `colors.toml`
   shader code of its own.
 - `motion`: `fps` 1–30 (15), `scale` 0.25–1 (0.5), `battery_fps` 1–15
   (5), `battery_scale` 0.25–1 (⅓), `still_below_percent` 0–100 (20).
-  `fps` is the loop's; the intro plays at 15 at least (ADR 0363). Give a
-  slow loop few frames: Porcelain's moves at 4 and Lapis's at 10, since
-  their art moves well under a pixel a frame there.
+  `fps` is the loop's; the intro plays at 15 at least (ADR 0363).
 
 Every mistake is named by its field, such as
 `background.params.speed: must be 0.25–2`.

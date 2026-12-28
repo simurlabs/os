@@ -41,7 +41,7 @@
     "still_at": 12.0
   },
   "motion": {
-    "fps": 10,
+    "fps": 15,
     "scale": 0.5,
     "battery_fps": 5,
     "battery_scale": 0.3333333333333333,
