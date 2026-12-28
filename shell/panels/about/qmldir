@@ -1,0 +1,5 @@
+module qs.panels.about
+# ADR 0359: the panel builds its page from a URL, so Quickshell writes no
+# listing for this folder; this one names every type in it. A new widget
+# here gets its line (tests/shell_section_types_test.sh holds it).
+AboutPage 1.0 AboutPage.qml

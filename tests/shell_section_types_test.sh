@@ -124,7 +124,11 @@ Item {
         onTriggered: {
             if (page.status === Loader.Loading)
                 return;
-            console.log("section-probe: " + probe.pages[probe.at] + " " + (page.status === Loader.Ready ? "ready" : "error"));
+            const p = probe.pages[probe.at];
+            if (page.status === Loader.Ready)
+                console.log("section-probe: " + p + " ready");
+            else
+                console.log("section-probe: " + p + " error: " + Qt.createComponent(Qt.resolvedUrl(probe.file(p))).errorString().replace(/\n/g, " | "));
             probe.at++;
             if (probe.at >= probe.pages.length)
                 console.log("section-probe: done");
@@ -163,7 +167,7 @@ QML
         kill "$qs" 2>/dev/null
         wait "$qs" 2>/dev/null
         qs=
-        ready=$(grep -c 'section-probe: [a-z]* ready' "$log")
+        ready=$(grep -c 'section-probe: [a-z]* ready$' "$log")
         if grep -q 'section-probe: done' "$log" && [[ $ready == "$npages" ]]; then
             ok "run $run: every panel page built Ready ($ready of $npages)" 0
         else
