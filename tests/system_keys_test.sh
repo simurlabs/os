@@ -200,6 +200,9 @@ import QtTest
 import qs.components
 import qs.services
 import "file://$ROOT/shell/launcher"
+import "file://$ROOT/shell/launcher/bar"
+import "file://$ROOT/shell/launcher/defaults"
+import "file://$ROOT/shell/launcher/system"
 
 Item {
     id: host

@@ -31,7 +31,7 @@ def ok(name, cond):
     else:
         fails.append(name)
 
-page = rd("shell/panels/pages/BluetoothPage.qml")
+page = rd("shell/panels/bluetooth/BluetoothPage.qml")
 icons = rd("shell/components/Icons.js")
 btjs = rd("shell/services/Bt.js")
 
@@ -62,7 +62,7 @@ ok("ADR 0290 (#344 review): the busy line shows on a chosen card: the well sits 
 ok("ADR 0290: connected devices are cards, one to a row", "component DeviceCard" in page and "columns: 1" in page and "model: root.on ? root.connected : []" in page)
 ok("ADR 0290: a low battery shows in amber on its own card; no line repeats it", "card.lowBattery ? Theme.warning" in page and "summaryNote" not in page)
 ok("ADR 0290: the headline, large, with the switch beside it; no title from the bar", "26 * Appearance.textScale" in page and "anchors.right: radio.left" in page and "visible: showBack" in page)
-ok("ADR 0290: hairlines part the panel; one component for every panel", os.path.exists(os.path.join(root, "shell/components/Hairline.qml")) and page.count("Hairline {") == 3 and all("Hairline {" in rd("shell/panels/pages/" + f + "Page.qml") for f in ["Battery", "Display", "Sound", "Wifi"]))
+ok("ADR 0290: hairlines part the panel; one component for every panel", os.path.exists(os.path.join(root, "shell/components/Hairline.qml")) and page.count("Hairline {") == 3 and all("Hairline {" in rd("shell/panels/" + f.lower() + "/" + f + "Page.qml") for f in ["Battery", "Display", "Sound", "Wifi"]))
 # Pressing T still says Trusted or Not trusted for a moment; a row no longer wears it.
 ok("ADR 0290: a row says no 'Not trusted' and no 'Enter connects'", '!row.device.trusted ? "Not trusted"' not in page and '"Enter connects"' not in page and 'row.device ? root.word(row.device) : ""' in page)
 ok("ADR 0290: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0290-the-bluetooth-panel-and-hairlines.md")) and "0290-the-bluetooth-panel-and-hairlines.md" in rd("docs/adr/README.md"))
@@ -118,7 +118,7 @@ ok("ADR 0264: the record is written and indexed", os.path.exists(os.path.join(ro
 
 # Greptile on #321: a pairing question keeps the keys, and the menu gives
 # way to it.
-bpage = rd("shell/panels/pages/BluetoothPage.qml")
+bpage = rd("shell/panels/bluetooth/BluetoothPage.qml")
 bagent = rd("shell/services/BtAgent.qml")
 ok("the page's first stop is the question while one is asked, else the switch",
    "property Item first: ask.visible ? ask.target : radio" in bpage)

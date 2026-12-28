@@ -29,8 +29,8 @@ def ok(name, cond):
         fails.append(name)
 
 feel = rd("shell/components/Feel.qml")
-bt = rd("shell/panels/pages/BluetoothPage.qml")
-snd = rd("shell/panels/pages/SoundPage.qml")
+bt = rd("shell/panels/bluetooth/BluetoothPage.qml")
+snd = rd("shell/panels/sound/SoundPage.qml")
 vol = rd("shell/components/VolumeRow.qml")
 
 ok("Feel exists", feel != "")
@@ -71,7 +71,7 @@ surf = rd("shell/components/Surface.qml")
 ok("the shell's surface wears the theme's hairline by default", "Appearance.edgeLikeWindows ? Theme.accent : Theme.border" in surf and "Appearance.edgeLikeWindows ? Theme.windowBorder : Theme.borderWidth" in surf)
 # ADR 0249: Appearance's edge knob draws it like the windows' border.
 apq = rd("shell/services/Appearance.qml")
-apv = rd("shell/launcher/AppearanceView.qml")
+apv = rd("shell/launcher/appearance/AppearanceView.qml")
 ok("the edge is like the windows' only when chosen, a hairline otherwise", 'readonly property bool edgeLikeWindows: choice.edge === "window"' in apq and 'edge: "hairline"' in apq and 'edge: "--edge"' in apq)
 ok("Appearance offers the menu and panel edge: hairline or like windows", '"Menu and panel edge"' in apv and '{ id: "hairline", label: "Hairline" }' in apv and '{ id: "window", label: "Like windows" }' in apv and "Appearance.set({ edge: id })" in apv)
 sl = rd("shell/components/ScrollList.qml")
@@ -86,7 +86,7 @@ ok("the hairline draws over the surface's content, so a strip at its edge never 
 ok("a choice is chosen by a fill, not a ring in the frame", "FocusRing" not in seg and "Theme.glassHover" in seg)
 
 # ADR 0203: Display follows ADR 0200.
-dsp = rd("shell/panels/pages/DisplayPage.qml")
+dsp = rd("shell/panels/display/DisplayPage.qml")
 # changed (ADR 0214): the large line is the screen's name, 22 px like Sound
 # changed (ADR 0287): no large line; what is said shows only while there is something to say.
 ok("Display says only what there is to say", "id: summary" in dsp and "22 * Appearance.textScale" not in dsp)
@@ -99,8 +99,8 @@ ok("Display keeps the keyboard", "onActiveFocusItemChanged" in dsp and "KeyNavig
 ok("Display rows show their choices, Left and Right move them", "component ChoiceRow" in dsp and "Qt.Key_Left || k === Qt.Key_H" in dsp)
 
 # ADR 0204: Wi-Fi follows ADR 0200.
-wp = rd("shell/panels/pages/WifiPage.qml")
-wr = rd("shell/components/WifiRow.qml")
+wp = rd("shell/panels/wifi/WifiPage.qml")
+wr = rd("shell/panels/wifi/WifiRow.qml")
 # changed (ADR 0289): the network, large, with its switch.
 ok("Wi-Fi opens with the network, large", "id: summary" in wp and "26 * Appearance.textScale" in wp)
 ok("Wi-Fi says it joined on the summary", 'summary.say("Connected")' in wp and "signal asked(string ssid)" in wr)
@@ -109,7 +109,7 @@ ok("Wi-Fi rows answer with Feel: chosen, busy, armed", re.search(r"Feel \{\s*sel
 # made again by the live signal is still armed; the row asks it.
 ok("Wi-Fi forgets only on a second Delete", re.search(r"if \(row\.armed\) \{\s*row\.disarm\(\);\s*Status\.forget\(net\.ssid\);\s*\} else \{\s*row\.arm\(\);", wr) is not None and re.search(r"onArm: \{\s*root\.armed = modelData\.ssid;\s*armedFor\.restart\(\);", wp) is not None and "Delete again to forget" in wr)
 # changed (ADR 0289): no key hints row; the keys still work.
-ok("Wi-Fi keys still work with no hints row", "KeyHints" not in wp and "Status.forget" in rd("shell/components/WifiRow.qml"))
+ok("Wi-Fi keys still work with no hints row", "KeyHints" not in wp and "Status.forget" in rd("shell/panels/wifi/WifiRow.qml"))
 ok("Wi-Fi keeps the keyboard when the list is made again", "function refind()" in wp and "root.chosen" in wp and "KeyNavigation" not in wp + wr)
 ok("Wi-Fi says what to do when nothing is in range", "R looks again." in wp)
 ok("Wi-Fi has no accent box round the network in use", "border.color: root.activeNet ? Theme.accent" not in wp and "color: Theme.accentSoft" not in wp)
@@ -117,8 +117,8 @@ ok("Wi-Fi has no accent box round the network in use", "border.color: root.activ
 # ADR 0205: Keyboard follows ADR 0200.
 # changed (ADR 0227): the bar's panel is the answer (26 px); the layout rows
 # and their keys live in the menu's Keyboard.
-kbar = rd("shell/panels/pages/KeyboardPage.qml")
-kp = rd("shell/launcher/KeyboardView.qml")
+kbar = rd("shell/panels/keyboard/KeyboardPage.qml")
+kp = rd("shell/launcher/keyboard/KeyboardView.qml")
 ok("Keyboard opens with one large summary line", "id: summary" in kbar and "26 * Appearance.textScale" in kbar)
 ok("Keyboard layouts answer with Feel and are chosen by a fill", "Feel { selected: row.selected; armed: row.armed }" in kp.replace("\n", " ") or "armed: row.armed" in kp)
 ok("Keyboard removes only on a second Delete", "Delete again to remove" in kp)
@@ -139,17 +139,17 @@ ok("A click opens a panel without the keys; bar mode with them", "root.keysShown
 # (ADR 0246: the page sits one level deeper, so the indentation is not part of the check)
 ok("A panel's key or any key pressed in it shows the keys", "Ui.toggle(page); Ui.keysShown = true;" in sh and re.search(r"Ui\.keysShown = true;\n\s*if \(k === Qt\.Key_Escape\)", pn) is not None)
 ok("Wi-Fi numbers show only once the keyboard is in use", "visible: Ui.keysShown" in wr)
-np = rd("shell/panels/pages/NotificationsPage.qml")
+np = rd("shell/panels/notifications/NotificationsPage.qml")
 # ADR 0225 gives each app's header its icon (22 px) and count, as Saman chose.
 ok("Notifications name the app in quiet words, with its icon and count, no x", "size: 22" in np and "text: group.modelData.rows.length" in np and "Close every" not in np)
 # ADR 0209: Media takes the same rules.
-mdp = rd("shell/panels/pages/MediaPage.qml")
+mdp = rd("shell/panels/media/MediaPage.qml")
 ok("Media opens with one large summary line", "id: summary" in mdp and "24 * Appearance.textScale" in mdp)
 ok("Media says what each key did", "summary.say(" in mdp and "interval: 1800" in mdp)
 ok("Media keys follow what the player can do", "hints: root.hints" in mdp)
 ok("Media keeps the keyboard when the player changes", "onActiveFocusItemChanged" in mdp and "KeyNavigation" not in mdp)
 # ADR 0210: Updates takes the same rules.
-upp = rd("shell/panels/pages/UpdatesPage.qml")
+upp = rd("shell/panels/updates/UpdatesPage.qml")
 ok("Updates opens with one large summary line", "id: summary" in upp and "24 * Appearance.textScale" in upp)
 ok("Updates shows its work with Feel's busy line on the row", "busy: Updates.updating" in upp and "busy: Updates.checking" in upp)
 ok("Updates rolls back only on a second Enter", "Enter again to roll back" in upp)

@@ -1,0 +1,7 @@
+{
+  "name": "keyboard",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "KeyboardView.qml",
+  "description": "Menu page Keyboard: the layout typing now and the languages to type in"
+}

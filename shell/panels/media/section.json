@@ -1,0 +1,7 @@
+{
+  "name": "media",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "MediaPage.qml",
+  "description": "Media: the track playing, its app, and its controls"
+}

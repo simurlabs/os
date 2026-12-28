@@ -6,6 +6,17 @@ import Quickshell.Widgets
 import Quickshell.Services.Pipewire
 import qs.services
 import qs.components
+import qs.launcher.appearance
+import qs.launcher.bar
+import qs.launcher.clipboard
+import qs.launcher.defaults
+import qs.launcher.emoji
+import qs.launcher.fonts
+import qs.launcher.install
+import qs.launcher.keyboard
+import qs.launcher.pointer
+import qs.launcher.symbols
+import qs.launcher.system
 import "../services/MenuText.js" as MenuText
 
 // The Simurvan menu (ADR 0188; its words, sums and sections ADR 0217; the

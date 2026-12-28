@@ -8,7 +8,7 @@
 set -uo pipefail
 ROOT=${SHELL_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 python3 - "$ROOT" <<'PY'
-import os, re, sys
+import glob, os, re, sys
 root = sys.argv[1]
 def rd(p):
     try:
@@ -32,15 +32,15 @@ ok("Arrival: waits one laid-out frame unseen", "item.opacity = 0;" in a and "fun
 ok("Arrival: only visible sections that are not hidden", "c.visible && c.height > 0 && c.opacity > 0" in a)
 ok("Arrival: a section's own opacity is held by a Binding that gives it back, never assigned", "restoreMode: Binding.RestoreBindingOrValue" in a and "item.opacity = 0;" in a and not re.search(r"(part|c)\.opacity = ", a) and "to: step.goal" in a)
 ok("Arrival: a page in a scroll container names its sections (Display, About)", "function sectionsOf(item)" in a and "sectionsOf(item)" in a.split("function begin()")[1]
-   and "readonly property Item arrivalSections: col" in rd("shell/panels/pages/DisplayPage.qml")
-   and "readonly property var arrivalSections: [head].concat(" in rd("shell/panels/pages/AboutPage.qml"))
+   and "readonly property Item arrivalSections: col" in rd("shell/panels/display/DisplayPage.qml")
+   and "readonly property var arrivalSections: [head].concat(" in rd("shell/panels/about/AboutPage.qml"))
 ok("Arrival: nothing deeper than the page's own column is searched (a list inside never stands in)", "contentItem" not in a and "depth" not in a)
-ok("Arrival: a muted Sound row keeps its own opacity binding", 'opacity: kind === "app" && muted ? 0.55 : 1' in rd("shell/panels/pages/SoundPage.qml"))
+ok("Arrival: a muted Sound row keeps its own opacity binding", 'opacity: kind === "app" && muted ? 0.55 : 1' in rd("shell/panels/sound/SoundPage.qml"))
 ok("Arrival: a step for every section, made once and only grown (none appears before an earlier one)", "createObject" not in a and "delegate: Step {}" in a and "if (slots.count < parts.length)" in a and "steps.length" not in a)
 ok("Arrival: the sections a page names come first", "const named = item.arrivalSections;" in a)
 ok("Arrival: opening again finishes the last arrival", "run.complete();" in a and "stop();" in a)
 ok("Panel: every page arrives through one Arrival", "arrival.play(item);" in panel and panel.count("Arrival {") == 1)
-ok("Pages do no arrival work of their own", not any("Arrival" in rd("shell/panels/pages/" + f) for f in os.listdir(os.path.join(root, "shell/panels/pages"))))
+ok("Pages do no arrival work of their own", not any("Arrival" in rd(os.path.relpath(f, root)) for f in glob.glob(os.path.join(root, "shell/panels/*/*.qml"))))
 ok("ADR 0301 written and indexed", os.path.exists(os.path.join(root, "docs/adr/0301-a-page-arrives-in-layers.md")) and "0301-a-page-arrives-in-layers.md" in rd("docs/adr/README.md"))
 print(f"shell arrival: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)

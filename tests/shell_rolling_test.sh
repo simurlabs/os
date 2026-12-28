@@ -32,7 +32,7 @@ ok("RollingText: each digit clipped to its own slot, tabular figures", "clip: tr
 ok("RollingText: the slots stay while the length does", "model: root.chars.length" in r)
 ok("RollingText: a screen reader hears the value", "Accessible.name: text" in r)
 ok("RollingText: keeps the baseline for what sits beside it", "baselineOffset: probe.baselineOffset" in r)
-bp, wp = rd("shell/panels/pages/BatteryPage.qml"), rd("shell/panels/pages/WifiPage.qml")
+bp, wp = rd("shell/panels/battery/BatteryPage.qml"), rd("shell/panels/wifi/WifiPage.qml")
 ok("Battery: the big percent rolls", "RollingText {\n                    id: big\n                    text: root.percent" in bp)
 ok("Battery and Wi-Fi: the reading tiles roll", "RollingText {\n                            anchors.horizontalCenter: parent.horizontalCenter\n                            text: cell[1]" in bp
    and "RollingText {\n                            anchors.horizontalCenter: parent.horizontalCenter\n                            text: cell[1]" in wp)

@@ -30,7 +30,7 @@ def glyph(src, kind):
     m = re.search(kind + r" \{\s*id: (?:glyph|badge)\b(.*?)\n\s{12,16}\}", src, re.S)
     return m.group(1) if m else ""
 
-pages = {p: rd(f"shell/panels/pages/{p}Page.qml") for p in ("Sound", "Battery", "Wifi", "Bluetooth", "Display")}
+pages = {p: rd(f"shell/panels/{p.lower()}/{p}Page.qml") for p in ("Sound", "Battery", "Wifi", "Bluetooth", "Display")}
 kinds = {"Sound": "SoundIcon", "Battery": "BatteryIcon", "Wifi": "WifiIcon", "Bluetooth": "BluetoothIcon", "Display": "Icon"}
 for p, k in kinds.items():
     g = glyph(pages[p], k)

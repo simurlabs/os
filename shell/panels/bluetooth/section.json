@@ -1,0 +1,7 @@
+{
+  "name": "bluetooth",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "BluetoothPage.qml",
+  "description": "Bluetooth: the adapter, devices paired and nearby, connect and pair"
+}

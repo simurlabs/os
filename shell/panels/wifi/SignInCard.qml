@@ -1,5 +1,6 @@
 import QtQuick
 import qs.services
+import qs.components
 
 // ADR 0331: the network in use asks for a sign-in
 // first. One calm card where the readings and tools would be (they mean

@@ -1,7 +1,7 @@
 .pragma library
 
 // The New project panel (ADR 0230): what it says and where its keys go.
-// Pure functions over plain values: panels/pages/ProjectPage.qml hands
+// Pure functions over plain values: panels/project/ProjectPage.qml hands
 // them what `simurvan project suggest` and `simurvan project folder` said,
 // the projects of `simurvan project list` and the text typed, and
 // tests/shell_project_test.sh runs them with node.

@@ -1,0 +1,7 @@
+{
+  "name": "battery",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "BatteryPage.qml",
+  "description": "Battery: the charge, how long it lasts, charging and the day's history"
+}

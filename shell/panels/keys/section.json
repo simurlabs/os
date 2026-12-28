@@ -1,0 +1,7 @@
+{
+  "name": "keys",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "KeysPage.qml",
+  "description": "Keys: every shortcut, searchable, and run from the sheet"
+}

@@ -1,7 +1,7 @@
 .pragma library
 
 // Media (ADR 0226): what the panel says and where its keys go. Pure
-// functions: services/Media.qml and panels/pages/MediaPage.qml hand them
+// functions: services/Media.qml and panels/media/MediaPage.qml hand them
 // plain values, and tests/shell_media_test.sh runs them with node.
 
 // m:ss, or h:mm:ss for an hour or more.

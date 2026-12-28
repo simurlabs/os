@@ -31,7 +31,7 @@ def ok(name, cond):
     else:
         fails.append(name)
 
-page = rd("shell/panels/pages/WifiPage.qml")
+page = rd("shell/panels/wifi/WifiPage.qml")
 net = rd("shell/services/Net.qml")
 rs = rd("crates/simurvan-status/src/net.rs")
 cli = rd("crates/simurvan-cli/src/shell_cmds.rs")
@@ -45,7 +45,7 @@ for what, needle in [("ping", "Net.internetPing"), ("loss", "p.loss"), ("speed d
     ok(f"the network in use shows its {what}", needle in page)
 
 presets = re.findall(r'\(\s*"([a-z0-9]+)",\s*"[^"]+",\s*&\[', rs)
-rowq = rd("shell/components/WifiRow.qml")
+rowq = rd("shell/panels/wifi/WifiRow.qml")
 statusq = rd("shell/services/Status.qml")
 ok("ADR 0279: each network shows the bar's Wi-Fi fan at its own signal, no stepped bars", "WifiIcon {" in rowq and "level: WifiRows.levelOf(row.net ? row.net.signal : 0)" in rowq and "SignalBars" not in rowq and "SignalBars" not in page and not os.path.exists(os.path.join(root, "shell/components/SignalBars.qml")))
 # changed (ADR 0289): the switch sits beside the network; the fan is on its row.
@@ -97,7 +97,7 @@ ok("Q makes no code without qrencode", "event.key === Qt.Key_Q && !root.typing &
 
 # ADR 0211: the answer in words, one graph, tools as tiles, Saved first.
 tile = rd("shell/components/ToolTile.qml")
-row = rd("shell/components/WifiRow.qml")
+row = rd("shell/panels/wifi/WifiRow.qml")
 ok("0211: the summary says in words how good the connection is", "root.quality.word" in page and "root.quality.note" in page)
 for t in ["speedRow", "shareRow", "dns", "detailsRow"]:
     ok(f"0211: {t} is a tile", re.search(r"ToolTile \{\s*id: " + t + r"\b", page) is not None)
@@ -142,7 +142,7 @@ ok("ADR 0294: the DNS tile does not guess before the link and presets are read",
 ok("ADR 0294: a failed link read keeps the last link", "root.link = JSON.parse(text);\n                } catch (e) {}" in net)
 ok("ADR 0294: while measuring, the line's real rate; after, the answer in true digits", "Traffic.liveSpeed(Net.down, Net.up)" in page and "Traffic.speedWords(Net.speed.down_mbps, Net.speed.up_mbps)" in page and '"Measuring…"' not in page)
 ok("ADR 0294: the speed test probes, then measures only while bytes move", "fn transfer_rate" in rs and "fn sized_for" in rs and "%{time_starttransfer}" in rs and "%{time_pretransfer}" in rs and "bytes=25000000" not in rs)
-wrow = rd("shell/components/WifiRow.qml")
+wrow = rd("shell/panels/wifi/WifiRow.qml")
 ok("#348 review: a link or speed read that ends after the network changed is dropped", "root.linkFor = root.ssid;" in net and "if (root.linkFor !== root.ssid)" in net and "root.speedFor = root.ssid;" in net and "if (root.speedFor !== root.ssid)" in net and "onStreamFinished: if (root.speedFor === root.ssid)" in net)
 ok("#348 review: a ping or link read asked for while one runs runs right after it", "root.netPingAgain = true;" in net and "root.gwPingAgain = true;" in net and "root.linkAgain = true;" in net and net.count("onExited: if (root.") >= 3)
 ok("#348 review: the router is pinged only at its own address, never a stand-in", "if (!(root.link && root.link.gateway)) {\n            root.gwPingAgain = false;\n            return;\n        }" in net)
@@ -156,7 +156,7 @@ tile = rd("shell/components/ToolTile.qml")
 ok("ADR 0297: four readings in one row of equal tiles: signal, delay, down, up", "id: glance" in page and '"Signal"]' in page and '"Delay"]' in page and '"Down"]' in page and '"Up"]' in page and "width: (glance.width - glance.spacing * (glance.items.length - 1)) / glance.items.length" in page)
 ok("ADR 0297: no rates beside the verdict, no signal bar", "The live rates beside the pill" not in page and "implicitHeight: 6" not in page)
 ok("ADR 0297: the tools are one-line buttons; a tool holding something shows it in place of its name", page.count("compact: true") == 4 and "property bool compact: false" in tile and "text: root.value !== \"\" ? root.value : root.title" in tile and "implicitHeight: compact ? 42 : 66" in tile and '"Show code"' not in page and ': "Measure"' not in page)
-wrow0297 = rd("shell/components/WifiRow.qml")
+wrow0297 = rd("shell/panels/wifi/WifiRow.qml")
 ok("ADR 0297: the network in use stays the first row under Saved; no ✕ at the top", "model: root.listed" in page and "summaryHover" not in page and "Qt.Key_Delete" not in page)
 ok("ADR 0297: pointing at the saved row in use shows a round ✕ in place of its check; a click forgets it", "id: hover" in wrow0297 and "visible: row.net && row.net.active && row.net.known && (hover.hovered && !Ui.keysShown) && !row.busy && !row.armed" in wrow0297 and "radius: width / 2" in wrow0297 and "implicitWidth: 15" in wrow0297 and "border.width: (xHover.hovered && !Ui.keysShown) ? 1 : 0" in wrow0297 and "onClicked: Status.forget(row.net.ssid)" in wrow0297 and "!forgetX.visible" in wrow0297)
 ok("ADR 0297, 0298: a Wi-Fi row under the pointer wears the shell's glass, its soft edge not cut at the sides", "Theme.glassHover" in rd("shell/components/Feel.qml") and "Theme.glassEdge" in rd("shell/components/Feel.qml") and "bleed: 8" in page and "x: root.bleed" in rd("shell/components/ScrollList.qml"))
@@ -170,8 +170,8 @@ ok("#352: a network's name never runs beneath the ✕", "forgetX.visible ? forge
 # ADR 0304: the armed network is the page's, by name: the live signal makes
 # the rows again, and the second Delete must still forget (the ISO E2E's
 # "forget by the panel's keys" failed on main 68aebdc and 64467d3).
-r0304 = rd("shell/components/WifiRow.qml")
-p0304 = rd("shell/panels/pages/WifiPage.qml")
+r0304 = rd("shell/panels/wifi/WifiRow.qml")
+p0304 = rd("shell/panels/wifi/WifiPage.qml")
 ok("ADR 0304: a Wi-Fi row keeps no armed state or timer of its own; it asks the page", "signal arm" in r0304 and "signal disarm" in r0304 and "Timer" not in r0304 and "row.armed = " not in r0304 and "armed = false" not in r0304)
 ok("ADR 0304: the page keeps the armed network by its name, three seconds, and drops it for another row", 'property string armed: ""' in p0304 and 'armed: root.armed !== "" && modelData.ssid === root.armed' in p0304 and "onArm: {" in p0304 and "interval: 3000" in p0304.split("property string armed")[1] and "onChosenChanged: if (root.chosen !== root.armed)" in p0304)
 ok("ADR 0304: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0304-a-wifi-row-stays-armed-when-the-rows-are-made-again.md")) and "0304-a-wifi-row-stays-armed-when-the-rows-are-made-again.md" in rd("docs/adr/README.md"))

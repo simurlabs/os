@@ -1,0 +1,7 @@
+{
+  "name": "sound",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "SoundPage.qml",
+  "description": "Sound: output and input, volume, and each app where it plays"
+}

@@ -1,0 +1,7 @@
+{
+  "name": "clipboard",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "ClipboardView.qml",
+  "description": "Menu page Clipboard: the clipboard's history, searched and pasted"
+}

@@ -66,7 +66,7 @@ ok("no new script: system-do is gone", not os.path.exists(os.path.join(root, "sy
 lock = rd("system/usr/share/simurvan/bin/lock")
 ok("bin/lock hibernates once the lock screen is up", "--hibernate)" in lock and 'exec systemctl "$sleep_how"' in lock)
 
-power = rd("shell/panels/pages/PowerPage.qml")
+power = rd("shell/panels/power/PowerPage.qml")
 ok("the power panel shows Hibernate only where it can", "visible: System.canHibernate" in power and 'k === Qt.Key_H && System.canHibernate' in power)
 ok("the power panel shows the firmware setup only where it can, and asks once more",
    "visible: System.canFirmwareSetup" in power and '"Press again to restart into firmware setup"' in power and 'System.run("firmware-setup")' in power)
@@ -74,11 +74,11 @@ ok("the power panel opens with the menu's choice ready", "Ui.powerAsk" in power 
 
 ui = rd("shell/services/Ui.qml")
 ok("About and Time zone are panels", '"about", "time"' in ui
-   and os.path.isfile(os.path.join(root, "shell/panels/pages/AboutPage.qml"))
-   and os.path.isfile(os.path.join(root, "shell/panels/pages/TimePage.qml")))
-about = rd("shell/panels/pages/AboutPage.qml")
+   and os.path.isfile(os.path.join(root, "shell/panels/about/AboutPage.qml"))
+   and os.path.isfile(os.path.join(root, "shell/panels/time/TimePage.qml")))
+about = rd("shell/panels/about/AboutPage.qml")
 ok("About reads simurvan system about and copies it all", '["simurvan", "system", "about"]' in sysq and '"wl-copy", "--", AboutText.text(root.a)' in about)
-tp = rd("shell/panels/pages/TimePage.qml")
+tp = rd("shell/panels/time/TimePage.qml")
 ok("Time zone sets a zone and the time through simurvan system", 'System.run("timezone", zone)' in tp and 'System.run("time-sync")' in tp and '["simurvan", "system", "time"]' in sysq)
 
 bar = rd("shell/bar/Bar.qml")

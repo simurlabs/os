@@ -1,0 +1,7 @@
+{
+  "name": "power",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "PowerPage.qml",
+  "description": "Power: lock, sleep, hibernate, log out, restart, firmware setup, shut down"
+}

@@ -42,7 +42,7 @@ tally() {
 
 L=$ROOT/shell/services/ClipboardLogic.js
 S=$ROOT/shell/services/Clipboard.qml
-V=$ROOT/shell/launcher/ClipboardView.qml
+V=$ROOT/shell/launcher/clipboard/ClipboardView.qml
 LA=$ROOT/shell/launcher/Launcher.qml
 
 tally < <(TZ=Asia/Tehran js "$L" '
@@ -196,7 +196,7 @@ check "SUPER+V opens Clipboard alone, the same key again closes it; Esc there cl
 check "alone, the hidden strip lets go of the keys: they go to the page" bash -c 'grep -A8 -F "function onMenuAloneChanged()" "$1" | grep -qF "page.focusField();" && sed -n "/function railKey(event) {/,/^    }/p" "$1" | sed -n 2,3p | grep -qF "if (Ui.menuAlone)"' _ "$LA"
 check "forgetting all asks twice, in words while it asks" bash -c 'grep -qF "if (!root.clearing) {" "$1" && grep -qF "Shift+Delete again forgets all but the pins" "$1" && grep -qF "visible: root.clearing" "$1"' _ "$V"
 check "a key is masked in its row and kept out of sight until asked" bash -c 'grep -qF "\"Kept out of sight\"" "$1" && grep -qF "show.kind !== \"secret\" || root.reveal" "$1" && grep -qF "row.e.kind === \"secret\" ? \"\\u2022" "$1"' _ "$V"
-check "words are shown as plain text, never as markup" bash -c '! grep -qE "textFormat: Text\\.(RichText|StyledText)" "$1" "$2"' _ "$V" "$ROOT/shell/launcher/KindTile.qml"
+check "words are shown as plain text, never as markup" bash -c '! grep -qE "textFormat: Text\\.(RichText|StyledText)" "$1" "$2"' _ "$V" "$ROOT/shell/launcher/clipboard/KindTile.qml"
 check "SUPER+V opens the Clipboard tab, and the keys list says so" bash -c 'python3 -c "import json,sys; a=[x for x in json.load(open(sys.argv[1]))[\"actions\"] if x.get(\"id\")==\"menu:clipboard\"]; sys.exit(0 if a and a[0][\"key\"]==[\"SUPER\",\"V\"] and a[0][\"do\"]==\"shell:menu clipboard\" else 1)" "$1" && grep -qF "| \`SUPER+V\` | \`menu:clipboard\` |" "$2"' _ "$ROOT/system/usr/share/simurvan/actions.json" "$ROOT/docs/KEYBINDINGS.md"
 check "simurvan clip is a command" bash -c 'grep -qF "Clip(ClipCmd)," "$1" && grep -qF "ClipCmd::Capture { what } => clip::capture_cmd(&what)," "$1"' _ "$ROOT/crates/simurvan-cli/src/main.rs"
 check "ADR 0334: a notification's Copy tells the history first, and the history keeps each such copy as a secret" python3 - "$ROOT/shell/services/Notifications.qml" "$S" <<'PY'

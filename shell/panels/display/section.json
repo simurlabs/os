@@ -1,0 +1,7 @@
+{
+  "name": "display",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "DisplayPage.qml",
+  "description": "Display: the screens' layout, brightness, night light and each screen's mode"
+}

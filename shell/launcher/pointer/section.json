@@ -1,0 +1,7 @@
+{
+  "name": "pointer",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "PointerView.qml",
+  "description": "Menu page Touchpad or Mouse: taps, scrolling, the wheel and pointer speed"
+}

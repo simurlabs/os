@@ -1,5 +1,5 @@
 .pragma library
-.import "../services/MenuText.js" as MenuText
+.import "../../services/MenuText.js" as MenuText
 // System's short lists and its search (ADR 0340): the actions each page of
 // System gathers, and every setting found by words, with the page it
 // lives in.

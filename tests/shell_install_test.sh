@@ -76,7 +76,7 @@ if reached:
         print("  missing: " + " ".join(missing))
 
 svc = rd("shell/services/Installs.qml")
-view = rd("shell/launcher/InstallView.qml")
+view = rd("shell/launcher/install/InstallView.qml")
 launcher = rd("shell/launcher/Launcher.qml")
 main = rd("crates/simurvan-cli/src/main.rs")
 ok("the list comes from simurvan apps list --json", '["simurvan", "apps", "list", "--json"]' in svc)

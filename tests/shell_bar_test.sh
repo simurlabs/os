@@ -38,7 +38,7 @@ pages = re.search(r'readonly property var pages: \[([^\]]*)\]', ui).group(1)
 pages = re.findall(r'"([a-z]+)"', pages)
 ok("there are panels", len(pages) >= 10)
 for p in pages:
-    f = os.path.join(shell, "panels/pages", p[0].upper() + p[1:] + "Page.qml")
+    f = os.path.join(shell, "panels", p, p[0].upper() + p[1:] + "Page.qml")
     ok(f"0187: the {p} panel has its page", os.path.isfile(f))
 
 # Each bar cell's page is a panel.
@@ -104,7 +104,7 @@ for base, _, files in os.walk(shell):
             if re.search(r'\b(nmtui|nmcli|bluetoothctl|wpa_cli)\b|"(less|nano|vim?)"|EDITOR', open(os.path.join(base, n)).read()):
                 tools.append(n)
 ok("0187: the shell names no terminal tool (" + ", ".join(tools) + ")", not tools)
-page = open(os.path.join(shell, "panels/pages/WifiPage.qml")).read()
+page = open(os.path.join(shell, "panels/wifi/WifiPage.qml")).read()
 ok("0187: Wi-Fi asks an enterprise network's user name itself",
    'id: userField' in page and 'identity: userField.text.trim()' in page)
 
@@ -119,11 +119,11 @@ for name, need in (("do not disturb", "Status.setDnd(!Status.dnd)"), ("night lig
                    ("screenshot", "Toggles.screenshot(false)"), ("recording", "Toggles.toggleRecord()")):
     ok("0190: the bar has its " + name + " switch", need in bar)
 ui = open(os.path.join(shell, "services/Ui.qml")).read()
-ok("0190: no quick settings panel (the bar shows it all)", '"quick"' not in ui and not os.path.exists(os.path.join(shell, "panels/pages/QuickPage.qml")))
+ok("0190: no quick settings panel (the bar shows it all)", '"quick"' not in ui and not os.path.exists(os.path.join(shell, "panels/quick/QuickPage.qml")))
 ok("0190: SUPER+X is bar mode", byid.get("shell:barmode", {}).get("bind") == "X" and byid["shell:barmode"].get("do") == "shell:barmode" and "function barmode()" in open(os.path.join(shell, "shell.qml")).read())
 # changed (ADR 0227): layouts are added in the menu's Keyboard, not on the
 # bar's panel.
-kp = open(os.path.join(shell, "launcher/KeyboardView.qml")).read()
+kp = open(os.path.join(shell, "launcher/keyboard/KeyboardView.qml")).read()
 kb = open(os.path.join(shell, "services/Keyboard.qml")).read()
 ok("0190: layouts are added in the menu's Keyboard through simurvan keyboard set",
    '["simurvan", "keyboard", "set"]' in kb and "Keyboard.add(" in kp and "namesFa" not in kb)
@@ -155,7 +155,7 @@ ok("0192: bar mode unfolds the bar", "readonly property bool full: Ui.barMode" i
 ok("0192: switches show at rest only when on", "visible: win.full || Status.nightLight" in bar and "visible: win.full || Toggles.keepAwake" in bar)
 ok("0192: the display cell is always there and opens the display panel",
    'name: "monitor"' in bar and 'letter: "D"\n            page: "display"' in bar)
-dp = open(os.path.join(shell, "panels/pages/DisplayPage.qml")).read()
+dp = open(os.path.join(shell, "panels/display/DisplayPage.qml")).read()
 ok("0192, 0337: the Display panel holds the screens' scale (a stepper), resolution and rate, and sets a layout", '"monitors", "set"' in dp and "component StepRow" in dp and 'title: "Resolution"' in dp)
 ok("0192: no separate Monitors panel or key",
    '"monitor"' not in ui.split("pages:")[1].split("\n")[0] and "toggle monitor" not in open(keys_lua).read() and "panel:monitor" not in open(os.path.join(shell, "services/Menu.qml")).read())

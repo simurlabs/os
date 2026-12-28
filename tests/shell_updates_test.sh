@@ -19,7 +19,7 @@ def ok(name, cond):
     else:
         fails.append(name)
 
-up = rd("shell/panels/pages/UpdatesPage.qml")
+up = rd("shell/panels/updates/UpdatesPage.qml")
 sv = rd("shell/services/Updates.qml")
 logic = rd("shell/services/UpdateLogic.js")
 ui = rd("shell/services/Ui.qml")

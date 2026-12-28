@@ -1,0 +1,7 @@
+{
+  "name": "emoji",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "EmojiView.qml",
+  "description": "Menu page Emoji: every emoji found in your words"
+}

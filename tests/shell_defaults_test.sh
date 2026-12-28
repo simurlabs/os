@@ -36,14 +36,14 @@ def ok(name, cond):
     else:
         fails.append(name)
 
-view = rd("shell/launcher/DefaultsView.qml")
+view = rd("shell/launcher/defaults/DefaultsView.qml")
 nview = n(view)
 row = rd("shell/components/AppRow.qml")
 svc = n(rd("shell/services/Defaults.qml"))
 la = n(rd("shell/launcher/Launcher.qml"))
 ui = n(rd("shell/services/Ui.qml"))
 menu = n(rd("shell/services/Menu.qml"))
-inst = n(rd("shell/launcher/InstallView.qml"))
+inst = n(rd("shell/launcher/install/InstallView.qml"))
 icons = rd("shell/components/Icons.js")
 main = rd("crates/simurvan-cli/src/main.rs")
 mod = rd("crates/simurvan-cli/src/defaults.rs")

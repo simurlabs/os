@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (The shell's files, one folder per section; ADR 0352)
+- Each panel page now lives in its own folder (`shell/panels/wifi/`, `bluetooth/`, `sound/`, `display/`, `power/` and the rest) and each menu page in its own folder under `shell/launcher/` (`appearance/`, `clipboard/`, `system/` and the rest), with the widgets only that section draws beside it. Each section carries a small `section.json` (name, version, owner, entry, description) that only the tests read, so startup does the same work as before. Nothing you see or press changes (ADR 0352).
+
 ### Fixed (A clean restart after an update; ADR 0351)
 - No Quickshell or Hyprland error shows during or after an update: Hyprland no longer reloads half way through the transaction, the shell no longer reloads files pacman is still replacing, and the shell starts again exactly once after the transaction, from the Updates panel, a terminal or pacman alike, including after a new Quickshell or Qt. When Hyprland itself was upgraded the running desktop is left alone and the panel and update window ask calmly for a restart. The update hooks can never hold or fail a pacman transaction (every step is time-bounded, a desktop that does not answer is skipped), a Hyprland setting you keep in `user.lua` survives the update, and a desktop left paused by a failed transaction is resumed (ADR 0351).
 

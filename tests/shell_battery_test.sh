@@ -30,7 +30,7 @@ def ok(name, cond):
     else:
         fails.append(name)
 
-page = rd("shell/panels/pages/BatteryPage.qml")
+page = rd("shell/panels/battery/BatteryPage.qml")
 row = rd("shell/components/PanelRow.qml")
 icons = rd("shell/components/Icons.js")
 

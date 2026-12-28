@@ -1,0 +1,7 @@
+{
+  "name": "calendar",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "CalendarPage.qml",
+  "description": "Calendar: the chosen day, the month, and the Solar Hijri date"
+}

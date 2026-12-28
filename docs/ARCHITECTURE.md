@@ -39,7 +39,8 @@ tests/             installer tests (Rust tests live next to each crate)
   config/                   greetd.toml, repo.conf, hardware.toml (the hardware table, ADR 0042)
   hypr/                     layers.lua + sections: monitors env input look apps autostart rules keys; lid.lua (ADR 0160)
   greeter/                  the login screen's Hyprland file
-  shell/                    Quickshell: bar/ panels/ greeter/ services/ components/ settings/
+  shell/                    Quickshell: bar/ panels/<page>/ launcher/<page>/ greeter/ signin/ services/ components/ settings/
+                            (one folder per panel or menu page, each with section.json; ADR 0352)
   themes/ boot/ fonts/ skel/
 /etc/simurvan/              machine layer: installer, `simurvan machine detect`, the admin
 ~/.config/simurvan/         user layer: the user's own section files

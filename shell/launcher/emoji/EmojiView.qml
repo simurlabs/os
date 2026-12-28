@@ -2,7 +2,7 @@ import QtQuick
 import Quickshell
 import qs.services
 import qs.components
-import "../services/EmojiLogic.js" as Logic
+import "../../services/EmojiLogic.js" as Logic
 
 // The Emoji tab of the menu (ADR 0330), its own page like Clipboard: a
 // search, a quiet row of the groups, the emoji large in a calm grid, and

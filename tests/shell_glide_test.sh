@@ -44,7 +44,7 @@ ok("Feel: the keys' cursor stays the row's own accent glass", "root.keyed ? Them
 ok("ADR 0299 written and indexed", os.path.exists(os.path.join(root, "docs/adr/0299-one-glass-that-glides.md")) and "0299-one-glass-that-glides.md" in rd("docs/adr/README.md"))
 ok("ScrollList: the glass follows its row's width and height and the list's width (#354 finding)",
    "function glideRefresh()" in sl and "onWidthChanged: root.glideRefresh()" in sl and "function onHeightChanged()" in sl and "target: root.glideTarget" in sl)
-pp = rd("shell/panels/pages/ProjectPage.qml")
+pp = rd("shell/panels/project/ProjectPage.qml")
 ok("ProjectPage: its rows hand their hover to the list's glass (#354 finding)",
    "rowsList.glideTo(row)" in pp and "rowsList.glideAway(row)" in pp and "rowMouse.containsMouse ? Theme.glassHover" not in pp)
 ok("ScrollList: glideTo gives the glass the row's bounds", "glass.at = Qt.rect(col.x + p.x, col.y + p.y, feel.width, feel.height)" in sl and "x: at.x" in g and "width: at.width" in g)

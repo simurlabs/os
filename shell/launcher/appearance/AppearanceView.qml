@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Layouts
 import qs.services
 import qs.components
-import "../services/MenuText.js" as MenuText
+import "../../services/MenuText.js" as MenuText
 
 // Appearance, inside the Simurvan menu (proposal for ADR 0195): the menu's
 // card turns into it (the menu's "Appearance", or typing a setting's name),

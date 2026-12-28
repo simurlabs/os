@@ -1,7 +1,7 @@
 import QtQuick
 import qs.services
 import qs.components
-import "../services/ClipboardLogic.js" as Logic
+import "../../services/ClipboardLogic.js" as Logic
 
 // Clipboard, the menu's Clipboard tab (ADR 0329): SUPER+V, or the tab.
 // At the top a search field that has the keys, how many copies are kept

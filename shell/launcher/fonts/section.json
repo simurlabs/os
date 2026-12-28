@@ -1,0 +1,7 @@
+{
+  "name": "fonts",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "FontsView.qml",
+  "description": "Menu page Fonts: the interface and monospace fonts"
+}

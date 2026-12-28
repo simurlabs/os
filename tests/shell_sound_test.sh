@@ -34,7 +34,7 @@ def ok(name, cond):
     else:
         fails.append(name)
 
-page = rd("shell/panels/pages/SoundPage.qml")
+page = rd("shell/panels/sound/SoundPage.qml")
 col = rd("shell/components/VolumeRow.qml")
 hints = rd("shell/components/KeyHints.qml")
 

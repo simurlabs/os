@@ -1,0 +1,7 @@
+{
+  "name": "about",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "AboutPage.qml",
+  "description": "About: the system's name, version and build, memory, disk and hardware"
+}

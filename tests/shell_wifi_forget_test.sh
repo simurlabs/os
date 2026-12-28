@@ -8,7 +8,7 @@
 # Needs bash, python3 and Qt 6's qmltestrunner (SIMURVAN_QMLTESTRUNNER).
 set -uo pipefail
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-PAGE="$ROOT/shell/panels/pages/WifiPage.qml"
+PAGE="$ROOT/shell/panels/wifi/WifiPage.qml"
 
 # The harness below repeats the page's wiring; it must be the page's own.
 for line in 'property string armed: ""' \
@@ -29,9 +29,18 @@ fi
 [[ -n $RUNNER ]] || { echo "shell_wifi_forget_test: missing: qmltestrunner (Qt 6)" >&2; exit 1; }
 work=$(mktemp -d "${TMPDIR:-/tmp}/wifi-forget.XXXXXX")
 trap 'rm -rf -- "$work"' EXIT
-mkdir -p "$work/components" "$work/services" "$work/qs/services"
-# The row and every component beside it, as the shell has them.
-cp "$ROOT"/shell/components/*.qml "$ROOT"/shell/components/*.js "$work/components/"
+mkdir -p "$work/panels/wifi" "$work/services" "$work/qs/services" "$work/qs/components"
+# The row in its section folder and the shared components as `qs.components`,
+# as the shell has them (ADR 0352).
+cp "$ROOT/shell/panels/wifi/WifiRow.qml" "$work/panels/wifi/"
+cp -r "$ROOT/shell/components/." "$work/qs/components/"
+{
+    echo "module qs.components"
+    for f in "$work"/qs/components/*.qml; do
+        b=$(basename "$f" .qml)
+        echo "$b 1.0 $b.qml"
+    done
+} >"$work/qs/components/qmldir"
 cp "$ROOT/shell/services/WifiRows.js" "$work/services/"
 
 # The shell's singletons, as little as the row reads.
@@ -108,10 +117,11 @@ QtObject {
 }
 Q
 
-cat >"$work/components/tst_forget.qml" <<'QML'
+cat >"$work/panels/wifi/tst_forget.qml" <<'QML'
 import QtQuick
 import QtTest
 import qs.services
+import qs.components
 
 Item {
     id: root
@@ -215,7 +225,7 @@ Item {
     }
 }
 QML
-out=$(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$RUNNER" -input "$work/components/tst_forget.qml" -import "$work" 2>&1)
+out=$(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$RUNNER" -input "$work/panels/wifi/tst_forget.qml" -import "$work" 2>&1)
 rc=$?
 printf '%s\n' "$out" | tail -n 14
 # A script error in the wiring (a name that means something else inside
