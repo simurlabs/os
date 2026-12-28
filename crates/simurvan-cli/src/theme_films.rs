@@ -1,0 +1,594 @@
+//! `simurvan theme check` proves a theme's films gapless (ADR 0357,
+//! alpha 3 plan 5.2), with ffprobe and ffmpeg when they are installed:
+//!
+//! - every film: a video stream, **no audio stream**, timestamps that start
+//!   at 0 (the container's and the stream's, within [`START_SLACK`]);
+//! - the intro's last frame is the loop's first, and the loop's last frame
+//!   is its first: equal within [`TOLERANCE`], or, where the film moves, no
+//!   larger a change than twice the film's own last step, so motion that
+//!   carries on through the handoff passes and a jump or a black frame
+//!   does not;
+//! - the poster: the theme's picture for that film (its still, shown on
+//!   battery, with reduced motion and on the lock screen) is the loop's
+//!   first frame, within [`POSTER_TOLERANCE`] (a JPEG's loss).
+//!
+//! Frames are compared as the mean difference per channel (0–255) of the
+//! two frames scaled to [`W`]×[`H`] by the same filter. Without ffprobe or
+//! ffmpeg the check says `skipped: ffmpeg not installed`, never ok.
+
+use simurvan_theme::Theme;
+use simurvan_theme::background::{self, Films};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+/// The size frames are compared at.
+const W: u32 = 64;
+const H: u32 = 36;
+/// Two frames are the same frame within this mean difference per channel.
+pub(crate) const TOLERANCE: f64 = 3.0;
+/// A picture is the loop's first frame within this (a JPEG's loss).
+pub(crate) const POSTER_TOLERANCE: f64 = 6.0;
+/// Timestamps start at 0 within this many seconds.
+const START_SLACK: f64 = 0.001;
+/// The longest one ffmpeg or ffprobe run may take.
+const RUN_LIMIT: Duration = Duration::from_secs(60);
+
+/// The two programs, found on `PATH` (or named by `SIMURVAN_FFMPEG` and
+/// `SIMURVAN_FFPROBE`, for tests that need them absent).
+#[derive(Debug, Clone)]
+pub(crate) struct Ff {
+    pub ffmpeg: PathBuf,
+    pub ffprobe: PathBuf,
+}
+
+fn on_path(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|d| d.join(name))
+        .find(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file()))
+}
+
+impl Ff {
+    pub(crate) fn find() -> Option<Self> {
+        let pick = |var: &str, name: &str| match std::env::var_os(var) {
+            Some(v) if !v.is_empty() => {
+                let p = PathBuf::from(v);
+                std::fs::metadata(&p)
+                    .is_ok_and(|m| m.is_file())
+                    .then_some(p)
+            }
+            _ => on_path(name),
+        };
+        Some(Self {
+            ffmpeg: pick("SIMURVAN_FFMPEG", "ffmpeg")?,
+            ffprobe: pick("SIMURVAN_FFPROBE", "ffprobe")?,
+        })
+    }
+}
+
+/// The outcome of checking one theme's films.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Outcome {
+    /// The theme has no film.
+    None,
+    /// ffmpeg or ffprobe is not installed.
+    Skipped,
+    /// Each film and handoff checked; the problems found (empty: gapless).
+    Checked { films: usize, problems: Vec<String> },
+}
+
+/// One film and its handoffs to check: the intro, the loop, the picture
+/// that is its poster; `label` names it in what is said.
+#[derive(Debug, Clone)]
+struct Set {
+    label: String,
+    intro: Option<PathBuf>,
+    looped: Option<PathBuf>,
+    poster: Option<PathBuf>,
+}
+
+/// The films of `t`, as the wallpaper layer would find them (ADR 0355):
+/// the theme's own (its poster the theme's picture) and one set per
+/// picture stem (its poster that picture).
+fn sets(t: &Theme) -> Vec<Set> {
+    let plan = background::plan(t);
+    let mut out = Vec::new();
+    let path = |s: &Option<String>| s.as_ref().map(PathBuf::from);
+    let push = |out: &mut Vec<Set>, label: String, f: &Films, poster: Option<PathBuf>| {
+        if !f.is_empty() {
+            out.push(Set {
+                label,
+                intro: path(&f.intro),
+                looped: path(&f.looped),
+                poster,
+            });
+        }
+    };
+    push(
+        &mut out,
+        "the theme's film".to_owned(),
+        &plan.films,
+        t.picture_path().map(PathBuf::from),
+    );
+    for (stem, f) in &plan.films_by_stem {
+        let poster = t
+            .pictures
+            .iter()
+            .find(|p| background::picture_stem(p).as_deref() == Some(stem.as_str()))
+            .map(PathBuf::from);
+        push(&mut out, format!("{stem}'s film"), f, poster);
+    }
+    out
+}
+
+/// Run `cmd` to its end within [`RUN_LIMIT`]; its standard output.
+fn run(mut cmd: Command) -> Result<Vec<u8>, String> {
+    use std::io::Read as _;
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let mut out = child.stdout.take().ok_or("no output")?;
+    let mut err = child.stderr.take().ok_or("no output")?;
+    let reader = std::thread::spawn(move || {
+        let mut b = Vec::new();
+        out.read_to_end(&mut b).map(|_| b)
+    });
+    let err_reader = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = err.read_to_string(&mut s);
+        s
+    });
+    let start = std::time::Instant::now();
+    let status = loop {
+        if let Some(s) = child.try_wait().map_err(|e| e.to_string())? {
+            break s;
+        }
+        if start.elapsed() > RUN_LIMIT {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(format!("took longer than {} s", RUN_LIMIT.as_secs()));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let bytes = reader
+        .join()
+        .map_err(|_| "its output was lost".to_owned())?
+        .map_err(|e| e.to_string())?;
+    let said = err_reader.join().unwrap_or_default();
+    if status.success() {
+        Ok(bytes)
+    } else {
+        Err(said.lines().next().unwrap_or("failed").to_owned())
+    }
+}
+
+/// What ffprobe says of a film.
+#[derive(Debug, Clone, PartialEq)]
+struct Probe {
+    video: bool,
+    audio: bool,
+    starts: Vec<f64>,
+}
+
+fn probe(ff: &Ff, film: &Path) -> Result<Probe, String> {
+    let mut c = Command::new(&ff.ffprobe);
+    c.args([
+        "-v",
+        "error",
+        "-show_entries",
+        "stream=codec_type,start_time:format=start_time",
+        "-of",
+        "json",
+    ])
+    .arg(film);
+    let out = run(c)?;
+    let v: serde_json::Value = serde_json::from_slice(&out).map_err(|e| format!("ffprobe: {e}"))?;
+    let streams = v["streams"].as_array().cloned().unwrap_or_default();
+    let kind = |k: &str| streams.iter().any(|s| s["codec_type"] == k);
+    let num = |x: &serde_json::Value| x.as_str().and_then(|s| s.parse::<f64>().ok());
+    let mut starts: Vec<f64> = streams
+        .iter()
+        .filter(|s| s["codec_type"] == "video")
+        .filter_map(|s| num(&s["start_time"]))
+        .collect();
+    starts.extend(num(&v["format"]["start_time"]));
+    Ok(Probe {
+        video: kind("video"),
+        audio: kind("audio"),
+        starts,
+    })
+}
+
+/// Frames of `file` as RGB at [`W`]×[`H`]: the first (`last == false`), or
+/// the last two of its final seconds (`last == true`, fewer when there are
+/// fewer). A picture is one frame.
+fn frames(ff: &Ff, file: &Path, last: bool) -> Result<Vec<Vec<u8>>, String> {
+    let mut c = Command::new(&ff.ffmpeg);
+    c.args(["-v", "error", "-nostdin"]);
+    if last {
+        c.args(["-sseof", "-3"]);
+    }
+    c.arg("-i").arg(file).args([
+        "-an",
+        "-vf",
+        &format!("scale={W}:{H}:flags=area,format=rgb24"),
+    ]);
+    if !last {
+        c.args(["-frames:v", "1"]);
+    }
+    c.args(["-f", "rawvideo", "-pix_fmt", "rgb24", "-"]);
+    let out = run(c)?;
+    let size = (W * H * 3) as usize;
+    if out.len() < size {
+        return Err("no frame could be read".to_owned());
+    }
+    let all: Vec<Vec<u8>> = out.chunks_exact(size).map(<[u8]>::to_vec).collect();
+    Ok(if last {
+        all[all.len().saturating_sub(2)..].to_vec()
+    } else {
+        all[..1].to_vec()
+    })
+}
+
+/// The mean difference per channel of two frames of one size, 0–255.
+pub(crate) fn difference(a: &[u8], b: &[u8]) -> f64 {
+    if a.len() != b.len() || a.is_empty() {
+        return f64::INFINITY;
+    }
+    let sum: u64 = a
+        .iter()
+        .zip(b)
+        .map(|(x, y)| u64::from(x.abs_diff(*y)))
+        .sum();
+    #[allow(clippy::cast_precision_loss)]
+    let mean = sum as f64 / a.len() as f64;
+    mean
+}
+
+/// A handoff from `before` (the last two frames of the film before it) to
+/// `after`'s first frame is seamless: within [`TOLERANCE`], or no larger a
+/// change than twice the last step. The difference it makes.
+pub(crate) fn seamless(before: &[Vec<u8>], after: &[u8]) -> (bool, f64) {
+    let Some(last) = before.last() else {
+        return (false, f64::INFINITY);
+    };
+    let jump = difference(last, after);
+    let step = match before {
+        [a, b] => difference(a, b),
+        _ => 0.0,
+    };
+    (jump <= TOLERANCE.max(2.0 * step), jump)
+}
+
+fn name(p: &Path) -> String {
+    p.file_name().map_or_else(
+        || p.display().to_string(),
+        |f| f.to_string_lossy().into_owned(),
+    )
+}
+
+fn check_set(ff: &Ff, s: &Set, problems: &mut Vec<String>) {
+    let label = &s.label;
+    for film in s.intro.iter().chain(&s.looped) {
+        match probe(ff, film) {
+            Err(e) => problems.push(format!("{label}: {}: not read: {e}", name(film))),
+            Ok(p) => {
+                if !p.video {
+                    problems.push(format!("{label}: {}: has no video stream", name(film)));
+                }
+                if p.audio {
+                    problems.push(format!(
+                        "{label}: {}: has an audio stream; a theme's film is silent (ffmpeg -an)",
+                        name(film)
+                    ));
+                }
+                if let Some(t) = p.starts.iter().find(|t| t.abs() > START_SLACK) {
+                    problems.push(format!(
+                        "{label}: {}: timestamps start at {t:.3} s, not 0",
+                        name(film)
+                    ));
+                }
+            }
+        }
+    }
+    let first = |f: &Path| frames(ff, f, false).map(|mut v| v.remove(0));
+    let Some(looped) = &s.looped else {
+        return;
+    };
+    let loop_first = match first(looped) {
+        Ok(f) => f,
+        Err(e) => {
+            problems.push(format!("{label}: {}: {e}", name(looped)));
+            return;
+        }
+    };
+    match frames(ff, looped, true) {
+        Ok(end) => {
+            let (ok, d) = seamless(&end, &loop_first);
+            if !ok {
+                problems.push(format!(
+                    "{label}: {}: its last frame is not its first (difference {d:.1}, at most {TOLERANCE}); the loop jumps",
+                    name(looped)
+                ));
+            }
+        }
+        Err(e) => problems.push(format!("{label}: {}: {e}", name(looped))),
+    }
+    if let Some(intro) = &s.intro {
+        match frames(ff, intro, true) {
+            Ok(end) => {
+                let (ok, d) = seamless(&end, &loop_first);
+                if !ok {
+                    problems.push(format!(
+                        "{label}: {}'s last frame is not {}'s first (difference {d:.1}, at most {TOLERANCE}); the handoff jumps",
+                        name(intro),
+                        name(looped)
+                    ));
+                }
+            }
+            Err(e) => problems.push(format!("{label}: {}: {e}", name(intro))),
+        }
+    }
+    if let Some(poster) = &s.poster
+        && poster.is_file()
+    {
+        match first(poster) {
+            Ok(p) => {
+                let d = difference(&p, &loop_first);
+                if d > POSTER_TOLERANCE {
+                    problems.push(format!(
+                        "{label}: its poster {} is not {}'s first frame (difference {d:.1}, at most {POSTER_TOLERANCE}); the still and the film differ",
+                        name(poster),
+                        name(looped)
+                    ));
+                }
+            }
+            Err(e) => problems.push(format!("{label}: {}: {e}", name(poster))),
+        }
+    }
+}
+
+/// Check `t`'s films with `ff` (none: [`Outcome::Skipped`] when it has any).
+pub(crate) fn check(t: &Theme, ff: Option<&Ff>) -> Outcome {
+    let sets = sets(t);
+    if sets.is_empty() {
+        return Outcome::None;
+    }
+    let Some(ff) = ff else {
+        return Outcome::Skipped;
+    };
+    let mut problems = Vec::new();
+    let mut films = 0;
+    for s in &sets {
+        films += usize::from(s.intro.is_some()) + usize::from(s.looped.is_some());
+        check_set(ff, s, &mut problems);
+    }
+    Outcome::Checked { films, problems }
+}
+
+/// The line `theme check` says for `name`'s films, and whether it failed.
+pub(crate) fn said(name: &str, outcome: &Outcome) -> (Option<String>, bool) {
+    match outcome {
+        Outcome::None => (None, false),
+        Outcome::Skipped => (
+            Some(format!(
+                "{name}: films: skipped: ffmpeg not installed (install ffmpeg to prove them gapless)"
+            )),
+            false,
+        ),
+        Outcome::Checked { films, problems } if problems.is_empty() => (
+            Some(format!(
+                "{name}: films: gapless ({films} checked: silent, from 0, handoffs and poster)"
+            )),
+            false,
+        ),
+        Outcome::Checked { problems, .. } => (
+            Some(
+                problems
+                    .iter()
+                    .map(|p| format!("{name}: films: {p}"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+            true,
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+    use super::*;
+
+    #[test]
+    fn frames_compare_by_mean_difference() {
+        let a = vec![10_u8; 12];
+        let mut b = a.clone();
+        assert!(difference(&a, &b).abs() < f64::EPSILON);
+        b[0] = 22;
+        assert!((difference(&a, &b) - 1.0).abs() < 1e-9);
+        assert!(difference(&a, &b[..6]).is_infinite());
+    }
+
+    /// The same frame passes; a still film that jumps fails; a moving
+    /// one whose handoff is its own step passes; a jump far larger than
+    /// its step fails.
+    #[test]
+    fn a_handoff_is_its_own_step_at_most() {
+        let f = |v: u8| vec![v; 30];
+        assert!(seamless(&[f(50), f(50)], &f(51)).0);
+        assert!(!seamless(&[f(50), f(50)], &f(90)).0);
+        assert!(seamless(&[f(40), f(50)], &f(60)).0);
+        assert!(!seamless(&[f(48), f(50)], &f(90)).0);
+        assert!(!seamless(&[], &f(1)).0);
+    }
+
+    #[test]
+    fn without_ffmpeg_films_are_skipped_never_ok() {
+        let (line, failed) = said("calm", &Outcome::Skipped);
+        let line = line.unwrap();
+        assert!(line.contains("skipped: ffmpeg not installed"), "{line}");
+        assert!(!line.contains("ok") || line.contains("skipped"));
+        assert!(!failed);
+        assert_eq!(said("calm", &Outcome::None), (None, false));
+        let (bad, failed) = said(
+            "calm",
+            &Outcome::Checked {
+                films: 2,
+                problems: vec!["x".into()],
+            },
+        );
+        assert!(failed);
+        assert_eq!(bad.unwrap(), "calm: films: x");
+    }
+
+    // ---- With ffmpeg: tiny films made here (skipped without it) -------
+
+    fn ff() -> Option<Ff> {
+        let f = Ff::find();
+        if f.is_none() {
+            eprintln!("skipped: ffmpeg not installed");
+        }
+        f
+    }
+
+    /// Make a film from a lavfi graph: `extra` adds inputs or options.
+    fn film(ff: &Ff, out: &Path, graph: &str, extra: &[&str]) {
+        let mut c = Command::new(&ff.ffmpeg);
+        c.args(["-v", "error", "-y", "-f", "lavfi", "-i", graph]);
+        c.args(extra);
+        c.args(["-c:v", "mpeg4", "-q:v", "2", "-pix_fmt", "yuv420p"]);
+        c.arg(out);
+        let s = c.status().unwrap();
+        assert!(s.success(), "ffmpeg made no {}", out.display());
+    }
+
+    fn colour(c: &str, secs: f64) -> String {
+        format!("color=c={c}:s=64x36:r=10:d={secs}")
+    }
+
+    /// A theme folder named for its theme, `films`.
+    fn folder() -> (tempfile::TempDir, PathBuf) {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("films");
+        std::fs::create_dir(&dir).unwrap();
+        (tmp, dir)
+    }
+
+    fn theme_in(dir: &Path) -> Theme {
+        let night = simurvan_theme::BUILTIN
+            .iter()
+            .find(|(n, _)| *n == "night")
+            .unwrap()
+            .1
+            .replace("name = \"night\"", "name = \"films\"");
+        std::fs::write(dir.join("colors.toml"), night).unwrap();
+        Theme::from_folder(dir).unwrap()
+    }
+
+    #[test]
+    fn gapless_films_pass() {
+        let Some(ff) = ff() else { return };
+        let (_tmp, dir) = folder();
+        film(
+            &ff,
+            &dir.as_path().join("intro.mp4"),
+            &colour("0x204060", 1.0),
+            &[],
+        );
+        film(
+            &ff,
+            &dir.as_path().join("loop.mp4"),
+            &colour("0x204060", 1.0),
+            &[],
+        );
+        let t = theme_in(dir.as_path());
+        match check(&t, Some(&ff)) {
+            Outcome::Checked { films, problems } => {
+                assert_eq!(films, 2);
+                assert!(problems.is_empty(), "{problems:?}");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(check(&t, None), Outcome::Skipped);
+    }
+
+    #[test]
+    fn a_jump_audio_and_a_poster_that_differs_fail() {
+        let Some(ff) = ff() else { return };
+        let (_tmp, dir) = folder();
+        // The intro ends red; the loop starts blue and ends green.
+        film(
+            &ff,
+            &dir.as_path().join("intro.mp4"),
+            &colour("red", 1.0),
+            &[],
+        );
+        film(
+            &ff,
+            &dir.as_path().join("loop.mp4"),
+            &format!(
+                "{}[a];{}[b];[a][b]concat=n=2",
+                colour("blue", 0.5),
+                colour("green", 0.5)
+            ),
+            &[
+                "-f",
+                "lavfi",
+                "-i",
+                "anullsrc=r=8000:cl=mono",
+                "-shortest",
+                "-c:a",
+                "aac",
+            ],
+        );
+        std::fs::create_dir_all(dir.as_path().join("wallpapers")).unwrap();
+        image::RgbImage::from_pixel(64, 36, image::Rgb([250, 250, 0]))
+            .save_with_format(
+                dir.as_path().join("wallpapers/1-films.jpg"),
+                image::ImageFormat::Jpeg,
+            )
+            .unwrap();
+        let t = theme_in(dir.as_path());
+        let Outcome::Checked { problems, .. } = check(&t, Some(&ff)) else {
+            panic!("not checked");
+        };
+        let all = problems.join("\n");
+        assert!(all.contains("audio stream"), "{all}");
+        assert!(all.contains("the loop jumps"), "{all}");
+        assert!(all.contains("the handoff jumps"), "{all}");
+        assert!(all.contains("poster"), "{all}");
+    }
+
+    #[test]
+    fn a_film_for_one_picture_is_checked_with_that_picture() {
+        let Some(ff) = ff() else { return };
+        let (_tmp, dir) = folder();
+        std::fs::create_dir_all(dir.as_path().join("backgrounds/loops")).unwrap();
+        std::fs::create_dir_all(dir.as_path().join("wallpapers")).unwrap();
+        film(
+            &ff,
+            &dir.as_path().join("backgrounds/loops/forest.mp4"),
+            &colour("0x306030", 1.0),
+            &[],
+        );
+        image::RgbImage::from_pixel(64, 36, image::Rgb([0x30, 0x60, 0x30]))
+            .save_with_format(
+                dir.as_path().join("wallpapers/1-forest.jpg"),
+                image::ImageFormat::Jpeg,
+            )
+            .unwrap();
+        let t = theme_in(dir.as_path());
+        match check(&t, Some(&ff)) {
+            Outcome::Checked { films, problems } => {
+                assert_eq!(films, 1);
+                assert!(problems.is_empty(), "{problems:?}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+}

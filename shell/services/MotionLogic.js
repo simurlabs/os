@@ -138,3 +138,9 @@ function advance(time, dt, speed, period, introDone, fps) {
 function stillFile(dir, theme, w, h) {
     return dir + "/" + theme + "-" + Math.round(w) + "x" + Math.round(h) + ".png";
 }
+
+// The lock's guard's word (bin/lock, ADR 0357): locked only when the file
+// says exactly that; anything else, or nothing, is open.
+function lockedFrom(text) {
+    return String(text || "").trim() === "locked";
+}

@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (themes finished; ADR 0357)
+- The lock screen shows your theme's own still frame, blurred and dimmed: the frame of Night's, Porcelain's or Lapis's moving background, else the theme's picture, else its colour. `simurvan theme still` makes it by hand.
+- The moving background stops while the screen is locked.
+- `simurvan theme install` and `simurvan theme new --from` carry a theme's films (`intro`, `loop`, per-picture films and films the manifest names; .mp4, .webm, .mkv up to 128 MiB each). A film that is not really one, too large, or a link is refused with the reason.
+- `simurvan theme check` proves a theme's films gapless with ffmpeg: silent, timestamps from 0, the intro meets the loop, the loop meets itself, and the still picture is the loop's first frame. Without ffmpeg it says the check was skipped.
+
 ### Added (moving backgrounds; ADR 0355)
 - Night, Porcelain and Lapis now have moving backgrounds: silk ribbons (Night), turning porcelain stars (Porcelain) and a lapis night sky with saffron dust (Lapis). Each comes in with a short intro when you log in or switch themes, then loops seamlessly.
 - They are gentle on power: 15 frames a second at half resolution, 5 at a third on battery, a still picture under 20 % battery or with the power saver, frozen behind a fullscreen or tiled window, stopped when you are away. Reduce motion shows the still picture. Settings: `motion` (`moving` or `still`) and `reduce_on_battery` in `~/.config/simurvan/wallpaper.json`.

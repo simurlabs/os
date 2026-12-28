@@ -7,8 +7,15 @@
 //! ever run. [`import`] reads each file once, through the handle it
 //! checks, and checks the copy again: the copy is what is kept, so a
 //! source changed after the look cannot bring anything else.
+//!
+//! A theme's films travel with it (ADR 0357): `intro.*` and `loop.*`,
+//! `backgrounds/intros/<stem>.*` and `backgrounds/loops/<stem>.*`, and any
+//! film its manifest names, each with an ending from
+//! [`VIDEO_EXTENSIONS`], a body that is the container its ending says, and
+//! at most [`MAX_FILM`] bytes.
 
-use crate::{COLORS_FILE, OVERRIDABLE, manifest::MANIFEST_FILE, safe};
+use crate::manifest::{self, Background, MANIFEST_FILE, VIDEO_EXTENSIONS};
+use crate::{COLORS_FILE, OVERRIDABLE, safe};
 use std::path::{Path, PathBuf};
 
 /// The most any one file may weigh; a picture may weigh more.
@@ -17,13 +24,90 @@ pub const MAX_FILE: u64 = 512 * 1024;
 pub const MAX_PICTURE: u64 = 16 * 1024 * 1024;
 /// The most files a theme may hold.
 pub const MAX_FILES: usize = 64;
+/// The most one film may weigh (ADR 0357): 128 MiB, a long 4K loop.
+pub const MAX_FILM: u64 = 128 * 1024 * 1024;
 
 /// File endings that run code somewhere, named in the refusal.
 const RUNS: [&str; 14] = [
     "lua", "py", "sh", "bash", "js", "qml", "frag", "vert", "glsl", "so", "exe", "rb", "pl", "tpl",
 ];
 
-fn allowed(rel: &Path) -> bool {
+/// A film's ending, lowercased, when `f` is `<stem>.<ending>` with an
+/// ending from [`VIDEO_EXTENSIONS`].
+fn film_ending(f: &str) -> Option<&'static str> {
+    let (_, ext) = f.rsplit_once('.')?;
+    VIDEO_EXTENSIONS
+        .iter()
+        .copied()
+        .find(|e| e.eq_ignore_ascii_case(ext))
+}
+
+/// `<stem>.<film ending>` where the stem is a picture's stem as films are
+/// named for it (lowercase letters, digits and dashes, ADR 0355).
+fn stem_film(f: &str) -> bool {
+    let Some((stem, _)) = f.rsplit_once('.') else {
+        return false;
+    };
+    film_ending(f).is_some()
+        && !stem.is_empty()
+        && stem.len() <= 48
+        && stem.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && stem
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
+
+/// `rel` is a film where films are found (ADR 0355): `intro.*`, `loop.*`,
+/// `backgrounds/intros/<stem>.*`, `backgrounds/loops/<stem>.*`.
+fn found_film(rel: &Path) -> bool {
+    let Some(parts) = rel
+        .iter()
+        .map(|p| p.to_str())
+        .collect::<Option<Vec<&str>>>()
+    else {
+        return false;
+    };
+    match parts.as_slice() {
+        [f] => {
+            film_ending(f).is_some()
+                && f.rsplit_once('.')
+                    .is_some_and(|(s, _)| s == "intro" || s == "loop")
+        }
+        ["backgrounds", "intros" | "loops", f] => stem_film(f),
+        _ => false,
+    }
+}
+
+/// The films a manifest in `src` names, as it names them; none when it has
+/// no manifest, names none, or does not read (the whole theme is checked
+/// later, and a manifest that does not read fails there).
+fn named_films(src: &Path) -> Vec<PathBuf> {
+    let file = src.join(MANIFEST_FILE);
+    if !std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE) {
+        return Vec::new();
+    }
+    let Ok(text) = std::fs::read_to_string(&file) else {
+        return Vec::new();
+    };
+    match manifest::parse(&text).map(|m| m.background) {
+        Ok(Background::Video { intro, looped, .. }) => intro
+            .into_iter()
+            .chain(looped)
+            .filter(|p| manifest::video_path_ok(p))
+            .map(PathBuf::from)
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn is_film(rel: &Path, named: &[PathBuf]) -> bool {
+    found_film(rel) || named.iter().any(|n| n == rel)
+}
+
+fn allowed(rel: &Path, named: &[PathBuf]) -> bool {
+    if is_film(rel, named) {
+        return true;
+    }
     // A part that is not UTF-8 is refused, never dropped before the
     // allow-list is read (CodeRabbit on #414).
     let Some(parts) = rel
@@ -55,7 +139,8 @@ fn allowed(rel: &Path) -> bool {
 /// The first file that may not come, and why.
 pub fn check_tree(src: &Path) -> Result<Vec<PathBuf>, String> {
     let mut out = Vec::new();
-    walk(src, src, &mut out)?;
+    let named = named_films(src);
+    walk(src, src, &named, &mut out)?;
     out.sort();
     if !out
         .iter()
@@ -69,7 +154,7 @@ pub fn check_tree(src: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(out)
 }
 
-fn walk(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+fn walk(root: &Path, dir: &Path, named: &[PathBuf], out: &mut Vec<PathBuf>) -> Result<(), String> {
     let rd = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for e in rd {
         let e = e.map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -86,7 +171,7 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
             if rel == Path::new(".git") {
                 continue;
             }
-            walk(root, &p, out)?;
+            walk(root, &p, named, out)?;
             continue;
         }
         if rel == Path::new(".gitignore") || rel == Path::new(".gitattributes") {
@@ -113,14 +198,14 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
                 ));
             }
         }
-        if !allowed(&rel) {
+        if !allowed(&rel, named) {
             return Err(format!(
-                "{shown}: refused: not a file a theme is made of ({MANIFEST_FILE}, {COLORS_FILE}, preview.png, README.md, LICENSE, wallpapers/<n>-<name>.jpg, override/<app file>)"
+                "{shown}: refused: not a file a theme is made of ({MANIFEST_FILE}, {COLORS_FILE}, preview.png, README.md, LICENSE, wallpapers/<n>-<name>.jpg, override/<app file>, intro and loop films (.mp4, .webm, .mkv), backgrounds/intros|loops/<stem> films, a film the manifest names)"
             ));
         }
-        let cap = cap_for(&rel);
+        let cap = cap_for(&rel, named);
         if meta.len() > cap {
-            return Err(format!("{shown}: is {} bytes, at most {cap}", meta.len()));
+            return Err(too_big(&shown, meta.len(), cap));
         }
         out.push(rel);
         if out.len() > MAX_FILES {
@@ -130,8 +215,19 @@ fn walk(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     Ok(())
 }
 
+/// The refusal of a file over its cap, in bytes and in MiB.
+fn too_big(shown: &str, len: u64, cap: u64) -> String {
+    format!(
+        "{shown}: refused: {len} bytes, more than the {} MiB a file of its kind may weigh",
+        cap / (1024 * 1024)
+    )
+}
+
 /// The most the file at `rel` may weigh.
-fn cap_for(rel: &Path) -> u64 {
+fn cap_for(rel: &Path, named: &[PathBuf]) -> u64 {
+    if is_film(rel, named) {
+        return MAX_FILM;
+    }
     let ext = rel
         .extension()
         .and_then(|x| x.to_str())
@@ -156,8 +252,9 @@ fn cap_for(rel: &Path) -> u64 {
 /// The first file that may not come, and why.
 pub fn import(src: &Path, dest: &Path) -> Result<Vec<PathBuf>, String> {
     let files = check_tree(src)?;
+    let named = named_films(src);
     for rel in &files {
-        copy_checked(&src.join(rel), &dest.join(rel), rel)?;
+        copy_checked(&src.join(rel), &dest.join(rel), rel, cap_for(rel, &named))?;
     }
     let kept = check_tree(dest)?;
     if kept != files {
@@ -169,7 +266,101 @@ pub fn import(src: &Path, dest: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
-fn copy_checked(from: &Path, to: &Path, rel: &Path) -> Result<(), String> {
+/// The films in the theme folder `src` (ADR 0357), relative and sorted:
+/// the ones found where films are found and the ones its manifest names,
+/// each a regular file (never a link) inside `src`, none over
+/// [`MAX_FILM`]. A copy of the theme (`theme new --from`) carries exactly
+/// these, so its manifest's names still find them.
+///
+/// # Errors
+/// A film that may not come, and why.
+pub fn film_files(src: &Path) -> Result<Vec<PathBuf>, String> {
+    let named = named_films(src);
+    let mut out: Vec<PathBuf> = Vec::new();
+    let mut look = |rel: PathBuf| -> Result<(), String> {
+        let p = src.join(&rel);
+        match std::fs::symlink_metadata(&p) {
+            Err(_) => Ok(()),
+            Ok(m) if m.file_type().is_symlink() => Err(format!(
+                "{}: refused: a symbolic link; a theme holds its own files",
+                rel.display()
+            )),
+            Ok(m) if !m.is_file() => Ok(()),
+            Ok(m) => {
+                if !crate::background::inside(src, &p) {
+                    return Err(format!("{}: refused: outside the theme", rel.display()));
+                }
+                if m.len() > MAX_FILM {
+                    return Err(too_big(&rel.display().to_string(), m.len(), MAX_FILM));
+                }
+                if !out.contains(&rel) {
+                    out.push(rel);
+                }
+                Ok(())
+            }
+        }
+    };
+    for stem in ["intro", "loop"] {
+        for ext in VIDEO_EXTENSIONS {
+            look(PathBuf::from(format!("{stem}.{ext}")))?;
+        }
+    }
+    for kind in ["intros", "loops"] {
+        let dir = src.join("backgrounds").join(kind);
+        if std::fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(format!(
+                "backgrounds/{kind}: refused: a symbolic link; a theme holds its own files"
+            ));
+        }
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let rel = PathBuf::from("backgrounds").join(kind).join(e.file_name());
+            if found_film(&rel) {
+                look(rel)?;
+            }
+        }
+    }
+    for n in named {
+        look(n)?;
+    }
+    out.sort();
+    Ok(out)
+}
+
+/// Copy the film `rel` of the theme folder `src` into `dest` the way
+/// [`import`] copies every file: opened without following a link, checked
+/// through that handle, its body the container its ending says, written
+/// new as `0644`.
+///
+/// # Errors
+/// Why it was not copied.
+pub fn copy_file(src: &Path, dest: &Path, rel: &Path) -> Result<(), String> {
+    copy_checked(&src.join(rel), &dest.join(rel), rel, MAX_FILM)
+}
+
+/// The container a film's first bytes say it is is the one its ending
+/// says: MP4 (`ftyp` at byte 4) for `.mp4`, EBML for `.webm` and `.mkv`.
+fn film_body_ok(rel: &Path, head: &[u8]) -> Result<(), String> {
+    let ending = rel
+        .file_name()
+        .and_then(|f| f.to_str())
+        .and_then(film_ending);
+    match ending {
+        None => Ok(()),
+        Some("mp4") if head.get(4..8) == Some(b"ftyp") => Ok(()),
+        Some("mp4") => Err(format!("{}: refused: not an MP4 film", rel.display())),
+        Some(_) if head.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) => Ok(()),
+        Some(e) => Err(format!(
+            "{}: refused: not a {} film",
+            rel.display(),
+            if e == "webm" { "WebM" } else { "Matroska" }
+        )),
+    }
+}
+
+fn copy_checked(from: &Path, to: &Path, rel: &Path, cap: u64) -> Result<(), String> {
     use std::io::{Read as _, Write as _};
     use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
     let shown = rel.display();
@@ -187,13 +378,8 @@ fn copy_checked(from: &Path, to: &Path, rel: &Path) -> Result<(), String> {
             "{shown}: refused: executable; a theme carries data only"
         ));
     }
-    let cap = cap_for(rel);
-    let mut bytes = Vec::new();
-    f.take(cap + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|e| format!("{shown}: {e}"))?;
-    if bytes.len() as u64 > cap {
-        return Err(format!("{shown}: is more than {cap} bytes"));
+    if meta.len() > cap {
+        return Err(too_big(&shown.to_string(), meta.len(), cap));
     }
     if let Some(dir) = to.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{shown}: {e}"))?;
@@ -205,8 +391,30 @@ fn copy_checked(from: &Path, to: &Path, rel: &Path) -> Result<(), String> {
         .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
         .open(to)
         .map_err(|e| format!("{shown}: {e}"))?;
-    out.write_all(&bytes)
-        .and_then(|()| out.set_permissions(std::fs::Permissions::from_mode(0o644)))
+    // Read in pieces (a film is large), bounded while it is read: a file
+    // that grows past its cap after the look is refused, never kept.
+    let mut input = f.take(cap + 1);
+    let mut buf = vec![0_u8; 64 * 1024];
+    let mut total: u64 = 0;
+    loop {
+        let n = input.read(&mut buf).map_err(|e| format!("{shown}: {e}"))?;
+        if n == 0 {
+            break;
+        }
+        if total == 0 {
+            film_body_ok(rel, &buf[..n])?;
+        }
+        total += n as u64;
+        if total > cap {
+            return Err(too_big(&shown.to_string(), total, cap));
+        }
+        out.write_all(&buf[..n])
+            .map_err(|e| format!("{shown}: {e}"))?;
+    }
+    if total == 0 {
+        film_body_ok(rel, &[])?;
+    }
+    out.set_permissions(std::fs::Permissions::from_mode(0o644))
         .and_then(|()| out.sync_all())
         .map_err(|e| format!("{shown}: {e}"))
 }

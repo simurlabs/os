@@ -55,6 +55,16 @@ MACHINE_TXT=${SIMURVAN_MACHINE_TXT:-/etc/simurvan/machine.txt}
 RUN=${XDG_RUNTIME_DIR:-/run/user/$UID}/simurvan
 GUARD=$RUN/lock-guard
 MODE_FILE=$RUN/lock-mode
+# Whether this person's lock screen is up (ADR 0357): "locked" from the
+# guard's start to its end, "open" after it (a rename each time, so a
+# reader sees one word or the other). The shell's moving wallpaper reads
+# it through a file watch, no process, and stops while it says locked.
+STATE_FILE=$RUN/lock-state
+# The lock screen's still (ADR 0357): `simurvan theme still` makes the
+# worn theme's frame again only when what it comes from changed, bounded
+# by STILL_WAIT seconds; the lock never waits longer, and never fails on it.
+STILL_CMD=${SIMURVAN_LOCK_STILL_CMD:-simurvan}
+STILL_WAIT=${SIMURVAN_LOCK_STILL_WAIT:-1}
 SELF=$(readlink -f -- "$0")
 
 suspend=false
@@ -119,6 +129,13 @@ first_mode() {
         compositor_mode
     fi
 }
+mark() { # mark locked|open
+    printf '%s\n' "$1" >"$STATE_FILE.tmp" && mv -f -- "$STATE_FILE.tmp" "$STATE_FILE"
+}
+still() {
+    command -v -- "$STILL_CMD" >/dev/null 2>&1 || return 0
+    timeout -- "$STILL_WAIT" "$STILL_CMD" theme still --quiet </dev/null >/dev/null 2>&1 || true
+}
 remember() {
     [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || return 0
     printf '%s %s\n' "$HYPRLAND_INSTANCE_SIGNATURE" "$1" >"$MODE_FILE.tmp" && mv -f -- "$MODE_FILE.tmp" "$MODE_FILE"
@@ -179,6 +196,11 @@ if $guard; then
     [[ -d $RUN ]] || mkdir -m 700 -- "$RUN" || exit 1
     exec 9>"$GUARD" || exit 1
     flock -n 9 || exit 0 # another guard has the lock screen
+    # Locked from here to the guard's end, whichever way it ends (bash
+    # runs the EXIT trap on HUP, INT and TERM too).
+    mark locked
+    trap 'mark open' EXIT
+    still
     mode=$(first_mode)
     # Once, for every start of this lock screen; the glyph and the words
     # under the card follow SIMURVAN_LOCK_FINGERPRINT (lock-fingerprint).
