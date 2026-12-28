@@ -91,7 +91,8 @@ fn every_error_names_its_field() {
         ("seed.accent", "\"red\"", "seed.accent: "),
         ("seed.base", "<gone>", "seed.base: "),
         ("colors.nope", "\"#000000\"", "colors.nope: "),
-        ("background.kind", "\"video\"", "background.kind: "),
+        // ADR 0355 made `video` a kind; an unknown one is still refused.
+        ("background.kind", "\"film\"", "background.kind: "),
         ("background.shader", "\"my-own\"", "background.shader: "),
         (
             "background.params.speed",
