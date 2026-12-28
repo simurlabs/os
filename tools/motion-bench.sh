@@ -26,8 +26,10 @@
 # Timer ticks, and why not: covered, battery, power saver, reduced motion,
 # idle or locked). After each switch and at each half's end the bench reads
 # it; a half that is not what it set stops the run, with the reason. A
-# shell that reports nothing (one older than ADR 0363) gives UNVERIFIED
-# rows: then nothing proves the moving half moved.
+# shell that reports nothing (one older than ADR 0363), or a still half
+# with a shown screen that sent no report, gives UNVERIFIED rows: then
+# nothing proves the half is what it set. A half verified at its switch
+# whose reports then go is INVALID.
 #
 # igpu_busy is rc6: the share of time any part of the GPU was awake (the
 # display, video, every other program's drawing), not render load. For the
@@ -318,11 +320,14 @@ changed_since() {
 }
 # motion_verdict moving|still SINCE -> "ok|wrong|unverified <why>": whether
 # the shell's reports (no older than SINCE) say the wallpaper is what the
-# half set. Moving: at least one screen ticking; still: none.
+# half set. Moving: at least one screen ticking; still: none, and a usable
+# report from every screen Hyprland shows, since a screen that said
+# nothing may still move (CodeRabbit on #421).
 motion_verdict() {
-    local want=$1 since=${2:-0} f name mode tick ok=() off=()
+    local want=$1 since=${2:-0} f name mode tick ok=() off=() seen="" missing=() s
     while IFS= read -r f; do
         name=$(jget "$f" screen)
+        seen+="$name"$'\n'
         mode=$(jget "$f" mode)
         tick=$(jget "$f" ticking)
         if [[ $want == moving ]]; then
@@ -335,11 +340,24 @@ motion_verdict() {
         echo "unverified the shell reported nothing (older than ADR 0363, or not running)"
         return 0
     fi
+    while IFS= read -r s; do
+        [[ -n $s ]] && ! grep -qxF -- "$s" <<<"$seen" && missing+=("$s")
+    done < <(screens_now)
     local IFS=';'
     if [[ $want == moving ]]; then
-        if ((${#ok[@]})); then echo "ok moving on ${ok[*]}${off:+; not on ${off[*]}}"; else echo "wrong nothing moves: ${off[*]}"; fi
+        if ((${#ok[@]})); then
+            echo "ok moving on ${ok[*]}${off:+; not on ${off[*]}}${missing:+; no report from ${missing[*]}}"
+        else
+            echo "wrong nothing moves: ${off[*]}"
+        fi
     else
-        if ((${#off[@]})); then echo "wrong not still: ${off[*]}"; else echo "ok still on ${ok[*]}"; fi
+        if ((${#off[@]})); then
+            echo "wrong not still: ${off[*]}"
+        elif ((${#missing[@]})); then
+            echo "unverified still on ${ok[*]}, but no report from ${missing[*]} (it may still move)"
+        else
+            echo "ok still on ${ok[*]}"
+        fi
     fi
 }
 # wait_for moving|still SINCE: the verdict once the shell has caught up
