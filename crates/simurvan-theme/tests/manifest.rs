@@ -482,6 +482,9 @@ fn a_still_without_a_path_is_the_base_colour() {
         .unwrap()
         .theme;
     assert_eq!(t.picture_path(), None);
+    // Greptile on #414: the folder's pictures stay the theme's, so a copy
+    // keeps them; only what is shown follows the manifest.
+    assert_eq!(t.pictures.len(), 1);
     write(
         own.path(),
         "forest/theme.json",

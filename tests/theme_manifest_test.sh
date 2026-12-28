@@ -121,6 +121,10 @@ out=$("$BIN" theme new anar-two --from anar 2>&1)
 check "new --from a theme.json theme" test $? -eq 0
 check "it copied theme.json" grep -qF '"name": "anar-two"' "$OWN/anar-two/theme.json"
 check "the copy passes its check" "$BIN" theme check anar-two
+# Greptile on #414: a plain-still theme's bundled pictures come along in a copy
+mkdir -p "$OWN/anar/wallpapers" && printf 'x' >"$OWN/anar/wallpapers/1-anar.jpg"
+"$BIN" theme new anar-three --from anar >/dev/null 2>&1
+check "a copy keeps bundled pictures" test -f "$OWN/anar-three/wallpapers/1-anar.jpg"
 # and an own theme of a built-in's name is copied from, not the built-in
 mkdir -p "$OWN/night"
 manifest night "My Night" >"$OWN/night/theme.json"
