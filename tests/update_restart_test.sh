@@ -75,6 +75,7 @@ ok "post: the reload brings back reload and errors as the user set them (no forc
 ok "post: a desktop that read its config is no longer paused" test ! -e "$A/simurvan-paused"
 ok "post: a replaced compositor reads no config it predates" lacks "$t/calls" "^sigB (reload|eval)"
 ok "post: the replaced compositor is marked for a restart, in its own instance dir" test -e "$B/simurvan-desktop-stale"
+ok "post: the replaced compositor's pause is now its stale mark's (nothing resumes it)" test ! -e "$B/simurvan-paused"
 ok "post: the mark is not the whole login's (a new Hyprland is not replaced)" test ! -e "$t/run/$me/simurvan-desktop-stale"
 ok "post: the shell is marked stale" test -e "$t/run/$me/simurvan-shell-stale"
 
@@ -124,18 +125,25 @@ rm -f "$t/run/$me/simurvan-shell-stale"
 # --resume: a desktop still paused once pacman is done (the transaction
 # failed before its post hook) reads its config again, once.
 : >"$t/calls"
-: >"$B/simurvan-paused"
+: >"$A/simurvan-paused"
 : >"$t/db.lck"
-HYPRLAND_INSTANCE_SIGNATURE=sigB bash "$AFTER" --resume &
+HYPRLAND_INSTANCE_SIGNATURE=sigA bash "$AFTER" --resume &
 pr=$!
 sleep 0.3
 ok "resume: not while pacman holds its lock" test ! -s "$t/calls"
 rm -f "$t/db.lck"
 wait "$pr"
-ok "resume: the paused desktop reads its config again" has "$t/calls" "sigB reload"
-ok "resume: and is no longer paused" test ! -e "$B/simurvan-paused"
-HYPRLAND_INSTANCE_SIGNATURE=sigB bash "$AFTER" --resume
+ok "resume: the paused desktop reads its config again" has "$t/calls" "sigA reload"
+ok "resume: and is no longer paused" test ! -e "$A/simurvan-paused"
+HYPRLAND_INSTANCE_SIGNATURE=sigA bash "$AFTER" --resume
 ok "resume: not paused, nothing" test "$(wc -l <"$t/calls")" -eq 1
+# A replaced Hyprland is never read again, even if a paused mark is left
+# beside its stale mark (review on #411).
+: >"$t/calls"
+: >"$B/simurvan-paused"
+HYPRLAND_INSTANCE_SIGNATURE=sigB bash "$AFTER" --resume
+ok "resume: a replaced desktop reads no config it predates" test ! -s "$t/calls"
+rm -f "$B/simurvan-paused"
 
 # Never blocks pacman (review on #411): a lock file the user made a pipe,
 # a desktop that never answers, many desktops: all bounded, a clean end.

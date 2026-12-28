@@ -80,7 +80,9 @@ The causes, each seen in how the session meets a transaction:
    `simurvan-paused`; `shell-after-update --resume` waits for pacman's
    lock to go and, if the mark is still there (the post hook never ran or
    the desktop did not answer it), reads the config once (bounded) and
-   drops the mark.
+   drops the mark. Never a replaced Hyprland: the post hook swaps its
+   paused mark for the stale one, and `--resume` leaves any instance with
+   `simurvan-desktop-stale` alone.
 
 ## Consequences
 

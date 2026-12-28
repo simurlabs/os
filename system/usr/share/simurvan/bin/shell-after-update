@@ -11,6 +11,7 @@
 # its instance dir) once pacman is done: the post hook never ran (the
 # transaction failed) or the desktop did not answer it. It reads its
 # config once (bounded), which brings back its reload and errors as set.
+# Never a Hyprland whose binary was replaced (simurvan-desktop-stale).
 set -u
 LOCK=${SIMURVAN_LOCK:-/var/lib/pacman/db.lck}
 CLI=${SIMURVAN_CLI:-simurvan}
@@ -34,9 +35,12 @@ if [[ ${1:-} == --resume ]]; then
     sig=${HYPRLAND_INSTANCE_SIGNATURE:-}
     [[ -n $sig && $sig != */* ]] || exit 0
     paused=$dir/hypr/$sig/simurvan-paused
-    [[ -e $paused ]] || exit 0
+    # A Hyprland whose binary was replaced is never read again: it waits,
+    # paused, for its restart.
+    replaced=$dir/hypr/$sig/simurvan-desktop-stale
+    [[ -e $paused && ! -e $replaced ]] || exit 0
     idle || exit 0
-    [[ -e $paused ]] || exit 0
+    [[ -e $paused && ! -e $replaced ]] || exit 0
     if timeout -k 1 5 "$HYPRCTL" reload >/dev/null 2>&1; then
         rm -f -- "$paused"
     fi

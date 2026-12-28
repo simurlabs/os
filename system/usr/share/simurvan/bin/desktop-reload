@@ -87,7 +87,10 @@ for sock in "$RUN"/*/hypr/*/.socket.sock; do
         continue
     fi
     if replaced "$dir"; then
+        # Stays paused until the restart; its stale mark says so, and the
+        # paused mark goes so nothing resumes (reads config into) it.
         mark "$uid" "$user" "$dir/simurvan-desktop-stale"
+        unmark "$uid" "$user" "$dir/simurvan-paused"
     elif as "$uid" "$user" "$sig" reload; then
         # The reload read the config again: reload and errors are back
         # as the user set them (a value set by eval does not outlive it).
