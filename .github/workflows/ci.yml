@@ -743,7 +743,7 @@ jobs:
     timeout-minutes: 20
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     steps:
-      - run: pacman -Syu --noconfirm --needed qt6-declarative quickshell git xorg-server-xvfb mesa python
+      - run: pacman -Syu --noconfirm --needed qt6-declarative quickshell git xorg-server-xvfb mesa python sway
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -774,7 +774,8 @@ jobs:
       - name: The Bluetooth search runs as it should
         run: bash tests/shell_bt_search_test.sh
       # ADR 0359: every panel page built as the panel builds it (a URL from
-      # panels/), offscreen, three starts: each Ready, no "is not a type".
+      # panels/), in a headless sway, three starts: each Ready, no "is not
+      # a type".
       # A fact, not a time: it gates pull requests too.
       - name: Every panel page finds its own widgets
         run: SECTION_TYPES_LIVE=1 bash tests/shell_section_types_test.sh

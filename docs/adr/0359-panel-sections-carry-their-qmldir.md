@@ -61,7 +61,8 @@ main held it. Fault 2 was red on #415 itself.
    `tests/shell_section_types_test.sh` checks the files (above) in the
    Shell job, and in the Quickshell job builds every page in `Ui.pages`
    exactly as the panel does (a probe in `panels/`, the same
-   `Qt.resolvedUrl`), offscreen, three starts: each page Ready, no
+   `Qt.resolvedUrl`), in a headless sway (the Display page opens a
+   layer-shell window, which offscreen Qt cannot), three starts: each page Ready, no
    "is not a type".
 4. **SH-12's checkout carries every helper build-packages.sh runs from
    it**, read from the script (`"$ROOT/packaging/<x>.sh"`), as a real

@@ -17,11 +17,13 @@
 #     qmldir files reach the machine; CI holds the menu's QML error check
 #     on pull requests too (it once rode inside a timing step that a pull
 #     request lets fail, which is how this reached main).
-#  2. Live (SECTION_TYPES_LIVE=1, needs quickshell): a copy of the shell
-#     whose panels/ holds a probe that builds every page in Ui.pages
-#     exactly as Panel.qml does (Qt.resolvedUrl from panels/), started
-#     offscreen SECTION_TYPES_RUNS times (3): every page must be Ready
-#     and the log must have no "is not a type" from a panel.
+#  2. Live (SECTION_TYPES_LIVE=1, needs quickshell and sway): a copy of
+#     the shell whose panels/ holds a probe that builds every page in
+#     Ui.pages exactly as Panel.qml does (Qt.resolvedUrl from panels/),
+#     in a headless sway as on a machine (a page may open a layer-shell
+#     window of its own, which offscreen Qt cannot: the Display page's
+#     overlay), started SECTION_TYPES_RUNS times (3): every page must be
+#     Ready and the log must have no "is not a type" from a panel.
 #
 #   tests/shell_section_types_test.sh
 set -uo pipefail
@@ -92,10 +94,25 @@ ok "the files: a qmldir in every panel section, and CI gates the errors" $?
 
 # ---- 2. Live
 if [[ ${SECTION_TYPES_LIVE:-0} == 1 ]]; then
-    command -v qs >/dev/null || { echo "missing: qs"; exit 1; }
+    for t in qs sway; do command -v "$t" >/dev/null || { echo "missing: $t"; exit 1; }; done
     work=$(mktemp -d)
-    qs=
-    trap 'kill "$qs" 2>/dev/null; rm -rf -- "$work"' EXIT
+    qs=""
+    sway=""
+    trap 'kill "$qs" "$sway" 2>/dev/null; rm -rf -- "$work"' EXIT
+    export XDG_RUNTIME_DIR=$work/run
+    install -d -m700 "$XDG_RUNTIME_DIR"
+    printf 'output HEADLESS-1 resolution 1920x1080\n' >"$work/sway.conf"
+    WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
+        sway --unsupported-gpu -c "$work/sway.conf" >"$work/sway.log" 2>&1 &
+    sway=$!
+    sock=
+    for _ in $(seq 1 50); do
+        sock=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -name 'wayland-*' ! -name '*.lock' -print -quit)
+        [[ -n $sock ]] && break
+        sleep 0.2
+    done
+    [[ -n $sock ]] || { cat "$work/sway.log"; echo "sway did not start"; exit 1; }
+    export WAYLAND_DISPLAY=${sock##*/}
     cp -r -- "$ROOT/shell" "$work/shell"
     pages=$(sed -n 's/.*readonly property var pages: \[\(.*\)\]$/\1/p' "$ROOT/shell/services/Ui.qml")
     [[ -n $pages ]] || { echo "cannot read Ui.pages"; exit 1; }
@@ -153,11 +170,10 @@ ShellRoot {
 QML
     npages=$(tr ',' '\n' <<<"$pages" | grep -c '"')
     for run in $(seq 1 "${SECTION_TYPES_RUNS:-3}"); do
-        export HOME=$work/home-$run XDG_RUNTIME_DIR=$work/run-$run XDG_STATE_HOME=$work/state-$run
-        install -d -m700 "$XDG_RUNTIME_DIR"
+        export HOME=$work/home-$run XDG_STATE_HOME=$work/state-$run
         mkdir -p "$HOME" "$XDG_STATE_HOME"
         log=$work/qs-$run.log
-        QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software qs -p "$work/shell" --no-duplicate >"$log" 2>&1 &
+        QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software qs -p "$work/shell" --no-duplicate >"$log" 2>&1 &
         qs=$!
         for _ in $(seq 1 150); do
             grep -q 'section-probe: done' "$log" && break
@@ -167,7 +183,7 @@ QML
         kill "$qs" 2>/dev/null
         wait "$qs" 2>/dev/null
         qs=
-        ready=$(grep -c 'section-probe: [a-z]* ready$' "$log")
+        ready=$(grep -c 'section-probe: [a-z]* ready' "$log")
         if grep -q 'section-probe: done' "$log" && [[ $ready == "$npages" ]]; then
             ok "run $run: every panel page built Ready ($ready of $npages)" 0
         else
