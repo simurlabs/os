@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (the moving wallpaper costs what it shows; ADR 0363)
+- Porcelain's moving background now draws 4 frames a second and Lapis's 10 (Night stays at 15): their motion is slow enough that the extra frames moved nothing you could see. The intros still play at 15.
+- The moving background freezes once windows cover 85 % of the screen (it used to need 97 %, which one tiled window under the bar never reached), so a desktop in use no longer keeps redrawing it behind your windows.
+- The picture under a moving background is no longer drawn while the moving background covers it, and the lock screen's still is tried at most 5 times if it cannot be saved.
+- New: `/usr/share/simurvan/bin/motion-bench` measures what the moving background costs on your machine (GPU busy, watts, the shell's CPU), moving against still, 30 s each, and puts your setting back after.
+
 ### Added (themes finished; ADR 0357)
 - The lock screen shows your theme's own still frame, blurred and dimmed: the frame of Night's, Porcelain's or Lapis's moving background, else the theme's picture, else its colour. `simurvan theme still` makes it by hand.
 - The moving background stops while the screen is locked.

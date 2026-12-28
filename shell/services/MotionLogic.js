@@ -64,10 +64,33 @@ function coverage(rects, w, h) {
     return Math.min(1, sum / (w * h));
 }
 
-// Covered: a fullscreen window, or windows over at least 97 % of it.
+// Covered: a fullscreen window, or windows over at least 85 % of it
+// (ADR 0363). One tiled window under the bar leaves only the bar's strip
+// and the gaps (about 92 % of a 1080p screen covered), which is no picture
+// worth drawing every frame; at 97 % that desktop never froze.
+var COVERED_AT = 0.85;
 function covered(fullscreen, rects, w, h) {
-    return !!fullscreen || coverage(rects, w, h) >= 0.97;
+    return !!fullscreen || coverage(rects, w, h) >= COVERED_AT;
 }
+
+// Frames a second for the Timer (ADR 0363): a loop at its own fps (the
+// decision's), the intro at 15 at least, since it moves fast (Chini's ink
+// draws out at about 560 px a second) while its loop barely moves. On
+// battery (slowed) the battery fps holds in the intro too.
+function paceFps(fps, introDone, slowed) {
+    const f = fps > 0 ? fps : 15;
+    return introDone || slowed ? f : Math.max(f, 15);
+}
+
+// A layer drawn at the screen's own size only adds a pass (the shader
+// draws straight into the window then).
+function useLayer(scale) {
+    return scale < 1;
+}
+
+// The still's grab is tried this many times, then given up: a cache that
+// cannot be written must not keep a full-size shader under the live one.
+var STILL_TRIES = 5;
 
 // A picture's stem as films are named for it (background.rs
 // picture_stem): "/x/wallpapers/1-forest.jpg" and "/x/forest.jpg" are "forest".

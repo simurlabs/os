@@ -29,6 +29,8 @@ Singleton {
 
     readonly property bool onBattery: Status.battery !== null && Status.battery !== undefined && !Status.plugged
     readonly property var batteryPercent: (Status.battery && typeof Status.battery.percent === "number") ? Status.battery.percent : null
+    // The battery rules slow it (5 fps at a third, the intro too).
+    readonly property bool slowed: root.onBattery && root.reduceOnBattery
     readonly property bool powerSaver: Status.powerProfile === "power-saver"
     // Idle from the moment hypridle dims the screen (240 s, hypridle.conf);
     // the lock and the screen off come after it.
@@ -73,7 +75,7 @@ Singleton {
     }
 
     // A fullscreen window on the screen's workspace, or windows over at
-    // least 97 % of it (MotionLogic.covered).
+    // least 85 % of it (MotionLogic.covered, ADR 0363).
     function covered(screen) {
         const mon = screen ? Hyprland.monitorFor(screen) : null;
         const ws = mon ? mon.activeWorkspace : null;

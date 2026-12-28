@@ -8,9 +8,12 @@ import "../services/MotionLogic.js" as Logic
 // which stay under it as the still: a shader of Simurvan's own, built to
 // .qsb at package time, or a film of the theme's own. It is drawn only
 // when Motion says so for this screen, at its frames a second (a Timer
-// writes the time, so the shell never draws at the monitor's rate) and
-// its share of the resolution (layer.textureSize), and it comes in with
-// the theme's intro on login and on a theme switch. Anything that fails
+// writes the time, so the shell never draws at the monitor's rate; the
+// loop at the theme's own, the intro at 15 at least, ADR 0363) and its
+// share of the resolution (layer.textureSize), and it comes in with
+// the theme's intro on login and on a theme switch. Once it covers the
+// screen the picture under it is not drawn (ADR 0363): each frame then
+// costs the shader's own pixels and one pass to the screen. Anything that fails
 // (no .qsb, no GPU path, no QtMultimedia, a film that does not play)
 // hides it: the colour and the picture under it are the fallback.
 Item {
@@ -27,6 +30,9 @@ Item {
     readonly property bool still: root.decision.mode === "still"
     // Seen: what is drawn here, either moving or its still frame.
     readonly property bool drawn: (shaderLoader.ready || filmLoader.ready) && root.kind !== "still"
+    // Opaque over the whole screen, faded in: the picture and the colour
+    // under it need not be drawn (Wallpaper.qml, ADR 0363).
+    readonly property bool covering: root.drawn && root.opacity === 1
     visible: root.drawn
     opacity: root.drawn ? 1 : 0
     Behavior on opacity {
@@ -101,7 +107,7 @@ Item {
 
     Timer {
         id: pacing
-        interval: Math.round(1000 / Math.max(1, root.decision.fps || 15))
+        interval: Math.round(1000 / Logic.paceFps(root.decision.fps, root.introDone, Motion.slowed))
         repeat: true
         running: root.visible && root.moving && root.kind === "shader" && shaderLoader.ready
         onRunningChanged: root.lastTick = Date.now()
@@ -111,16 +117,18 @@ Item {
             root.lastTick = now;
             if (!root.introDone)
                 root.introElapsed += Math.min(dt, 0.25);
-            root.time = Logic.advance(root.time, dt, root.speed, root.period, root.introDone, root.decision.fps || 15);
+            root.time = Logic.advance(root.time, dt, root.speed, root.period, root.introDone, Logic.paceFps(root.decision.fps, root.introDone, Motion.slowed));
         }
     }
 
     // Drawn into a layer at a share of the screen, upscaled smoothly: the
     // art is soft, so half the size costs a quarter and looks the same.
+    // At the screen's own size there is no layer: it would only add a
+    // pass (ADR 0363). The shader then draws straight into the window.
     Item {
         id: canvas
         anchors.fill: parent
-        layer.enabled: root.kind === "shader" && shaderLoader.ready
+        layer.enabled: root.kind === "shader" && shaderLoader.ready && Logic.useLayer(root.drawScale)
         layer.smooth: true
         layer.textureSize: Qt.size(Math.max(1, Math.round(root.width * root.drawScale)), Math.max(1, Math.round(root.height * root.drawScale)))
 
@@ -131,7 +139,7 @@ Item {
             asynchronous: true
             readonly property bool ready: status === Loader.Ready && item !== null && item.status === ShaderEffect.Compiled
             sourceComponent: Look {
-                res: canvas.layer.textureSize
+                res: canvas.layer.enabled ? canvas.layer.textureSize : Qt.size(canvas.width, canvas.height)
                 time: root.time
                 intro: Logic.introAt(root.introElapsed, root.introSeconds)
             }
@@ -167,7 +175,12 @@ Item {
     readonly property string stillFile: Logic.stillFile(root.stillDir, root.themeName, root.width, root.height)
     property string grabbed: ""
     property bool grabbing: false
-    readonly property bool shooting: shaderLoader.ready && root.themeName !== "" && root.width > 0 && root.grabbed !== root.stillFile
+    // Tries for this file; a cache that cannot be written gives up after
+    // Logic.STILL_TRIES, so the full-size shot never stays under the live
+    // layer, drawn again with every frame (ADR 0363).
+    property int grabTries: 0
+    onStillFileChanged: root.grabTries = 0
+    readonly property bool shooting: shaderLoader.ready && root.themeName !== "" && root.width > 0 && root.grabbed !== root.stillFile && root.grabTries < Logic.STILL_TRIES
     // Makes the folder (FileView makes the path it writes).
     FileView {
         id: keep
@@ -190,6 +203,7 @@ Item {
         if (root.grabbing || !shot || shot.status !== ShaderEffect.Compiled)
             return;
         const file = root.stillFile;
+        root.grabTries += 1;
         root.grabbing = true;
         keep.setText("");
         const asked = shot.grabToImage(r => {
