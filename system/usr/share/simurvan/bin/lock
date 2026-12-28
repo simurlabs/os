@@ -135,8 +135,10 @@ mark() { # mark locked|open
 still() {
     command -v -- "$STILL_CMD" >/dev/null 2>&1 || return 0
     # KILL half a second after the TERM, so a still that ignores TERM
-    # never holds the lock screen back (review on #416).
-    timeout --kill-after=0.5 -- "$STILL_WAIT" "$STILL_CMD" theme still --quiet </dev/null >/dev/null 2>&1 || true
+    # never holds the lock screen back (review on #416); without the
+    # guard's lock (fd 9), so nothing it leaves running can hold it and
+    # turn the next lock away.
+    timeout --kill-after=0.5 -- "$STILL_WAIT" "$STILL_CMD" theme still --quiet </dev/null >/dev/null 2>&1 9>&- || true
 }
 remember() {
     [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || return 0
