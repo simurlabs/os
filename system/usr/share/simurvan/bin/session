@@ -192,10 +192,12 @@ lock_state_open() {
     [[ -n ${XDG_RUNTIME_DIR:-} && -d $XDG_RUNTIME_DIR ]] || return 0
     local run=$XDG_RUNTIME_DIR/simurvan
     [[ -d $run ]] || mkdir -m 0700 -- "$run" 2>/dev/null || return 0
-    if [[ -e $run/lock-guard ]] && ! flock -n "$run/lock-guard" true 2>/dev/null; then
-        return 0
-    fi
-    printf 'open\n' >"$run/lock-state.tmp" 2>/dev/null && mv -f -- "$run/lock-state.tmp" "$run/lock-state"
+    # Holding the guard's lock through the write (review on #416), so a
+    # guard starting meanwhile in another session writes "locked" after.
+    {
+        flock -n 9 || return 0
+        printf 'open\n' >"$run/lock-state.tmp" && mv -f -- "$run/lock-state.tmp" "$run/lock-state"
+    } 9>"$run/lock-guard" 2>/dev/null
 }
 lock_state_open
 

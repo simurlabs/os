@@ -92,13 +92,19 @@ fn whole_png(p: &Path, want: Option<(u32, u32)>) -> Option<image::DynamicImage> 
     }
 }
 
+/// The bytes of a frame or picture as they were read and checked, and the
+/// time its file had then.
+type Checked = (Vec<u8>, String);
+
 /// The most bytes a cached frame or a picture may hold when it is read.
 const MAX_BYTES: u64 = 256 * 1024 * 1024;
 
 /// The bytes of the regular file `p`, opened without following a link and
 /// read once, at most [`MAX_BYTES`]: what is checked is what is kept, so a
 /// file rewritten in place after the look cannot slip half into the still.
-fn read_once(p: &Path) -> Option<Vec<u8>> {
+/// The bytes, with when the file last changed as its handle said before
+/// they were read (the stamp keeps that time, never a later look).
+fn read_once(p: &Path) -> Option<Checked> {
     use std::io::Read as _;
     use std::os::unix::fs::OpenOptionsExt as _;
     let f = std::fs::OpenOptions::new()
@@ -106,20 +112,22 @@ fn read_once(p: &Path) -> Option<Vec<u8>> {
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
         .open(p)
         .ok()?;
-    if !f.metadata().ok()?.is_file() {
+    let meta = f.metadata().ok()?;
+    if !meta.is_file() {
         return None;
     }
+    let when = nanos(meta.modified().ok());
     let mut bytes = Vec::new();
     f.take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
-    (bytes.len() as u64 <= MAX_BYTES).then_some(bytes)
+    (bytes.len() as u64 <= MAX_BYTES).then_some((bytes, when))
 }
 
 /// The bytes of the PNG at `p`, read once ([`read_once`]), when they
 /// decode whole to `want` pixels.
-fn whole_png_bytes(p: &Path, want: (u32, u32)) -> Option<Vec<u8>> {
-    let bytes = read_once(p)?;
+fn whole_png_bytes(p: &Path, want: (u32, u32)) -> Option<Checked> {
+    let (bytes, when) = read_once(p)?;
     let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?;
-    (img.width() == want.0 && img.height() == want.1).then_some(bytes)
+    (img.width() == want.0 && img.height() == want.1).then_some((bytes, when))
 }
 
 /// The size a PNG's header gives, when `p` is a regular file that is one.
@@ -139,7 +147,7 @@ fn png_size(p: &Path) -> Option<(u32, u32)> {
 /// The largest whole cached still of `theme` in `cache`, with the bytes
 /// that were checked; with `whole` false, the largest by its name alone,
 /// unread (the cheap look before a lock, compared with the stamp).
-fn best_cached(cache: &Path, theme: &str, whole: bool) -> Option<(PathBuf, Option<Vec<u8>>)> {
+fn best_cached(cache: &Path, theme: &str, whole: bool) -> Option<(PathBuf, Option<Checked>)> {
     let mut sizes: Vec<(u64, PathBuf, (u32, u32))> = std::fs::read_dir(cache)
         .ok()?
         .flatten()
@@ -164,13 +172,13 @@ fn best_cached(cache: &Path, theme: &str, whole: bool) -> Option<(PathBuf, Optio
 /// module's list). A cached frame counts only while the theme is drawn by
 /// a shader, so a theme that changed to a still or a film never shows an
 /// old frame.
-pub(crate) fn choose(t: &Theme, cache: Option<&Path>) -> (Source, Option<Vec<u8>>) {
+pub(crate) fn choose(t: &Theme, cache: Option<&Path>) -> (Source, Option<Checked>) {
     choose_as(t, cache, true)
 }
 
 /// [`choose`]; with `whole` false a cached frame or the picture is taken
 /// by its name, unread.
-fn choose_as(t: &Theme, cache: Option<&Path>, whole: bool) -> (Source, Option<Vec<u8>>) {
+fn choose_as(t: &Theme, cache: Option<&Path>, whole: bool) -> (Source, Option<Checked>) {
     if matches!(background::plan(t).kind, Kind::Shader { .. })
         && let Some((found, bytes)) = cache.and_then(|c| best_cached(c, &t.name, whole))
     {
@@ -181,7 +189,7 @@ fn choose_as(t: &Theme, cache: Option<&Path>, whole: bool) -> (Source, Option<Ve
             if std::fs::metadata(&p).is_ok_and(|m| m.is_file()) {
                 return (Source::Picture(p), None);
             }
-        } else if let Some(bytes) = read_once(&p).filter(|b| picture_ok(b)) {
+        } else if let Some(bytes) = read_once(&p).filter(|(b, _)| picture_ok(b)) {
             return (Source::Picture(p), Some(bytes));
         }
     }
@@ -197,15 +205,16 @@ fn picture_ok(bytes: &[u8]) -> bool {
         .is_some_and(|(w, h)| w > 0 && h > 0 && w <= MAX_SIDE && h <= MAX_SIDE)
 }
 
-/// When the file at `p` last changed, in nanoseconds since the epoch (0
-/// when it cannot be read).
-fn changed(p: &Path) -> String {
-    std::fs::metadata(p)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+/// A file time in nanoseconds since the epoch (0 when unknown).
+fn nanos(t: Option<std::time::SystemTime>) -> String {
+    t.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_nanos())
         .to_string()
+}
+
+/// When the file at `p` last changed ([`nanos`]).
+fn changed(p: &Path) -> String {
+    nanos(std::fs::metadata(p).and_then(|m| m.modified()).ok())
 }
 
 /// A source as the stamp keeps it: what it is and when its file last
@@ -231,12 +240,15 @@ fn file_of(source: &Source) -> Option<&Path> {
 /// Both are kept (review on #416): the cheap look alone missed a change to
 /// a smaller frame or the picture used when the largest was cut short; the
 /// used one alone would read a cut frame again at every lock.
-fn stamp(theme: &str, quick: &Source, used: &Source) -> String {
+fn stamp(theme: &str, quick: &Source, used: &Source, read_at: Option<&str>) -> String {
+    // The time the used file had when its bytes were read (review on
+    // #416): a frame finished after the read is a change the next ask sees.
+    let used_changed = file_of(used).map(|p| read_at.map_or_else(|| changed(p), str::to_owned));
     serde_json::json!({
         "theme": theme,
         "quick": key(quick),
         "used": file_of(used).map(|p| p.display().to_string()),
-        "used_changed": file_of(used).map(changed),
+        "used_changed": used_changed,
     })
     .to_string()
 }
@@ -333,16 +345,18 @@ pub(crate) fn refresh(
         });
     }
     let (mut source, checked) = choose(t, cache);
-    let bytes = match png_of(&source, checked.as_deref()) {
+    let mut read_at = checked.as_ref().map(|(_, when)| when.clone());
+    let bytes = match png_of(&source, checked.as_ref().map(|(b, _)| b.as_slice())) {
         Ok(b) => b,
         Err(why) => {
             eprintln!("warning: {why}; the lock screen shows the theme's colour");
             source = Source::Colour(t.colors.base);
+            read_at = None;
             png_of(&source, None)?
         }
     };
     write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    let kept = stamp(&t.name, &quick, &source);
+    let kept = stamp(&t.name, &quick, &source, read_at.as_deref());
     write(&stamp_path, kept.as_bytes()).map_err(|e| format!("{}: {e}", stamp_path.display()))?;
     Ok(Made {
         path,
@@ -469,7 +483,10 @@ mod tests {
         assert_eq!(source, Source::Cached(frame.clone()));
         // The shell starts writing the frame again, in place.
         std::fs::write(&frame, &whole[..whole.len() / 3]).unwrap();
-        assert_eq!(png_of(&source, bytes.as_deref()).unwrap(), whole);
+        assert_eq!(
+            png_of(&source, bytes.as_ref().map(|(b, _)| b.as_slice())).unwrap(),
+            whole
+        );
     }
 
     /// review on #416: the stamp holds the time of the bytes that were
