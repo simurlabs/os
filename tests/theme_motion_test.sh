@@ -304,7 +304,21 @@ check "  ... CPU share from clock ticks" bash -c 'source "$1"; test "$(cpu_share
 check "  ... the settings restored after a run (fake sysfs, 1 s)" bash -c '
     XDG_CONFIG_HOME=$1/cfg MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=1 MOTION_BENCH_SETTLE=0 "$2" >"$1/out" 2>&1
     grep -qx "{\"motion\":\"moving\",\"reduce_on_battery\":false}" "$1/cfg/simurvan/wallpaper.json" && grep -q "moving" "$1/out" && grep -q "still" "$1/out"' _ "$bh" "$BENCH"
+# Greptile on #421: the settings are only ever written as the person, never
+# through a link, and never without a backup made first.
+check "  ... never runs as root (only --watts reads RAPL through sudo)" bash -c 'grep -q "if ((EUID == 0)); then" "$1" && grep -q "sudo -n cat -- \"\$1\"" "$1" && ! grep -q "sudo -E" "$1"' _ "$BENCH"
+printf 'mine\n' >"$bh/target.json"
+mkdir -p "$bh/lcfg/simurvan"
+ln -s "$bh/target.json" "$bh/lcfg/simurvan/wallpaper.json"
+check "  ... a settings file that is a link is refused, its target untouched" bash -c '
+    ! XDG_CONFIG_HOME=$1/lcfg MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=1 MOTION_BENCH_SETTLE=0 "$2" >/dev/null 2>&1 && test "$(cat "$1/target.json")" = mine' _ "$bh" "$BENCH"
+check "  ... no backup, no run: the settings untouched" bash -c '
+    ! TMPDIR=$1/none XDG_CONFIG_HOME=$1/cfg MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=1 MOTION_BENCH_SETTLE=0 "$2" >/dev/null 2>&1 &&
+    grep -qx "{\"motion\":\"moving\",\"reduce_on_battery\":false}" "$1/cfg/simurvan/wallpaper.json"' _ "$bh" "$BENCH"
 rm -rf -- "$bh"
+# Greptile on #421: the picture comes back at once when the moving layer
+# goes (its fade is only for its first decode, not for being uncovered).
+check "the picture's fade does not follow the cover" grep -q 'opacity: win.shown && win.picture !== "" && status === Image.Ready ? 1 : 0' "$WP"
 
 echo "theme motion: $PASS passed, $FAIL failed"
 ((FAIL == 0))
