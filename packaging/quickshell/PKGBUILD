@@ -14,16 +14,23 @@
 # apart. Moving the snapshot to another Qt means a new pkgrel here
 # (Packages refuses to republish a version with other contents).
 #
-# One patch of Simurvan's (ADR 0327), side-by-side.patch: the polkit
+# Two patches of Simurvan's. ADR 0327, side-by-side.patch: the polkit
 # agent reads a fingerprint in a conversation of its own while the
 # password is asked for, the first to succeed wins (AuthFlow's
 # readerActive, readerMessage, readerIsError, readerStopped). With no
 # reader it is one conversation, as before. Its plan, sidebyside.hpp, is
 # tested alone by tests/quickshell_side_by_side_test.sh.
+#
+# ADR 0364, hyprland-ipc-no-update-groups.patch: the Hyprland IPC toplevel
+# and monitor set their properties one by one, never in a property update
+# group, whose end calls an observer a replaced QML binding had already
+# destroyed ("pure virtual method called"; the bar binds Hyprland
+# toplevels). Upstream Quickshell issues #1110 and #1145, open. Checked
+# against the tag by tests/quickshell_hyprland_ipc_test.sh.
 
 pkgname=quickshell
 pkgver=0.3.2
-pkgrel=1.3
+pkgrel=1.4
 # The exact Qt this build links against: "qt6-base=6.12.1" (any pkgrel),
 # read when makepkg reads this file, after the build dependencies are in.
 _qt() {
@@ -70,13 +77,16 @@ makedepends=(cli11
 # same commit for good (4f508be500dea6e5732cc3d50382a0048b17e7b1). Its sum
 # is makepkg's for a tag: sha256 of `git archive --format tar v0.3.2`.
 source=("$pkgname::git+$url.git#tag=v$pkgver"
-        side-by-side.patch)
+        side-by-side.patch
+        hyprland-ipc-no-update-groups.patch)
 sha256sums=('eeef0482d592600f02d62b92f06656022ec8f1d86cfadd575fc76d222b93f4e8'
-            'd82267dfa113714e41371dbe35c0275a5ce84604fc08c1e284572a7929c4be17')
+            'd82267dfa113714e41371dbe35c0275a5ce84604fc08c1e284572a7929c4be17'
+            '085ab9b1ef9bc4e2ba57d1e4cd51413b5eb5f7e799762004339a3e24720780fc')
 
 prepare() {
 	cd "$pkgname" || return 1
 	patch -Np1 --no-backup-if-mismatch -i ../side-by-side.patch
+	patch -Np1 --fuzz=0 --no-backup-if-mismatch -i ../hyprland-ipc-no-update-groups.patch
 }
 
 
