@@ -307,6 +307,22 @@ else
     echo "SKIP shellcheck not here (the Shell job runs it)"
 fi
 bh=$(mktemp -d)
+# Greptile on #421: the bench's checks must not read the screens of the
+# machine they run on. A stand-in hyprctl that shows only a screen no
+# fake report names (DP-9) is first on PATH for every check below, as on
+# a developer's machine; the checks name their screens themselves.
+mkdir -p "$bh/fakebin"
+printf 'DP-9\n' >"$bh/hypr-screens"
+cat >"$bh/fakebin/hyprctl" <<'HYPR'
+#!/bin/sh
+[ "$1 $2" = "monitors -j" ] || exit 1
+sep=""
+printf '['
+for n in $(cat "$HYPR_SCREENS"); do printf '%s{"id": 0, "name": "%s"}' "$sep" "$n"; sep=", "; done
+printf ']\n'
+HYPR
+chmod 0755 "$bh/fakebin/hyprctl"
+export PATH="$bh/fakebin:$PATH" HYPR_SCREENS="$bh/hypr-screens"
 mkdir -p "$bh/cfg/simurvan"
 printf '{"motion":"moving","reduce_on_battery":false}\n' >"$bh/cfg/simurvan/wallpaper.json"
 # The bench refuses root (Greptile on #421), and CI's Arch job runs as
@@ -445,7 +461,7 @@ check "  ... but it is while Hyprland shows that screen" bash -c 'source "$1"; v
 st HDMI-A-1 '{"screen":"HDMI-A-1","mode":"gone","ticking":false}'
 check "  ... a report marked gone is not read" bash -c 'source "$1"; v=$(MOTION_STATE=$2 motion_verdict still 0); test "${v%% *}" = ok && ! grep -q HDMI <<<"$v"' _ "$BENCH" "$sd"
 rm -f "$sd/HDMI-A-1.json"
-check "  ... the screens from hyprctl monitors -j" bash -c 'source "$1"; hyprctl() { printf "[{\"id\": 0, \"name\": \"eDP-1\", \"description\": \"x\"}, {\"id\": 1, \"name\": \"DP-2\"}]\n"; }; test "$(screens_now | tr "\n" " ")" = "eDP-1 DP-2 "' _ "$BENCH"
+check "  ... the screens from hyprctl monitors -j" bash -c 'source "$1"; unset MOTION_BENCH_SCREENS; hyprctl() { printf "[{\"id\": 0, \"name\": \"eDP-1\", \"description\": \"x\"}, {\"id\": 1, \"name\": \"DP-2\"}]\n"; }; test "$(screens_now | tr "\n" " ")" = "eDP-1 DP-2 "' _ "$BENCH"
 # Greptile on #421: a pause and a restart within one half (a fullscreen
 # window opened and closed) rewrites the report, so a report written
 # after the half's start marks its row INVALID.
@@ -453,6 +469,18 @@ st eDP-1 "$mv_ok"
 check "  ... a report rewritten during the half is named" bash -c 'source "$1"; t=$(( $(date +%s%3N) - 5000 )); test "$(MOTION_STATE=$2 changed_since "$t")" = eDP-1' _ "$BENCH" "$sd"
 check "  ... one written before it is not" bash -c 'source "$1"; t=$(( $(date +%s%3N) + 5000 )); test -z "$(MOTION_STATE=$2 changed_since "$t")"' _ "$BENCH" "$sd"
 check "  ... a half whose report changed is INVALID" grep -q 'its state changed during the half' "$BENCH"
+# Greptile on #421: a screen unplugged during a half changes what the GPU
+# draws, so its report (marked gone as it goes, or no longer shown by
+# Hyprland) still counts as a change; only the verdict skips it.
+st eDP-1 "$mv_ok"
+touch -d '2000-01-01' "$sd/eDP-1.json"
+st HDMI-A-1 '{"screen":"HDMI-A-1","mode":"gone","ticking":false}'
+check "  ... a screen marked gone during the half is named" bash -c 'source "$1"; t=$(( $(date +%s%3N) - 5000 )); test "$(MOTION_BENCH_SCREENS=eDP-1 MOTION_STATE=$2 changed_since "$t")" = HDMI-A-1' _ "$BENCH" "$sd"
+st HDMI-A-1 "${mv_ok//eDP-1/HDMI-A-1}"
+check "  ... and one written during it that Hyprland no longer shows" bash -c 'source "$1"; t=$(( $(date +%s%3N) - 5000 )); test "$(MOTION_BENCH_SCREENS=eDP-1 MOTION_STATE=$2 changed_since "$t")" = HDMI-A-1' _ "$BENCH" "$sd"
+check "  ... while the verdict reads only the screens shown" bash -c 'source "$1"; v=$(MOTION_BENCH_SCREENS=eDP-1 MOTION_STATE=$2 motion_verdict moving 0); test "${v%% *}" = ok && ! grep -q HDMI <<<"$v"' _ "$BENCH" "$sd"
+rm -f "$sd/HDMI-A-1.json"
+st eDP-1 "$mv_ok"
 mkdir -p "$bh/icfg/simurvan"
 printf '{"motion":"moving"}\n' >"$bh/icfg/simurvan/wallpaper.json"
 own
@@ -464,6 +492,28 @@ check "  ... a run whose report is rewritten mid-half prints INVALID, exit 3, se
     XDG_CONFIG_HOME=$1/icfg MOTION_STATE=$s MOTION_BENCH_SINCE=0 MOTION_BENCH_SCREENS=eDP-1 MOTION_BENCH_WAIT=2 MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=1 MOTION_BENCH_SETTLE=0 "$2" >"$1/iout" 2>&1
     r=$?; wait
     ((r == 3)) && grep -q "INVALID: the moving half" "$1/iout" && grep -qx "{\"motion\":\"moving\"}" "$1/icfg/simurvan/wallpaper.json"' _ "$bh" "$BENCH"
+# A stand-in shell writes the report only when the setting changes; a
+# screen goes from Hyprland's list during the moving half and no report
+# says so (a shell that did not mark it gone): still INVALID.
+own
+check "  ... a run whose screens change mid-half (no report written) prints INVALID, exit 3, settings back" "${AS[@]}" bash -c '
+    s=$1/sstate; mkdir -p "$s"
+    printf "eDP-1 HDMI-A-1\n" >"$1/scr"
+    shell() { local was="" m
+        while :; do
+            m=$(grep -o "\"motion\":\"[a-z]*\"" "$1/icfg/simurvan/wallpaper.json" 2>/dev/null | cut -d\" -f4)
+            if [[ -n $m && $m != "$was" ]]; then
+                if [[ $m == moving ]]; then t=true; else t=false; fi
+                printf "{\"screen\":\"eDP-1\",\"kind\":\"shader\",\"mode\":\"%s\",\"ticking\":%s}\n" "$m" "$t" >"$s/eDP-1.json"
+                was=$m
+            fi
+            sleep 0.05
+        done; }
+    shell "$1" & sh=$!
+    ( sleep 1; printf "eDP-1\n" >"$1/scr" ) &
+    HYPR_SCREENS=$1/scr XDG_CONFIG_HOME=$1/icfg MOTION_STATE=$s MOTION_BENCH_SINCE=0 MOTION_BENCH_WAIT=2 MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=2 MOTION_BENCH_SETTLE=0 "$2" >"$1/sout" 2>&1
+    r=$?; kill "$sh"; wait
+    ((r == 3)) && grep -q "INVALID: the moving half" "$1/sout" && grep -q "screens changed" "$1/sout" && grep -qx "{\"motion\":\"moving\"}" "$1/icfg/simurvan/wallpaper.json"' _ "$bh" "$BENCH"
 # A whole run against a report that says frozen: stopped, non-zero, no
 # rows, settings put back.
 mkdir -p "$bh/vcfg/simurvan"
