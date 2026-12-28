@@ -251,14 +251,25 @@ Item {
             locked_or_idle: i.locked_or_idle
         });
     }
+    // Written at once (a few bytes on the runtime tmpfs), so the last one,
+    // "gone" when the screen's wallpaper goes, is not left to an event loop
+    // that may end first (Greptile on #421).
     FileView {
         id: reporter
         path: root.runtimeDir !== "" && root.screenName !== "" ? root.runtimeDir + "/simurvan/motion/" + root.screenName + ".json" : ""
         printErrors: false
+        blockWrites: true
     }
+    property bool gone: false
     function writeReport() {
-        if (reporter.path !== "")
+        if (reporter.path !== "" && !root.gone)
             reporter.setText(root.report + "\n");
     }
+    function writeGone() {
+        root.gone = true;
+        if (reporter.path !== "")
+            reporter.setText(JSON.stringify({ screen: root.screenName, mode: "gone", ticking: false }) + "\n");
+    }
     onReportChanged: root.writeReport()
+    Component.onDestruction: root.writeGone()
 }

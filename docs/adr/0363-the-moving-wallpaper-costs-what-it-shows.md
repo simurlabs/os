@@ -150,7 +150,12 @@ Considered and not done:
    the half's end. A moving half where nothing ticks, or a still half
    where a Timer still ticks, stops the run with the reason and no rows;
    one that changed during the half prints its rows marked INVALID and
-   exits 3. Reports older than the running shell are not read. A shell
+   exits 3, and so does one whose report was rewritten during the half
+   (a pause and a restart, such as a fullscreen window opened and closed,
+   which the end check alone would miss; Greptile on #421). Reports older
+   than the running shell are not read, nor one marked gone (a screen's
+   wallpaper writes "gone" as it goes, synchronously) or of a screen
+   `hyprctl monitors` no longer shows (Greptile on #421). A shell
    that reports nothing (main, before this) gives rows marked UNVERIFIED.
    Under the rows it says that igpu_busy is rc6, not render load, and
    asks for intel-gpu-tools (`intel_gpu_top`, with
@@ -192,8 +197,8 @@ written on change.
 - A cache that cannot be written gives no still for the lock after 5
   tries in one session (the lock falls back as ADR 0357 says).
 - `$XDG_RUNTIME_DIR/simurvan/motion/` holds one small file per screen
-  (a screen unplugged leaves its file until logout; the bench reads only
-  files newer than the running shell).
+  (an unplugged screen's says "gone"; the bench reads only files newer
+  than the running shell, of screens Hyprland shows).
 
 ## Not checked
 

@@ -250,14 +250,48 @@ shell_since() {
     done
     printf '%s\n' "$newest"
 }
+# screens_now -> the screens Hyprland shows now, one name a line, or
+# nothing when it cannot be asked (then every report is read).
+screens_now() {
+    if [[ -n ${MOTION_BENCH_SCREENS+x} ]]; then
+        tr ' ' '\n' <<<"$MOTION_BENCH_SCREENS" | grep -v '^$'
+        return 0
+    fi
+    command -v hyprctl >/dev/null || return 0
+    hyprctl monitors -j 2>/dev/null | grep -oE '"name":[[:space:]]*"[^"]*"' | sed -E 's/.*"([^"]*)"$/\1/'
+}
+# report_files SINCE -> the reports to read: written since the running
+# shell started, not marked gone (a screen's wallpaper marks its report
+# when it goes), and of a screen Hyprland still shows (Greptile on #421).
+report_files() {
+    local since=${1:-0} f name screens
+    screens=$(screens_now)
+    for f in "$MOTION_STATE"/*.json; do
+        [[ -f $f ]] || continue
+        (($(stat -c %Y -- "$f" 2>/dev/null || echo 0) >= since)) || continue
+        [[ $(jget "$f" mode) == gone ]] && continue
+        name=$(jget "$f" screen)
+        [[ -n $screens ]] && ! grep -qxF -- "$name" <<<"$screens" && continue
+        printf '%s\n' "$f"
+    done
+}
+# changed_since T0_MS [SINCE] -> the screens whose report was written after
+# T0_MS: a pause and a restart within a half (a fullscreen window opened
+# and closed) rewrite it, and the end check alone would not see it
+# (Greptile on #421).
+changed_since() {
+    local t0=$1 f m
+    while IFS= read -r f; do
+        m=$(date -r "$f" +%s%3N 2>/dev/null) || continue
+        ((m > t0)) && jget "$f" screen
+    done < <(report_files "${2:-0}")
+}
 # motion_verdict moving|still SINCE -> "ok|wrong|unverified <why>": whether
 # the shell's reports (no older than SINCE) say the wallpaper is what the
 # half set. Moving: at least one screen ticking; still: none.
 motion_verdict() {
     local want=$1 since=${2:-0} f name mode tick ok=() off=()
-    for f in "$MOTION_STATE"/*.json; do
-        [[ -f $f ]] || continue
-        (($(stat -c %Y -- "$f" 2>/dev/null || echo 0) >= since)) || continue
+    while IFS= read -r f; do
         name=$(jget "$f" screen)
         mode=$(jget "$f" mode)
         tick=$(jget "$f" ticking)
@@ -266,7 +300,7 @@ motion_verdict() {
         else
             if [[ $mode != moving && $tick == false ]]; then ok+=("$name"); else off+=("$name: $mode, its Timer still ticking"); fi
         fi
-    done
+    done < <(report_files "$since")
     if ((${#ok[@]} + ${#off[@]} == 0)); then
         echo "unverified the shell reported nothing (older than ADR 0363, or not running)"
         return 0
@@ -401,10 +435,15 @@ main() {
             *) echo "  $1: ${v#* }" ;;
         esac
         sleep "$SETTLE"
+        local t0 changed
+        t0=$(now_ms)
         row=$(measure "$1")
         v=$(motion_verdict "$1" "$since")
+        changed=$(changed_since "$t0" "$since" | tr '\n' ' ')
         if [[ ${v%% *} == wrong ]]; then
             invalid+=("the $1 half did not stay $1 (${v#* }): its row is not the $1 wallpaper's")
+        elif [[ -n $changed ]]; then
+            invalid+=("the $1 half: its state changed during the half on ${changed% } (a pause, a window, the battery): its row mixes states")
         fi
         if ! untouched; then
             return 1
