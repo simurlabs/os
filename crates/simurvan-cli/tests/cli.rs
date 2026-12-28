@@ -1477,13 +1477,17 @@ fn theme_new_keeps_the_picture_and_a_theme_of_seeds_works() {
         .unwrap();
     let o = simurvan_in(config, &["theme", "check", "grove"]);
     assert_eq!(String::from_utf8_lossy(&o.stdout), "grove: ok\n");
-    // ADR 0357: the lock screen names the person's still, and the still
-    // made for this theme is its picture.
+    // ADR 0357: before a still is made, the lock screen shows the picture;
+    // once it is, the person's still, and the still made for this theme is
+    // its picture.
     let o = simurvan_in(config, &["theme", "render", "hyprlock", "--theme", "grove"]);
     assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
-    let still = config.join(".state/simurvan/still.png");
-    let want = format!("$simurvan_wallpaper = {}\n", still.display());
+    let want = format!(
+        "$simurvan_wallpaper = {}\n",
+        grove.join("wallpapers/1-grove.jpg").display()
+    );
     assert!(String::from_utf8_lossy(&o.stdout).contains(&want));
+    let still = config.join(".state/simurvan/still.png");
     let o = simurvan_in(config, &["theme", "still", "--theme", "grove"]);
     assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
     assert_eq!(
@@ -1492,6 +1496,9 @@ fn theme_new_keeps_the_picture_and_a_theme_of_seeds_works() {
     );
     let img = image::open(&still).unwrap();
     assert_eq!((img.width(), img.height()), (48, 27));
+    let o = simurvan_in(config, &["theme", "render", "hyprlock", "--theme", "grove"]);
+    let want = format!("$simurvan_wallpaper = {}\n", still.display());
+    assert!(String::from_utf8_lossy(&o.stdout).contains(&want));
 
     let o = simurvan_in(
         config,

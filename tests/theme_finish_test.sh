@@ -91,6 +91,24 @@ wait "$gpid" 2>/dev/null
 check "lock-state says open after the guard is ended by a signal" grep -qx open "$run/simurvan/lock-state"
 pkill -f "$bin/hyprlock" 2>/dev/null || true
 
+# review on #416: the session writes "open" before the shell starts (a
+# watch on a file missing at the shell's start sees nothing), and keeps a
+# lock screen's word while a guard holds its lock.
+SESSION=$ROOT/system/usr/share/simurvan/bin/session
+check "the session says open before Hyprland and the shell start" bash -c '
+    w=$(grep -n "^lock_state_open$" "$1" | cut -d: -f1)
+    h=$(grep -n "^run=(Hyprland)" "$1" | cut -d: -f1)
+    [[ -n $w && -n $h && $w -lt $h ]]' _ "$SESSION"
+fn=$(sed -n '/^lock_state_open() {/,/^}/p' "$SESSION")
+rm -rf "$run/simurvan"
+( eval "$fn"; XDG_RUNTIME_DIR=$run lock_state_open )
+check "a new session's lock-state is open" grep -qx open "$run/simurvan/lock-state"
+printf 'locked\n' >"$run/simurvan/lock-state"
+( exec 9>"$run/simurvan/lock-guard"; flock -n 9; eval "$fn"; XDG_RUNTIME_DIR=$run lock_state_open )
+check "a guard holding its lock keeps its word" grep -qx locked "$run/simurvan/lock-state"
+( eval "$fn"; XDG_RUNTIME_DIR=$run lock_state_open )
+check "a locked left by a killed guard is cleared at login" grep -qx open "$run/simurvan/lock-state"
+
 # ---- 2. Motion stops when the session locks ----------------------------
 motion=$(<"$MOTION")
 check "Motion reads lock-state from the runtime directory" has "$motion" '"/simurvan/lock-state"'
@@ -138,6 +156,15 @@ if [[ -x $BIN ]]; then
     "$BIN" theme apply --theme night >/dev/null 2>&1
     lockconf=$XDG_CONFIG_HOME/hypr/simurvan-hyprlock-theme.conf
     check "the lock screen shows the still" grep -qx "\$simurvan_wallpaper = $STILL" "$lockconf"
+    check "theme render says what apply wrote" cmp -s <("$BIN" theme render hyprlock --theme night) "$lockconf"
+    # review on #416: a still that cannot be made: the picture, as before,
+    # and render still says what apply wrote.
+    rm -f "$STILL" "$XDG_STATE_HOME/simurvan/still.json"
+    mkdir -p "$STILL"
+    "$BIN" theme apply --theme lapis >/dev/null 2>&1
+    check "no still: the lock screen shows the picture" bash -c '! grep -q "still.png" "$1"' _ "$lockconf"
+    check "no still: render says what apply wrote" cmp -s <("$BIN" theme render hyprlock --theme lapis) "$lockconf"
+    rmdir "$STILL"
 
     # A theme with films.
     film() { # film <out> <colour> [extra...]
@@ -189,6 +216,8 @@ if [[ -x $BIN ]]; then
         out=$(SIMURVAN_FFMPEG=/nonexistent "$BIN" theme check "$OWN/films" 2>&1)
         check "without ffmpeg: skipped, said plainly: $out" has "$out" "films: skipped: ffmpeg not installed"
         check "without ffmpeg: never gapless" bash -c '! grep -q "films: gapless" <<<"$1"' _ "$out"
+        check "without ffmpeg: never a plain ok (review on #416)" bash -c '! grep -qx "films: ok" <<<"$1"' _ "$out"
+        check "without ffmpeg: the colours are said to pass, alone" has "$out" "films: colours ok"
         film "$OWN/films/loop.mp4" red -f lavfi -i anullsrc=r=8000:cl=mono -shortest -c:a aac
         out=$("$BIN" theme check "$OWN/films" 2>&1)
         rc=$?

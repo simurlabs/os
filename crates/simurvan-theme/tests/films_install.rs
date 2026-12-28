@@ -105,6 +105,10 @@ fn a_film_the_manifest_names_comes_along() {
 fn a_film_with_another_ending_or_body_is_refused() {
     for (rel, bytes, said) in [
         ("intro.avi", MP4, "intro.avi"),
+        // review on #416: the wallpaper finds films by lowercase endings
+        // only, so a capital one would be carried and never played.
+        ("intro.MP4", MP4, "intro.MP4"),
+        ("backgrounds/loops/forest.WebM", MKV, "forest.WebM"),
         ("loop.mov", MP4, "loop.mov"),
         ("backgrounds/loops/Forest.mp4", MP4, "Forest.mp4"),
         ("backgrounds/loops/x/forest.mp4", MP4, "forest.mp4"),
