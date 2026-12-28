@@ -47,6 +47,18 @@ Item {
     property string birdText: ""
     property string giltText: ""
 
+    // grabImage() reads the window as drawn, over its clear colour (white
+    // in qmltestrunner), never an item's own alpha: on white the first
+    // "opaque" pixel was the window itself (#ffffff) and no edge was ever
+    // partly covered (Arch CI on #417). On black a pixel is the mark's one
+    // colour times its coverage, so the brightest pixel is the colour and
+    // dimmer ones are the antialiased edge.
+    Rectangle {
+        anchors.fill: parent
+        color: "#000000"
+        z: -1
+    }
+
     function readArt(name) {
         const x = new XMLHttpRequest();
         x.open("GET", "file://$ROOT/shell/greeter/art/" + name, false);
@@ -63,6 +75,12 @@ Item {
         height: screen.layout.height
         motion: 0
         breathing: false
+        // The day's saffron bird alone, whatever the hour the test runs:
+        // no dawn, dusk or night bird laid over it.
+        wDay: 1
+        wDawn: 0
+        wDusk: 0
+        wNight: 0
     }
     Loader {
         id: tintedLoader
@@ -156,27 +174,39 @@ Item {
             const want = { r: (v >> 16 & 255) / 255, g: (v >> 8 & 255) / 255, b: (v & 255) / 255 };
             return Math.abs(c.r - want.r) <= 2 / 255 && Math.abs(c.g - want.g) <= 2 / 255 && Math.abs(c.b - want.b) <= 2 / 255;
         }
-        // The colour of the first opaque pixel of an Image's own picture.
+        function sum(c) {
+            return c.r + c.g + c.b;
+        }
+        // The colour of a wholly covered pixel of what is drawn at an
+        // Image, on the black backdrop: the brightest one (an edge pixel is
+        // that colour times its coverage, never brighter); null when
+        // nothing is drawn there.
         function opaque(img) {
             const g = grabImage(img);
+            let best = null;
             for (let y = 0; y < g.height; y += 2)
                 for (let x = 0; x < g.width; x += 2) {
                     const c = g.pixel(x, y);
-                    if (c.a > 0.999)
-                        return c;
+                    if (sum(c) > 3 / 255 && (best === null || sum(c) > sum(best)))
+                        best = c;
                 }
-            return null;
+            return best;
         }
-        // Partly covered pixels on the outline: antialiased edges.
+        // Partly covered pixels on the outline (antialiased edges): on
+        // black, pixels between none and all of the full colour.
         function soft(img) {
             const g = grabImage(img);
+            const full = opaque(img);
             let partial = 0, solid = 0;
+            if (full === null)
+                return { partial: 0, solid: 0 };
+            const top = sum(full);
             for (let y = 0; y < g.height; y += 1)
                 for (let x = 0; x < g.width; x += 3) {
-                    const a = g.pixel(x, y).a;
-                    if (a > 0.02 && a < 0.98)
+                    const k = sum(g.pixel(x, y)) / top;
+                    if (k > 0.02 && k < 0.98)
                         partial++;
-                    else if (a >= 0.98)
+                    else if (k >= 0.98)
                         solid++;
                 }
             return { partial: partial, solid: solid };
@@ -262,7 +292,9 @@ Item {
             const l = screen.layout;
             let accent = 0;
             const dpr = Screen.devicePixelRatio;
-            // The picture itself: the bird's box holds the accent.
+            // The picture itself: the cover's bird is held (CoverScene), so
+            // it wears the tint's light over its accent mark (Greptile on
+            // #417): the bird's box holds the light, never the gilt.
             const probe = Qt.createQmlObject('import QtQuick; Image { visible: true; cache: false }', screen);
             probe.source = madePicture.source;
             probe.width = screen.width;
@@ -272,10 +304,10 @@ Item {
             const pic = grabImage(probe);
             for (let y = l.y; y < l.y + l.height; y += 4)
                 for (let x = l.x; x < l.x + l.width; x += 4)
-                    if (near(pic.pixel(x, y), "#7AA2F7"))
+                    if (near(pic.pixel(x, y), "#E4ECFD"))
                         accent++;
             probe.destroy();
-            verify(accent > 20, "the cover's picture holds the tinted bird (" + accent + " samples, ratio " + dpr + ")");
+            verify(accent > 20, "the cover's picture holds the tinted bird, held in its light (" + accent + " samples, ratio " + dpr + ")");
             grabLoader.active = false;
         }
 
