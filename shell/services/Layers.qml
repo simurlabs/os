@@ -26,6 +26,8 @@ Singleton {
 
     readonly property var bar: barSection.value
     readonly property var panels: panelsSection.value
+    // The moving wallpaper's two settings (ADR 0355): motion, reduce_on_battery.
+    readonly property var wallpaper: wallpaperSection.value
     // A waiting write was refused (the user's file is broken or unreadable).
     signal refused(string name)
     // The user's own layer of the bar section, as it is on disk.
@@ -120,4 +122,5 @@ Singleton {
 
     Section { id: barSection; name: "bar" }
     Section { id: panelsSection; name: "panels" }
+    Section { id: wallpaperSection; name: "wallpaper" }
 }

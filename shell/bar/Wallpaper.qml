@@ -56,6 +56,16 @@ PanelWindow {
         sourceSize.height: height
     }
 
+    // The moving wallpaper (ADR 0355) over the picture and the colour,
+    // which stay under it as the still and the fallback.
+    MovingWallpaper {
+        anchors.fill: parent
+        screen: win.modelData
+        picture: win.picture
+        enabled: false
+        visible: win.shown && drawn
+    }
+
     // ADR 0337: a right click on this screen's empty desktop opens its
     // card in the Display panel. Only the right button: every other click
     // on the desktop is the compositor's, as before.

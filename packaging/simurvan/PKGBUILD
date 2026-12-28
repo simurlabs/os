@@ -14,7 +14,8 @@ arch=(x86_64 aarch64)
 url="https://github.com/simurlabs/os"
 license=(GPL-3.0-only)
 depends=(glibc gcc-libs systemd pacman pacman-contrib fakeroot snapper btrfs-progs simurvan-snapshot)
-makedepends=(cargo git)
+# qt6-shadertools: qsb builds the moving wallpapers' shaders (ADR 0355).
+makedepends=(cargo git qt6-shadertools)
 backup=(etc/snapper/filters/simurvan.txt etc/fonts/local.conf etc/pam.d/simurvan-login etc/pam.d/polkit-1)
 install=simurvan.install
 options=(!debug !lto)
@@ -80,5 +81,5 @@ check() {
 
 package() {
     local bin=${SIMURVAN_BIN:-$srcdir/target/release/simurvan}
-    "$(_src)/packaging/stage.sh" "$pkgdir" "$bin"
+    SIMURVAN_REQUIRE_QSB=1 "$(_src)/packaging/stage.sh" "$pkgdir" "$bin"
 }

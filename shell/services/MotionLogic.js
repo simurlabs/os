@@ -1,0 +1,131 @@
+.pragma library
+
+// The moving wallpaper's decisions (ADR 0354, 0355), plain JavaScript so
+// node can run them. decide() is the same function as the Rust
+// `simurvan_theme::motion::decide`: both are held to one table,
+// tests/data/motion_decide.json (crates/simurvan-theme/tests/
+// motion_background.rs and tests/theme_motion_test.sh). Change a rule
+// there, then here and in motion.rs.
+
+// prefs: the theme's `motion` ({ fps, scale, battery_fps, battery_scale,
+// still_below_percent }); input: plain facts, snake_case as in Rust.
+// Returns { mode: "moving", fps, scale } | { mode: "frozen" | "still" | "stopped" }.
+function decide(prefs, input) {
+    const p = prefs || {};
+    const i = input || {};
+    if (i.locked_or_idle)
+        return { mode: "stopped" };
+    if (i.reduced_motion || i.still_chosen || i.power_saver)
+        return { mode: "still" };
+    const batteryRules = !!i.on_battery && !i.battery_full_motion;
+    const pct = i.battery_percent;
+    if (batteryRules && typeof pct === "number" && pct < p.still_below_percent)
+        return { mode: "still" };
+    if (i.covered)
+        return { mode: "frozen" };
+    if (batteryRules)
+        return { mode: "moving", fps: p.battery_fps, scale: p.battery_scale };
+    return { mode: "moving", fps: p.fps, scale: p.scale };
+}
+
+// The theme's motion numbers with Simurvan's defaults for any missing,
+// the fps held to 1–30 (30 at most, Saman 2026-12-28).
+function prefs(m) {
+    const d = { fps: 15, scale: 0.5, battery_fps: 5, battery_scale: 1 / 3, still_below_percent: 20 };
+    const o = Object.assign({}, d, m || {});
+    o.fps = Math.max(1, Math.min(30, o.fps));
+    o.battery_fps = Math.max(1, Math.min(15, o.battery_fps));
+    o.scale = Math.max(0.25, Math.min(1, o.scale));
+    o.battery_scale = Math.max(0.25, Math.min(1, o.battery_scale));
+    return o;
+}
+
+// A film cannot be decoded at 5 frames a second for less: where the
+// battery rules make a shader slow down, a film shows its still instead.
+function forFilm(decision, input) {
+    const i = input || {};
+    if (decision.mode === "moving" && i.on_battery && !i.battery_full_motion)
+        return { mode: "still" };
+    return decision;
+}
+
+// Share of a w×h screen the rectangles ({x, y, w, h}, screen-relative,
+// tiled so they do not overlap) cover, clipped to the screen; 0–1.
+function coverage(rects, w, h) {
+    if (!(w > 0) || !(h > 0) || !rects)
+        return 0;
+    let sum = 0;
+    for (const r of rects) {
+        const x0 = Math.max(0, r.x), y0 = Math.max(0, r.y);
+        const x1 = Math.min(w, r.x + r.w), y1 = Math.min(h, r.y + r.h);
+        if (x1 > x0 && y1 > y0)
+            sum += (x1 - x0) * (y1 - y0);
+    }
+    return Math.min(1, sum / (w * h));
+}
+
+// Covered: a fullscreen window, or windows over at least 97 % of it.
+function covered(fullscreen, rects, w, h) {
+    return !!fullscreen || coverage(rects, w, h) >= 0.97;
+}
+
+// A picture's stem as films are named for it (background.rs
+// picture_stem): "/x/wallpapers/1-forest.jpg" and "/x/forest.jpg" are "forest".
+function stem(path) {
+    if (!path)
+        return "";
+    let f = String(path).split("/").pop();
+    const dot = f.lastIndexOf(".");
+    if (dot > 0)
+        f = f.slice(0, dot);
+    const m = /^([0-9]+)-(.+)$/.exec(f);
+    return m ? m[2] : f;
+}
+
+// The films for the picture shown: that picture's own, else the theme's
+// own; { intro, loop } with "" for none, or null when there is no film.
+function films(background, picture) {
+    const b = background || {};
+    if (b.kind !== "video")
+        return null;
+    const by = b.films_by_stem || {};
+    const s = stem(picture);
+    const pick = (s !== "" && by[s]) ? by[s] : (b.films || {});
+    const intro = pick.intro || "", loop = pick.loop || "";
+    return intro === "" && loop === "" ? null : { intro: intro, loop: loop };
+}
+
+// What the layer draws: "shader", "video" or "still".
+function kind(background, picture) {
+    const b = background || {};
+    if (b.kind === "video")
+        return films(b, picture) ? "video" : "still";
+    if (b.kind === "shader" && typeof b.shader === "string" && b.shader !== "")
+        return "shader";
+    return "still";
+}
+
+// The intro's progress, 0–1, after `elapsed` seconds of an intro of
+// `seconds` (none, or 0 s: done at once).
+function introAt(elapsed, seconds) {
+    if (!(seconds > 0))
+        return 1;
+    return Math.max(0, Math.min(1, elapsed / seconds));
+}
+
+// The next shader time: `dt` seconds of the wall clock later at `speed`;
+// once the intro is over it wraps at the loop's period (every motion is a
+// function of time / period, so the wrap is seamless). A long gap (a
+// suspend) moves at most one frame.
+function advance(time, dt, speed, period, introDone, fps) {
+    const step = Math.min(Math.max(0, dt), 2 / Math.max(1, fps)) * (speed > 0 ? speed : 1);
+    let t = time + step;
+    if (introDone && period > 0)
+        t = t % period;
+    return t;
+}
+
+// The cached still's file: <dir>/<theme>-<W>x<H>.png.
+function stillFile(dir, theme, w, h) {
+    return dir + "/" + theme + "-" + Math.round(w) + "x" + Math.round(h) + ".png";
+}
