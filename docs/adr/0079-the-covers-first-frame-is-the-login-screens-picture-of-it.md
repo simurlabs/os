@@ -70,7 +70,13 @@ cover's own scene rather than the screen.
    The cover drawn and each picture made of it are copies of one rendering:
    a grab of the scene itself differed from it by one in the last bit along
    the track at ratio 2 (Qt's offscreen pass is flipped: the track's quad
-   splits the other way), which the layer removes.
+   splits the other way), which the layer removes. Under a software scene
+   graph there is no layer (`layer.enabled: GraphicsInfo.api !==
+   GraphicsInfo.Software`, as the shell's icons): Qt's software layer draws
+   nothing at a pixel ratio other than 1 (Qt 6.12), so a HiDPI screen drawn
+   in software had a black cover and black pictures of it; QPainter draws
+   the scene and its grab alike without one (ADR 0358, found by
+   `tests/greeter_tint_qml_test.sh` at ratio 2).
 2. **The login screen makes the picture while it waits.** Once its first
    frame is on the screen, on its first screen only, `Greeter.qml` loads
    `CoverGrab.qml`, which grabs two items it never draws (`opacity: 0`):

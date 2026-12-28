@@ -14,6 +14,7 @@ versioning: [SemVer](https://semver.org).
 ### Changed (the login screen wears your theme's accent; ADR 0358)
 - The Simurgh and the password line on the login screen now take the accent colour of the theme you chose; the night background and everything else stay as they were. The Simurgh is still drawn from its vector at your screen's own pixels, sharp at any scale.
 - An accent too dark to see on the night (under 3:1) keeps the saffron Simurgh. With several people, the last one to choose a theme or log in sets it. Nothing from your home is read by the login screen: only the two colours are kept, in `/var/lib/simurvan/greeter-accent/accent.json`.
+- On a high-resolution screen drawn without a graphics driver (software drawing), the first frame after you log in is no longer black: it shows the Simurgh and the night as on every other screen.
 
 ### Fixed (updates reach machines again; the Wi-Fi panel always opens; ADR 0359)
 - The Wi-Fi panel could open empty: one of its parts (the network rows, the band choice or the sign-in card, a different one each time) was not found. Every panel section now lists its own parts, so the page always finds them.

@@ -38,7 +38,12 @@ Item {
     // each picture made of it, are copies of one rendering, the same bytes
     // (a picture made by a grab of the scene itself differs from it by one
     // in the last bit along the track at ratio 2: tests/cover_test.sh).
-    layer.enabled: true
+    // Under a software scene graph there is no layer: Qt's software layer
+    // draws nothing at a pixel ratio other than 1 (Qt 6.12: a HiDPI screen
+    // drawn in software got a black cover and black pictures of it,
+    // tests/greeter_tint_qml_test.sh at ratio 2), and QPainter draws the
+    // scene and its grab alike without one, as the shell's icons do.
+    layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
     layer.smooth: false
 
     Rectangle {
