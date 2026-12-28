@@ -25,6 +25,13 @@ function choice(section) {
     return { date: date, hours: hours };
 }
 
+// The choice shown: one made but not yet written (a click while the
+// user's file is still being read waits for it, ADR 0353) wins over the
+// layers', so a second click moves on from the first.
+function current(wanted, fromLayers) {
+    return wanted ? { date: !!wanted.date, hours: wanted.hours === 12 ? 12 : 24 } : fromLayers;
+}
+
 // The older "clock" key as a Qt time format, only while "clock_hours" is
 // not set and it is not one of the two this file draws: a format someone
 // wrote by hand keeps working. "" when this file draws the time.

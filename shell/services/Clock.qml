@@ -21,7 +21,21 @@ Singleton {
     // The bar's clock (ADR 0353): whether the date shows, and 24 or 12
     // hours, from the bar section's layers (ADR 0028); a middle click on
     // the clock or the menu's Bar page changes it.
-    readonly property var choice: ClockFormat.choice(Layers.bar)
+    readonly property var fromLayers: ClockFormat.choice(Layers.bar)
+    // A choice made but not yet in the layers (its write waits for the
+    // user file's first read): shown at once, and what the next click
+    // moves on from. Let go once the layers change (the write landed, or
+    // the file was edited) or the write is refused.
+    property var wanted: null
+    onFromLayersChanged: root.wanted = null
+    Connections {
+        target: Layers
+        function onRefused(name) {
+            if (name === "bar")
+                root.wanted = null;
+        }
+    }
+    readonly property var choice: ClockFormat.current(root.wanted, root.fromLayers)
     // An older hand-written "clock" Qt format, kept until a choice is made.
     readonly property string custom: ClockFormat.customFormat(Layers.bar)
     readonly property string time: custom !== "" ? Qt.formatTime(now, custom) : ClockFormat.time(now, choice)
@@ -29,6 +43,9 @@ Singleton {
     readonly property var widest: custom !== "" ? [time] : ClockFormat.widest(choice)
     // Kept in the user's layer of the bar section, every other key kept.
     function setChoice(c) {
+        root.wanted = ClockFormat.current(c, root.fromLayers);
+        // Each write carries the whole choice, so the last one waiting is
+        // the one kept.
         Layers.write("bar", u => ClockFormat.saved(u, c));
     }
     function cycle() {

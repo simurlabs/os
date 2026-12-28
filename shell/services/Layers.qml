@@ -26,6 +26,8 @@ Singleton {
 
     readonly property var bar: barSection.value
     readonly property var panels: panelsSection.value
+    // A waiting write was refused (the user's file is broken or unreadable).
+    signal refused(string name)
     // The user's own layer of the bar section, as it is on disk.
     readonly property var barUser: barSection.user.data
 
@@ -54,6 +56,7 @@ Singleton {
                 console.warn("simurvan:", s.user.path, "is there but could not be read as JSON; not writing over it");
                 s.pending = null;
                 ok = false;
+                root.refused(s.name);
                 continue;
             }
             const data = s.pending(s.user.data);
