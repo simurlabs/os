@@ -472,6 +472,34 @@ mod tests {
         assert_eq!(png_of(&source, bytes.as_deref()).unwrap(), whole);
     }
 
+    /// review on #416: the stamp holds the time of the bytes that were
+    /// read; a frame the shell finishes while the still is being written
+    /// is taken at the next ask, never stamped as already there.
+    #[test]
+    fn a_frame_finished_while_the_still_is_written_is_taken_next() {
+        let t = theme("night");
+        let cache = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let frame = cache.path().join("night-64x36.png");
+        png(&frame, 64, 36, [1, 2, 3]);
+        let once = std::cell::Cell::new(false);
+        let racing = |p: &Path, b: &[u8]| {
+            if p.ends_with(STILL) && !once.replace(true) {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                png(&frame, 64, 36, [90, 90, 90]);
+            }
+            atomic(p, b)
+        };
+        refresh(&t, Some(cache.path()), state.path(), &racing).unwrap();
+        let next = refresh(&t, Some(cache.path()), state.path(), &atomic).unwrap();
+        assert!(
+            next.written,
+            "the finished frame was stamped as already there"
+        );
+        let img = whole_png(&next.path, Some((64, 36))).unwrap();
+        assert_eq!(img.to_rgb8().get_pixel(0, 0).0, [90, 90, 90]);
+    }
+
     /// review on #416: when the largest frame is cut short and a smaller
     /// one is the still, a new smaller frame is still noticed.
     #[test]

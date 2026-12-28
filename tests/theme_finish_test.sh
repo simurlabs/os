@@ -129,6 +129,8 @@ printf 'locked\n' >"$run/simurvan/lock-state"
 check "a guard holding its lock keeps its word" grep -qx locked "$run/simurvan/lock-state"
 ( eval "$fn"; XDG_RUNTIME_DIR=$run lock_state_open )
 check "a locked left by a killed guard is cleared at login" grep -qx open "$run/simurvan/lock-state"
+check "the session writes open holding the guard's lock (review on #416)" \
+    bash -c 'sed -n "/^lock_state_open() {/,/^}/p" "$1" | grep -q "9>\"\$run/lock-guard\""' _ "$SESSION"
 
 # ---- 2. Motion stops when the session locks ----------------------------
 motion=$(<"$MOTION")
