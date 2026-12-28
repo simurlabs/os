@@ -1,0 +1,22 @@
+# Simurvan (ADR 0351): before a transaction replaces the desktop's files
+# (Simurvan's Hyprland config, the shell, Hyprland, Quickshell or Qt),
+# every running Hyprland stops reloading by itself and hides config
+# errors, so a reload between two replaced files shows nothing. The hook
+# 92-simurvan-desktop-reload brings both back after the transaction.
+
+[Trigger]
+Type = Path
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Target = usr/share/simurvan/hypr/*
+Target = usr/share/simurvan/shell/*
+Target = usr/bin/Hyprland
+Target = usr/bin/quickshell
+Target = usr/lib/qt6/*
+Target = usr/lib/libQt6*
+
+[Action]
+Description = Pausing the desktops' config reload (Simurvan)...
+When = PreTransaction
+Exec = /usr/share/simurvan/bin/desktop-reload --pause

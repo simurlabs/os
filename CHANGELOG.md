@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (A clean restart after an update; ADR 0351)
+- No Quickshell or Hyprland error shows during or after an update: Hyprland no longer reloads half way through the transaction, the shell no longer reloads files pacman is still replacing, and the shell starts again exactly once after the transaction, from the Updates panel, a terminal or pacman alike, including after a new Quickshell or Qt. When Hyprland itself was upgraded the running desktop is left alone and the panel and update window ask calmly for a restart. The update hooks can never hold or fail a pacman transaction (every step is time-bounded, a desktop that does not answer is skipped), a Hyprland setting you keep in `user.lua` survives the update, and a desktop left paused by a failed transaction is resumed (ADR 0351).
+
 ### Changed (The Bluetooth page searches on its own; ADR 0349)
 - Opening the Bluetooth page starts looking for devices by itself and closing it stops; there is no key or button for it. It waits while Bluetooth is off or a device pairs, starts when Bluetooth turns on, starts again if the adapter stops looking on its own or turns a start down, closing the page while Bluetooth is off no longer stops the next opening from searching, a search another program starts is never stopped, and switching to another Bluetooth adapter searches on the new one (ADR 0349).
 - Nearby is a plain list: each device's icon and name, a click to connect, and one "Searching…" line while it looks; the hints and the count of unnamed devices are gone (ADR 0349).

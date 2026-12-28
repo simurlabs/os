@@ -59,7 +59,7 @@ PanelWindow {
             })))
     readonly property var leaving: Updates.packages.filter(p => p.dropped)
     readonly property int count: Updates.packages.length + Updates.also.length
-    readonly property string phase: Updates.updating ? "running" : Updates.finished ? (Updates.runReboot !== "" ? "restart" : "done") : "ready"
+    readonly property string phase: Updates.updating ? "running" : Updates.finished ? (Updates.runReboot !== "" || (Updates.restart && Updates.rebootWhy === "desktop") ? "restart" : "done") : "ready"
 
     // The desktop, dimmed: one thing to look at.
     Rectangle {

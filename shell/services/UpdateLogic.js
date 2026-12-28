@@ -82,6 +82,8 @@ function rebootLine(why) {
         return "The processor's new microcode loads at the next start.";
     case "graphics":
         return "The new graphics driver starts after a restart.";
+    case "desktop":
+        return "The new desktop starts after a restart.";
     default:
         return "";
     }

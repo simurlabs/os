@@ -212,6 +212,12 @@ ShellRoot {
     // What the bar draws, and the notification server, from the start: the
     // bar's first frame needs them (ADR 0333).
     Component.onCompleted: {
+        // ADR 0351: the installed shell never reloads its files by itself.
+        // pacman replaces them one at a time; a reload between two finds
+        // a type missing and shows an error. After an update the shell
+        // starts again once, on every new file (shell-after-update).
+        if (Quickshell.shellDir.startsWith("/usr/"))
+            Quickshell.watchFiles = false;
         Theme.ready;
         Status.online;
         Layers.bar;
