@@ -74,7 +74,11 @@ every package could be read from without starting a program.
    in that file (its other lines kept), `pacman-repo` on pacman.conf
    (ADR 0240 switches the section on), `pacman -Sy`, then the index.
    Refused with nothing changed while a pacman holds its lock, and on
-   aarch64. If `pacman-repo` fails, the file is put back.
+   aarch64. If `pacman-repo` fails, the file is put back. `-Sy` with no
+   upgrade is safe here because every Arch repository reads the same
+   dated snapshot (ADR 0012): core and extra come back as they were, and
+   only multilib's database is new. If the sync fails, the section stays
+   on and the next update syncs it.
 7. **yay, wired like the own packages (ADR 0236).** `packaging/yay/
    PKGBUILD` builds the tagged release v13.1.1 from its tarball, pinned
    by SHA-256, with upstream's Makefile (PIE, `-trimpath`, libalpm through

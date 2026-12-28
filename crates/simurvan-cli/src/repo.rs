@@ -417,6 +417,9 @@ fn write_whole(at: &Path, text: &str) -> Result<(), String> {
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
     let tmp = dir.join(format!(".{name}.{}", std::process::id()));
+    // One left by a run of the same number that was stopped (the hook's
+    // timeout) is ours to replace.
+    let _ = std::fs::remove_file(&tmp);
     let done = (|| {
         let mut f = std::fs::OpenOptions::new()
             .write(true)
