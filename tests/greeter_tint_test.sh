@@ -88,7 +88,6 @@ run_apply() {
         PUB_LOG=$work/pub.log SIMURVAN_PKEXEC=$work/pkexec SIMURVAN_GREETER_ACCENT_HELPER=$work/helper \
         SIMURVAN_GREETER_ACCENT_DIR=$work/pub "$BIN" theme apply --theme "$1" >/dev/null 2>&1
 }
-wait_log() { for _ in $(seq 1 50); do [[ -s $work/pub.log ]] && return 0; sleep 0.1; done; return 1; }
 run_apply night
 check "theme apply asks the helper through pkexec, without an agent" bash -c '
     for _ in $(seq 1 50); do [[ -s $1 ]] && break; sleep 0.1; done
@@ -99,7 +98,7 @@ accent=$(sed -n 3p "$work/pub.log" 2>/dev/null)
 : >"$work/pub.log"
 run_apply night
 sleep 0.5
-check "the record already says it: nothing is asked" bash -c '[[ ! -s $1 ]]' "$work/pub.log"
+check "the record already says it: nothing is asked" bash -c '[[ ! -s $1 ]]' _ "$work/pub.log"
 check "no helper installed: nothing is asked" bash -c '
     HOME=$2 XDG_CONFIG_HOME=$2/.config XDG_STATE_HOME=$2/.local/state XDG_DATA_HOME=$2/.local/share PUB_LOG=$3 \
     SIMURVAN_PKEXEC=$4 SIMURVAN_GREETER_ACCENT_HELPER=$5/missing SIMURVAN_GREETER_ACCENT_DIR=$5/empty \
