@@ -37,7 +37,7 @@ Item {
     property string giltMark: "art/gilt.svg"
     // Both scenes whole (a tinted halo is painted a moment after it loads).
     readonly property bool ready: wholeScene.ready && stripScene.ready
-    readonly property string key: H.coverKey(screenWidth, screenHeight, ratio)
+    readonly property string key: H.coverKey(screenWidth, screenHeight, ratio, tint)
 
     // ok: both written under their part- names; parts and finals: the
     // renames to do, in order (the cover first, the strip last).

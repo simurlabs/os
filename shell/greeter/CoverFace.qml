@@ -46,7 +46,7 @@ Item {
     // worn now (a theme changed before logout): drawn instead.
     property bool stale: false
 
-    readonly property var files: H.coverFiles(dir, H.coverKey(screenWidth, screenHeight, ratio))
+    readonly property var files: H.coverFiles(dir, H.coverKey(screenWidth, screenHeight, ratio, tint))
     readonly property var pixels: H.coverPixels(screenWidth, screenHeight, ratio)
     readonly property var row: H.stripRect(screenWidth, Z.layout(screenWidth, screenHeight))
     readonly property bool shown: primary && !stale && picture.status === Image.Ready && strip.status === Image.Ready

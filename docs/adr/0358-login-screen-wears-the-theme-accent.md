@@ -121,7 +121,11 @@ something a person's choice set.
    cover reads the record again (the login screen never does), so a theme
    changed during the session is the colour the cover fades in with and
    the next login screen wears; the login-time pictures, made in the old
-   tint, are then not shown and the cover is drawn. `Handoff.js coverArt`
+   tint, are then not shown and the cover is drawn. A tinted picture's name also
+   carries its accent (`Handoff.coverKey(..., tint)`, `-7AA2F7`), so a pair
+   an earlier login screen left in `/run/simurvan/cover` in another tint
+   (that directory is emptied only when greetd starts) is never taken for
+   this one; untinted names are as before. `Handoff.js coverArt`
    now also hashes `Line.qml`.
 
 ## Consequences
