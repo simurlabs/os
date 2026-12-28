@@ -969,6 +969,13 @@ impl Theme {
             t.pictures.retain(|x| *x != first);
             t.pictures.insert(0, first);
         }
+        // A still with no path is the base colour (ADR 0354), whatever
+        // pictures the folder holds.
+        if let Some(manifest::Background::Still { path: None }) =
+            t.manifest.as_ref().map(|m| &m.background)
+        {
+            t.pictures.clear();
+        }
         let preview = folder.join("preview.png");
         if std::fs::symlink_metadata(&preview).is_ok_and(|m| m.is_file()) {
             t.preview = Some(preview.display().to_string());
@@ -1037,6 +1044,7 @@ pub fn resolve(name: &str) -> Option<Result<Resolved, ThemeError>> {
 /// earlier name too), with the reason the person's was not used. A broken
 /// theme of one's own that no built-in stands behind is an error.
 pub fn resolve_in(own: Option<&Path>, name: &str) -> Option<Result<Resolved, ThemeError>> {
+    let name = canonical(name);
     let mine = own.and_then(|d| own_in(d, name));
     let builtin_too = is_builtin(name);
     let why = match mine {

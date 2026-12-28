@@ -273,25 +273,32 @@ impl Reader {
     }
 }
 
-/// `MAJOR.MINOR.PATCH`, each a number without a leading zero, with an
-/// optional `-prerelease` of lowercase letters, digits and dots.
+/// A `SemVer` 2.0.0 version: `MAJOR.MINOR.PATCH`, each a number without a
+/// leading zero, then an optional `-pre.release` (dot-separated, each
+/// part letters, digits or `-`, a numeric part without a leading zero) and
+/// an optional `+build.meta` (dot-separated, letters, digits or `-`).
 pub fn version_ok(v: &str) -> bool {
-    let (core, pre) = v.split_once('-').map_or((v, None), |(c, p)| (c, Some(p)));
-    let parts: Vec<&str> = core.split('.').collect();
-    let num = |p: &&str| {
+    if v.len() > 64 {
+        return false;
+    }
+    let (rest, build) = v.split_once('+').map_or((v, None), |(r, b)| (r, Some(b)));
+    let (core, pre) = rest
+        .split_once('-')
+        .map_or((rest, None), |(c, p)| (c, Some(p)));
+    let numeric = |p: &str| {
         !p.is_empty()
-            && p.len() <= 6
             && p.chars().all(|c| c.is_ascii_digit())
             && (p.len() == 1 || !p.starts_with('0'))
     };
+    let ident = |p: &str| !p.is_empty() && p.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    let parts: Vec<&str> = core.split('.').collect();
     parts.len() == 3
-        && parts.iter().all(num)
+        && parts.iter().all(|p| numeric(p))
         && pre.is_none_or(|p| {
-            !p.is_empty()
-                && p.len() <= 16
-                && p.chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '.')
+            p.split('.')
+                .all(|id| ident(id) && (!id.chars().all(|c| c.is_ascii_digit()) || numeric(id)))
         })
+        && build.is_none_or(|b| b.split('.').all(ident))
 }
 
 /// A still picture's path: `wallpapers/<n>-<name>.jpg` inside the folder.
@@ -335,8 +342,9 @@ pub fn parse(text: &str) -> Result<Manifest, Vec<FieldError>> {
             format!("must be {SCHEMA}; this Simurvan reads theme.json schema {SCHEMA}"),
         ),
     }
+    let name_given = o.contains_key("name");
     let name = r.string(o, "name", "name").unwrap_or_default().to_owned();
-    if !name.is_empty() && !safe::name_ok(&name) {
+    if name_given && !safe::name_ok(&name) {
         r.err(
             "name",
             "must be a lowercase letter, then lowercase letters, digits or single dashes (at most 32)",
@@ -346,7 +354,7 @@ pub fn parse(text: &str) -> Result<Manifest, Vec<FieldError>> {
         .string(o, "display_name", "display_name")
         .unwrap_or_default()
         .to_owned();
-    if !display_name.is_empty()
+    if o.contains_key("display_name")
         && let Err(why) = safe::words_ok(&display_name, safe::MAX_DISPLAY_NAME)
     {
         r.err("display_name", why);
@@ -355,7 +363,7 @@ pub fn parse(text: &str) -> Result<Manifest, Vec<FieldError>> {
         .string(o, "version", "version")
         .unwrap_or_default()
         .to_owned();
-    if !version.is_empty() && !version_ok(&version) {
+    if o.contains_key("version") && !version_ok(&version) {
         r.err(
             "version",
             "must be a version like 1.0.0 (MAJOR.MINOR.PATCH)",
@@ -365,7 +373,7 @@ pub fn parse(text: &str) -> Result<Manifest, Vec<FieldError>> {
         .string(o, "author", "author")
         .unwrap_or_default()
         .to_owned();
-    if !author.is_empty()
+    if o.contains_key("author")
         && let Err(why) = safe::words_ok(&author, MAX_AUTHOR)
     {
         r.err("author", why);

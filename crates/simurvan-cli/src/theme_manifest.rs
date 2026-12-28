@@ -158,31 +158,14 @@ pub fn new_grown(
         Ok(d) => d,
         Err(code) => return code,
     };
-    let folder = dir.join(name);
-    if std::fs::symlink_metadata(&folder).is_ok()
-        || std::fs::symlink_metadata(dir.join(format!("{name}.toml"))).is_ok()
-    {
-        return fail(
-            EXIT_USAGE,
-            format!(
-                "{} is there already; change it, or choose another name",
-                folder.display()
-            ),
-        );
-    }
-    let path = folder.join(MANIFEST_FILE);
-    let written = std::fs::create_dir_all(&dir)
-        .and_then(|()| std::fs::create_dir(&folder))
-        .and_then(|()| {
-            std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&path)
-        })
-        .and_then(|mut f| std::io::Write::write_all(&mut f, m.to_json().as_bytes()));
-    if let Err(e) = written {
-        return fail(EXIT_IO, format!("{}: {e}", path.display()));
-    }
+    let text = m.to_json();
+    let path = match place(&dir, name, &|folder| {
+        std::fs::write(folder.join(MANIFEST_FILE), &text)
+            .map_err(|e| format!("{MANIFEST_FILE}: {e}"))
+    }) {
+        Ok(folder) => folder.join(MANIFEST_FILE),
+        Err(code) => return code,
+    };
     match emit(&format!(
         "{}\nAccent {}, grown and checked; wear it with `simurvan theme set {name}`.\n",
         path.display(),
@@ -208,6 +191,54 @@ fn name_in(src: &Path) -> Result<String, String> {
     Theme::from_toml_str(&text)
         .map(|t| t.name)
         .map_err(|e| format!("{}: {e}", toml.display()))
+}
+
+/// A new theme folder `<dir>/<name>/`, made whole or not at all
+/// (ADR 0354): refused when a theme of that name is there (a folder or a
+/// single `<name>.toml`), filled by `fill` in a staging folder beside it,
+/// then renamed into place in one step. On any failure nothing is left.
+///
+/// # Errors
+/// The exit code, the reason said on stderr.
+pub fn place(
+    dir: &Path,
+    name: &str,
+    fill: &dyn Fn(&Path) -> Result<(), String>,
+) -> Result<PathBuf, ExitCode> {
+    let target = dir.join(name);
+    for there in [target.clone(), dir.join(format!("{name}.toml"))] {
+        if std::fs::symlink_metadata(&there).is_ok() {
+            return Err(fail(
+                EXIT_USAGE,
+                format!(
+                    "{} is there already; change it, `simurvan theme remove {name}`, or choose another name",
+                    there.display()
+                ),
+            ));
+        }
+    }
+    let staging = Staging(dir.join(format!(".stage-{}-{name}", std::process::id())));
+    let folder = staging.0.join(name);
+    let made = std::fs::create_dir_all(dir)
+        .and_then(|()| {
+            let _ = std::fs::remove_dir_all(&staging.0);
+            std::fs::create_dir_all(&folder)
+        })
+        .map_err(|e| fail(EXIT_IO, format!("{}: {e}", staging.0.display())));
+    made?;
+    fill(&folder).map_err(|why| fail(EXIT_FAILED, why))?;
+    // rename(2) of a folder onto a name that appeared meanwhile fails
+    // rather than replacing it (a non-empty folder), so a theme made by
+    // another at the same moment stays theirs.
+    if std::fs::symlink_metadata(&target).is_ok() {
+        return Err(fail(
+            EXIT_USAGE,
+            format!("{} is there already", target.display()),
+        ));
+    }
+    std::fs::rename(&folder, &target)
+        .map_err(|e| fail(EXIT_IO, format!("{}: {e}", target.display())))?;
+    Ok(target)
 }
 
 /// Removes the staging folder however `install` ends.
@@ -287,40 +318,28 @@ pub fn install(source: &str) -> ExitCode {
     if !simurvan_theme::own_name_ok(&name) {
         return fail(EXIT_FAILED, format!("`{name}` cannot be a theme's name"));
     }
-    let target = dir.join(&name);
-    if std::fs::symlink_metadata(&target).is_ok() {
-        return fail(
-            EXIT_USAGE,
-            format!(
-                "{} is there already; `simurvan theme remove {name}` first",
-                target.display()
-            ),
-        );
-    }
-    let stage = staging.0.join("theme").join(&name);
-    for rel in &files {
-        let to = stage.join(rel);
-        let done = to
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::copy(src.join(rel), &to).map(|_| ()));
-        if let Err(e) = done {
-            return fail(EXIT_IO, format!("{}: {e}", rel.display()));
+    // Copied, then checked as the theme it will be, inside `place`: a
+    // theme that does not pass leaves nothing behind.
+    let copied = place(&dir, &name, &|folder| {
+        for rel in &files {
+            let to = folder.join(rel);
+            to.parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| std::fs::copy(src.join(rel), &to).map(|_| ()))
+                .map_err(|e| format!("{}: {e}", rel.display()))?;
         }
-    }
-    match Theme::from_folder(&stage) {
-        Ok(t) => {
-            let issues = t.check();
-            if !issues.is_empty() {
-                let text: Vec<String> = issues.into_iter().map(|i| i.message).collect();
-                return fail(EXIT_FAILED, text.join("\n"));
-            }
+        let t = Theme::from_folder(folder).map_err(|e| e.to_string())?;
+        let issues: Vec<String> = t.check().into_iter().map(|i| i.message).collect();
+        if issues.is_empty() {
+            Ok(())
+        } else {
+            Err(issues.join("\n"))
         }
-        Err(e) => return fail(EXIT_FAILED, e),
-    }
-    if let Err(e) = std::fs::rename(&stage, &target) {
-        return fail(EXIT_IO, format!("{}: {e}", target.display()));
-    }
+    });
+    let target = match copied {
+        Ok(t) => t,
+        Err(code) => return code,
+    };
     let over = if simurvan_theme::is_builtin(&name) {
         ", worn over the built-in one of its name"
     } else {

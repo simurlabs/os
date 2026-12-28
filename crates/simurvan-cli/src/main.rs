@@ -1896,54 +1896,36 @@ fn theme_new(name: &str, from: &str, title: Option<&str>) -> ExitCode {
         Ok(t) => t,
         Err(code) => return code,
     };
-    let text = match own_theme_text(&base, name, title) {
-        Ok(t) => t,
-        Err(e) => {
-            eprintln!("error: {e}");
-            return ExitCode::from(EXIT_FAILED);
+    // A theme read from theme.json is copied as theme.json (ADR 0354,
+    // Greptile on #414); one from colors.toml as colors.toml.
+    let (file, text) = if let Some(m) = &base.manifest {
+        let mut m = (**m).clone();
+        name.clone_into(&mut m.name);
+        m.display_name = shown_name(name, title);
+        (simurvan_theme::manifest::MANIFEST_FILE, m.to_json())
+    } else {
+        match own_theme_text(&base, name, title) {
+            Ok(t) => (simurvan_theme::COLORS_FILE, t),
+            Err(e) => {
+                eprintln!("error: {e}");
+                return ExitCode::from(EXIT_FAILED);
+            }
         }
     };
-    let folder = dir.join(name);
-    let path = folder.join(simurvan_theme::COLORS_FILE);
-    let there = |p: &Path| std::fs::symlink_metadata(p).is_ok();
-    let old = dir.join(format!("{name}.toml"));
-    if there(&folder) || there(&old) {
-        let shown = if there(&folder) { &folder } else { &old };
-        eprintln!(
-            "error: {} is there already; change it, or choose another name",
-            shown.display()
-        );
-        return ExitCode::from(EXIT_USAGE);
-    }
-    if let Err(e) = std::fs::create_dir_all(&dir) {
-        eprintln!("error: {}: {e}", dir.display());
-        return ExitCode::from(EXIT_FAILED);
-    }
-    // Made once: a folder made by another at the same moment is theirs.
-    if let Err(e) = std::fs::create_dir(&folder) {
-        if e.kind() == std::io::ErrorKind::AlreadyExists {
-            eprintln!(
-                "error: {} is there already; change it, or choose another name",
-                folder.display()
-            );
-            return ExitCode::from(EXIT_USAGE);
-        }
-        eprintln!("error: {}: {e}", folder.display());
-        return ExitCode::from(EXIT_FAILED);
-    }
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path);
-    let written = file.and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()));
-    if let Err(e) = written {
-        eprintln!("error: {}: {e}", path.display());
-        return ExitCode::from(EXIT_FAILED);
-    }
-    copy_own_files(&base, &folder);
+    // Staged whole, then renamed into place: never half a theme, never
+    // over one that is there (ADR 0354).
+    let placed = theme_manifest::place(&dir, name, &|folder| {
+        std::fs::write(folder.join(file), &text).map_err(|e| format!("{file}: {e}"))?;
+        copy_own_files(&base, folder);
+        Ok(())
+    });
+    let folder = match placed {
+        Ok(f) => f,
+        Err(code) => return code,
+    };
     match emit(&format!(
         "{}\nChange its colours, then `simurvan theme check {name}`; it is in the Themes room (SUPER+SHIFT+T) now.\n",
-        path.display()
+        folder.join(file).display()
     )) {
         Ok(()) => ExitCode::SUCCESS,
         Err(code) => code,
@@ -2042,11 +2024,20 @@ fn own_theme_text(
     title: Option<&str>,
 ) -> Result<String, String> {
     use std::fmt::Write as _;
-    let src = simurvan_theme::BUILTIN
-        .iter()
-        .find(|(n, _)| *n == base.name)
-        .map(|(_, s)| (*s).to_owned())
-        .or_else(|| std::fs::read_to_string(base.source.as_ref()?).ok())
+    // One's own file first: an own theme may carry a built-in's name and
+    // wear over it (ADR 0354), so the name alone does not say which.
+    let own = base
+        .dir
+        .as_ref()
+        .and(base.source.as_ref())
+        .and_then(|p| std::fs::read_to_string(p).ok());
+    let src = own
+        .or_else(|| {
+            simurvan_theme::BUILTIN
+                .iter()
+                .find(|(n, _)| *n == base.name)
+                .map(|(_, s)| (*s).to_owned())
+        })
         .ok_or_else(|| format!("cannot read theme {}'s file", base.name))?;
     let shown = shown_name(name, title);
     let quote = toml_quote;
