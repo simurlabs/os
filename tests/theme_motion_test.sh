@@ -328,7 +328,7 @@ printf '0x030000\n' >"$nv/0000:01:00.0/class"
 printf '0x040300\n' >"$nv/0000:01:00.1/class"
 printf 'suspended\n' >"$nv/0000:01:00.0/power/runtime_status"
 printf 'active\n' >"$nv/0000:01:00.1/power/runtime_status"
-check "  ... NVIDIA asleep with its sound awake: not asked" bash -c 'MOTION_BENCH_SYS=$1/nvsys; source "$2"; test -z "$(nvidia_gpu_awake)"' _ "$bh" "$BENCH"
+check "  ... NVIDIA asleep with its sound awake: not asked" bash -c 'MOTION_BENCH_SYS=$1/nvsys; source "$2"; declare -F nvidia_gpu_awake >/dev/null && test -z "$(nvidia_gpu_awake)"' _ "$bh" "$BENCH"
 check "  ... NVIDIA awake: asked by its address" bash -c 'printf "active\n" >"$1/nvsys/bus/pci/devices/0000:01:00.0/power/runtime_status"; MOTION_BENCH_SYS=$1/nvsys; source "$2"; test "$(nvidia_gpu_awake)" = 0000:01:00.0' _ "$bh" "$BENCH"
 check "  ... nvidia-smi is given that address" grep -q 'nvidia-smi --id="$nvid"' "$BENCH"
 # Greptile on #421: the settings are only ever written as the person, never

@@ -91,13 +91,16 @@ read_energy() {
 }
 HZ=$(getconf CLK_TCK 2>/dev/null || echo 100)
 
-# The NVIDIA card is asked only when it is awake already.
-nvidia_awake() {
+# The NVIDIA GPU is asked only when it is awake already, and only about
+# itself: its display device (PCI class 0x03), never its HDMI sound, whose
+# being awake says nothing about the GPU. Prints that device's address.
+nvidia_gpu_awake() {
     local d
-    command -v nvidia-smi >/dev/null || return 1
     for d in "$SYS"/bus/pci/devices/*; do
-        [[ $(cat "$d/vendor" 2>/dev/null) == 0x10de && -r $d/power/runtime_status ]] || continue
-        [[ $(<"$d/power/runtime_status") == active ]] && return 0
+        [[ $(cat "$d/vendor" 2>/dev/null) == 0x10de && $(cat "$d/class" 2>/dev/null) == 0x03* ]] || continue
+        [[ -r $d/power/runtime_status && $(<"$d/power/runtime_status") == active ]] || continue
+        printf '%s\n' "${d##*/}"
+        return 0
     done
     return 1
 }
@@ -149,7 +152,7 @@ set_motion() { # set_motion moving|still; keeps Reduce on battery off if it was
 # ---- One half ----------------------------------------------------------------
 # measure NAME -> prints "name busy freq render igt_w amd nv_util nv_w pkg_w unc_w qs_cpu"
 measure() {
-    local name=$1 work t0 t1 i0 i1 p0 p1 u0 u1 q0 q1 el igt_pid=""
+    local name=$1 work t0 t1 i0 i1 p0 p1 u0 u1 q0 q1 el igt_pid="" nvid
     work=$(mktemp -d)
     : >"$work/freq"
     : >"$work/amd"
@@ -166,8 +169,8 @@ measure() {
     for ((s = 0; s < EACH; s++)); do
         [[ -n $FREQ_FILE ]] && read_num "$FREQ_FILE" >>"$work/freq"
         [[ -n $AMD_FILE ]] && read_num "$AMD_FILE" >>"$work/amd"
-        if nvidia_awake; then
-            nvidia-smi --query-gpu=utilization.gpu,power.draw --format=csv,noheader,nounits 2>/dev/null |
+        if command -v nvidia-smi >/dev/null && nvid=$(nvidia_gpu_awake); then
+            nvidia-smi --id="$nvid" --query-gpu=utilization.gpu,power.draw --format=csv,noheader,nounits 2>/dev/null |
                 head -n1 | tr -d ' ' | tr ',' ' ' >>"$work/nv"
         fi
         sleep 1
