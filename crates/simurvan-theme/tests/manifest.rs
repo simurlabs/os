@@ -124,6 +124,11 @@ fn every_error_names_its_field() {
             "motion.still_below_percent: ",
         ),
         ("extra", "1", "extra: "),
+        // Greptile on #414: a present but empty string is checked too.
+        ("version", "\"\"", "version: "),
+        ("author", "\"\"", "author: "),
+        ("display_name", "\"\"", "display_name: "),
+        ("name", "\"\"", "name: "),
     ];
     for (field, value, want) in cases {
         let got = errors(&with(field, value));
@@ -422,4 +427,90 @@ fn the_moving_wallpaper_follows_the_power_rules() {
     for (what, input, want) in table {
         assert_eq!(motion::decide(&p, &input), want, "{what}");
     }
+}
+
+/// Greptile on #414: `SemVer` 2.0.0's own rules, pre-release and build.
+#[test]
+fn versions_follow_semver() {
+    for good in [
+        "1.0.0",
+        "0.1.0",
+        "10.20.30",
+        "1.0.0-rc-1",
+        "1.0.0-alpha.1",
+        "1.0.0-0.3.7",
+        "1.0.0+build.1",
+        "1.0.0-beta+exp.sha.5114f85",
+    ] {
+        assert!(manifest::version_ok(good), "{good}");
+    }
+    for bad in [
+        "",
+        "1",
+        "1.0",
+        "01.0.0",
+        "1.0.0-",
+        "1.0.0-a..b",
+        "1.0.0-01",
+        "1.0.0+",
+        "1.0.0+a..b",
+        "1.0.0-a_b",
+        "1.0.0 ",
+        "v1.0.0",
+    ] {
+        assert!(!manifest::version_ok(bad), "{bad}");
+    }
+}
+
+/// Greptile on #414: a still with no path is the base colour, even with
+/// pictures in the folder.
+#[test]
+fn a_still_without_a_path_is_the_base_colour() {
+    let own = tempfile::tempdir().unwrap();
+    write(
+        own.path(),
+        "forest/theme.json",
+        &with_src(
+            &named("forest", "Forest"),
+            "background",
+            r#"{"kind":"still"}"#,
+        ),
+    );
+    write(own.path(), "forest/wallpapers/1-forest.jpg", "x");
+    let t = simurvan_theme::resolve_in(Some(own.path()), "forest")
+        .unwrap()
+        .unwrap()
+        .theme;
+    assert_eq!(t.picture_path(), None);
+    write(
+        own.path(),
+        "forest/theme.json",
+        &with_src(
+            &named("forest", "Forest"),
+            "background",
+            r#"{"kind":"still","path":"wallpapers/1-forest.jpg"}"#,
+        ),
+    );
+    let t = simurvan_theme::resolve_in(Some(own.path()), "forest")
+        .unwrap()
+        .unwrap()
+        .theme;
+    assert!(
+        t.picture_path()
+            .unwrap()
+            .ends_with("/forest/wallpapers/1-forest.jpg")
+    );
+}
+
+/// Greptile on #414: an earlier name finds one's own theme of the name it
+/// became.
+#[test]
+fn an_earlier_name_finds_ones_own_over_the_built_in() {
+    let own = tempfile::tempdir().unwrap();
+    write(own.path(), "night/theme.json", &named("night", "My Night"));
+    let r = simurvan_theme::resolve_in(Some(own.path()), "shab")
+        .unwrap()
+        .unwrap();
+    assert_eq!(r.theme.display_name, "My Night");
+    assert!(r.over_builtin);
 }

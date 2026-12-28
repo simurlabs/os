@@ -116,11 +116,30 @@ out=$("$BIN" theme new picture --from-image "$TMP/pic.png" 2>&1)
 check "new --from-image" test $? -eq 0
 check "image theme passes its check" "$BIN" theme check picture
 
+# Greptile on #414: a theme.json theme of one's own is copied as theme.json
+out=$("$BIN" theme new anar-two --from anar 2>&1)
+check "new --from a theme.json theme" test $? -eq 0
+check "it copied theme.json" grep -qF '"name": "anar-two"' "$OWN/anar-two/theme.json"
+check "the copy passes its check" "$BIN" theme check anar-two
+# and an own theme of a built-in's name is copied from, not the built-in
+mkdir -p "$OWN/night"
+manifest night "My Night" >"$OWN/night/theme.json"
+"$BIN" theme new night-two --from night >/dev/null 2>&1
+check "new --from an override copies yours" grep -qF '"seed"' "$OWN/night-two/theme.json"
+rm -rf "$OWN/night"
+
 # install: a folder, a git repo, refusals
 out=$("$BIN" theme install "$TMP/src/forest" 2>&1)
 check "install a folder" test $? -eq 0
 check "installed" test -f "$OWN/forest/theme.json"
 check "installing again is refused" fails "$BIN" theme install "$TMP/src/forest"
+# Greptile on #414: never over a single-file theme of that name either
+mkdir -p "$TMP/src/dusk"
+manifest dusk Dusk >"$TMP/src/dusk/theme.json"
+touch "$OWN/dusk.toml"
+check "install refuses over <name>.toml" fails "$BIN" theme install "$TMP/src/dusk"
+check "nothing installed over it" test ! -e "$OWN/dusk"
+rm -f "$OWN/dusk.toml"
 mkdir -p "$TMP/src/runs"
 manifest runs Runs >"$TMP/src/runs/theme.json"
 echo 'os.execute("x")' >"$TMP/src/runs/neovim.lua"
