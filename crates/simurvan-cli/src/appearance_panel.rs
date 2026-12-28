@@ -118,15 +118,27 @@ pub fn minutes(hhmm: &str) -> Option<u32> {
     (h < 24 && m < 60 && hhmm.len() == 5).then_some(h * 60 + m)
 }
 
-/// What is wrong with a choice, if anything.
+/// What is wrong with a choice, if anything, its theme included: a
+/// built-in theme, or one of the person's own that reads (ADR 0252).
 pub fn check(c: &Choice) -> Result<(), String> {
-    // A built-in theme, or one of the person's own that reads (ADR 0252).
     if !THEMES.contains(&c.theme.as_str()) && !matches!(simurvan_theme::find(&c.theme), Some(Ok(_)))
     {
         return Err(format!(
             "theme is one of {}, or one of your own in ~/.config/simurvan/themes",
             THEMES.join(", ")
         ));
+    }
+    check_record(c)
+}
+
+/// What is wrong with a kept choice, if anything. Its theme need only be a
+/// theme's name: whether that theme can be worn now is the theme's own
+/// matter, so a theme of one's own that breaks never costs the person
+/// their other choices (review on #414); `theme apply` then wears
+/// system.toml's theme and says why.
+pub fn check_record(c: &Choice) -> Result<(), String> {
+    if !THEMES.contains(&c.theme.as_str()) && !simurvan_theme::own_name_ok(&c.theme) {
+        return Err(format!("theme `{}` is not a theme's name", c.theme));
     }
     if c.accent != "theme" && !ACCENTS.iter().any(|a| a.0 == c.accent) {
         return Err(
@@ -252,7 +264,7 @@ pub fn read_choice(path: &Path) -> Option<Choice> {
             c.accent = accent_name(&c.accent).to_string();
             c
         })
-        .filter(|c| check(c).is_ok())
+        .filter(|c| check_record(c).is_ok())
 }
 
 fn now_minutes() -> u32 {
@@ -400,8 +412,15 @@ pub fn set(ch: Change, apply_theme: &dyn Fn(&str, &Choice) -> ExitCode) -> ExitC
     };
     let old = read_choice(&path).unwrap_or_default();
     let gaps_changed = ch.gaps.is_some();
+    // A theme chosen now must be wearable; a kept one is left as it is.
+    let theme_chosen = ch.theme.is_some();
     let new = changed(old, ch);
-    if let Err(e) = check(&new) {
+    let checked = if theme_chosen {
+        check(&new)
+    } else {
+        check_record(&new)
+    };
+    if let Err(e) = checked {
         eprintln!("error: {e}");
         return ExitCode::from(EXIT_USAGE);
     }

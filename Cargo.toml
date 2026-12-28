@@ -18,6 +18,8 @@ thiserror = "2"
 clap = { version = "4", features = ["derive"] }
 tempfile = "3"
 sha2 = "0.10"
+# Files opened without following a link (O_NOFOLLOW): config, themes.
+libc = "0.2"
 # The installer's terminal and install-core's files. 0.38: the version
 # crossterm 0.28 uses (ratatui 0.29), one rustix in the installer;
 # simurvan-status uses 1 until the terminal crates move.

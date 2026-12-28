@@ -5,6 +5,13 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (theme.json v1 and your theme over a built-in one; ADR 0354)
+- A theme folder may hold `theme.json`: a versioned manifest with three seed colours, any colour by hand, a still background or one of Simurvan's own moving backgrounds with checked settings, and motion defaults. Every mistake is named by its field (`background.params.speed: must be 0.25–2`), and text must read at 7:1. `colors.toml` themes keep working.
+- Your theme can now have a built-in's name, such as `~/.config/simurvan/themes/night/`, and is worn in its place ("yours, over Night"). If it is broken, the built-in one is worn and the reason is said, never a broken desktop.
+- `simurvan theme set <name>` wears a theme now; `theme new <name> --from-seed '#B5446E'` or `--from-image picture.jpg` grows a whole checked theme from one colour or a picture; `theme install <folder or https:// git URL>` copies a theme after checking that it holds only data (no links, nothing that runs); `theme remove <name>` removes your own (exactly the theme `theme list` shows under that name), and when it was the theme you wear, what stands behind it is put on at once.
+- If a theme of your own that you chose in Appearance stops working, your other Appearance choices are kept and changes to them still take effect; system.toml's theme is worn until it is fixed, and the reason is said. `theme check` and the fallback note treat an earlier name (`shab`) as the theme it became, and `sudo simurvan config check` (and doctor) accept a theme folder that holds only `theme.json`.
+- The moving wallpaper's power rule is decided: on battery 5 frames a second at a third of the resolution, the still frame under 20 % or with power saver (the wallpaper itself comes next).
+
 ### Added (The bar's clock in four formats; ADR 0353)
 - The clock shows the time alone or with the date, in 24 hours or 12 hours with AM and PM. A middle click on the clock moves to the next format (one change per click, four clicks come back), and the menu's Bar page has the same choice as two switches, Show the date and 24-hour clock. The choice is kept in your `~/.config/simurvan/bar.json` (written atomically once the file has been read, every other key you wrote kept, never over a file that is not valid JSON or could not be read) and survives a restart. Nothing changes until you choose: the date and 24 hours, as before (ADR 0353).
 

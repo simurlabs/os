@@ -480,6 +480,21 @@ mod tests {
         assert!(load_str(text, &path).is_ok());
         assert!(matches!(load_owned(&path, uid), Ok(Some(_))));
         assert!(load_owned(&path, uid + 1).is_err());
+        // ADR 0354 (CodeRabbit on #414): a folder holding only theme.json
+        // counts the same for root, which still reads none of it.
+        std::fs::remove_file(themes.join("mine/colors.toml")).expect("rm");
+        assert!(load_owned(&path, uid).is_err());
+        let json = simurvan_theme::generate::from_seed(
+            "mine",
+            simurvan_theme::Rgb(0xD9, 0xB6, 0x6C),
+            None,
+            simurvan_theme::Variant::Dark,
+        )
+        .to_json();
+        std::fs::write(themes.join("mine/theme.json"), json).expect("write");
+        assert!(load_str(text, &path).is_ok());
+        assert!(matches!(load_owned(&path, uid), Ok(Some(_))));
+        assert!(load_owned(&path, uid + 1).is_err());
     }
 
     /// ADR 0231: a system.toml written with a theme's earlier name loads,

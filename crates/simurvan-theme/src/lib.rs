@@ -13,6 +13,10 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 pub mod apps;
+pub mod generate;
+pub mod install;
+pub mod manifest;
+pub mod motion;
 pub mod nvim;
 pub mod render;
 pub mod safe;
@@ -259,6 +263,9 @@ pub struct Theme {
     /// `colors.toml`, or its single `<name>.toml`.
     #[serde(skip)]
     pub source: Option<PathBuf>,
+    /// The `theme.json` it was read from, when it was (ADR 0354).
+    #[serde(skip)]
+    pub manifest: Option<Box<manifest::Manifest>>,
 }
 
 /// A theme's file as it is written: any role may be missing when `[seed]`
@@ -349,6 +356,7 @@ impl TryFrom<RawTheme> for Theme {
             preview: None,
             overrides: Vec::new(),
             source: None,
+            manifest: None,
         };
         if t.seed.is_some() {
             settle(&mut t, &r.colors, ansi_given);
@@ -506,6 +514,9 @@ pub enum ThemeError {
     /// A person's own theme file could not be read (ADR 0252).
     #[error("{path}: {why}")]
     Read { path: String, why: String },
+    /// A theme's `theme.json` broke its rules (ADR 0354), every field said.
+    #[error("{path}:\n{errors}")]
+    Manifest { path: String, errors: String },
     /// A person's own theme names itself other than its file (ADR 0252).
     #[error("{path}: name = \"{name}\" must be the file's name, {stem}")]
     Name {
@@ -711,13 +722,22 @@ pub fn retitled(src: &str, name: &str, shown: &str, words: &str) -> Result<Strin
     })
 }
 
-/// A name a person's own theme may have (ADR 0252): a theme's name
-/// ([`safe::name_ok`]) that is no built-in theme's name, an earlier one
-/// included.
+/// A name a person's own theme may have (ADR 0252, 0354): a theme's name
+/// ([`safe::name_ok`]) that is no built-in theme's earlier name. A
+/// built-in theme's own name is allowed: the person's theme wears over it.
 pub fn own_name_ok(name: &str) -> bool {
-    safe::name_ok(name)
-        && !BUILTIN.iter().any(|(n, _)| *n == name)
-        && !RENAMED.iter().any(|(old, _)| *old == name)
+    safe::name_ok(name) && !RENAMED.iter().any(|(old, _)| *old == name)
+}
+
+/// Whether a built-in theme has this name (an earlier one too).
+pub fn is_builtin(name: &str) -> bool {
+    let name = canonical(name);
+    BUILTIN.iter().any(|(n, _)| *n == name)
+}
+
+/// A theme folder: one holding `theme.json` or `colors.toml`.
+pub fn is_theme_folder(p: &Path) -> bool {
+    p.join(manifest::MANIFEST_FILE).is_file() || p.join(COLORS_FILE).is_file()
 }
 
 /// The names of a person's own themes in `dir`, sorted (ADR 0252, 0283):
@@ -731,7 +751,7 @@ pub fn own_names_in(dir: &Path) -> Vec<String> {
         .filter_map(Result::ok)
         .filter_map(|e| {
             let p = e.path();
-            if p.join(COLORS_FILE).is_file() {
+            if is_theme_folder(&p) {
                 let n = p.file_name()?.to_str()?.to_owned();
                 return own_name_ok(&n).then_some(n);
             }
@@ -910,9 +930,24 @@ impl Theme {
             .and_then(|f| f.to_str())
             .unwrap_or_default()
             .to_owned();
-        let file = folder.join(COLORS_FILE);
-        let text = read_small(&file)?;
-        let mut t = Self::from_toml_str(&text)?;
+        let json = folder.join(manifest::MANIFEST_FILE);
+        let (file, mut t) = if std::fs::symlink_metadata(&json).is_ok_and(|m| m.is_file()) {
+            let text = read_small(&json)?;
+            let errors = |e: Vec<manifest::FieldError>| ThemeError::Manifest {
+                path: json.display().to_string(),
+                errors: manifest::joined(&e),
+            };
+            let t = manifest::parse(&text)
+                .map_err(errors)?
+                .to_theme()
+                .map_err(errors)?;
+            (json, t)
+        } else {
+            let file = folder.join(COLORS_FILE);
+            let text = read_small(&file)?;
+            let t = Self::from_toml_str(&text)?;
+            (file, t)
+        };
         if t.name != stem {
             return Err(ThemeError::Name {
                 path: file.display().to_string(),
@@ -921,6 +956,20 @@ impl Theme {
             });
         }
         t.pictures = read_pictures(folder)?;
+        if let Some(manifest::Background::Still { path: Some(p) }) =
+            t.manifest.as_ref().map(|m| &m.background)
+        {
+            let first = folder.join(p).display().to_string();
+            if !std::fs::symlink_metadata(&first).is_ok_and(|m| m.is_file()) {
+                return Err(ThemeError::Manifest {
+                    path: file.display().to_string(),
+                    errors: format!("background.path: {p} is not in the theme's folder"),
+                });
+            }
+            t.pictures.retain(|x| *x != first);
+            t.pictures.insert(0, first);
+        }
+
         let preview = folder.join("preview.png");
         if std::fs::symlink_metadata(&preview).is_ok_and(|m| m.is_file()) {
             t.preview = Some(preview.display().to_string());
@@ -932,21 +981,40 @@ impl Theme {
     }
 }
 
-/// A person's own theme from `dir` by name (ADR 0252, 0283), `None` when
-/// it has neither a folder nor a single file there. A folder comes before
-/// a file of the same name.
-pub fn own_in(dir: &Path, name: &str) -> Option<Result<Theme, ThemeError>> {
+/// Where a person's own theme is kept (ADR 0252, 0283, 0354).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OwnSource {
+    /// `<dir>/<name>/`, holding `theme.json` or `colors.toml`.
+    Folder(PathBuf),
+    /// `<dir>/<name>.toml`, a single file from before.
+    File(PathBuf),
+}
+
+/// The one answer to where a person's own theme `name` is in `dir`, used
+/// by lookup and by removal alike: a theme folder comes before a single
+/// file of the same name; a folder with no theme file in it is no theme.
+/// `None` for a name one's own theme may not have.
+pub fn own_source(dir: &Path, name: &str) -> Option<OwnSource> {
     if !own_name_ok(name) {
         return None;
     }
     let folder = dir.join(name);
-    if folder.join(COLORS_FILE).is_file() {
-        return Some(Theme::from_folder(&folder));
+    if is_theme_folder(&folder) {
+        return Some(OwnSource::Folder(folder));
     }
-    let path = dir.join(format!("{name}.toml"));
-    if !path.is_file() {
-        return None;
-    }
+    let file = dir.join(format!("{name}.toml"));
+    std::fs::symlink_metadata(&file)
+        .is_ok_and(|m| m.is_file())
+        .then_some(OwnSource::File(file))
+}
+
+/// A person's own theme from `dir` by name (ADR 0252, 0283), `None` when
+/// it has neither a folder nor a single file there ([`own_source`]).
+pub fn own_in(dir: &Path, name: &str) -> Option<Result<Theme, ThemeError>> {
+    let path = match own_source(dir, name)? {
+        OwnSource::Folder(folder) => return Some(Theme::from_folder(&folder)),
+        OwnSource::File(file) => file,
+    };
     let shown = path.display().to_string();
     Some(read_small(&path).and_then(|text| {
         let mut t = Theme::from_toml_str(&text)?;
@@ -963,10 +1031,75 @@ pub fn own_in(dir: &Path, name: &str) -> Option<Result<Theme, ThemeError>> {
     }))
 }
 
-/// A theme by name (ADR 0252): a built-in one (an earlier name too), else
-/// one of the person's own.
+/// A theme by name (ADR 0252, 0354), as [`resolve`] finds it.
 pub fn find(name: &str) -> Option<Result<Theme, ThemeError>> {
-    builtin(name).or_else(|| own_in(&own_dir()?, name))
+    resolve(name).map(|r| r.map(|r| r.theme))
+}
+
+/// A theme found by name (ADR 0354).
+#[derive(Debug, Clone)]
+pub struct Resolved {
+    pub theme: Theme,
+    /// The person's own theme, worn over the built-in one of its name.
+    pub over_builtin: bool,
+    /// Why the person's theme of a built-in's name was not used, when it
+    /// was not: the built-in one is, never a broken desktop.
+    pub own_error: Option<String>,
+}
+
+/// A theme by name, in `$XDG_CONFIG_HOME/simurvan/themes` first.
+pub fn resolve(name: &str) -> Option<Result<Resolved, ThemeError>> {
+    resolve_in(own_dir().as_deref(), name)
+}
+
+/// A theme by name (ADR 0354): the person's own in `own` first, when it
+/// reads and passes every check; else the built-in one of that name (an
+/// earlier name too), with the reason the person's was not used. A broken
+/// theme of one's own that no built-in stands behind is an error.
+pub fn resolve_in(own: Option<&Path>, name: &str) -> Option<Result<Resolved, ThemeError>> {
+    let name = canonical(name);
+    let mine = own.and_then(|d| own_in(d, name));
+    let builtin_too = is_builtin(name);
+    let why = match mine {
+        None => None,
+        Some(Ok(t)) => {
+            let issues = t.check();
+            if issues.is_empty() {
+                return Some(Ok(Resolved {
+                    theme: t,
+                    over_builtin: builtin_too,
+                    own_error: None,
+                }));
+            }
+            let text = issues
+                .into_iter()
+                .map(|i| i.message)
+                .collect::<Vec<_>>()
+                .join("\n");
+            if !builtin_too {
+                return Some(Err(ThemeError::Read {
+                    path: t
+                        .source
+                        .map_or_else(|| name.to_owned(), |p| p.display().to_string()),
+                    why: text,
+                }));
+            }
+            Some(text)
+        }
+        Some(Err(e)) => {
+            if !builtin_too {
+                return Some(Err(e));
+            }
+            Some(e.to_string())
+        }
+    };
+    builtin(name).map(|r| {
+        r.map(|theme| Resolved {
+            theme,
+            over_builtin: false,
+            own_error: why,
+        })
+    })
 }
 
 impl Theme {
@@ -975,6 +1108,14 @@ impl Theme {
     /// beside it when it is there, else among the installed pictures
     /// (ADR 0231, 0252).
     pub fn picture_path(&self) -> Option<String> {
+        // A manifest's still with no path is the base colour (ADR 0354):
+        // the folder's pictures stay the theme's (a copy keeps them, the
+        // Appearance page can still choose one), but none is its own.
+        if let Some(manifest::Background::Still { path: None }) =
+            self.manifest.as_ref().map(|m| &m.background)
+        {
+            return None;
+        }
         if let Some(first) = self.pictures.first() {
             return Some(first.clone());
         }
@@ -1055,9 +1196,9 @@ mod tests {
     }
 
     #[test]
-    fn an_own_theme_never_takes_a_built_in_name() {
+    fn an_own_theme_may_take_a_built_in_name_but_no_earlier_one() {
         for (n, _) in BUILTIN {
-            assert!(!own_name_ok(n), "{n}");
+            assert!(own_name_ok(n), "{n}");
         }
         for (old, _) in RENAMED {
             assert!(!own_name_ok(old), "{old}");

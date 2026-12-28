@@ -186,3 +186,68 @@ A theme you like can become one everyone gets, through a pull request:
 
 Title it `feat(theme): <Name>` and attach a screenshot of the Themes room
 with it tried on.
+
+## theme.json (ADR 0354)
+
+A theme folder may hold `theme.json` beside, or instead of, `colors.toml`
+(which keeps working; a folder with both reads `theme.json`):
+
+```json
+{
+  "schema": 1,
+  "name": "forest",
+  "display_name": "Forest",
+  "version": "1.0.0",
+  "author": "You",
+  "variant": "dark",
+  "seed": { "accent": "#D9B66C", "base": "#16244F", "text": "#EEF1F8" },
+  "colors": { "danger": "#EC9A79" },
+  "background": { "kind": "still", "path": "wallpapers/1-forest.jpg" },
+  "motion": { "fps": 15, "scale": 0.5 }
+}
+```
+
+- `schema` is 1; `version` is `MAJOR.MINOR.PATCH`; `display_name` and
+  `author` are plain words.
+- `seed` grows every role (as `[seed]` does); `colors` writes any of the
+  thirteen roles by hand, kept exactly. Text must read at 7:1 and the
+  accent at 4.5:1 on every ground, besides every check below.
+- `background.kind` is `still` (an optional `path`,
+  `wallpapers/<n>-<name>.jpg` in the folder; without it, the base colour)
+  or `shader`: one of Simurvan's own, `lajvard-night` (params `speed`
+  0.25–2, `density` 0.5–2, `nebula` 0–1), `chini-tiles` (`speed`,
+  `sheen` 0–1, `breathe` 0–1) or `abrisham-silk` (`speed`, `ribbons`
+  1–6, `glow` 0–1), with `intro {style: none|fade|kindle|draw|unfurl,
+  seconds 0–5}`, `period` (10–600 seconds, one seamless loop) and
+  `still_at` (the moment whose frame is the still). A theme never brings
+  shader code of its own.
+- `motion`: `fps` 1–30 (15), `scale` 0.25–1 (0.5), `battery_fps` 1–15
+  (5), `battery_scale` 0.25–1 (⅓), `still_below_percent` 0–100 (20).
+
+Every mistake is named by its field, such as
+`background.params.speed: must be 0.25–2`.
+
+### Your theme over a built-in one
+
+A folder of yours with a built-in's name (`~/.config/simurvan/themes/night/`)
+is worn in its place; `simurvan theme list` shows it as "yours, over
+Night". If it does not read or fails a check, the built-in Night is worn,
+and the reason is said and kept in
+`~/.local/state/simurvan/theme-error.json`. `simurvan theme check night`
+checks yours as it is.
+
+### Grow, install, remove
+
+- `simurvan theme new forest --from-seed '#B5446E'` (or `--from-image
+  picture.jpg`, `--variant light`) writes a checked `theme.json`.
+- `simurvan theme install <folder>` or `simurvan theme install
+  https://example.org/you/forest.git` copies a theme after checking every
+  file: only `theme.json`, `colors.toml`, `preview.png`, `README.md`,
+  `LICENSE`, `wallpapers/<n>-<name>.jpg` and `override/` data files; no
+  links, nothing executable, nothing that runs code. Nothing in it is run.
+- `simurvan theme set forest` wears it now; `simurvan theme remove forest`
+  removes it (built-in themes stay).
+
+Plugins will live in `~/.config/simurvan/plugins/<id>/` (ADR 0355); that
+folder is reserved and nothing reads it yet.
+

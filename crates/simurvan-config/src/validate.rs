@@ -88,12 +88,19 @@ impl OwnThemes<'_> {
                             std::fs::symlink_metadata(p)
                                 .is_ok_and(|m| m.is_file() && m.uid() == uid)
                         };
-                        // A theme folder (ADR 0283), or a single file from
-                        // before (ADR 0252), the owner's either way.
+                        // A theme folder holding theme.json (ADR 0354) or
+                        // colors.toml (ADR 0283), or a single file from
+                        // before (ADR 0252), the owner's either way; the
+                        // files the lookup itself takes, none of them read.
                         let folder = dir.join(name);
+                        let theme_file = [
+                            simurvan_theme::manifest::MANIFEST_FILE,
+                            simurvan_theme::COLORS_FILE,
+                        ]
+                        .iter()
+                        .any(|f| is_file_of_uid(&folder.join(f)));
                         is_dir_of_uid(&dir)
-                            && ((is_dir_of_uid(&folder)
-                                && is_file_of_uid(&folder.join(simurvan_theme::COLORS_FILE)))
+                            && ((is_dir_of_uid(&folder) && theme_file)
                                 || is_file_of_uid(&dir.join(format!("{name}.toml"))))
                     })
             }

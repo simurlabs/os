@@ -95,3 +95,17 @@ the menu's Default apps or with `simurvan defaults set KIND APP` (ADR
 0259), which set every file type of a kind at once; the keys follow. Chromium
 is not on the ISO: `simurvan-apps-online.service` installs it on the first
 boot with internet; until then `MOD+B` shows a notification.
+
+## Themes and motion (ADR 0354)
+
+- Your themes: `~/.config/simurvan/themes/<name>/` (`theme.json` or
+  `colors.toml`, see docs/THEMES.md). A folder with a built-in theme's
+  name is worn in its place; when it is broken the built-in one is worn
+  and the reason is kept in `~/.local/state/simurvan/theme-error.json`
+  (`theme`, `using`, `error`, `check`).
+- Reserved: `~/.config/simurvan/plugins/<id>/` (ADR 0355, not read yet).
+- A theme's `motion` block sets the moving wallpaper's defaults: `fps`
+  (15), `scale` (0.5), `battery_fps` (5), `battery_scale` (⅓),
+  `still_below_percent` (20). Under that battery level, or with the
+  power-saver profile or reduce motion, the still frame shows.
+

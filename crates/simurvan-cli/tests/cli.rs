@@ -1257,6 +1257,9 @@ fn simurvan_in(config: &std::path::Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_simurvan"))
         .args(args)
         .env("XDG_CONFIG_HOME", config)
+        // CodeRabbit on #414: never the developer's own state folder, where
+        // a fallback note may be cleared.
+        .env("XDG_STATE_HOME", config.join(".state"))
         .output()
         .expect("run simurvan")
 }
@@ -1307,13 +1310,14 @@ fn theme_new_starts_an_own_theme_the_room_lists() {
     assert!(String::from_utf8_lossy(&o.stdout).contains("\"name\": \"forest-night\""));
 }
 
-/// ADR 0252: never over a file that is there, never a built-in name, and
-/// a theme that fails its checks is left out of the room's list.
+/// ADR 0252: never over a file that is there, never a built-in's earlier
+/// name (ADR 0354: its own name is allowed and wears over it), and a theme
+/// that fails its checks is left out of the room's list.
 #[test]
 fn theme_new_refuses_a_taken_name_and_the_room_leaves_out_a_failing_theme() {
     let home = tempfile::tempdir().unwrap();
     let config = home.path();
-    assert_eq!(code(&simurvan_in(config, &["theme", "new", "night"])), 2);
+    assert_eq!(code(&simurvan_in(config, &["theme", "new", "shab"])), 2);
     assert_eq!(code(&simurvan_in(config, &["theme", "new", "Bad Name"])), 2);
     assert_eq!(code(&simurvan_in(config, &["theme", "new", "mine"])), 0);
     let file = config.join("simurvan/themes/mine/colors.toml");
