@@ -90,7 +90,10 @@ function films(background, picture) {
         return null;
     const by = b.films_by_stem || {};
     const s = stem(picture);
-    const pick = (s !== "" && by[s]) ? by[s] : (b.films || {});
+    // Only the stem's own entry: a picture named constructor or __proto__
+    // is no film of its own (as background::Plan::films_for chooses).
+    const own = s !== "" && Object.prototype.hasOwnProperty.call(by, s) ? by[s] : null;
+    const pick = own || (b.films || {});
     const intro = pick.intro || "", loop = pick.loop || "";
     return intro === "" && loop === "" ? null : { intro: intro, loop: loop };
 }
@@ -137,4 +140,10 @@ function advance(time, dt, speed, period, introDone, fps) {
 // The cached still's file: <dir>/<theme>-<W>x<H>.png.
 function stillFile(dir, theme, w, h) {
     return dir + "/" + theme + "-" + Math.round(w) + "x" + Math.round(h) + ".png";
+}
+
+// The lock's guard's word (bin/lock, ADR 0357): locked only when the file
+// says exactly that; anything else, or nothing, is open.
+function lockedFrom(text) {
+    return String(text || "").trim() === "locked";
 }

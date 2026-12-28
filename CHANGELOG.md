@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (themes finished; ADR 0357)
+- The lock screen shows your theme's own still frame, blurred and dimmed: the frame of Night's, Porcelain's or Lapis's moving background, else the theme's picture, else its colour. `simurvan theme still` makes it by hand.
+- The moving background stops while the screen is locked.
+- `simurvan theme install` and `simurvan theme new --from` carry a theme's films (`intro`, `loop`, per-picture films and films the manifest names; .mp4, .webm, .mkv up to 128 MiB each). A film that is not really one, too large, or a link is refused with the reason.
+- `simurvan theme check` proves a theme's films gapless with ffmpeg: silent, timestamps from 0, the intro meets the loop, the loop meets itself, and the still picture is the loop's first frame. Without ffmpeg it says the check was skipped.
+
 ### Changed (the login screen wears your theme's accent; ADR 0358)
 - The Simurgh and the password line on the login screen now take the accent colour of the theme you chose; the night background and everything else stay as they were. The Simurgh is still drawn from its vector at your screen's own pixels, sharp at any scale.
 - An accent too dark to see on the night (under 3:1) keeps the saffron Simurgh. With several people, the last one to choose a theme or log in sets it. Nothing from your home is read by the login screen: only the two colours are kept, in `/var/lib/simurvan/greeter-accent/accent.json`.

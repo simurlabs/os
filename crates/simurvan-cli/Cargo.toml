@@ -21,6 +21,8 @@ simurvan-system = { path = "../simurvan-system" }
 simurvan-install-core = { path = "../simurvan-install-core" }
 serde.workspace = true
 serde_json.workspace = true
+# The lock screen's still reads a frame once, never through a link (ADR 0357).
+libc.workspace = true
 clap.workspace = true
 sha2.workspace = true
 # The Bluetooth pairing agent (ADR 0264): BlueZ asks it over D-Bus.

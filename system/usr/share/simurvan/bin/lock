@@ -55,6 +55,20 @@ MACHINE_TXT=${SIMURVAN_MACHINE_TXT:-/etc/simurvan/machine.txt}
 RUN=${XDG_RUNTIME_DIR:-/run/user/$UID}/simurvan
 GUARD=$RUN/lock-guard
 MODE_FILE=$RUN/lock-mode
+# Whether this person's lock screen is up (ADR 0357): "locked" from the
+# guard's start to its end, "open" after it (a rename each time, so a
+# reader sees one word or the other). The shell's moving wallpaper reads
+# it through a file watch, no process, and stops while it says locked.
+STATE_FILE=$RUN/lock-state
+# Held shared by the guard for its life (and by the lock screen it runs):
+# the session's "open" at login takes it alone, so it never lands over a
+# live guard's "locked", and waits for nothing else.
+STATE_LOCK=$RUN/lock-state.lock
+# The lock screen's still (ADR 0357): `simurvan theme still` makes the
+# worn theme's frame again only when what it comes from changed, bounded
+# by STILL_WAIT seconds (half a second more, then KILL); never fails the lock.
+STILL_CMD=${SIMURVAN_LOCK_STILL_CMD:-simurvan}
+STILL_WAIT=${SIMURVAN_LOCK_STILL_WAIT:-1}
 SELF=$(readlink -f -- "$0")
 
 suspend=false
@@ -119,6 +133,17 @@ first_mode() {
         compositor_mode
     fi
 }
+mark() { # mark locked|open
+    printf '%s\n' "$1" >"$STATE_FILE.tmp" && mv -f -- "$STATE_FILE.tmp" "$STATE_FILE"
+}
+still() {
+    command -v -- "$STILL_CMD" >/dev/null 2>&1 || return 0
+    # KILL half a second after the TERM, so a still that ignores TERM
+    # never holds the lock screen back (review on #416); without the
+    # guard's locks (fd 9, fd 8), so nothing it leaves running can hold
+    # them and turn the next lock away.
+    timeout --kill-after=0.5 -- "$STILL_WAIT" "$STILL_CMD" theme still --quiet </dev/null >/dev/null 2>&1 9>&- 8>&- || true
+}
 remember() {
     [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || return 0
     printf '%s %s\n' "$HYPRLAND_INSTANCE_SIGNATURE" "$1" >"$MODE_FILE.tmp" && mv -f -- "$MODE_FILE.tmp" "$MODE_FILE"
@@ -179,6 +204,14 @@ if $guard; then
     [[ -d $RUN ]] || mkdir -m 700 -- "$RUN" || exit 1
     exec 9>"$GUARD" || exit 1
     flock -n 9 || exit 0 # another guard has the lock screen
+    exec 8>"$STATE_LOCK" || exit 1
+    flock -s 8 || exit 1 # after a session's "open" being written now
+    # Locked from here to the guard's end, whichever way it ends (bash
+    # runs the EXIT trap on HUP, INT and TERM too); the trap first, so no
+    # signal between them leaves "locked" behind (review on #416).
+    trap 'mark open' EXIT
+    mark locked
+    still
     mode=$(first_mode)
     # Once, for every start of this lock screen; the glyph and the words
     # under the card follow SIMURVAN_LOCK_FINGERPRINT (lock-fingerprint).
@@ -206,6 +239,11 @@ if $guard; then
         fi
         if ((try >= TRIES)); then
             if held; then
+                # Hyprland still holds the session locked: "locked" stays,
+                # so motion stays stopped under it, until a lock screen
+                # runs again (its guard says open when it ends) or the
+                # session starts afresh (CodeRabbit on #416).
+                trap - EXIT
                 notify-send -a Simurvan -u critical "The lock screen keeps failing" \
                     "The screen stays locked. Press Super+Ctrl+L to start the lock screen again." >/dev/null 2>&1
             else
