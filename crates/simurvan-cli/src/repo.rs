@@ -1744,6 +1744,10 @@ Installed Size  : 2.00 MiB
         // Never synced: nothing written, no error (the hook goes on).
         assert_eq!(make(root, &sys, &list).unwrap(), Made::NoDb);
         assert!(!sys.exists() && !list.exists());
+        // A file left by a stopped run of this same number is replaced.
+        std::fs::create_dir_all(sys.parent().unwrap()).unwrap();
+        let stale = sys.with_file_name(format!(".packages.tsv.{}", std::process::id()));
+        std::fs::write(&stale, "half").unwrap();
         synced(
             root,
             &[
