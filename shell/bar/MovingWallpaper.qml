@@ -180,7 +180,7 @@ Item {
     // layer, drawn again with every frame (ADR 0363).
     property int grabTries: 0
     onStillFileChanged: root.grabTries = 0
-    readonly property bool shooting: shaderLoader.ready && root.themeName !== "" && root.width > 0 && root.grabbed !== root.stillFile && root.grabTries < Logic.STILL_TRIES
+    readonly property bool shooting: shaderLoader.ready && root.themeName !== "" && root.width > 0 && root.grabbed !== root.stillFile && (root.grabbing || root.grabTries < Logic.STILL_TRIES)
     // Makes the folder (FileView makes the path it writes).
     FileView {
         id: keep
@@ -203,8 +203,10 @@ Item {
         if (root.grabbing || !shot || shot.status !== ShaderEffect.Compiled)
             return;
         const file = root.stillFile;
-        root.grabTries += 1;
+        // Grabbing first: the shot stays loaded through this try's grab,
+        // the fifth's too (CodeRabbit on #421).
         root.grabbing = true;
+        root.grabTries += 1;
         keep.setText("");
         const asked = shot.grabToImage(r => {
             root.grabbing = false;

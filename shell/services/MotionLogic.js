@@ -49,17 +49,43 @@ function forFilm(decision, input) {
     return decision;
 }
 
-// Share of a w×h screen the rectangles ({x, y, w, h}, screen-relative,
-// tiled so they do not overlap) cover, clipped to the screen; 0–1.
+// Share of a w×h screen the rectangles ({x, y, w, h}, screen-relative)
+// cover, clipped to the screen; 0–1. Their union: windows on top of each
+// other (grouped tabs share one rectangle) count once (CodeRabbit on #421).
+// Column by column between the rectangles' edges, the rows they cover
+// merged; a screen holds a handful of windows.
 function coverage(rects, w, h) {
     if (!(w > 0) || !(h > 0) || !rects)
         return 0;
-    let sum = 0;
+    const boxes = [];
     for (const r of rects) {
         const x0 = Math.max(0, r.x), y0 = Math.max(0, r.y);
         const x1 = Math.min(w, r.x + r.w), y1 = Math.min(h, r.y + r.h);
         if (x1 > x0 && y1 > y0)
-            sum += (x1 - x0) * (y1 - y0);
+            boxes.push([x0, y0, x1, y1]);
+    }
+    const xs = [];
+    for (const q of boxes)
+        xs.push(q[0], q[2]);
+    xs.sort((p, q) => p - q);
+    let sum = 0;
+    for (let i = 0; i + 1 < xs.length; i++) {
+        const a = xs[i], b = xs[i + 1];
+        if (b <= a)
+            continue;
+        const rows = boxes.filter(q => q[0] <= a && q[2] >= b).map(q => [q[1], q[3]]).sort((p, q) => p[0] - q[0]);
+        let covered = 0, top = -1, bottom = -1;
+        for (const [y0, y1] of rows) {
+            if (y0 > bottom) {
+                covered += bottom - top;
+                top = y0;
+                bottom = y1;
+            } else if (y1 > bottom) {
+                bottom = y1;
+            }
+        }
+        covered += bottom - top;
+        sum += covered * (b - a);
     }
     return Math.min(1, sum / (w * h));
 }

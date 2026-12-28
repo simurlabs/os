@@ -133,20 +133,48 @@ save_settings() {
     fi
     HAD=true
 }
+# What the bench last wrote: the file is the person's again the moment it
+# holds anything else (CodeRabbit on #421).
+LAST=""
+untouched() {
+    [[ -z $LAST ]] && return 0
+    [[ -f $CONF && ! -L $CONF && $(<"$CONF") == "$LAST" ]]
+}
+# Puts the file back as it was, unless someone changed it during the run:
+# then it is left as it is and the backup kept. Non-zero when it could not.
 restore_settings() {
-    if $HAD && [[ -n $BACKUP && -f $BACKUP ]]; then
-        cat -- "$BACKUP" >"$CONF" && rm -f -- "$BACKUP"
-    elif ! $HAD; then
-        rm -f -- "$CONF"
+    if [[ -z $LAST ]]; then
+        [[ -n $BACKUP ]] && rm -f -- "$BACKUP"
+        return 0
     fi
+    if ! untouched; then
+        echo "motion-bench: $CONF was changed during the run; left as it is${BACKUP:+ (the backup kept at $BACKUP)}" >&2
+        LAST=""
+        return 1
+    fi
+    if $HAD; then
+        if ! cat -- "$BACKUP" >"$CONF" 2>/dev/null; then
+            echo "motion-bench: $CONF could not be put back; the backup kept at $BACKUP" >&2
+            return 1
+        fi
+        rm -f -- "$BACKUP"
+    elif ! rm -f -- "$CONF"; then
+        echo "motion-bench: $CONF could not be removed (it was not there before)" >&2
+        return 1
+    fi
+    LAST=""
 }
 set_motion() { # set_motion moving|still; keeps Reduce on battery off if it was
-    local keep=""
+    local keep="" text
     if $HAD && grep -qE '"reduce_on_battery"[[:space:]]*:[[:space:]]*false' -- "$BACKUP"; then
         keep=',"reduce_on_battery":false'
     fi
-    mkdir -p -- "${CONF%/*}"
-    printf '{"motion":"%s"%s}\n' "$1" "$keep" >"$CONF"
+    text=$(printf '{"motion":"%s"%s}' "$1" "$keep")
+    if ! mkdir -p -- "${CONF%/*}" 2>/dev/null || ! printf '%s\n' "$text" 2>/dev/null >"$CONF"; then
+        echo "motion-bench: $CONF could not be written; stopped" >&2
+        return 1
+    fi
+    LAST=$text
 }
 
 # ---- One half ----------------------------------------------------------------
@@ -241,13 +269,21 @@ main() {
     trap 'restore_settings' EXIT
     trap 'exit 130' INT TERM
     local moving still
-    set_motion moving
+    set_motion moving || return 1
     sleep "$SETTLE"
     moving=$(measure moving)
-    set_motion still
+    if ! untouched; then
+        restore_settings
+        trap - EXIT
+        return 1
+    fi
+    set_motion still || return 1
     sleep "$SETTLE"
     still=$(measure still)
-    restore_settings
+    if ! restore_settings; then
+        trap - EXIT
+        return 1
+    fi
     trap - EXIT
     printf '\n'
     {
