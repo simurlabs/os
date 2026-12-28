@@ -99,13 +99,16 @@ fn one_table_for_rust_and_the_shell() {
 
 #[test]
 fn built_in_looks_are_saman_s_mapping() {
+    // ADR 0363: each loop's frames a second follow how fast its art
+    // really moves (Chini's ink turns about 1 px a second; Lajvard's dust
+    // drifts about 5; Abrisham's ribbons sway up to about 29).
     let want = [
-        ("lapis", "lajvard-night", 0.5),
-        ("porcelain", "chini-tiles", 0.75),
-        ("night", "abrisham-silk", 0.5),
+        ("lapis", "lajvard-night", 0.5, 10),
+        ("porcelain", "chini-tiles", 0.75, 6),
+        ("night", "abrisham-silk", 0.5, 15),
     ];
     assert_eq!(background::BUILTIN_MANIFESTS.len(), want.len());
-    for (name, shader, scale) in want {
+    for (name, shader, scale, fps) in want {
         let m = background::builtin_manifest_in(None, name).expect(name);
         assert_eq!(m.name, name);
         match &m.background {
@@ -117,7 +120,7 @@ fn built_in_looks_are_saman_s_mapping() {
             }
             other => panic!("{name}: {other:?}"),
         }
-        assert_eq!(m.motion.fps, 15, "{name}");
+        assert_eq!(m.motion.fps, fps, "{name}");
         assert!((m.motion.scale - scale).abs() < 1e-9, "{name}");
         assert_eq!(m.motion.battery_fps, 5, "{name}");
         assert!((m.motion.battery_scale - 1.0 / 3.0).abs() < 1e-9, "{name}");
@@ -382,7 +385,7 @@ fn the_shell_is_given_the_plan() {
     assert!(v["background"]["params"]["nebula"].is_number());
     assert_eq!(v["background"]["films"]["loop"], "");
     assert!(v["background"]["films_by_stem"].is_object());
-    assert_eq!(v["motion"]["fps"], 15);
+    assert_eq!(v["motion"]["fps"], 10);
     assert_eq!(v["motion"]["battery_fps"], 5);
     let sunset = simurvan_theme::builtin("sunset").unwrap().unwrap();
     let v: Value =

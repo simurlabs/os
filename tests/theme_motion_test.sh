@@ -16,6 +16,10 @@
 #      QtMultimedia only through a Loader, the still cache path.
 #   5. Packaging: theme.json and .qsb installed, qsb required by the
 #      package, QtMultimedia in the base set.
+#   6. The cost (ADR 0363): each loop's own frames a second, the intro
+#      paced faster, the picture under an opaque moving layer not drawn,
+#      no layer at full size, windows over 85 % freeze it, the still's
+#      grab tried a bounded number of times, and the bench script.
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -112,16 +116,33 @@ ok("advance: wraps at the period once the intro is over", ctx.advance(47.99, 0.0
 ok("advance: a suspend moves at most two frames", ctx.advance(10, 3600, 1, 48, true, 15) <= 10 + 2 / 15 + 1e-9);
 ok("advance: speed doubles the step", Math.abs(ctx.advance(0, 0.1, 2, 48, true, 15) - 0.2) < 1e-9);
 ok("still file", ctx.stillFile("/h/.cache/simurvan/still", "lapis", 1920, 1080) === "/h/.cache/simurvan/still/lapis-1920x1080.png");
+// ADR 0363: the cost. The intro (fast: Chini's ink draws out at about
+// 560 px a second) is paced at 15 fps at least; the loop at its own.
+ok("pace: the intro at 15 fps at least", typeof ctx.paceFps === "function" && ctx.paceFps(6, false, false) === 15);
+ok("pace: the loop at the theme's own fps", typeof ctx.paceFps === "function" && ctx.paceFps(6, true, false) === 6);
+ok("pace: a faster theme keeps its fps in the intro", typeof ctx.paceFps === "function" && ctx.paceFps(30, false, false) === 30);
+ok("pace: on battery the intro keeps the battery fps", typeof ctx.paceFps === "function" && ctx.paceFps(5, false, true) === 5);
+ok("pace: nothing is 15", typeof ctx.paceFps === "function" && ctx.paceFps(undefined, true, false) === 15);
+// One tiled window on a 1920x1080 screen under a 40 px bar, 14 px gaps:
+// only the bar's strip and the gaps show (92 %), so it freezes.
+ok("covered at 85 %", ctx.COVERED_AT === 0.85);
+ok("coverage: one tiled window under the bar covers", ctx.covered(false, [{ x: 14, y: 54, w: 1892, h: 1012 }], 1920, 1080));
+ok("coverage: two tiled windows under the bar cover", ctx.covered(false, [{ x: 14, y: 54, w: 943, h: 1012 }, { x: 963, y: 54, w: 943, h: 1012 }], 1920, 1080));
+ok("coverage: two thirds do not", !ctx.covered(false, [{ x: 0, y: 0, w: 1280, h: 1080 }], 1920, 1080));
+// A layer at the screen's own size only adds a pass.
+ok("layer only below full size", typeof ctx.useLayer === "function" && ctx.useLayer(0.75) && ctx.useLayer(0.5) && !ctx.useLayer(1));
+ok("the still is grabbed at most 5 times", ctx.STILL_TRIES === 5);
 EOF
 )
 
 # ---- 2. Built-in manifests and shaders --------------------------------
 SHADERS=$ROOT/shell/shaders
-for pair in lapis:lajvard-night porcelain:chini-tiles night:abrisham-silk; do
-    t=${pair%%:*} s=${pair#*:}
+for pair in lapis:lajvard-night:10 porcelain:chini-tiles:6 night:abrisham-silk:15; do
+    t=${pair%%:*} rest=${pair#*:}
+    s=${rest%%:*} fps=${rest#*:}
     j=$ROOT/themes/$t/theme.json
     check "themes/$t/theme.json is JSON" node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$j"
-    check "themes/$t wears $s" node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.exit(m.name===process.argv[2]&&m.background.kind==="shader"&&m.background.shader===process.argv[3]&&m.background.intro.seconds===2.4&&m.motion.fps===15?0:1)' "$j" "$t" "$s"
+    check "themes/$t wears $s, its loop at $fps fps" node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.exit(m.name===process.argv[2]&&m.background.kind==="shader"&&m.background.shader===process.argv[3]&&m.background.intro.seconds===2.4&&m.motion.fps===Number(process.argv[4])?0:1)' "$j" "$t" "$s" "$fps"
     check "the $s shader's source is there" test -s "$SHADERS/$s.frag"
     check "  ... and is GLSL 440 for qsb" grep -q '^#version 440' "$SHADERS/$s.frag"
     check "  ... reads the shell's uniforms" grep -q 'uniform buf' "$SHADERS/$s.frag"
@@ -255,6 +276,35 @@ if [[ -x $BIN ]]; then
     fi
     rm -rf -- "$dest"
 fi
+
+# ---- 6. The cost (ADR 0363) ----------------------------------------------
+check "the Timer paces the intro and the loop apart" grep -q 'interval: Math.round(1000 / Logic.paceFps(root.decision.fps, root.introDone, Motion.slowed))' "$MW"
+check "Motion says when the battery rules slow it" grep -q 'readonly property bool slowed: root.onBattery && root.reduceOnBattery' "$MQ"
+check "the layer only below the screen's size" grep -q 'layer.enabled: root.kind === "shader" && shaderLoader.ready && Logic.useLayer(root.drawScale)' "$MW"
+check "the moving layer says when it covers the picture" grep -q 'readonly property bool covering: root.drawn && root.opacity === 1' "$MW"
+check "  ... and the picture is not drawn under it" grep -q 'visible: win.shown && win.picture !== "" && status === Image.Ready && !moving.covering' "$WP"
+check "the still's grab is tried a bounded number of times" grep -q 'root.grabTries < Logic.STILL_TRIES' "$MW"
+BENCH=$ROOT/system/usr/share/simurvan/bin/motion-bench
+check "the bench script is there and runs" test -x "$BENCH"
+if command -v shellcheck >/dev/null; then
+    check "  ... shellcheck clean" shellcheck -x -P SCRIPTDIR "$BENCH"
+else
+    echo "SKIP shellcheck not here (the Shell job runs it)"
+fi
+bh=$(mktemp -d)
+mkdir -p "$bh/cfg/simurvan"
+printf '{"motion":"moving","reduce_on_battery":false}\n' >"$bh/cfg/simurvan/wallpaper.json"
+check "  ... --dry-run says its plan" bash -c 'XDG_CONFIG_HOME=$1/cfg "$2" --dry-run | grep -q "moving 30 s, then still 30 s"' _ "$bh" "$BENCH"
+check "  ... --dry-run leaves the settings as they were" bash -c 'XDG_CONFIG_HOME=$1/cfg "$2" --dry-run >/dev/null; grep -qx "{\"motion\":\"moving\",\"reduce_on_battery\":false}" "$1/cfg/simurvan/wallpaper.json"' _ "$bh" "$BENCH"
+check "  ... busy from the GPU's idle time" bash -c 'source "$1"; test "$(busy_from_idle 30000 3000)" = 90.0' _ "$BENCH"
+check "  ... busy never below 0" bash -c 'source "$1"; test "$(busy_from_idle 1000 1200)" = 0.0' _ "$BENCH"
+check "  ... watts from microjoules" bash -c 'source "$1"; test "$(watts_from_uj 30000000 30000)" = 1.00' _ "$BENCH"
+check "  ... a counter that wrapped" bash -c 'source "$1"; test "$(watts_from_uj -1000000 1000 2000000)" = 1.00' _ "$BENCH"
+check "  ... CPU share from clock ticks" bash -c 'source "$1"; test "$(cpu_share 300 30000 100)" = 10.0' _ "$BENCH"
+check "  ... the settings restored after a run (fake sysfs, 1 s)" bash -c '
+    XDG_CONFIG_HOME=$1/cfg MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=1 MOTION_BENCH_SETTLE=0 "$2" >"$1/out" 2>&1
+    grep -qx "{\"motion\":\"moving\",\"reduce_on_battery\":false}" "$1/cfg/simurvan/wallpaper.json" && grep -q "moving" "$1/out" && grep -q "still" "$1/out"' _ "$bh" "$BENCH"
+rm -rf -- "$bh"
 
 echo "theme motion: $PASS passed, $FAIL failed"
 ((FAIL == 0))
