@@ -24,10 +24,10 @@ Singleton {
     readonly property var fromLayers: ClockFormat.choice(Layers.bar)
     // A choice made but not yet in the layers (its write waits for the
     // user file's first read): shown at once, and what the next click
-    // moves on from. Let go once the layers change (the write landed, or
-    // the file was edited) or the write is refused.
+    // moves on from. Let go once the layers show it (the write landed) or
+    // the write is refused; another layer finishing its read leaves it.
     property var wanted: null
-    onFromLayersChanged: root.wanted = null
+    onFromLayersChanged: root.wanted = ClockFormat.settle(root.wanted, root.fromLayers)
     Connections {
         target: Layers
         function onRefused(name) {

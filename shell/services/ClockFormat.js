@@ -32,6 +32,14 @@ function current(wanted, fromLayers) {
     return wanted ? { date: !!wanted.date, hours: wanted.hours === 12 ? 12 : 24 } : fromLayers;
 }
 
+// The waiting choice after the layers changed: let go (null) once the
+// layers show it (its write landed); kept through any other change, such
+// as the system or machine layer finishing its own read first.
+function settle(wanted, fromLayers) {
+    if (!wanted) return null;
+    return fromLayers && fromLayers.date === !!wanted.date && fromLayers.hours === (wanted.hours === 12 ? 12 : 24) ? null : wanted;
+}
+
 // The older "clock" key as a Qt time format, only while "clock_hours" is
 // not set and it is not one of the two this file draws: a format someone
 // wrote by hand keeps working. "" when this file draws the time.

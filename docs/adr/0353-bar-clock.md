@@ -64,7 +64,8 @@ icon: 80 px). The clock's own width also varied with the minute in a
    `ClockFormat.current`) and the next click or switch moves on from it,
    so no click made at startup is lost; each write carries the whole
    choice, so the last one waiting is the one kept. It is let go once the
-   layers change or the write is refused (`Layers.refused`).
+   layers show it (`ClockFormat.settle`; another layer finishing its own
+   read leaves it) or the write is refused (`Layers.refused`).
 5. **The clock's middle is the bar's middle.** `BarOrder.layout` takes a
    `pin`, and the bar passes `"clock"`. When the pin is in the centre
    zone, its own middle is placed on the bar's (whole pixels, so within
