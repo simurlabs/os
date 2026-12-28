@@ -89,38 +89,44 @@ struct Set {
 }
 
 /// The films of `t`, as the wallpaper layer would find them (ADR 0355):
-/// the theme's own (its poster the theme's picture) and one set per
-/// picture stem (its poster that picture).
+/// the theme's own and one set per picture stem, each with the pictures
+/// that play it as its posters. Which film a picture plays is
+/// [`background::Plan::films_for`], the same choice the shell makes, so
+/// the theme's own film is checked against every picture without a film
+/// of its own and never against one that has one (Greptile on #416).
 fn sets(t: &Theme) -> Vec<Set> {
     let plan = background::plan(t);
-    let mut out = Vec::new();
     let path = |s: &Option<String>| s.as_ref().map(PathBuf::from);
-    let push = |out: &mut Vec<Set>, label: String, f: &Films, posters: Vec<PathBuf>| {
+    // Every picture the layer may show: the theme's pictures, and its
+    // picture when that is not one of them (a named or installed one).
+    let mut pictures: Vec<String> = t.pictures.clone();
+    if let Some(p) = t.picture_path().filter(|p| !pictures.contains(p)) {
+        pictures.push(p);
+    }
+    let posters = |films: &Films| -> Vec<PathBuf> {
+        pictures
+            .iter()
+            .filter(|p| {
+                plan.films_for(Some(p))
+                    .is_some_and(|f| std::ptr::eq(f, films))
+            })
+            .map(PathBuf::from)
+            .collect()
+    };
+    let mut out = Vec::new();
+    let mut push = |label: String, f: &Films| {
         if !f.is_empty() {
             out.push(Set {
                 label,
                 intro: path(&f.intro),
                 looped: path(&f.looped),
-                posters,
+                posters: posters(f),
             });
         }
     };
-    push(
-        &mut out,
-        "the theme's film".to_owned(),
-        &plan.films,
-        t.picture_path().map(PathBuf::from).into_iter().collect(),
-    );
+    push("the theme's film".to_owned(), &plan.films);
     for (stem, f) in &plan.films_by_stem {
-        // Every picture of the stem plays this film (review on #416), so
-        // each is its poster.
-        let posters = t
-            .pictures
-            .iter()
-            .filter(|p| background::picture_stem(p).as_deref() == Some(stem.as_str()))
-            .map(PathBuf::from)
-            .collect();
-        push(&mut out, format!("{stem}'s film"), f, posters);
+        push(format!("{stem}'s film"), f);
     }
     out
 }
@@ -580,7 +586,7 @@ mod tests {
     }
 
     /// Greptile on #416: a film's posters are the pictures that play it,
-    /// chosen as the wallpaper layer chooses (Plan::films_for): the
+    /// chosen as the wallpaper layer chooses (`Plan::films_for`): the
     /// theme's own film is checked against every picture without a film
     /// of its own, and never against a picture that has one.
     #[test]

@@ -312,7 +312,7 @@ fn films_for_one_picture_match_its_stem() {
 }
 
 /// Greptile on #416: the films a picture plays, chosen once in Rust as the
-/// shell's MotionLogic.films() chooses them: the picture's own (by its
+/// shell's `MotionLogic.films()` chooses them: the picture's own (by its
 /// stem), else the theme's own, else none.
 #[test]
 fn the_film_a_picture_plays_is_chosen_as_the_shell_chooses_it() {
@@ -334,7 +334,11 @@ fn the_film_a_picture_plays_is_chosen_as_the_shell_chooses_it() {
     assert_eq!(plan.films_for(None), None);
     touch(&folder.join("intro.mp4"));
     let plan = background::plan_in(&Theme::from_folder(&folder).unwrap(), None);
-    assert_eq!(plan.films_for(sea.to_str()), Some(&plan.films), "else the theme's own");
+    assert_eq!(
+        plan.films_for(sea.to_str()),
+        Some(&plan.films),
+        "else the theme's own"
+    );
     assert_eq!(plan.films_for(None), Some(&plan.films));
     assert_eq!(
         plan.films_for(forest.to_str()),

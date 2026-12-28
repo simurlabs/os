@@ -76,7 +76,11 @@ finished at the root, "very principled and stable".
    video stream, no audio stream, video and container timestamps from 0
    (within 1 ms); the intro's last frame against the loop's first, the
    loop's last against its first; every poster (each picture that
-   plays that film) against the loop's first frame; an intro with no loop
+   plays that film, chosen by `Plan::films_for`, the one Rust copy of the
+   shell's `MotionLogic.films()`: a picture's own film, else the theme's,
+   so the theme's film meets every picture without its own and never one
+   with its own; Greptile on #416) against the loop's first frame; an
+   intro with no loop
    is decoded too. Frames are scaled to 64×36
    by one filter and compared as the mean difference per channel: a
    handoff passes within 3.0, or within twice the film's step before its
