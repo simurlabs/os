@@ -53,8 +53,10 @@ check "a dim accent falls back to saffron and gilt" bash -c '
     grep -qxF "{\"version\":1,\"accent\":\"#D9B66C\",\"light\":\"#F0D79C\"}" "$2/accent.json"' _ "$BIN" "$d"
 for bad in 'red' '#12345' '#1234567' '7AA2F7' '#GGGGGG' '--dir=/'; do
     check "a bad accent ($bad) is refused and writes nothing" bash -c '
-        ! "$1" theme greeter-accent -- "$2" --dir "$3" 2>/dev/null && [[ ! -e $3 ]]' _ "$BIN" "$bad" "$work/none"
+        ! "$1" theme greeter-accent --dir "$3" -- "$2" 2>/dev/null && [[ ! -e $3 ]]' _ "$BIN" "$bad" "$work/none"
 done
+check "a good accent after the same options is taken (the refusals above are the colour's)" bash -c '
+    "$1" theme greeter-accent --dir "$2" -- "#7AA2F7" >/dev/null && [[ -s $2/accent.json ]]' _ "$BIN" "$work/after-dashes"
 check "the greeter-accent command is hidden from help" bash -c '! "$1" theme --help | grep -q greeter-accent' _ "$BIN"
 
 # --- the narrow privileged path -------------------------------------------
@@ -76,7 +78,10 @@ check "the package hook never empties the record" bash -c '! grep -q greeter-acc
 
 # --- theme apply publishes (detached, only on a change) --------------------
 h=$work/home
-mkdir -p "$h" "$work/pub"
+rt=$work/run
+mkdir -p "$h" "$work/pub" "$rt"
+# The desktop's cover has gone (the publisher waits for it at a login).
+: >"$rt/simurvan-handoff-done"
 cat >"$work/pkexec" <<'S'
 #!/bin/sh
 printf '%s\n' "$@" >>"$PUB_LOG"
@@ -84,7 +89,7 @@ S
 chmod +x "$work/pkexec"
 : >"$work/helper"
 run_apply() {
-    HOME=$h XDG_CONFIG_HOME=$h/.config XDG_DATA_HOME=$h/.local/share XDG_STATE_HOME=$h/.local/state \
+    HOME=$h XDG_CONFIG_HOME=$h/.config XDG_DATA_HOME=$h/.local/share XDG_STATE_HOME=$h/.local/state XDG_RUNTIME_DIR=$rt \
         PUB_LOG=$work/pub.log SIMURVAN_PKEXEC=$work/pkexec SIMURVAN_GREETER_ACCENT_HELPER=$work/helper \
         SIMURVAN_GREETER_ACCENT_DIR=$work/pub "$BIN" theme apply --theme "$1" >/dev/null 2>&1
 }
@@ -100,13 +105,46 @@ run_apply night
 sleep 0.5
 check "the record already says it: nothing is asked" bash -c '[[ ! -s $1 ]]' _ "$work/pub.log"
 check "no helper installed: nothing is asked" bash -c '
-    HOME=$2 XDG_CONFIG_HOME=$2/.config XDG_STATE_HOME=$2/.local/state XDG_DATA_HOME=$2/.local/share PUB_LOG=$3 \
+    XDG_RUNTIME_DIR=$5 HOME=$2 XDG_CONFIG_HOME=$2/.config XDG_STATE_HOME=$2/.local/state XDG_DATA_HOME=$2/.local/share PUB_LOG=$3 \
     SIMURVAN_PKEXEC=$4 SIMURVAN_GREETER_ACCENT_HELPER=$5/missing SIMURVAN_GREETER_ACCENT_DIR=$5/empty \
     "$1" theme apply --theme lapis >/dev/null 2>&1; sleep 0.5; [[ ! -s $3 ]]' _ "$BIN" "$h" "$work/pub.log" "$work/pkexec" "$work"
+
+# Order (CodeRabbit on #417): Lapis is applied, its helper still waiting
+# on polkit, then Night, whose accent the record already holds. The last
+# choice wins: the one publisher re-reads what is wanted after each
+# helper, so the record ends on Night's accent, not Lapis's.
+cat >"$work/slow-pkexec" <<S
+#!/bin/sh
+printf '%s\\n' "\$3" >>"\$PUB_LOG"
+sleep 1
+exec "$BIN" theme greeter-accent --dir "$work/order" -- "\$3" >/dev/null
+S
+chmod +x "$work/slow-pkexec"
+night=$(HOME=$h "$BIN" theme render quickshell --theme night 2>/dev/null | grep -oE '"accent" *: *"#[0-9A-Fa-f]{6}"' | grep -oE '#[0-9A-Fa-f]{6}' | head -n1)
+"$BIN" theme greeter-accent --dir "$work/order" -- "${night:-#D9B66C}" >/dev/null 2>&1
+cp "$work/order/accent.json" "$work/night.json"
+order_apply() {
+    HOME=$h XDG_CONFIG_HOME=$h/.config XDG_DATA_HOME=$h/.local/share XDG_STATE_HOME=$h/.local/state XDG_RUNTIME_DIR=$rt \
+        PUB_LOG=$work/order.log SIMURVAN_PKEXEC=$work/slow-pkexec SIMURVAN_GREETER_ACCENT_HELPER=$work/helper \
+        SIMURVAN_GREETER_ACCENT_DIR=$work/order "$BIN" theme apply --theme "$1" >/dev/null 2>&1
+}
+order_apply lapis
+sleep 0.3
+order_apply night
+for _ in $(seq 1 60); do
+    cmp -s "$work/order/accent.json" "$work/night.json" && [[ $(wc -l <"$work/order.log" 2>/dev/null || echo 0) -ge 2 ]] && break
+    sleep 0.1
+done
+sleep 0.5
+check "the last choice wins over a helper still pending (Night after Lapis)" cmp -s "$work/order/accent.json" "$work/night.json"
+check "the publisher is one at a time and stops when the record says the last choice" bash -c '[[ $(wc -l <"$1") -eq 2 ]]' _ "$work/order.log"
+check "a login publishes only once the desktop's cover has gone (handoff-done, at most 15 s)" bash -c '
+    grep -qF "simurvan-handoff-done" "$1" && grep -qF "HANDOFF_WAIT" "$1"' _ "$ROOT/crates/simurvan-cli/src/main.rs"
 
 # --- the greeter's side ----------------------------------------------------
 GQ=$G/Greeter.qml
 AR=$G/AccentRecord.qml
+SQ=$G/Simurgh.qml
 check "the record is read at its fixed path" grep -qF '"/var/lib/simurvan/greeter-accent/accent.json"' "$AR"
 check "the record is read once at start: a blocking FileView, never watched" bash -c '
     awk "/id: accentFile/,/^    }/" "$1" | grep -qF "blockLoading: true" &&
@@ -122,6 +160,11 @@ check "the bird, its field and the cover's pictures get the tint" bash -c '
     grep -qF "tint: root.tint" "$1" && [[ $(grep -cF "tint: root.tint" "$1") -ge 3 ]]' _ "$GQ"
 check "the desktop's drawn cover reads the same record" bash -c '
     grep -qF "AccentRecord { id: accent }" "$1" && grep -qF "tint: accent.marks.tint" "$1"' _ "$G/HandoffCover.qml"
+check "a halo that cannot load never holds the cover's pictures (CodeRabbit on #417)" bash -c '
+    grep -qF "readonly property bool ready: !tint.tinted || haloDone || haloProbe.status === Image.Error" "$1"' _ "$SQ"
+check "at logout the desktop's cover reads the record again; a picture of another tint is not shown" bash -c '
+    grep -qF "accent.reload();" "$1" && grep -qF "stale: accent.moved" "$1" &&
+    grep -qF "readonly property bool shown: primary && !stale &&" "$2" && ! grep -q "reload" "$3"' _ "$G/HandoffCover.qml" "$G/CoverFace.qml" "$GQ"
 check "the cover's pictures wait for a tinted halo to be painted" bash -c '
     grep -qF "if (started || !ready ||" "$1" && grep -qF "onReadyChanged: Qt.callLater(make)" "$1"' _ "$G/CoverGrab.qml"
 check "the line keeps art/line.png when untinted, a gradient of the accent when tinted" bash -c '
@@ -139,7 +182,6 @@ check "the greeter never reads a home" bash -c '
     ! grep -nE "/home/|~/|\\bHOME\\b|XDG_CONFIG_HOME|XDG_STATE_HOME|\\.config/simurvan" "$1"/*.qml "$1"/*.js "$2"' _ "$G" "$ROOT/shell/greeter.qml"
 
 # --- the mark stays a vector ------------------------------------------------
-SQ=$G/Simurgh.qml
 check "the mark is drawn at the screen's own pixels (devicePixelRatio)" bash -c '
     grep -qF "Qt.size(Math.ceil(width * Screen.devicePixelRatio), Math.ceil(height * Screen.devicePixelRatio))" "$1" &&
     [[ $(grep -c "sourceSize: bird.pixels" "$1") -ge 3 ]]' _ "$SQ"
