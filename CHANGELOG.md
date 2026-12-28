@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (The bar's clock in four formats; ADR 0353)
+- The clock shows the time alone or with the date, in 24 hours or 12 hours with AM and PM. A middle click on the clock moves to the next format (one change per click, four clicks come back), and the menu's Bar page has the same choice as two switches, Show the date and 24-hour clock. The choice is kept in your `~/.config/simurvan/bar.json` (written atomically, every other key you wrote kept, never over a file that is not valid JSON) and survives a restart. Nothing changes until you choose: the date and 24 hours, as before (ADR 0353).
+
+### Fixed (The clock stays on the bar's middle; ADR 0353)
+- Dragging an icon next to the clock no longer pushes the clock off the bar's middle, while it is carried or after it lands, and a new clock format no longer moves it either. The time keeps the room of its widest form, so nothing beside it shifts from one minute to the next (ADR 0353).
+
 ### Changed (The shell's files, one folder per section; ADR 0352)
 - Each panel page now lives in its own folder (`shell/panels/wifi/`, `bluetooth/`, `sound/`, `display/`, `power/` and the rest) and each menu page in its own folder under `shell/launcher/` (`appearance/`, `clipboard/`, `system/` and the rest), with the widgets only that section draws beside it. Each section carries a small `section.json` (name, version, owner, entry, description) that only the tests read, so startup does the same work as before. Nothing you see or press changes (ADR 0352).
 

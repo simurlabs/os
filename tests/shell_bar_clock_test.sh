@@ -91,6 +91,7 @@ const out = {};
 out.rest = mid(at(order, sizes));
 // A wide neighbour dropped next to the clock, before it and after it.
 out.before = mid(at(m.move(order, "media", "center", "clock"), sizes));
+out.beforeRoom = mid(at(m.move(order, "media", "center", "clock"), Object.assign({}, sizes, { window: 200 })));
 const after = at(m.move(order, "media", "center", ""), sizes);
 out.after = mid(after);
 out.afterMedia = after.places.media.start - (after.places.clock.start + after.places.clock.size);
@@ -114,7 +115,9 @@ ok("BarOrder.layout loads: " + str(lay.get("error", ""))[:200], "error" not in l
 if "error" not in lay:
     C = 1366 / 2
     ok("at rest the clock's middle is the bar's middle (683): %s" % lay["rest"], abs(lay["rest"] - C) <= 0.5)
-    ok("a wide icon dropped before the clock does not move it: %s" % lay["before"], abs(lay["before"] - C) <= 0.5)
+    ok("a wide icon dropped before the clock does not move it: %s" % lay["beforeRoom"], abs(lay["beforeRoom"] - C) <= 0.5)
+    ok("only a side with no room left in its half slides the centre, by as little as it must (12 px here): %s" % lay["before"],
+       lay["before"] == C + 12)
     ok("a wide icon dropped after the clock does not move it: %s" % lay["after"], abs(lay["after"] - C) <= 0.5)
     ok("the icon beside it meets it with no gap and no overlap", lay["afterMedia"] == 0 and lay["beforeMedia"] == 0)
     ok("while an icon is carried next to it the clock stays: %s" % lay["carried"], abs(lay["carried"] - C) <= 0.5)
