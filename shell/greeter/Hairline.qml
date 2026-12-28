@@ -322,7 +322,7 @@ FocusScope {
         // A layout's name is the system's words, not this screen's markup
         // (audit UI-8).
         textFormat: Text.PlainText
-        color: field.tint.light
+        color: Z.gilt
         font.family: "Inter"
         font.pixelSize: Math.max(10, Math.round(field.layout.dot * 1.35))
         font.letterSpacing: 1

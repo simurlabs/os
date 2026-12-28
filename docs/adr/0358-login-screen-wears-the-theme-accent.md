@@ -41,7 +41,7 @@ something a person's choice set.
    kept only at ≥ 3:1 on the night `#1A1D24` (WCAG non-text contrast: the
    Simurgh and the line); otherwise the record is saffron `#D9B66C` and
    gilt `#F0D79C`, today's look. The light (a password shown with Tab, the
-   hint, the held bird) is the accent lifted toward white from 35 % in 5 %
+   held bird) is the accent lifted toward white from 35 % in 5 %
    steps until it reads at ≥ 7:1; saffron's light is gilt itself. Every
    kept accent therefore has a readable light (tested over a grid of
    colours).
@@ -96,9 +96,11 @@ something a person's choice set.
    shipped halo's alpha painted once in the accent with a `Canvas`,
    source-in, QPainter, software rendering too), the password's dots and
    hairline (`Line.qml`: the picture's fade drawn as a horizontal gradient
-   of the accent; the picture itself when untinted), the password shown
-   and the hint (the light). The ember of a wrong password, PAM's
-   parchment words, the night and the layout are unchanged. A tinted bird
+   of the accent; the picture itself when untinted), and the password
+   shown with Tab (the light). The Caps Lock / layout hint stays gilt: it
+   is the boot screen's hint word for word (ADR 0091, drawn by Plymouth
+   too, held by tests/boot_screen_test.sh). The ember of a wrong password,
+   PAM's parchment words, the night and the layout are unchanged. A tinted bird
    has no hour light (ADR 0082): the hour's colours would fight the
    person's accent. The entrance's gilt trace (ADR 0077) stays the light
    it is.
