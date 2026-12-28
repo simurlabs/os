@@ -104,6 +104,108 @@ check "media: Space toggles, Right next, Up volume, digits jump (MediaPage, Medi
 check "media: Space is checked by the call Media.toggle makes (togglePlaying: Pause on a playing player; job b6: Paused; started Pause)" bash -c 'grep -qF "player.togglePlaying();" "$1" && grep -qF "wait_until 5 status_is Paused && grep -qxE '"'"'Pause|PlayPause'"'"' \"\$PANELS_DIR/media.log\"" "$2"' _ "$S/services/Media.qml" "$G"
 check "notifications: the centre is kept in notifications.json with the muted apps" bash -c 'grep -qF "\"/.local/state\")) + \"/simurvan/notifications.json\"" "$1" && grep -qF "muted: root.muted," "$1" && grep -qF "NOTES=/home/saman/.local/state/simurvan/notifications.json" "$2" && grep -qF "(.muted // [])" "$2"' _ "$S/services/Notifications.qml" "$G"
 check "notifications: M on a card's row mutes its app" bash -c 'grep -qF "k === Qt.Key_M && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))" "$1" && grep -qF "keys \"m\" 1" "$2"' _ "$S/panels/notifications/NotificationsPage.qml" "$G"
+# ADR 0335/0360: a card stays until it is closed; only a card its sender
+# marks transient goes by itself. The guest checks both, and closes the
+# card that stays as its sender would (CloseNotification), never by
+# waiting for a time a plain card no longer has.
+check "notifications: only a transient card times out; a plain card stays until closed (ADR 0335, 0360)" bash -c '
+    grep -qF "if (!row.transient || row.urgency === 2) return 0;" "$1" &&
+    grep -qF "n.closed.connect(reason => root.closedBySender(k, n));" "$2" &&
+    grep -qF "notify-send --transient" "$3" &&
+    grep -qF "a plain card stays past its sender'"'"'s time until it is closed" "$3" &&
+    grep -qF "org.freedesktop.Notifications.CloseNotification" "$3" &&
+    grep -qF "a transient card goes when its time is up" "$3" &&
+    ! grep -qF "\"the card goes when its time is up (6 s)\"" "$3"
+' _ "$S/services/Notify.js" "$S/services/Notifications.qml" "$G"
+# Greptile on #419: the timing behind those messages is run, not read.
+# panel_notifications_a runs here against stand-ins: a virtual clock (sleep
+# and wait_until move it, nothing waits) and a card daemon of one of three
+# kinds. The daemon of ADR 0335 passes both timing checks; a daemon that
+# lets plain cards time out, or one that never lets a transient card go,
+# fails the one that proves it. Drop the guest's `sleep 8` or its wait for
+# the transient card to go, and one of these fails.
+notes_run() { # notes_run good|old|stuck: the guest's pok/pbad lines
+    bash -c '
+        model=$1
+        eval "$(sed -n "/^panel_notifications_a() {/,/^}/p" "$2")"
+        T=0 N=0 OUT="" cards=()
+        tick() { T=$((T + $1)); }
+        tenths() { awk -v s="$1" "BEGIN { printf \"%d\", s * 10 + 0.5 }"; }
+        sleep() { tick "$(tenths "$1")"; }
+        up() { # a card is on the screen at time T
+            local c id tr to at closed
+            for c in "${cards[@]}"; do
+                read -r id tr to at closed <<<"$c"
+                ((closed)) && continue
+                case $model in
+                    good) ((tr == 0 || T < at + to)) && return 0 ;;
+                    old) ((T < at + to)) && return 0 ;;
+                    stuck) return 0 ;;
+                esac
+            done
+            return 1
+        }
+        layer_up() { up; }
+        layer_gone() { ! up; }
+        wait_until() {
+            local left=$(( $(tenths "$1") ))
+            shift
+            while :; do
+                "$@" && return 0
+                ((left <= 0)) && return 1
+                tick 3
+                left=$((left - 3))
+            done
+        }
+        in_session() {
+            shift
+            case $1 in
+                notify-send)
+                    shift
+                    local tr=0 to=50
+                    while (($#)); do
+                        case $1 in
+                            --transient) tr=1 ;;
+                            -t) to=$(($2 / 100)); shift ;;
+                        esac
+                        shift
+                    done
+                    N=$((N + 1)) OUT=$N
+                    cards+=("$N $tr $to $T 0")
+                    ;;
+                gdbus)
+                    local id=${!#} i c
+                    for i in "${!cards[@]}"; do
+                        c=${cards[$i]}
+                        [[ ${c%% *} == "$id" ]] && cards[i]="${c% *} 1"
+                    done
+                    ;;
+            esac
+            return 0
+        }
+        out() { printf "%s\n" "$OUT"; }
+        err() { :; }
+        note_kept() { :; }
+        toast_never() { :; }
+        panel_begin() { :; }
+        panel_sweep() { :; }
+        panel_open() { return 1; }
+        simurvan_status_as_saman() { printf "{\"dnd\": true}\n"; }
+        pok() { printf "ok %s\n" "$1"; }
+        pbad() { printf "bad %s\n" "$1"; }
+        NOTES=/nonexistent
+        panel_notifications_a
+    ' _ "$1" "$G" 2>/dev/null
+}
+good=$(notes_run good) old=$(notes_run old) stuck=$(notes_run stuck)
+check "notifications, run with stand-ins: ADR 0335's daemon passes both timing checks (Greptile on #419)" bash -c '
+    grep -qx "ok a plain card stays past its sender'"'"'s time until it is closed (asked 6 s, still up at 8 s)" <<<"$1" &&
+    grep -qx "ok its sender closes it (CloseNotification): the card goes, the centre keeps it" <<<"$1" &&
+    grep -qx "ok a transient card goes when its time is up (3 s)" <<<"$1"' _ "$good"
+check "... a daemon that times out a plain card fails the guest's check that it stays" \
+    grep -qx "bad a plain card stays past its sender's time until it is closed" <<<"$old"
+check "... a daemon that never lets a transient card go fails the guest's check that it goes" \
+    grep -qx "bad a transient card goes when its time is up (3 s)" <<<"$stuck"
 check "notifications: cards are the layer simurvan-notifications" both "$S/bar/Toasts.qml" 'WlrLayershell.namespace: "simurvan-notifications"' 'layer_up simurvan-notifications'
 check "notifications: do not disturb as the switch sets it (Status.setDnd)" bash -c 'grep -qF "run([\"dnd\", on ? \"on\" : \"off\"])" "$1" && grep -qF "simurvan dnd on" "$2" && grep -qF "simurvan dnd off" "$2"' _ "$S/services/Status.qml" "$G"
 check "notifications: what the shell reads of it comes every 30 s (the guest waits 36)" bash -c 'grep -A1 "long, default_value_t = 30" "$1" | grep -q helper_interval && grep -qF "DND_AT + 36" "$2"' _ "$ROOT/crates/simurvan-cli/src/main.rs" "$G"

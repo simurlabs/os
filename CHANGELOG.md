@@ -11,6 +11,9 @@ versioning: [SemVer](https://semver.org).
 - `simurvan theme install` and `simurvan theme new --from` carry a theme's films (`intro`, `loop`, per-picture films and films the manifest names; .mp4, .webm, .mkv up to 128 MiB each). A film that is not really one, too large, or a link is refused with the reason.
 - `simurvan theme check` proves a theme's films gapless with ffmpeg: silent, timestamps from 0, the intro meets the loop, the loop meets itself, and the still picture is the loop's first frame. Without ffmpeg it says the check was skipped.
 
+### Fixed (the notification check on the installed system follows cards that stay; ADR 0360)
+- The end-to-end test of the installed system no longer expects a notification card to vanish on its own: since cards stay until you close them, it now checks that a card stays, that the app that sent it can close it, and that only a passing (transient) note goes by itself.
+
 ### Fixed (updates reach machines again; the Wi-Fi panel always opens; ADR 0359)
 - The Wi-Fi panel could open empty: one of its parts (the network rows, the band choice or the sign-in card, a different one each time) was not found. Every panel section now lists its own parts, so the page always finds them.
 - Updates had stopped: main's checks failed on every change since the shell's files moved into section folders, so no new packages were built. They pass again, and a QML error now fails a pull request too instead of reaching main unseen.
