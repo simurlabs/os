@@ -25,51 +25,189 @@ pub const SYNC_DIR: &str = "var/lib/pacman/sync";
 ///
 /// When the compression is unknown or does not unpack.
 pub fn unpack(raw: &[u8]) -> Result<Vec<u8>, String> {
-    let _ = raw;
-    Err("not yet".into())
+    let mut out = Vec::new();
+    match raw {
+        [0x1f, 0x8b, ..] => {
+            flate2::read::MultiGzDecoder::new(raw)
+                .read_to_end(&mut out)
+                .map_err(|e| format!("gzip: {e}"))?;
+        }
+        [0x28, 0xb5, 0x2f, 0xfd, ..] => {
+            ruzstd::decoding::StreamingDecoder::new(raw)
+                .map_err(|e| format!("zstd: {e}"))?
+                .read_to_end(&mut out)
+                .map_err(|e| format!("zstd: {e}"))?;
+        }
+        [0xfd, b'7', b'z', b'X', b'Z', 0, ..] => {
+            return Err("compressed with xz, which this reader does not take".into());
+        }
+        [b'B', b'Z', b'h', ..] => {
+            return Err("compressed with bzip2, which this reader does not take".into());
+        }
+        _ if raw.len() >= 512 && raw.get(257..262) == Some(b"ustar".as_slice()) => {
+            out.extend_from_slice(raw);
+        }
+        _ => return Err("not a pacman database (no known compression, no tar)".into()),
+    }
+    Ok(out)
 }
 
-/// The regular files of a tar archive, by path, in the archive's order.
-/// GNU long names (`L`) and pax headers (`x`, their `path`) name the
-/// entry after them.
-///
-/// # Errors
-///
-/// When a header's size does not read or the archive ends inside an entry.
+/// A header field: the text up to its first NUL.
+fn field(h: &[u8]) -> &[u8] {
+    h.iter().position(|b| *b == 0).map_or(h, |n| &h[..n])
+}
+
+/// An octal number field (spaces and NULs around it allowed).
+fn octal(h: &[u8]) -> Option<usize> {
+    let t = std::str::from_utf8(field(h)).ok()?.trim();
+    if t.is_empty() {
+        return Some(0);
+    }
+    usize::from_str_radix(t, 8).ok()
+}
+
+/// A pax header's `path` record (`LEN path=VALUE\n` records).
+fn pax_path(data: &[u8]) -> Option<String> {
+    let text = std::str::from_utf8(data).ok()?;
+    text.lines()
+        .filter_map(|l| l.split_once(' ').map(|(_, kv)| kv))
+        .find_map(|kv| kv.strip_prefix("path=").map(str::to_owned))
+}
+
 pub fn files(tar: &[u8]) -> Result<Vec<(String, &[u8])>, String> {
-    let _ = tar;
-    Err("not yet".into())
+    let mut out = Vec::new();
+    let mut at = 0usize;
+    let mut next_name: Option<String> = None;
+    let mut ended = false;
+    while at + 512 <= tar.len() {
+        let h = &tar[at..at + 512];
+        if h.iter().all(|b| *b == 0) {
+            ended = true;
+            break;
+        }
+        let size =
+            octal(&h[124..136]).ok_or_else(|| format!("a header at byte {at} has no size"))?;
+        let start = at + 512;
+        let end = start
+            .checked_add(size)
+            .filter(|e| *e <= tar.len())
+            .ok_or_else(|| format!("the archive ends inside an entry at byte {at}"))?;
+        let data = &tar[start..end];
+        let kind = h[156];
+        match kind {
+            b'L' => next_name = Some(String::from_utf8_lossy(field(data)).into_owned()),
+            b'x' => next_name = pax_path(data).or(next_name),
+            b'g' => {}
+            b'0' | 0 => {
+                let name = next_name.take().unwrap_or_else(|| {
+                    let base = String::from_utf8_lossy(field(&h[..100])).into_owned();
+                    let prefix = field(&h[345..500]);
+                    if h.get(257..262) == Some(b"ustar".as_slice()) && !prefix.is_empty() {
+                        format!("{}/{base}", String::from_utf8_lossy(prefix))
+                    } else {
+                        base
+                    }
+                });
+                out.push((name, data));
+            }
+            _ => next_name = None,
+        }
+        at = start + size.div_ceil(512) * 512;
+    }
+    // Bytes left that are not a whole header: cut inside one.
+    if at > tar.len() || (!ended && at < tar.len()) {
+        return Err("the archive ends inside an entry".into());
+    }
+    Ok(out)
 }
 
-/// The package a `desc` describes, of repository `repo`; `None` without a
-/// `%NAME%`.
 pub fn parse_desc(repo: &str, text: &str) -> Option<Pkg> {
-    let _ = (repo, text);
-    None
+    let mut p = Pkg {
+        repo: repo.to_owned(),
+        ..Pkg::default()
+    };
+    let mut depends: Vec<&str> = Vec::new();
+    let mut key = "";
+    for l in text.lines() {
+        let l = l.trim_end();
+        if l.is_empty() {
+            key = "";
+            continue;
+        }
+        if l.len() > 2 && l.starts_with('%') && l.ends_with('%') && key.is_empty() {
+            key = l;
+            continue;
+        }
+        match key {
+            "%NAME%" => l.clone_into(&mut p.name),
+            "%VERSION%" => l.clone_into(&mut p.version),
+            "%DESC%" if p.about.is_empty() => l.clone_into(&mut p.about),
+            "%DESC%" => {
+                p.about.push(' ');
+                p.about.push_str(l);
+            }
+            "%CSIZE%" => p.download = l.parse().unwrap_or(0),
+            "%ISIZE%" => p.size = l.parse().unwrap_or(0),
+            "%DEPENDS%" => depends.push(l),
+            _ => {}
+        }
+    }
+    if p.name.is_empty() {
+        return None;
+    }
+    p.app = graphical(&p.name, &depends);
+    Some(p)
 }
 
-/// Every package of the database `raw` (the file's bytes), in its order.
-///
-/// # Errors
-///
-/// When it does not unpack or read as a tar archive.
 pub fn read_db(repo: &str, raw: &[u8]) -> Result<Vec<Pkg>, String> {
-    let _ = (repo, raw);
-    Err("not yet".into())
+    let tar = unpack(raw)?;
+    let mut out = Vec::new();
+    for (name, data) in files(&tar)? {
+        if name
+            .rsplit_once('/')
+            .is_some_and(|(dir, f)| f == "desc" && !dir.contains('/'))
+            && let Some(p) = parse_desc(repo, &String::from_utf8_lossy(data))
+        {
+            out.push(p);
+        }
+    }
+    Ok(out)
 }
 
-/// The repositories `pacman.conf` under `root` turns on, in its order.
 pub fn repos(root: &Path) -> Vec<String> {
-    let _ = root;
-    Vec::new()
+    let conf = std::fs::read_to_string(root.join("etc/pacman.conf")).unwrap_or_default();
+    let mut out: Vec<String> = Vec::new();
+    for l in conf.lines() {
+        if let Some(r) = l.trim().strip_prefix('[').and_then(|r| r.strip_suffix(']'))
+            && r != "options"
+            && !out.iter().any(|x| x == r)
+        {
+            out.push(r.to_owned());
+        }
+    }
+    out
 }
 
-/// Every package of the repositories pacman.conf turns on, in pacman's
-/// order (repositories as the file lists them, each database's own order
-/// within), and a sentence for each database that could not be read.
 pub fn read_all(root: &Path) -> (Vec<Pkg>, Vec<String>) {
-    let _ = root;
-    (Vec::new(), Vec::new())
+    let mut pkgs = Vec::new();
+    let mut bad = Vec::new();
+    for r in repos(root) {
+        let path = root.join(SYNC_DIR).join(format!("{r}.db"));
+        let raw = match std::fs::read(&path) {
+            Ok(b) => b,
+            // On, but never synced yet: nothing of it to show.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => {
+                bad.push(format!("{r}.db: {e}"));
+                continue;
+            }
+        };
+        match read_db(&r, &raw) {
+            Ok(mut p) => pkgs.append(&mut p),
+            Err(e) => bad.push(format!("{r}.db: {e}")),
+        }
+    }
+    (pkgs, bad)
 }
 
 #[cfg(test)]
@@ -170,7 +308,16 @@ pub mod tests {
 
     #[test]
     fn a_desc_is_read_for_what_the_index_needs() {
-        let p = parse_desc("extra", &desc("firefox", "134.0-1", "Fast, Private & Safe Web Browser", &["gtk3", "nss>=3.0"])).unwrap();
+        let p = parse_desc(
+            "extra",
+            &desc(
+                "firefox",
+                "134.0-1",
+                "Fast, Private & Safe Web Browser",
+                &["gtk3", "nss>=3.0"],
+            ),
+        )
+        .unwrap();
         assert_eq!(p.repo, "extra");
         assert_eq!(p.name, "firefox");
         assert_eq!(p.version, "134.0-1");
@@ -178,7 +325,11 @@ pub mod tests {
         assert_eq!(p.download, 2048);
         assert_eq!(p.size, 10240);
         assert!(p.app, "gtk3 makes it a graphical app");
-        let lib = parse_desc("core", &desc("readline", "8.2-1", "GNU readline library", &["glibc"])).unwrap();
+        let lib = parse_desc(
+            "core",
+            &desc("readline", "8.2-1", "GNU readline library", &["glibc"]),
+        )
+        .unwrap();
         assert!(!lib.app);
         // A desc with no name is no package.
         assert_eq!(parse_desc("core", "%VERSION%\n1-1\n\n"), None);
@@ -191,9 +342,15 @@ pub mod tests {
     fn a_database_reads_gzip_zstd_and_plain_tar() {
         let t = tar(&[
             ("bash-5.2-1/", ""),
-            ("bash-5.2-1/desc", &desc("bash", "5.2-1", "The GNU Bourne Again shell", &["glibc"])),
+            (
+                "bash-5.2-1/desc",
+                &desc("bash", "5.2-1", "The GNU Bourne Again shell", &["glibc"]),
+            ),
             ("gimp-3.0-1/", ""),
-            ("gimp-3.0-1/desc", &desc("gimp", "3.0-1", "GNU Image Manipulation Program", &["gtk3"])),
+            (
+                "gimp-3.0-1/desc",
+                &desc("gimp", "3.0-1", "GNU Image Manipulation Program", &["gtk3"]),
+            ),
             ("gimp-3.0-1/files", "%FILES%\nusr/bin/gimp\n"),
         ]);
         for raw in [gz(&t), zst(&t), t.clone()] {
@@ -221,7 +378,12 @@ pub mod tests {
         let mut pax = Vec::new();
         let rec = "30 path=pkg-name-9.9-1/desc\n";
         push(&mut pax, "PaxHeader/x", rec.as_bytes(), b'x');
-        push(&mut pax, "ignored", desc("pkg-name", "9.9-1", "pax", &[]).as_bytes(), b'0');
+        push(
+            &mut pax,
+            "ignored",
+            desc("pkg-name", "9.9-1", "pax", &[]).as_bytes(),
+            b'0',
+        );
         pax.extend(std::iter::repeat_n(0u8, 1024));
         let f = files(&pax).unwrap();
         assert_eq!(f[0].0, "pkg-name-9.9-1/desc");
@@ -242,16 +404,80 @@ pub mod tests {
         )
         .unwrap();
         std::fs::write(sync.join("core.db"), db(&[("bash", "5.2-1", "shell", &[])])).unwrap();
-        std::fs::write(sync.join("extra.db"), db(&[("bash", "5.3-1", "newer", &[]), ("gimp", "3-1", "img", &["gtk3"])])).unwrap();
+        std::fs::write(
+            sync.join("extra.db"),
+            db(&[
+                ("bash", "5.3-1", "newer", &[]),
+                ("gimp", "3-1", "img", &["gtk3"]),
+            ]),
+        )
+        .unwrap();
         // Turned off in pacman.conf: its database stays, never read.
-        std::fs::write(sync.join("multilib.db"), db(&[("lib32-glibc", "2-1", "32", &[])])).unwrap();
+        std::fs::write(
+            sync.join("multilib.db"),
+            db(&[("lib32-glibc", "2-1", "32", &[])]),
+        )
+        .unwrap();
         // On, but damaged: said, the others still read.
         std::fs::write(sync.join("simurvan.db"), b"not a database").unwrap();
         assert_eq!(repos(root), ["simurvan", "core", "extra"]);
         let (pkgs, bad) = read_all(root);
-        let got: Vec<String> = pkgs.iter().map(|p| format!("{}/{}", p.repo, p.name)).collect();
+        let got: Vec<String> = pkgs
+            .iter()
+            .map(|p| format!("{}/{}", p.repo, p.name))
+            .collect();
         assert_eq!(got, ["core/bash", "extra/bash", "extra/gimp"]);
         assert_eq!(bad.len(), 1);
         assert!(bad[0].contains("simurvan.db"), "{bad:?}");
+    }
+
+    /// The time to read real sync databases and write the index and the
+    /// list: `SIMURVAN_BENCH_DBS=DIR` with core.db, extra.db, multilib.db
+    /// (an Arch mirror's), run with `--ignored --nocapture`.
+    #[test]
+    #[ignore = "needs real sync databases"]
+    #[allow(clippy::print_stdout)]
+    fn bench_real_databases() {
+        let Some(dir) = std::env::var_os("SIMURVAN_BENCH_DBS") else {
+            return;
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join(SYNC_DIR)).unwrap();
+        std::fs::create_dir_all(root.join("etc")).unwrap();
+        std::fs::write(
+            root.join("etc/pacman.conf"),
+            "[options]\n[core]\n[extra]\n[multilib]\n",
+        )
+        .unwrap();
+        for r in ["core", "extra", "multilib"] {
+            std::fs::copy(
+                std::path::Path::new(&dir).join(format!("{r}.db")),
+                root.join(SYNC_DIR).join(format!("{r}.db")),
+            )
+            .unwrap();
+        }
+        let t = std::time::Instant::now();
+        let (pkgs, bad) = read_all(root);
+        let read = t.elapsed();
+        assert!(bad.is_empty(), "{bad:?}");
+        let (i, l) = (root.join("i.tsv"), root.join("p.list"));
+        let t = std::time::Instant::now();
+        crate::repo::make(root, &i, &l).unwrap();
+        let both = t.elapsed();
+        let t = std::time::Instant::now();
+        crate::repo::make(root, &i, &l).unwrap();
+        let kept = t.elapsed();
+        let list = std::fs::read_to_string(&l).unwrap();
+        println!(
+            "BENCH packages={} read_all={:?} make(both)={:?} make(kept)={:?} list_rows={} list_bytes={} index_bytes={}",
+            pkgs.len(),
+            read,
+            both,
+            kept,
+            list.lines().count() - 1,
+            list.len(),
+            std::fs::metadata(&i).unwrap().len()
+        );
     }
 }

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# The pacman hook's step (ADR 0362, 93-simurvan-packages-index.hook): the
+# Install page's package index and list made again from the synced
+# databases, `simurvan apps index --system`. It never holds up or fails a
+# transaction: stopped after SIMURVAN_INDEX_TIMEOUT seconds (30; then
+# killed 5 s later), nothing said, exit 0 whatever happened.
+set -u
+CLI=${SIMURVAN_CLI:-simurvan}
+timeout --kill-after=5 "${SIMURVAN_INDEX_TIMEOUT:-30}" "$CLI" apps index --system >/dev/null 2>&1 || :
+exit 0

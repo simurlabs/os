@@ -7,12 +7,13 @@
 #   packaging/build-packages.sh OUT_DIR [--bin PREBUILT_SIMURVAN] [--quickshell]
 #                                       [--hyprland] [--plymouth] [--greetd]
 #                                       [--simurvan-nvim] [--yaru-icon-theme]
+#                                       [--yay]
 #                                       [--nvidia-580xx] [--broadcom-wl-dkms]
 #                                       [--only PACKAGE]...
 #
 # --only builds just the named packages (simurvan, simurvan-keyring,
 # simurvan-snapshot, quickshell, hyprland, plymouth, greetd, simurvan-nvim,
-# yaru-icon-theme, nvidia-580xx for both packages of --nvidia-580xx,
+# yaru-icon-theme, yay, nvidia-580xx for both packages of --nvidia-580xx,
 # broadcom-wl-dkms, linux-t2, linux-surface): installer/install.sh needs only the keyring to trust the
 # repository, with no Rust build.
 #
@@ -41,6 +42,12 @@
 # files with the build's time, so a rebuild is not the same bytes either:
 # built only when its version is not published, like the five above.
 #
+# --yay builds yay, the AUR helper for the terminal (ADR 0362), from its
+# pinned release tarball; its Go modules are fetched by its prepare() and
+# checked against go.sum. A rebuild is not the same bytes (makepkg's
+# build time): built only when its version is not published, like the
+# six above.
+#
 # --nvidia-580xx builds NVIDIA's 580 legacy driver (ADR 0042 H2b):
 # nvidia-580xx-utils, and nvidia-580xx, the kernel modules for the
 # linux-headers installed here, which must be the snapshot's linux that
@@ -68,6 +75,7 @@ PLYMOUTH=0
 GREETD=0
 NVIM=0
 YARU=0
+YAY=0
 NVIDIA580=0
 BROADCOMWL=0
 ONLY=()
@@ -81,10 +89,11 @@ while (($#)); do
         --greetd) GREETD=1 ;;
         --simurvan-nvim) NVIM=1 ;;
         --yaru-icon-theme) YARU=1 ;;
+        --yay) YAY=1 ;;
         --nvidia-580xx) NVIDIA580=1 ;;
         --broadcom-wl-dkms) BROADCOMWL=1 ;;
         --only)
-            [[ ${2:-} =~ ^(simurvan|simurvan-keyring|simurvan-snapshot|quickshell|hyprland|plymouth|greetd|simurvan-nvim|yaru-icon-theme|nvidia-580xx|broadcom-wl-dkms|linux-t2|linux-surface)$ ]] ||
+            [[ ${2:-} =~ ^(simurvan|simurvan-keyring|simurvan-snapshot|quickshell|hyprland|plymouth|greetd|simurvan-nvim|yaru-icon-theme|yay|nvidia-580xx|broadcom-wl-dkms|linux-t2|linux-surface)$ ]] ||
                 { echo "--only: not a package here: ${2:-}" >&2; exit 2; }
             ONLY+=("$2")
             shift ;;
@@ -178,6 +187,7 @@ if ((${#ONLY[@]})); then
             greetd) GREETD=1 ;;
             simurvan-nvim) NVIM=1 ;;
             yaru-icon-theme) YARU=1 ;;
+            yay) YAY=1 ;;
             nvidia-580xx) NVIDIA580=1 ;;
             broadcom-wl-dkms) BROADCOMWL=1 ;;
             linux-t2 | linux-surface) KERNELS+=("$p") ;;
@@ -236,6 +246,7 @@ if ((PLYMOUTH)); then own_build plymouth; fi
 if ((GREETD)); then own_build greetd; fi
 if ((NVIM)); then own_build simurvan-nvim; fi
 if ((YARU)); then own_build yaru-icon-theme; fi
+if ((YAY)); then own_build yay; fi
 # The user space first: the modules' package depends on it.
 if ((NVIDIA580)); then own_build nvidia-580xx-utils && own_build nvidia-580xx; fi
 if ((BROADCOMWL)); then own_build broadcom-wl-dkms; fi

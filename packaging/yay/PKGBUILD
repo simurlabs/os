@@ -1,0 +1,70 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# yay, the AUR helper for the terminal (ADR 0362): built from its upstream
+# release tarball, pinned by tag and SHA-256, into one package of the
+# [simurvan] repository, since the pinned snapshot's repositories do not
+# carry it. The menu's Install page never searches or builds the AUR (ADR
+# 0258's trust line): yay is for a person who chooses to, in a terminal.
+#
+# Safe as it comes: yay hands every AUR build to makepkg, which refuses to
+# run as root, and asks before each build whether to show the recipe's
+# diff; `simurvan update` stays pacman's own and never calls it.
+#
+# The Go modules it needs are fetched in prepare() and checked against
+# the tarball's go.sum (`-mod=readonly`): a module that is not the one
+# go.sum names stops the build. The build is upstream's own Makefile
+# (PIE, -trimpath, libalpm linked through cgo with the snapshot's
+# pacman), with the version stamped in.
+#
+# x86_64 only, like the other own packages that are not the shell's
+# (ADR 0236): an `any` or aarch64 recipe is one the aarch64 copy (ADR
+# 0017) builds too, which would add go to that copy's roots (it is not
+# in packaging/aarch64.lock) and fail its closure check until a new lock.
+#
+# Moving the pin: pkgver to the new release tag and its SHA-256 together
+# (download it and take `sha256sum`); check go.mod's `go` line against the
+# snapshot's go; tests/yay_package_test.sh builds the result from the
+# pinned tarball and checks it.
+
+pkgname=yay
+pkgver=13.1.1
+pkgrel=1
+pkgdesc='Pacman wrapper and AUR helper, for the terminal (Simurvan build)'
+arch=(x86_64)
+url='https://github.com/Jguer/yay'
+license=(GPL-3.0-or-later)
+depends=('pacman>6.1' git)
+optdepends=('sudo: privilege elevation')
+makedepends=('go>=2:1.27')
+options=(!lto !debug)
+source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
+sha256sums=('5a237620eba62a57f262b4d77b37850cea4fa0beda474c9d3673956a5314a093')
+
+prepare() {
+    cd "$pkgname-$pkgver" || return
+    # The build account's HOME is not its own (runuser keeps root's):
+    # every Go cache stays under $srcdir.
+    export GOPATH="$srcdir/gopath" GOCACHE="$srcdir/gocache" GOFLAGS='-mod=readonly -modcacherw'
+    go mod download
+    go mod verify
+}
+
+build() {
+    cd "$pkgname-$pkgver" || return
+    export GOPATH="$srcdir/gopath" GOCACHE="$srcdir/gocache"
+    export CGO_ENABLED=1 CGO_CPPFLAGS="$CPPFLAGS" CGO_CFLAGS="$CFLAGS" CGO_CXXFLAGS="$CXXFLAGS" CGO_LDFLAGS="$LDFLAGS"
+    make VERSION="$pkgver" DESTDIR="$pkgdir" PREFIX=/usr build
+}
+
+check() {
+    cd "$pkgname-$pkgver" || return
+    ./yay --version | grep -q "^yay v$pkgver " || {
+        echo "the built yay does not say version $pkgver" >&2
+        return 1
+    }
+}
+
+package() {
+    cd "$pkgname-$pkgver" || return
+    export GOPATH="$srcdir/gopath" GOCACHE="$srcdir/gocache"
+    make VERSION="$pkgver" DESTDIR="$pkgdir" PREFIX=/usr install
+}

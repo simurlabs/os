@@ -2797,7 +2797,8 @@ fn install_steps<E: Exec>(
     // Its own builds of the snapshot's quickshell, hyprland, plymouth and
     // greetd (ADR 0015, 0038, 0049) replace the snapshot's; simurvan-nvim
     // is Simurvan's Neovim, its plugins and parsers (ADR 0235), and
-    // yaru-icon-theme the desktop's icon theme (ADR 0236).
+    // yaru-icon-theme the desktop's icon theme (ADR 0236), yay the
+    // terminal's AUR helper (ADR 0362).
     begin(9, progress);
     target_mounted(m, STEPS[9], mnt, &root, &esp)?;
     let mut files = Vec::new();
@@ -2810,6 +2811,7 @@ fn install_steps<E: Exec>(
         "greetd-",
         "simurvan-nvim-",
         "yaru-icon-theme-",
+        "yay-",
         "simurvan-",
     ] {
         let f = iso_pkg(m, env, STEPS[9], p)?;
@@ -2856,6 +2858,7 @@ fn install_steps<E: Exec>(
         "greetd",
         "simurvan-nvim",
         "yaru-icon-theme",
+        "yay",
     ] {
         chroot(m, env, STEPS[9], &["pacman", "-Qkk", p])?;
     }
@@ -6949,7 +6952,7 @@ mod install_tests {
             files.contains(&"/var/tmp/simurvan-0.0.1.r1.gabc-1-x86_64.pkg.tar.zst"),
             "{seen:?}"
         );
-        assert_eq!(files.len(), 9, "{add}");
+        assert_eq!(files.len(), 10, "{add}");
         let checked = seen
             .iter()
             .position(|l| l == "arch-chroot /mnt pacman -Qkk simurvan-nvim");

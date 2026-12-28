@@ -7,14 +7,24 @@ import qs.components
 // list by section, any package of the enabled repositories by its name or
 // what it does, and what you installed, each to add or remove.
 //
+// Packages (ADR 0362), after a gap below the sections and before
+// Installed by you: every package of the enabled repositories A to Z,
+// read from the list file the package hook keeps (services/Installs.qml),
+// the count in the search field. A package row is the one shared package
+// glyph, its name and its state (Install, Installed, or the job's word);
+// its Install or Remove first shows the sheet below. The search's
+// packages, after the list's own apps, are the same rows. While
+// MULTILIB=off, the 32-bit packages switch row comes first. The row lit
+// is a soft fill alone: no ring, no accent.
+//
 // At the top Back, the title and a search field that has the keys when
 // the page opens. With no words: the sections on the starting edge with
 // how many of each are installed, then Installed by you; the apps of the
 // one chosen beside them, each a tile, its name, one line on what it is,
 // its size and one button. With words: the list's apps that answer them
-// first, then From the repositories, best first (the name itself, names
-// that start with the words, graphical apps, then the descriptions),
-// each marked installed or with its size. A package's Install or Remove
+// first, then Packages, best first (the name itself, names that start
+// with the words, graphical apps, then the descriptions), each a package
+// row (below). A package's Install or Remove
 // first shows what comes with it or leaves with it, the download and the
 // room it takes; Simurvan's own packages and one another package needs
 // say why they stay. One job at a time; its own words show under the
@@ -44,8 +54,13 @@ FocusScope {
     readonly property string words: field.text.trim()
     readonly property bool searching: root.words !== ""
     readonly property bool sheetShown: Installs.asking !== ""
-    // The rail: each section, then Installed by you.
-    readonly property var railIds: Installs.sections.map(s => s.id).concat(["mine"])
+    // The rail: each section, then (after a gap) Packages, then Installed
+    // by you.
+    readonly property var railIds: Installs.sections.map(s => s.id).concat(["packages", "mine"])
+    // A count as the field says it: 15,849.
+    function grouped(n) {
+        return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    }
 
     // What the list shows, each row { kind, ... }: "app" (the list's),
     // "pkg" (a repository's), "mine", "head" (a section's name) or "note".
@@ -58,13 +73,13 @@ FocusScope {
                 out.push({ kind: "app", app: a });
                 shown[a.id] = true;
             }
-            out.push({ kind: "head", text: "From the repositories" });
+            out.push({ kind: "head", text: "Packages" });
             if (!Installs.online)
                 out.push({ kind: "note", text: "You are offline: what is here shows, installing waits for the internet" });
             let n = 0;
             for (const p of Installs.found)
                 if (!(p.curated && shown[p.curated])) {
-                    out.push({ kind: "pkg", pkg: p });
+                    out.push({ kind: "plain", pkg: p });
                     n++;
                 }
             if (Installs.findState === "nodb")
@@ -79,6 +94,18 @@ FocusScope {
                 out.push({ kind: "note", text: "No package answers \u201c" + root.words + "\u201d" });
             else if (Installs.total > Installs.found.length)
                 out.push({ kind: "note", text: (Installs.total - Installs.found.length) + " more: another word narrows them" });
+            return out;
+        }
+        if (root.current === "packages") {
+            const out = [];
+            if (Installs.multilibOff)
+                out.push({ kind: "switch" });
+            if (!Installs.packagesLoaded)
+                out.push({ kind: "note", text: "Reading the package list" });
+            else if (Installs.packages.length === 0)
+                out.push({ kind: "note", text: "The package list is not downloaded yet; it comes with the first update" });
+            for (const p of Installs.packages)
+                out.push({ kind: "plain", pkg: p });
             return out;
         }
         if (root.current === "mine") {
@@ -129,7 +156,7 @@ FocusScope {
 
     function selectable(i) {
         const r = root.rows ? root.rows[i] : undefined;
-        return r !== undefined && (r.kind === "app" || r.kind === "pkg" || r.kind === "mine");
+        return r !== undefined && (r.kind === "app" || r.kind === "pkg" || r.kind === "plain" || r.kind === "switch" || r.kind === "mine");
     }
     // The nearest row that can be chosen from `i`, going `d`; -1 if none.
     function nearest(i, d) {
@@ -171,8 +198,11 @@ FocusScope {
                 Installs.remove(r.app.id);
             else
                 Installs.add(r.app.id);
-        } else if (r.kind === "pkg") {
+        } else if (r.kind === "pkg" || r.kind === "plain") {
+            // Through the sheet (ADR 0258): what comes or leaves with it.
             Installs.ask(r.pkg.name, r.pkg.installed ? "remove" : "add");
+        } else if (r.kind === "switch") {
+            Installs.multilibOn();
         } else if (r.kind === "mine") {
             if (r.mine.curated)
                 Installs.remove(r.mine.curated);
@@ -188,10 +218,14 @@ FocusScope {
             return r.app.installed ? "Remove" : "Install";
         if (r.kind === "pkg")
             return r.pkg.installed ? "Remove" : "Install";
+        if (r.kind === "plain")
+            return r.pkg.installed ? "Installed" : "Install";
+        if (r.kind === "switch")
+            return busy ? "Turning on" : "Turn on";
         return "Remove";
     }
     function rowId(r) {
-        return r.kind === "app" ? r.app.id : r.kind === "pkg" ? r.pkg.name : r.kind === "mine" ? (r.mine.curated || r.mine.name) : "";
+        return r.kind === "app" ? r.app.id : (r.kind === "pkg" || r.kind === "plain") ? r.pkg.name : r.kind === "switch" ? "multilib" : r.kind === "mine" ? (r.mine.curated || r.mine.name) : "";
     }
     // A tile's letters: the app's own mark, else its first letters.
     function mark(app) {
@@ -303,6 +337,9 @@ FocusScope {
         Installs.refresh();
         Installs.loadMine();
         root.takeWords();
+        // The package list read once the page is drawn: a file, no
+        // program (ADR 0312), for the count in the field and the section.
+        Qt.callLater(() => Installs.packagesWanted = true);
     }
 
     ColumnLayout {
@@ -348,7 +385,7 @@ FocusScope {
                     anchors.right: parent.right
                     anchors.rightMargin: 14
                     anchors.verticalCenter: parent.verticalCenter
-                    placeholder: "Find any app or package"
+                    placeholder: Installs.packagesCount > 0 ? "Search " + root.grouped(Installs.packagesCount) + " packages" : "Find any app or package"
                     forwardKeys: [keyTap]
                     onTextChanged: {
                         root.sel = 0;
@@ -387,77 +424,87 @@ FocusScope {
                 }
                 Repeater {
                     model: root.railIds
-                    Rectangle {
+                    Item {
                         id: tab
                         required property var modelData
                         required property int index
                         readonly property bool mineTab: modelData === "mine"
-                        readonly property var info: mineTab ? null : Installs.sections.find(s => s.id === modelData)
+                        readonly property bool packagesTab: modelData === "packages"
+                        readonly property var info: (mineTab || packagesTab) ? null : Installs.sections.find(s => s.id === modelData)
                         readonly property bool on: modelData === root.current && !root.searching
                         width: 184
-                        height: 42
-                        radius: Theme.radiusSmall
-                        color: on ? Theme.raised : (tabMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
-                        Behavior on color {
-                            ColorAnimation {
-                                duration: Theme.motion / 2
-                            }
-                        }
+                        // Packages after a gap: what the list offers above,
+                        // the whole repositories below.
+                        height: packagesTab ? 52 : 38
                         Accessible.role: Accessible.PageTab
-                        Accessible.name: mineTab ? "Installed by you" : (info ? info.title : "")
+                        Accessible.name: mineTab ? "Installed by you" : packagesTab ? "Packages" : (info ? info.title : "")
                         Accessible.onPressAction: root.pick(modelData)
-                        // A thin line between the sections and what is yours.
                         Rectangle {
-                            visible: tab.mineTab
+                            id: face
                             anchors.left: parent.left
                             anchors.right: parent.right
-                            anchors.leftMargin: 10
-                            anchors.rightMargin: 10
-                            anchors.bottom: parent.top
-                            height: 1
-                            color: Theme.border
-                            opacity: 0.7
-                        }
-                        Icon {
-                            id: tabIcon
-                            anchors.left: parent.left
-                            anchors.leftMargin: 10
-                            anchors.verticalCenter: parent.verticalCenter
-                            name: tab.mineTab ? "check" : (tab.info ? tab.info.icon : "")
-                            size: 18
-                            color: tab.on ? Theme.accent : Theme.subtext
-                        }
-                        Label {
-                            horizontalAlignment: Text.AlignLeft
-                            anchors.left: tabIcon.right
-                            anchors.leftMargin: 10
-                            anchors.right: tabCount.left
-                            anchors.rightMargin: 6
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: tab.mineTab ? "Installed by you" : (tab.info ? tab.info.title : "")
-                            strong: tab.on
-                        }
-                        Label {
-                            id: tabCount
-                            anchors.right: parent.right
-                            anchors.rightMargin: 10
-                            anchors.verticalCenter: parent.verticalCenter
-                            readonly property int n: tab.mineTab ? Installs.mine.length : Installs.count(tab.modelData)
-                            visible: n > 0
-                            text: String(n)
-                            small: true
-                            color: Theme.muted
-                            font.features: {
-                                "tnum": 1
+                            anchors.bottom: parent.bottom
+                            height: 38
+                            radius: Theme.radiusSmall
+                            color: tab.on ? Theme.raised : (tabMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
+                            Behavior on color {
+                                ColorAnimation {
+                                    duration: Theme.motion / 2
+                                }
                             }
-                        }
-                        MouseArea {
-                            id: tabMouse
-                            anchors.fill: parent
-                            hoverEnabled: true
-                            onClicked: {
-                                root.pick(tab.modelData);
-                                root.takeKeys();
+                            // A thin line between the sections and what is yours.
+                            Rectangle {
+                                visible: tab.mineTab
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 10
+                                anchors.bottom: parent.top
+                                height: 1
+                                color: Theme.border
+                                opacity: 0.7
+                            }
+                            Icon {
+                                id: tabIcon
+                                anchors.left: parent.left
+                                anchors.leftMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: tab.mineTab ? "check" : tab.packagesTab ? "package" : (tab.info ? tab.info.icon : "")
+                                size: 18
+                                color: tab.on ? Theme.accent : Theme.subtext
+                            }
+                            Label {
+                                horizontalAlignment: Text.AlignLeft
+                                anchors.left: tabIcon.right
+                                anchors.leftMargin: 10
+                                anchors.right: tabCount.left
+                                anchors.rightMargin: 6
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: tab.mineTab ? "Installed by you" : tab.packagesTab ? "Packages" : (tab.info ? tab.info.title : "")
+                                strong: tab.on
+                            }
+                            Label {
+                                id: tabCount
+                                anchors.right: parent.right
+                                anchors.rightMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                readonly property int n: tab.mineTab ? Installs.mine.length : tab.packagesTab ? 0 : Installs.count(tab.modelData)
+                                visible: n > 0
+                                text: String(n)
+                                small: true
+                                color: Theme.muted
+                                font.features: {
+                                    "tnum": 1
+                                }
+                            }
+                            MouseArea {
+                                id: tabMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: {
+                                    root.pick(tab.modelData);
+                                    root.takeKeys();
+                                }
                             }
                         }
                     }
@@ -496,13 +543,14 @@ FocusScope {
                         readonly property bool chosen: index === root.sel
                         readonly property Item button: body.item ? body.item.button : null
                         width: ListView.view.width
-                        // One height for every row, so six fit and none
-                        // is ever cut in half.
-                        height: 60
+                        // One height for every row of a kind: a package row
+                        // is one line (ADR 0362), the list's apps two.
+                        readonly property bool oneLine: modelData.kind === "plain" || modelData.kind === "switch"
+                        height: oneLine ? 48 : 60
                         Loader {
                             id: body
                             anchors.fill: parent
-                            sourceComponent: row.modelData.kind === "head" ? headRow : row.modelData.kind === "note" ? noteRow : itemRow
+                            sourceComponent: row.modelData.kind === "head" ? headRow : row.modelData.kind === "note" ? noteRow : row.oneLine ? plainRow : itemRow
                         }
                         Component {
                             id: headRow
@@ -534,6 +582,87 @@ FocusScope {
                                     color: Theme.muted
                                     font.features: {
                                         "tnum": 1
+                                    }
+                                }
+                            }
+                        }
+                        // A package (ADR 0362), or the 32-bit packages
+                        // switch: the one glyph on its neutral tile, the
+                        // name, the state. The row lit is a soft fill.
+                        Component {
+                            id: plainRow
+                            Rectangle {
+                                id: plain
+                                readonly property var r: row.modelData
+                                readonly property bool isSwitch: r.kind === "switch"
+                                readonly property bool installed: !isSwitch && r.pkg.installed
+                                readonly property bool busy: Installs.job !== null && Installs.job.id === root.rowId(r)
+                                readonly property Item button: plainAction
+                                radius: Theme.radiusSmall
+                                color: row.chosen ? Theme.raised : (plainMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
+                                Behavior on color {
+                                    ColorAnimation {
+                                        duration: Theme.motion / 2
+                                    }
+                                }
+                                Accessible.role: Accessible.ListItem
+                                Accessible.name: plainName.text + (plain.installed ? ", installed" : "")
+                                MouseArea {
+                                    id: plainMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    onClicked: {
+                                        root.sel = row.index;
+                                        root.takeKeys();
+                                    }
+                                }
+                                Rectangle {
+                                    id: plainTile
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 10
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 34
+                                    height: 34
+                                    radius: Theme.radiusSmall
+                                    color: row.chosen ? Theme.glassHover : Theme.raised
+                                    Icon {
+                                        anchors.centerIn: parent
+                                        name: plain.isSwitch ? "layers" : "package"
+                                        size: 19
+                                        color: Theme.text
+                                        opacity: 0.85
+                                    }
+                                }
+                                Label {
+                                    id: plainName
+                                    horizontalAlignment: Text.AlignLeft
+                                    anchors.left: plainTile.right
+                                    anchors.leftMargin: 12
+                                    anchors.right: plainAction.left
+                                    anchors.rightMargin: 12
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: plain.isSwitch ? "32-bit packages" : plain.r.pkg.name
+                                    font.pixelSize: Math.round(15 * Appearance.textScale)
+                                }
+                                Button {
+                                    id: plainAction
+                                    width: 112
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 10
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: root.actionText(plain.r)
+                                    icon: plain.installed && !plain.busy ? "check" : ""
+                                    enabled: Installs.job === null
+                                    opacity: enabled || plain.busy ? 1 : 0.5
+                                    readonly property bool isRowAction: true
+                                    readonly property int index: row.index
+                                    onActiveFocusChanged: if (activeFocus) {
+                                        root.sel = row.index;
+                                        root.onRow = true;
+                                    }
+                                    onClicked: {
+                                        root.sel = row.index;
+                                        root.act(plain.r);
                                     }
                                 }
                             }

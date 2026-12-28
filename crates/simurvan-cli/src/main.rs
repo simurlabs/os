@@ -868,9 +868,20 @@ enum AppsCmd {
         #[arg(long)]
         json: bool,
     },
-    /// Read the synced databases into the search's index now, when they
-    /// changed since.
-    Index,
+    /// Read the synced databases into the search's index and the Install
+    /// page's package list now, when they changed since (ADR 0362).
+    Index {
+        /// The machine's own, in /var/cache/simurvan (root; the pacman
+        /// hook runs it after every transaction).
+        #[arg(long)]
+        system: bool,
+    },
+    /// Turn Arch's 32-bit packages ([multilib]) on for a machine that
+    /// had them off (MULTILIB=off, ADR 0240). Needs root.
+    Multilib {
+        #[arg(value_parser = ["on"])]
+        state: String,
+    },
 }
 
 fn apps_cmd(c: AppsCmd) -> ExitCode {
@@ -889,7 +900,8 @@ fn apps_cmd(c: AppsCmd) -> ExitCode {
         AppsCmd::Search { words, json, limit } => repo::search_cmd(&words, json, limit),
         AppsCmd::Info { name, json } => repo::info_cmd(&name, json),
         AppsCmd::Mine { json } => repo::mine_cmd(json),
-        AppsCmd::Index => repo::index_cmd(),
+        AppsCmd::Index { system } => repo::index_cmd(system),
+        AppsCmd::Multilib { state: _ } => repo::multilib_cmd(),
     }
 }
 

@@ -12,7 +12,15 @@ import Quickshell.Io
 // removing it frees, `simurvan apps info --json`; what the person
 // installed, `simurvan apps mine --json`. One job at a time through
 // `pkexec simurvan apps add|remove`, whose lines show as it goes. Nothing
-// here reads pacman or a file itself.
+// here reads pacman itself.
+//
+// Packages (ADR 0362): every package of the enabled repositories, A to
+// Z, read from the list file the pacman hook keeps
+// (/var/cache/simurvan/packages.list; the account's own in
+// ~/.cache/simurvan when the machine's is missing) through a FileView,
+// only once the Packages section or a search wants it: opening the menu
+// or the page reads nothing more and starts no program (ADR 0312). The
+// 32-bit packages switch reads /etc/simurvan/repo.conf the same way.
 Singleton {
     id: root
 
@@ -44,6 +52,44 @@ Singleton {
     property bool online: true
     // A pacman holding its lock, said; "" when none does.
     property string busy: ""
+
+    // Packages (ADR 0362): wanted once the section or a search needs it;
+    // each { name, repo, installed }, A to Z; how many; whether read.
+    property bool packagesWanted: false
+    property var packages: []
+    property int packagesCount: 0
+    property bool packagesLoaded: false
+    // The machine's list, else the account's own when it is missing.
+    readonly property string systemList: "/var/cache/simurvan/packages.list"
+    readonly property string userList: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/simurvan/packages.list"
+    property bool useUserList: false
+    // MULTILIB=off in the machine's repo.conf (ADR 0240): the 32-bit
+    // packages switch shows.
+    property bool multilibOff: false
+    function readPackages(text) {
+        const lines = text.split("\n");
+        const out = [];
+        // The first line is the list's own: its count and what it was
+        // made from.
+        for (let i = 1; i < lines.length; i++) {
+            const l = lines[i];
+            if (l === "")
+                continue;
+            const f = l.split("\t");
+            if (f.length >= 3)
+                out.push({ name: f[0], repo: f[1], installed: f[2] === "1" });
+        }
+        root.packages = out;
+        root.packagesCount = out.length;
+        root.packagesLoaded = true;
+    }
+    function installedPackage(name) {
+        const p = root.packages.find(x => x.name === name);
+        return p ? p.installed : false;
+    }
+    function multilibOn() {
+        root.start({ id: "multilib", verb: "add", title: "32-bit packages", kind: "multilib" }, ["pkexec", "simurvan", "apps", "multilib", "on"]);
+    }
 
     // Installed by you: { name, title, version, about, size, app, curated }.
     property var mine: []
@@ -171,6 +217,30 @@ Singleton {
         worker.running = false;
     }
 
+    FileView {
+        id: packageFile
+        path: root.packagesWanted ? (root.useUserList ? root.userList : root.systemList) : ""
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: root.readPackages(text())
+        onLoadFailed: error => {
+            // No machine list yet (no transaction since this version):
+            // the account's own, which `simurvan apps index` makes.
+            if (!root.useUserList)
+                root.useUserList = true;
+            else
+                root.packagesLoaded = true;
+        }
+    }
+    FileView {
+        id: repoConf
+        path: root.packagesWanted ? "/etc/simurvan/repo.conf" : ""
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: root.multilibOff = /^\s*MULTILIB=off\s*$/m.test(text())
+        onLoadFailed: error => root.multilibOff = false
+    }
+
     Timer {
         id: debounce
         interval: 100
@@ -197,6 +267,11 @@ Singleton {
     Process {
         id: indexer
         command: ["simurvan", "apps", "index"]
+        // The account's own list may be new: read it if it is the one used.
+        onExited: (code, status) => {
+            if (root.packagesWanted && root.useUserList)
+                packageFile.reload();
+        }
     }
 
     Process {
@@ -308,6 +383,12 @@ Singleton {
             root.job = null;
             root.refresh();
             root.loadMine();
+            // The hook wrote the list again: read now, whatever the watch saw.
+            if (root.packagesWanted) {
+                root.useUserList = false;
+                packageFile.reload();
+                repoConf.reload();
+            }
             if (root.query.trim() !== "")
                 root.runSearch();
         }

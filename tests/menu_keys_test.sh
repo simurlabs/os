@@ -18,7 +18,7 @@
 #     next app's button in the same press, as soon as the page opens, Enter
 #     there installs it, Backspace with no words goes back (ADR 0342);
 #   - the Install page's search (ADR 0258): typing anywhere on it lands in
-#     its field; the list's apps first, then From the repositories without
+#     its field; the list's apps first, then Packages without
 #     the list's own again; Down from the field reaches the first row's
 #     button, Down again a package's; Enter asks about it in the sheet,
 #     Enter there confirms, Esc calls it off, offline Enter changes

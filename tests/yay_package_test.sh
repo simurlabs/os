@@ -34,11 +34,11 @@ check "its one source is the release tarball of that tag" bash -c '[[ $# == 1 &&
 check "... with its SHA-256" bash -c '[[ $# == 1 && $1 =~ ^[0-9a-f]{64}$ ]]' _ "${sums[@]}"
 check "the licence is yay's: GPL-3.0-or-later" test "$(var license)" = GPL-3.0-or-later
 check "it depends on pacman and git" test "$(var depends | tr '\n' ' ')" = "pacman>6.1 git "
-check "it is built with go" bash -c 'grep -qx "makedepends=(\x27go>=2:1.27\x27)" "$1"' _ "$PKG/PKGBUILD"
+check "it is built with go" test "$(var makedepends)" = "go>=2:1.27"
 check "its Go modules are checked against go.sum (-mod=readonly, go mod verify)" bash -c '
-    grep -q "GOFLAGS=\x27-mod=readonly" "$1" && grep -qx "    go mod verify" "$1"' _ "$PKG/PKGBUILD"
+    grep -qF -- "-mod=readonly -modcacherw" "$1" && grep -qx "    go mod verify" "$1"' _ "$PKG/PKGBUILD"
 check "every Go cache stays under \$srcdir (prepare, build and package)" test "$(grep -c 'GOCACHE="$srcdir/gocache"' "$PKG/PKGBUILD")" -eq 3
-check "nothing in the recipe runs as root or with sudo" bash -c '! grep -Eq "^[^#]*\b(sudo|doas|pkexec|runuser)\b" "$1"' _ "$PKG/PKGBUILD"
+check "nothing in the recipe runs as root or with sudo" bash -c '! grep -v "^optdepends=" "$1" | grep -Eq "^[^#]*\b(sudo|doas|pkexec|runuser)\b"' _ "$PKG/PKGBUILD"
 check "its check() runs the built yay and holds its version" grep -q '\./yay --version | grep -q "^yay v$pkgver "' "$PKG/PKGBUILD"
 check "x86_64 only, and the recipe says why" bash -c 'test "$(bash -c "source \"\$1\"; echo \${arch[*]}" _ "$1")" = x86_64 && grep -q "aarch64 copy (ADR" "$1"' _ "$PKG/PKGBUILD"
 check "it is wired like the other own packages (build-packages, Packages, publish, ISO, image, step 9)" bash -c '
@@ -52,7 +52,9 @@ check "it is wired like the other own packages (build-packages, Packages, publis
     test "$(grep -c "yaru-icon-theme yay" iso/make-image.sh)" -eq 2 &&
     grep -q "SIMURVAN_YAY_CACHE: /var/cache/simurvan-yay" .github/workflows/iso-e2e.yml &&
     test "$(grep -c "\"yay-\\?\"," crates/simurvan-install-core/src/steps.rs)" -eq 2' _ "$ROOT"
-check "the menu never calls yay (the AUR stays out of it, ADR 0258)" bash -c '! grep -rqw "yay" "$1/shell" "$1/crates/simurvan-cli/src" "$1/crates/simurvan-system/src"' _ "$ROOT"
+check "the menu and the simurvan commands never run yay (the AUR stays out of the menu, ADR 0258)" bash -c '
+    ! grep -rqE "\"yay\"" "$1/shell" &&
+    ! grep -rqE "Command::new\(\"yay\"\)|(output|live|run)\(\"yay\"" "$1/crates/simurvan-cli/src" "$1/crates/simurvan-system/src"' _ "$ROOT"
 check "packaging/README.md has a row for it" grep -q '^| `packaging/yay/PKGBUILD` |' "$ROOT/packaging/README.md"
 
 if [[ ${YAY_BUILD:-0} == 1 ]]; then

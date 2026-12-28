@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (every package in Install, and yay for the terminal; ADR 0362)
+- The Install page has a new Packages section, after a gap below the app sections: every package of the official repositories, A to Z, each with one package icon, its name and Install or ✓ Installed. The search field says how many there are ("Search 15,849 packages"), and installing still shows what comes with a package first. On a machine with 32-bit packages turned off, a switch at the top turns them on.
+- The package list is made after every install, removal and update, straight from pacman's downloaded lists, so opening the section starts nothing and searching no longer waits on pacman the first time after an update. If making it fails or takes too long, the update or install goes on unaffected.
+- yay, the AUR helper, now comes installed for use in a terminal. It is built by Simurvan from its pinned release and signed into Simurvan's own repository. The menu itself still never installs from the AUR.
+
 ### Fixed (the desktop no longer crashes while windows change; ADR 0364)
 - The desktop shell could close itself all at once ("pure virtual method called") while windows were opening, closing or moving between workspaces, because the bar follows each workspace's windows. Simurvan's Quickshell now updates each window's and each screen's details one at a time, which avoids the crash.
 

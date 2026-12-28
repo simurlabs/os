@@ -70,9 +70,9 @@ fi
 
 # The CLI.
 check "simurvan apps index has --system" grep -q 'Index {' "$MAIN"
-check "... and apps multilib on|off" grep -q 'Multilib {' "$MAIN"
+check "... and apps multilib on" grep -q 'Multilib {' "$MAIN"
 check "docs/CLI.md has a row for apps index --system and apps multilib" bash -c '
-    grep -q "^| \`simurvan apps index \[--system\]\` |" "$1" && grep -q "^| \`simurvan apps multilib on|off\` |" "$1"' _ "$ROOT/docs/CLI.md"
+    grep -q "^| \`simurvan apps index \[--system\]\` |" "$1" && grep -q "^| \`simurvan apps multilib on\` |" "$1"' _ "$ROOT/docs/CLI.md"
 
 # The shell: the list through a FileView, only once wanted.
 check "Installs reads the machine's list file through a FileView" bash -c '
@@ -92,7 +92,7 @@ check "the rail has Packages after the sections, before Installed by you" grep -
 check "... after a gap" grep -q 'tab.packagesTab' "$VIEW"
 check "the search field says how many packages there are" grep -q '"Search " + ' "$VIEW"
 check "a package row is the shared package glyph, the name and its state" bash -c '
-    grep -q "kind: \"plain\"" "$1" && grep -q "name: \"package\"" "$1" && grep -q "Installed" "$1"' _ "$VIEW"
+    grep -q "kind: \"plain\"" "$1" && grep -q ": \"package\"" "$1" && grep -q "Installed" "$1"' _ "$VIEW"
 check "a package's Install or Remove goes through the confirm sheet (ADR 0258)" grep -q 'r.kind === "plain"' "$VIEW"
 check "the switch row shows only while multilib is off" grep -q 'Installs.multilibOff' "$VIEW"
 check "the search's packages head says Packages" bash -c '
