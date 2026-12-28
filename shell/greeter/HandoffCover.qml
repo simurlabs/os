@@ -57,6 +57,9 @@ Scope {
     // cover drawn ("drawn").
     readonly property string coverDir: Quickshell.env("SIMURVAN_COVER_DIR") || H.coverDir
     property string coverWay: "drawn"
+    // ADR 0358: the cover drawn (no picture) wears the login screen's tint,
+    // read from the same record the same way.
+    AccentRecord { id: accent }
 
     // Read before any window exists, as shell.qml reads its test switch.
     property bool done: root.runDir === ""
@@ -242,6 +245,9 @@ Scope {
                 primary: win.primary
                 progress: root.progress
                 motion: root.motion
+                tint: accent.marks.tint
+                mark: accent.marks.bird
+                giltMark: accent.marks.gilt
             }
             // Its strip is renamed last: on disk, both pictures are whole.
             // Looked for before the first frame (a blocking read of a few

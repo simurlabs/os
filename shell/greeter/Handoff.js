@@ -81,11 +81,11 @@ var coverLimit = 8000;
 // desktop's shell (SIMURVAN_COVER_DIR in the tests).
 var coverDir = "/run/simurvan/cover";
 // The version of everything the picture is drawn from (art/halo-hd.png,
-// art/simurgh.svg, art/gilt.svg, art/line.png, CoverScene.qml, Simurgh.qml,
-// Zafaran.js and this file but this line): tests/shell_logic_test.sh holds
+// art/simurgh.svg, art/gilt.svg, art/line.png, CoverScene.qml, Line.qml,
+// Simurgh.qml, Zafaran.js and this file but this line): tests/shell_logic_test.sh holds
 // it to their hash, so a picture made by other code or other art has
 // another name and is never shown for this one.
-var coverArt = "7901fd775b1d";
+var coverArt = "2468d32f510d";
 
 // The name of a picture made for a screen of width x height (logical) at
 // pixel ratio dpr ("1280x800-s1-..."; no "@", which Qt reads as a ratio in

@@ -31,6 +31,12 @@ Item {
     property real screenHeight: 0
     property real ratio: 1
     property int motion: 160
+    // ADR 0358: the login screen's tint and its Simurgh SVGs (Greeter.qml).
+    property var tint: Z.tint("")
+    property string mark: "art/simurgh.svg"
+    property string giltMark: "art/gilt.svg"
+    // Both scenes whole (a tinted halo is painted a moment after it loads).
+    readonly property bool ready: wholeScene.ready && stripScene.ready
     readonly property string key: H.coverKey(screenWidth, screenHeight, ratio)
 
     // ok: both written under their part- names; parts and finals: the
@@ -45,9 +51,13 @@ Item {
         opacity: 0
         anchors.fill: parent
         CoverScene {
+            id: wholeScene
             anchors.fill: parent
             motion: grab.motion
             progress: 0
+            tint: grab.tint
+            mark: grab.mark
+            giltMark: grab.giltMark
         }
     }
     Item {
@@ -58,18 +68,22 @@ Item {
         width: grab.row.width
         height: grab.row.height
         CoverScene {
+            id: stripScene
             x: -strip.x
             y: -strip.y
             width: grab.width
             height: grab.height
             motion: grab.motion
             progress: 1
+            tint: grab.tint
+            mark: grab.mark
+            giltMark: grab.giltMark
         }
     }
 
     property bool started: false
     function make() {
-        if (started || screenWidth <= 0 || screenHeight <= 0 || row.width <= 0
+        if (started || !ready || screenWidth <= 0 || screenHeight <= 0 || row.width <= 0
             || Math.round(width) !== Math.round(screenWidth) || Math.round(height) !== Math.round(screenHeight))
             return;
         started = true;
@@ -89,5 +103,6 @@ Item {
     onWidthChanged: Qt.callLater(make)
     onHeightChanged: Qt.callLater(make)
     onKeyChanged: Qt.callLater(make)
+    onReadyChanged: Qt.callLater(make)
     Component.onCompleted: Qt.callLater(make)
 }

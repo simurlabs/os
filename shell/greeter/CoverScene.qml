@@ -23,8 +23,15 @@ Item {
     property real progress: 0
     // The bird and its track, or the night alone (the other screens).
     property bool bird: true
+    // ADR 0358: the login screen's tint (Z.tint) and the Simurgh's SVGs in
+    // it (Greeter.qml), so the cover is the frame the login screen left.
+    property var tint: Z.tint("")
+    property string mark: "art/simurgh.svg"
+    property string giltMark: "art/gilt.svg"
 
     readonly property var layout: Z.layout(width, height)
+    // Whole: no bird here, or the bird's every part drawn (Simurgh.ready).
+    readonly property bool ready: !bird || (birdLoader.item !== null && birdLoader.item.ready)
 
     // Drawn once into a texture of the screen's pixels, and that texture
     // shown pixel for pixel (nearest, the item's size): the cover drawn, and
@@ -41,6 +48,7 @@ Item {
     // Made only where it is drawn: a screen without the bird loads none of
     // its images.
     Loader {
+        id: birdLoader
         active: scene.bird
         x: scene.layout.x
         y: scene.layout.y
@@ -50,6 +58,9 @@ Item {
             motion: scene.motion
             breathing: false
             held: true
+            tint: scene.tint
+            mark: scene.mark
+            giltMark: scene.giltMark
         }
     }
     // The track and its fill, where the login screen's field became them
@@ -61,10 +72,9 @@ Item {
         height: 1
         x: Math.round(scene.width / 2 - width / 2)
         y: scene.layout.lineY
-        Image {
+        Line {
             anchors.fill: parent
-            source: "art/line.png"
-            smooth: true
+            color: scene.tint.tinted ? scene.tint.accent : ""
             opacity: 0.3
         }
         Item {
@@ -72,11 +82,10 @@ Item {
             height: 1
             clip: true
             Behavior on width { enabled: scene.motion > 0; NumberAnimation { duration: H.fillDuration(scene.motion); easing.type: Easing.OutCubic } }
-            Image {
+            Line {
                 width: track.width
                 height: 1
-                source: "art/line.png"
-                smooth: true
+                color: scene.tint.tinted ? scene.tint.accent : ""
             }
         }
     }

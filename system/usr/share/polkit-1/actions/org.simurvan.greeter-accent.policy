@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- ADR 0358: the login screen's accent. The person at the machine (the
+     active local session) may have root write the record of their theme's
+     accent, two #RRGGBB colours, without a password; nothing else runs,
+     and from ssh or an inactive session it is refused. -->
+<policyconfig>
+  <vendor>Simurvan</vendor>
+  <vendor_url>https://github.com/simurlabs/os</vendor_url>
+  <action id="org.simurvan.greeter-accent">
+    <description>Show your theme's accent on the login screen</description>
+    <message>Showing your theme's accent on the login screen needs permission</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/share/simurvan/bin/greeter-accent</annotate>
+  </action>
+</policyconfig>

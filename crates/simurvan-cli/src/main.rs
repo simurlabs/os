@@ -1015,6 +1015,17 @@ enum ThemeCmd {
         #[arg(long)]
         force: bool,
     },
+    /// The login screen's accent record (ADR 0358): written as root by
+    /// the pkexec helper /usr/share/simurvan/bin/greeter-accent, which
+    /// `theme apply` asks; not for people to run.
+    #[command(hide = true)]
+    GreeterAccent {
+        /// The worn theme's accent, #RRGGBB.
+        accent: String,
+        /// Where the record is written (tests).
+        #[arg(long, hide = true, default_value = simurvan_theme::greeter_accent::DIR)]
+        dir: PathBuf,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -1088,6 +1099,7 @@ fn theme(t: ThemeCmd) -> ExitCode {
             output,
         } => theme_render(&target, theme.as_deref(), output.as_deref()),
         ThemeCmd::Apply { theme, force } => theme_apply_cmd(theme.as_deref(), force),
+        ThemeCmd::GreeterAccent { accent, dir } => greeter_accent_write(&accent, &dir),
     }
 }
 
@@ -2343,6 +2355,8 @@ fn theme_apply_named(
     }
     say_placed(&report);
     apps_follow(&t, &dirs, &report, &name);
+    // ADR 0358: the login screen wears this accent from the next start.
+    publish_greeter_accent(t.colors.accent);
     // ADR 0235: the Neovim already running draws the new colours.
     let nvim_written = written(&dirs, &report, simurvan_theme::render::Target::Nvim);
     if nvim_written
@@ -2367,6 +2381,67 @@ fn theme_apply_named(
         ExitCode::SUCCESS
     } else {
         ExitCode::from(EXIT_IO)
+    }
+}
+
+/// `simurvan theme greeter-accent` (ADR 0358): the record for `accent`,
+/// strictly `#RRGGBB`, written whole into `dir`.
+fn greeter_accent_write(accent: &str, dir: &Path) -> ExitCode {
+    let Some(rgb) = simurvan_theme::greeter_accent::parse_arg(accent) else {
+        eprintln!("error: the accent must be #RRGGBB");
+        return ExitCode::from(EXIT_USAGE);
+    };
+    match simurvan_theme::greeter_accent::write(dir, rgb) {
+        Ok(r) if r.fallback => {
+            say!(
+                "the login screen keeps saffron: {rgb} is under 3:1 on its night ({})",
+                dir.display()
+            );
+            ExitCode::SUCCESS
+        }
+        Ok(r) => {
+            say!("the login screen wears {} ({})", r.accent, dir.display());
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("error: could not write the login screen's accent: {e}");
+            ExitCode::from(EXIT_IO)
+        }
+    }
+}
+
+/// ADR 0358: asks the pkexec helper to write the login screen's record for
+/// `accent`, only when the record would change (a login with the same
+/// theme asks nothing), detached (never waited for: a theme change or a
+/// login is never held by it), and only where the helper and pkexec are
+/// installed. polkit lets only the active local session run it; anywhere
+/// else (ssh, a test) it is refused and nothing changes. The last person
+/// who applied a theme or logged in wins.
+fn publish_greeter_accent(accent: simurvan_theme::Rgb) {
+    use simurvan_theme::greeter_accent as ga;
+    let var =
+        |k: &str, d: &str| std::env::var_os(k).map_or_else(|| PathBuf::from(d), PathBuf::from);
+    let dir = var("SIMURVAN_GREETER_ACCENT_DIR", ga::DIR);
+    let pkexec = var("SIMURVAN_PKEXEC", "/usr/bin/pkexec");
+    let helper = var(
+        "SIMURVAN_GREETER_ACCENT_HELPER",
+        "/usr/share/simurvan/bin/greeter-accent",
+    );
+    let want = ga::to_json(&ga::record(accent));
+    let now = std::fs::read(dir.join(ga::FILE)).ok();
+    if now.as_deref() == Some(want.as_bytes()) || !pkexec.is_file() || !helper.is_file() {
+        return;
+    }
+    let spawned = std::process::Command::new(&pkexec)
+        .arg("--disable-internal-agent")
+        .arg(&helper)
+        .arg(accent.to_string())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    if let Err(e) = spawned {
+        tell!("warning: the login screen's accent was not passed on: {e}");
     }
 }
 
