@@ -87,7 +87,9 @@ Considered and not done:
 3. **Covered at 85 %** (`MotionLogic.COVERED_AT`): windows over 85 % of a
    screen freeze it, so a desktop in use (one or two tiled windows) does,
    as ADR 0355 meant ("tiled desktops usually do; only the gaps show").
-   The same decision table is unchanged: `covered` is still one fact.
+   The windows are counted as their union, so grouped tabs on one
+   rectangle count once (CodeRabbit on #421). The same decision table is
+   unchanged: `covered` is still one fact.
 4. **No picture under a covering layer**: once the moving wallpaper is
    drawn and faded in (`covering`), the picture under it is not drawn;
    it is back the moment the layer goes (a failure, a theme switch).
@@ -110,7 +112,9 @@ Considered and not done:
    own CPU, and RAPL package and uncore watts (root only on most kernels:
    with `--watts`, sudo asks once and reads only those counters). It
    refuses to run as root, writes the settings file only after a backup is
-   made, and refuses one that is a link (Greptile on #421). `--dry-run`
+   made, refuses one that is a link (Greptile on #421), stops when it
+   cannot write it, and leaves alone (backup kept, path said) a file
+   someone changed during the run (CodeRabbit on #421). `--dry-run`
    says the plan and the sources found and changes nothing.
 
 ## Proxy numbers (no GPU here)
