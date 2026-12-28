@@ -62,6 +62,16 @@ no contrast check, so a broken theme reaches the screen.
    size caps, at most 64 files), the name rule, the whole theme valid;
    staged, then renamed into place; never over a theme that is there;
    nothing in it is run. `remove <name>` removes one's own only.
+   `new` and `install` make a theme folder whole or not at all: refused
+   when a folder or a single `<name>.toml` of that name is there, filled
+   in a staging folder beside it, then renamed into place in one step, so
+   a failure leaves nothing behind. `new --from` copies a `theme.json`
+   theme as `theme.json`, and one's own file before any built-in of the
+   same name. An earlier name (`shab`) finds one's own theme of the name
+   it became. `version` follows SemVer 2.0.0 (pre-release and build
+   included); a present but empty string is refused like any other bad
+   one; a still without a `path` is the base colour even when the folder
+   holds pictures.
 5. **Generator.** From one seed: the base takes the seed's hue at a fixed
    lightness (dark 0.20, light 0.97) with a little chroma, the text the
    far end of lightness in the same hue, the seed is the accent; every
