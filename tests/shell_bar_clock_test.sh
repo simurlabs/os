@@ -94,10 +94,15 @@ if "error" not in q:
     ok("two middle clicks while the file is still read advance twice", q["two"] == {"date": False, "hours": 12})
     ok("both switches flipped before the read both count", q["both"] == {"date": False, "hours": 12})
     ok("with nothing waiting the layers' choice shows", q["none"] == {"date": True, "hours": 24})
+st = node("shell/services/ClockFormat.js", ["settle"], '''
+const w = { date: false, hours: 12 };
+return [m.settle(w, { date: true, hours: 24 }), m.settle(w, { date: false, hours: 12 }), m.settle(null, { date: true, hours: 24 })];''')
+ok("a layer change that does not carry the waiting choice (another layer loading) keeps it; the layers showing it let it go: " + str(st)[:120],
+   st == [{"date": False, "hours": 12}, None, None])
 clk = rd("shell/services/Clock.qml")
 ok("Clock shows the choice waiting to be written, and lets it go once the layers show it or the write is refused",
    "property var wanted: null" in clk and "ClockFormat.current(root.wanted, root.fromLayers)" in clk
-   and "onFromLayersChanged: root.wanted = null" in clk and "function onRefused(" in clk)
+   and "onFromLayersChanged: root.wanted = ClockFormat.settle(root.wanted, root.fromLayers)" in clk and "function onRefused(" in clk)
 ok("Layers says when a waiting write was refused", "signal refused(string name)" in rd("shell/services/Layers.qml")
    and "root.refused(s.name)" in rd("shell/services/Layers.qml"))
 
