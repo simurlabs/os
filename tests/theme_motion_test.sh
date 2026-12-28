@@ -100,6 +100,13 @@ ok("films: a picture named constructor plays the theme's own", (ctx.films(parsed
 ok("films: ... and toString too", (ctx.films(parsed, "/t/wallpapers/toString.jpg") || {}).loop === "/t/loop.mp4");
 ok("films: ... and __proto__ too", (ctx.films(parsed, "/t/wallpapers/__proto__.jpg") || {}).loop === "/t/loop.mp4");
 ok("films: none for a shader", ctx.films({ kind: "shader", shader: "chini-tiles" }, "") === null);
+// CodeRabbit on #421: what a film does when it reaches its end. An intro
+// with a loop goes on to the loop; an intro with no loop has ended, and
+// the film then steps aside so the picture under it shows (Qt clears the
+// video at its end, and the picture is not drawn while a film covers it).
+ok("film end: an intro with a loop goes on to it", typeof ctx.filmEnd === "function" && ctx.filmEnd(true, "/t/loop.mp4") === "loop");
+ok("film end: an intro with no loop has ended", typeof ctx.filmEnd === "function" && ctx.filmEnd(true, "") === "ended");
+ok("film end: a loop goes on", typeof ctx.filmEnd === "function" && ctx.filmEnd(false, "/t/loop.mp4") === "");
 ok("kind: video with no film for this picture and none of its own is still",
    ctx.kind({ kind: "video", films: { intro: "", loop: "" }, films_by_stem: { sea: { loop: "/s.mp4" } } }, "/t/1-forest.jpg") === "still");
 ok("kind: shader", ctx.kind({ kind: "shader", shader: "lajvard-night" }, "") === "shader");
@@ -245,6 +252,13 @@ check "a film is muted (no audio output)" grep -q 'audioOutput: null' "$FILM"
 check "  ... loops after its intro" grep -q 'MediaPlayer.Infinite' "$FILM"
 check "  ... pauses when frozen" grep -q 'item.paused = Qt.binding(() => root.decision.mode !== "moving")' "$MW"
 check "  ... and fails to the still" grep -q 'root.failed = true' "$FILM"
+# CodeRabbit on #421: an intro-only film that has ended is no longer
+# playing, so it stops covering the picture (which then shows again), its
+# report stops ticking, and a resume does not play the intro again.
+check "  ... its end is decided by MotionLogic.filmEnd" grep -q 'Logic.filmEnd(root.inIntro, root.loop)' "$FILM"
+check "  ... an ended film is not playing (the picture shows again)" grep -q 'readonly property bool playing: !failed && started && !ended' "$FILM"
+check "  ... a new film is not ended" bash -c 'awk "/function reset/,/^    }/" "$1" | grep -q "root.ended = false"' _ "$FILM"
+check "  ... a resume does not play an ended intro again" grep -q 'onPausedChanged: if (!root.ended)' "$FILM"
 check "films use the film decision (still on battery)" grep -q 'Motion.filmDecision(root.screen)' "$MW"
 check "Motion decides through MotionLogic.decide" grep -q 'Logic.decide(root.prefs, root.input(screen))' "$MQ"
 check "  ... power saver from Status" grep -q 'Status.powerProfile === "power-saver"' "$MQ"
@@ -442,7 +456,7 @@ check "  ... still by the power saver: wrong, and says power saver" bash -c 'v=$
 st eDP-1 "$(sed 's/"kind":"shader"/"kind":"still"/; s/"mode":"moving"/"mode":"moving"/; s/"ticking":true/"ticking":false/; s/"drawn":true/"drawn":false/' <<<"$mv_ok")"
 check "  ... a theme that does not move: wrong, and says so" bash -c 'v=$(verdict moving); test "${v%% *}" = wrong && grep -q "does not move" <<<"$v"'
 st eDP-1 "$still_ok"
-check "  ... still and not ticking: ok" bash -c 'test "$(verdict still | cut -d" " -f1)" = ok'
+check "  ... still and not ticking (its one screen shown): ok" bash -c 'test "$(MOTION_BENCH_SCREENS=eDP-1 verdict still | cut -d" " -f1)" = ok'
 st eDP-1 "${still_ok/\"ticking\":false/\"ticking\":true}"
 check "  ... still but the Timer still runs: wrong" bash -c 'test "$(verdict still | cut -d" " -f1)" = wrong'
 st eDP-1 "$mv_ok"
@@ -461,7 +475,9 @@ st HDMI-A-1 "${mv_ok//eDP-1/HDMI-A-1}"
 check "  ... a report from an unplugged screen is not read (still: ok)" bash -c 'source "$1"; v=$(MOTION_BENCH_SCREENS=eDP-1 MOTION_STATE=$2 motion_verdict still 0); test "${v%% *}" = ok' _ "$BENCH" "$sd"
 check "  ... but it is while Hyprland shows that screen" bash -c 'source "$1"; v=$(MOTION_BENCH_SCREENS="eDP-1 HDMI-A-1" MOTION_STATE=$2 motion_verdict still 0); test "${v%% *}" = wrong' _ "$BENCH" "$sd"
 st HDMI-A-1 '{"screen":"HDMI-A-1","mode":"gone","ticking":false}'
-check "  ... a report marked gone is not read" bash -c 'source "$1"; v=$(MOTION_STATE=$2 motion_verdict still 0); test "${v%% *}" = ok && ! grep -q HDMI <<<"$v"' _ "$BENCH" "$sd"
+# (No screens named here, so every report is read: only the gone mark
+# keeps it out.)
+check "  ... a report marked gone is not read" bash -c 'source "$1"; v=$(MOTION_BENCH_SCREENS= MOTION_STATE=$2 motion_verdict still 0); test "${v%% *}" = ok && ! grep -q HDMI <<<"$v"' _ "$BENCH" "$sd"
 rm -f "$sd/HDMI-A-1.json"
 check "  ... the screens from hyprctl monitors -j" bash -c 'source "$1"; unset MOTION_BENCH_SCREENS; hyprctl() { printf "[{\"id\": 0, \"name\": \"eDP-1\", \"description\": \"x\"}, {\"id\": 1, \"name\": \"DP-2\"}]\n"; }; test "$(screens_now | tr "\n" " ")" = "eDP-1 DP-2 "' _ "$BENCH"
 # Graphite on #421: hyprctl monitors -j nests the active and special
@@ -474,6 +490,18 @@ hypr_real() { # hypr_real WORKSPACE -> monitors as Hyprland prints them
 export -f hypr_real
 check "  ... only each monitor's own name, not its workspaces' or its description's" bash -c 'source "$1"; unset MOTION_BENCH_SCREENS; hyprctl() { hypr_real 1; }; test "$(screens_now | tr "\n" " ")" = "eDP-1 DP-2 "' _ "$BENCH"
 check "  ... so a workspace switch does not change the screens" bash -c 'source "$1"; unset MOTION_BENCH_SCREENS; hyprctl() { hypr_real 1; }; a=$(screens_key); hyprctl() { hypr_real 3; }; test "$a" = "$(screens_key)"' _ "$BENCH"
+# CodeRabbit on #421: still is verified only when every screen Hyprland
+# shows sent a usable report; a shown screen with none (or one marked
+# gone) leaves still UNVERIFIED, named. Moving needs one screen ticking,
+# and names the screens it has no word from.
+st eDP-1 "$still_ok"
+check "  ... still with a shown screen that sent no report: unverified, named" bash -c 'source "$1"; v=$(MOTION_BENCH_SCREENS="eDP-1 HDMI-A-1" MOTION_STATE=$2 motion_verdict still 0); test "${v%% *}" = unverified && grep -q HDMI-A-1 <<<"$v"' _ "$BENCH" "$sd"
+st HDMI-A-1 '{"screen":"HDMI-A-1","mode":"gone","ticking":false}'
+check "  ... nor with one whose report is marked gone while it is shown" bash -c 'source "$1"; v=$(MOTION_BENCH_SCREENS="eDP-1 HDMI-A-1" MOTION_STATE=$2 motion_verdict still 0); test "${v%% *}" = unverified && grep -q HDMI-A-1 <<<"$v"' _ "$BENCH" "$sd"
+rm -f "$sd/HDMI-A-1.json"
+check "  ... still with a report from every shown screen: ok" bash -c 'source "$1"; v=$(MOTION_BENCH_SCREENS=eDP-1 MOTION_STATE=$2 motion_verdict still 0); test "${v%% *}" = ok' _ "$BENCH" "$sd"
+st eDP-1 "$mv_ok"
+check "  ... moving on one screen with no word from another: ok, the other named" bash -c 'source "$1"; v=$(MOTION_BENCH_SCREENS="eDP-1 HDMI-A-1" MOTION_STATE=$2 motion_verdict moving 0); test "${v%% *}" = ok && grep -q "no report from HDMI-A-1" <<<"$v"' _ "$BENCH" "$sd"
 # Greptile on #421: a pause and a restart within one half (a fullscreen
 # window opened and closed) rewrites the report, so a report written
 # after the half's start marks its row INVALID.
@@ -537,6 +565,27 @@ check "  ... a run whose moving half is frozen stops, non-zero, no rows, setting
     ! XDG_CONFIG_HOME=$1/vcfg MOTION_STATE=$1/state MOTION_BENCH_SINCE=0 MOTION_BENCH_WAIT=1 MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=1 MOTION_BENCH_SETTLE=0 "$2" >"$1/vout" 2>&1 &&
     ! grep -q "^moving " "$1/vout" && grep -q covered "$1/vout" &&
     grep -qx "{\"motion\":\"moving\",\"reduce_on_battery\":false}" "$1/vcfg/simurvan/wallpaper.json"' _ "$bh" "$BENCH"
+# CodeRabbit on #421: a half that began verified and loses its reports (one
+# marked gone while it settles, or one removed while it measures, neither
+# seen by changed_since) is INVALID, not a plain row.
+mkdir -p "$bh/gcfg/simurvan"
+printf '{"motion":"moving"}\n' >"$bh/gcfg/simurvan/wallpaper.json"
+own
+check "  ... a run whose report goes during the settle prints INVALID, exit 3, settings back" "${AS[@]}" bash -c '
+    s=$1/gstate; mkdir -p "$s"
+    printf "{\"screen\":\"eDP-1\",\"kind\":\"shader\",\"mode\":\"moving\",\"ticking\":true}\n" >"$s/eDP-1.json"
+    ( sleep 0.5; printf "{\"screen\":\"eDP-1\",\"mode\":\"gone\",\"ticking\":false}\n" >"$s/eDP-1.json" ) &
+    XDG_CONFIG_HOME=$1/gcfg MOTION_STATE=$s MOTION_BENCH_SINCE=0 MOTION_BENCH_SCREENS=eDP-1 MOTION_BENCH_WAIT=1 MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=1 MOTION_BENCH_SETTLE=2 "$2" >"$1/gout" 2>&1
+    r=$?; wait
+    ((r == 3)) && grep -q "INVALID: the moving half" "$1/gout" && grep -qx "{\"motion\":\"moving\"}" "$1/gcfg/simurvan/wallpaper.json"' _ "$bh" "$BENCH"
+own
+check "  ... a run whose report is removed while it measures prints INVALID, exit 3, settings back" "${AS[@]}" bash -c '
+    s=$1/rmstate; mkdir -p "$s"
+    printf "{\"screen\":\"eDP-1\",\"kind\":\"shader\",\"mode\":\"moving\",\"ticking\":true}\n" >"$s/eDP-1.json"
+    ( sleep 0.7; rm -f "$s/eDP-1.json" ) &
+    XDG_CONFIG_HOME=$1/gcfg MOTION_STATE=$s MOTION_BENCH_SINCE=0 MOTION_BENCH_SCREENS=eDP-1 MOTION_BENCH_WAIT=1 MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=2 MOTION_BENCH_SETTLE=0 "$2" >"$1/rmout" 2>&1
+    r=$?; wait
+    ((r == 3)) && grep -q "INVALID: the moving half" "$1/rmout" && grep -qx "{\"motion\":\"moving\"}" "$1/gcfg/simurvan/wallpaper.json"' _ "$bh" "$BENCH"
 check "  ... a run with no report says UNVERIFIED" bash -c 'grep -q UNVERIFIED "$1/out"' _ "$bh"
 check "  ... and says rc6 busy is not render load, and how to get Render/3D" bash -c 'grep -q "not render load" "$1/out" && grep -q "intel-gpu-tools" "$1/out"' _ "$bh"
 rm -rf -- "$bh"
