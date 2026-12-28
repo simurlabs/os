@@ -1026,6 +1026,10 @@ enum ThemeCmd {
         #[arg(long, hide = true, default_value = simurvan_theme::greeter_accent::DIR)]
         dir: PathBuf,
     },
+    /// The one publisher of the login screen's accent (ADR 0358), started
+    /// detached by `theme apply`; not for people to run.
+    #[command(hide = true)]
+    GreeterAccentPublish,
 }
 
 #[derive(Debug, Subcommand)]
@@ -1100,6 +1104,10 @@ fn theme(t: ThemeCmd) -> ExitCode {
         } => theme_render(&target, theme.as_deref(), output.as_deref()),
         ThemeCmd::Apply { theme, force } => theme_apply_cmd(theme.as_deref(), force),
         ThemeCmd::GreeterAccent { accent, dir } => greeter_accent_write(&accent, &dir),
+        ThemeCmd::GreeterAccentPublish => {
+            greeter_accent_publisher();
+            ExitCode::SUCCESS
+        }
     }
 }
 
@@ -2410,38 +2418,170 @@ fn greeter_accent_write(accent: &str, dir: &Path) -> ExitCode {
     }
 }
 
-/// ADR 0358: asks the pkexec helper to write the login screen's record for
-/// `accent`, only when the record would change (a login with the same
-/// theme asks nothing), detached (never waited for: a theme change or a
-/// login is never held by it), and only where the helper and pkexec are
-/// installed. polkit lets only the active local session run it; anywhere
-/// else (ssh, a test) it is refused and nothing changes. The last person
-/// who applied a theme or logged in wins.
+/// Where the login screen's accent is published from (ADR 0358): the
+/// record's directory, pkexec and the helper, each overridable for tests.
+struct GreeterPublish {
+    dir: PathBuf,
+    pkexec: PathBuf,
+    helper: PathBuf,
+}
+
+impl GreeterPublish {
+    fn from_env() -> Self {
+        let var =
+            |k: &str, d: &str| std::env::var_os(k).map_or_else(|| PathBuf::from(d), PathBuf::from);
+        Self {
+            dir: var(
+                "SIMURVAN_GREETER_ACCENT_DIR",
+                simurvan_theme::greeter_accent::DIR,
+            ),
+            pkexec: var("SIMURVAN_PKEXEC", "/usr/bin/pkexec"),
+            helper: var(
+                "SIMURVAN_GREETER_ACCENT_HELPER",
+                "/usr/share/simurvan/bin/greeter-accent",
+            ),
+        }
+    }
+    /// Whether the record already says `accent`.
+    fn says(&self, accent: simurvan_theme::Rgb) -> bool {
+        use simurvan_theme::greeter_accent as ga;
+        let want = ga::to_json(&ga::record(accent));
+        std::fs::read(self.dir.join(ga::FILE)).ok().as_deref() == Some(want.as_bytes())
+    }
+}
+
+/// The person's runtime directory for the publisher's wish and lock
+/// (`$XDG_RUNTIME_DIR/simurvan`), private to them.
+fn greeter_publish_run() -> Option<PathBuf> {
+    let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)?;
+    run.is_absolute().then(|| run.join("simurvan"))
+}
+
+/// The accent last asked for, as `theme apply` wrote it.
+const GREETER_WISH: &str = "greeter-accent.wish";
+/// Held by the one publisher at a time.
+const GREETER_LOCK: &str = "greeter-accent.lock";
+/// How long a login's publisher waits for the desktop's cover to go, so
+/// the cover drawn wears the login screen's tint (ADR 0074, 0358).
+const HANDOFF_WAIT: std::time::Duration = std::time::Duration::from_secs(15);
+/// How long one helper may take (polkit answers the active session at once).
+const HELPER_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// ADR 0358: the login screen wears `accent` from its next start. The wish
+/// is written to the person's runtime directory and one detached publisher
+/// (`theme greeter-accent-publish`) is started: nothing here waits, so a
+/// theme change or a login is never held by it. Only where pkexec and the
+/// helper are installed. When the record already says `accent`, no
+/// publisher starts; one still running re-reads the wish after each helper,
+/// so the last choice always wins. polkit lets only the active local
+/// session run the helper; anywhere else it is refused and nothing
+/// changes. The last person who applied a theme or logged in wins.
 fn publish_greeter_accent(accent: simurvan_theme::Rgb) {
-    use simurvan_theme::greeter_accent as ga;
-    let var =
-        |k: &str, d: &str| std::env::var_os(k).map_or_else(|| PathBuf::from(d), PathBuf::from);
-    let dir = var("SIMURVAN_GREETER_ACCENT_DIR", ga::DIR);
-    let pkexec = var("SIMURVAN_PKEXEC", "/usr/bin/pkexec");
-    let helper = var(
-        "SIMURVAN_GREETER_ACCENT_HELPER",
-        "/usr/share/simurvan/bin/greeter-accent",
-    );
-    let want = ga::to_json(&ga::record(accent));
-    let now = std::fs::read(dir.join(ga::FILE)).ok();
-    if now.as_deref() == Some(want.as_bytes()) || !pkexec.is_file() || !helper.is_file() {
+    let p = GreeterPublish::from_env();
+    if !p.pkexec.is_file() || !p.helper.is_file() {
         return;
     }
-    let spawned = std::process::Command::new(&pkexec)
-        .arg("--disable-internal-agent")
-        .arg(&helper)
-        .arg(accent.to_string())
+    let Some(run) = greeter_publish_run() else {
+        return;
+    };
+    let wrote = std::fs::create_dir_all(&run).and_then(|()| {
+        write_atomic(
+            &run.join(GREETER_WISH),
+            format!("{accent}\n").as_bytes(),
+            false,
+        )
+        .map(|_| ())
+    });
+    if let Err(e) = wrote {
+        tell!("warning: the login screen's accent was not passed on: {e}");
+        return;
+    }
+    if p.says(accent) {
+        return;
+    }
+    let me = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("simurvan"));
+    let spawned = std::process::Command::new(me)
+        .args(["theme", "greeter-accent-publish"])
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn();
     if let Err(e) = spawned {
         tell!("warning: the login screen's accent was not passed on: {e}");
+    }
+}
+
+/// `simurvan theme greeter-accent-publish` (ADR 0358): one at a time (a
+/// lock in the runtime directory), after the desktop's cover has gone at a
+/// login (`simurvan-handoff-done`, at most [`HANDOFF_WAIT`]), asks the
+/// helper for the accent last wished, again while the wish changed under
+/// it, and stops at the first refusal. Never says anything: it runs
+/// detached.
+fn greeter_accent_publisher() {
+    let p = GreeterPublish::from_env();
+    let Some(run) = greeter_publish_run() else {
+        return;
+    };
+    let Ok(lock) = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(run.join(GREETER_LOCK))
+    else {
+        return;
+    };
+    if lock.lock().is_err() {
+        return;
+    }
+    if let Some(parent) = run.parent() {
+        let done = parent.join("simurvan-handoff-done");
+        let end = std::time::Instant::now() + HANDOFF_WAIT;
+        while !done.exists() && std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+    }
+    // Each helper published the wish read before it; a wish that changed
+    // meanwhile is published next. Bounded: a person cannot choose faster
+    // than this settles.
+    for _ in 0..8 {
+        let wish = std::fs::read_to_string(run.join(GREETER_WISH)).unwrap_or_default();
+        let Some(accent) = simurvan_theme::greeter_accent::parse_arg(wish.trim_end_matches('\n'))
+        else {
+            return;
+        };
+        if p.says(accent) || !greeter_helper(&p, accent) {
+            return;
+        }
+    }
+}
+
+/// Runs the helper for `accent` through pkexec, at most [`HELPER_WAIT`]:
+/// whether it succeeded.
+fn greeter_helper(p: &GreeterPublish, accent: simurvan_theme::Rgb) -> bool {
+    let Ok(mut child) = std::process::Command::new(&p.pkexec)
+        .arg("--disable-internal-agent")
+        .arg(&p.helper)
+        .arg(accent.to_string())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let end = std::time::Instant::now() + HELPER_WAIT;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) if std::time::Instant::now() < end => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+        }
     }
 }
 

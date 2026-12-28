@@ -29,6 +29,16 @@ Scope {
     }
     readonly property var asked: Z.tint(accentFile.text())
 
+    // The desktop's cover only (never the login screen): at logout the
+    // record is read again, so the cover drawn then wears the tint the next
+    // login screen will; `moved` says it is not the one read at start.
+    function reload() {
+        accentFile.reload();
+    }
+    property string first: ""
+    Component.onCompleted: first = marks.tint.accent
+    readonly property bool moved: first !== "" && marks.tint.accent !== first
+
     FileView {
         id: birdSvg
         path: record.asked.tinted ? Quickshell.shellPath("greeter/art/simurgh.svg") : ""

@@ -52,10 +52,11 @@ Item {
     property var tint: Z.tint("")
     property string mark: "art/simurgh.svg"
     property string giltMark: "art/gilt.svg"
-    // Whole: untinted, or the tinted halo painted (CoverGrab.qml waits for
-    // it before it makes the cover's pictures).
+    // Whole: untinted, the tinted halo painted, or its picture failed to
+    // load (then there is no halo to wait for, here or on the cover):
+    // CoverGrab.qml waits for this before it makes the cover's pictures.
     property bool haloDone: false
-    readonly property bool ready: !tint.tinted || haloDone
+    readonly property bool ready: !tint.tinted || haloDone || haloProbe.status === Image.Error
     // The hour's light (Z.hourLight), or null: the boot screen's saffron.
     property var light: null
     readonly property var lightNow: held || light === null ? Z.bootLight() : light
@@ -134,6 +135,12 @@ Item {
         // the mark: its picture's alpha painted once in the accent
         // (source-in) at the halo's size, by QPainter (software
         // rendering too); repainted only when its size changes.
+        // Says whether the halo's picture loads at all (never drawn).
+        Image {
+            id: haloProbe
+            visible: false
+            source: bird.tint.tinted ? "art/halo-hd.png" : ""
+        }
         Canvas {
             id: haloTinted
             anchors.fill: parent

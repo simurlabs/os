@@ -65,15 +65,23 @@ something a person's choice set.
    only input crossing the boundary is a six-digit hex string; root reads
    nothing of the person's.
 4. **Who publishes, and when.** `simurvan theme apply` (every theme choice,
-   Appearance change, By hour, and every login, ADR 0080) computes the
-   record for the worn, dressed theme's accent and, only when the file on
-   disk would change, spawns `pkexec --disable-internal-agent
-   /usr/share/simurvan/bin/greeter-accent HEX`, detached and never waited
-   for: a theme change or a login is never held by it. No pkexec, no
-   helper (a test, another system), or a refusal (ssh, an inactive
-   session): nothing changes, silently. **Multi-user: the last person who
-   applied a theme or logged in wins**; the record is one machine-wide
-   value, as the login screen is one screen.
+   Appearance change, By hour, and every login, ADR 0080) writes the worn,
+   dressed theme's accent as the person's wish
+   (`$XDG_RUNTIME_DIR/simurvan/greeter-accent.wish`) and, unless the record
+   already says it, starts one detached publisher (`simurvan theme
+   greeter-accent-publish`, hidden): a theme change or a login is never
+   held by it. The publisher takes a lock in the runtime directory (one at
+   a time), waits at a login until the desktop's cover has gone
+   (`simurvan-handoff-done`, at most 15 s, so the cover drawn wears the
+   login screen's tint), then runs `pkexec --disable-internal-agent
+   /usr/share/simurvan/bin/greeter-accent HEX` (at most 10 s) and reads the
+   wish again: a choice made while a helper was pending is published next,
+   so **the last choice always wins** (Lapis then Night ends on Night). It
+   stops at the first refusal. No pkexec, no helper (a test, another
+   system), or a refusal (ssh, an inactive session): nothing changes,
+   silently. **Multi-user: the last person who applied a theme or logged
+   in wins**; the record is one machine-wide value, as the login screen is
+   one screen.
 5. **The login screen reads it once.** `AccentRecord.qml`: a `FileView`
    with `blockLoading` (one line, before the first frame, so the first
    frame is already right and no saffron-to-accent flash), never watched,
@@ -108,8 +116,13 @@ something a person's choice set.
    made by the login screen from the same tinted `CoverScene`, and
    `CoverGrab` waits until a tinted halo is painted before grabbing; the
    desktop's drawn cover (no picture) reads the same record through the
-   same `AccentRecord.qml`. `Handoff.js coverArt` now also hashes
-   `Line.qml`.
+   same `AccentRecord.qml`. A tinted halo whose picture cannot load holds
+   nothing (there is then no halo on either side). At logout the desktop's
+   cover reads the record again (the login screen never does), so a theme
+   changed during the session is the colour the cover fades in with and
+   the next login screen wears; the login-time pictures, made in the old
+   tint, are then not shown and the cover is drawn. `Handoff.js coverArt`
+   now also hashes `Line.qml`.
 
 ## Consequences
 

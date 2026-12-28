@@ -177,6 +177,8 @@ Scope {
             if (!Ui.leaving)
                 return;
             fadeOut.stop();
+            // ADR 0358: the tint the next login screen will wear.
+            accent.reload();
             root.progress = 1;
             root.strength = 0;
             root.phase = "covering";
@@ -245,6 +247,7 @@ Scope {
                 primary: win.primary
                 progress: root.progress
                 motion: root.motion
+                stale: accent.moved
                 tint: accent.marks.tint
                 mark: accent.marks.bird
                 giltMark: accent.marks.gilt
