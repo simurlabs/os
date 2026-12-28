@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016  # bash -c and grep read their text as written
 # The Install page's Packages section (ADR 0362), read from the files and
 # run where it can be:
 #  - the package index is made by `simurvan apps index --system` from the
