@@ -308,6 +308,8 @@ ok("0074: a cover never waits more than 8 s", coverLimit === 8000);
 ok("0079: a picture is named for the screen size, its ratio and the art", coverKey(1280, 800, 1) === "1280x800-s1-" + coverArt && coverKey(1280, 800, 2) === "1280x800-s2-" + coverArt && coverKey(2048, 1152, 1.25) === "2048x1152-s1.25-" + coverArt);
 ok("0079: ... never with an @ (Qt reads @2x in a name as a ratio)", coverKey(1280, 800, 2).indexOf("@") < 0);
 ok("0079: ... sizes and ratios that differ give names that differ", coverKey(1280, 800, 1) !== coverKey(1280, 801, 1) && coverKey(1280, 800, 1) !== coverKey(1280, 800, 1.5));
+ok("0358: a tinted picture is named for its tint too; untinted names are as before", coverKey(1280, 800, 1, { tinted: true, accent: "#7AA2F7" }) === "1280x800-s1-" + coverArt + "-7AA2F7" && coverKey(1280, 800, 1, { tinted: false, accent: "#D9B66C" }) === coverKey(1280, 800, 1) && coverKey(1280, 800, 1, { tinted: true, accent: "#7AA2F7" }) !== coverKey(1280, 800, 1, { tinted: true, accent: "#86A8FF" }));
+ok("0358: ... and never from anything but #RRGGBB", coverKey(1280, 800, 1, { tinted: true, accent: "../x" }) === coverKey(1280, 800, 1));
 ok("0079: its files: the picture, the strip, and the names written first",
    (f => f.picture === "/d/cover-k.ppm" && f.strip === "/d/strip-k.ppm" && f.partPicture === "/d/part-cover-k.ppm" && f.partStrip === "/d/part-strip-k.ppm")(coverFiles("/d", "k")));
 ok("0079: the strip is the track, one row, centred under the bird",

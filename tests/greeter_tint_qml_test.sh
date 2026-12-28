@@ -104,6 +104,39 @@ Item {
         }
     }
 
+    // The login screen's maker of the cover's pictures, tinted (CodeRabbit
+    // on #417): it waits for the halo, says once, and its picture holds the
+    // accent under its tinted name.
+    property int madeCount: 0
+    property bool madeOk: false
+    property var madeFinals: []
+    Loader {
+        id: grabLoader
+        active: false
+        width: screen.width
+        height: screen.height
+        sourceComponent: CoverGrab {
+            dir: "$work"
+            screenWidth: screen.width
+            screenHeight: screen.height
+            ratio: Screen.devicePixelRatio
+            motion: 0
+            tint: Z.tint(screen.record)
+            mark: Z.recolour(screen.birdText, Z.saffron, "#7AA2F7")
+            giltMark: Z.recolour(screen.giltText, Z.gilt, "#E4ECFD")
+            onMade: (ok, parts, finals) => {
+                screen.madeCount += 1;
+                screen.madeOk = ok;
+                screen.madeFinals = parts;
+            }
+        }
+    }
+    Image {
+        id: madePicture
+        visible: false
+        cache: false
+    }
+
     TestCase {
         name: "GreeterTint"
         when: windowShown
@@ -216,6 +249,36 @@ Item {
             verify(tintedLine !== null && tintedLine.tinted, "the hairline drawn in the accent");
         }
 
+        function test_8_tinted_capture_through_covergrab() {
+            grabLoader.active = true;
+            tryCompare(screen, "madeCount", 1, 8000);
+            verify(screen.madeOk, "both pictures written");
+            verify(grabLoader.item.ready, "made only once both scenes were whole");
+            verify(String(screen.madeFinals[0]).indexOf("-7AA2F7.ppm") > 0, "named for its tint: " + screen.madeFinals[0]);
+            wait(300);
+            compare(screen.madeCount, 1, "said once");
+            madePicture.source = "file://" + screen.madeFinals[0];
+            tryCompare(madePicture, "status", Image.Ready);
+            const l = screen.layout;
+            let accent = 0;
+            const dpr = Screen.devicePixelRatio;
+            // The picture itself: the bird's box holds the accent.
+            const probe = Qt.createQmlObject('import QtQuick; Image { visible: true; cache: false }', screen);
+            probe.source = madePicture.source;
+            probe.width = screen.width;
+            probe.height = screen.height;
+            probe.z = 10;
+            tryCompare(probe, "status", Image.Ready);
+            const pic = grabImage(probe);
+            for (let y = l.y; y < l.y + l.height; y += 4)
+                for (let x = l.x; x < l.x + l.width; x += 4)
+                    if (near(pic.pixel(x, y), "#7AA2F7"))
+                        accent++;
+            probe.destroy();
+            verify(accent > 20, "the cover's picture holds the tinted bird (" + accent + " samples, ratio " + dpr + ")");
+            grabLoader.active = false;
+        }
+
         function test_7_cover_waits_for_its_halo() {
             const scene = coverLoader.item;
             verify(scene !== null);
@@ -234,4 +297,4 @@ printf '%s\n' "$out2"
 fail=$(grep -c '^FAIL!  :' <<<"$out$out2")
 pass=$(grep -c '^PASS   :' <<<"$out$out2")
 echo "greeter_tint_qml: $pass passed, $fail failed (qmltestrunner exit $rc at scale 1, $rc2 at scale 2)"
-((rc == 0 && rc2 == 0 && fail == 0 && pass >= 18))
+((rc == 0 && rc2 == 0 && fail == 0 && pass >= 20))
