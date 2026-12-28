@@ -113,6 +113,7 @@ Item {
     // (with no hour, the saffron halo alone, as it always was).
     Item {
         id: halo
+        objectName: "halo"
         x: -192 * bird.k
         y: -192 * bird.k
         width: haloSaffron.implicitWidth * bird.k

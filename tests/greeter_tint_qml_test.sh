@@ -8,7 +8,8 @@
 #     Image's sourceSize is its size times the pixel ratio, and the picture
 #     Qt made is that size (never a smaller bitmap scaled up)
 #   - its edges are smooth: along the outline there are partly covered
-#     pixels (antialiasing), at both scales
+#     pixels (antialiasing), at both scales; the halo is hidden while
+#     measuring, so only the mark's own edge counts (Greptile on #417)
 #   - the field's dots and hairline wear the accent, the password shown
 #     the light; the line's fade is the picture's when untinted
 #   - a tinted cover scene says it is whole only once its halo is painted
@@ -250,7 +251,16 @@ Item {
         }
 
         function test_4_edges_are_smooth() {
-            const s = soft(find(tintedLoader.item, "mark"));
+            // The halo is a blur behind the mark: its dim pixels would count
+            // as partly covered ones even where the vector's edge is hard
+            // (Greptile on #417), so measure the mark alone.
+            const b = tintedLoader.item;
+            const halo = find(b, "halo");
+            verify(halo !== null, "the halo");
+            halo.visible = false;
+            wait(100);
+            const s = soft(find(b, "mark"));
+            halo.visible = true;
             verify(s.solid > 0, "the bird is drawn");
             verify(s.partial > s.solid * 0.02, "antialiased outline: " + s.partial + " partial, " + s.solid + " solid");
         }
