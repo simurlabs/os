@@ -221,6 +221,15 @@ own_build() { # own_build NAME
         die "cannot install $1's build dependencies"
     pkgs+=("$1")
 }
+# simurvan's own build needs one tool beyond cargo and git: qsb
+# (qt6-shadertools) builds the moving wallpapers' shaders in its package()
+# (ADR 0355), and makepkg runs with --nodeps, so it is installed here.
+if [[ " ${pkgs[*]} " == *" simurvan "* ]]; then
+    bash "$ROOT/packaging/pacman-fetch.sh" --config "$PACMAN_CONF" --needed qt6-shadertools ||
+        die "cannot download qt6-shadertools (simurvan's shaders), from the package caches or the archive"
+    pacman --config "$PACMAN_CONF" -S --needed --noconfirm qt6-shadertools >/dev/null ||
+        die "cannot install qt6-shadertools (simurvan's shaders)"
+fi
 if ((QUICKSHELL)); then own_build quickshell; fi
 if ((HYPRLAND)); then own_build hyprland; fi
 if ((PLYMOUTH)); then own_build plymouth; fi
