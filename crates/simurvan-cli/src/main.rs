@@ -56,6 +56,7 @@ mod project_panel;
 mod repo;
 mod shell_cmds;
 mod status_wake;
+mod syncdb;
 mod sys_cmds;
 mod system_panel;
 mod theme_apply;

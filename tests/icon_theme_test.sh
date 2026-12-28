@@ -64,7 +64,7 @@ check "it builds the icons and turns off every component that is on by default b
 check "it is wired like the other own packages (build-packages, Packages, publish, ISO, image, step 9)" bash -c '
     cd "$1" &&
     grep -q "^if ((YARU)); then own_build yaru-icon-theme; fi$" packaging/build-packages.sh &&
-    grep -q "simurvan-nvim yaru-icon-theme; do" .github/workflows/packages.yml &&
+    grep -q "simurvan-nvim yaru-icon-theme yay; do" .github/workflows/packages.yml &&
     grep -q "^NEVER_SAME_BYTES=\".* yaru-icon-theme\"$" packaging/publish-github.sh &&
     grep -q "^own_pkg yaru-icon-theme " iso/build.sh &&
     test "$(grep -c "simurvan-nvim yaru-icon-theme" iso/make-image.sh)" -eq 2 &&

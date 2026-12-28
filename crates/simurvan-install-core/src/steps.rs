@@ -4418,6 +4418,7 @@ mod install_tests {
             "greetd-0.10.3-2.1-x86_64",
             "simurvan-nvim-2026.12.18-1-x86_64",
             "yaru-icon-theme-27.04.0-1-x86_64",
+            "yay-13.1.1-1-x86_64",
             "simurvan-0.0.1.r1.gabc-1-x86_64",
         ] {
             w(&format!("usr/local/share/simurvan/pkgs/{p}.pkg.tar.zst"), p);
@@ -6993,6 +6994,39 @@ mod install_tests {
         let checked = seen
             .iter()
             .position(|l| l == "arch-chroot /mnt pacman -Qkk yaru-icon-theme");
+        let added = seen.iter().position(|l| *l == add);
+        assert!(checked.is_some() && added < checked, "{seen:?}");
+    }
+
+    #[test]
+    fn step_9_installs_and_checks_yay_from_the_medium() {
+        // ADR 0362: yay, the terminal's AUR helper, is an own package of
+        // the medium, installed with no network in the same transaction as
+        // simurvan and checked file by file like the others.
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let c = confirmed().expect("fixture plan");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: crate::firmware::keeps(t.path(), script(), OWN_ESP),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let r = install(&m, &Env::default(), &c, &mut |_| {});
+        assert!(r.is_ok(), "{r:?}");
+        let seen = m.exec.seen();
+        let add = seen
+            .iter()
+            .find(|l| l.starts_with("arch-chroot /mnt pacman -U --noconfirm --needed "))
+            .cloned()
+            .unwrap_or_default();
+        assert!(
+            add.split(' ')
+                .any(|w| w == "/var/tmp/yay-13.1.1-1-x86_64.pkg.tar.zst"),
+            "{add}"
+        );
+        let checked = seen
+            .iter()
+            .position(|l| l == "arch-chroot /mnt pacman -Qkk yay");
         let added = seen.iter().position(|l| *l == add);
         assert!(checked.is_some() && added < checked, "{seen:?}");
     }

@@ -59,7 +59,9 @@ pub struct Pkg {
     pub app: bool,
 }
 
-/// `pacman -Si`'s size (`123.45 MiB`, C locale) in bytes.
+/// `pacman -Si`'s size (`123.45 MiB`, C locale) in bytes: the tests' stand-in
+/// databases are written as `pacman -Si` says them.
+#[cfg(test)]
 pub fn bytes(v: &str) -> u64 {
     let mut it = v.split_whitespace();
     let n: f64 = it.next().and_then(|n| n.parse().ok()).unwrap_or(0.0);
@@ -123,6 +125,7 @@ pub fn graphical(name: &str, depends: &[&str]) -> bool {
 }
 
 /// Every package `pacman -Si` (no names, C locale) gives, in its order.
+#[cfg(test)]
 pub fn parse_si(text: &str) -> Vec<Pkg> {
     let mut out = Vec::new();
     let mut p = Pkg::default();
@@ -310,6 +313,62 @@ pub fn cache_path() -> Option<PathBuf> {
                 .map(|h| PathBuf::from(h).join(".cache"))
         })?;
     Some(base.join("simurvan/packages.tsv"))
+}
+
+/// The machine's own index and the Install page's list (ADR 0362), made
+/// by the pacman hook after every transaction, readable by every account.
+pub const SYSTEM_INDEX: &str = "var/cache/simurvan/packages.tsv";
+/// The Install page's list: every package A to Z, once, with its
+/// repository and whether it is installed.
+pub const SYSTEM_LIST: &str = "var/cache/simurvan/packages.list";
+/// The list's first line, before its count and what it was made from.
+pub const LIST_HEAD: &str = "# simurvan package list 1 ";
+
+/// The installed packages' print: the local database folder's time of
+/// change, which moves with every package installed or removed.
+pub fn local_print(root: &Path) -> String {
+    let _ = root;
+    String::new()
+}
+
+/// The list's text for `pkgs` (pacman's order) from databases of
+/// signature `sig` and installed packages of print `local`.
+pub fn list_text(sig: &str, local: &str, pkgs: &[Pkg], installed: &BTreeSet<String>) -> String {
+    let _ = (sig, local, pkgs, installed);
+    String::new()
+}
+
+/// Whether a list's text was made from databases of `sig` and installed
+/// packages of print `local`.
+pub fn list_matches(text: &str, sig: &str, local: &str) -> bool {
+    let _ = (text, sig, local);
+    false
+}
+
+/// What [`make`] did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Made {
+    /// No database was ever synced: nothing written.
+    NoDb,
+    /// The index and the list were both current.
+    Kept,
+    /// The list was written again from the index (a package installed or
+    /// removed).
+    List,
+    /// The databases were read and both written.
+    Both,
+}
+
+/// The index at `index_at` and the list at `list_at` for the machine at
+/// `root`, each written again (atomically, readable by all) only when
+/// what it was made from changed.
+///
+/// # Errors
+///
+/// When a file cannot be written.
+pub fn make(root: &Path, index_at: &Path, list_at: &Path) -> Result<Made, String> {
+    let _ = (root, index_at, list_at);
+    Ok(Made::NoDb)
 }
 
 /// What a search can read.
@@ -1337,35 +1396,166 @@ Installed Size  : 2.00 MiB
         assert_eq!(h[0].size, "100 MB");
     }
 
+    /// A machine with `pacman.conf` turning on `repos` and a synced
+    /// database for each (`pkgs` per repository).
+    fn synced(root: &Path, dbs: &[(&str, &[(&str, &str, &str, &[&str])])]) {
+        let sync = root.join("var/lib/pacman/sync");
+        std::fs::create_dir_all(&sync).unwrap();
+        std::fs::create_dir_all(root.join("etc")).unwrap();
+        let mut conf = String::from("[options]\n");
+        for (repo, pkgs) in dbs {
+            conf.push_str(&format!("[{repo}]\nServer = x\n"));
+            std::fs::write(sync.join(format!("{repo}.db")), crate::syncdb::tests::db(pkgs)).unwrap();
+        }
+        std::fs::write(root.join("etc/pacman.conf"), conf).unwrap();
+    }
+
     #[test]
-    fn the_index_is_kept_until_a_database_changes() {
+    fn the_index_is_read_from_the_databases_and_kept_until_one_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        // pacman is never asked: a call would fail the test.
+        let m = Machine {
+            root: root.to_path_buf(),
+            exec: Script::new(&[]),
+            arch: Arch::X86_64,
+        };
+        let cache = root.join("cache/simurvan/packages.tsv");
+        // Never synced: nothing to search.
+        assert_eq!(index(&m, Some(&cache)).unwrap(), Index::NoDb);
+        synced(
+            root,
+            &[
+                ("core", &[("bash", "5.2-1", "The GNU Bourne Again shell", &["glibc"])]),
+                ("extra", &[("firefox", "134.0-1", "Fast, Private & Safe Web Browser", &["gtk3"])]),
+            ],
+        );
+        let first = ready(index(&m, Some(&cache)).unwrap());
+        let got: Vec<(&str, &str, bool)> = first
+            .iter()
+            .map(|p| (p.repo.as_str(), p.name.as_str(), p.app))
+            .collect();
+        assert_eq!(got, [("core", "bash", false), ("extra", "firefox", true)]);
+        assert_eq!(m.exec.ran(), Vec::<String>::new());
+        // Read back from the cache, not the databases: a cache of the
+        // same databases holding one other package is what comes back.
+        let sig = signature(root).unwrap();
+        let fake = [Pkg {
+            repo: "core".into(),
+            name: "from-the-cache".into(),
+            ..Pkg::default()
+        }];
+        std::fs::write(&cache, index_text(&sig, &fake)).unwrap();
+        assert_eq!(ready(index(&m, Some(&cache)).unwrap()), fake);
+        // A sync changes a database: read again.
+        synced(
+            root,
+            &[
+                ("core", &[("bash", "5.3-1", "The GNU Bourne Again shell", &["glibc"])]),
+                ("extra", &[("firefox", "135.0-1", "Fast, Private & Safe Web Browser, newer", &["gtk3"])]),
+            ],
+        );
+        let again = ready(index(&m, Some(&cache)).unwrap());
+        assert_eq!(again[0].version, "5.3-1");
+        // An index of other databases is not read.
+        assert!(read_index(&std::fs::read_to_string(&cache).unwrap(), "other").is_none());
+    }
+
+    #[test]
+    fn the_machines_own_index_is_read_first_and_the_accounts_is_not_written() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         let m = Machine {
             root: root.to_path_buf(),
-            exec: Script::new(&[("pacman -Si", Ok(SI.to_owned()))]),
+            exec: Script::new(&[]),
             arch: Arch::X86_64,
         };
-        let cache = root.join("cache/simurvan/packages.tsv");
-        // Never synced: nothing to search, pacman not asked.
-        assert_eq!(index(&m, Some(&cache)).unwrap(), Index::NoDb);
-        assert_eq!(m.exec.ran(), Vec::<String>::new());
-        let sync = root.join("var/lib/pacman/sync");
-        std::fs::create_dir_all(&sync).unwrap();
-        std::fs::write(sync.join("core.db"), "a").unwrap();
-        let first = ready(index(&m, Some(&cache)).unwrap());
-        assert_eq!(first.len(), 8);
-        assert_eq!(m.exec.ran().len(), 1);
-        // Read back from the cache: pacman not asked again.
-        let again = ready(index(&m, Some(&cache)).unwrap());
-        assert_eq!(again, first);
-        assert_eq!(m.exec.ran().len(), 1);
-        // A sync changes a database: made again.
-        std::fs::write(sync.join("extra.db"), "bb").unwrap();
-        index(&m, Some(&cache)).unwrap();
-        assert_eq!(m.exec.ran().len(), 2);
-        // An index of other databases is not read.
-        assert!(read_index(&std::fs::read_to_string(&cache).unwrap(), "other").is_none());
+        synced(root, &[("core", &[("bash", "5.2-1", "shell", &[])])]);
+        let sys = root.join(SYSTEM_INDEX);
+        let list = root.join(SYSTEM_LIST);
+        assert_eq!(make(root, &sys, &list).unwrap(), Made::Both);
+        let cache = root.join("home/cache/simurvan/packages.tsv");
+        let p = ready(index(&m, Some(&cache)).unwrap());
+        assert_eq!(p[0].name, "bash");
+        assert!(!cache.exists(), "the machine's index was current: nothing of the account's written");
+    }
+
+    #[test]
+    fn the_list_is_every_package_a_to_z_once_with_its_state() {
+        let mk = |repo: &str, name: &str| Pkg {
+            repo: repo.into(),
+            name: name.into(),
+            ..Pkg::default()
+        };
+        let pkgs = [
+            mk("core", "zsh"),
+            mk("core", "bash"),
+            mk("extra", "Abiword"),
+            mk("extra", "bash"),
+            mk("multilib", "lib32-glibc"),
+        ];
+        let t = list_text("SIG", "LOCAL", &pkgs, &set(&["bash"]));
+        let lines: Vec<&str> = t.lines().collect();
+        assert_eq!(lines[0], format!("{LIST_HEAD}4\tSIG;local=LOCAL"));
+        // A to Z whatever the case, one row per name: the copy pacman
+        // takes, pacman.conf's first repository's. The last field is the
+        // icon's key: empty for the one shared package glyph.
+        assert_eq!(
+            &lines[1..],
+            [
+                "Abiword\textra\t0\t",
+                "bash\tcore\t1\t",
+                "lib32-glibc\tmultilib\t0\t",
+                "zsh\tcore\t0\t"
+            ]
+        );
+        assert!(list_matches(&t, "SIG", "LOCAL"));
+        assert!(!list_matches(&t, "SIG", "OTHER"));
+        assert!(!list_matches(&t, "OTHER", "LOCAL"));
+        assert!(!list_matches("", "SIG", "LOCAL"));
+    }
+
+    #[test]
+    fn make_writes_both_files_readable_by_all_and_again_only_what_changed() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let sys = root.join(SYSTEM_INDEX);
+        let list = root.join(SYSTEM_LIST);
+        // Never synced: nothing written, no error (the hook goes on).
+        assert_eq!(make(root, &sys, &list).unwrap(), Made::NoDb);
+        assert!(!sys.exists() && !list.exists());
+        synced(
+            root,
+            &[
+                ("core", &[("bash", "5.2-1", "shell", &[])]),
+                ("extra", &[("gimp", "3.0-1", "images", &["gtk3"]), ("bash", "5.3-1", "newer", &[])]),
+            ],
+        );
+        assert_eq!(make(root, &sys, &list).unwrap(), Made::Both);
+        for f in [&sys, &list] {
+            let mode = std::fs::metadata(f).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o644, "{f:?}");
+        }
+        let dir = std::fs::read_dir(sys.parent().unwrap()).unwrap().count();
+        assert_eq!(dir, 2, "no temporary file left beside them");
+        let t = std::fs::read_to_string(&list).unwrap();
+        assert!(t.contains("\nbash\tcore\t0\t\n"), "{t}");
+        assert_eq!(make(root, &sys, &list).unwrap(), Made::Kept);
+        // bash installed: the list again, from the index.
+        std::fs::create_dir_all(root.join("var/lib/pacman/local/bash-5.2-1")).unwrap();
+        let local = root.join("var/lib/pacman/local");
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::open(&local).unwrap().set_modified(later).unwrap();
+        assert_eq!(make(root, &sys, &list).unwrap(), Made::List);
+        let t = std::fs::read_to_string(&list).unwrap();
+        assert!(t.contains("\nbash\tcore\t1\t\n"), "{t}");
+        // A damaged list is written again; a sync reads the databases.
+        std::fs::write(&list, "garbage").unwrap();
+        assert_eq!(make(root, &sys, &list).unwrap(), Made::List);
+        synced(root, &[("core", &[("bash", "5.4-1", "shell", &[]), ("nano", "8-1", "editor", &[])])]);
+        assert_eq!(make(root, &sys, &list).unwrap(), Made::Both);
+        assert!(std::fs::read_to_string(&list).unwrap().contains("\nnano\tcore\t0\t\n"));
     }
 
     #[test]
@@ -1709,12 +1899,6 @@ Installed Size  : 2.00 MiB
     fn the_index_is_made_again_when_the_repositories_change() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
-        let m = Machine {
-            root: root.to_path_buf(),
-            exec: Script::new(&[("pacman -Si", Ok(SI.to_owned()))]),
-            arch: Arch::X86_64,
-        };
-        let cache = root.join("cache/simurvan/packages.tsv");
         let sync = root.join("var/lib/pacman/sync");
         std::fs::create_dir_all(&sync).unwrap();
         std::fs::write(sync.join("core.db"), "a").unwrap();
@@ -1727,36 +1911,36 @@ Installed Size  : 2.00 MiB
         .unwrap();
         std::fs::write(root.join("etc/pacman.d/mirrorlist"), "Server = x\n").unwrap();
         std::fs::write(root.join("etc/pacman.d/repos"), "Server = y\n").unwrap();
-        index(&m, Some(&cache)).unwrap();
-        index(&m, Some(&cache)).unwrap();
-        assert_eq!(m.exec.ran().len(), 1);
+        let mut seen = vec![signature(root).unwrap()];
+        let mut changed = |why: &str| {
+            let s = signature(root).unwrap();
+            assert!(!seen.contains(&s), "{why}: the index would be kept");
+            seen.push(s);
+        };
         // A repository turned off (its database stays): made again.
         std::fs::write(
             root.join("etc/pacman.conf"),
             "[options]\n[core]\nInclude = /etc/pacman.d/mirrorlist\n#[extra]\n#Include = /etc/pacman.d/repos\n",
         )
         .unwrap();
-        index(&m, Some(&cache)).unwrap();
-        assert_eq!(m.exec.ran().len(), 2);
+        changed("a repository turned off");
         // A file pacman.conf includes changes: made again.
         std::fs::write(
             root.join("etc/pacman.d/mirrorlist"),
             "[extra]\nServer = x\n",
         )
         .unwrap();
-        index(&m, Some(&cache)).unwrap();
-        assert_eq!(m.exec.ran().len(), 3);
+        changed("an included file changed");
         // The repositories moved (same files, same sizes): made again.
         let conf = "[options]\n[extra]\nInclude = /etc/pacman.d/repos\n[core]\nInclude = /etc/pacman.d/mirrorlist\n";
         std::fs::write(root.join("etc/pacman.conf"), conf).unwrap();
-        index(&m, Some(&cache)).unwrap();
+        changed("extra before core");
         let moved = conf.replace(
             "[extra]\nInclude = /etc/pacman.d/repos\n[core]\nInclude = /etc/pacman.d/mirrorlist\n",
             "[core]\nInclude = /etc/pacman.d/mirrorlist\n[extra]\nInclude = /etc/pacman.d/repos\n",
         );
         std::fs::write(root.join("etc/pacman.conf"), &moved).unwrap();
-        index(&m, Some(&cache)).unwrap();
-        assert_eq!(m.exec.ran().len(), 5);
+        changed("core before extra");
         assert!(
             signature(root).unwrap().contains(";conf=core+extra:"),
             "{:?}",
