@@ -178,16 +178,35 @@ Item {
         function sum(c) {
             return c.r + c.g + c.b;
         }
+        // What is drawn where an item is, read from one grab of the whole
+        // window. grabImage(item) crops at the item's x and y in its
+        // parent, not in the window, so a grab of a mark (at 0, 0 in its
+        // bird) read the window's top left corner (Arch CI on #417); and
+        // its pixels are the window's own, the screen's ratio times the
+        // item's size. Here the item's place is mapped into the window and
+        // scaled by the grab's own ratio (its width over the window's).
+        function shot(item) {
+            const g = grabImage(screen);
+            const k = g.width / screen.width;
+            const p = item.mapToItem(screen, 0, 0);
+            return {
+                g: g,
+                x0: Math.max(0, Math.floor(p.x * k)),
+                y0: Math.max(0, Math.floor(p.y * k)),
+                x1: Math.min(g.width, Math.ceil((p.x + item.width) * k)),
+                y1: Math.min(g.height, Math.ceil((p.y + item.height) * k))
+            };
+        }
         // The colour of a wholly covered pixel of what is drawn at an
         // Image, on the black backdrop: the brightest one (an edge pixel is
         // that colour times its coverage, never brighter); null when
         // nothing is drawn there.
         function opaque(img) {
-            const g = grabImage(img);
+            const s = shot(img);
             let best = null;
-            for (let y = 0; y < g.height; y += 2)
-                for (let x = 0; x < g.width; x += 2) {
-                    const c = g.pixel(x, y);
+            for (let y = s.y0; y < s.y1; y += 2)
+                for (let x = s.x0; x < s.x1; x += 2) {
+                    const c = s.g.pixel(x, y);
                     if (sum(c) > 3 / 255 && (best === null || sum(c) > sum(best)))
                         best = c;
                 }
@@ -196,15 +215,15 @@ Item {
         // Partly covered pixels on the outline (antialiased edges): on
         // black, pixels between none and all of the full colour.
         function soft(img) {
-            const g = grabImage(img);
+            const s = shot(img);
             const full = opaque(img);
             let partial = 0, solid = 0;
             if (full === null)
                 return { partial: 0, solid: 0 };
             const top = sum(full);
-            for (let y = 0; y < g.height; y += 1)
-                for (let x = 0; x < g.width; x += 3) {
-                    const k = sum(g.pixel(x, y)) / top;
+            for (let y = s.y0; y < s.y1; y += 1)
+                for (let x = s.x0; x < s.x1; x += 3) {
+                    const k = sum(s.g.pixel(x, y)) / top;
                     if (k > 0.02 && k < 0.98)
                         partial++;
                     else if (k >= 0.98)
@@ -311,10 +330,17 @@ Item {
             probe.height = screen.height;
             probe.z = 10;
             tryCompare(probe, "status", Image.Ready);
-            const pic = grabImage(probe);
-            for (let y = l.y; y < l.y + l.height; y += 4)
-                for (let x = l.x; x < l.x + l.width; x += 4)
-                    if (near(pic.pixel(x, y), "#E4ECFD"))
+            // The bird's box, read where it is in the window's pixels.
+            const box = Qt.createQmlObject('import QtQuick; Item {}', screen);
+            box.x = l.x;
+            box.y = l.y;
+            box.width = l.width;
+            box.height = l.height;
+            const s = shot(box);
+            box.destroy();
+            for (let y = s.y0; y < s.y1; y += 4)
+                for (let x = s.x0; x < s.x1; x += 4)
+                    if (near(s.g.pixel(x, y), "#E4ECFD"))
                         accent++;
             probe.destroy();
             verify(accent > 20, "the cover's picture holds the tinted bird, held in its light (" + accent + " samples, ratio " + dpr + ")");
