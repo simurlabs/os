@@ -102,8 +102,12 @@ if [[ ${SECTION_TYPES_LIVE:-0} == 1 ]]; then
     export XDG_RUNTIME_DIR=$work/run
     install -d -m700 "$XDG_RUNTIME_DIR"
     printf 'output HEADLESS-1 resolution 1920x1080\n' >"$work/sway.conf"
+    # A copy without the file capabilities Arch's sway carries
+    # (cap_sys_nice): a container refuses to run it with them ("Operation
+    # not permitted"), as tests/menu_perf_test.sh found.
+    install -m755 "$(command -v sway)" "$work/sway"
     WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 \
-        sway --unsupported-gpu -c "$work/sway.conf" >"$work/sway.log" 2>&1 &
+        "$work/sway" --unsupported-gpu -c "$work/sway.conf" >"$work/sway.log" 2>&1 &
     sway=$!
     sock=
     for _ in $(seq 1 50); do
