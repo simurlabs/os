@@ -54,9 +54,10 @@ Item {
         return x.responseText;
     }
 
+    // Side by side, so a grab of one never holds the other.
     Simurgh {
         id: plain
-        x: screen.layout.x
+        x: 100
         y: screen.layout.y
         width: screen.layout.width
         height: screen.layout.height
@@ -66,7 +67,7 @@ Item {
     Loader {
         id: tintedLoader
         active: false
-        x: screen.layout.x
+        x: screen.width / 2 + 100
         y: screen.layout.y
         width: screen.layout.width
         height: screen.layout.height
@@ -89,6 +90,9 @@ Item {
     Loader {
         id: coverLoader
         active: false
+        // Unseen, as CoverGrab.qml holds its scenes (opacity 0): a grab of
+        // the birds above must not hold the cover's night.
+        opacity: 0
         width: screen.width
         height: screen.height
         sourceComponent: CoverScene {
