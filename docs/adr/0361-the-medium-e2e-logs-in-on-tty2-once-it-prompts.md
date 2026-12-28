@@ -35,9 +35,16 @@ later scenarios, warmer, made it inside the 3 s.
   is there when two looks in a row show the same rows, at least two (the
   issue line and the prompt), and not the rows of the screen before the
   switch (the installer's, last looked at by the installer wait of ADR
-  0319): a look just after the switch can still catch the old screen.
-- After the login it types no command until root's shell has answered:
-  two looks in a row with the same rows, more than at the prompt.
+  0319; in the diagnosis, one look just before the switch, after the
+  details screen): a look just after the switch can still catch the old
+  screen.
+- After the login it waits for an answer (two looks in a row with more
+  rows than at the prompt), then presses Ctrl+L and types no command
+  until the screen is one row of text at the top, two looks in a row:
+  only root's shell clears its screen to its prompt alone. A `Password:`
+  prompt is one more row too, as a shell's prompt would be, but never
+  clears (CodeRabbit on #420), so a login that asks for a password is
+  never taken for a shell.
 - Each wait is at most `QMP_TTY_WAIT` seconds (60; `QMP_DIAG_PAUSE`
   scales it, 0 in the tests). When that passes it says so on stderr and
   types anyway: the scenario then fails by its own check, with the
@@ -50,6 +57,7 @@ later scenarios, warmer, made it inside the 3 s.
 - The disk check no longer depends on how fast the getty of a cold VM
   starts; a getty that never prompts is named on stderr.
 - Reading rows of text, not words, keeps the check independent of the
-  issue's wording and the prompt's colours.
+  issue's wording and the prompt's colours; the disk check's screen now
+  shows the commands on a cleared console, without the login's message.
 - Not done: reading the console's text through QEMU (no QMP command for
   it); the serial console stays output only.
