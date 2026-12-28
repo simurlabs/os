@@ -226,6 +226,17 @@ pub fn plan(t: &Theme) -> Plan {
 }
 
 impl Plan {
+    /// The films `picture` plays, chosen as the shell's
+    /// `MotionLogic.films()` chooses them (ADR 0355, 0357): the picture's
+    /// own (by its stem), else the theme's own; `None` when neither has a
+    /// film. Every check of what plays uses this one choice.
+    pub fn films_for(&self, picture: Option<&str>) -> Option<&Films> {
+        let own = picture
+            .and_then(picture_stem)
+            .and_then(|s| self.films_by_stem.get(&s));
+        own.or(Some(&self.films)).filter(|f| !f.is_empty())
+    }
+
     /// The plan as the shell reads it: `background` and `motion`.
     pub fn to_json(&self) -> (Value, Value) {
         let mut b = match &self.kind {

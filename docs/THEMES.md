@@ -266,6 +266,34 @@ battery, with the power saver, with Reduce motion or `"motion": "still"`
 in `~/.config/simurvan/wallpaper.json`, and whenever a film cannot play.
 Keep them short and small: they live in your folder, not in Simurvan.
 
+#### Gapless, proven (ADR 0357)
+
+`simurvan theme check <name>` proves a theme's films gapless when ffmpeg
+is installed (it comes with the desktop's video support):
+
+- every film is silent (no audio stream; make it with `ffmpeg ... -an`)
+  and its timestamps start at 0;
+- the intro's last frame is the loop's first, and the loop's last frame
+  is its first: the same frame, or no bigger a change than the film's own
+  last step, so motion that carries on through the handoff passes and a
+  jump or a black frame fails;
+- the poster, the picture shown when the film is still (battery, Reduce
+  motion, the lock screen), is the loop's first frame: export that frame
+  as `wallpapers/1-<stem>.jpg`
+  (`ffmpeg -i loop.mp4 -frames:v 1 -q:v 2 wallpapers/1-sea.jpg`).
+
+Without ffmpeg it says `films: skipped: ffmpeg not installed`, never ok.
+
+### The lock screen (ADR 0357)
+
+The lock screen shows your theme's still frame, blurred and dimmed:
+the frame of its moving background (Night, Porcelain and Lapis), else its
+picture (a film's poster), else its colour. It is one file,
+`~/.local/state/simurvan/still.png`, made when the theme is applied and
+again before each lock when what it comes from changed;
+`simurvan theme still` makes it by hand and prints its path. While the
+screen is locked the moving background stops.
+
 ### Your theme over a built-in one
 
 A folder of yours with a built-in's name (`~/.config/simurvan/themes/night/`)
@@ -282,8 +310,12 @@ checks yours as it is.
 - `simurvan theme install <folder>` or `simurvan theme install
   https://example.org/you/forest.git` copies a theme after checking every
   file: only `theme.json`, `colors.toml`, `preview.png`, `README.md`,
-  `LICENSE`, `wallpapers/<n>-<name>.jpg` and `override/` data files; no
-  links, nothing executable, nothing that runs code. Nothing in it is run.
+  `LICENSE`, `wallpapers/<n>-<name>.jpg`, `override/` data files and its
+  films (`intro.*`, `loop.*`, `backgrounds/intros|loops/<stem>.*`, any the
+  manifest names: `.mp4`, `.webm` or `.mkv`, really that kind of file, at
+  most 128 MiB each); no links, nothing executable, nothing that runs
+  code. Nothing in it is run. `simurvan theme new <name> --from <theme>`
+  carries its films the same way.
 - `simurvan theme set forest` wears it now; `simurvan theme remove forest`
   removes it (built-in themes stay).
 

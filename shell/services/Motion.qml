@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Hyprland
+import Quickshell.Io
 import Quickshell.Wayland
 import "MotionLogic.js" as Logic
 
@@ -30,9 +31,26 @@ Singleton {
     readonly property var batteryPercent: (Status.battery && typeof Status.battery.percent === "number") ? Status.battery.percent : null
     readonly property bool powerSaver: Status.powerProfile === "power-saver"
     // Idle from the moment hypridle dims the screen (240 s, hypridle.conf);
-    // the lock and the screen off come after it. A locked session hides
-    // this layer under the lock surface, so nothing of it is presented.
+    // the lock and the screen off come after it.
     readonly property bool idle: idleMonitor.isIdle
+    // Locked (ADR 0357): the lock's guard (bin/lock) says "locked" in
+    // $XDG_RUNTIME_DIR/simurvan/lock-state from its start to its end,
+    // "open" after it, each time in one rename. Read through a file watch
+    // (no process, no clock), so the wallpaper stops when the session
+    // locks, not only by being covered by the lock surface. Missing or
+    // unreadable: not locked.
+    readonly property string lockFile: (Quickshell.env("XDG_RUNTIME_DIR") || "/nonexistent") + "/simurvan/lock-state"
+    property bool locked: false
+
+    FileView {
+        id: lockState
+        path: root.lockFile
+        watchChanges: true
+        printErrors: false
+        onFileChanged: reload()
+        onLoaded: root.locked = Logic.lockedFrom(text())
+        onLoadFailed: root.locked = false
+    }
 
     IdleMonitor {
         id: idleMonitor
@@ -49,7 +67,7 @@ Singleton {
             reduced_motion: Theme.reducedMotion,
             still_chosen: root.stillChosen,
             covered: root.covered(screen),
-            locked_or_idle: root.idle,
+            locked_or_idle: root.idle || root.locked,
             battery_full_motion: !root.reduceOnBattery
         };
     }

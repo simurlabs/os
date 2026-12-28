@@ -148,7 +148,7 @@ pub fn render(theme: &Theme, target: Target) -> String {
         Target::Fuzzel => fuzzel(theme),
         Target::Quickshell => quickshell(theme),
         Target::Mako => mako(theme),
-        Target::Hyprlock => hyprlock(theme),
+        Target::Hyprlock => hyprlock(theme, theme.wallpaper_path()),
         Target::Nvim => crate::nvim::render(theme),
         Target::Gtk4 => crate::apps::gtk4(theme),
         Target::Gtk3 => crate::apps::gtk3(theme),
@@ -209,7 +209,7 @@ invisible=1
     s
 }
 
-fn hyprlock(t: &Theme) -> String {
+fn hyprlock(t: &Theme, wallpaper: Option<String>) -> String {
     let c = &t.colors;
     let mut s = header(t, Target::Hyprlock);
     let _ = write!(
@@ -247,7 +247,7 @@ $simurvan_scrim = rgba({base}{scrim:02X})
         radius = t.shape.radius_control,
         subtext = c.subtext.hex(),
         border_width = t.shape.border_width.max(1),
-        wallpaper = t.wallpaper_path().unwrap_or_default(),
+        wallpaper = wallpaper.unwrap_or_default(),
         scrim = lock_scrim(t),
     );
     s
@@ -270,7 +270,24 @@ fn lock_scrim(t: &Theme) -> u8 {
 /// so this reaches a file placed before the setting existed; a block of
 /// their own later in it still wins.
 pub fn for_person(theme: &Theme, target: Target, reduced_motion: bool) -> String {
-    let mut s = render(theme, target);
+    for_person_with_still(theme, target, reduced_motion, None)
+}
+
+/// [`for_person`], the lock screen's picture being `still` when given and
+/// fit to be written into its config ([`crate::safe::path_ok`]): the
+/// person's still, one stable path that `simurvan theme apply`, the lock
+/// and `simurvan theme still` keep a whole PNG of the worn theme's frame
+/// (ADR 0357); else the theme's picture as before.
+pub fn for_person_with_still(
+    theme: &Theme,
+    target: Target,
+    reduced_motion: bool,
+    still: Option<&str>,
+) -> String {
+    let mut s = match (target, still.filter(|p| crate::safe::path_ok(p))) {
+        (Target::Hyprlock, Some(p)) => hyprlock(theme, Some(p.to_owned())),
+        _ => render(theme, target),
+    };
     if target == Target::Hyprlock {
         let _ = write!(
             s,
@@ -578,6 +595,30 @@ mod tests {
             .find(|b| b.contains("Caps Lock is on"))
             .expect("a label that says Caps Lock is on");
         assert!(label.contains("capslock/brightness"), "{label}");
+    }
+
+    /// ADR 0357: the lock screen shows the worn theme's still, the one
+    /// stable PNG `theme apply` makes; a path that could not be written
+    /// into the config as it is falls back to the picture, and every other
+    /// target renders as before.
+    #[test]
+    fn the_lock_screen_shows_the_still_it_is_given() {
+        let still = "/home/a/.local/state/simurvan/still.png";
+        for th in all() {
+            let r = for_person_with_still(&th, Target::Hyprlock, false, Some(still));
+            assert!(
+                r.contains(&format!("$simurvan_wallpaper = {still}\n")),
+                "{r}"
+            );
+            let odd = for_person_with_still(&th, Target::Hyprlock, false, Some("/a b/x.png"));
+            assert_eq!(odd, for_person(&th, Target::Hyprlock, false));
+            for t in Target::ALL.into_iter().filter(|t| *t != Target::Hyprlock) {
+                assert_eq!(
+                    for_person_with_still(&th, t, true, Some(still)),
+                    for_person(&th, t, true)
+                );
+            }
+        }
     }
 
     /// the skel `hyprlock.conf` uses (an undefined one would be a literal

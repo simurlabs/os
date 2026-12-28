@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (themes finished; ADR 0357)
+- The lock screen shows your theme's own still frame, blurred and dimmed: the frame of Night's, Porcelain's or Lapis's moving background, else the theme's picture, else its colour. `simurvan theme still` makes it by hand.
+- The moving background stops while the screen is locked.
+- `simurvan theme install` and `simurvan theme new --from` carry a theme's films (`intro`, `loop`, per-picture films and films the manifest names; .mp4, .webm, .mkv up to 128 MiB each). A film that is not really one, too large, or a link is refused with the reason.
+- `simurvan theme check` proves a theme's films gapless with ffmpeg: silent, timestamps from 0, the intro meets the loop, the loop meets itself, and the still picture is the loop's first frame. Without ffmpeg it says the check was skipped.
+
 ### Fixed (updates reach machines again; the Wi-Fi panel always opens; ADR 0359)
 - The Wi-Fi panel could open empty: one of its parts (the network rows, the band choice or the sign-in card, a different one each time) was not found. Every panel section now lists its own parts, so the page always finds them.
 - Updates had stopped: main's checks failed on every change since the shell's files moved into section folders, so no new packages were built. They pass again, and a QML error now fails a pull request too instead of reaching main unseen.
