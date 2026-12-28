@@ -44,6 +44,23 @@ then = os.environ.get("SCREENS_THEN", "light")
 
 
 def ppm(kind):
+    if kind.startswith("t"):
+        # A text console (ADR 0361): its night, and one glyph's worth of
+        # light in each of the first N rows of 16 pixels.
+        n = int(kind[1:])
+        w, h = 64, 16 * 30
+        bg, fg = b"\x1a\x1d\x24", b"\xaa\xaa\xaa"
+        rows = []
+        for y in range(h):
+            lit = y // 16 < n and y % 16 == 8
+            rows.append((fg * 8 + bg * (w - 8)) if lit else bg * w)
+        return b"P6\n%d %d\n255\n" % (w, h) + b"".join(rows)
+    if kind.startswith("i"):
+        # The installer's screen: light, with N rows of dark text.
+        n = int(kind[1:])
+        w, h = 64, 16 * 30
+        bg, fg = b"\xf0\xf0\xf0", b"\x20\x20\x20"
+        return b"P6\n%d %d\n255\n" % (w, h) + b"".join((fg * 8 + bg * (w - 8)) if (y // 16 < n and y % 16 == 8) else bg * w for y in range(h))
     w, h = 64, 48
     px = b"\x00\x00\x00" if kind == "black" else b"\xf0\xf0\xf0"
     return b"P6\n%d %d\n255\n" % (w, h) + px * (w * h)
@@ -155,7 +172,7 @@ import json, sys
 cmds = [json.loads(l) for l in open(sys.argv[1])]
 dumps = [i for i, c in enumerate(cmds) if c.get("execute") == "screendump" and c["arguments"].get("format") == "ppm"]
 keys = [i for i, c in enumerate(cmds) if c.get("execute") == "send-key"]
-sys.exit(0 if len(dumps) == 7 and keys and keys[0] > dumps[-1] else 1)
+sys.exit(0 if keys and len([d for d in dumps if d < keys[0]]) == 7 else 1)
 ' "$work/record3"
     ok "the first key is Ctrl+Alt+F2" python3 -c '
 import json, sys
@@ -173,6 +190,124 @@ sys.exit(0 if [x["data"] for x in k["arguments"]["keys"]] == ["ctrl", "alt", "f2
     ok "a boot screen that never goes: bounded, ends 0" test "$rc" -eq 0
     ok "and says so" grep -q 'did not take the screen' "$work/err4"
     ok "and asks anyway" grep -q '"ctrl"' "$work/record4"
+    # ADR 0361: tty2's login prompt comes when its getty starts, which
+    # logind does only once the console is switched there, and agetty
+    # throws away what was typed before it (ISO E2E on main e23159d2, run
+    # 52334506574: "root" lost, the begin mark typed as the login name,
+    # "Login incorrect"; 5 of main's last 10 runs). So after Ctrl+Alt+F2
+    # nothing is typed until tty2 shows its prompt (two rows of text, two
+    # looks in a row), and no command until root's shell has written more
+    # than that (two looks in a row).
+    SCREENS=light,light,t0,t0,t1,t2,t2,t2,t2,t9,t9,t9,t1,t1 SCREENS_THEN=t1 python3 "$work/monitor.py" "$work/qmp5.sock" "$work/record5" &
+    monitor_pid=$!
+    for _ in $(seq 50); do [[ -S $work/qmp5.sock ]] && break; sleep 0.1; done
+    QMP_TTY_WAIT=30 QMP_DIAG_MODE=disks QMP_DIAG_PAUSE=0 timeout 30 python3 "$DIAG" "$work/qmp5.sock" "$work/shots" iso-file 2>"$work/err5"
+    rc=$?
+    wait "$monitor_pid" 2>/dev/null
+    monitor_pid=
+    python3 "$work/typed.py" "$work/record5" >"$work/typed5" 2>/dev/null
+    ok "tty2's prompt is waited for, then ends 0" test "$rc" -eq 0
+    ok "the login is typed only once tty2 shows its prompt twice" python3 -c '
+import json, sys
+cmds = [json.loads(l) for l in open(sys.argv[1])]
+def keys(c):
+    return [k["data"] for k in c["arguments"]["keys"]] if c.get("execute") == "send-key" else None
+f2 = next(i for i, c in enumerate(cmds) if keys(c) == ["ctrl", "alt", "f2"])
+r = next(i for i, c in enumerate(cmds) if i > f2 and keys(c) == ["r"])
+looks = [i for i, c in enumerate(cmds) if f2 < i < r and c.get("execute") == "screendump" and c["arguments"].get("format") == "ppm"]
+# t0 t0 t1 t2 t2: five looks, the prompt seen twice in a row at the last.
+sys.exit(0 if len(looks) == 5 else 1)
+' "$work/record5"
+    ok "no command before root's shell has answered twice" python3 -c '
+import json, sys
+cmds = [json.loads(l) for l in open(sys.argv[1])]
+def keys(c):
+    return [k["data"] for k in c["arguments"]["keys"]] if c.get("execute") == "send-key" else None
+f2 = next(i for i, c in enumerate(cmds) if keys(c) == ["ctrl", "alt", "f2"])
+r = next(i for i, c in enumerate(cmds) if i > f2 and keys(c) == ["r"])
+ret = next(i for i in range(r, len(cmds)) if keys(cmds[i]) == ["ret"])
+nxt = next(i for i in range(ret + 1, len(cmds)) if keys(cmds[i]) is not None)
+looks = [i for i in range(ret + 1, nxt) if cmds[i].get("execute") == "screendump" and cmds[i]["arguments"].get("format") == "ppm"]
+# t2 t2 t9 t9: four looks, the shell seen twice in a row at the last.
+sys.exit(0 if len(looks) == 4 else 1)
+' "$work/record5"
+    ok "no command before root's shell cleared its screen on Ctrl+L (one row of text at the top, twice): a password prompt never does" python3 -c '
+import json, sys
+cmds = [json.loads(l) for l in open(sys.argv[1])]
+def keys(c):
+    return [k["data"] for k in c["arguments"]["keys"]] if c.get("execute") == "send-key" else None
+f2 = next(i for i, c in enumerate(cmds) if keys(c) == ["ctrl", "alt", "f2"])
+cl = next(i for i, c in enumerate(cmds) if i > f2 and keys(c) == ["ctrl", "l"])
+nxt = next(i for i in range(cl + 1, len(cmds)) if keys(cmds[i]) is not None)
+looks = [i for i in range(cl + 1, nxt) if cmds[i].get("execute") == "screendump" and cmds[i]["arguments"].get("format") == "ppm"]
+# t9 t1 t1: three looks, the cleared screen twice in a row at the last.
+sys.exit(0 if len(looks) == 3 and keys(cmds[nxt]) == ["e"] else 1)
+' "$work/record5"
+    ok "and then the whole check is typed" bash -c "grep -qx root '$work/typed5' && grep -qx 'simurvan-installer --disks >/dev/ttyS0 2>/dev/ttyS0' '$work/typed5' && test \"\$(tail -n 1 '$work/typed5')\" = 'echo E2E-DISKS-END >/dev/ttyS0'"
+    ok "and says nothing about waiting in vain" bash -c "! grep -q 'tty2' '$work/err5'"
+    # A look just after Ctrl+Alt+F2 can still show the installer's screen,
+    # steady and full of text: that is not tty2's prompt.
+    SCREENS=i5,i5,i5,i5,t0,t2,t2,t9,t9 SCREENS_THEN=t1 python3 "$work/monitor.py" "$work/qmp7.sock" "$work/record7" &
+    monitor_pid=$!
+    for _ in $(seq 50); do [[ -S $work/qmp7.sock ]] && break; sleep 0.1; done
+    QMP_TTY_WAIT=30 QMP_DIAG_MODE=disks QMP_DIAG_PAUSE=0 timeout 30 python3 "$DIAG" "$work/qmp7.sock" "$work/shots" image 2>/dev/null
+    wait "$monitor_pid" 2>/dev/null
+    monitor_pid=
+    ok "the installer's screen, still shown after the switch, is not taken for tty2's prompt" python3 -c '
+import json, sys
+cmds = [json.loads(l) for l in open(sys.argv[1])]
+def keys(c):
+    return [k["data"] for k in c["arguments"]["keys"]] if c.get("execute") == "send-key" else None
+f2 = next(i for i, c in enumerate(cmds) if keys(c) == ["ctrl", "alt", "f2"])
+r = next(i for i, c in enumerate(cmds) if i > f2 and keys(c) == ["r"])
+looks = [i for i, c in enumerate(cmds) if f2 < i < r and c.get("execute") == "screendump" and c["arguments"].get("format") == "ppm"]
+# i5 i5 t0 t2 t2: five looks.
+sys.exit(0 if len(looks) == 5 else 1)
+' "$work/record7"
+    # The same in the diagnosis of a live system that never came up
+    # (Greptile on #420): the details screen, still shown after the
+    # switch, is not tty2's prompt either; it is looked at just before.
+    SCREENS=i5,i5,i5,t0,t2,t2,t9,t9 SCREENS_THEN=t1 python3 "$work/monitor.py" "$work/qmp8.sock" "$work/record8" &
+    monitor_pid=$!
+    for _ in $(seq 50); do [[ -S $work/qmp8.sock ]] && break; sleep 0.1; done
+    QMP_TTY_WAIT=30 QMP_DIAG_PAUSE=0 timeout 30 python3 "$DIAG" "$work/qmp8.sock" "$work/shots" files 2>/dev/null
+    wait "$monitor_pid" 2>/dev/null
+    monitor_pid=
+    ok "diagnosis: the details screen, still shown after the switch, is not taken for tty2's prompt" python3 -c '
+import json, sys
+cmds = [json.loads(l) for l in open(sys.argv[1])]
+def keys(c):
+    return [k["data"] for k in c["arguments"]["keys"]] if c.get("execute") == "send-key" else None
+def ppm(c):
+    return c.get("execute") == "screendump" and c["arguments"].get("format") == "ppm"
+f2 = next(i for i, c in enumerate(cmds) if keys(c) == ["ctrl", "alt", "f2"])
+r = next(i for i, c in enumerate(cmds) if i > f2 and keys(c) == ["r"])
+before = [i for i in range(f2) if ppm(cmds[i])]
+looks = [i for i in range(f2 + 1, r) if ppm(cmds[i])]
+# One look before the switch (i5), then i5 i5 t0 t2 t2: five looks.
+sys.exit(0 if len(before) == 1 and len(looks) == 5 else 1)
+' "$work/record8"
+    # A login that asks for a password (CodeRabbit on #420): its prompt is
+    # one more row, as a shell's would be, but it never clears on Ctrl+L.
+    SCREENS=light,light,t2,t2 SCREENS_THEN=t3 python3 "$work/monitor.py" "$work/qmp9.sock" "$work/record9" &
+    monitor_pid=$!
+    for _ in $(seq 50); do [[ -S $work/qmp9.sock ]] && break; sleep 0.1; done
+    QMP_TTY_WAIT=0.3 QMP_DIAG_MODE=disks QMP_DIAG_PAUSE=0 timeout 30 python3 "$DIAG" "$work/qmp9.sock" "$work/shots" image 2>"$work/err9"
+    wait "$monitor_pid" 2>/dev/null
+    monitor_pid=
+    ok "a password prompt is not taken for root's shell, and it is said" grep -q "root's shell did not answer" "$work/err9"
+    # A tty2 that never shows a prompt: bounded, said, typed anyway.
+    SCREENS=light,light SCREENS_THEN=t0 python3 "$work/monitor.py" "$work/qmp6.sock" "$work/record6" &
+    monitor_pid=$!
+    for _ in $(seq 50); do [[ -S $work/qmp6.sock ]] && break; sleep 0.1; done
+    QMP_TTY_WAIT=0.3 QMP_DIAG_MODE=disks QMP_DIAG_PAUSE=0 timeout 30 python3 "$DIAG" "$work/qmp6.sock" "$work/shots" files 2>"$work/err6"
+    rc=$?
+    wait "$monitor_pid" 2>/dev/null
+    monitor_pid=
+    python3 "$work/typed.py" "$work/record6" >"$work/typed6" 2>/dev/null
+    ok "a tty2 with no prompt: bounded, ends 0" test "$rc" -eq 0
+    ok "and says so" grep -q 'tty2 showed no login prompt' "$work/err6"
+    ok "and types anyway" grep -qx 'echo E2E-DISKS-END >/dev/ttyS0' "$work/typed6"
     start=$SECONDS
     QMP_DIAG_PAUSE=0 timeout 30 python3 "$DIAG" "$work/none.sock" "$work/shots" none 2>/dev/null
     rc=$?
@@ -201,6 +336,14 @@ if [[ -n $B ]]; then
     ok "ADR 0319 is indexed" grep -qF "[0319]($(basename "$B"))" "$ROOT/docs/adr/README.md"
 fi
 ok "the changelog names ADR 0319" grep -qF 'ADR 0319' "$ROOT/CHANGELOG.md"
+C=$(find "$ROOT/docs/adr" -maxdepth 1 -name "0361-*.md" 2>/dev/null | sort | head -1)
+ok "ADR 0361 exists" test -n "$C"
+if [[ -n $C ]]; then
+    ok "ADR 0361 is proposed" grep -q '^- Status: proposed' "$C"
+    ok "ADR 0361 is indexed" grep -qF "[0361]($(basename "$C"))" "$ROOT/docs/adr/README.md"
+    ok "ADR 0361 names the run it comes from" grep -qF 52334506574 "$C"
+fi
+ok "the changelog names ADR 0361" grep -qF 'ADR 0361' "$ROOT/CHANGELOG.md"
 ok "the ADR exists" test -n "$A"
 if [[ -n $A ]]; then
     ok "it is proposed" grep -q '^- Status: proposed' "$A"

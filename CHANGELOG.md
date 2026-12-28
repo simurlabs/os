@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (the live ISO check logs in on tty2 reliably; ADR 0361)
+- The end-to-end test of the live ISO no longer fails now and then on its first USB stick: it waits until the second console shows its login prompt before typing the login, and until the shell answers before typing commands, instead of a fixed three seconds that a slow first boot outran.
+
 ### Added (themes finished; ADR 0357)
 - The lock screen shows your theme's own still frame, blurred and dimmed: the frame of Night's, Porcelain's or Lapis's moving background, else the theme's picture, else its colour. `simurvan theme still` makes it by hand.
 - The moving background stops while the screen is locked.
