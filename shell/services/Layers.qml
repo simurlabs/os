@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "LayerWrite.js" as LayerWrite
 
 // The shell's sections (bar, panels) from the three layers (ADR 0028),
 // in this order, a later one winning key by key:
@@ -13,8 +14,9 @@ import Quickshell.Io
 // reported once and skipped; keys starting with "//" are comments. Files
 // are watched, so a saved change shows at once. The shell writes one
 // thing of its own: a choice made on the bar or in the menu (the clock's
-// format, ADR 0353), merged into the user's layer, every other key kept,
-// written atomically, and never over a user file it could not read.
+// format, ADR 0353), merged into the user's layer once that file was
+// read, every other key kept, written atomically, and never over a user
+// file it could not read (LayerWrite.js).
 Singleton {
     id: root
 
@@ -27,29 +29,51 @@ Singleton {
     // The user's own layer of the bar section, as it is on disk.
     readonly property var barUser: barSection.user.data
 
-    // A section's user layer replaced by `data` (the caller merges: see
-    // ClockFormat.saved). False, and nothing written, when the user's file
-    // is there but is not JSON: it is the user's, and a choice is never
-    // worth losing what they wrote.
-    function write(name, data) {
+    // A section's user layer changed: `merge` takes the layer as read and
+    // gives the whole new layer (ClockFormat.saved keeps every other key).
+    // It runs only once the file's first read has ended, so nothing the
+    // user wrote is lost to a click made at startup; it never runs over a
+    // file that is there but broken or unreadable. False when refused.
+    function write(name, merge) {
         const s = name === "bar" ? barSection : name === "panels" ? panelsSection : null;
-        if (!s || !data || typeof data !== "object" || Array.isArray(data))
+        if (!s || typeof merge !== "function")
             return false;
-        if (s.user.broken) {
-            console.warn("simurvan:", s.user.path, "is not valid JSON; not writing over it");
-            return false;
+        s.pending = merge;
+        return root.flush();
+    }
+    // Every waiting write whose file has now been read.
+    function flush() {
+        let ok = true;
+        for (const s of [barSection, panelsSection]) {
+            if (!s.pending)
+                continue;
+            const what = LayerWrite.decide(s.user.readState);
+            if (what === "wait")
+                continue;
+            if (what === "refuse") {
+                console.warn("simurvan:", s.user.path, "is there but could not be read as JSON; not writing over it");
+                s.pending = null;
+                ok = false;
+                continue;
+            }
+            const data = s.pending(s.user.data);
+            s.pending = null;
+            if (!data || typeof data !== "object" || Array.isArray(data)) {
+                ok = false;
+                continue;
+            }
+            // Shown at once; FileView makes the folder if it is not there.
+            s.user.data = data;
+            s.user.setText(JSON.stringify(data, null, 2) + "\n");
         }
-        Quickshell.execDetached(["mkdir", "-p", root.userDir]);
-        s.user.data = data;
-        s.user.setText(JSON.stringify(data, null, 2) + "\n");
-        return true;
+        return ok;
     }
 
     // One layer's file: its parsed object, or {} when missing or broken.
     component LayerFile: FileView {
         property var data: ({})
-        // There, but not a JSON object: never written over (write()).
-        property bool broken: false
+        // LayerWrite.js: loading, ready, missing, broken or unreadable.
+        property string readState: "loading"
         watchChanges: true
         printErrors: false
         // A write replaces the file in one rename: a reader (this shell,
@@ -57,28 +81,27 @@ Singleton {
         atomicWrites: true
         onFileChanged: reload()
         onLoaded: {
-            try {
-                const o = JSON.parse(text());
-                broken = !(o && typeof o === "object" && !Array.isArray(o));
-                data = broken ? ({}) : o;
-                if (broken)
-                    console.warn("simurvan:", path, "is not a JSON object");
-            } catch (e) {
-                console.warn("simurvan:", path, "is not valid JSON:", e);
-                broken = true;
-                data = ({});
-            }
+            const r = LayerWrite.parse(text());
+            if (r.state === "broken")
+                console.warn("simurvan:", path, "is not a JSON object");
+            data = r.data;
+            readState = r.state;
+            root.flush();
         }
-        onLoadFailed: {
-            broken = false;
+        onLoadFailed: error => {
             data = ({});
+            readState = LayerWrite.afterFail(error, FileViewError.FileNotFound);
+            root.flush();
         }
+        onSaveFailed: error => console.warn("simurvan: could not save", path + ":", FileViewError.toString(error))
     }
 
     // One section: system, machine, user, merged in that order.
     component Section: QtObject {
         id: section
         required property string name
+        // A write waiting for the user file's first read (write()).
+        property var pending: null
         readonly property var value: {
             const out = {};
             for (const layer of [system.data, machine.data, user.data])

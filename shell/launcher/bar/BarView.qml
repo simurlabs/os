@@ -32,7 +32,14 @@ FocusScope {
                 return;
             }
             if (event.key === Qt.Key_Up || event.key === Qt.Key_K) {
-                (hoursRow.activeFocus ? dateRow : root).forceActiveFocus();
+                // A FocusScope gives focus back to its focused child, so
+                // the row lets go of it first (as InstallView.takeKeys).
+                if (hoursRow.activeFocus) {
+                    dateRow.forceActiveFocus();
+                } else {
+                    dateRow.focus = false;
+                    root.forceActiveFocus();
+                }
                 event.accepted = true;
                 return;
             }

@@ -3,7 +3,7 @@
 - Status: proposed (2026-12-28)
 - Date: 2026-12-28
 - Builds on: ADR 0028 (one home for Simurvan files, three layers), ADR 0138 (English UI, the Persian date only in Tehran's zone), ADR 0282 (the bar's cells in three zones, dragged anywhere), ADR 0340 (the menu's Bar page), ADR 0344 (switches: Enter, Space or a click, no side arrows), ADR 0346 (one light)
-- Changes: `shell/services/ClockFormat.js` (new), `shell/services/Clock.qml`, `shell/services/Layers.qml` (`write`, `barUser`, `broken`, atomic writes), `shell/services/BarOrder.js` (`layout`'s `pin`), `shell/bar/Bar.qml` (the clock cell, the layout call), `shell/launcher/bar/BarView.qml` (two switches), `docs/CONFIG.md`, `tests/shell_bar_clock_test.sh` (new), `.github/workflows/ci.yml`
+- Changes: `shell/services/ClockFormat.js` (new), `shell/services/Clock.qml`, `shell/services/Layers.qml` (`write`, `flush`, `barUser`, `readState`, atomic writes), `shell/services/LayerWrite.js` (new), `shell/services/BarOrder.js` (`layout`'s `pin`), `shell/bar/Bar.qml` (the clock cell, the layout call), `shell/launcher/bar/BarView.qml` (two switches), `docs/CONFIG.md`, `tests/shell_bar_clock_test.sh` (new), `.github/workflows/ci.yml`
 
 ## Context
 
@@ -44,14 +44,22 @@ icon: 80 px). The clock's own width also varied with the minute in a
 3. **A middle click cycles, one change per click**: date and 24 hours,
    24 hours alone, 12 hours alone, date and 12 hours, and back. The
    clock's tip says so.
-4. **Kept in the user's layer (ADR 0028).** `Layers.write("bar", data)`
+4. **Kept in the user's layer (ADR 0028).** `Layers.write("bar", merge)`
    writes `~/.config/simurvan/bar.json` with every key the user already
-   had plus the two choices (`ClockFormat.saved`), in one atomic rename
-   (`atomicWrites`), and updates the section at once so the bar changes on
-   the click. It refuses, with one warning, to write over a user file that
-   is there but is not a JSON object: the user's words outrank a click.
-   This is the one place the shell writes the user layer; ADR 0028's "only
-   the user" holds for every other key, which the shell never changes.
+   had plus the two choices (`merge` is `ClockFormat.saved`), in one
+   atomic rename (`atomicWrites`), and updates the section at once so the
+   bar changes on the click. The merge runs only once the user file's
+   first read has ended (`LayerWrite.js`): a click made while the shell
+   is still starting waits for it, so it can never replace the user's
+   file with the two clock keys alone. An empty layer is assumed only when
+   the file is not there (`FileViewError.FileNotFound`); a file that is
+   there but is not a JSON object, or could not be read (denied, not a
+   file), is never written over, with one warning: the user's words
+   outrank a click. FileView makes `~/.config/simurvan` itself when it is
+   missing, so nothing has to run before the write; a failed save is
+   logged. This is the one place the shell writes the user layer; ADR
+   0028's "only the user" holds for every other key, which the shell
+   never changes (review on #413).
 5. **The clock's middle is the bar's middle.** `BarOrder.layout` takes a
    `pin`, and the bar passes `"clock"`. When the pin is in the centre
    zone, its own middle is placed on the bar's (whole pixels, so within

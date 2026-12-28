@@ -29,7 +29,7 @@ Singleton {
     readonly property var widest: custom !== "" ? [time] : ClockFormat.widest(choice)
     // Kept in the user's layer of the bar section, every other key kept.
     function setChoice(c) {
-        Layers.write("bar", ClockFormat.saved(Layers.barUser, c));
+        Layers.write("bar", u => ClockFormat.saved(u, c));
     }
     function cycle() {
         setChoice(ClockFormat.next(choice));
