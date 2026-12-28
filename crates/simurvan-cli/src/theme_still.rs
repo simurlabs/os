@@ -626,7 +626,12 @@ mod tests {
         let colours = night.replace(&base_line, &format!("base = \"{base}\""));
         std::fs::create_dir_all(src.join("wallpapers")).unwrap();
         std::fs::write(src.join("colors.toml"), colours).unwrap();
-        std::fs::write(src.join("wallpapers/1-x.jpg"), b"not a picture").unwrap();
+        // Written once: the picture stays as it was (name, bytes and
+        // time), so only the colour differs between two calls.
+        let picture = src.join("wallpapers/1-x.jpg");
+        if !picture.exists() {
+            std::fs::write(&picture, b"not a picture").unwrap();
+        }
         Theme::from_folder(&src).unwrap()
     }
 
@@ -644,6 +649,17 @@ mod tests {
         assert!(again.written, "the old colour was kept");
         let img = whole_png(&again.path, None).unwrap();
         assert_eq!(img.to_rgb8().get_pixel(0, 0).0, [0x40, 0x50, 0x60]);
+    }
+
+    /// review on #416: a refresh that cannot hold the lock fails rather
+    /// than writing beside another refresh unguarded.
+    #[test]
+    fn a_refresh_that_cannot_hold_the_lock_fails() {
+        let state = tempfile::tempdir().unwrap();
+        std::fs::create_dir(state.path().join(LOCK)).unwrap();
+        let why = refresh(&theme("night"), None, state.path(), &atomic).unwrap_err();
+        assert!(why.contains(LOCK), "{why}");
+        assert!(!state.path().join(STILL).exists());
     }
 
     /// review on #416: the stamp goes before the still is replaced, so
