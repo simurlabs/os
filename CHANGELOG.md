@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Security (package builds publish only the packages they built)
+- `packaging/build-packages.sh` no longer copies the build account's output as root. It reads each artifact as the unprivileged build account, without following symlinks, and accepts only regular files, so a build that leaves a symlink (for example to the release signing key) or a FIFO in its output fails instead of copying what the link points at into the package directory or the ISO.
+- It also checks the output before publishing anything: each file must be a package of a name this build makes, with exactly one archive per package (a hardware kernel's headers included) and no signature without its archive. Otherwise the build fails and leaves the output directory as it was.
+
 ### Added (window layouts; ADR 0370)
 - Five window layouts, each workspace its own: Tile (every window a fair share, the default), Main (one big window, the rest beside it), Scroll (columns on a strip that slides), Stack (one window fills the space) and Float (windows keep their own size). All are built into the desktop; nothing to install.
 - SUPER+Y switches the layout of the workspace in front: the next one is lit, Y or the arrows move the light, letting go of SUPER (or Enter) applies it, Esc cancels. SUPER+SHIFT+Y starts from the one before. SUPER+[ and SUPER+] make the window, the main window or the column narrower or wider (in Stack: the window before or after).
