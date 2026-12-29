@@ -29,18 +29,81 @@ pub struct Section {
     pub id: String,
     pub title: String,
     pub icon: String,
+    /// Shown after a gap below the sections before it (Games, ADR 0365).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub apart: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct App {
     pub id: String,
     pub title: String,
-    /// The letters on its tile when its name's do not say it (C++, JS).
+    /// Its one-colour mark on the page (ADR 0365): "mark:<slug>" (Simple
+    /// Icons), "symbolic:<app>" (the app's own symbolic icon),
+    /// "glyph:<name>" (drawn for Simurvan), each a path in the shell's
+    /// Marks.js, or "letters:<text>" (one to three) as the last resort.
+    pub icon: String,
+    /// The small head it sits under in its section (Launchers), if any.
     #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub mark: String,
+    pub group: String,
     pub section: String,
     pub about: String,
+    /// What it needs beside its packages: "drivers32", the 32-bit
+    /// graphics drivers of the machine's own (see `drivers32`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
     pub packages: Vec<String>,
+}
+
+/// The one need there is: the 32-bit graphics drivers a 32-bit game, or
+/// a program run through Wine or Proton, draws with.
+pub const DRIVERS32: &str = "drivers32";
+
+/// Each 64-bit driver a machine may have, its 32-bit counterpart, and the
+/// graphics it is for as the page names them ("" for Mesa's OpenGL, which
+/// every one uses). The machine's own drivers decide, set at install by
+/// the hardware table: nothing is probed again, and pacman is never left
+/// to choose a provider of lib32-vulkan-driver.
+const DRIVER_PAIRS: [(&str, &str, &str); 4] = [
+    ("mesa", "lib32-mesa", ""),
+    ("vulkan-radeon", "lib32-vulkan-radeon", "AMD Radeon"),
+    ("vulkan-intel", "lib32-vulkan-intel", "Intel graphics"),
+    ("nvidia-utils", "lib32-nvidia-utils", "NVIDIA"),
+];
+
+/// The 32-bit drivers a game would add on this machine, and the graphics
+/// they are for; both empty when every one is there.
+#[derive(Debug, Default, Serialize, PartialEq, Eq)]
+pub struct Drivers32 {
+    pub packages: Vec<String>,
+    pub graphics: Vec<String>,
+}
+
+pub fn drivers32(have: &BTreeSet<String>) -> Drivers32 {
+    let mut d = Drivers32::default();
+    for (own, lib32, name) in DRIVER_PAIRS {
+        if have.contains(own) && !have.contains(lib32) {
+            d.packages.push(lib32.to_owned());
+            if !name.is_empty() {
+                d.graphics.push(name.to_owned());
+            }
+        }
+    }
+    d
+}
+
+/// An apps.json icon the page can draw (ADR 0365).
+fn valid_icon(icon: &str) -> bool {
+    match icon.split_once(':') {
+        Some(("mark" | "symbolic" | "glyph", name)) => {
+            !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        }
+        Some(("letters", text)) => (1..=3).contains(&text.chars().count()),
+        _ => false,
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -84,6 +147,12 @@ impl Catalog {
                     "apps.json: {} is in no section ({})",
                     a.id, a.section
                 ));
+            }
+            if !valid_icon(&a.icon) {
+                return Err(format!("apps.json: {}: \"{}\" is no icon", a.id, a.icon));
+            }
+            if let Some(n) = a.needs.iter().find(|n| *n != DRIVERS32) {
+                return Err(format!("apps.json: {}: \"{n}\" is no need", a.id));
             }
             if a.packages.is_empty() {
                 return Err(format!("apps.json: {} has no packages", a.id));
@@ -135,8 +204,19 @@ pub struct AddPlan {
 pub fn plan_add(c: &Catalog, ids: &[String], have: &BTreeSet<String>) -> Result<AddPlan, String> {
     let mut install = Vec::new();
     let mut docker = false;
+    // The 32-bit drivers first, once, when one of the apps needs them
+    // (ADR 0365): the game's own packages then find them there.
+    let mut wanted = Vec::new();
     for id in ids {
-        let a = c.find(id)?;
+        wanted.push(c.find(id)?);
+    }
+    if wanted
+        .iter()
+        .any(|a| a.needs.iter().any(|n| n == DRIVERS32))
+    {
+        install.extend(drivers32(have).packages);
+    }
+    for a in wanted {
         docker |= a.packages.iter().any(|p| p == "docker");
         for p in &a.packages {
             if !have.contains(p) && !install.contains(p) {
@@ -239,6 +319,8 @@ struct Row<'a> {
 struct Listing<'a> {
     sections: &'a [Section],
     apps: Vec<Row<'a>>,
+    /// What the first game would add (ADR 0365), for the page's one line.
+    drivers32: Drivers32,
 }
 
 fn installed_now() -> BTreeSet<String> {
@@ -301,6 +383,7 @@ pub fn list(json: bool) -> ExitCode {
         match serde_json::to_string(&Listing {
             sections: &c.sections,
             apps: rows,
+            drivers32: drivers32(&have),
         }) {
             Ok(t) => t + "\n",
             Err(e) => {
@@ -507,7 +590,7 @@ mod tests {
         // Games comes last, after a gap (ADR 0365).
         let games = c.sections.last().expect("a section");
         assert!(games.id == "games" && games.apart);
-        assert!(c.sections.iter().filter(|s| s.apart).count() == 1);
+        assert_eq!(c.sections.iter().filter(|s| s.apart).count(), 1);
         assert!(c.apps.len() >= 40, "{}", c.apps.len());
         for s in &c.sections {
             assert!(
@@ -527,7 +610,8 @@ mod tests {
     fn a_broken_list_is_refused_with_its_reason() {
         let base = r#"{"sections":[{"id":"s","title":"S","icon":"code"}],"apps":[APPS]}"#;
         let with = |apps: &str| base.replace("APPS", apps);
-        let one = r#"{"id":"a","title":"A","icon":"glyph:a","section":"s","about":"","packages":["x"]}"#;
+        let one =
+            r#"{"id":"a","title":"A","icon":"glyph:a","section":"s","about":"","packages":["x"]}"#;
         assert!(Catalog::parse(&with(one)).is_ok());
         let twice = format!("{one},{one}");
         assert!(Catalog::parse(&with(&twice)).unwrap_err().contains("twice"));
@@ -556,7 +640,14 @@ mod tests {
                 .contains("base set")
         );
         // ADR 0365: an icon of a known kind, and only the needs there are.
-        for bad in ["", "glyph:", "png:steam", "mark:Steam", "letters:", "letters:toolong"] {
+        for bad in [
+            "",
+            "glyph:",
+            "png:steam",
+            "mark:Steam",
+            "letters:",
+            "letters:toolong",
+        ] {
             let icon = one.replace("glyph:a", bad);
             assert!(
                 Catalog::parse(&with(&icon)).unwrap_err().contains("icon"),
@@ -576,11 +667,24 @@ mod tests {
         assert_eq!(d.graphics, ids(&["AMD Radeon"]));
         // What is there already is not asked for again; several graphics
         // are each named once.
-        let d = drivers32(&set(&["mesa", "lib32-mesa", "vulkan-intel", "nvidia-utils"]));
-        assert_eq!(d.packages, ids(&["lib32-vulkan-intel", "lib32-nvidia-utils"]));
+        let d = drivers32(&set(&[
+            "mesa",
+            "lib32-mesa",
+            "vulkan-intel",
+            "nvidia-utils",
+        ]));
+        assert_eq!(
+            d.packages,
+            ids(&["lib32-vulkan-intel", "lib32-nvidia-utils"])
+        );
         assert_eq!(d.graphics, ids(&["Intel graphics", "NVIDIA"]));
         // Nothing to add, nothing named: the page then says nothing.
-        let d = drivers32(&set(&["mesa", "lib32-mesa", "vulkan-radeon", "lib32-vulkan-radeon"]));
+        let d = drivers32(&set(&[
+            "mesa",
+            "lib32-mesa",
+            "vulkan-radeon",
+            "lib32-vulkan-radeon",
+        ]));
         assert!(d.packages.is_empty() && d.graphics.is_empty());
     }
 

@@ -1,5 +1,5 @@
 {
- "_comment": "The Simurvan menu's Install section (ADR 0234): each app's packages from Arch's repositories, installed and removed by `simurvan apps`. Every name is checked against the pinned snapshot by tests/apps_catalog_test.sh.",
+ "_comment": "The Simurvan menu's Install section (ADR 0234): each app's packages from Arch's repositories, installed and removed by `simurvan apps`. Every name is checked against the pinned snapshot by tests/shell_install_test.sh; each app's icon is drawn from the shell's Marks.js (ADR 0365, tests/install_games_test.sh).",
  "sections": [
   {
    "id": "languages",
@@ -35,12 +35,19 @@
    "id": "fonts",
    "title": "Fonts",
    "icon": "type"
+  },
+  {
+   "id": "games",
+   "title": "Games",
+   "icon": "gamepad-2",
+   "apart": true
   }
  ],
  "apps": [
   {
    "id": "rust",
    "title": "Rust",
+   "icon": "glyph:gear",
    "section": "languages",
    "about": "Cargo and the compiler, with rust-analyzer and LLDB",
    "packages": [
@@ -52,6 +59,7 @@
   {
    "id": "go",
    "title": "Go",
+   "icon": "mark:go",
    "section": "languages",
    "about": "Go with gopls, Delve, gofumpt and golangci-lint",
    "packages": [
@@ -65,7 +73,7 @@
   {
    "id": "node",
    "title": "Node.js",
-   "mark": "JS",
+   "icon": "mark:nodedotjs",
    "section": "languages",
    "about": "Node, npm and TypeScript, with ESLint and web language servers",
    "packages": [
@@ -81,7 +89,7 @@
   {
    "id": "cpp",
    "title": "C and C++",
-   "mark": "C++",
+   "icon": "mark:cplusplus",
    "section": "languages",
    "about": "Clang, CMake and Ninja, with GDB and LLDB",
    "packages": [
@@ -95,6 +103,7 @@
   {
    "id": "java",
    "title": "Java",
+   "icon": "glyph:cup",
    "section": "languages",
    "about": "OpenJDK with Maven and Gradle",
    "packages": [
@@ -106,6 +115,7 @@
   {
    "id": "kotlin",
    "title": "Kotlin",
+   "icon": "mark:kotlin",
    "section": "languages",
    "about": "The Kotlin compiler on OpenJDK, with ktlint",
    "packages": [
@@ -117,6 +127,7 @@
   {
    "id": "zig",
    "title": "Zig",
+   "icon": "glyph:bolt",
    "section": "languages",
    "about": "The Zig compiler, with zls",
    "packages": [
@@ -127,6 +138,7 @@
   {
    "id": "ruby",
    "title": "Ruby",
+   "icon": "glyph:gem",
    "section": "languages",
    "about": "Ruby, with Ruby LSP and RuboCop",
    "packages": [
@@ -138,7 +150,7 @@
   {
    "id": "php",
    "title": "PHP",
-   "mark": "php",
+   "icon": "letters:php",
    "section": "languages",
    "about": "PHP and Composer",
    "packages": [
@@ -149,7 +161,7 @@
   {
    "id": "dotnet",
    "title": ".NET",
-   "mark": ".N",
+   "icon": "mark:dotnet",
    "section": "languages",
    "about": "The .NET SDK for C# and F#",
    "packages": [
@@ -159,6 +171,7 @@
   {
    "id": "lua",
    "title": "Lua",
+   "icon": "mark:lua",
    "section": "languages",
    "about": "Lua and LuaRocks (its language server is already here)",
    "packages": [
@@ -169,6 +182,7 @@
   {
    "id": "elixir",
    "title": "Elixir",
+   "icon": "mark:elixir",
    "section": "languages",
    "about": "Elixir on Erlang",
    "packages": [
@@ -178,6 +192,7 @@
   {
    "id": "firefox",
    "title": "Firefox",
+   "icon": "mark:firefox",
    "section": "browsers",
    "about": "Mozilla's browser",
    "packages": [
@@ -187,6 +202,7 @@
   {
    "id": "vivaldi",
    "title": "Vivaldi",
+   "icon": "letters:V",
    "section": "browsers",
    "about": "A browser built around tabs and panels",
    "packages": [
@@ -196,6 +212,7 @@
   {
    "id": "epiphany",
    "title": "GNOME Web",
+   "icon": "symbolic:epiphany",
    "section": "browsers",
    "about": "A simple, private browser",
    "packages": [
@@ -205,6 +222,7 @@
   {
    "id": "qutebrowser",
    "title": "qutebrowser",
+   "icon": "glyph:keyboard",
    "section": "browsers",
    "about": "A browser driven by the keyboard, vim-style",
    "packages": [
@@ -215,6 +233,7 @@
   {
    "id": "tor",
    "title": "Tor Browser",
+   "icon": "mark:torbrowser",
    "section": "browsers",
    "about": "Browse through the Tor network",
    "packages": [
@@ -224,6 +243,7 @@
   {
    "id": "docker",
    "title": "Docker",
+   "icon": "mark:docker",
    "section": "development",
    "about": "The engine, compose, buildx and LazyDocker; works without sudo",
    "packages": [
@@ -237,6 +257,7 @@
   {
    "id": "code",
    "title": "Code",
+   "icon": "glyph:brackets",
    "section": "development",
    "about": "The open-source build of VS Code",
    "packages": [
@@ -246,6 +267,7 @@
   {
    "id": "zed",
    "title": "Zed",
+   "icon": "mark:zedindustries",
    "section": "development",
    "about": "A fast editor with collaboration built in",
    "packages": [
@@ -255,6 +277,7 @@
   {
    "id": "postgresql",
    "title": "PostgreSQL",
+   "icon": "mark:postgresql",
    "section": "development",
    "about": "The database server and its tools",
    "packages": [
@@ -264,6 +287,7 @@
   {
    "id": "mariadb",
    "title": "MariaDB",
+   "icon": "mark:mariadb",
    "section": "development",
    "about": "The MySQL-compatible database server",
    "packages": [
@@ -273,6 +297,7 @@
   {
    "id": "valkey",
    "title": "Valkey",
+   "icon": "glyph:key",
    "section": "development",
    "about": "An in-memory key-value store, Redis-compatible",
    "packages": [
@@ -282,6 +307,7 @@
   {
    "id": "dbeaver",
    "title": "DBeaver",
+   "icon": "mark:dbeaver",
    "section": "development",
    "about": "A database client for every server above",
    "packages": [
@@ -291,6 +317,7 @@
   {
    "id": "libreoffice",
    "title": "LibreOffice",
+   "icon": "mark:libreoffice",
    "section": "office",
    "about": "Documents, spreadsheets and slides",
    "packages": [
@@ -300,6 +327,7 @@
   {
    "id": "obsidian",
    "title": "Obsidian",
+   "icon": "mark:obsidian",
    "section": "office",
    "about": "Notes in Markdown, linked together",
    "packages": [
@@ -309,6 +337,7 @@
   {
    "id": "xournalpp",
    "title": "Xournal++",
+   "icon": "glyph:pencil",
    "section": "office",
    "about": "Handwritten notes and PDF markup",
    "packages": [
@@ -318,6 +347,7 @@
   {
    "id": "gimp",
    "title": "GIMP",
+   "icon": "glyph:brush",
    "section": "media",
    "about": "Photo editing",
    "packages": [
@@ -327,6 +357,7 @@
   {
    "id": "inkscape",
    "title": "Inkscape",
+   "icon": "glyph:nib",
    "section": "media",
    "about": "Vector drawing",
    "packages": [
@@ -336,6 +367,7 @@
   {
    "id": "krita",
    "title": "Krita",
+   "icon": "mark:krita",
    "section": "media",
    "about": "Digital painting",
    "packages": [
@@ -346,6 +378,7 @@
   {
    "id": "blender",
    "title": "Blender",
+   "icon": "mark:blender",
    "section": "media",
    "about": "3D modelling, animation and rendering",
    "packages": [
@@ -355,6 +388,7 @@
   {
    "id": "obs",
    "title": "OBS Studio",
+   "icon": "mark:obsstudio",
    "section": "media",
    "about": "Recording and live streaming",
    "packages": [
@@ -365,6 +399,7 @@
   {
    "id": "kdenlive",
    "title": "Kdenlive",
+   "icon": "mark:kdenlive",
    "section": "media",
    "about": "Video editing",
    "packages": [
@@ -375,6 +410,7 @@
   {
    "id": "audacity",
    "title": "Audacity",
+   "icon": "mark:audacity",
    "section": "media",
    "about": "Audio recording and editing",
    "packages": [
@@ -384,6 +420,7 @@
   {
    "id": "telegram",
    "title": "Telegram",
+   "icon": "mark:telegram",
    "section": "messaging",
    "about": "Telegram's desktop app",
    "packages": [
@@ -394,6 +431,7 @@
   {
    "id": "signal",
    "title": "Signal",
+   "icon": "mark:signal",
    "section": "messaging",
    "about": "Private messages and calls",
    "packages": [
@@ -403,6 +441,7 @@
   {
    "id": "discord",
    "title": "Discord",
+   "icon": "mark:discord",
    "section": "messaging",
    "about": "Voice, video and chat communities",
    "packages": [
@@ -412,7 +451,7 @@
   {
    "id": "cjk",
    "title": "Chinese, Japanese, Korean",
-   "mark": "字",
+   "icon": "letters:字",
    "section": "fonts",
    "about": "Noto CJK, for every page in those scripts",
    "packages": [
@@ -422,6 +461,7 @@
   {
    "id": "liberation",
    "title": "Liberation",
+   "icon": "letters:Aa",
    "section": "fonts",
    "about": "Metric-compatible with common office fonts, so documents keep their layout",
    "packages": [
@@ -431,6 +471,7 @@
   {
    "id": "firacode",
    "title": "Fira Code",
+   "icon": "letters:=>",
    "section": "fonts",
    "about": "A programming font with ligatures",
    "packages": [
@@ -440,10 +481,202 @@
   {
    "id": "cascadia",
    "title": "Cascadia Code",
+   "icon": "letters:>_",
    "section": "fonts",
    "about": "A programming font with ligatures",
    "packages": [
     "ttf-cascadia-code"
+   ]
+  },
+  {
+   "id": "steam",
+   "title": "Steam",
+   "icon": "mark:steam",
+   "group": "Launchers",
+   "section": "games",
+   "about": "Valve's store and launcher, with Proton for games made for other systems",
+   "needs": [
+    "drivers32"
+   ],
+   "packages": [
+    "steam"
+   ]
+  },
+  {
+   "id": "heroic",
+   "title": "Heroic",
+   "icon": "mark:heroicgameslauncher",
+   "group": "Launchers",
+   "section": "games",
+   "about": "Epic, GOG and Amazon games, with Wine and Proton",
+   "needs": [
+    "drivers32"
+   ],
+   "packages": [
+    "heroic-games-launcher"
+   ]
+  },
+  {
+   "id": "lutris",
+   "title": "Lutris",
+   "icon": "mark:lutris",
+   "group": "Launchers",
+   "section": "games",
+   "about": "Games from every store and runner, set up by community scripts",
+   "needs": [
+    "drivers32"
+   ],
+   "packages": [
+    "lutris"
+   ]
+  },
+  {
+   "id": "prismlauncher",
+   "title": "Prism Launcher",
+   "icon": "glyph:cube",
+   "group": "Launchers",
+   "section": "games",
+   "about": "Minecraft: Java Edition, with mods and instances",
+   "packages": [
+    "prismlauncher"
+   ]
+  },
+  {
+   "id": "retroarch",
+   "title": "RetroArch",
+   "icon": "mark:retroarch",
+   "group": "Emulators",
+   "section": "games",
+   "about": "One front end for many consoles, with a set of its cores",
+   "packages": [
+    "retroarch",
+    "retroarch-assets-xmb",
+    "libretro-core-info",
+    "libretro-snes9x",
+    "libretro-nestopia",
+    "libretro-mgba",
+    "libretro-genesis-plus-gx",
+    "libretro-beetle-psx-hw",
+    "libretro-mupen64plus-next",
+    "libretro-flycast",
+    "libretro-ppsspp",
+    "libretro-desmume"
+   ]
+  },
+  {
+   "id": "dolphin",
+   "title": "Dolphin",
+   "icon": "mark:dolphin",
+   "group": "Emulators",
+   "section": "games",
+   "about": "GameCube and Wii",
+   "packages": [
+    "dolphin-emu"
+   ]
+  },
+  {
+   "id": "ppsspp",
+   "title": "PPSSPP",
+   "icon": "glyph:handheld",
+   "group": "Emulators",
+   "section": "games",
+   "about": "PlayStation Portable",
+   "packages": [
+    "ppsspp"
+   ]
+  },
+  {
+   "id": "desmume",
+   "title": "DeSmuME",
+   "icon": "glyph:dualscreen",
+   "group": "Emulators",
+   "section": "games",
+   "about": "Nintendo DS",
+   "packages": [
+    "desmume"
+   ]
+  },
+  {
+   "id": "mgba",
+   "title": "mGBA",
+   "icon": "glyph:pocket",
+   "group": "Emulators",
+   "section": "games",
+   "about": "Game Boy, Game Boy Color and Game Boy Advance",
+   "packages": [
+    "mgba-qt"
+   ]
+  },
+  {
+   "id": "scummvm",
+   "title": "ScummVM",
+   "icon": "glyph:pointer",
+   "group": "Emulators",
+   "section": "games",
+   "about": "Classic point-and-click adventures",
+   "packages": [
+    "scummvm"
+   ]
+  },
+  {
+   "id": "wine",
+   "title": "Wine",
+   "icon": "mark:wine",
+   "group": "Tools",
+   "section": "games",
+   "about": "Programs made for other systems, with winetricks",
+   "needs": [
+    "drivers32"
+   ],
+   "packages": [
+    "wine",
+    "winetricks"
+   ]
+  },
+  {
+   "id": "mangohud",
+   "title": "MangoHud",
+   "icon": "glyph:gauge",
+   "group": "Tools",
+   "section": "games",
+   "about": "Frame rate, temperatures and load over a game",
+   "packages": [
+    "mangohud",
+    "lib32-mangohud"
+   ]
+  },
+  {
+   "id": "gamemode",
+   "title": "GameMode",
+   "icon": "glyph:gamepad",
+   "group": "Tools",
+   "section": "games",
+   "about": "The processor and graphics set for play while a game runs",
+   "packages": [
+    "gamemode",
+    "lib32-gamemode"
+   ]
+  },
+  {
+   "id": "gamescope",
+   "title": "Gamescope",
+   "icon": "glyph:display",
+   "group": "Tools",
+   "section": "games",
+   "about": "A game in its own scaled, frame-limited window",
+   "packages": [
+    "gamescope"
+   ]
+  },
+  {
+   "id": "goverlay",
+   "title": "GOverlay",
+   "icon": "glyph:sliders",
+   "group": "Tools",
+   "section": "games",
+   "about": "Settings for MangoHud and vkBasalt",
+   "packages": [
+    "goverlay"
    ]
   }
  ]

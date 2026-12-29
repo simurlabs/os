@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Heroic
+GenericName=Game launcher
+Comment=Epic, GOG and Amazon games
+Exec=heroic %u
+Icon=heroic
+Terminal=false
+Categories=Game;
+MimeType=x-scheme-handler/heroic;
+StartupWMClass=Heroic

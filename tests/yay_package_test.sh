@@ -45,8 +45,8 @@ check "it is wired like the other own packages (build-packages, Packages, publis
     cd "$1" &&
     grep -q "^if ((YAY)); then own_build yay; fi$" packaging/build-packages.sh &&
     grep -q "|yay|" packaging/build-packages.sh &&
-    grep -q "simurvan-nvim yaru-icon-theme yay; do" .github/workflows/packages.yml &&
-    grep -q "^NEVER_SAME_BYTES=\".* yay\"$" packaging/publish-github.sh &&
+    grep -q "simurvan-nvim yaru-icon-theme yay heroic-games-launcher; do" .github/workflows/packages.yml &&
+    grep -q "^NEVER_SAME_BYTES=\".* yay heroic-games-launcher\"$" packaging/publish-github.sh &&
     grep -q "^own_pkg yay \"\${SIMURVAN_YAY_CACHE:-}\"$" iso/build.sh &&
     grep -q "pkgs/yay-\[0-9\]\*.pkg.tar" iso/build.sh &&
     test "$(grep -c "yaru-icon-theme yay" iso/make-image.sh)" -eq 2 &&

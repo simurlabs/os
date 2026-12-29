@@ -1,0 +1,111 @@
+# ADR 0365: One-colour marks on every Install row, and Games
+
+- Status: proposed (2026-12-29)
+- Date: 2026-12-29
+- Builds on: ADR 0234 (the Install section's list), ADR 0258 (the confirm sheet), ADR 0362 (Packages, the one-line package row), ADR 0240 (multilib on x86_64), ADR 0236 (own packages), ADR 0312 (the menu starts no program on open)
+- Changes: `apps.json` (`icon`, `group`, `needs`, the Games section with `apart`), `simurvan apps list --json` (`drivers32`), `simurvan apps add` (adds the 32-bit drivers first), `shell/components/Mark.qml` and `Marks.js` (new), `shell/assets/marks/` (new), `tools/marks.py` (new), the Install page's rows and rail, `packaging/heroic-games-launcher/PKGBUILD` (new own package)
+
+## Context
+
+The second part of the Install rooms design Saman approved on
+2026-12-29 at 02:49 (the `-mono` renders): every row of the Install page
+is the app's own mark in one colour, its name and its state, with no
+description line; Games follows the other sections after a gap, its apps
+under the small heads Launchers, Emulators and Tools, with one line
+saying that the first game also adds 32-bit graphics drivers.
+
+Until now a list app's tile was two letters and its row two lines (the
+name, then the size and what it is); only ADR 0362's package rows were
+one line.
+
+## Decision
+
+1. **One row shape.** Every row of the page, list app, package, the
+   32-bit switch and Installed by you, is one line, 48 px: a 34 px
+   neutral tile with the mark at 19 px in the theme's text colour at
+   85 %, the name, the button. No brand colour, no description line, no
+   keyboard ring: the lit row is the soft fill, as the menu's other
+   pages. What an app is stays in the search (its words are searched)
+   and its packages in the confirm sheet. A small head is 30 px, a note
+   36 px. An installed list app's button says ✓ Installed; it is taken
+   out from Installed by you (its button there says Remove), never by a
+   press on a button that says Installed.
+2. **Marks, in this order.** `apps.json` gives each app an `icon`:
+   - `mark:<slug>`: Simple Icons' monochrome path, from one pinned
+     release (16.42.0), CC0-1.0. A logo for which Simple Icons records a
+     licence of its own (CC BY, CC BY-SA, BSD: Rust, Ruby, Zig, PHP,
+     OpenJDK, Vivaldi, GIMP, Inkscape) is not used, so nothing here needs
+     attribution;
+   - `symbolic:<app>`: the app's own symbolic icon (GNOME Web's,
+     GPL-3.0-or-later like this repository), its opaque path with the
+     file's transforms applied;
+   - `glyph:<name>`: a glyph drawn for Simurvan from plain geometry on a
+     24-unit grid, nothing traced or copied from an icon set;
+   - `letters:<text>`, one to three, the last resort (PHP, Vivaldi, the
+     four fonts).
+   Each SVG is one plain `<path>` under `shell/assets/marks/`, its
+   source and licence in `NOTICE.md`. `tools/marks.py` (standard library
+   only) writes `shell/components/Marks.js`: each path with the box it
+   covers and its fill rule; `Mark.qml` fits the drawing to that box,
+   a wide one 12 % larger so it reads as heavy as a square one, and
+   fills it with one colour. `tools/marks.py --check` fails when
+   Marks.js is not what the SVGs make. A package keeps the one shared
+   package glyph.
+3. **Games, after a gap.** A section may be `apart`: the rail opens its
+   gap above the first such section (Games) instead of above Packages.
+   The rail's ten rows fit the page's 370 px at 34 px each. Games'
+   apps carry a `group`; the page draws a small head where the group
+   changes. Contents, all from Arch at the snapshot except Heroic:
+   Launchers: Steam (multilib), Heroic, Lutris, Prism Launcher;
+   Emulators: RetroArch with a set of its cores, Dolphin, PPSSPP,
+   DeSmuME, mGBA, ScummVM; Tools: Wine with winetricks, MangoHud,
+   GameMode (each with its lib32 part), Gamescope, GOverlay.
+4. **The 32-bit drivers, from the machine's own.** An app may `need`
+   `drivers32` (Steam, Heroic, Lutris, Wine). `simurvan apps add` then
+   installs first the 32-bit counterpart of each 64-bit driver the
+   machine has (mesa → lib32-mesa, vulkan-radeon → lib32-vulkan-radeon,
+   vulkan-intel → lib32-vulkan-intel, nvidia-utils →
+   lib32-nvidia-utils), in the same `simurvan update --add` (its lock,
+   snapshot pair and undo). The drivers were chosen at install by the
+   hardware table, so nothing is probed again and pacman never picks a
+   lib32-vulkan-driver provider by itself. `simurvan apps list --json`
+   says what would be added and for which graphics (`drivers32`), and
+   the page says it in one line above Games ("The first game also adds
+   32-bit graphics drivers for your AMD Radeon"); nothing when all are
+   there. With `MULTILIB=off` the line says that these need 32-bit
+   packages, which Packages turns on. Removing a game leaves the
+   drivers: other programs may use them.
+5. **Heroic, our package.** `packaging/heroic-games-launcher/PKGBUILD`
+   repackages Heroic's upstream release 2.22.4 (GPL-3.0-only), pinned by
+   tag and the SHA-256 upstream publishes, into [simurvan] through the
+   Packages workflow like yay: `/opt/heroic`, `/usr/bin/heroic`, its own
+   desktop entry, chrome-sandbox never setuid (Electron's namespace
+   sandbox). Repackaged rather than rebuilt: a rebuild fetches the same
+   Electron and store tools from npm and PyPI at build time, no better
+   checked and far heavier. x86_64 only (ADR 0236). The Arch CI job
+   builds it with `HEROIC_BUILD=1`.
+
+## Left for later
+
+- **Bottles, ProtonUp-Qt, PCSX2, RPCS3, melonDS, Cemu, Azahar, Ryujinx,
+  xemu, Flycast, DOSBox Staging**: none is in Arch's repositories; each
+  needs a recipe of ours. Bottles and ProtonUp-Qt need Python modules
+  that are not in Arch either, and PCSX2 and RPCS3 are heavy builds, so
+  they come one recipe at a time, each only once it builds and runs
+  within the CI's time.
+- **DuckStation** is no longer free to redistribute (CC BY-NC-ND): it
+  belongs to the vendor lane (built on the machine from the vendor's
+  file, pinned by checksum), the next part with AI.
+- **The NVIDIA 580 legacy driver** has no 32-bit part in [simurvan-nonfree]
+  yet (`lib32-nvidia-580xx-utils`); on such a machine only lib32-mesa is
+  added.
+
+## Consequences
+
+- Every list row is shorter (48 px, was 60), so a section shows more at
+  once; the rail's rows are 34 px (were 38).
+- A new list app needs an `icon`; `simurvan apps` refuses a list with an
+  unknown kind of icon or need, and `tests/install_games_test.sh` checks
+  that every icon is drawn and every SVG is in NOTICE.md.
+- Heroic is one more own package built when its version is not
+  published.

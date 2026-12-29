@@ -28,6 +28,9 @@ Singleton {
 
     property var sections: []
     property var apps: []
+    // What the first game would add (ADR 0365): { packages, graphics },
+    // the 32-bit drivers of the machine's own graphics.
+    property var drivers32: ({ packages: [], graphics: [] })
     property bool loaded: false
     // The job running: { id, verb, title, kind } (verb "add" or "remove",
     // kind "app" for the list's, "package" for any other), else null.
@@ -310,6 +313,7 @@ Singleton {
                     const d = JSON.parse(text);
                     root.sections = d.sections || [];
                     root.apps = d.apps || [];
+                    root.drivers32 = d.drivers32 || { packages: [], graphics: [] };
                     root.loaded = true;
                 } catch (e) {
                     root.loaded = true;
