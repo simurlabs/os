@@ -1768,6 +1768,47 @@ Installed Size  : 2.00 MiB
     }
 
     #[test]
+    fn the_machines_cache_folder_is_open_to_every_account() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        // Made by a run under umask 0077, or left so: opened to 0755.
+        let dir = root.join("var/cache/simurvan");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        machine_cache_dir(root).unwrap();
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o755);
+        // Missing: made, open.
+        std::fs::remove_dir(&dir).unwrap();
+        machine_cache_dir(root).unwrap();
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o755);
+    }
+
+    #[test]
+    fn a_search_read_from_the_databases_says_one_that_does_not_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let m = Machine {
+            root: root.to_path_buf(),
+            exec: Script::new(&[]),
+            arch: Arch::X86_64,
+        };
+        synced(
+            root,
+            &[("core", &[("bash", "5.2-1", "shell", &[])]), ("extra", &[])],
+        );
+        std::fs::write(root.join("var/lib/pacman/sync/extra.db"), "not a database").unwrap();
+        let mut said = Vec::new();
+        let p = ready(index_with(&m, None, &mut |w| said.push(w)));
+        let names: Vec<&str> = p.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["bash"]);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("extra.db"), "{said:?}");
+    }
+
+    #[test]
     fn a_list_says_when_it_was_made() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();

@@ -87,6 +87,8 @@ check "... only once the section or a search wants it (empty path before)" bash 
     [[ $(grep -c "path: root.packagesWanted" "$1") -ge 3 ]]' _ "$INSTALLS"
 check "... read again when a file changes and the account's after each index" bash -c '
     grep -q "watchChanges: true" "$1" && grep -q "onFileChanged" "$1" && grep -q "userFile.reload()" "$1"' _ "$INSTALLS"
+check "... the account's list where the CLI writes it: XDG_CACHE_HOME only when absolute" bash -c '
+    grep -q "startsWith(\"/\")" "$1"' _ "$INSTALLS"
 check "the 32-bit switch reads /etc/simurvan/repo.conf, only once wanted" bash -c '
     grep -q "/etc/simurvan/repo.conf" "$1" && grep -q "multilibOff" "$1"' _ "$INSTALLS"
 check "... and turns it on through pkexec simurvan apps multilib on" grep -q '"pkexec", "simurvan", "apps", "multilib", "on"' "$INSTALLS"
@@ -100,6 +102,11 @@ check "the search field says how many packages there are" grep -q '"Search " + '
 check "a package row is the shared package glyph, the name and its state" bash -c '
     grep -q "kind: \"plain\"" "$1" && grep -q ": \"package\"" "$1" && grep -q "Installed" "$1"' _ "$VIEW"
 check "a package's Install or Remove goes through the confirm sheet (ADR 0258)" grep -q 'r.kind === "plain"' "$VIEW"
+check "the switch's own word while it runs (Turning on), before the generic job word" bash -c '
+    body=$(sed -n "/function actionText/,/^    }/p" "$1")
+    sw=$(grep -n "r.kind === \"switch\"" <<<"$body" | head -1 | cut -d: -f1)
+    gen=$(grep -n "\"Installing\" : \"Removing\"" <<<"$body" | head -1 | cut -d: -f1)
+    [[ -n $sw && -n $gen && $sw -lt $gen ]] && grep -q "\"Turning on\"" <<<"$body"' _ "$VIEW"
 check "the switch row shows only while multilib is off" grep -q 'Installs.multilibOff' "$VIEW"
 check "the search's packages head says Packages" bash -c '
     grep -q "kind: \"head\", text: \"Packages\"" "$1" && ! grep -q "From the repositories" "$1"' _ "$VIEW"

@@ -470,6 +470,19 @@ pub mod tests {
     }
 
     #[test]
+    fn an_archive_that_unpacks_past_the_bound_is_refused_not_read_whole() {
+        // A database that would unpack bigger than the bound is said, never
+        // read into memory whole (a crafted frame cannot exhaust it).
+        let big = vec![0_u8; 3 << 20];
+        for raw in [gz(&big), zst(&big)] {
+            let e = unpack_bounded(&raw, 1 << 20).unwrap_err();
+            assert!(e.contains("bigger than"), "{e}");
+            assert_eq!(unpack_bounded(&raw, 4 << 20).unwrap().len(), big.len());
+        }
+        assert!(MAX_UNPACKED >= 1 << 30, "real databases fit");
+    }
+
+    #[test]
     fn repositories_declared_in_included_files_are_read_in_place() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
