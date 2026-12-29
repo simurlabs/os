@@ -85,20 +85,35 @@ git -C "$work/up" fetch -q --depth 1 "${HK_UPSTREAM:-$url}" "$commit" ||
 show() { git -C "$work/up" show "$commit:$1"; }
 date=$(git -C "$work/up" show -s --format=%ci "$commit")
 
+paths=()
+load_paths() {
+    local -x LC_ALL=C
+    local p
+    git -C "$work/up" ls-tree -z --name-only "$@" | sort -z >"$work/paths"
+    while IFS= read -r -d '' p; do
+        [[ $p == *.patch ]] || continue
+        # Recipes append these paths directly to raw download URLs.
+        if [[ $p == *[!A-Za-z0-9._~/-]* || /$p/ == *//* || /$p/ == */./* || /$p/ == */../* ]]; then
+            die "unsupported patch path at $commit: $(printf '%q' "$p")"
+        fi
+        paths+=("$p")
+    done <"$work/paths"
+}
+
 # The patch set must say it is for this kernel.
 case $recipe in
     linux-t2)
         said=$(show version | sed -n 's/^KVER=//p')
         [[ $said == "$kver" ]] ||
             die "t2linux's version at $commit says KVER=${said:-nothing}, not $kver: that commit is for another kernel"
-        mapfile -t paths < <(git -C "$work/up" ls-tree --name-only "$commit" | grep -E '\.patch$' | LC_ALL=C sort)
+        load_paths "$commit"
         fragment=extra_config
         ;;
     linux-surface)
         said=$(show "patches/$series/BASE" 2>/dev/null | tr -d '[:space:]') || said=''
         [[ $said == "v$kver" ]] ||
             die "linux-surface's patches/$series/BASE at $commit says ${said:-nothing}, not v$kver: that commit is for another kernel"
-        mapfile -t paths < <(git -C "$work/up" ls-tree -r --name-only "$commit" -- "patches/$series/" | grep -E '\.patch$' | LC_ALL=C sort)
+        load_paths -r "$commit" -- "patches/$series/"
         fragment=configs/surface-$series.config
         ;;
 esac
@@ -137,7 +152,7 @@ now=${HK_NOW:-$(date '+%Y-%m-%d %H:%M %z')}
     echo ')'
     echo "# The patch set's files at the commit, in the order they are applied."
     echo '_patch_paths=('
-    printf '\t%s\n' "${paths[@]}"
+    printf '\t%q\n' "${paths[@]}"
     echo ')'
     echo '_patch_sums=('
     for p in "${paths[@]}"; do printf '\t%s\n' "$(sum_of "$p")"; done

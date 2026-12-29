@@ -200,6 +200,12 @@ check "--arch-linux takes Arch's pkgver-pkgrel only" fails bump linux-t2 "$next"
 check "the bump onto Arch's next linux works" bump linux-t2 "$next" --arch-linux 7.3.7.arch1-1
 check "it moves the base, the version, and pkgrel back to 1" test "$(pinned _arch_linux) $(pinned pkgver) $(pinned pkgrel)" = "7.3.7.arch1-1 7.3.7.arch1 1"
 check "the new tarball's sum is kernel.org's" test "$(pinned _base_sums | head -n1)" = "$(printf 'tarball 7.3.7' | sha256sum | cut -d' ' -f1)"
+cp "$P" "$work/t2-before"
+printf 'patch with reserved URL character\n' >"$up/3001-unsafe#name.patch"
+bad_path=$(mk_commit 7.3.7)
+out=$(bump linux-t2 "$bad_path" 2>&1) && rc=0 || rc=$?
+check "linux-t2: a patch path with a reserved URL character is refused" test "$rc" != 0 -a -n "$(grep -F 'unsupported patch path' <<<"$out")"
+check "linux-t2: an unsupported patch path leaves the recipe unchanged" cmp "$P" "$work/t2-before"
 
 # linux-surface: the series' patches (patches/<series>/) and config, for
 # the kernel patches/<series>/BASE names.
@@ -235,6 +241,14 @@ check "linux-surface: the bump to a good commit works" sbump linux-surface "$sgo
 check "linux-surface: it takes the series' patches, in order, and no other series'" test "$(spinned _patch_paths | tr '\n' ' ')" = "patches/7.3/0001-secureboot.patch patches/7.3/0002-surface3.patch "
 check "linux-surface: and the series' config" test "$(spinned _fragment_path) $(spinned _fragment_sum)" = "configs/surface-7.3.config $(printf 'CONFIG_SURFACE_HID=m\n' | sha256sum | cut -d' ' -f1)"
 check "linux-surface: the bumped recipe still parses, one sum per source" bash -c "cd / && source '$SP' >/dev/null && test \${#source[@]} = \${#sha256sums[@]}"
+cp "$SP" "$work/surface-before"
+surface_path=$'patches/7.3/0003-line\nbreak.patch'
+printf 'patch with newline in its name\n' >"$sup/$surface_path"
+git -C "$sup" add -- "$surface_path"
+git -C "$sup" -c user.name=t -c user.email=t@t commit -qm 'patch with unsupported path'
+out=$(sbump linux-surface "$(git -C "$sup" rev-parse HEAD)" 2>&1) && rc=0 || rc=$?
+check "linux-surface: a patch path with a newline is refused" test "$rc" != 0 -a -n "$(grep -F 'unsupported patch path' <<<"$out")"
+check "linux-surface: an unsupported patch path leaves the recipe unchanged" cmp "$SP" "$work/surface-before"
 
 # plan.sh: which kernels a channel lacks, against stand-in databases.
 PLAN=$ROOT/packaging/hardware-kernels/plan.sh
