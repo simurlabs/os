@@ -22,7 +22,8 @@ pub struct Env {
     pub mnt: String,
     /// Scratch space on the live system (RAM), root's alone (0700): the
     /// LUKS passphrase, the recovery key and the password pass through it
-    /// (audit IC-10).
+    /// (audit IC-10). Custom paths must be absolute, owned by the installer
+    /// and protected against replacement through their ancestors.
     pub work: PathBuf,
     /// The architecture the hardware table is read for (ADR 0042): this
     /// build's own; tests name the recorded machine's.
@@ -2006,8 +2007,17 @@ fn install_steps<E: Exec>(
     let a = &plan.answers;
     let disk = plan.disk.path.as_str();
     let mnt = env.mnt.as_str();
+    if !env.work.is_absolute() || env.work.parent().is_none() {
+        return Err(Error::Step {
+            step: STEPS[0],
+            message: format!(
+                "{}: expected an absolute scratch directory",
+                env.work.display()
+            ),
+        });
+    }
     let work = m.path(&env.work.to_string_lossy());
-    crate::secret::private_dir(&work).map_err(|message| Error::Step {
+    crate::secret::prepare_scratch(&work).map_err(|message| Error::Step {
         step: STEPS[0],
         message,
     })?;
@@ -5171,6 +5181,34 @@ mod install_tests {
         let mode = std::fs::metadata(t.path().join("run/simurvan/install"))
             .map(|md| md.permissions().mode() & 0o7777);
         assert_eq!(mode.ok(), Some(0o700));
+    }
+
+    #[test]
+    fn install_refuses_a_writable_scratch_ancestor_before_using_it() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let c = confirmed().expect("fixture plan");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: script(),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let env = Env {
+            work: "/shared/work".into(),
+            ..Env::default()
+        };
+        let shared = m.path("/shared");
+        std::fs::create_dir(&shared).expect("mkdir");
+        std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o777)).expect("chmod");
+        let r = install(&m, &env, &c, &mut |_| {});
+        assert!(
+            matches!(&r, Err(Error::Step { step, message })
+                if *step == STEPS[0] && message.contains("unsafe scratch path")),
+            "{r:?}"
+        );
+        assert!(!shared.join("work").exists());
+        assert!(!m.exec.seen().iter().any(|c| c.starts_with("pacman ")));
     }
 
     /// ADR 0027 decision 3: with the image on the medium nothing is

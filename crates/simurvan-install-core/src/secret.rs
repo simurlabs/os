@@ -5,8 +5,10 @@
 //! which followed a symlink and kept the mode of a file already there).
 
 use std::io::Write as _;
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
-use std::path::Path;
+use std::os::unix::fs::{
+    DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _,
+};
+use std::path::{Component, Path, PathBuf};
 
 /// Write `text` to `path` as a new file only root can read (0600).
 ///
@@ -80,6 +82,52 @@ pub(crate) fn private_dir(dir: &Path) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", dir.display()))
 }
 
+/// Prepare scratch files' parent before any consumer uses it by pathname.
+pub(crate) fn prepare_scratch(dir: &Path) -> Result<(), String> {
+    if !dir.is_absolute()
+        || dir.parent().is_none()
+        || dir.components().any(|part| part == Component::ParentDir)
+    {
+        return Err(format!(
+            "{}: expected an absolute scratch directory without '..'",
+            dir.display()
+        ));
+    }
+
+    let uid = rustix::process::geteuid().as_raw();
+    let mut parts = dir.components().peekable();
+    let mut path = PathBuf::new();
+    while let Some(part) = parts.next() {
+        path.push(part);
+        let leaf = parts.peek().is_none();
+        let error = |e| format!("{}: {e}", path.display());
+        let md = match std::fs::symlink_metadata(&path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::DirBuilder::new()
+                    .mode(if leaf { 0o700 } else { 0o755 })
+                    .create(&path)
+                    .map_err(error)?;
+                std::fs::symlink_metadata(&path).map_err(error)?
+            }
+            other => other.map_err(error)?,
+        };
+        // Check each entry before descending. In a trusted sticky parent
+        // (such as /tmp), a trusted owner's child cannot be renamed or
+        // removed by other users. The scratch directory itself must never
+        // admit writes by other users: its contents are reused by name.
+        let owned = md.uid() == uid || (!leaf && md.uid() == 0);
+        let protected = md.mode() & 0o022 == 0 || (!leaf && md.mode() & 0o1000 != 0);
+        if !md.is_dir() || !owned || !protected {
+            return Err(format!(
+                "{}: unsafe scratch path (symlink, non-directory, untrusted owner or writable by other users)",
+                path.display()
+            ));
+        }
+    }
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(
@@ -150,6 +198,43 @@ mod tests {
             "{r:?}"
         );
         assert_eq!(mode(&elsewhere), 0o755);
+    }
+
+    #[test]
+    fn scratch_rejects_symlink_ancestors_and_writable_existing_leaves() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let existing = t.path().join("existing");
+        std::fs::DirBuilder::new()
+            .mode(0o755)
+            .create(&existing)
+            .expect("mkdir");
+        let link = t.path().join("link");
+        symlink(&existing, &link).expect("symlink");
+        assert!(prepare_scratch(&link.join("work")).is_err());
+        assert!(!existing.join("work").exists());
+
+        std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(0o1777))
+            .expect("chmod");
+        assert!(prepare_scratch(&existing).is_err());
+        assert_eq!(mode(&existing), 0o1777);
+
+        std::fs::set_permissions(&existing, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        assert!(prepare_scratch(&existing).is_ok());
+        assert_eq!(mode(&existing), 0o700);
+    }
+
+    #[test]
+    fn root_refuses_scratch_owned_by_another_user() {
+        if !rustix::process::geteuid().is_root() {
+            return;
+        }
+        let t = tempfile::tempdir().expect("temp dir");
+        let work = t.path().join("work");
+        std::fs::create_dir(&work).expect("mkdir");
+        std::fs::set_permissions(&work, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        std::os::unix::fs::chown(&work, Some(65534), None).expect("chown");
+        assert!(prepare_scratch(&work).is_err());
+        assert_eq!(mode(&work), 0o755);
     }
 
     /// The folder a secret goes into, when it has to be made, is made for
