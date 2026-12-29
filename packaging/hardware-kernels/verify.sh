@@ -18,8 +18,8 @@
 #   them and its vermagic is the kernel's release. DKMS (NVIDIA's DKMS
 #   driver on these machines, ADR 0068) needs exactly that.
 #
-# Runs on Arch with base-devel (the Packages workflow's build job). Nothing
-# is installed: both packages are unpacked under a scratch directory.
+# Runs as root on Arch with the build toolchain (the CI kernel build jobs).
+# The packages are unpacked and tested in a disposable chroot.
 
 set -Eeuo pipefail
 shopt -s inherit_errexit
@@ -50,50 +50,40 @@ done
 [[ -n $kernel ]] || die "$recipe-$v-x86_64.pkg.tar.zst was not built"
 [[ -n $headers ]] || die "$recipe-headers-$v-x86_64.pkg.tar.zst was not built"
 
+((EUID == 0)) || die "run as root to set up the verifier chroot"
 work=$(mktemp -d -p "${TMPDIR:-/var/tmp}" hk-verify.XXXXXX)
-trap 'rm -rf -- "$work"' EXIT
-mkdir -p "$work/root"
-tar --zstd -xf "$kernel" -C "$work/root"
-tar --zstd -xf "$headers" -C "$work/root"
-mapfile -t rels < <(find "$work/root/usr/lib/modules" -mindepth 1 -maxdepth 1 -type d -printf '%f\n')
-((${#rels[@]} == 1)) || die "expected one kernel release, found: ${rels[*]:-none}"
-rel=${rels[0]}
-[[ $rel == *"${recipe#linux}" ]] || die "kernel release $rel does not end in ${recipe#linux}"
-mods=$work/root/usr/lib/modules/$rel
-[[ $(<"$mods/pkgbase") == "$recipe" ]] || die "$mods/pkgbase is not $recipe"
-sig=$(dd if="$mods/vmlinuz" bs=1 skip=$((0x202)) count=4 status=none)
-[[ $sig == HdrS ]] || die "the boot image has no x86 boot signature (HdrS at 0x202)"
-missing=() builtin=0
-for m in "${MODULES[@]}"; do
-    # A module's file may spell its name with dashes or underscores.
-    pat=${m//_/[_-]}
-    if [[ -n $(find "$mods/kernel" -name "$pat.ko*" -print -quit) ]]; then
-        continue
+probe_user=''
+cleanup() {
+    if [[ -n $probe_user ]]; then
+        pkill -KILL -u "$probe_user" 2>/dev/null || true
+        userdel "$probe_user" || printf "hardware-kernels verify: could not remove %s\n" "$probe_user" >&2
     fi
-    # Built into the kernel: modules.builtin names it (kernel/…/NAME.ko),
-    # and mkinitcpio has nothing to add for it.
-    if [[ -f $mods/modules.builtin ]] && grep -Eq "/${pat}\.ko\$" "$mods/modules.builtin"; then
-        builtin=$((builtin + 1))
-        continue
-    fi
-    missing+=("$m")
-done
-((${#missing[@]} == 0)) || die "modules the keyboard needs before unlock are neither built nor built in: ${missing[*]}"
-echo "$recipe $v: release $rel, pkgbase, boot signature, ${#MODULES[@]} keyboard modules ($builtin built in)"
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
 
-# The headers build a module.
-mkdir -p "$work/mod"
-cat >"$work/mod/simurvan_probe.c" <<'EOF'
-#include <linux/module.h>
-static int __init simurvan_probe_init(void) { return 0; }
-static void __exit simurvan_probe_exit(void) {}
-module_init(simurvan_probe_init);
-module_exit(simurvan_probe_exit);
-MODULE_LICENSE("GPL");
-EOF
-echo 'obj-m := simurvan_probe.o' >"$work/mod/Makefile"
-make -C "$mods/build" M="$work/mod" modules >"$work/mod.log" 2>&1 ||
-    { tail -n 40 "$work/mod.log" >&2; die "a module does not build against $recipe-headers"; }
-magic=$(modinfo -F vermagic "$work/mod/simurvan_probe.ko")
-[[ $magic == "$rel "* ]] || die "the module built against the headers is for '$magic', not $rel"
-echo "$recipe-headers $v: a module builds against them (vermagic $rel)"
+# Use a new account, separate from the builder. Only trusted installed tools
+# enter the jail as programs until chroot has dropped privileges.
+useradd --system --user-group --no-create-home --home-dir /work --shell /sbin/nologin "simurvan-probe-$$"
+probe_user=simurvan-probe-$$
+uid=$(id -u "$probe_user")
+gid=$(id -g "$probe_user")
+jail=$work/jail
+install -d -m755 "$jail" "$jail/dev" "$jail/usr"
+cp -a -- /bin /lib /lib64 /sbin "$jail/"
+cp -a --reflink=auto -- /usr/{bin,include,lib,sbin,share} "$jail/usr/"
+for dir in /usr/lib64 /usr/libexec; do
+    [[ ! -e $dir ]] || cp -a --reflink=auto -- "$dir" "$jail/usr/"
+done
+mknod -m 666 "$jail/dev/null" c 1 3
+install -d -m700 -o "$uid" -g "$gid" "$jail/work" "$jail/tmp"
+install -m644 -- "$HERE/verify-contents.sh" "$jail/verify-contents.sh"
+cp --reflink=auto -- "$kernel" "$jail/kernel.tar.zst"
+cp --reflink=auto -- "$headers" "$jail/headers.tar.zst"
+chmod 644 "$jail/"*.tar.zst
+
+# No checkout or runner mounts. Clear the runner environment and prevent
+# setuid executables and file capabilities from granting privileges.
+env -i PATH=/usr/bin:/usr/sbin HOME=/work TMPDIR=/tmp LC_ALL=C \
+    setpriv --no-new-privs -- chroot --userspec="+$uid:+$gid" --groups='' "$jail" \
+    /usr/bin/bash /verify-contents.sh /work /kernel.tar.zst /headers.tar.zst "$recipe" "$v" "${MODULES[@]}" </dev/null

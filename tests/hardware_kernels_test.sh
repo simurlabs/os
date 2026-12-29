@@ -301,10 +301,10 @@ check "would-build: no change named builds both" test "$(wplan --changed "$work/
 check "--changed without --would-build is refused" fails bash "$PLAN" --changed "$work/ch-t2" testing "$work/all.db"
 check "plan.sh refuses an unknown option" fails bash "$PLAN" --publish testing "$work/all.db"
 
-# verify.sh: what a build must have made, on stand-in packages. make and
-# modinfo are stand-ins too (the module build itself needs the real
-# headers: CI's build job runs it on the real packages).
+# Test the launcher's input checks and the package checks on stand-ins.
+# The hardware kernel CI jobs run the package checks in the real chroot.
 VERIFY=$ROOT/packaging/hardware-kernels/verify.sh
+VERIFY_CONTENTS=$ROOT/packaging/hardware-kernels/verify-contents.sh
 mkdir -p "$work/bin"
 printf '%s\n' '#!/usr/bin/env bash' \
     '# make -C BUILD M=DIR modules: the module, unless told it does not build.' \
@@ -349,9 +349,17 @@ mkkernel() {
     (cd "$r" && tar --zstd -cf "$work/pk/$recipe-$ver-x86_64.pkg.tar.zst" --exclude='./usr/lib/modules/*/build' .)
     (cd "$r" && tar --zstd -cf "$work/pk/$recipe-headers-$ver-x86_64.pkg.tar.zst" "./usr/lib/modules/$rel/build")
 }
-verify() { # verify RECIPE [FILE...]: verify.sh's words, and its status
-    PATH=$work/bin:$PATH TMPDIR=$work HK_VERMAGIC=${HK_VERMAGIC:-$rel} bash "$VERIFY" "$@" 2>&1
+verify_contents() { # check the package contents with stand-in tools
+    local recipe=$1
+    shift
+    local scratch
+    scratch=$(mktemp -d "$work/contents.XXXXXX") || return 1
+    local -a modules
+    read -r -a modules <<<"$(modules_of "$recipe")"
+    PATH=$work/bin:$PATH HK_VERMAGIC=${HK_VERMAGIC:-$rel} \
+        bash "$VERIFY_CONTENTS" "$scratch" "$1" "$2" "$recipe" "$v" "${modules[@]}" 2>&1
 }
+verify() { bash "$VERIFY" "$@" 2>&1; }
 says() { # says PATTERN CMD...: CMD fails, saying PATTERN
     local pat=$1 out
     shift
@@ -374,22 +382,22 @@ for recipe in linux-t2 linux-surface; do
     check "$recipe: verify.sh holds it to keyboard modules" test -n "$mods"
     mkkernel "$recipe" "$v" "$rel"
     check "$recipe: what a good build makes passes, a module built against its headers" \
-        said "a module builds against them (vermagic $rel)" verify "$recipe" "${files[@]}"
+        said "a module builds against them (vermagic $rel)" verify_contents "$recipe" "${files[@]}"
     mkkernel "$recipe" "$v" "$rel" "builtin=$first"
-    check "$recipe: a keyboard module built into the kernel counts" said '(1 built in)' verify "$recipe" "${files[@]}"
+    check "$recipe: a keyboard module built into the kernel counts" said '(1 built in)' verify_contents "$recipe" "${files[@]}"
     mkkernel "$recipe" "$v" "$rel" "drop=$first"
-    check "$recipe: a keyboard module neither built nor built in is refused" says "neither built nor built in: $first" verify "$recipe" "${files[@]}"
+    check "$recipe: a keyboard module neither built nor built in is refused" says "neither built nor built in: $first" verify_contents "$recipe" "${files[@]}"
     mkkernel "$recipe" "$v" "$rel" nosig
-    check "$recipe: a boot image without the boot signature is refused" says 'no x86 boot signature' verify "$recipe" "${files[@]}"
+    check "$recipe: a boot image without the boot signature is refused" says 'no x86 boot signature' verify_contents "$recipe" "${files[@]}"
     mkkernel "$recipe" "$v" "$rel" pkgbase=linux
-    check "$recipe: a pkgbase that is not the recipe's is refused" says "pkgbase is not $recipe" verify "$recipe" "${files[@]}"
+    check "$recipe: a pkgbase that is not the recipe's is refused" says "pkgbase is not $recipe" verify_contents "$recipe" "${files[@]}"
     mkkernel "$recipe" "$v" "${rel%"${recipe#linux}"}"
-    check "$recipe: a release without its own suffix is refused" says "does not end in ${recipe#linux}" verify "$recipe" "${files[@]}"
+    check "$recipe: a release without its own suffix is refused" says "does not end in ${recipe#linux}" verify_contents "$recipe" "${files[@]}"
     mkkernel "$recipe" "$v" "$rel"
     check "$recipe: the headers package missing is refused" says "$recipe-headers-$v-x86_64.pkg.tar.zst was not built" verify "$recipe" "${files[0]}"
     check "$recipe: a package of another version is refused" says "is not $recipe-$v or $recipe-headers-$v" verify "$recipe" "${files[@]}" "$work/pk/$recipe-0.1-1-x86_64.pkg.tar.zst"
-    check "$recipe: headers that build no module are refused" says "a module does not build against $recipe-headers" env HK_MAKE_FAILS=1 PATH="$work/bin:$PATH" TMPDIR="$work" HK_VERMAGIC="$rel" bash "$VERIFY" "$recipe" "${files[@]}"
-    check "$recipe: a module built for another kernel is refused" says "not $rel" env HK_VERMAGIC=7.0.0-arch1-1 PATH="$work/bin:$PATH" TMPDIR="$work" bash "$VERIFY" "$recipe" "${files[@]}"
+    HK_MAKE_FAILS=1 check "$recipe: headers that build no module are refused" says "a module does not build against $recipe-headers" verify_contents "$recipe" "${files[@]}"
+    HK_VERMAGIC=7.0.0-arch1-1 check "$recipe: a module built for another kernel is refused" says "not $rel" verify_contents "$recipe" "${files[@]}"
 done
 check "verify.sh knows only the two recipes" says 'not a hardware kernel recipe: linux-zen' verify linux-zen
 
