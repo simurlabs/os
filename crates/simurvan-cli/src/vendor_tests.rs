@@ -1,0 +1,259 @@
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+use super::*;
+use std::cell::RefCell;
+
+fn recipe(kind: Kind, sha: &str) -> Vendor {
+    let mut files = BTreeMap::new();
+    files.insert(
+        "x86_64".to_owned(),
+        VendorFile {
+            url: "https://vendor.example/claude".to_owned(),
+            sha256: sha.to_owned(),
+            mb: 1,
+        },
+    );
+    let mut bin = BTreeMap::new();
+    if kind != Kind::Deb {
+        bin.insert("claude".to_owned(), "claude".to_owned());
+    }
+    Vendor {
+        version: "2.1.352".to_owned(),
+        licence: "LicenseRef-Anthropic-Commercial-Terms".to_owned(),
+        page: "https://vendor.example/".to_owned(),
+        kind,
+        depends: Vec::new(),
+        files,
+        bin,
+        desktop: None,
+    }
+}
+
+fn sha_hex(b: &[u8]) -> String {
+    Sha256::digest(b).iter().fold(String::new(), |mut s, x| {
+        let _ = write!(s, "{x:02x}");
+        s
+    })
+}
+
+/// Plays the programs the lane runs: curl writes `payload` where it is
+/// told; `install` copies; bsdtar -cf keeps what it would pack; the rest
+/// succeed. Every call is recorded.
+struct Vend {
+    log: RefCell<Vec<String>>,
+    payload: Vec<u8>,
+    packed: RefCell<Option<(String, String)>>,
+}
+impl Vend {
+    fn new(payload: &[u8]) -> Self {
+        Self {
+            log: RefCell::new(Vec::new()),
+            payload: payload.to_vec(),
+            packed: RefCell::new(None),
+        }
+    }
+}
+impl Exec for Vend {
+    fn output(&self, program: &str, args: &[&str]) -> Result<String, simurvan_system::Error> {
+        self.log
+            .borrow_mut()
+            .push(format!("{program} {}", args.join(" ")));
+        let inner: Vec<&str> = if program == "setpriv" {
+            args.iter()
+                .skip_while(|a| **a != "--")
+                .skip(1)
+                .copied()
+                .collect()
+        } else {
+            std::iter::once(program).chain(args.iter().copied()).collect()
+        };
+        match inner.first().copied() {
+            Some("curl") => {
+                let at = inner.iter().position(|a| *a == "--output").unwrap();
+                std::fs::write(inner[at + 1], &self.payload).unwrap();
+            }
+            Some("install") => {
+                let n = inner.len();
+                std::fs::copy(inner[n - 2], inner[n - 1]).unwrap();
+            }
+            Some("bsdtar") if inner.get(1) == Some(&"-cf") => {
+                let c = inner.iter().position(|a| *a == "-C").unwrap();
+                let tree = Path::new(inner[c + 1]);
+                let info = std::fs::read_to_string(tree.join(".PKGINFO")).unwrap();
+                let link = std::fs::read_link(tree.join("usr/bin/claude"))
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default();
+                *self.packed.borrow_mut() = Some((info, link));
+            }
+            _ => {}
+        }
+        Ok(String::new())
+    }
+    fn live(&self, program: &str, args: &[&str]) -> Result<i32, simurvan_system::Error> {
+        self.output(program, args).map(|_| 0)
+    }
+}
+
+fn machine(root: &Path, payload: &[u8]) -> Machine<Vend> {
+    Machine {
+        root: root.to_path_buf(),
+        exec: Vend::new(payload),
+        arch: Arch::X86_64,
+    }
+}
+
+#[test]
+fn a_recipe_pins_an_https_file_by_sha256_and_is_for_licences_that_forbid_passing_it_on() {
+    let good = recipe(Kind::Binary, &"a".repeat(64));
+    assert!(good.check("claude-code").is_ok());
+
+    let mut r = good.clone();
+    r.licence = "MIT".to_owned();
+    assert!(r.check("x").unwrap_err().contains("[simurvan]"));
+    let mut r = good.clone();
+    r.files.get_mut("x86_64").unwrap().sha256 = "A".repeat(64);
+    assert!(r.check("x").is_err());
+    let mut r = good.clone();
+    r.files.get_mut("x86_64").unwrap().sha256 = "a".repeat(63);
+    assert!(r.check("x").is_err());
+    let mut r = good.clone();
+    r.files.get_mut("x86_64").unwrap().url = "http://vendor.example/claude".to_owned();
+    assert!(r.check("x").is_err());
+    let mut r = good.clone();
+    r.files.insert("riscv64".to_owned(), good.files["x86_64"].clone());
+    assert!(r.check("x").is_err());
+    let mut r = good.clone();
+    r.version = "2.1-1".to_owned();
+    assert!(r.check("x").is_err(), "a dash is pacman's release separator");
+    let mut r = good.clone();
+    r.bin.insert("claude".to_owned(), "../../usr/bin/sh".to_owned());
+    assert!(r.check("x").is_err());
+    let mut r = good.clone();
+    r.bin.insert("claude".to_owned(), "/usr/bin/sh".to_owned());
+    assert!(r.check("x").is_err());
+    let mut r = good;
+    r.bin.clear();
+    assert!(r.check("x").is_err(), "a binary names its command");
+    assert!(recipe(Kind::Deb, &"a".repeat(64)).check("claude-desktop").is_ok());
+}
+
+#[test]
+fn a_file_that_is_not_the_pinned_one_is_refused_before_anything_is_unpacked() {
+    let tmp = tempfile::tempdir().unwrap();
+    let m = machine(tmp.path(), b"something else");
+    let v = recipe(Kind::Binary, &sha_hex(b"the vendor's claude"));
+    let err = install_on(&m, "claude-code", "Claude Code", &v).unwrap_err();
+    assert!(err.contains("refused") && err.contains("nothing was installed"), "{err}");
+    assert!(err.contains(&sha_hex(b"something else")) && err.contains(&v.files["x86_64"].sha256), "{err}");
+    let log = m.exec.log.borrow();
+    // Downloaded as nobody, never gaining a privilege; then nothing more.
+    let curl = log.iter().find(|l| l.contains(" curl ")).expect("a download");
+    assert!(curl.starts_with("setpriv --reuid nobody --regid nobody --clear-groups --no-new-privs -- curl --fail"), "{curl}");
+    assert!(curl.contains("--proto =https --proto-redir =https"), "{curl}");
+    assert!(
+        !log.iter().any(|l| l.contains("install -m") || l.contains("bsdtar") || l.contains("unsquashfs") || l.starts_with("pacman")),
+        "{log:?}"
+    );
+    assert!(!tmp.path().join(WORK).join("claude-code").exists(), "the work folder is left behind");
+}
+
+#[test]
+fn the_pinned_file_becomes_a_pacman_package_that_owns_every_file() {
+    let tmp = tempfile::tempdir().unwrap();
+    let payload = b"the vendor's claude";
+    let m = machine(tmp.path(), payload);
+    let mut v = recipe(Kind::Binary, &sha_hex(payload));
+    v.depends = vec!["ripgrep".to_owned()];
+    install_on(&m, "claude-code", "Claude Code", &v).expect("installed");
+    let log = m.exec.log.borrow();
+    let at = |needle: &str| log.iter().position(|l| l.contains(needle)).unwrap_or_else(|| panic!("{needle}: {log:?}"));
+    // Download and unpack as nobody; pack and install as root, in order.
+    assert!(log[at("install -m 0755")].starts_with("setpriv --reuid nobody"));
+    let pack = &log[at("bsdtar -cf")];
+    assert!(pack.starts_with("bsdtar -cf ") && pack.contains("--uid 0 --gid 0 --uname root --gname root"), "{pack}");
+    assert!(at(" curl ") < at("install -m") && at("install -m") < at("bsdtar -cf") && at("bsdtar -cf") < at("pacman -U"));
+    assert!(log[at("pacman -U")].starts_with("pacman -U --noconfirm "));
+    assert!(log[at("pacman -U")].ends_with("simurvan-vendor-claude-code-2.1.352-1-x86_64.pkg.tar"));
+    let (info, link) = m.exec.packed.borrow().clone().expect("packed");
+    assert_eq!(link, "/opt/simurvan-vendor/claude-code/claude");
+    for line in [
+        "pkgname = simurvan-vendor-claude-code\n",
+        "pkgver = 2.1.352-1\n",
+        "arch = x86_64\n",
+        "license = LicenseRef-Anthropic-Commercial-Terms\n",
+        "depend = ripgrep\n",
+        "pkgdesc = Claude Code, downloaded from vendor.example\n",
+    ] {
+        assert!(info.contains(line), "{line}: {info}");
+    }
+    assert!(!tmp.path().join(WORK).join("claude-code").exists());
+}
+
+#[test]
+fn an_appimage_is_read_where_its_squashfs_starts_and_never_run() {
+    let mut head = vec![0u8; 4096];
+    head[..4].copy_from_slice(b"\x7fELF");
+    head[4] = 2;
+    head[5] = 1;
+    head[0x28..0x30].copy_from_slice(&1000u64.to_le_bytes());
+    head[0x3A..0x3C].copy_from_slice(&64u16.to_le_bytes());
+    head[0x3C..0x3E].copy_from_slice(&30u16.to_le_bytes());
+    head[2920..2924].copy_from_slice(b"hsqs");
+    assert_eq!(appimage_offset(&head), Ok(2920));
+    head[2920] = b'x';
+    assert!(appimage_offset(&head).is_err());
+    assert!(appimage_offset(b"#!/bin/sh\n").is_err());
+}
+
+#[test]
+fn unpacked_files_lose_setuid_and_a_deb_stays_in_a_desktop_apps_places() {
+    let tmp = tempfile::tempdir().unwrap();
+    let tree = tmp.path();
+    let lib = tree.join("usr/lib/claude-desktop");
+    std::fs::create_dir_all(&lib).unwrap();
+    std::fs::create_dir_all(tree.join("usr/bin")).unwrap();
+    std::fs::create_dir_all(tree.join("usr/share/lintian/overrides")).unwrap();
+    std::fs::write(tree.join("usr/share/lintian/overrides/x"), "x").unwrap();
+    let sandbox = lib.join("chrome-sandbox");
+    std::fs::write(&sandbox, "x").unwrap();
+    std::fs::set_permissions(&sandbox, std::fs::Permissions::from_mode(0o4755)).unwrap();
+    std::fs::write(lib.join("claude-desktop"), "x").unwrap();
+    std::os::unix::fs::symlink("../lib/claude-desktop/claude-desktop", tree.join("usr/bin/claude-desktop")).unwrap();
+    tidy(tree, Kind::Deb).expect("tidy");
+    assert_eq!(std::fs::metadata(&sandbox).unwrap().permissions().mode() & 0o7777, 0o755);
+    assert!(!tree.join("usr/share/lintian").exists());
+
+    // A file in /etc (a service, an apt source) is refused.
+    std::fs::create_dir_all(tree.join("etc/apt")).unwrap();
+    std::fs::write(tree.join("etc/apt/sources.list"), "x").unwrap();
+    assert!(tidy(tree, Kind::Deb).unwrap_err().contains("etc/apt/sources.list"));
+    std::fs::remove_dir_all(tree.join("etc")).unwrap();
+    std::fs::create_dir_all(tree.join("usr/lib/systemd/system")).unwrap();
+    std::fs::write(tree.join("usr/lib/systemd/system/x.service"), "x").unwrap();
+    assert!(tidy(tree, Kind::Deb).is_err());
+    std::fs::remove_dir_all(tree.join("usr/lib/systemd")).unwrap();
+
+    // A link climbing out, or to a file the package does not have.
+    std::os::unix::fs::symlink("../../../../etc/shadow", lib.join("out")).unwrap();
+    assert!(tidy(tree, Kind::Deb).unwrap_err().contains("links outside"));
+    std::fs::remove_file(lib.join("out")).unwrap();
+    std::os::unix::fs::symlink("/etc/shadow", lib.join("abs")).unwrap();
+    assert!(tidy(tree, Kind::Deb).is_err());
+    std::fs::remove_file(lib.join("abs")).unwrap();
+    std::os::unix::fs::symlink("/usr/lib/claude-desktop/claude-desktop", lib.join("own")).unwrap();
+    assert!(tidy(tree, Kind::Deb).is_ok(), "an absolute link to its own file is fine");
+}
+
+#[test]
+fn an_appimages_own_menu_entry_starts_its_command() {
+    let text = "[Desktop Entry]\nName=LM Studio\nExec=AppRun --no-sandbox %U\nTryExec=AppRun\nIcon=lm-studio\nType=Application\n";
+    let out = desktop_entry(text, "lm-studio", "/opt/simurvan-vendor/lm-studio/lm-studio.png");
+    assert_eq!(
+        out,
+        "[Desktop Entry]\nName=LM Studio\nExec=lm-studio --no-sandbox %U\nIcon=/opt/simurvan-vendor/lm-studio/lm-studio.png\nType=Application\n"
+    );
+    let mut v = recipe(Kind::Appimage, &"a".repeat(64));
+    v.desktop = Some(Desktop { file: "../x.desktop".to_owned(), icon: "x.png".to_owned() });
+    assert!(v.check("lm-studio").is_err());
+    v.desktop = Some(Desktop { file: "x.desktop".to_owned(), icon: "x.png".to_owned() });
+    assert!(v.check("lm-studio").is_ok());
+}

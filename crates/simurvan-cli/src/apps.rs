@@ -687,10 +687,12 @@ mod tests {
     #[test]
     fn the_shipped_list_is_whole() {
         let c = Catalog::parse(CATALOG).expect("apps.json");
-        assert_eq!(c.sections.len(), 8);
-        // Games comes last, after a gap (ADR 0365).
-        let games = c.sections.last().expect("a section");
+        assert_eq!(c.sections.len(), 9);
+        // Games after a gap (ADR 0365), then AI (ADR 0366), last.
+        let n = c.sections.len();
+        let games = &c.sections[n - 2];
         assert!(games.id == "games" && games.apart);
+        assert_eq!(c.sections[n - 1].id, "ai");
         assert_eq!(c.sections.iter().filter(|s| s.apart).count(), 1);
         assert!(c.apps.len() >= 40, "{}", c.apps.len());
         for s in &c.sections {
@@ -926,6 +928,62 @@ mod tests {
         assert_eq!(p.remove_first, ids(&["podman-docker"]));
         assert!(p.docker && p.install.contains(&"docker".to_owned()));
         assert!(plan_add(&c, &ids(&["nope"]), &have, Arch::X86_64).is_err());
+    }
+
+    /// AI (ADR 0366): two tabs, Terminal and Apps, every app in one; the
+    /// apps whose licence forbids passing them on come by the vendor lane,
+    /// the rest from Arch.
+    #[test]
+    fn ai_has_a_terminal_tab_and_an_apps_tab() {
+        let c = Catalog::parse(CATALOG).expect("apps.json");
+        let ai = c.sections.iter().find(|s| s.id == "ai").expect("ai");
+        let tabs: Vec<(&str, &str)> = ai.tabs.iter().map(|t| (t.id.as_str(), t.title.as_str())).collect();
+        assert_eq!(tabs, [("terminal", "Terminal"), ("apps", "Apps")]);
+        let in_tab = |t: &str| -> Vec<&str> {
+            c.apps.iter().filter(|a| a.section == "ai" && a.tab == t).map(|a| a.id.as_str()).collect()
+        };
+        assert_eq!(
+            in_tab("terminal"),
+            ["claude-code", "codex", "gemini-cli", "opencode", "qwen-code", "copilot-cli", "cursor-cli"]
+        );
+        assert_eq!(in_tab("apps"), ["claude-desktop", "lm-studio", "ollama", "opencode-desktop"]);
+        let vendor: Vec<&str> = c.apps.iter().filter(|a| a.vendor.is_some()).map(|a| a.id.as_str()).collect();
+        assert_eq!(vendor, ["claude-code", "copilot-cli", "cursor-cli", "claude-desktop", "lm-studio"]);
+        let codex = c.find("codex").expect("codex");
+        assert_eq!(codex.packages, ids(&["openai-codex"]));
+        // A tab outside its section's, or a section without tabs, refused.
+        let bad = CATALOG.replace("\"tab\": \"terminal\"", "\"tab\": \"shell\"");
+        assert!(Catalog::parse(&bad).unwrap_err().contains("no tab"));
+    }
+
+    #[test]
+    fn a_vendor_app_is_made_after_its_packages_and_removed_whole() {
+        let c = Catalog::parse(CATALOG).expect("apps.json");
+        let have = set(&[]);
+        let p = plan_add(&c, &ids(&["lm-studio", "codex"]), &have, Arch::X86_64).expect("plan");
+        // unsquashfs comes first, through the update; then the file.
+        assert_eq!(p.install, ids(&["squashfs-tools", "openai-codex"]));
+        assert_eq!(p.vendor, ids(&["lm-studio"]));
+        let lms = c.find("lm-studio").expect("lm-studio");
+        assert!(!is_installed(lms, &set(&["squashfs-tools"])));
+        let have = set(&["squashfs-tools", "simurvan-vendor-lm-studio"]);
+        assert!(is_installed(lms, &have));
+        assert!(plan_add(&c, &ids(&["lm-studio"]), &have, Arch::X86_64).expect("plan").vendor.is_empty());
+        let gone = plan_remove(&c, &ids(&["lm-studio"]), &have, &BTreeSet::new()).expect("plan");
+        assert_eq!(gone, ids(&["squashfs-tools", "simurvan-vendor-lm-studio"]));
+        // Offered on an arch only where the vendor ships a file for it.
+        let mut one = c.clone();
+        for a in &mut one.apps {
+            if let Some(v) = &mut a.vendor {
+                v.files.remove("aarch64");
+            }
+        }
+        assert!(one.offered(Arch::Aarch64).iter().all(|a| a.vendor.is_none()));
+        assert!(plan_add(&one, &ids(&["claude-code"]), &set(&[]), Arch::Aarch64).is_err());
+        // Every recipe follows the lane's rules.
+        for a in c.apps.iter().filter(|a| a.vendor.is_some()) {
+            assert!(a.vendor.as_ref().unwrap().check(&a.id).is_ok(), "{}", a.id);
+        }
     }
 
     #[test]
