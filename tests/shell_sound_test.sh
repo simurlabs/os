@@ -9,7 +9,6 @@
 #    1 to 9 and 0 jump, M mutes; a click on the bar sets it;
 #  - the row last chosen keeps the keyboard when apps come and go;
 #  - the device list shows only when there is a choice;
-#  - key hints grow with their lines instead of covering the rows above.
 # ADR 0213 (changed expectations marked): where the sound plays first, in
 # large type, with the level and apps playing under it; who listens to the
 # microphone; devices to play on and listen with as chips; the output named
@@ -36,7 +35,6 @@ def ok(name, cond):
 
 page = rd("shell/panels/sound/SoundPage.qml")
 col = rd("shell/components/VolumeRow.qml")
-hints = rd("shell/components/KeyHints.qml")
 
 ok("a plain row per sound", "VolumeRow {" in page and "model: root.channels" in page and "MixerColumn" not in page)
 ok("the bar is clearly visible (6 px)", "height: 6" in col)
@@ -87,7 +85,6 @@ ok("ADR 0213: a switch by the level mutes all sound", "Toggle {" in page and 'la
 ok("ADR 0288: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0288-the-sound-panel-only-what-is-needed.md"))
    and "0288-the-sound-panel-only-what-is-needed.md" in rd("docs/adr/README.md"))
 ok("ADR 0213: monitors are not microphones", '.endsWith(".monitor")' in page)
-ok("key hints are as tall as their lines", "flow.implicitHeight + 14" in hints and "anchors.bottom: parent.bottom" not in hints)
 
 # ADR 0269: the sound icon is lit by the volume, as the Wi-Fi fan.
 sicon = rd("shell/components/SoundIcon.qml")

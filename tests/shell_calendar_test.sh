@@ -42,7 +42,8 @@ ok("Page Up and Page Down turn a month", "Qt.Key_PageUp" in page and "byMonths(1
 ok("a month keeps the day, or its last day", "Math.min(chosen.getDate(), last)" in page)
 ok("T comes back to today", "Qt.Key_T" in page and "choose(today)" in page)
 ok("the chosen day is said with how far it is", "readonly property string distance" in page and '"Tomorrow"' in page and '"In " + words' in page)
-ok("T is named at the foot only away from today", re.search(r'hints: root\.away \?', page) is not None)
+# changed (ADR 0367): no key-hint footer (Saman); T still works.
+ok("no key hints at the foot; T still works", "KeyHints" not in page and "hints:" not in page and "Qt.Key_T" in page)
 ok("the Solar Hijri date only when the bar shows it", page.count("root.persian") >= 5 and 'Layers.bar.date === "jalali"' in page)
 ok("the slide is still with reduced motion", "Theme.reducedMotion ? 1 : 0.2" in page and "Theme.reducedMotion ? 0 : 14 * root.turn" in page)
 ok("always six weeks, so the month is the same square", "const weeks = 6;" in page)

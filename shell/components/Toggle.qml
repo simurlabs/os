@@ -39,6 +39,7 @@ Rectangle {
             root.toggled(); event.accepted = true;
         }
     }
+    FocusRing {}
     Rectangle {
         width: 18
         height: 18
@@ -63,5 +64,4 @@ Rectangle {
             root.toggled();
         }
     }
-    FocusRing {}
 }

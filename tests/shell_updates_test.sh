@@ -45,7 +45,8 @@ ok("ADR 0338: the update's steps show while it runs, read from its progress line
 ok("a refused password is said plainly", "126" in sv and "the password was not given" in sv)
 ok("rolling back takes Enter twice within 3 s", "Enter again to roll back" in up and "interval: 3000" in up and "armed:" in up)
 ok("what just happened is said on the summary", "summary.say(" in up and "interval: 1800" in up)
-ok("the keys at the foot follow the chosen row", "hints: root.hints" in up and '"Roll back"' in up and '["U", "Update"]' in up)
+# changed (ADR 0367): no key-hint footer (Saman); U still updates.
+ok("no keys at the foot; U still updates and Enter rolls back", "hints: root.hints" not in up and "KeyHints" not in up and "Qt.Key_U" in up and "Enter again to roll back" in up)
 ok("an empty list of earlier systems says what comes there", "The system before each update shows here." in up)
 ok("keeps the keyboard when rows go", "onActiveFocusItemChanged" in up and "Qt.callLater" in up and "KeyNavigation" not in up)
 ok("0222: a base package the update adds is said as new, from the JSON's added",

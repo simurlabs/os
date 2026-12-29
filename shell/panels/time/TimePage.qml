@@ -131,11 +131,5 @@ FocusScope {
             color: Theme.muted
             horizontalAlignment: Text.AlignHCenter
         }
-
-        KeyHints {
-            Layout.fillWidth: true
-            Layout.topMargin: 4
-            hints: [["↑↓", "Move"], ["Enter", "Set"], ["Ctrl+N", "From network"], ["Esc", "Close"]]
-        }
     }
 }

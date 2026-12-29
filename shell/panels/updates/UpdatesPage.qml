@@ -74,17 +74,6 @@ FocusScope {
     }
     property bool allPackages: false
 
-    readonly property var hints: {
-        const f = root.Window.activeFocusItem;
-        const h = [];
-        if (f && f.isSnapshot)
-            h.push(["Enter", root.armedAt >= 0 ? "Roll back now" : "Roll back"]);
-        else if (Updates.packages.length > 0 && !Updates.updating)
-            h.push(["U", "Update"]);
-        h.push(["R", "Check again"]);
-        h.push(["Esc", root.armedAt >= 0 ? "Cancel" : Ui.parentPage !== "" ? "Back" : "Close"]);
-        return h;
-    }
 
     Timer {
         id: disarm
@@ -470,11 +459,6 @@ FocusScope {
                     }
                 }
             }
-        }
-
-        KeyHints {
-            Layout.fillWidth: true
-            hints: root.hints
         }
     }
 }

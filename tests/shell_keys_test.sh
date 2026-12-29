@@ -160,7 +160,7 @@ ok("Actions.run closes the panel, then runs it", "function run(a)" in aq and "Ui
    and '["qs", "-p", Quickshell.shellDir, "ipc", "call", "shell"].concat(plan.args)' in aq and "Hyprland.dispatch(plan.expr)" in aq)
 ok("keys.lua hands the Keys panel each key's own dispatcher", "simurvan.action = function(id) return bound[id] end" in lua and "bound[a.id] = d" in lua)
 ok("keys.lua's call is the IPC the shell answers (toggle)", "function toggle(page: string)" in rd("shell/shell.qml"))
-ok("the keys at the foot", g("hints") == [["Type", "Tab", "0–4", "↑↓", "Enter", "Esc"], ["Any key", "Esc"], ["Esc", "Clear"]] and "KeysLogic.hints(root.waiting, root.q !== \"\" || root.answered, Actions.keysPanel.keyGroups.length)" in kp)
+ok("the keys' words (no footer, ADR 0367)", g("hints") == [["Type", "Tab", "0–4", "↑↓", "Enter", "Esc"], ["Any key", "Esc"], ["Esc", "Clear"]] and "KeyHints" not in kp)  # ADR 0367: the panel shows no footer
 
 # 3b. The keys inside the menu (ADR 0255): one list, MenuText.keys.
 mk = g("menuKeys") or []

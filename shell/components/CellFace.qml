@@ -1,14 +1,14 @@
 import QtQuick
 import qs.services
 
-// How a bar cell answers (ADR 0256): one language for every cell, the
-// launcher and the tray. It sits behind the cell's content:
+// How a bar cell answers (ADR 0256, 0367): one language for every cell,
+// the launcher and the tray. It sits behind the cell's content, and it is
+// only ever a fill: no line, no ring (Saman: nothing appears on a cell
+// when its icon is clicked).
 //  - under the pointer: a plain neutral fill, at once, and nothing else;
-//  - its panel open: the same fill tinted with the accent, and a 2 px
-//    accent line across the whole cell on the side the panel stands
-//    (only the cell wears it; the panel has none), grown from the middle;
-//  - a switch that is on: the tinted fill, no line;
-//  - chosen by the keys in bar mode: the neutral fill and a square ring;
+//  - its panel open, or a switch that is on: the same fill tinted with
+//    the accent;
+//  - chosen by the keys in bar mode: exactly the pointer's fill (ADR 0346);
 //  - warning: the danger fill, always;
 //  - pressed: the content gives a little (`press` is the content's item).
 // Arriving is instant; leaving fades in Theme.motionFast. Every move is a
@@ -24,22 +24,17 @@ Item {
     property bool open: false
     property bool focused: false
     property bool alert: false
-    // The cell opens a panel (or a menu): open, it wears the line.
-    property bool threaded: false
     // The content that gives when pressed.
     property Item press: null
 
     // Read by tests/bar_cell_test.sh.
     readonly property alias plate: wash
-    readonly property alias ring: ringRect
-    readonly property alias thread: threadLine
 
     objectName: "cellFace"
     anchors.fill: parent
     z: -1
 
     readonly property bool lifted: hovered || open || focused || alert
-    readonly property bool lined: open && threaded
     // The tint stays while an open cell fades out, so it never turns grey
     // on its way out.
     property bool held: false
@@ -51,22 +46,6 @@ Item {
     onOpenChanged: {
         // Read the inputs, not `lifted`: its own update may come after this.
         if (!open) held = !(hovered || focused || alert) && !Theme.reducedMotion;
-    }
-    onLinedChanged: {
-        grow.stop();
-        lineOut.stop();
-        if (Theme.reducedMotion || !visible) {
-            threadLine.scale = 1;
-            threadLine.opacity = lined ? 1 : 0;
-        } else if (lined) {
-            // From the middle outwards.
-            threadLine.scale = 0.3;
-            threadLine.opacity = 1;
-            grow.restart();
-        } else {
-            threadLine.scale = 1;
-            lineOut.restart();
-        }
     }
     onPressedChanged: {
         if (!press) return;
@@ -90,10 +69,6 @@ Item {
     }
     function settle() {
         fade.stop();
-        grow.stop();
-        lineOut.stop();
-        threadLine.scale = 1;
-        threadLine.opacity = lined ? 1 : 0;
         pressIn.stop();
         pressOut.stop();
         held = false;
@@ -114,33 +89,8 @@ Item {
              : root.open || root.held ? Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.dark ? 0.16 : 0.12)
              : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, Theme.dark ? 0.07 : 0.06)
     }
-    Rectangle {
-        id: threadLine
-        // On the bar's edge toward the desktop, wherever the bar sits
-        // (ADR 0282): its length along the bar.
-        x: Ui.barEdge === "left" ? root.width - width : 0
-        y: Ui.barEdge === "top" ? root.height - height : 0
-        width: Ui.barVertical ? 2 : root.width
-        height: Ui.barVertical ? root.height : 2
-        opacity: 0
-        antialiasing: false
-        color: Theme.accent
-    }
-    // Bar mode's choice: square, like the bar (ADR 0185, 0246).
-    Rectangle {
-        id: ringRect
-        anchors.fill: parent
-        anchors.margins: 3
-        visible: root.focused
-        antialiasing: false
-        color: "transparent"
-        border.color: Theme.accent
-        border.width: 2
-    }
 
     OpacityAnimator { id: fade; target: wash; to: 0; duration: Theme.motionFast; easing.type: Theme.curve; onFinished: root.held = false }
-    ScaleAnimator { id: grow; target: threadLine; to: 1; duration: Theme.motion; easing.type: Theme.curve }
-    OpacityAnimator { id: lineOut; target: threadLine; to: 0; duration: Theme.motionFast; easing.type: Theme.curve }
     ScaleAnimator { id: pressIn; target: root.press; to: 0.92; duration: 60; easing.type: Easing.OutQuad }
     ScaleAnimator { id: pressOut; target: root.press; to: 1; duration: Theme.motion; easing.type: Easing.OutBack; easing.overshoot: 2.2 }
 }

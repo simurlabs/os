@@ -381,9 +381,9 @@ FocusScope {
                     width: entry ? entry.width : 0
                     height: entry ? entry.height : 0
                     radius: Theme.radiusSmall
-                    color: on ? Theme.accentSoft : (rowMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
-                    border.color: on ? Theme.accent : "transparent"
-                    border.width: on ? 2 : 0
+                    // ADR 0367: the chosen row is the pointer's soft glass,
+                    // no dark band and no ring.
+                    color: on ? Theme.cursorFill : (rowMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
                     Accessible.role: Accessible.ListItem
                     Accessible.name: a ? a.title + ", " + KeysLogic.said(a.key) : ""
                     Label {
@@ -414,11 +414,6 @@ FocusScope {
                     }
                 }
             }
-        }
-
-        KeyHints {
-            Layout.fillWidth: true
-            hints: KeysLogic.hints(root.waiting, root.q !== "" || root.answered, Actions.keysPanel.keyGroups.length)
         }
     }
 }

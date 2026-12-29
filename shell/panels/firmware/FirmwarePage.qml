@@ -171,11 +171,5 @@ FocusScope {
                 }
             }
         }
-
-        KeyHints {
-            Layout.fillWidth: true
-            Layout.topMargin: 4
-            hints: [["↑↓", "Move"], ["Enter", "Choose"], ["Esc", "Close"]]
-        }
     }
 }

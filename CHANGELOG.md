@@ -5,6 +5,15 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (the bar and the panels take the menu's look; ADR 0367)
+- Clicking an icon on the bar no longer draws a line under it: a cell whose panel is open is marked by its soft tint alone, and bar mode's choice wears the same plain fill as a hover, with no ring.
+- One light at a time on the bar too: moving the keys in bar mode puts the pointer's highlight out, and moving the pointer puts the keys' highlight out.
+- Wherever the keyboard stands in a panel it wears the pointer's soft fill instead of an accent ring, and clicking a button or a row no longer leaves a ring on it. Bluetooth cards, the Keys panel's chosen row and a notification card under the pointer lose their accent edges for the same soft fill.
+- No panel shows the keys at its foot any more; the keys work as before.
+
+### Fixed
+- Closing the menu while Default apps or Install was still settling no longer logs a TypeError.
+
 ### Added (AI in Install, and the vendor lane; ADR 0366)
 - Install has an AI section after Games, with two tabs. Terminal: Claude Code, Codex, Gemini CLI, opencode, Qwen Code, Copilot CLI and Cursor CLI. Apps: Claude, LM Studio, Ollama and OpenCode Desktop. Each is one click, with its own mark in one colour; Left and Right step through the tabs.
 - Apps whose licence lets you download and use them but not pass them on (Claude Code, Claude, LM Studio, the Copilot and Cursor CLIs) come straight from their vendor: Simurvan pins the vendor's file by version and SHA-256, downloads and unpacks it without root, refuses a file that does not match, and installs it as a pacman package, so Remove takes every file. Simurvan never hosts these files.
