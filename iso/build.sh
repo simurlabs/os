@@ -35,14 +35,16 @@
 #
 # Needs: archiso (with squashfs-tools), base-devel (makepkg), git, gnupg,
 # libarchive (bsdtar), and either cargo or --bin.
-# Uses ~6 GB in the work dir.
+# Uses ~6 GB in a private workspace under /var/tmp. Set SIMURVAN_ISO_WORK
+# to a new absolute directory under root-controlled parents to use another
+# disk. The build prints the workspace path and leaves it for inspection.
 
 set -Eeuo pipefail
 shopt -s inherit_errexit
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 readonly ROOT
-BIN='' OUT="$ROOT/out" WORK=${SIMURVAN_ISO_WORK:-/var/tmp/simurvan-iso}
+BIN='' OUT="$ROOT/out"
 while (($#)); do
     case $1 in
         --bin | --out) (($# > 1)) || { echo "$1 needs a value; usage: iso/build.sh [--bin PATH] [--out DIR] (--help)" >&2; exit 2; } ;;&
@@ -56,6 +58,39 @@ done
 
 say() { printf '==> %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+
+# Check from / downward so each directory entry is protected before it is
+# inspected. A root-owned sticky directory (such as /var/tmp) protects its
+# root-owned entries even when other users can create their own entries.
+check_work_parent() {
+    local dir=$1 parent owner mode
+    if [[ $dir != / ]]; then
+        parent=${dir%/*}
+        check_work_parent "${parent:-/}"
+    fi
+    [[ -d $dir && ! -L $dir ]] || die "workspace ancestor must be a real directory: $dir"
+    read -r owner mode < <(stat -c '%u %a' -- "$dir") || die "cannot inspect workspace ancestor: $dir"
+    if [[ $owner != 0 ]] || (((8#$mode & 0022) != 0 && (8#$mode & 01000) == 0)); then
+        die "workspace ancestor must be owned by root and protected from unprivileged writes or renames: $dir"
+    fi
+}
+
+create_workspace() {
+    local requested=${SIMURVAN_ISO_WORK:-} parent
+    if [[ -z $requested ]]; then
+        check_work_parent /var/tmp
+        WORK=$(umask 077 && mktemp -d -- /var/tmp/simurvan-iso.XXXXXXXX) ||
+            die "cannot create a workspace under /var/tmp"
+    else
+        [[ $requested == /* && $requested != / && $requested == "$(realpath -ms -- "$requested")" ]] ||
+            die "SIMURVAN_ISO_WORK must be a new absolute directory without . or .. components"
+        parent=${requested%/*}
+        check_work_parent "${parent:-/}"
+        # Single mkdir: never accept, remove or reuse an existing entry.
+        mkdir -m 700 -- "$requested" || die "cannot create a new workspace at $requested"
+        WORK=$requested
+    fi
+}
 
 # Every timestamp the build writes (mkarchiso's squashfs and ISO 9660 dates, the
 # ISO's name, label and version in profiledef.sh, makepkg's builddate) is
@@ -109,9 +144,9 @@ fi
 [[ -x $BIN ]] || die "simurvan binary not found at $BIN"
 file -b "$BIN" | grep -q 'x86-64' || die "$BIN is not an x86-64 binary"
 
+create_workspace
+readonly WORK
 say "preparing profile in $WORK"
-rm -rf -- "$WORK"
-mkdir -p -- "$WORK"
 P="$WORK/profile"
 cp -r /usr/share/archiso/configs/releng "$P"
 cp -rT "$ROOT/iso/profile/airootfs" "$P/airootfs"
