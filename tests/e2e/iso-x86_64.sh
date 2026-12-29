@@ -31,7 +31,7 @@
 # simurvan channels frozen when the job started (freeze-repo.sh): the
 # installed system reads those for the whole run, served here, and never
 # the live repository (repo-frozen-lib.sh). Needs:
-# qemu-system-x86 qemu-utils ovmf libarchive-tools util-linux mtools fdisk
+# qemu-system-x86 qemu-utils ovmf libarchive-tools util-linux mtools fdisk bubblewrap
 # python3, and /dev/kvm for a run of tens of minutes instead of hours. Never touches a
 # real disk: the VM's disk is a file in WORK_DIR.
 
@@ -319,38 +319,24 @@ guest_log() { # guest_log CHAIN: from that chain's layer
     # The replay's writes go to a temporary overlay; the layer is untouched.
     sudo qemu-nbd --snapshot -c /dev/nbd0 "$WORK/chain-$1.qcow2" || return 0
     sleep 2
-    local mnt root f
+    local mnt f
     mnt=$(mktemp -d)
-    root=$(mktemp -d)
-    if sudo mount -o ro,subvol=@log /dev/nbd0p2 "$mnt"; then
-        # shellcheck disable=SC2024  # the copy belongs to the runner, not root
-        sudo cat "$mnt/e2e/log" >"$WORK/guest-$1.log" 2>/dev/null || true
-        for f in "$mnt"/e2e/journal/*.log; do
-            [[ -e $f ]] || continue
-            # shellcheck disable=SC2024
-            sudo cat "$f" >"$WORK/journal-$(basename "$f")" 2>/dev/null || true
-        done
-        # The guest's root, read-only, with its @log, /proc and /dev: its
-        # own journalctl reads its journal there (the host's may be older
-        # than the files' format).
-        if sudo mount -o ro,subvol=@ /dev/nbd0p2 "$root" && sudo mount -o ro,subvol=@log /dev/nbd0p2 "$root/var/log" &&
-            sudo mount -t proc proc "$root/proc" && sudo mount --bind /dev "$root/dev"; then
-            E2E_SUDO="sudo -n" e2e_journal_export "$WORK/journal-$1.log" "$root" "$root/var/log/journal" ||
-                say "$1: no journal read from the layer ($(head -c 300 "$WORK/journal-$1.log"))"
-        else
-            say "$1: cannot mount the layer's root to read its journal"
-        fi
-        for f in dev proc var/log ''; do
-            if mountpoint -q "$root/$f"; then sudo umount "$root/$f" || true; fi
-        done
+    if sudo mount -o ro,nosuid,nodev,noexec,subvol=@log /dev/nbd0p2 "$mnt"; then
+        e2e_log_reader "$mnt" /usr/bin/cat /guest/e2e/log >"$WORK/guest-$1.log" 2>/dev/null || true
+        while IFS= read -r -d '' f; do
+            e2e_log_reader "$mnt" /usr/bin/cat "/guest/e2e/journal/$f" >"$WORK/journal-$f" 2>/dev/null || true
+        done < <(e2e_log_reader "$mnt" /usr/bin/find /guest/e2e/journal -maxdepth 1 -type f -name '*.log' -printf '%f\0' 2>/dev/null)
+        e2e_journal_export "$WORK/journal-$1.log" "$mnt" ||
+            say "$1: no journal read from the layer with the sandboxed host reader"
         # The desktop after the login, as saman's Hyprland drew it (grim).
         if [[ $1 == canary ]]; then
-            # shellcheck disable=SC2024
-            sudo cat "$mnt/e2e/desktop.png" >"$WORK/shots/desktop-after-login.png" 2>/dev/null || rm -f "$WORK/shots/desktop-after-login.png"
+            e2e_log_reader "$mnt" /usr/bin/cat /guest/e2e/desktop.png >"$WORK/shots/desktop-after-login.png" 2>/dev/null ||
+                rm -f "$WORK/shots/desktop-after-login.png"
         fi
         sudo umount "$mnt"
     fi
     sudo qemu-nbd -d /dev/nbd0 >/dev/null || true
+    rmdir -- "$mnt" || true
 }
 guest_log canary
 guest_log kernel

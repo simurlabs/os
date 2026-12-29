@@ -424,7 +424,7 @@ jobs:
       - name: Host tools
         run: |
           bash tests/ci/apt-install.sh \
-            qemu-system-x86 qemu-utils ovmf libarchive-tools mtools fdisk python3
+            qemu-system-x86 qemu-utils ovmf libarchive-tools mtools fdisk python3 bubblewrap
       - name: Let QEMU use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

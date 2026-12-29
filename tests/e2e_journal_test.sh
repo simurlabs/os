@@ -5,9 +5,8 @@
 # in a VM: the guest's record of a boot (its systemd jobs, failed units,
 # the boot screen's and the login's unit times, its journal), the sync
 # that keeps a boot cut short readable, the runner's export of a chain's
-# whole persistent journal by the guest's own journalctl (and the host's
-# when that cannot run), and that the real scripts call them where a boot
-# ends: next_boot, finish, before boot 2's power cut; the runner's layer
+# whole persistent journal by the sandboxed host journalctl, and where
+# the real scripts call them: next_boot, finish, before boot 2's power cut; the runner's layer
 # mounted through a qemu-nbd snapshot (a dirty btrfs log cannot be replayed
 # on a read-only device). Needs bash and coreutils; no root, no network.
 set -uo pipefail
@@ -36,11 +35,11 @@ printf 'journalctl %s\n' "$*" >>"$FAKE/calls"
 case "$*" in
     --sync) exit 0 ;;
     "-b -o short-monotonic --no-pager") echo "[    1.000000] simurvan-e2e systemd[1]: Started plymouth-start.service" ;;
-    *"--list-boots"*) [[ -e $FAKE/host-jctl-fails && ${JCTL_WHO:-host} == host ]] && { echo "unsupported file format" >&2; exit 1; }
+    *"--list-boots"*) [[ -e $FAKE/host-jctl-fails ]] && { echo "unsupported file format" >&2; exit 1; }
         echo " -1 8f0171f658334401b46bd46b98f904dd Sat 2026-12-05 boot one"
         echo "  0 84a0cc30179e4fd4803e97bb92a9902e Sat 2026-12-05 boot two" ;;
-    *"-o short-monotonic --no-pager") [[ -e $FAKE/host-jctl-fails && ${JCTL_WHO:-host} == host ]] && exit 1
-        printf -- '-- Boot 8f0171f658334401b46bd46b98f904dd --\n[ 1.0] first boot (%s)\n-- Boot 84a0cc30179e4fd4803e97bb92a9902e --\n[ 70.0] systemd-shutdown[1]: Powering off.\n' "${JCTL_WHO:-host}" ;;
+    *"-o short-monotonic --no-pager") [[ -e $FAKE/host-jctl-fails ]] && exit 1
+        printf -- '-- Boot 8f0171f658334401b46bd46b98f904dd --\n[ 1.0] first boot (host)\n-- Boot 84a0cc30179e4fd4803e97bb92a9902e --\n[ 70.0] systemd-shutdown[1]: Powering off.\n' ;;
     *) echo "journalctl: unexpected $*" >&2; exit 2 ;;
 esac
 EOF
@@ -54,15 +53,26 @@ case $1 in
     *) echo "systemctl: unexpected $*" >&2; exit 2 ;;
 esac
 EOF
-# The runner's chroot: the guest's journalctl, inside the given root.
-cat >"$W/bin/chroot" <<'EOF'
+# Stand in for the privileged sandbox launcher, not for a guest command.
+cat >"$W/bin/sudo" <<'EOF'
 #!/usr/bin/env bash
-printf 'chroot %s\n' "$*" >>"$FAKE/calls"
-[[ -e $FAKE/chroot-fails ]] && { echo "chroot: failed to run command 'journalctl': No such file or directory" >&2; exit 127; }
-root=$1
+[[ $1 == -n ]] || exit 2
 shift
-[[ -d $root ]] || exit 125
-JCTL_WHO=guest "$@"
+exec "$@"
+EOF
+cat >"$W/bin/unshare" <<'EOF'
+#!/usr/bin/env bash
+[[ $* == "--mount --pid --fork --kill-child --mount-proc bwrap "* ]] || exit 2
+shift 5
+exec "$@"
+EOF
+cat >"$W/bin/bwrap" <<'EOF'
+#!/usr/bin/env bash
+printf 'bwrap %s\n' "$*" >>"$FAKE/calls"
+while [[ $# -gt 0 && $1 != -- ]]; do shift; done
+[[ $* == "-- /usr/bin/journalctl -D /guest/journal "* ]] || exit 2
+shift 2
+exec journalctl "$@"
 EOF
 chmod +x "$W/bin/"*
 PATH=$W/bin:$PATH
@@ -104,25 +114,20 @@ n=$(grep -c '^journalctl --sync$' "$W/calls")
 if ((n >= 3)); then ok; else bad "e2e_journal_keep syncs journald again and again ($n times in 1 s at 0.1 s)"; fi
 
 # --- the runner's export of a chain's whole persistent journal
-mkdir -p "$W/root/var/log/journal"
+mkdir -p "$W/log/journal"
 : >"$W/calls"
-if e2e_journal_export "$W/journal-kernel.log" "$W/root" "$W/root/var/log/journal"; then ok; else bad "the export succeeds with the guest's journalctl"; fi
-check "the guest's own journalctl read it, inside its root" grep -q "^chroot $W/root journalctl -D /var/log/journal --list-boots" "$W/calls"
-check "the export says who read it" grep -q "^# read by the guest's journalctl" "$W/journal-kernel.log"
+if e2e_journal_export "$W/journal-kernel.log" "$W/log"; then ok; else bad "the export succeeds with the sandboxed host journalctl"; fi
+check "the reader is namespaced and drops capabilities" grep -Fq -- '--unshare-all --unshare-user --disable-userns --cap-drop ALL' "$W/calls"
+check "only the log volume is provided as guest data" grep -Fq -- "--ro-bind $W/log /guest --chdir / -- /usr/bin/journalctl -D /guest/journal" "$W/calls"
+check "the export says who read it" grep -q "^# read by the host's journalctl in a sandbox" "$W/journal-kernel.log"
 check "the export lists every boot" grep -q '84a0cc30179e4fd4803e97bb92a9902e Sat' "$W/journal-kernel.log"
 check "the export holds every boot, its shutdown included" grep -q 'systemd-shutdown\[1\]: Powering off.' "$W/journal-kernel.log"
-check "the export is the guest's reading" grep -q 'first boot (guest)' "$W/journal-kernel.log"
 check "no part files are left" test -z "$(find "$W" -maxdepth 1 -name 'journal-kernel.log.*')"
-# The guest's journalctl cannot run here: the host's reads it, and says why.
-touch "$W/chroot-fails"
-if e2e_journal_export "$W/journal-canary.log" "$W/root" "$W/root/var/log/journal"; then ok; else bad "the host's journalctl reads it when the guest's cannot run"; fi
-check "the host's reading says why the guest's was not used" grep -q "^# read by the host's journalctl (-D $W/root/var/log/journal); the guest's could not run: chroot: failed" "$W/journal-canary.log"
-check "the host's reading holds the boots" grep -q 'first boot (host)' "$W/journal-canary.log"
-# Neither can: the export says so and returns 1, never a silent empty file.
+# An incompatible journal is reported; there is no guest fallback.
 touch "$W/host-jctl-fails"
-if e2e_journal_export "$W/journal-none.log" "$W/root" "$W/root/var/log/journal"; then bad "an export nobody could read returns 1"; else ok; fi
-check "an export nobody could read says why" grep -q "^# no journal read: the guest's journalctl: chroot: failed.*the host's: unsupported file format" "$W/journal-none.log"
-rm -f "$W/chroot-fails" "$W/host-jctl-fails"
+if e2e_journal_export "$W/journal-none.log" "$W/log"; then bad "an unsupported format returns 1"; else ok; fi
+check "the failure identifies the reader and reason" grep -q "^# no journal read by the sandboxed host journalctl: unsupported file format" "$W/journal-none.log"
+rm -f "$W/host-jctl-fails"
 
 # --- the boot screen let go in time (systemd's unit times, not the serial log)
 cat >"$W/bin/systemctl" <<'EOF2'
@@ -204,8 +209,8 @@ check "the boot screen check runs before any stage" \
 check "the runner serves journal-lib.sh to the guest" grep -q 'install -m644 "$HERE/journal-lib.sh" "$WORK/www/guest/journal-lib.sh"' "$X"
 check "the runner mounts each layer through a qemu-nbd snapshot" grep -q 'sudo qemu-nbd --snapshot -c /dev/nbd0' "$X"
 if grep -qE 'qemu-nbd (-r|--read-only)' "$X"; then bad "the runner no longer mounts a layer read-only (no btrfs log replay)"; else ok; fi
-check "the runner copies each boot's record" grep -q '"$WORK/journal-$(basename "$f")"' "$X"
-check "the runner exports each chain's persistent journal" grep -q 'e2e_journal_export "$WORK/journal-$1.log" "$root" "$root/var/log/journal"' "$X"
+check "the runner copies each boot's record" grep -q '"$WORK/journal-$f"' "$X"
+check "the runner exports each chain's persistent journal" grep -q 'e2e_journal_export "$WORK/journal-$1.log" "$mnt"' "$X"
 check "the logs artifact takes the journal files (*.log)" \
     grep -q '/tmp/iso-e2e/\*.log' "$ROOT/.github/workflows/iso-e2e.yml"
 

@@ -20,17 +20,12 @@
 #                        journal, as D/N.log on the @log disk.
 #
 # Runner (iso-x86_64.sh, sourced), after the VMs stopped:
-#   e2e_journal_export OUT ROOT JDIR
+#   e2e_journal_export OUT LOG_MOUNT
 #                        every boot of the chain's persistent journal,
-#                        shutdowns and boots that ended unexpectedly
-#                        included, read by the guest's own journalctl
-#                        (chroot into ROOT, the installed root, with the
-#                        journal at JDIR inside it: the host's journalctl
-#                        may be older than the files' format); the host's
-#                        own journalctl only when that cannot run.
+#                        including shutdowns and boots that ended unexpectedly,
+#                        read by the host's journalctl in a sandbox.
 #
-# Stand-ins for tests (tests/e2e_journal_test.sh): E2E_PROC replaces /proc;
-# E2E_SUDO is the runner's way to be root ("sudo -n"; empty in tests).
+# Stand-in for guest tests: E2E_PROC replaces /proc.
 
 # The units whose start and end a record gives in monotonic microseconds:
 # the boot screen (Plymouth) up to the login screen (greetd), ADR 0040.
@@ -69,31 +64,34 @@ e2e_boot_record() { # e2e_boot_record DIR NAME: this boot's state and journal as
     return 0
 }
 
-e2e_journal_export() { # e2e_journal_export OUT ROOT JDIR: every boot in the persistent journal; 0 when one reader read it
-    local out=$1 root=$2 jdir=$3 rel
-    local -a sudo=()
-    [[ -n ${E2E_SUDO:-} ]] && read -r -a sudo <<<"$E2E_SUDO"
-    rel=/${jdir#"$root"}
-    rel=${rel//\/\//\/}
-    # The guest's own journalctl, inside its root.
-    if "${sudo[@]}" chroot "$root" journalctl -D "$rel" --list-boots --no-pager >"$out.boots" 2>"$out.err" &&
-        "${sudo[@]}" chroot "$root" journalctl -D "$rel" -o short-monotonic --no-pager >"$out.body" 2>>"$out.err" &&
+e2e_log_reader() ( # e2e_log_reader LOG_MOUNT HOST_COMMAND [ARGS...]
+    local log_mount=$1
+    shift
+    # Give trusted tools only host binaries/libraries and the read-only
+    # guest log volume. Never run a guest program or resolve its paths on
+    # the host. Root in the user namespace can read root-owned journals;
+    # the reader has no capabilities, host devices, or network.
+    # journalctl needs /proc/self/fd. Start with a private proc mount so
+    # Bubblewrap can mount its own proc even when the host masks parts of it.
+    ulimit -f 131072 || return 1
+    sudo -n timeout --kill-after=5s 60s \
+        unshare --mount --pid --fork --kill-child --mount-proc \
+        bwrap --unshare-all --unshare-user --disable-userns --cap-drop ALL \
+        --new-session --die-with-parent --clearenv --dev /dev --proc /proc \
+        --ro-bind /usr /usr --ro-bind /lib /lib --ro-bind-try /lib64 /lib64 \
+        --ro-bind "$log_mount" /guest --chdir / -- "$@" </dev/null
+)
+
+e2e_journal_export() { # e2e_journal_export OUT LOG_MOUNT: every boot in the persistent journal
+    local out=$1 log_mount=$2
+    if e2e_log_reader "$log_mount" /usr/bin/journalctl -D /guest/journal --list-boots --no-pager >"$out.boots" 2>"$out.err" &&
+        e2e_log_reader "$log_mount" /usr/bin/journalctl -D /guest/journal -o short-monotonic --no-pager >"$out.body" 2>>"$out.err" &&
         [[ -s $out.body ]]; then
-        { echo "# read by the guest's journalctl (chroot $root, -D $rel)"; echo '--- journalctl --list-boots'; cat -- "$out.boots"; cat -- "$out.body"; } >"$out"
+        { echo "# read by the host's journalctl in a sandbox"; echo '--- journalctl --list-boots'; cat -- "$out.boots"; cat -- "$out.body"; } >"$out"
         rm -f -- "$out.boots" "$out.body" "$out.err"
         return 0
     fi
-    # The host's, when the guest's cannot run here.
-    local why
-    why=$(tr '\n' ' ' <"$out.err" 2>/dev/null | cut -c1-300)
-    if "${sudo[@]}" journalctl -D "$jdir" --list-boots --no-pager >"$out.boots" 2>"$out.err" &&
-        "${sudo[@]}" journalctl -D "$jdir" -o short-monotonic --no-pager >"$out.body" 2>>"$out.err" &&
-        [[ -s $out.body ]]; then
-        { echo "# read by the host's journalctl (-D $jdir); the guest's could not run: $why"; echo '--- journalctl --list-boots'; cat -- "$out.boots"; cat -- "$out.body"; } >"$out"
-        rm -f -- "$out.boots" "$out.body" "$out.err"
-        return 0
-    fi
-    { echo "# no journal read: the guest's journalctl: $why; the host's: $(tr '\n' ' ' <"$out.err" 2>/dev/null | cut -c1-300)"; } >"$out"
+    printf '# no journal read by the sandboxed host journalctl: %s\n' "$(tr '\n' ' ' <"$out.err" | cut -c1-300)" >"$out"
     rm -f -- "$out.boots" "$out.body" "$out.err"
     return 1
 }
