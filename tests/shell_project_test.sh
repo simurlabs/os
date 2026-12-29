@@ -149,8 +149,9 @@ ok("hidden folders, node_modules and a repository's inside are not walked", "n.s
 ok("nothing polls: no repeating timer, the scan runs once", "repeat: true" not in pp and pp.count("Timer {") == 1 and "interval: 120" in pp)
 
 # The keys, as caps; the rules of the shell.
-ok("the keys at the foot are KeyChord caps", g("hints") == [["1–4", "↑↓", "Enter", "Esc"], ["Tab", "Enter", "Esc"], ["Open", "Clear"], ["Complete", "Clear"]]
-   and "KeyChord {" in pp and "ProjectLogic.hints(" in pp and "KeyHints" not in pp)
+# changed (ADR 0367): no key-hint footer, as caps or as words (Saman).
+ok("no keys at the foot (ADR 0367); the Enter cap on the field stays", g("hints") == [["1–4", "↑↓", "Enter", "Esc"], ["Tab", "Enter", "Esc"], ["Open", "Clear"], ["Complete", "Clear"]]
+   and "ProjectLogic.hints(" not in pp and "KeyHints" not in pp and "id: goKeys" in pp)
 ok("colours are Theme tokens only", not re.search(r'"#[0-9a-fA-F]{3,8}"', pp))
 ok("no description lines under the fields", "Opens on its own workspace" not in pp and "note:" not in pp)
 ok("no accent edge bar on rows", "border.color: on" not in pp and "width: 3" not in pp)
