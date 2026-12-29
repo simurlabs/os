@@ -125,12 +125,7 @@ PanelWindow {
                 }
             ];
         case "done":
-            return [
-                {
-                    big: "Up to date",
-                    small: Fmt.doneLine(win.rows.length, win.total)
-                }
-            ];
+            return [Fmt.doneSummary(win.rows, Updates.installed)];
         case "elsewhere":
             return [
                 {
@@ -403,7 +398,7 @@ PanelWindow {
                                 // A fixed width, so the bars line up.
                                 width: Math.max(implicitWidth, 112)
                                 horizontalAlignment: Text.AlignRight
-                                text: win.view === "installing" ? Fmt.installRow(row.modelData.name, Updates.installed, win.current) : win.view === "done" ? (row.modelData.dropped ? "Removed" : "Installed") : row.modelData.dropped ? "leaves" : Fmt.rowRight(win.view === "downloading" ? row.st.state : "waiting", Updates.got[row.modelData.name], row.modelData.size)
+                                text: win.view === "installing" ? Fmt.installRow(row.modelData.name, Updates.installed, win.current) : win.view === "done" ? Fmt.doneRow(row.modelData, Updates.installed) : row.modelData.dropped ? "leaves" : Fmt.rowRight(win.view === "downloading" ? row.st.state : "waiting", Updates.got[row.modelData.name], row.modelData.size)
                                 small: true
                                 color: Theme.muted
                                 font.features: {

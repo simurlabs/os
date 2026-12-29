@@ -52,7 +52,12 @@ muted after the name.
    and "Connection lost" / "Nothing was changed. Update again once you are
    back online."; Close and Update again (the default).
 7. **Done**: "Up to date", "14 packages, 386 MB", every row Installed,
-   Close. A restart, when needed, keeps Restart now and Later.
+   Close. A restart, when needed, keeps Restart now and Later. Only what
+   the install logged is counted and said Installed: a package the update
+   held back (a kernel whose modules did not build) reads "Not updated",
+   and the headline is then "Updated" with "12 packages, 340 MB · 2 not
+   updated" (Greptile on #428). When only the epoch moved, the row shows
+   the whole versions.
 8. **A dead update never shows as running.** The window's running view is
    tied to its own `pkexec` process, as before. An update started
    elsewhere is read from the lock's owner record

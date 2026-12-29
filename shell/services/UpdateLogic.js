@@ -221,6 +221,11 @@ function versions(p) {
             a = withoutEpoch(from);
             b = withoutEpoch(to);
         }
+        // Only the epoch moved: the whole versions (Greptile on #428).
+        if (a === b) {
+            a = from;
+            b = to;
+        }
         return a + " → " + b;
     }
     if (to !== "")
@@ -283,6 +288,27 @@ function doneLine(count, total) {
     const n = Number(count) || 0;
     const words = n + (n === 1 ? " package" : " packages");
     return (Number(total) || 0) > 0 ? words + ", " + bytesFine(total) : words;
+}
+
+// The done view's numbers from what was installed (Greptile on #428): a
+// package the update held back (a kernel whose modules did not build) is
+// counted apart and never said as installed.
+function doneSummary(rows, installed) {
+    const inst = installed || {};
+    const done = (rows || []).filter(r => inst[r.name] === true);
+    const left = (rows || []).length - done.length;
+    const bytesDone = done.reduce((a, r) => a + (r.dropped ? 0 : Number(r.size) || 0), 0);
+    return {
+        big: left === 0 ? "Up to date" : "Updated",
+        small: doneLine(done.length, bytesDone) + (left > 0 ? " · " + left + " not updated" : "")
+    };
+}
+
+// A row in the done view.
+function doneRow(row, installed) {
+    if ((installed || {})[row.name] !== true)
+        return "Not updated";
+    return row.dropped ? "Removed" : "Installed";
 }
 
 // What the window shows, from the service: downloading or installing
