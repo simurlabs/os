@@ -35,8 +35,11 @@ pub const WORK: &str = "var/cache/simurvan/vendor";
 /// container is given one; [`id_taken`] checks the rest.
 pub const PRIVATE_IDS: (u32, u32) = (1_879_048_192, 2_147_483_646);
 
-/// Whether an account or group of the machine at `root` has `id`, or a
-/// process runs with it (any of its real, effective, saved or file IDs).
+/// Whether an account or group of the machine at `root` has `id`, it is
+/// delegated as a subordinate ID, or a process runs with it (any of its
+/// real, effective, saved or file IDs). The ID is the install's alone for
+/// its whole run: every vendor install holds the update lock, so no two
+/// pick at once.
 pub fn id_taken(root: &Path, id: u32) -> bool {
     let want = id.to_string();
     let in_db = |file: &str, fields: &[usize]| {
@@ -48,6 +51,25 @@ pub fn id_taken(root: &Path, id: u32) -> bool {
         })
     };
     if in_db("etc/passwd", &[2, 3]) || in_db("etc/group", &[2]) {
+        return true;
+    }
+    // Delegated to an account as a subordinate ID (subuid(5), subgid(5):
+    // `name:first:count`): it could map one into a user namespace.
+    let delegated = |file: &str| {
+        std::fs::read_to_string(root.join(file)).is_ok_and(|t| {
+            t.lines().any(|l| {
+                let f: Vec<&str> = l.trim().split(':').collect();
+                let (Some(first), Some(count)) = (
+                    f.get(1).and_then(|v| v.parse::<u64>().ok()),
+                    f.get(2).and_then(|v| v.parse::<u64>().ok()),
+                ) else {
+                    return false;
+                };
+                (first..first.saturating_add(count)).contains(&u64::from(id))
+            })
+        })
+    };
+    if delegated("etc/subuid") || delegated("etc/subgid") {
         return true;
     }
     let Ok(procs) = std::fs::read_dir(root.join("proc")) else {

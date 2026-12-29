@@ -570,7 +570,11 @@ fn the_private_id_is_no_accounts() {
     assert!(id_taken(tmp.path(), first + 65535));
     assert!(!id_taken(tmp.path(), first + 65536));
     assert!(!id_taken(tmp.path(), first - 1));
-    std::fs::write(tmp.path().join("etc/subgid"), format!("1000:{}:10\n", first + 70000)).unwrap();
+    std::fs::write(
+        tmp.path().join("etc/subgid"),
+        format!("1000:{}:10\n", first + 70000),
+    )
+    .unwrap();
     assert!(id_taken(tmp.path(), first + 70005));
 }
 

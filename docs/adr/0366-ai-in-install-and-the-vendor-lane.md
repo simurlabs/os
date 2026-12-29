@@ -53,8 +53,9 @@ SHA-256 we read from the file on 2026-12-29.
      `/var/cache/simurvan/vendor/<id>/` (root's, mode 0711), downloads
      the file **as a user ID of its own** (`setpriv --no-new-privs`; picked
      at random from the range systemd's user ID ranges leave unused,
-     1879048192–2147483646, and given only when no account, group or
-     process has it, so no other service, as `nobody` would be, can
+     1879048192–2147483646, and given only when no account, group,
+     subordinate ID range (`/etc/subuid`, `/etc/subgid`) or process has
+     it; the update lock keeps it the install's alone, so no other service, as `nobody` would be, can
      touch the files while they are made; curl https only,
      redirects too, `-q` so no curlrc is read, at most the pinned size
      plus a quarter and 16 MiB, ended by a server that sends under 1 KB/s
