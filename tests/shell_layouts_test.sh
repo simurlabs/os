@@ -145,6 +145,9 @@ ok("a screen reader can choose a layout on the page",
    "Accessible.onPressAction: Layouts.set(card.modelData)" in view and "Accessible.onToggleAction: Layouts.set(card.modelData)" in view)
 ok("a choice or setting made while one is being written waits and is written next, never dropped",
    "root.waitingSet" in svc and "root.waitingConfig" in svc and "if (setter.running)" in svc and "if (configer.running)" in svc)
+hov = switch[switch.find("onHoveredChanged"):switch.find("onHoveredChanged") + 400]
+ok("a still pointer under the switch never takes the keys' choice: Lua is told only after a real pointer move (Greptile on #429)",
+   "Layouts.light" not in hov and re.search(r"onPointChanged: \{[^}]*Ui\.pointerMoved\([^}]*if \(!Ui\.keysShown[^}]*Layouts\.light\(tile\.modelData\)", switch, re.S) is not None)
 cli = rd("docs/CLI.md")
 ok("CLI.md says config's exits: 1 for a file that is not valid, 3 for one it cannot read",
    "simurvan layouts config" in cli and "exit 3" in cli[cli.find("simurvan layouts config"):cli.find("simurvan layouts config") + 900])
