@@ -653,6 +653,7 @@ mod tests {
         assert_eq!(expected(), 3);
         hold_back("linux,linux-headers");
         assert_eq!(expected(), 1);
+        assert_eq!(incoming(), vec!["firefox".to_owned()]);
     }
 
     #[test]
@@ -701,6 +702,12 @@ mod tests {
         assert_eq!(q["packages"][0]["to"], "2-1");
         assert_eq!(q["packages"][1]["from"], "");
         assert_eq!(q["packages"][1]["to"], "1:4.0-1");
+        // ADR 0369 (CodeRabbit on #428): the install pass names its own
+        // targets, so a package held back is never lit as installing.
+        let t: serde_json::Value =
+            serde_json::from_str(&Step::Targets(vec!["firefox".into()]).json()).expect("json");
+        assert_eq!(t["step"], "targets");
+        assert_eq!(t["packages"][0], "firefox");
         let i: serde_json::Value = serde_json::from_str(
             &Step::Install {
                 done: 2,
