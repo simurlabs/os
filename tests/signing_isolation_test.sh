@@ -296,7 +296,7 @@ PY
 # the key is imported: its file name is what its .PKGINFO says, its name
 # one this checkout builds, and a simurvan-keyring this checkout's,
 # whatever the file is called (audit RX-CI-3, RV-CI-1).
-for jf in packages.yml:publish packages.yml:hardware-kernels-publish packages-aarch64.yml:publish; do
+for jf in packages.yml:publish packages.yml:nonfree packages.yml:hardware-kernels-publish packages-aarch64.yml:publish; do
     python3 - "$ROOT/.github/workflows/${jf%%:*}" "${jf#*:}" >"$W/check-${jf/:/-}.sh" <<'PY'
 import sys, yaml
 steps = yaml.safe_load(open(sys.argv[1]))["jobs"][sys.argv[2]]["steps"]
@@ -339,6 +339,15 @@ for jf in packages.yml-publish packages.yml-hardware-kernels-publish packages-aa
     check "$jf: ... and one with other spacing" stops spaced "$jf" 'repo-add would read otherwise: 4:pkgname  =  simurvan-keyring'
     check "$jf: an internal field stops the publish" stops reserved "$jf" 'unsupported field: 4:_depends'
 done
+# The nonfree publish checks against NONFREE_PACKAGES (testing-nonfree).
+case_ nfgood nvidia-580xx-1-1-x86_64.pkg.tar.zst nvidia-580xx 1-1 x86_64 $'xdata = pkgtype=pkg\ndepend = linux'
+case_ nffree simurvan-snapshot-1-1-any.pkg.tar.zst simurvan-snapshot 1-1 any
+case_ nfreserved nvidia-580xx-1-1-x86_64.pkg.tar.zst nvidia-580xx 1-1 x86_64 '_depends = inert'
+if [[ -s $W/check-packages.yml-nonfree.sh ]]; then
+    check "packages.yml-nonfree: nonfree packages that are what they say go on" bash -c "cd '$W/case-nfgood' && sh -e '$W/check-packages.yml-nonfree.sh'"
+    check "packages.yml-nonfree: a free package stops the nonfree publish" stops nffree packages.yml-nonfree 'simurvan-snapshot is not a package'
+    check "packages.yml-nonfree: an internal field stops the publish" stops nfreserved packages.yml-nonfree 'unsupported field: 4:_depends'
+fi
 
 check "Packages (aarch64) builds on pull requests with no key; only main's publish job signs" python3 - "$ROOT/.github/workflows/packages-aarch64.yml" <<'PY'
 import sys, yaml
