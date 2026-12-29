@@ -208,30 +208,108 @@ pub fn signature(root: &Path) -> Option<String> {
     Some(format!("{};conf={}", parts.join(","), conf_print(root)))
 }
 
-/// The files an `Include =` of pacman.conf names: one path, or the files
-/// of its folder that a single `*` matches, A to Z.
+/// The files an `Include =` of pacman.conf names, globbed as pacman
+/// globs it (glob(3)): `*`, `?` and `[...]` classes (`!` or `^` negates,
+/// `a-z` ranges) in any part of the path, a dot file only for a part that
+/// starts with a dot, A to Z; a path with no pattern is itself, one whose
+/// pattern matches nothing names nothing.
 pub fn included(root: &Path, path: &str) -> Vec<PathBuf> {
-    let at = root.join(path.trim_start_matches('/'));
-    let Some((head, tail)) = path.rsplit_once('/') else {
-        return vec![at];
-    };
-    let Some((pre, post)) = tail.split_once('*') else {
-        return vec![at];
-    };
-    let dir = root.join(head.trim_start_matches('/'));
-    let mut out: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .map(|rd| {
-            rd.filter_map(Result::ok)
+    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    if !parts.iter().any(|p| p.contains(['*', '?', '['])) {
+        return vec![root.join(path.trim_start_matches('/'))];
+    }
+    let mut at: Vec<PathBuf> = vec![root.to_path_buf()];
+    for (i, part) in parts.iter().enumerate() {
+        let last = i + 1 == parts.len();
+        let mut next = Vec::new();
+        for dir in &at {
+            if !part.contains(['*', '?', '[']) {
+                let p = dir.join(part);
+                if last || p.is_dir() {
+                    next.push(p);
+                }
+                continue;
+            }
+            let Ok(rd) = std::fs::read_dir(dir) else {
+                continue;
+            };
+            let mut hits: Vec<PathBuf> = rd
+                .filter_map(Result::ok)
                 .filter(|e| {
                     let n = e.file_name().to_string_lossy().into_owned();
-                    n.len() >= pre.len() + post.len() && n.starts_with(pre) && n.ends_with(post)
+                    (!n.starts_with('.') || part.starts_with('.')) && glob_match(part, &n)
                 })
                 .map(|e| e.path())
-                .collect()
-        })
-        .unwrap_or_default();
-    out.sort();
-    out
+                .filter(|p| last || p.is_dir())
+                .collect();
+            hits.sort();
+            next.append(&mut hits);
+        }
+        at = next;
+    }
+    at.sort();
+    at
+}
+
+/// Whether `name` matches the glob part `pat` (`*`, `?`, `[...]`).
+fn glob_match(pat: &str, name: &str) -> bool {
+    let p: Vec<char> = pat.chars().collect();
+    let n: Vec<char> = name.chars().collect();
+    // One `*` to come back to: the classic linear matcher.
+    let (mut pi, mut ni) = (0, 0);
+    let mut star: Option<(usize, usize)> = None;
+    while ni < n.len() {
+        let step = match p.get(pi) {
+            Some('*') => {
+                star = Some((pi, ni));
+                pi += 1;
+                continue;
+            }
+            Some('?') => Some(pi + 1),
+            Some('[') => class(&p, pi, n[ni]),
+            Some(c) if *c == n[ni] => Some(pi + 1),
+            _ => None,
+        };
+        match (step, star) {
+            (Some(np), _) => {
+                pi = np;
+                ni += 1;
+            }
+            (None, Some((sp, sn))) => {
+                pi = sp + 1;
+                ni = sn + 1;
+                star = Some((sp, sn + 1));
+            }
+            (None, None) => return false,
+        }
+    }
+    p[pi..].iter().all(|c| *c == '*')
+}
+
+/// The class `[...]` at `p[at]` against `c`: the index after it when `c`
+/// is in it, else `None`; a `[` with no closing `]` is itself.
+fn class(p: &[char], at: usize, c: char) -> Option<usize> {
+    let mut i = at + 1;
+    let neg = matches!(p.get(i), Some('!' | '^'));
+    if neg {
+        i += 1;
+    }
+    let start = i;
+    let mut hit = false;
+    while i < p.len() && (p[i] != ']' || i == start) {
+        if p.get(i + 1) == Some(&'-') && p.get(i + 2).is_some_and(|e| *e != ']') {
+            hit |= p[i] <= c && c <= p[i + 2];
+            i += 3;
+        } else {
+            hit |= p[i] == c;
+            i += 1;
+        }
+    }
+    if i >= p.len() {
+        // No closing bracket: a literal `[`.
+        return (c == '[').then_some(at + 1);
+    }
+    (hit != neg).then_some(i + 1)
 }
 
 /// A print of pacman.conf and every file it includes (nested ones too),
