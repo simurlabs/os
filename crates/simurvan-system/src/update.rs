@@ -7596,20 +7596,23 @@ mod tests {
     }
 
     #[test]
-    fn a_pacman_lock_no_process_holds_is_cleared_once_it_is_old() {
+    fn a_pacman_lock_no_process_holds_is_said_as_left_behind_never_removed() {
         // A pacman killed with -9 leaves db.lck; no process has it open.
+        // It is never "running", and never removed by us (Greptile and
+        // CodeRabbit on #426: a removal by name can take a live pacman's
+        // lock made again meanwhile); the message says how to clear it.
         let t = setup().expect("test fixture");
         let r = t.path();
         write(r, "var/lib/pacman/db.lck", "");
         aged(r, "var/lib/pacman/db.lck", 120);
-        let script = Script::default()
-            .out(DF, "Avail\n53687091200\n")
-            .code(SYNC, 1)
-            .out(NM, "u 1\n");
-        let m = machine(r, script);
+        let m = machine(r, Script::default());
         let e = run(&m, &opts());
-        assert!(matches!(&e, Err(Error::Offline(_))), "{e:?}");
-        assert!(!r.join("var/lib/pacman/db.lck").exists());
+        assert!(
+            matches!(&e, Err(Error::Busy(why)) if why.contains("no pacman is running") && why.contains("sudo rm /var/lib/pacman/db.lck") && !why.contains("pacman is running,")),
+            "{e:?}"
+        );
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+        assert!(r.join("var/lib/pacman/db.lck").exists());
     }
 
     #[test]
@@ -7903,31 +7906,5 @@ mod tests {
         assert!(matches!(run(&m, &opts()), Err(Error::Offline(_))));
         assert!(m.exec.done(), "{:?}", m.exec.seen());
         assert!(!fallback::is_armed(&m));
-    }
-
-    #[test]
-    fn a_stale_pacman_lock_is_removed_only_while_it_is_the_one_judged() {
-        // CodeRabbit on #426: a lock made again between the check and the
-        // removal (someone else removed the stale one, a pacman started) is
-        // a live pacman's: it stays, and nothing is left beside it.
-        use std::os::unix::fs::MetadataExt as _;
-        let t = tempfile::tempdir().expect("a temporary folder");
-        let lck = t.path().join("db.lck");
-        std::fs::write(&lck, "").expect("the stale lock");
-        let judged = std::fs::metadata(&lck).expect("it").ino();
-        // Replaced by a new lock with another inode.
-        let keep = t.path().join("keep");
-        std::fs::write(&keep, "live").expect("the live lock");
-        std::fs::rename(&keep, &lck).expect("in place");
-        assert!(!remove_if_same(&lck, judged).expect("no error"));
-        assert_eq!(std::fs::read_to_string(&lck).expect("kept"), "live");
-        assert_eq!(std::fs::read_dir(t.path()).expect("dir").count(), 1);
-        // The one judged: removed.
-        let now = std::fs::metadata(&lck).expect("it").ino();
-        assert!(remove_if_same(&lck, now).expect("no error"));
-        assert!(!lck.exists());
-        assert_eq!(std::fs::read_dir(t.path()).expect("dir").count(), 0);
-        // Already gone: nothing to do.
-        assert!(!remove_if_same(&lck, now).expect("no error"));
     }
 }
