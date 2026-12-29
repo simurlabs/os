@@ -278,13 +278,17 @@ function rowRight(state, got, size) {
 
 // The right of a row while the update installs; a package the pass does
 // not install (held back, CodeRabbit on #428) is said so.
-function installRow(name, installed, current, targets) {
+// A package the update removes is never among the download's targets: it
+// waits, then reads Removed (Greptile on #428). `row` is a row or a name.
+function installRow(row, installed, current, targets) {
+    const name = typeof row === "string" ? row : row.name;
+    const dropped = typeof row !== "string" && row.dropped === true;
     if ((installed || {})[name] === true)
-        return "Installed";
+        return dropped ? "Removed" : "Installed";
     if (name === current)
         return "Installing";
     const t = targets || [];
-    return t.length > 0 && t.indexOf(name) < 0 ? "Held back" : "Waiting";
+    return !dropped && t.length > 0 && t.indexOf(name) < 0 ? "Held back" : "Waiting";
 }
 
 // The package installing now: the first of the pass's own targets, in the

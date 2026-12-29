@@ -392,7 +392,7 @@ PanelWindow {
                                 // A fixed width, so the bars line up.
                                 width: Math.max(implicitWidth, 112)
                                 horizontalAlignment: Text.AlignRight
-                                text: win.view === "installing" ? Fmt.installRow(row.modelData.name, Updates.installed, win.current, Updates.targets) : win.view === "done" ? Fmt.doneRow(row.modelData, Updates.installed) : row.modelData.dropped ? "leaves" : Fmt.rowRight(win.view === "downloading" ? row.st.state : "waiting", Updates.got[row.modelData.name], row.modelData.size)
+                                text: win.view === "installing" ? Fmt.installRow(row.modelData, Updates.installed, win.current, Updates.targets) : win.view === "done" ? Fmt.doneRow(row.modelData, Updates.installed) : row.modelData.dropped ? "leaves" : Fmt.rowRight(win.view === "downloading" ? row.st.state : "waiting", Updates.got[row.modelData.name], row.modelData.size)
                                 small: true
                                 color: Theme.muted
                                 font.features: {
