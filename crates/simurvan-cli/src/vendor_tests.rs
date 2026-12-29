@@ -44,6 +44,8 @@ struct Vend {
     packed: RefCell<Option<(String, String)>>,
     /// The modes of the packed tree's folders and the command's file.
     modes: RefCell<Vec<(String, u32)>>,
+    /// The modes of the folders above the app's, as the unpacking met them.
+    unpack_modes: RefCell<Vec<u32>>,
     /// What `pacman-conf LocalFileSigLevel` says; `None`: it fails.
     siglevel: Option<String>,
     /// curl leaves a link to this file instead of the download.
@@ -58,6 +60,7 @@ impl Vend {
             payload: payload.to_vec(),
             packed: RefCell::new(None),
             modes: RefCell::new(Vec::new()),
+            unpack_modes: RefCell::new(Vec::new()),
             siglevel: Some("PackageOptional\nPackageTrustedOnly\n".to_owned()),
             curl_link: None,
             pacman_code: 0,
@@ -97,6 +100,13 @@ impl Exec for Vend {
             }
             Some("install") => {
                 let n = inner.len();
+                // own, opt/simurvan-vendor, opt, tree.
+                for up in Path::new(inner[n - 1]).ancestors().skip(1).take(4) {
+                    let md = std::fs::metadata(up).unwrap();
+                    self.unpack_modes
+                        .borrow_mut()
+                        .push(md.permissions().mode() & 0o7777);
+                }
                 std::fs::copy(inner[n - 2], inner[n - 1]).unwrap();
                 let m = inner.iter().position(|a| *a == "-m").unwrap();
                 let mode = u32::from_str_radix(inner[m + 1], 8).unwrap();
@@ -587,4 +597,44 @@ fn the_package_is_usable_whatever_the_callers_umask() {
         assert_eq!(*mode, 0o755, "{rel}: {mode:o}");
     }
     assert_eq!(got(&tmp.path().join(WORK)), 0o755);
+}
+
+/// Run by [`the_unpacking_can_reach_the_apps_folder_under_umask_077`]
+/// under that umask, never on its own.
+#[test]
+#[ignore = "run under umask 077 by the test below"]
+fn under_umask_077_inner() {
+    let tmp = tempfile::tempdir().unwrap();
+    let payload = b"the vendor's claude";
+    let m = machine(tmp.path(), payload);
+    let v = recipe(Kind::Binary, &sha_hex(payload));
+    install_on(&m, "claude-code", "Claude Code", &v).expect("installed");
+    // The folders above the app's are root's and the unpacking's account
+    // passes through them; the package's folders and files are usable.
+    let up = m.exec.unpack_modes.borrow().clone();
+    assert_eq!(up.len(), 4, "{up:?}");
+    assert!(up.iter().all(|m| m & 0o011 == 0o011), "{up:?}");
+    let modes = m.exec.modes.borrow().clone();
+    assert_eq!(modes.len(), 6, "{modes:?}");
+    assert!(modes.iter().all(|(_, m)| *m == 0o755), "{modes:?}");
+}
+
+#[test]
+fn the_unpacking_can_reach_the_apps_folder_under_umask_077() {
+    let exe = std::env::current_exe().unwrap();
+    let out = std::process::Command::new("sh")
+        .args([
+            "-c",
+            "umask 077 && exec \"$0\" --ignored --exact vendor::tests::under_umask_077_inner --test-threads 1",
+        ])
+        .arg(&exe)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"));
 }
