@@ -148,6 +148,18 @@ pack() { # pack DIR OUT [tar options]
 mkdir -p "$W/out"
 PKG=$(pack "$T" "$W/out")
 check "check-keyring-package.sh takes this checkout's keyring" bash "$T/check-keyring-package.sh" "$PKG"
+# The package makepkg itself writes (plain ustar, root, 0644/0755) passes
+# too. makepkg refuses root and is not on every runner, so this runs only
+# where it can.
+if ((EUID != 0)) && command -v makepkg >/dev/null && command -v fakeroot >/dev/null; then
+    rm -rf -- "$W/mk" && mkdir -p "$W/mk/out" && cp -r -- "$T/simurvan-keyring" "$T/repo.conf" "$T/check-keyring-package.sh" "$W/mk/"
+    check "check-keyring-package.sh takes the keyring makepkg builds" bash -c "
+        cd '$W/mk/simurvan-keyring' &&
+        PKGEXT=.pkg.tar.zst PKGDEST='$W/mk/out' SRCDEST='$W/mk/src' BUILDDIR='$W/mk/build' makepkg -f --nodeps --skipinteg >/dev/null 2>&1 &&
+        bash '$W/mk/check-keyring-package.sh' '$W/mk/out/$(basename -- "$PKG")'"
+else
+    echo "skip: the keyring makepkg builds (needs makepkg and fakeroot, not root)"
+fi
 # tampered NAME CMD: a copy of the package's tree changed by CMD (run in
 # the tree), packed again: refused.
 tampered() {
