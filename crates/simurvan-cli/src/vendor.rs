@@ -50,6 +50,20 @@ fn read_db(root: &Path, rel: &str) -> Result<Option<String>, String> {
     }
 }
 
+/// A number of subuid(5)/subgid(5) as shadow reads it (`strtoul` with
+/// base 0): `0x` hexadecimal, a leading `0` octal, else decimal.
+fn shadow_number(v: &str) -> Option<u64> {
+    let v = v.trim();
+    let v = v.strip_prefix('+').unwrap_or(v);
+    if let Some(h) = v.strip_prefix("0x").or_else(|| v.strip_prefix("0X")) {
+        u64::from_str_radix(h, 16).ok()
+    } else if v.len() > 1 && v.starts_with('0') {
+        u64::from_str_radix(v.get(1..)?, 8).ok()
+    } else {
+        v.parse().ok()
+    }
+}
+
 /// Whether an account or group of the machine at `root` has `id`, it is
 /// delegated as a subordinate ID, or a process runs with it (any of its
 /// real, effective, saved or file IDs). The ID is the install's alone for
@@ -75,19 +89,28 @@ pub fn id_taken(root: &Path, id: u32) -> Result<bool, String> {
     }
     // Delegated to an account as a subordinate ID (subuid(5), subgid(5):
     // `name:first:count`): it could map one into a user namespace.
+    // A range that cannot be read is an error, never free.
     let delegated = |file: &str| -> Result<bool, String> {
-        Ok(read_db(root, file)?.is_some_and(|t| {
-            t.lines().any(|l| {
-                let f: Vec<&str> = l.trim().split(':').collect();
-                let (Some(first), Some(count)) = (
-                    f.get(1).and_then(|v| v.parse::<u64>().ok()),
-                    f.get(2).and_then(|v| v.parse::<u64>().ok()),
-                ) else {
-                    return false;
-                };
-                (first..first.saturating_add(count)).contains(&u64::from(id))
-            })
-        }))
+        let Some(t) = read_db(root, file)? else {
+            return Ok(false);
+        };
+        for l in t.lines() {
+            let l = l.trim();
+            if l.is_empty() || l.starts_with('#') {
+                continue;
+            }
+            let f: Vec<&str> = l.split(':').collect();
+            let (Some(first), Some(count)) = (
+                f.get(1).and_then(|v| shadow_number(v)),
+                f.get(2).and_then(|v| shadow_number(v)),
+            ) else {
+                return Err(format!("/{file}: a range that cannot be read: {l}"));
+            };
+            if (first..first.saturating_add(count)).contains(&u64::from(id)) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     };
     if delegated("etc/subuid")? || delegated("etc/subgid")? {
         return Ok(true);
