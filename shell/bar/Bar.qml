@@ -807,7 +807,7 @@ PanelWindow {
                             }
                         }
                         Row {
-                            id: tapeDots
+                            id: tapeDotsRow
                             visible: layoutGlyph.tapeDots.length > 0
                             y: (glyphRow.height - height) / 2
                             spacing: 3
@@ -824,7 +824,7 @@ PanelWindow {
                             }
                         }
                         Text {
-                            id: stackCount
+                            id: stackCountText
                             visible: layoutGlyph.stackCount !== ""
                             height: 22
                             verticalAlignment: Text.AlignVCenter
