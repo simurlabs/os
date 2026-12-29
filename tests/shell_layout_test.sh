@@ -50,6 +50,7 @@ LAUNCHER = {
     "fonts": ("FontsView.qml", []),
     "install": ("InstallView.qml", []),
     "keyboard": ("KeyboardView.qml", []),
+    "layouts": ("LayoutsView.qml", []),
     "pointer": ("PointerView.qml", []),
     "symbols": ("SymbolsView.qml", []),
     "system": ("SystemView.qml", ["SysListView.qml", "SystemRow.qml",

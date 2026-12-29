@@ -49,6 +49,7 @@ singleton Keyboard 1.0 Keyboard.qml
 singleton Menu 1.0 Menu.qml
 singleton Fonts 1.0 Fonts.qml
 singleton Pointer 1.0 Pointer.qml
+singleton Layouts 1.0 Layouts.qml
 singleton Defaults 1.0 Defaults.qml
 EOF
 cat >"$work/imports/qs/services/Defaults.qml" <<'EOF'
@@ -77,6 +78,12 @@ cat >"$work/imports/qs/services/Pointer.qml" <<'EOF'
 pragma Singleton
 import QtQuick
 QtObject { property bool loaded: true; property bool touchpad: true; property bool tapToClick: true; function refresh() {} }
+EOF
+# ADR 0370: System's Look names the workspace's layout.
+cat >"$work/imports/qs/services/Layouts.qml" <<'EOF'
+pragma Singleton
+import QtQuick
+QtObject { property string current: "tile"; function title(n) { return "Tile"; } }
 EOF
 cat >"$work/imports/qs/services/Fonts.qml" <<'EOF'
 pragma Singleton

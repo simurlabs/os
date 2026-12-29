@@ -47,6 +47,7 @@ mod firmware_panel;
 mod font_panel;
 mod here;
 mod keyboard_panel;
+mod layouts;
 mod machine;
 mod menu_keys;
 mod monitor_panel;
