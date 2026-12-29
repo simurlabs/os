@@ -100,6 +100,13 @@ pub fn hold_back(held: &str) {
     EXPECTED.store(left, Ordering::SeqCst);
 }
 
+/// The packages the next install pass installs, as far as is known: what
+/// the transaction brings less what a retry holds back.
+#[must_use]
+pub fn incoming() -> Vec<String> {
+    INCOMING.lock().map(|i| i.clone()).unwrap_or_default()
+}
+
 /// How many packages the next install pass expects.
 #[must_use]
 pub fn expected() -> usize {
@@ -136,6 +143,10 @@ pub enum Step {
     /// each with its size and (ADR 0369) its versions, installed and
     /// coming: said once, before the first byte.
     Queue(Vec<Incoming>),
+    /// The packages the install pass about to start installs (ADR 0369):
+    /// a retry's leave out what it holds back. Said before the pass's first
+    /// line; empty when not known.
+    Targets(Vec<String>),
     /// The snapshot from before the update is being taken.
     Snapshot,
     /// So many packages are installed (or removed), of so many; the one
@@ -272,6 +283,7 @@ impl Step {
                     }))
                     .collect::<Vec<_>>(),
             }),
+            Self::Targets(names) => serde_json::json!({ "step": "targets", "packages": names }),
             Self::Snapshot => serde_json::json!({ "step": "snapshot" }),
             Self::Install {
                 done,
@@ -593,6 +605,7 @@ pub fn watch_install(log: &Path) -> Option<Watch> {
     let log = log.to_path_buf();
     let mut from = std::fs::metadata(&log).map_or(0, |m| m.len());
     let mut reader = InstallReader::new(total);
+    step(&Step::Targets(incoming()));
     step(&Step::Install {
         done: 0,
         total,

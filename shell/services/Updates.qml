@@ -62,6 +62,9 @@ Singleton {
     // order pacman takes them, with their sizes, and the bytes each has.
     property var queue: []
     property var got: ({})
+    // ADR 0369: the packages the install pass under way installs (a retry
+    // leaves out what it holds back); [] when not known.
+    property var targets: []
     property bool finished: false      // the last update ended while the window was open
     function openWindow() {
         root.finished = false;
@@ -176,6 +179,7 @@ Singleton {
     }
     // A run's package marks: the queue, the bytes each has, the ticks.
     function clearMarks() {
+        root.targets = [];
         root.installed = {};
         root.queue = [];
         root.got = {};
@@ -194,6 +198,10 @@ Singleton {
         }
         if (p.step === "queue") {
             root.queue = p.packages || [];
+            return true;
+        }
+        if (p.step === "targets") {
+            root.targets = p.packages || [];
             return true;
         }
         if (p.step === "download")
@@ -415,8 +423,12 @@ Singleton {
     function readOwner() {
         ownerFile.reload();
     }
-    onWindowOpenChanged: if (windowOpen)
-        readOwner()
+    // A reopened window never shows the last reading: not running until
+    // the record is read again (CodeRabbit on #428).
+    onWindowOpenChanged: if (windowOpen) {
+        root.elsewherePid = 0;
+        root.readOwner();
+    }
     Timer {
         id: staleCheck
         interval: 2000

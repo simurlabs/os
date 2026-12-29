@@ -79,15 +79,9 @@ PanelWindow {
     // The whole download: the queue's sizes once known, else the check's.
     readonly property real total: Updates.queue.length > 0 ? Updates.queue.reduce((a, x) => a + (Number(x.size) || 0), 0) : Updates.download
     readonly property int installedCount: Object.keys(Updates.installed).length
-    // The package installing now: the first not done, while pacman installs.
-    readonly property string current: {
-        if (win.view !== "installing" || Updates.step !== "install" || Updates.phase !== "install")
-            return "";
-        for (const r of win.rows)
-            if (Updates.installed[r.name] !== true && !r.dropped)
-                return r.name;
-        return "";
-    }
+    // The package installing now: the first of the pass's own targets not
+    // done, while pacman installs; none when the targets are unknown.
+    readonly property string current: win.view !== "installing" || Updates.step !== "install" || Updates.phase !== "install" ? "" : Fmt.activePackage(win.rows, Updates.installed, Updates.targets)
     // The three numbers (or fewer), big, each with its word under it.
     readonly property var numbers: {
         switch (win.view) {
@@ -398,7 +392,7 @@ PanelWindow {
                                 // A fixed width, so the bars line up.
                                 width: Math.max(implicitWidth, 112)
                                 horizontalAlignment: Text.AlignRight
-                                text: win.view === "installing" ? Fmt.installRow(row.modelData.name, Updates.installed, win.current) : win.view === "done" ? Fmt.doneRow(row.modelData, Updates.installed) : row.modelData.dropped ? "leaves" : Fmt.rowRight(win.view === "downloading" ? row.st.state : "waiting", Updates.got[row.modelData.name], row.modelData.size)
+                                text: win.view === "installing" ? Fmt.installRow(row.modelData.name, Updates.installed, win.current, Updates.targets) : win.view === "done" ? Fmt.doneRow(row.modelData, Updates.installed) : row.modelData.dropped ? "leaves" : Fmt.rowRight(win.view === "downloading" ? row.st.state : "waiting", Updates.got[row.modelData.name], row.modelData.size)
                                 small: true
                                 color: Theme.muted
                                 font.features: {

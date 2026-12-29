@@ -276,11 +276,28 @@ function rowRight(state, got, size) {
     return (Number(size) || 0) > 0 ? bytesFine(size) : "";
 }
 
-// The right of a row while the update installs.
-function installRow(name, installed, current) {
+// The right of a row while the update installs; a package the pass does
+// not install (held back, CodeRabbit on #428) is said so.
+function installRow(name, installed, current, targets) {
     if ((installed || {})[name] === true)
         return "Installed";
-    return name === current ? "Installing" : "Waiting";
+    if (name === current)
+        return "Installing";
+    const t = targets || [];
+    return t.length > 0 && t.indexOf(name) < 0 ? "Held back" : "Waiting";
+}
+
+// The package installing now: the first of the pass's own targets, in the
+// list's order, not done yet; "" when the targets are unknown, never a
+// guess (CodeRabbit on #428).
+function activePackage(rows, installed, targets) {
+    const t = targets || [], inst = installed || {};
+    if (t.length === 0)
+        return "";
+    for (const r of rows || [])
+        if (!r.dropped && inst[r.name] !== true && t.indexOf(r.name) >= 0)
+            return r.name;
+    return "";
 }
 
 // The done line: "14 packages, 386 MB".
@@ -320,10 +337,11 @@ function windowState(s) {
         return x.step === "install" || x.step === "snapshot" || x.step === "check" ? "installing" : "downloading";
     if (x.finished)
         return "done";
-    if (isOffline(x.error))
-        return "offline";
+    // A live update elsewhere wins over an old error (CodeRabbit on #428).
     if (x.elsewhere)
         return "elsewhere";
+    if (isOffline(x.error))
+        return "offline";
     return "ready";
 }
 

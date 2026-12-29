@@ -12,10 +12,11 @@ larger and clearer. ADR 0368 gave the progress lines the download speed,
 the bytes left and pacman's phase; nothing showed them. The window was a
 square of at most 640 px whose running view was a step title, a bar, the
 step dots and rows with versions and accent bars, under a header with an
-icon and a subline. Saman approved the renders in
-`files/alpha3-shots/update-window/` (three numbers, "Left of" the total),
-then asked (10:40) for each row to show its version change, old to new,
-muted after the name.
+icon and a subline. Saman approved HTML mock renders of the window,
+shared with him outside the repository with the design files (three
+numbers, "Left of" the total), then asked (10:40) for each row to show its
+version change, old to new, muted after the name. The pull request that
+builds it (#428) carries offscreen renders of this QML.
 
 ## Decision
 
@@ -47,7 +48,11 @@ muted after the name.
    "Installing", "Finishing up", or the snapshot and the check by name)
    with "Downloaded 386 MB", and "8 of 14 / Packages installed"; rows
    read Installed, Installing or Waiting and the list follows the package
-   installing.
+   installing. The pass names its own targets first (a `targets` line:
+   what the transaction brings less what a retry holds back), so the
+   package lit as installing is always one of them; a held back package
+   reads "Held back", and with no targets known none is lit (CodeRabbit
+   on #428).
 6. **Connection lost**: the numbers give way to one danger-coloured mark
    and "Connection lost" / "Nothing was changed. Update again once you are
    back online."; Close and Update again (the default).
