@@ -48,10 +48,13 @@ What the code did before this ADR:
    unfinished then belongs to a process that is gone. The update does what
    `--recover` does (and still does at boot): closed when it stopped
    before pacman, kept when it was checked, undone back to its pre
-   snapshot otherwise, and says which on stderr. A pacman still holding
-   its lock is waited for ("pacman is running; update again when it is
-   done"). An undo that left the running kernel without its modules asks
-   for a restart instead of updating. A rollback cut off is left to its
+   snapshot otherwise, and says which on stderr; as `--recover`, it then
+   makes the normal boot entry the default again at once, whatever the
+   update does next. A pacman still holding its lock is waited for
+   ("pacman is running; update again when it is done"). An undo that left
+   the running kernel without its modules asks for a restart instead of
+   updating, and writes `/run/simurvan/update-restart` so every later
+   press asks again until the restart empties `/run`. A rollback cut off is left to its
    own message, as before. `simurvan apps remove` keeps refusing until an
    update or the boot has settled it.
 3. **A pacman lock no process holds is cleared.** Under the update lock,
@@ -64,8 +67,12 @@ What the code did before this ADR:
    with its pid and start time (`/proc/PID/stat` field 22), and removes it
    before it unlocks. `simurvan update --status` prints
    `{"running":bool,"pid":N|null}` without root: running only when that
-   process is alive *and* started at that time, so a record a killed
-   holder left, or a pid used again since, is not running. `/run` is
+   process is alive (not a zombie pkexec has yet to collect, state `Z`,
+   `X` or `x`) *and* started at that time, so a record a killed holder
+   left, or a pid used again since, is not running. The record is made
+   0644 before it is written and renamed into place, and the folders
+   above the lock's private one are made 0755 when they are missing,
+   whatever the umask of whoever started the update. `/run` is
    empty at every boot. A second `simurvan update` names the holder:
    "another `simurvan update` is running (process N)".
 5. **Progress for the update window.** Download lines add `speed` (bytes

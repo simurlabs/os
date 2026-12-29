@@ -754,6 +754,12 @@ fn clear_stale_pacman_lock<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
 ///
 /// As [`recover_journal`], and `Busy` when the restart is needed first.
 fn settle_dead_update<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    // An undo here that left the running kernel without its modules is
+    // asked to be restarted until it is: the mark is in /run, gone at the
+    // next boot (Greptile on #426).
+    if m.path(RESTART_FIRST).exists() {
+        return Err(restart_first());
+    }
     // A rollback cut off first decides which root this is: left to
     // refuse_unfinished, which says how to finish it.
     if crate::rollback::pending(m) || crate::rollback::reboot_pending(m).is_some() {
@@ -773,6 +779,11 @@ fn settle_dead_update<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     let at = j.phase.to_string();
     let _held = crate::interrupt::hold();
     let done = recover_journal(m)?;
+    // As `recover`: the normal boot entry is the default again, now, not
+    // only once this update reaches its own disarm (Greptile on #426).
+    if done != Recovered::Nothing {
+        fallback::disarm(m)?;
+    }
     let what = match &done {
         Recovered::Nothing => return Ok(()),
         Recovered::Closed { .. } | Recovered::AnotherRoot { .. } => {
@@ -787,11 +798,25 @@ fn settle_dead_update<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
         "simurvan: an earlier update was stopped at {at} and is not running; {what}"
     ));
     if matches!(done, Recovered::Undone { .. }) && modules_missing(m) {
-        return Err(Error::Busy(
-            "An earlier update was stopped half way and has been undone; your system is as it was. Restart the computer, then update again".into(),
-        ));
+        if let Err(e) = crate::write_atomic(&m.path(RESTART_FIRST), b"undone\n") {
+            crate::warn(&format!(
+                "simurvan: could not note the restart needed ({e})"
+            ));
+        }
+        return Err(restart_first());
     }
     Ok(())
+}
+
+/// Written when [`settle_dead_update`] undid an update and the running
+/// kernel lost its modules: every update waits for the restart. In `/run`,
+/// so the restart itself clears it.
+const RESTART_FIRST: &str = "/run/simurvan/update-restart";
+
+fn restart_first() -> Error {
+    Error::Busy(
+        "An earlier update was stopped half way and has been undone; your system is as it was. Restart the computer, then update again".into(),
+    )
 }
 
 /// [`Error::Busy`] while an update or rollback is unfinished, a rollback
@@ -2316,22 +2341,66 @@ impl Drop for Lock {
 /// every boot; in `/run/simurvan`, which only root writes.
 const OWNER: &str = "/run/simurvan/update-owner";
 
-/// Field 22 of `/proc/PID/stat`, the process's start time in clock ticks
-/// after boot: after the name's closing parenthesis (a name can hold
-/// spaces and parentheses), it is the 20th field.
-fn start_time(stat: &str) -> Option<u64> {
+/// Fields 3 and 22 of `/proc/PID/stat`: the process's state and its start
+/// time in clock ticks after boot. They follow the name's closing
+/// parenthesis (a name can hold spaces and parentheses) as its 1st and
+/// 20th fields.
+fn process_start(stat: &str) -> Option<(char, u64)> {
     let rest = &stat[stat.rfind(')')? + 1..];
-    rest.split_whitespace().nth(19)?.parse().ok()
+    let mut fields = rest.split_whitespace();
+    let state = fields.next()?.chars().next()?;
+    Some((state, fields.nth(18)?.parse().ok()?))
+}
+
+/// This process's start time ([`process_start`]).
+fn start_time(stat: &str) -> Option<u64> {
+    process_start(stat).map(|(_, start)| start)
 }
 
 /// Write [`OWNER`] for this process; `None` when its start time cannot be
 /// read or the record cannot be written (the lock holds all the same).
+///
+/// Readable by everyone whatever the umask (Greptile on #426): the file is
+/// made 0644 explicitly before it is written and renamed into place, and
+/// its folder can be passed by everyone ([`reachable_dirs`]).
 fn write_owner<E: Exec>(m: &Machine<E>) -> Option<PathBuf> {
+    use std::io::Write as _;
+    use std::os::unix::fs::PermissionsExt as _;
     let start = start_time(&std::fs::read_to_string(m.path("/proc/self/stat")).ok()?)?;
     let path = m.path(OWNER);
+    reachable_dirs(path.parent()?).ok()?;
     let text = format!("pid={}\nstart={start}\n", std::process::id());
-    crate::write_atomic(&path, text.as_bytes()).ok()?;
+    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+    let made = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.set_permissions(std::fs::Permissions::from_mode(0o644))?;
+        f.write_all(text.as_bytes())?;
+        drop(f);
+        std::fs::rename(&tmp, &path)
+    })();
+    if made.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return None;
+    }
     Some(path)
+}
+
+/// Make `dir` and every missing folder above it 0755 whatever the umask, so
+/// everyone can pass through them; folders already there are left as they
+/// are (Greptile on #426).
+fn reachable_dirs(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    if dir.is_dir() {
+        return Ok(());
+    }
+    if let Some(parent) = dir.parent() {
+        reachable_dirs(parent)?;
+    }
+    match std::fs::create_dir(dir) {
+        Ok(()) => std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 /// The live holder of the update lock as [`OWNER`] names it: its id when
@@ -2346,7 +2415,10 @@ fn live_owner<E: Exec>(m: &Machine<E>) -> Option<u32> {
     let pid: u32 = field("pid")?.parse().ok()?;
     let start: u64 = field("start")?.parse().ok()?;
     let proc_stat = std::fs::read_to_string(m.path(&format!("/proc/{pid}/stat"))).ok()?;
-    (start_time(&proc_stat)? == start).then_some(pid)
+    let (state, started) = process_start(&proc_stat)?;
+    // A zombie (killed, not yet collected by pkexec) or a dead process
+    // keeps its stat and start time: not running (Greptile on #426).
+    (started == start && !matches!(state, 'Z' | 'X' | 'x')).then_some(pid)
 }
 
 /// Whether an update, recovery, rollback or boot change is running now.
@@ -2476,7 +2548,9 @@ fn lock_file<E: Exec>(m: &Machine<E>) -> Result<(std::fs::File, PathBuf), Error>
 fn private_dir(dir: &Path) -> Result<(), Error> {
     use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
     if let Some(parent) = dir.parent() {
-        std::fs::create_dir_all(parent).map_err(crate::io_err(parent))?;
+        // Everyone passes through the folders above it (`/run/simurvan`
+        // holds the lock's public owner record): 0755, whatever the umask.
+        reachable_dirs(parent).map_err(crate::io_err(parent))?;
     }
     match std::fs::DirBuilder::new().mode(0o700).create(dir) {
         Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
@@ -7742,10 +7816,10 @@ mod tests {
         // modules are gone.
         let t = setup().expect("test fixture");
         let r = t.path();
-        let s = cut_off_in_pacman(r);
+        let undo = cut_off_in_pacman(r);
         // The running kernel's modules went with the undo.
         write(r, "proc/sys/kernel/osrelease", "6.18.0-arch1-1\n");
-        let m = machine(r, s);
+        let m = machine(r, undo);
         let e = run(&m, &opts());
         assert!(
             matches!(&e, Err(Error::Busy(why)) if why.contains("Restart the computer")),
