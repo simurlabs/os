@@ -325,6 +325,16 @@ refused "... on candidates too" 'stranger is not a package this checkout' publis
 refused "a second pkgname written key=value is refused" "alpha-3\.0-1-x86_64\.pkg\.tar\.zst: its \.PKGINFO has a line repo-add would read otherwise: 5:pkgname=simurvan-keyring" publish stable "$(odd alpha-3.0-1-x86_64.pkg.tar.zst alpha 3.0-1 x86_64 pkgname=simurvan-keyring)"
 refused "... and one with other spacing" "repo-add would read otherwise: 5:pkgname  =  simurvan-keyring" publish stable "$(odd alpha-3.1-1-x86_64.pkg.tar.zst alpha 3.1-1 x86_64 'pkgname  =  simurvan-keyring')"
 refused "... and one indented" "repo-add would read otherwise: 5: pkgname = simurvan-keyring" publish stable "$(odd alpha-3.2-1-x86_64.pkg.tar.zst alpha 3.2-1 x86_64 ' pkgname = simurvan-keyring')"
+reserved=$(odd alpha-3.3-1-x86_64.pkg.tar.zst alpha 3.3-1 x86_64 '_depends = inert')
+refused "internal metadata is refused by the publisher" 'unsupported field: 5:_depends' publish testing "$reserved"
+refused "direct repository builds refuse internal metadata" 'unsupported field: 5:_depends' \
+    env KEY_FPR="$SIG_TRUSTED_FPRS" bash "$ROOT/packaging/make-repo.sh" "$work/refused-repo" "$reserved"
+check "the refused package was not signed" test ! -e "$work/refused-repo/${reserved##*/}.sig"
+# A second member could make archive readers disagree about the package.
+duplicate="$work/odd/alpha-3.4-1-x86_64.pkg.tar.zst"
+printf 'pkgname = alpha\npkgver = 3.4-1\narch = x86_64\n' >"$work/odd-src/.PKGINFO"
+tar -C "$work/odd-src" -cf - .PKGINFO .PKGINFO | zstd -q -f -o "$duplicate"
+refused "a second metadata member is refused" 'expected exactly one \.PKGINFO' publish testing "$duplicate"
 refused "a keyring that is not this checkout's is refused under its own name" 'not this checkout' publish stable "$(odd "simurvan-keyring-$KRV-any.pkg.tar.zst" simurvan-keyring "$KRV" any)"
 check "... and nothing was uploaded" test "$(snames)" = "$before"
 

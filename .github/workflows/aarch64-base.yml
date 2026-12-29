@@ -16,6 +16,7 @@ on:
       - packaging/aarch64/**
       - packaging/snapshot.conf
       - packaging/make-repo.sh
+      - packaging/pkginfo.sh
       - packaging/*/PKGBUILD
       - installer/packages/**
       - .github/workflows/aarch64-base.yml
