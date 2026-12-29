@@ -72,6 +72,7 @@ nmcli	networkmanager	networkmanager
 notify-send	libnotify	libnotify
 od	coreutils	base
 pacman	pacman	base
+pacman-conf	pacman	base
 paste	coreutils	base
 pgrep	procps-ng	base
 ping	iputils	base

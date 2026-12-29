@@ -62,6 +62,14 @@ FocusScope {
         const s = Installs.sections.find(x => x.apart === true);
         return s ? s.id : "";
     }
+    // The open section's tabs (AI: Terminal and Apps, ADR 0366), and the
+    // tab shown: the one picked, else the first.
+    property string tab: ""
+    readonly property var tabs: {
+        const s = Installs.sections.find(x => x.id === root.current);
+        return s && s.tabs ? s.tabs : [];
+    }
+    readonly property string currentTab: root.tabs.length === 0 ? "" : root.tabs.some(t => t.id === root.tab) ? root.tab : root.tabs[0].id
     // A count as the field says it: 15,849.
     function grouped(n) {
         return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
@@ -121,7 +129,7 @@ FocusScope {
         // A section's apps, under their small heads (Games: Launchers,
         // Emulators, Tools); where an app needs the 32-bit graphics
         // drivers, one line first says what the first one adds (ADR 0365).
-        const apps = Installs.inSection(root.current);
+        const apps = Installs.inSection(root.current).filter(a => root.currentTab === "" || a.tab === root.currentTab);
         const out = [];
         if (apps.some(a => (a.needs || []).indexOf("drivers32") >= 0)) {
             if (Installs.multilibOff)
@@ -164,6 +172,7 @@ FocusScope {
             Qt.callLater(root.backToRow);
     }
     onCurrentChanged: root.sel = root.nearest(0, 1)
+    onCurrentTabChanged: root.sel = root.nearest(0, 1)
     function rowKey(r) {
         return r.kind + ":" + root.rowId(r);
     }
@@ -200,13 +209,26 @@ FocusScope {
                 return j;
         return -1;
     }
+    // Left and Right step through a section's tabs before the next
+    // section, so every tab is a key away (ADR 0366). While searching the
+    // tabs are hidden, so the keys step sections, which ends the search.
     function moveSection(d) {
+        const t = root.tabs.findIndex(x => x.id === root.currentTab) + d;
+        if (!root.searching && root.tabs.length > 0 && t >= 0 && t < root.tabs.length) {
+            root.tab = root.tabs[t].id;
+            return;
+        }
         const i = root.railIds.indexOf(root.current) + d;
-        if (i >= 0 && i < root.railIds.length)
+        if (i >= 0 && i < root.railIds.length) {
             root.pick(root.railIds[i]);
+            // Coming back from the right opens its last tab.
+            if (d < 0 && root.tabs.length > 0)
+                root.tab = root.tabs[root.tabs.length - 1].id;
+        }
     }
     function pick(id) {
         root.section = id;
+        root.tab = "";
         field.text = "";
         if (id === "mine")
             Installs.loadMine();
@@ -435,7 +457,7 @@ FocusScope {
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 370 // the rail's ten rows; seven list rows
+            Layout.preferredHeight: 406 // the rail's eleven rows; seven list rows
             spacing: 12
 
             // The sections, each with how many of its apps are installed,
@@ -465,8 +487,8 @@ FocusScope {
                         // above, the rest below.
                         readonly property bool gapAbove: info ? info.apart === true && root.firstApart === modelData : packagesTab && root.firstApart === ""
                         width: 184
-                        // Ten rows in the page's 370 px: 34 each, 12 more
-                        // for the gap.
+                        // Eleven rows in the page's 406 px: 34 each, 12
+                        // more for the gap.
                         height: gapAbove ? 46 : 34
                         Accessible.role: Accessible.PageTab
                         Accessible.name: mineTab ? "Installed by you" : packagesTab ? "Packages" : (info ? info.title : "")
@@ -549,9 +571,64 @@ FocusScope {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
 
+                // The section's tabs, when it has them: one lit, a soft
+                // fill only (the menu's look: no line, no ring).
+                Row {
+                    id: tabStrip
+                    visible: root.tabs.length > 0 && !root.searching
+                    anchors.left: parent.left
+                    anchors.top: parent.top
+                    height: visible ? 32 : 0
+                    spacing: 4
+                    Repeater {
+                        model: tabStrip.visible ? root.tabs : []
+                        Rectangle {
+                            id: tabPill
+                            required property var modelData
+                            readonly property bool on: modelData.id === root.currentTab
+                            width: pillRow.implicitWidth + 28
+                            height: 32
+                            radius: height / 2
+                            color: on ? Theme.raised : (pillMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
+                            Accessible.role: Accessible.PageTab
+                            Accessible.name: modelData.title
+                            Accessible.onPressAction: root.tab = modelData.id
+                            Row {
+                                id: pillRow
+                                anchors.centerIn: parent
+                                spacing: 8
+                                Icon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: tabPill.modelData.icon
+                                    size: 15
+                                    color: tabPill.on ? Theme.text : Theme.subtext
+                                }
+                                Label {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: tabPill.modelData.title
+                                    strong: tabPill.on
+                                }
+                            }
+                            MouseArea {
+                                id: pillMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: {
+                                    root.tab = tabPill.modelData.id;
+                                    root.takeKeys();
+                                }
+                            }
+                        }
+                    }
+                }
+
                 ListView {
                     id: list
-                    anchors.fill: parent
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    anchors.top: tabStrip.bottom
+                    anchors.topMargin: tabStrip.visible ? 6 : 0
                     clip: true
                     spacing: 2
                     model: root.rows

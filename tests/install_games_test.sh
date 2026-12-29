@@ -114,7 +114,7 @@ ok("no description line on any row", "face.about" not in view and "parts.push(fa
 ok("no keyboard ring on a row (one light: the soft fill)", "border.color: Theme.accent\n                                    border.width: 2" not in view)
 
 secs = [s["id"] for s in cat["sections"]]
-ok("Games is the last section, after a gap", secs[-1:] == ["games"] and [s.get("apart", False) for s in cat["sections"]] == [False] * (len(secs) - 1) + [True])
+ok("Games comes after a gap, then AI last (ADR 0366)", secs[-2:] == ["games", "ai"] and [s.get("apart", False) for s in cat["sections"]] == [False] * (len(secs) - 2) + [True, False])
 games = [a for a in apps if a["section"] == "games"]
 groups = []
 for a in games:

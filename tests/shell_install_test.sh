@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # The Simurvan menu's Install section (ADR 0234), read from the files:
-#  - the list (apps.json) is whole: eight sections (Games last, ADR
-#    0365), each with its apps,
+#  - the list (apps.json) is whole: nine sections (Games after a gap,
+#    ADR 0365, then AI, ADR 0366), each with its apps,
 #    and the menu has an entry for each section in the Install group;
 #  - every package it names is in Arch's repositories on the pinned
 #    snapshot (core.db, extra.db and multilib.db of the Arch Linux
 #    Archive; skipped, saying so, when the archive cannot be reached) or
-#    a recipe of packaging/ (Heroic, ADR 0365);
+#    a recipe of packaging/ (Heroic, ADR 0365); a vendor app's depends
+#    too (ADR 0366);
 #  - the page reads and changes nothing itself: the list is `simurvan apps
 #    list --json`, the work `pkexec simurvan apps add|remove`, and those
 #    subcommands exist in the CLI;
@@ -48,14 +49,14 @@ try:
 except ValueError:
     actions = {"groups": [], "actions": []}
 secs = [s["id"] for s in cat["sections"]]
-ok("the list has its eight sections", secs == ["languages", "browsers", "development", "office", "media", "messaging", "fonts", "games"])
+ok("the list has its nine sections", secs == ["languages", "browsers", "development", "office", "media", "messaging", "fonts", "games", "ai"])
 ok("every section has apps", all(any(a["section"] == s for a in cat["apps"]) for s in secs))
-ok("every app is in a section and has packages", all(a["section"] in secs and a["packages"] for a in cat["apps"]))
+ok("every app is in a section and has packages or a vendor recipe (ADR 0366)", all(a["section"] in secs and (a["packages"] or a.get("vendor")) for a in cat["apps"]))
 ok("the menu has the Install group", any(g["id"] == "install" for g in actions["groups"]))
 entries = [a["id"] for a in actions["actions"] if a.get("group") == "install"]
 ok("the Install group has one entry per section, in order", entries == ["menu:install:" + s for s in secs])
 
-pkgs = sorted({p for a in cat["apps"] for p in a["packages"]})
+pkgs = sorted({p for a in cat["apps"] for p in a["packages"] + (a.get("vendor") or {}).get("depends", [])})
 snap = re.search(r"^SNAPSHOT=(\S+)", rd("packaging/snapshot.conf"), re.M)
 url = re.search(r"^ARCHIVE_URL=(\S+)", rd("packaging/snapshot.conf"), re.M)
 names = set()

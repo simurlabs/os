@@ -716,6 +716,13 @@
    "group": "install"
   },
   {
+   "id": "menu:install:ai",
+   "title": "AI",
+   "words": "install ai coding agent claude code codex openai gemini opencode qwen copilot cursor llm chat model ollama lm studio local models",
+   "icon": "sparkles",
+   "group": "install"
+  },
+  {
    "id": "shell:bartop",
    "title": "Move the bar to the top",
    "words": "bar top move position edge",

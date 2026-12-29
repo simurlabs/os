@@ -986,20 +986,45 @@ pub fn mine(
     let mut out = Vec::new();
     let mut taken: BTreeSet<&str> = BTreeSet::new();
     for a in &c.apps {
-        if a.packages.iter().all(|p| local.contains_key(p))
-            && a.packages.iter().any(|p| !essentials.contains(p))
-        {
-            let first = &local[&a.packages[0]];
+        // Every package the app is, a vendor app's made one included
+        // (ADR 0366), which names the row: its version is the app's.
+        let owned = a.owned();
+        let Some(main) = (if a.vendor.is_some() {
+            owned.last()
+        } else {
+            owned.first()
+        }) else {
+            continue;
+        };
+        // A vendor app is there when its made package is (its unpacking
+        // tool may have gone since); any other app when all its packages are.
+        let there = if a.vendor.is_some() {
+            local.contains_key(main)
+        } else {
+            owned.iter().all(|p| local.contains_key(p))
+        };
+        if there && owned.iter().any(|p| !essentials.contains(p)) {
+            let first = &local[main];
             out.push(Mine {
                 name: first.name.clone(),
                 title: a.title.clone(),
                 version: first.version.clone(),
                 about: a.about.clone(),
-                size: said(a.packages.iter().map(|p| local[p].size).sum()),
+                size: said(
+                    owned
+                        .iter()
+                        .filter_map(|p| local.get(p))
+                        .map(|l| l.size)
+                        .sum(),
+                ),
                 app: true,
                 curated: a.id.clone(),
             });
-            taken.extend(a.packages.iter().map(String::as_str));
+            for p in &owned {
+                if let Some((k, _)) = local.get_key_value(p) {
+                    taken.insert(k.as_str());
+                }
+            }
         }
     }
     let mut rest: Vec<&Local> = local
@@ -2266,6 +2291,64 @@ Installed Size  : 2.00 MiB
             ("firefox", "Firefox"),
             "an app of the list once, by its name"
         );
+    }
+
+    #[test]
+    fn a_vendor_app_is_installed_by_you_with_its_made_package() {
+        let pkg = |name: &str, version: &str, explicit: bool| {
+            (
+                name.to_owned(),
+                Local {
+                    name: name.to_owned(),
+                    version: version.to_owned(),
+                    about: String::new(),
+                    size: 1024,
+                    explicit,
+                    depends: Vec::new(),
+                    provides: Vec::new(),
+                    app: false,
+                },
+            )
+        };
+        let c = Catalog::parse(crate::apps::CATALOG).unwrap();
+        let l: BTreeMap<String, Local> = [
+            pkg("simurvan-vendor-claude-code", "2.1.352-1", true),
+            pkg("squashfs-tools", "4.7-1", true),
+        ]
+        .into_iter()
+        .collect();
+        let rows = mine(&l, &BTreeSet::new(), &c);
+        let cc = rows
+            .iter()
+            .find(|r| r.curated == "claude-code")
+            .expect("Claude Code in Installed by you");
+        // Removable from the page: its made package named, its version.
+        assert_eq!(
+            (cc.name.as_str(), cc.version.as_str()),
+            ("simurvan-vendor-claude-code", "2.1.352-1")
+        );
+        // LM Studio's unsquashfs alone is not LM Studio.
+        assert!(!rows.iter().any(|r| r.curated == "lm-studio"), "{rows:?}");
+        let mut l = l;
+        l.extend([pkg("simurvan-vendor-lm-studio", "0.4.32.3-1", true)]);
+        let rows = mine(&l, &BTreeSet::new(), &c);
+        let lms = rows.iter().find(|r| r.curated == "lm-studio").unwrap();
+        assert_eq!(lms.name, "simurvan-vendor-lm-studio");
+        assert_eq!(lms.size, said(2048));
+        assert!(
+            !rows
+                .iter()
+                .any(|r| r.name == "squashfs-tools" && r.curated.is_empty()),
+            "{rows:?}"
+        );
+        // Its unpacking tool removed since: LM Studio is still there.
+        l.remove("squashfs-tools");
+        let rows = mine(&l, &BTreeSet::new(), &c);
+        let lms = rows
+            .iter()
+            .find(|r| r.curated == "lm-studio")
+            .expect("still listed");
+        assert_eq!(lms.size, said(1024));
     }
 
     /// Answers each program line from its table; records them.
