@@ -85,7 +85,7 @@ ok("Up/Down (J, K) walk; Esc closes the menu, Backspace closes the drawer then g
    and "k === Qt.Key_Down || k === Qt.Key_J" in view and "k === Qt.Key_Up || k === Qt.Key_K" in view)
 ok("Enter or Space on a row runs it", "event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space" in row)
 ok("a drawer opens on the app in use", "if (c && c.current) return c;" in nview and "r.firstChoice().forceActiveFocus()" in nview)
-ok("the keys come back to the kind after a choice", "function choose(kind, id) { Defaults.set(kind, id); root.drawer = \"\"; root.at = kind; Qt.callLater(root.refind);" in nview)
+ok("the keys come back to the kind after a choice", "function choose(kind, id) { Defaults.set(kind, id); root.drawer = \"\"; root.at = kind; soon.call(root.refind);" in nview)
 ok("its keys are listed with the menu's", "Default apps: a kind's apps, then use one" in rd("shell/services/MenuText.js") and "Default apps: a kind's apps, then use one" in rd("docs/KEYBINDINGS.md"))
 
 # The look.
@@ -114,6 +114,14 @@ ok("docs/CLI.md has a row for each", all(x in cli for x in ("`simurvan defaults 
 ok("the files written are the freedesktop ones", '"mimeapps.list"' in mod and '"xdg-terminals.list"' in mod and "flatpak/exports/share" in mod)
 ok("a write is one rename", "fn write_atomic(" in mod and "std::fs::rename(&tmp, &target)" in mod and "sync_all" in mod)
 ok("every kind's icon is in the kit", all(('"' + i + '":') in icons for i in re.findall(r'icon: "([a-z-]+)"', mod)))
+
+# ADR 0367: work put off to after this frame dies with the page. Qt.callLater
+# ran it on a page already gone (CI: "TypeError: Property 'indexOf' of
+# object DefaultsView ... is not a function", "Property 'takeKeys' of
+# object InstallView ... is not a function"); a Soon the page owns stops
+# with it.
+ok("the page puts work off with its own Soon, never Qt.callLater on itself",
+   "Qt.callLater(" not in view and "Soon {" in view and "Timer" in rd("shell/components/Soon.qml"))
 
 print(f"shell defaults: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)

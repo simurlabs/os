@@ -155,31 +155,6 @@ FocusScope {
         }
     }
 
-    // The keys the chosen row takes, named for what they do.
-    readonly property var hints: {
-        const f = root.Window.activeFocusItem;
-        const h = [];
-        if (root.clearArmed)
-            return [["C", "Clear all"], ["Esc", "Keep"]];
-        if (f && f.isNote) {
-            if (f.modelData.hasDefault)
-                h.push(["Enter", "Open"]);
-            const acts = f.offers;
-            if (acts.length > 0)
-                h.push(["1", acts[0].text]);
-            h.push(["Del", "Close"]);
-            h.push(["M", Notifications.isMuted(f.modelData.app) ? "Unmute" : "Mute"]);
-        } else if (f && f.isDnd)
-            h.push(["←→", "Choose"], ["Enter", f.pickLabel]);
-        else if (f && f.toggles)
-            h.push(["Enter", "Turn " + (f.on ? "off" : "on")]);
-        else if (f && f.isMore)
-            h.push(["Enter", f.title]);
-        if (Notifications.rows.length > 0 && h.length < 3)
-            h.push(["C C", "Clear all"]);
-        h.push(["Esc", Ui.parentPage !== "" ? "Back" : "Close"]);
-        return h;
-    }
 
     ColumnLayout {
         id: col
@@ -391,12 +366,6 @@ FocusScope {
                     }
                 }
             }
-        }
-
-        KeyHints {
-            Layout.fillWidth: true
-            Layout.topMargin: 8
-            hints: root.hints
         }
     }
 

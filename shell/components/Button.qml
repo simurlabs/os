@@ -39,6 +39,7 @@ Rectangle {
             root.clicked(false); event.accepted = true;
         }
     }
+    FocusRing {}
     Row {
         id: row
         anchors.centerIn: parent
@@ -47,5 +48,4 @@ Rectangle {
         Label { anchors.verticalCenter: parent.verticalCenter; text: root.text; strong: root.primary; color: root.ink }
     }
     MouseArea { id: mouse; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onPositionChanged: m => Ui.pointerMoved(mapToItem(null, m.x, m.y)); onPressed: root.pressed(); onClicked: { root.forceActiveFocus(); root.clicked(true); } }
-    FocusRing {}
 }

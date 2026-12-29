@@ -21,6 +21,8 @@ import qs.components
 // then goes back.
 FocusScope {
     id: root
+    // Work put off to after this frame, gone with the page (ADR 0367).
+    Soon { id: soon }
     implicitHeight: col.implicitHeight
     signal back
     // Install, searched for a kind (the Launcher opens its page).
@@ -42,7 +44,7 @@ FocusScope {
         root.wish = Ui.defaultsKind;
         Ui.defaultsKind = "";
         Defaults.load();
-        Qt.callLater(root.grant);
+        soon.call(root.grant);
     }
     function grant() {
         if (root.wish !== "" && root.indexOf(root.wish) >= 0) {
@@ -56,7 +58,7 @@ FocusScope {
     function toggle(kind) {
         root.drawer = root.drawer === kind ? "" : kind;
         root.at = kind;
-        Qt.callLater(() => {
+        soon.call(() => {
             // Open: the keys on the app in use, else the first.
             const r = root.drawer !== "" ? kinds.itemAt(root.indexOf(root.drawer)) : null;
             if (r && r.firstChoice)
@@ -76,7 +78,7 @@ FocusScope {
         Defaults.set(kind, id);
         root.drawer = "";
         root.at = kind;
-        Qt.callLater(root.refind);
+        soon.call(root.refind);
     }
     function indexOf(kind) {
         for (let i = 0; i < Defaults.rows.length; i++)
@@ -104,9 +106,9 @@ FocusScope {
         }
         function onRowsChanged() {
             if (root.wish !== "")
-                Qt.callLater(root.grant);
+                soon.call(root.grant);
             else if (!root.holds(root.Window.activeFocusItem))
-                Qt.callLater(root.refind);
+                soon.call(root.refind);
         }
     }
 
@@ -133,7 +135,7 @@ FocusScope {
         } else if (k === Qt.Key_Backspace) {
             if (root.drawer !== "") {
                 root.drawer = "";
-                Qt.callLater(root.refind);
+                soon.call(root.refind);
             } else
                 root.back();
         } else if (k === Qt.Key_Down || k === Qt.Key_J)

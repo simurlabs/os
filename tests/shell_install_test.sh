@@ -109,6 +109,14 @@ ok("the CLI has apps search, info, mine, index and --package", all(x in main for
 ok("docs/CLI.md has a row for each new command", all(x in cli_doc for x in ("`simurvan apps search WORD... [--json] [--limit N]`", "`simurvan apps info PACKAGE [--json]`", "`simurvan apps mine [--json]`", "`simurvan apps index [--system]`", "`simurvan apps add --package PACKAGE...`", "`simurvan apps remove --package PACKAGE...`")))
 ok("right to left: every text of the page mirrors its alignment", view.count("horizontalAlignment: Text.AlignLeft") >= 8)
 
+# ADR 0367: work put off to after this frame dies with the page. Qt.callLater
+# ran it on a page already gone (CI: "TypeError: Property 'indexOf' of
+# object DefaultsView ... is not a function", "Property 'takeKeys' of
+# object InstallView ... is not a function"); a Soon the page owns stops
+# with it.
+ok("the page puts work off with its own Soon, never Qt.callLater on itself",
+   "Qt.callLater(" not in view and "Soon {" in view and "Timer" in rd("shell/components/Soon.qml"))
+
 print(f"shell install: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
 PY

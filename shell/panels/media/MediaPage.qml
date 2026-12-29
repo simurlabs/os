@@ -22,17 +22,6 @@ FocusScope {
     readonly property var p: Media.player
     readonly property bool hasLength: root.p !== null && root.p.lengthSupported && root.p.length > 0
 
-    // The keys at the foot: only what this player can do now.
-    readonly property var hints: MediaLogic.hints({
-        player: root.p !== null,
-        playing: Media.playing,
-        prevNext: root.p !== null && (root.p.canGoPrevious || root.p.canGoNext),
-        seek: Media.canSeek,
-        volume: Media.canVolume,
-        shuffle: Media.canShuffle,
-        loop: Media.canLoop,
-        back: Ui.parentPage !== ""
-    })
 
     // MPRIS sends the position only when asked: once a second, only while
     // this page is open (it is loaded only then) and the player plays.
@@ -583,11 +572,6 @@ FocusScope {
                 on: root.p !== null && root.p.loopState !== MprisLoopState.None
                 onClicked: root.act(Qt.Key_R, false)
             }
-        }
-
-        KeyHints {
-            Layout.fillWidth: true
-            hints: root.hints
         }
     }
 

@@ -150,7 +150,7 @@ pq = open(os.path.join(shell, "panels/Panel.qml")).read()
 ok("0191, 0282: panels open on the bar's side, beside it on a side", "Ui.barOnTop ? barHeight + 8" in pq and 'Ui.barEdge === "left" ? barHeight + 8 : w - width - barHeight - 8' in pq)
 
 # A calm bar (ADR 0192): at rest only what matters now, bar mode
-# unfolds the rest; the open panel's cell gets a growing saffron thread.
+# unfolds the rest; the open panel's cell is tinted, with no line (ADR 0367).
 ok("0192: bar mode unfolds the bar", "readonly property bool full: Ui.barMode" in bar)
 ok("0192: switches show at rest only when on", "visible: win.full || Status.nightLight" in bar and "visible: win.full || Toggles.keepAwake" in bar)
 ok("0192: the display cell is always there and opens the display panel",
@@ -161,7 +161,7 @@ ok("0192: no separate Monitors panel or key",
    '"monitor"' not in ui.split("pages:")[1].split("\n")[0] and "toggle monitor" not in open(keys_lua).read() and "panel:monitor" not in open(os.path.join(shell, "services/Menu.qml")).read())
 cell = open(os.path.join(shell, "components/BarCell.qml")).read()
 face = open(os.path.join(shell, "components/CellFace.qml")).read()
-ok("0192, 0256: the lit cell's thread grows from its middle, on the render thread", "CellFace {" in cell and "open: root.lit" in cell and "ScaleAnimator { id: grow; target: threadLine" in face and "width: Ui.barVertical ? 2 : root.width" in face and "threaded: root.page !== \"\"" in cell)
+ok("0192, 0256, 0367: the lit cell is tinted, with no line (Saman: none on a clicked icon)", "CellFace {" in cell and "open: root.lit" in cell and "threadLine" not in face and "threaded" not in cell + face)
 
 # The Simurgh launcher and the bar's height (ADR 0239; 32 px since ADR 0347).
 ok("0239: the launcher is the Simurgh in the theme's accent, still named Launcher for a screen reader",

@@ -37,6 +37,7 @@ Rectangle {
         }
     }
 
+    FocusRing {}
     Text {
         id: markText
         anchors.left: parent.left
@@ -93,7 +94,7 @@ Rectangle {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
+        onPositionChanged: m => Ui.pointerMoved(mapToItem(null, m.x, m.y))
         onClicked: { root.forceActiveFocus(); root.activated(); }
     }
-    FocusRing {}
 }

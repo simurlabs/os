@@ -44,6 +44,8 @@ import qs.components
 // accent ring while the page has the keys.
 FocusScope {
     id: root
+    // Work put off to after this frame, gone with the page (ADR 0367).
+    Soon { id: soon }
     implicitHeight: col.implicitHeight
     signal back
 
@@ -169,7 +171,7 @@ FocusScope {
                     at = i;
         root.sel = at >= 0 ? at : root.nearest(Math.min(root.sel, root.rows.length - 1), 1);
         if (root.onRow)
-            Qt.callLater(root.backToRow);
+            soon.call(root.backToRow);
     }
     onCurrentChanged: root.sel = root.nearest(0, 1)
     onCurrentTabChanged: root.sel = root.nearest(0, 1)
@@ -388,7 +390,7 @@ FocusScope {
         Installs.loadMine();
         // The package list read once the page is drawn: a file, no
         // program (ADR 0312), for the count in the field and the section.
-        Qt.callLater(() => Installs.packagesWanted = true);
+        soon.call(() => Installs.packagesWanted = true);
         root.takeWords();
     }
 
@@ -847,7 +849,7 @@ FocusScope {
                             (sheet.can ? yes : no).forceActiveFocus();
                         } else if (sheet.wasShown) {
                             sheet.wasShown = false;
-                            Qt.callLater(root.refocus);
+                            soon.call(root.refocus);
                         }
                     }
                     onCanChanged: {

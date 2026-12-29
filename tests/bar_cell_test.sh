@@ -10,9 +10,9 @@
 #     on; leaving fades, calmly, to nothing;
 #   - nothing a hover, a press or an open panel does changes a cell's size
 #     or place (whole pixels), or touches the cell beside it;
-#   - a cell is open (the tint and the line across it) exactly while its
-#     panel is, only one at a time, only on the bar of the panel's screen;
-#     a switch that is on is tinted without a line; every way of closing
+#   - a cell is open (its tint, and no line: Saman, ADR 0367) exactly
+#     while its panel is, only one at a time, only on the bar of the
+#     panel's screen; a switch that is on is tinted; every way of closing
 #     clears it;
 #   - hover and open are one fill: no blink, no grey flick on the way out;
 #   - a click on another cell hands the open panel over to it in one click;
@@ -20,8 +20,11 @@
 #   - a cell hidden, hidden half way through a fade, or made again draws
 #     its state at once; a theme change mid-hover follows at once; a
 #     finger's tap leaves no hover;
-#   - the line grows from the middle; a press gives a little and lets go;
-#   - bar mode's choice wears the square accent ring, and only it;
+#   - a click never draws a line or a ring on the cell, at any moment of
+#     its motion; a press gives a little and lets go;
+#   - bar mode's choice looks exactly like a hover (the plain fill, no
+#     ring), and one light at a time: a key that moves puts the pointer's
+#     fill out, a real pointer move puts the keys' fill out (ADR 0346);
 #   - once one tip has shown, the next cell's shows at once, and a press
 #     puts the tip away;
 #   - a preview can draw a cell as hovered without a pointer.
@@ -109,6 +112,9 @@ import re, sys
 s = open(sys.argv[1]).read()
 m = re.search(r"\n(    property bool tipWarm: false\n.*?Timer \{ id: tipCool;[^\n]*\n)", s, re.S)
 print(m.group(1) if m else "")
+# ADR 0346: the one light's switch, word for word.
+k = re.search(r"\n(    property bool keysShown: false\n.*?\n    function key\(event, letters\) \{\n.*?\n    \}\n)", s, re.S)
+print(k.group(1) if k else "")
 PY
 {
     cat <<'EOF'
@@ -140,6 +146,7 @@ EOF
     echo "}"
 } >"$work/imports/qs/services/Ui.qml"
 grep -q "tipCool" "$work/imports/qs/services/Ui.qml" || { echo "FAIL Ui keeps the tips warm (tipWarm, tipCool)"; exit 1; }
+grep -q "function pointerMoved" "$work/imports/qs/services/Ui.qml" || { echo "FAIL Ui has the one light's switch (keysShown, pointerMoved, key)"; exit 1; }
 
 # Quickshell's popup window as an item (the tip is drawn, not mapped).
 cat >"$work/imports/Quickshell/qmldir" <<'EOF'
@@ -212,9 +219,20 @@ Item {
         function at(c) { mouseMove(c, c.width / 2, c.height / 2); }
         function click(c) { at(c); mouseClick(c, c.width / 2, c.height / 2); }
         function away() { mouseMove(host, 590, 10); }
+        // Anything drawn on a cell's face beside its fill: a thin strip (a
+        // line) or anything else (a ring). Saman: a click leaves none.
+        function marks(c) {
+            const out = [];
+            const f = face(c);
+            for (let i = 0; i < f.children.length; i++) {
+                const k = f.children[i];
+                if (k === f.plate || !k.visible || k.opacity === 0) continue;
+                out.push(k.width <= 3 || k.height <= 3 ? "line" : "ring");
+            }
+            return out;
+        }
         function quiet(c) {
             tryCompare(face(c).plate, "opacity", 0, 3000);
-            tryCompare(face(c).thread, "opacity", 0, 3000);
             tryCompare(face(c).press, "scale", 1, 3000);
         }
         // Every test starts from a quiet bar: what the last one left fades
@@ -223,6 +241,7 @@ Item {
             Ui.page = "";
             Ui.panelScreen = "";
             Ui.barMode = false;
+            Ui.keysShown = false;
             Ui.debugHover = "";
             Theme.text = "#f2e8e2";
             Theme.dark = true;
@@ -241,11 +260,11 @@ Item {
             at(wifi);
             compare(face(wifi).plate.opacity, 1, "the fill is there in the same frame");
             compare(face(wifi).plate.color, plain(), "a plain, neutral fill");
-            compare(face(wifi).thread.opacity, 0, "no line on hover");
+            compare(marks(wifi), [], "no line, no ring on hover");
             compare(wifi.ink, Theme.text, "the ink lifts at once");
             at(dnd);
             compare(face(dnd).plate.opacity, 1);
-            compare(face(dnd).thread.opacity, 0);
+            compare(marks(dnd), []);
         }
 
         function test_leaving_fades_calmly_to_nothing() {
@@ -282,18 +301,17 @@ Item {
             verify(wifi.lit);
             compare(face(wifi).plate.opacity, 1);
             compare(face(wifi).plate.color, tint(), "the accent tint");
-            compare(face(wifi).thread.opacity, 1, "the cell wears the line across it");
-            compare(face(wifi).thread.width, wifi.width);
+            compare(marks(wifi), [], "an open cell is its tint only: no line (Saman)");
             compare(wifi.ink, Theme.accent);
             compare(open(), 1, "one cell open");
             Ui.page = "sound";
             verify(!wifi.lit && sound.lit);
-            compare(face(wifi).thread.opacity, 0);
-            compare(face(sound).thread.opacity, 1);
+            compare(marks(wifi), []);
+            compare(marks(sound), []);
             compare(open(), 1, "still one cell open");
             dnd.on = true;
             compare(face(dnd).plate.opacity, 1, "a switch that is on is tinted");
-            compare(face(dnd).thread.opacity, 0, "and wears no line: it opens no panel");
+            compare(marks(dnd), [], "and wears no line");
         }
 
         function test_every_way_of_closing_clears_the_cell() {
@@ -301,11 +319,11 @@ Item {
             for (const shut of ways) {
                 Ui.barMode = false;
                 Ui.page = "wifi";
-                compare(face(wifi).thread.opacity, 1);
+                compare(face(wifi).plate.opacity, 1);
                 shut();
                 verify(!wifi.lit);
                 compare(face(wifi).plate.opacity, 0);
-                compare(face(wifi).thread.opacity, 0);
+                compare(marks(wifi), []);
             }
         }
 
@@ -348,7 +366,7 @@ Item {
             verify(wifi.lit);
             verify(!wifi2.lit, "the other screen's bar stays quiet");
             compare(face(wifi2).plate.opacity, 0);
-            compare(face(wifi2).thread.opacity, 0);
+            compare(marks(wifi2), []);
             Ui.panelScreen = "T";
             verify(!wifi.lit && wifi2.lit, "it follows the panel to the other screen");
         }
@@ -380,14 +398,13 @@ Item {
             Ui.page = "wifi";
             const c = made.createObject(other);
             compare(face(c).plate.opacity, 1);
-            compare(face(c).thread.opacity, 1);
-            compare(face(c).thread.scale, 1);
+            compare(marks(c), []);
             Ui.page = "";
             c.destroy();
             wait(0);
             const d = made.createObject(other);
             compare(face(d).plate.opacity, 0);
-            compare(face(d).thread.opacity, 0);
+            compare(marks(d), []);
             d.destroy();
             wait(0);
         }
@@ -410,14 +427,23 @@ Item {
             compare(face(dnd).press.scale, 1);
         }
 
-        function test_the_line_grows_from_the_middle() {
+        // Saman (ADR 0367): the line that showed on a cell when its icon
+        // was clicked is gone, at every moment of the motion.
+        function test_a_click_leaves_no_line_at_any_moment() {
             Theme.reducedMotion = false;
-            Ui.page = "wifi";
-            verify(face(wifi).thread.scale < 1, "it starts short");
-            compare(face(wifi).thread.opacity, 1);
-            tryCompare(face(wifi).thread, "scale", 1, 3000);
-            Ui.page = "";
-            tryCompare(face(wifi).thread, "opacity", 0, 3000);
+            at(wifi);
+            mousePress(wifi, wifi.width / 2, wifi.height / 2);
+            compare(marks(wifi), [], "pressed");
+            mouseRelease(wifi, wifi.width / 2, wifi.height / 2);
+            compare(Ui.page, "wifi");
+            for (const ms of [0, 40, 120, 400]) {
+                wait(ms);
+                compare(marks(wifi), [], "open, " + ms + " ms after the click");
+                compare(face(wifi).plate.opacity, 1);
+            }
+            click(wifi);
+            compare(Ui.page, "");
+            compare(marks(wifi), [], "closed again by its own click");
         }
 
         function test_a_press_gives_and_lets_go() {
@@ -428,16 +454,42 @@ Item {
             compare(face(dnd).press.scale, 1);
         }
 
-        function test_bar_mode_rings_only_its_choice() {
+        // The menu's rule on the bar (ADR 0346, 0367): the keys' choice is
+        // the pointer's look, the plain fill, with no ring.
+        function test_bar_mode_choice_looks_exactly_like_hover() {
+            at(wifi);
+            // Copied as words: a colour read here would follow the cell.
+            const hoverColor = String(face(wifi).plate.color), hoverInk = String(wifi.ink);
+            away();
             Ui.barMode = true;
+            Ui.keysShown = true;
             sound.selected = true;
-            verify(face(sound).ring.visible);
             compare(face(sound).plate.opacity, 1);
-            compare(sound.ink, Theme.text);
-            verify(!face(wifi).ring.visible);
+            compare(String(face(sound).plate.color), hoverColor, "the hover's own fill");
+            compare(String(sound.ink), hoverInk);
+            compare(marks(sound), [], "no ring");
             Ui.barMode = false;
-            verify(!face(sound).ring.visible);
             compare(face(sound).plate.opacity, 0);
+        }
+
+        function test_one_light_on_the_bar() {
+            at(wifi);
+            compare(face(wifi).plate.opacity, 1);
+            // A key that moves (Ui.key sets keysShown) takes the light.
+            Ui.barMode = true;
+            Ui.keysShown = true;
+            sound.selected = true;
+            verify(!wifi.hovered, "the pointer's cell goes dark when a key moves");
+            compare(face(wifi).plate.opacity, 0);
+            compare(face(sound).plate.opacity, 1);
+            // A real pointer move hands it back.
+            mouseMove(wifi, 4, 4);
+            mouseMove(wifi, 8, 8);
+            verify(!Ui.keysShown, "a real move on the bar puts the keys' light out");
+            verify(wifi.hovered);
+            compare(face(wifi).plate.opacity, 1);
+            compare(face(sound).plate.opacity, 0, "and the keys' cell goes dark");
+            Ui.barMode = false;
         }
 
         function test_tips_are_warm_once_one_has_shown() {

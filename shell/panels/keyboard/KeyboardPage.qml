@@ -34,17 +34,6 @@ FocusScope {
         }
     }
 
-    readonly property var hints: {
-        const h = [];
-        if (root.slots > 1)
-            h.push(["←→", "Choose"]);
-        if (chips.at >= root.count)
-            h.push(["Enter", "Add a layout"]);
-        else if (root.count > 1)
-            h.push(["Enter", "Type with it"]);
-        h.push(["Esc", Ui.parentPage !== "" ? "Back" : "Close"]);
-        return h;
-    }
 
     ColumnLayout {
         id: col
@@ -221,12 +210,6 @@ FocusScope {
                     }
                 }
             }
-        }
-
-        KeyHints {
-            Layout.fillWidth: true
-            Layout.topMargin: 12
-            hints: root.hints
         }
     }
 }

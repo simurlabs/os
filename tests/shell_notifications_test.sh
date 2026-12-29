@@ -332,7 +332,9 @@ ok("0194: no corner is rounded in the cards or the centre", not re.search(r'radi
 ok("0335: no line counts a card down, and only a transient card goes by itself", "NumberAnimation on remaining" not in toasts and "card.remaining" not in toasts and "running: card.life > 0 && !card.pointed && !reply.input.activeFocus" in toasts and "onTriggered: Notifications.expireCard(card.key)" in toasts)
 ok("0335: right click closes a card", "if (m.button === Qt.RightButton) Notifications.dismiss(card.key);" in toasts)
 ok("0335: the close button shows only while the pointer is on the card, keeping its place", "opacity: card.pointed ? 1 : 0" in toasts and "enabled: card.pointed" in toasts)
-ok("0335: the edge is the windows' border: inactive colour at the window border's width, accent under the pointer, red when critical", "border.color: critical ? Theme.danger : (card.pointed ? Theme.accent : Theme.border)" in toasts and "border.width: Theme.windowBorder" in toasts)
+# changed (ADR 0367): under the pointer the card takes the soft glass, never
+# an accent line (the menu's rule, Saman).
+ok("0335/0367: the edge is the windows' border (red when critical); the pointer lights the card with the soft glass", "border.color: critical ? Theme.danger : Theme.border" in toasts and "border.width: Theme.windowBorder" in toasts and "color: card.pointed ? Qt.tint(Theme.surface, Theme.glassHover) : Theme.surface" in toasts)
 ok("0335: words that read right to left are written from the right in the Persian type", toasts.count("horizontalAlignment: rtl ? Text.AlignRight : Text.AlignLeft") == 2 and toasts.count("font.family: rtl ? Theme.fontFa : Theme.font") == 2)
 ok("0335: an app's cards are a deck; three decks show, the line counts the cards of the rest; decks and cards live in list models kept in step", "Notify.decks(Notifications.cards.map(" in toasts and "const shown = all.slice(0, 3);" in toasts and "win.waiting = all.slice(3).reduce((n, d) => n + d.keys.length, 0);" in toasts and 'Notify.syncList(deckModel, order.map(d => ({ app: d.app, keys: d.keys.join(",") })), "app");' in toasts and 'Notify.syncList(cardModel, deck.keyList.map(k => ({ card: k })), "card");' in toasts and "component Deck: Item {" in toasts)
 ok("0335: a deck of more than two opens under the pointer and shuts a moment after it leaves", "readonly property bool stacked: n > 2" in toasts and "deck.tryOpen();" in toasts and "if (!deck.stacked || deck.open)" in toasts and "shut.restart();" in toasts and "interval: 350" in toasts and 'onTriggered: if (deck.open && !deck.replying) win.openApp = ""' in toasts)
@@ -369,7 +371,8 @@ ok("0207: actions and codes to copy are words, not buttons", "readonly property 
 ok("0207: C twice within 3 s clears all, the rows go red, Esc keeps them", "root.clearArmed = true" in page and "interval: 3000" in page and "armed: root.clearArmed" in page and '"Press C again to clear all"' in page)
 ok("0207: what just happened is said on the summary", 'summary.say("Closed")' in page and 'summary.say("Cleared " + n)' in page)
 ok("0207: the keyboard never falls off the panel when a row goes", "function refind()" in page and "Qt.callLater(" in page and "root.refind();" in page)
-ok("0207: the keys at the foot name the chosen row's effect", "readonly property var hints:" in page and "hints: root.hints" in page and '["Del", "Close"]' in page)
+# changed (ADR 0367): no key-hint footer (Saman); Delete still closes the row.
+ok("0207/0367: no keys at the foot; Delete still closes the chosen row", "KeyHints" not in page and "hints: root.hints" not in page and "Qt.Key_Delete" in page)
 ok("0207: nothing moves sideways from a notification", re.search(r"Keys\.onLeftPressed: event => \{\s*Ui\.key\(event\);\s*event\.accepted = true;", page) is not None)
 ok("0225: the line under the count names what matters, after why cards wait", "Notify.headlineRow(Notifications.rows, Notifications.muted)" in page and 'root.headline !== "" ? root.headline' in page and page.find('"full screen": "An app fills') < page.find('root.headline !== "" ? root.headline'))
 ok("0225: a critical headline is said in red", "root.headRow.urgency === 2 ? Theme.danger" in page)
@@ -386,7 +389,8 @@ ok("0225: an app with no icon gets a line icon, stroke 2", "property string line
 ok("0225: a notification's picture shows small at its right, rounded, never fetched", "ClippingRectangle {" in page and "width: 48" in page and "Notify.safeImage(modelData.image" in page and "Notify.safeImage(n.image" in svc)
 ok("0225: M mutes the chosen notification's app; the header has a control and says Muted", "k === Qt.Key_M" in page and "root.toggleMute(note.modelData.app)" in page and "root.toggleMute(group.modelData.app)" in page and 'text: "Muted"' in page)
 ok("0225: muting is said on the summary", '(on ? "Muted " : "Unmuted ")' in page)
-ok("0225: the keys at the foot name M", '["M", Notifications.isMuted(f.modelData.app) ? "Unmute" : "Mute"]' in page)
+# changed (ADR 0367): no footer names it; M still mutes the chosen row's app.
+ok("0225/0367: M mutes the chosen row's app, no footer names it", "Qt.Key_M" in page and '["M", Notifications.isMuted' not in page)
 ok("0225: muted apps are kept with the history and hold their cards", "muted: root.muted," in svc and "o.muted" in svc and "muted: root.muted" in svc)
 PY
 )

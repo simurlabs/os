@@ -420,22 +420,5 @@ FocusScope {
             wrapMode: Text.Wrap
             elide: Text.ElideNone
         }
-
-        // The keys, as caps.
-        Flow {
-            Layout.fillWidth: true
-            Layout.topMargin: 4
-            visible: Ui.keysShown
-            spacing: 16
-            Repeater {
-                model: ProjectLogic.hints(root.q, root.list.length, root.tgt && root.tgt.project ? "open" : root.canGo ? "add" : "")
-                Row {
-                    required property var modelData
-                    spacing: 6
-                    KeyChord { anchors.verticalCenter: parent.verticalCenter; keys: modelData[0]; quiet: true }
-                    Label { anchors.verticalCenter: parent.verticalCenter; text: modelData[1]; small: true; color: Theme.muted }
-                }
-            }
-        }
     }
 }

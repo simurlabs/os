@@ -471,8 +471,10 @@ FocusScope {
             anchors.fill: parent
             radius: Theme.radiusInner
             color: card.selected && Ui.keysShown ? Qt.tint(Qt.alpha(Theme.raised, 0.75), Theme.glassHover) : Qt.alpha(Theme.raised, 0.75)
-            border.color: card.armed ? Theme.danger : card.selected ? Theme.accent : Qt.alpha(Theme.border, 0.9)
-            border.width: card.selected || card.armed ? 1.5 : 1
+            // ADR 0367: the keys' card says so by its fill alone, as a
+            // hovered one does; only a second press armed wears red.
+            border.color: card.armed ? Theme.danger : Qt.alpha(Theme.border, 0.9)
+            border.width: card.armed ? 1.5 : 1
             Behavior on color { ColorAnimation { duration: Theme.motion } }
         }
         Feel { selected: false; busy: card.busy; armed: false; anchors.leftMargin: 0; anchors.rightMargin: 0 }
@@ -511,7 +513,7 @@ FocusScope {
             anchors.centerIn: ring
             name: card.device ? Bt.kindOf(card.device.icon) : "bluetooth"
             size: 18
-            color: card.selected ? Theme.accent : Theme.text
+            color: Theme.text
         }
         Column {
             anchors.left: ring.right
