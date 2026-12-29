@@ -728,6 +728,113 @@ mod tests {
         );
     }
 
+    /// Set in the copy of this test binary that runs inside a user and
+    /// mount namespace of its own (see the test below).
+    const IN_USERNS: &str = "SIMURVAN_RESCUE_IN_USERNS";
+    /// Set by CI where unprivileged user namespaces are known to work: the
+    /// real mount test then fails instead of skipping when it cannot run.
+    const REQUIRE_USERNS: &str = "SIMURVAN_REQUIRE_USERNS";
+    const UNSHARE: [&str; 3] = ["--user", "--map-root-user", "--mount"];
+
+    /// Why a bind mount cannot be made in an unprivileged user and mount
+    /// namespace here, or `None` when it can.
+    fn userns_mounts_refused(t: &std::path::Path) -> Option<String> {
+        let (from, to) = (t.join("probe-from"), t.join("probe-to"));
+        std::fs::create_dir(&from).expect("probe-from");
+        std::fs::create_dir(&to).expect("probe-to");
+        let (from, to) = (from.to_string_lossy(), to.to_string_lossy());
+        let mut args = UNSHARE.to_vec();
+        args.extend(["mount", "--no-canonicalize", "--internal-only"]);
+        args.extend(["--no-mtab", "--bind", &from, &to]);
+        match simurvan_system::System.output("unshare", &args) {
+            Ok(_) => None,
+            Err(e) => Some(e.to_string()),
+        }
+    }
+
+    /// The real thing, not a script: the bind mount goes through
+    /// `mount_at`, the helper `mount_all` mounts every subvolume and the
+    /// EFI partition with, to the pinned `/proc/<pid>/fd/<fd>/.` target,
+    /// after the checked directory's name has been taken by a symlink to
+    /// a directory outside. It lands in the checked directory, and nothing
+    /// lands outside. Run as root in an unprivileged user and mount
+    /// namespace (this test binary again, under `unshare`), so it needs
+    /// no privilege; skipped, saying why, where such namespaces are
+    /// refused (the `AppArmor` restriction of Ubuntu 24.04, a container's
+    /// seccomp profile), unless `SIMURVAN_REQUIRE_USERNS` is set.
+    #[test]
+    fn a_real_mount_lands_in_the_pinned_directory_not_where_its_name_points() {
+        let name =
+            "rescue::tests::a_real_mount_lands_in_the_pinned_directory_not_where_its_name_points";
+        if std::env::var_os(IN_USERNS).is_none() {
+            let t = tempfile::tempdir().expect("temp dir");
+            if let Some(why) = userns_mounts_refused(t.path()) {
+                assert!(
+                    std::env::var_os(REQUIRE_USERNS).is_none(),
+                    "{REQUIRE_USERNS} is set, but a bind mount in a user namespace failed: {why}"
+                );
+                println!("skipped: no bind mount in an unprivileged user namespace here ({why})");
+                return;
+            }
+            let exe = std::env::current_exe().expect("this test binary");
+            let exe = exe.to_string_lossy();
+            let mut args = UNSHARE.to_vec();
+            args.extend([&*exe, "--exact", name, "--nocapture", "--test-threads=1"]);
+            let out = std::process::Command::new("unshare")
+                .args(&args)
+                .env(IN_USERNS, "1")
+                .output()
+                .expect("unshare");
+            let said = format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert!(out.status.success(), "{said}");
+            // The copy ran this test, not nothing.
+            assert!(said.contains("1 passed"), "{said}");
+            return;
+        }
+
+        let t = tempfile::tempdir().expect("temp dir");
+        let root = t.path().join("mnt");
+        let outside = t.path().join("outside");
+        let from = t.path().join("subvolume");
+        std::fs::create_dir_all(root.join("var/log")).expect("var/log");
+        // What the swapped name leads to has a log of its own, so a mount
+        // by name would succeed there.
+        std::fs::create_dir_all(outside.join("log")).expect("outside/log");
+        std::fs::create_dir(&from).expect("subvolume");
+        std::fs::write(from.join("marker"), "x").expect("marker");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: simurvan_system::System,
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let fd = open_dir(&root, DIR_FLAGS | OFlags::NOFOLLOW, Mode::empty()).expect("root");
+        let log = mount_dir(&fd, "/var/log", false).expect("var/log");
+        // The name is swapped for a symlink to a directory outside after
+        // the check and before the mount.
+        std::fs::rename(root.join("var"), root.join("moved")).expect("rename");
+        std::os::unix::fs::symlink(&outside, root.join("var")).expect("symlink");
+        let from_arg = from.to_string_lossy();
+        mount_at(&m, &["--bind", &from_arg], &log).expect("mount through the pinned target");
+
+        assert!(root.join("moved/log/marker").exists());
+        assert_eq!(outside.join("log").read_dir().expect("outside").count(), 0);
+        let mountinfo = std::fs::read_to_string("/proc/self/mountinfo").expect("mountinfo");
+        let at = root.join("moved/log");
+        let at = at.to_string_lossy();
+        let points: Vec<&str> = mountinfo
+            .lines()
+            .filter_map(|l| l.split(' ').nth(4))
+            .collect();
+        assert!(points.contains(&&*at), "{mountinfo}");
+        let away = outside.join("log");
+        let away = away.to_string_lossy();
+        assert!(!points.contains(&&*away), "{mountinfo}");
+    }
+
     /// Audit IC-4: the second install's repair mounts its own ESP (as its
     /// root records it), never the first install's, which comes first on
     /// the disk.
