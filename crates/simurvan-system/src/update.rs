@@ -720,25 +720,57 @@ const STALE_PACMAN_LOCK: std::time::Duration = std::time::Duration::from_secs(30
 ///
 /// When the stale lock cannot be removed.
 fn clear_stale_pacman_lock<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    use std::os::unix::fs::MetadataExt as _;
     let lck = m.path(PACMAN_LOCK);
-    let old = std::fs::metadata(&lck)
-        .and_then(|md| md.modified())
+    let Ok(md) = std::fs::metadata(&lck) else {
+        return Ok(());
+    };
+    let old = md
+        .modified()
         .ok()
         .and_then(|t| t.elapsed().ok())
         .is_some_and(|age| age >= STALE_PACMAN_LOCK);
     if !old || pacman_lock_held(m) {
         return Ok(());
     }
-    match std::fs::remove_file(&lck) {
-        Ok(()) => {
-            crate::warn(&format!(
-                "simurvan: removed {PACMAN_LOCK}, left by a pacman that was stopped; no pacman is running"
-            ));
-            Ok(())
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(crate::io_err(&lck)(e)),
+    if remove_if_same(&lck, md.ino()).map_err(crate::io_err(&lck))? {
+        crate::warn(&format!(
+            "simurvan: removed {PACMAN_LOCK}, left by a pacman that was stopped; no pacman is running"
+        ));
     }
+    Ok(())
+}
+
+/// Remove `lck` only while it is still the file (inode `judged`) found
+/// stale (review on #426): it is moved aside under a name of its own in
+/// one step, and removed only when the file moved is that one. One made
+/// again meanwhile (someone removed the stale file and a pacman started) is
+/// a live pacman's: it is linked back to its name, never over another, and
+/// nothing is left beside it. True when the stale file was removed.
+///
+/// # Errors
+///
+/// When the file cannot be moved, read or put back.
+fn remove_if_same(lck: &Path, judged: u64) -> std::io::Result<bool> {
+    use std::os::unix::fs::MetadataExt as _;
+    let aside = lck.with_extension(format!("lck.stale-{}", std::process::id()));
+    match std::fs::rename(lck, &aside) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    }
+    if std::fs::metadata(&aside)?.ino() == judged {
+        std::fs::remove_file(&aside)?;
+        return Ok(true);
+    }
+    match std::fs::hard_link(&aside, lck) {
+        Ok(()) => {}
+        // Yet another lock took the name: the newest stays.
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
+    }
+    std::fs::remove_file(&aside)?;
+    Ok(false)
 }
 
 /// Settle an update that was killed or hung up and stopped (ADR 0368):

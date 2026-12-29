@@ -492,6 +492,65 @@ pub fn watch_download(incoming: Vec<Incoming>, caches: Vec<PathBuf>) -> Option<W
     }))
 }
 
+/// pacman's log read a line at a time into install lines (ADR 0338, 0368):
+/// one for each package done, and one when the phase moves, at
+/// `transaction started` (install) and at the first hook after it (hooks).
+/// A phase line names the last package done, never none: a line naming no
+/// package starts a new pass in the panel and clears its ticks; before the
+/// first package there is nothing to clear.
+#[derive(Debug)]
+pub struct InstallReader {
+    total: usize,
+    done: usize,
+    phase: Phase,
+    last: String,
+}
+
+impl InstallReader {
+    #[must_use]
+    pub const fn new(total: usize) -> Self {
+        Self {
+            total,
+            done: 0,
+            phase: Phase::Verify,
+            last: String::new(),
+        }
+    }
+
+    /// The install line `line` of the log gives, if any.
+    pub fn line(&mut self, line: &str) -> Option<Step> {
+        if let Some(p) = alpm_done(line) {
+            self.done += 1;
+            self.phase = Phase::Install;
+            p.clone_into(&mut self.last);
+            return Some(self.step());
+        }
+        let next = log_phase(line)?;
+        let moved = match next {
+            // Each transaction start is said (another transaction in the
+            // same watch goes back from its hooks to install).
+            Phase::Install => true,
+            // The hooks before the first change stay part of `verify`.
+            Phase::Hooks => self.phase == Phase::Install,
+            Phase::Verify => false,
+        };
+        if !moved {
+            return None;
+        }
+        self.phase = next;
+        Some(self.step())
+    }
+
+    fn step(&self) -> Step {
+        Step::Install {
+            done: self.done,
+            total: self.total.max(self.done),
+            package: self.last.clone(),
+            phase: self.phase,
+        }
+    }
+}
+
 /// Watch pacman's log at `log` from where it ends now, for the packages
 /// [`expect`]ed (more when more come); `None` when progress is off.
 #[must_use]
@@ -502,14 +561,12 @@ pub fn watch_install(log: &Path) -> Option<Watch> {
     let total = EXPECTED.load(Ordering::SeqCst);
     let log = log.to_path_buf();
     let mut from = std::fs::metadata(&log).map_or(0, |m| m.len());
-    let mut done = 0usize;
-    let mut phase = Phase::Verify;
-    let mut last = String::new();
+    let mut reader = InstallReader::new(total);
     step(&Step::Install {
-        done,
+        done: 0,
         total,
         package: String::new(),
-        phase,
+        phase: Phase::Verify,
     });
     Some(spawn(move || {
         // Only what was written since the last look, never the whole log.
@@ -522,36 +579,13 @@ pub fn watch_install(log: &Path) -> Option<Watch> {
         };
         // Each package its own line, so the window ticks every one off.
         for l in new.lines() {
-            if let Some(p) = alpm_done(l) {
-                done += 1;
-                phase = Phase::Install;
-                if let Ok(mut t) = TOUCHED.lock() {
+            if let Some(next) = reader.line(l) {
+                if let Some(p) = alpm_done(l)
+                    && let Ok(mut t) = TOUCHED.lock()
+                {
                     t.push(p.to_owned());
                 }
-                p.clone_into(&mut last);
-                step(&Step::Install {
-                    done,
-                    total: total.max(done),
-                    package: p.to_owned(),
-                    phase,
-                });
-            } else if let Some(next) = log_phase(l)
-                // The hooks after the packages are said on the last one's
-                // line again (a line naming no package starts a new pass);
-                // those before the first change stay part of `verify`.
-                && next == Phase::Hooks
-                && phase == Phase::Install
-                && !last.is_empty()
-            {
-                phase = next;
-                step(&Step::Install {
-                    done,
-                    total: total.max(done),
-                    package: last.clone(),
-                    phase,
-                });
-            } else if log_phase(l) == Some(Phase::Install) {
-                phase = Phase::Install;
+                step(&next);
             }
         }
         from += u64::try_from(used).unwrap_or(0);

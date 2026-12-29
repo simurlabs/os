@@ -59,7 +59,10 @@ What the code did before this ADR:
    update or the boot has settled it.
 3. **A pacman lock no process holds is cleared.** Under the update lock,
    `db.lck` that no process has open (`/proc/*/fd`, as ADR 0154 reads it)
-   and that is at least 30 s old is removed, with a warning. libalpm makes
+   and that is at least 30 s old is removed, with a warning. It is moved
+   aside under a name of its own in one step and removed only when the
+   file moved is the one judged; a lock made again meanwhile is linked
+   back to its name (never over another) and kept. libalpm makes
    the file and holds it open in one call, so a held or new lock is never
    touched; those are refused, and a held one is said as pacman's.
 4. **The lock names its owner.** Whoever takes the update lock (an update,
@@ -79,10 +82,11 @@ What the code did before this ADR:
    a second over the last 3 s, a count that goes back starts afresh) and
    `left` (bytes still to come); a stall is said as the speed falls even
    when no file moved. Install lines add `phase`: `verify` from the start
-   of the pass until pacman logs `transaction started`, `install` while
-   packages are done, `hooks` once a hook runs or the transaction is
-   logged completed after them (said again on the last package's line,
-   since a line naming no package starts a new pass in the panel). Each
+   of the pass until pacman logs `transaction started`, `install` from
+   then (a line of its own at that start), `hooks` once a hook runs or the
+   transaction is logged completed after the packages. A phase line names
+   the last package done, never none once one is done, since a line naming
+   no package starts a new pass in the panel. Each
    package's bytes and size were there already (`queue`, `files`). The
    panel reads none of the new fields yet: the window that shows them is a
    separate change, proposed for Saman's review first.
