@@ -431,6 +431,44 @@ pub mod tests {
         assert!(bad[0].contains("simurvan.db"), "{bad:?}");
     }
 
+    #[test]
+    fn repositories_declared_in_included_files_are_read_in_place() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let sync = root.join(SYNC_DIR);
+        std::fs::create_dir_all(&sync).unwrap();
+        std::fs::create_dir_all(root.join("etc/pacman.d/repos.d")).unwrap();
+        // core's mirrors, then a folder of repositories, then extra; one
+        // file includes itself, which pacman stops and so do we.
+        std::fs::write(
+            root.join("etc/pacman.conf"),
+            "[options]\nInclude = /etc/pacman.d/top\n[core]\nInclude = /etc/pacman.d/mirrorlist\nInclude = /etc/pacman.d/repos.d/*.conf\n#Include = /etc/pacman.d/off\n[extra]\nInclude = /etc/pacman.d/mirrorlist\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("etc/pacman.d/top"), "[first]\nServer = t\n").unwrap();
+        std::fs::write(root.join("etc/pacman.d/mirrorlist"), "Server = x\n").unwrap();
+        std::fs::write(root.join("etc/pacman.d/off"), "[never]\n").unwrap();
+        std::fs::write(
+            root.join("etc/pacman.d/repos.d/20-b.conf"),
+            "[bee]\nServer = b\nInclude = /etc/pacman.d/repos.d/20-b.conf\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("etc/pacman.d/repos.d/10-a.conf"),
+            "#[gone]\n[ay]\nServer = a\n[extra]\n",
+        )
+        .unwrap();
+        assert_eq!(repos(root), ["first", "core", "ay", "extra", "bee"]);
+        std::fs::write(sync.join("ay.db"), db(&[("tool", "1-1", "a tool", &[])])).unwrap();
+        let (pkgs, bad) = read_all(root);
+        let got: Vec<String> = pkgs
+            .iter()
+            .map(|p| format!("{}/{}", p.repo, p.name))
+            .collect();
+        assert_eq!(got, ["ay/tool"]);
+        assert!(bad.is_empty(), "{bad:?}");
+    }
+
     /// The time to read real sync databases and write the index and the
     /// list: `SIMURVAN_BENCH_DBS=DIR` with core.db, extra.db, multilib.db
     /// (an Arch mirror's), run with `--ignored --nocapture`.

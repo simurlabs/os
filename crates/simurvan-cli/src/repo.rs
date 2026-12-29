@@ -2251,6 +2251,28 @@ Installed Size  : 2.00 MiB
     }
 
     #[test]
+    fn the_index_signature_names_repositories_an_included_file_turns_on() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let sync = root.join("var/lib/pacman/sync");
+        std::fs::create_dir_all(&sync).unwrap();
+        std::fs::write(sync.join("core.db"), "a").unwrap();
+        std::fs::create_dir_all(root.join("etc/pacman.d")).unwrap();
+        std::fs::write(
+            root.join("etc/pacman.conf"),
+            "[options]\n[core]\nInclude = /etc/pacman.d/repos\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("etc/pacman.d/repos"),
+            "Server = x\n[extra]\nServer = y\n",
+        )
+        .unwrap();
+        let s = signature(root).unwrap();
+        assert!(s.contains(";conf=core+extra:"), "{s:?}");
+    }
+
+    #[test]
     fn a_search_shows_only_the_copy_pacman_takes() {
         let p = parse_si(SI);
         let none = BTreeSet::new();
