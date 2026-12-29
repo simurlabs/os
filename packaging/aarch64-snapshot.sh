@@ -43,6 +43,8 @@ source "${AARCH64_CONF:-$HERE/aarch64.conf}"
 source "$HERE/snapshot.conf"
 # shellcheck source=repo.conf
 source "$HERE/repo.conf"
+# shellcheck source=signature.sh
+source "$HERE/signature.sh"
 LOCK=${AARCH64_LOCK:-$HERE/aarch64.lock}
 PINNED_URL=${AARCH64_PINNED_URL:-$REPO_URL}
 die() { printf 'aarch64-snapshot: %s\n' "$*" >&2; exit 1; }
@@ -194,6 +196,16 @@ desc_of() { # desc_of WORK REPO NAME VERSION
     printf '%s/%s-%s/desc' "$d" "$3" "$4"
 }
 
+verify_upstream() { # verify_upstream GNUPGHOME PACKAGE
+    local file=$2 sigerr
+    # Require one explicit upstream pin; sig_verify defaults to our
+    # repository's keys if the fingerprint is empty.
+    [[ ${AARCH64_UPSTREAM_KEY:-} =~ ^([0-9A-F]{40}|[0-9A-F]{64})$ ]] ||
+        die "no full upstream key fingerprint configured"
+    sigerr=$(GNUPGHOME=$1 sig_verify "$file.sig" "$file" "$AARCH64_UPSTREAM_KEY") ||
+        die "${file##*/}: no valid signature by $AARCH64_UPSTREAM_KEY: $sigerr"
+}
+
 fetch_live() {
     local w=$1 repo name ver file desc sum gh
     [[ -s $w/list.tsv ]] || die "run resolve first"
@@ -213,11 +225,7 @@ fetch_live() {
         sum=$(desc_field "$desc" SHA256SUM)
         [[ $sum =~ ^[0-9a-f]{64}$ ]] || die "$file: no SHA-256 in the database"
         [[ $(sha256sum <"$w/pool/$file" | cut -d' ' -f1) == "$sum" ]] || die "$file: SHA-256 does not match the database"
-        # The signature must be good and made by the pinned key (a subkey
-        # of it counts; VALIDSIG's last field is the primary fingerprint).
-        GNUPGHOME=$gh gpg --batch --status-fd 1 --verify "$w/pool/$file.sig" "$w/pool/$file" 2>/dev/null |
-            awk -v k="$AARCH64_UPSTREAM_KEY" '$2 == "VALIDSIG" && $NF == k { ok = 1 } END { exit !ok }' ||
-            die "$file: no valid signature by $AARCH64_UPSTREAM_KEY"
+        verify_upstream "$gh" "$w/pool/$file"
     done <"$w/list.tsv"
     say "verified $(wc -l <"$w/list.tsv") packages: SHA-256 and upstream signature"
 }
@@ -291,9 +299,7 @@ fetch_locked() {
                     print u "/" $1 "/os/aarch64/" $4 ".sig"; print p "/" $4 ".sig" }' "$w/list.tsv" |
                 download || die "a download failed (upstream no longer has a locked file? then a new lock and date)"
             while read -r f; do
-                GNUPGHOME=$gh gpg --batch --status-fd 1 --verify "$w/pool/$f.sig" "$w/pool/$f" 2>/dev/null |
-                    awk -v k="$AARCH64_UPSTREAM_KEY" '$2 == "VALIDSIG" && $NF == k { ok = 1 } END { exit !ok }' ||
-                    die "$f: no valid signature by $AARCH64_UPSTREAM_KEY"
+                verify_upstream "$gh" "$w/pool/$f"
             done < <(awk -F'\t' -v r="$r" '$1 == r { print $4 }' "$w/list.tsv")
         fi
     done

@@ -198,6 +198,43 @@ mv "$work/a.sig.good" "$a.sig"
 check "the good upstream copies again" run "$work/ok.conf" "$work/w5" all
 check "and the lock it writes is the same" bash -c "cp '$LOCK' '$work/l.tmp' && AARCH64_CONF='$work/ok.conf' AARCH64_ROOTS=app AARCH64_LOCK='$work/l.tmp' X86_DB_URL='file://$x86' ${TOOL[*]} lock '$work/w5b' && cmp '$work/l.tmp' '$work/good.lock'"
 
+# Use real GnuPG statuses on unchanged package bytes. Tool is in core,
+# the first repository checked by both lock and all.
+fixture_key='Upstream status test <status@simurvan.invalid>'
+gpg --batch --faked-system-time 20200101T000000 --passphrase '' \
+    --quick-gen-key "$fixture_key" ed25519 cert 1d 2>/dev/null || exit 1
+fixture_fpr=$(gpg --with-colons --list-keys "$fixture_key" | awk -F: '/^fpr/ { print $10; exit }')
+gpg --batch --faked-system-time 20200101T010000 --passphrase '' \
+    --quick-add-key "$fixture_fpr" ed25519 sign never 2>/dev/null || exit 1
+conf "$work/status.conf" "AARCH64_UPSTREAM_KEY=$fixture_fpr" "AARCH64_UPSTREAM_KEYFILE=$work/status.asc"
+cp "$c.sig" "$work/c.sig.good"
+
+refuse_upstream_status() {
+    local status=$1 target=$work/$1
+    gpg --armor --export "$fixture_fpr" >"$work/status.asc" || exit 1
+    LOCK=$target.lock refuse "lock rejects $status" "no valid signature.*\\($status\\)" \
+        run "$work/status.conf" "$target-live" lock
+    check "$status leaves no new lock" test ! -e "$target.lock"
+    refuse "all rejects $status" "no valid signature.*\\($status\\)" \
+        run "$work/status.conf" "$target-locked" all
+    check "$status stops before repository signing" test ! -e "$target-locked/repo"
+}
+
+sign_fixture() {
+    gpg --batch --yes --local-user "$fixture_fpr" "$@" \
+        --detach-sign --no-armor --output "$c.sig" "$c" 2>/dev/null || exit 1
+}
+sign_fixture --faked-system-time 20200101T020000
+refuse_upstream_status EXPKEYSIG
+gpg --batch --faked-system-time 20200101T030000 --quick-set-expire "$fixture_fpr" 0 2>/dev/null || exit 1
+sign_fixture --faked-system-time 20200101T040000 --default-sig-expire 1d
+refuse_upstream_status EXPSIG
+sign_fixture
+printf '%s\n' 'key 1' revkey y 0 '' y save |
+    gpg --batch --no-tty --command-fd 0 --edit-key "$fixture_fpr" >/dev/null 2>&1 || exit 1
+refuse_upstream_status REVKEYSIG
+mv "$work/c.sig.good" "$c.sig"
+
 # The lock is the copy (ADR 0017).
 cp "$a" "$work/a.good"
 printf 'x' | dd of="$a" bs=1 seek=100 conv=notrunc status=none
