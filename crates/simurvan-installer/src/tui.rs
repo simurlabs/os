@@ -5278,6 +5278,7 @@ mod tests {
     #[test]
     fn r_on_welcome_repairs_an_installed_system_and_asks_before_going_back() {
         let t = tempfile::tempdir().expect("temp dir");
+        std::fs::create_dir_all(t.path().join("mnt/boot")).expect("mounted system fixture");
         let mut a = ready(t.path());
         let m = Machine {
             root: t.path().to_owned(),
@@ -5398,6 +5399,7 @@ mod tests {
 
     /// The repair opened on /dev/vda2 with `m`, on its menu.
     fn rescue_opened<E: simurvan_system::Exec>(t: &Path, m: &Machine<E>) -> App {
+        std::fs::create_dir_all(t.join("mnt/boot")).expect("mounted system fixture");
         let mut a = ready(t);
         let _ = a.key(key(KeyCode::Char('r')));
         a.rescue_step(m);

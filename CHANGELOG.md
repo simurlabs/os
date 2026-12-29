@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Security
+- ISO rescue confines subvolume and EFI mounts to the selected installation and refuses symlinks in mount directories; the EFI partition is mounted only as FAT, so the boot repair cannot be sent outside it by a symlink on the partition.
+
 ### Security (package builds publish only the packages they built)
 - `packaging/build-packages.sh` no longer copies the build account's output as root. It reads each artifact as the unprivileged build account, without following symlinks, and accepts only regular files, so a build that leaves a symlink (for example to the release signing key) or a FIFO in its output fails instead of copying what the link points at into the package directory or the ISO.
 - It also checks the output before publishing anything: each file must be a package of a name this build makes, with exactly one archive per package (a hardware kernel's headers included) and no signature without its archive. Otherwise the build fails and leaves the output directory as it was.

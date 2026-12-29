@@ -11,6 +11,8 @@
 use crate::disks::{ESP_NAME, ROOT_NAME};
 use crate::plan::SUBVOLUMES;
 use crate::secret::write_secret;
+use rustix::fd::{AsRawFd, OwnedFd};
+use rustix::fs::{Mode, OFlags, ResolveFlags, mkdirat, open as open_dir, openat2};
 use simurvan_system::limine::{self, KernelFiles, Own};
 use simurvan_system::{Exec, Machine};
 
@@ -291,28 +293,81 @@ fn close_mapping<E: Exec>(m: &Machine<E>) -> Result<(), String> {
         })
 }
 
+const DIR_FLAGS: OFlags = OFlags::PATH.union(OFlags::DIRECTORY).union(OFlags::CLOEXEC);
+const CONFINED: ResolveFlags = ResolveFlags::BENEATH
+    .union(ResolveFlags::NO_SYMLINKS)
+    .union(ResolveFlags::NO_XDEV);
+
+fn mount_dir(root: &OwnedFd, path: &str, create: bool) -> rustix::io::Result<OwnedFd> {
+    let path = path.trim_start_matches('/');
+    let resolve =
+        |dir: &OwnedFd, name: &str| openat2(dir, name, DIR_FLAGS, Mode::empty(), CONFINED);
+    if !create {
+        return resolve(root, path);
+    }
+
+    // Like mkdir -p, but every mkdir is relative to a pinned directory.
+    let mut dir = resolve(root, ".")?;
+    for name in path.split('/') {
+        dir = match resolve(&dir, name) {
+            Err(rustix::io::Errno::NOENT) => {
+                match mkdirat(&dir, name, Mode::from_raw_mode(0o777)) {
+                    Ok(()) | Err(rustix::io::Errno::EXIST) => {}
+                    Err(e) => return Err(e),
+                }
+                resolve(&dir, name)?
+            }
+            result => result?,
+        };
+    }
+    Ok(dir)
+}
+
+/// The path that names `dir` itself, whatever its name is now: the
+/// procfs link of this process's FD, then `.`, so the link is followed
+/// as a directory and never as the last component.
+fn pinned(dir: &OwnedFd) -> String {
+    format!("/proc/{}/fd/{}/.", std::process::id(), dir.as_raw_fd())
+}
+
+fn mount_at<E: Exec>(
+    m: &Machine<E>,
+    args: &[&str],
+    target: &OwnedFd,
+) -> Result<(), simurvan_system::Error> {
+    // Keep the parent's FD open through mount. Disable canonicalization and
+    // helpers so libmount hands the kernel this reference, not a pathname
+    // looked up again in the installed system. The trailing /. also makes
+    // the procfs magic link an intermediate component for move_mount(2).
+    let to = pinned(target);
+    let mut command = vec!["--no-canonicalize", "--internal-only", "--no-mtab"];
+    command.extend_from_slice(args);
+    command.push(&to);
+    m.exec.output("mount", &command).map(drop)
+}
+
 fn mount_all<E: Exec>(m: &Machine<E>, dev: &str, f: &Found) -> Result<(), String> {
-    let at = |p: &str| {
-        if p == "/" {
-            MNT.to_owned()
-        } else {
-            format!("{MNT}{p}")
-        }
-    };
-    for (sub, path) in SUBVOLUMES {
-        let to = at(path);
-        if path != "/" {
-            let _ = m.exec.output("mkdir", &["-p", &to]);
-        }
-        m.exec
-            .output("mount", &["-o", &format!("subvol={sub}"), dev, &to])
-            .map_err(|e| format!("mount {sub}: {e}"))?;
+    let [(root_sub, _), children @ ..] = SUBVOLUMES;
+    m.exec
+        .output("mount", &["-o", &format!("subvol={root_sub}"), dev, MNT])
+        .map_err(|e| format!("mount {root_sub}: {e}"))?;
+    let root = open_dir(m.path(MNT), DIR_FLAGS | OFlags::NOFOLLOW, Mode::empty())
+        .map_err(|e| format!("open {MNT}: {e}"))?;
+    for (sub, path) in children {
+        let option = format!("subvol={sub}");
+        let to = mount_dir(&root, path, true)
+            .map_err(|e| format!("open mount directory {path}: {e}"))?;
+        mount_at(m, &["-o", &option, dev], &to).map_err(|e| format!("mount {sub}: {e}"))?;
     }
     let recorded = recorded_esp(m)?;
     let esp = own_esp(recorded.as_deref(), &f.esps)?;
-    let boot = at("/boot");
-    m.exec
-        .output("mount", &[esp.path.as_str(), &boot])
+    let boot =
+        mount_dir(&root, "/boot", false).map_err(|e| format!("open mount directory /boot: {e}"))?;
+    // FAT only: an EFI partition holds no symlinks, so what the repair
+    // writes under /boot (rebuild_menu) stays on the partition. A
+    // partition labelled "Simurvan EFI" with another filesystem on it is
+    // refused rather than mounted.
+    mount_at(m, &["-t", "vfat", esp.path.as_str()], &boot)
         .map_err(|e| format!("mount the EFI partition: {e}"))?;
     Ok(())
 }
@@ -327,7 +382,9 @@ fn mount_all<E: Exec>(m: &Machine<E>, dev: &str, f: &Found) -> Result<(), String
 pub fn close<E: Exec>(m: &Machine<E>) -> Result<(), String> {
     let _ = m.exec.output("sync", &[]);
     if m.exec.output("umount", &["-R", MNT]).is_err() {
-        let _ = m.exec.output("umount", &["-R", "-l", MNT]);
+        // The kernel detaches the entire mount tree, including mounts whose
+        // directory was renamed, without walking child paths in userspace.
+        let _ = m.exec.output("umount", &["-l", MNT]);
     }
     close_mapping(m)
 }
@@ -583,6 +640,7 @@ mod tests {
     /// `/etc/simurvan/esp`: what `open` said and every command it ran.
     fn open_second(record: Option<&str>) -> (Result<(), String>, Vec<String>) {
         let t = tempfile::tempdir().expect("temp dir");
+        std::fs::create_dir_all(t.path().join("mnt/boot")).expect("boot");
         if let Some(r) = record {
             let p = t.path().join("mnt/etc/simurvan/esp");
             std::fs::create_dir_all(p.parent().expect("parent")).expect("etc");
@@ -603,6 +661,180 @@ mod tests {
         (r, m.exec.seen())
     }
 
+    fn mount_sent(seen: &[String], args: &str) -> bool {
+        let prefix = format!("mount --no-canonicalize --internal-only --no-mtab {args} /proc/");
+        seen.iter()
+            .any(|c| c.starts_with(&prefix) && c.ends_with("/."))
+    }
+
+    #[test]
+    fn symlink_mount_directories_are_refused_before_mounting() {
+        for (link, path, args) in [
+            ("home", "/home", "-o subvol=@home /dev/nvme0n1p6"),
+            ("var", "/var/log", "-o subvol=@log /dev/nvme0n1p6"),
+            ("boot", "/boot", "-t vfat /dev/nvme0n1p5"),
+        ] {
+            let t = tempfile::tempdir().expect("temp dir");
+            let root = t.path().join("mnt");
+            let outside = t.path().join("outside");
+            std::fs::create_dir(&root).expect("root");
+            std::fs::create_dir(&outside).expect("outside");
+            std::os::unix::fs::symlink(&outside, root.join(link)).expect("symlink");
+            let mut f = parse(LSBLK).expect("fixture").remove(0);
+            f.encrypted = false;
+            let m = Machine {
+                root: t.path().to_owned(),
+                exec: Script::default().lenient(),
+                arch: simurvan_system::Arch::X86_64,
+            };
+            let r = open(&m, &f, "");
+            assert!(r.is_err_and(|e| e.starts_with(&format!("open mount directory {path}:"))));
+            let seen = m.exec.seen();
+            assert!(
+                !seen
+                    .iter()
+                    .any(|c| c.starts_with("mount ") && c.contains(args)),
+                "{seen:#?}"
+            );
+            if link == "boot" {
+                assert!(mount_sent(&seen, "-o subvol=@pkg /dev/nvme0n1p6"));
+            }
+            assert!(seen.contains(&"umount -R /mnt".to_owned()), "{seen:#?}");
+            assert_eq!(outside.read_dir().expect("outside").count(), 0);
+        }
+    }
+
+    /// The mount target names the directory that was checked, even when
+    /// its name is taken by a symlink afterwards: what goes through the
+    /// path lands in the pinned directory, never where the link points.
+    #[test]
+    fn the_pinned_target_follows_the_checked_directory_not_its_name() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let root = t.path().join("mnt");
+        let outside = t.path().join("outside");
+        std::fs::create_dir_all(root.join("var/log")).expect("var/log");
+        std::fs::create_dir(&outside).expect("outside");
+        let fd = open_dir(&root, DIR_FLAGS | OFlags::NOFOLLOW, Mode::empty()).expect("root");
+        let log = mount_dir(&fd, "/var/log", false).expect("var/log");
+        std::fs::rename(root.join("var"), root.join("moved")).expect("rename");
+        std::os::unix::fs::symlink(&outside, root.join("var")).expect("symlink");
+        std::fs::write(format!("{}/probe", pinned(&log)), "x").expect("write through");
+        assert!(root.join("moved/log/probe").exists());
+        assert_eq!(outside.read_dir().expect("outside").count(), 0);
+        // A symlink later in the path is refused the same way.
+        assert_eq!(
+            mount_dir(&fd, "/var/log", true).map(drop),
+            Err(rustix::io::Errno::LOOP)
+        );
+    }
+
+    /// Set in the copy of this test binary that runs inside a user and
+    /// mount namespace of its own (see the test below).
+    const IN_USERNS: &str = "SIMURVAN_RESCUE_IN_USERNS";
+    /// Set by CI where unprivileged user namespaces are known to work: the
+    /// real mount test then fails instead of skipping when it cannot run.
+    const REQUIRE_USERNS: &str = "SIMURVAN_REQUIRE_USERNS";
+    const UNSHARE: [&str; 3] = ["--user", "--map-root-user", "--mount"];
+
+    /// Why a bind mount cannot be made in an unprivileged user and mount
+    /// namespace here, or `None` when it can.
+    fn userns_mounts_refused(t: &std::path::Path) -> Option<String> {
+        let (from, to) = (t.join("probe-from"), t.join("probe-to"));
+        std::fs::create_dir(&from).expect("probe-from");
+        std::fs::create_dir(&to).expect("probe-to");
+        let (from, to) = (from.to_string_lossy(), to.to_string_lossy());
+        let mut args = UNSHARE.to_vec();
+        args.extend(["mount", "--no-canonicalize", "--internal-only"]);
+        args.extend(["--no-mtab", "--bind", &from, &to]);
+        match simurvan_system::System.output("unshare", &args) {
+            Ok(_) => None,
+            Err(e) => Some(e.to_string()),
+        }
+    }
+
+    /// The real thing, not a script: the bind mount goes through
+    /// `mount_at`, the helper `mount_all` mounts every subvolume and the
+    /// EFI partition with, to the pinned `/proc/<pid>/fd/<fd>/.` target,
+    /// after the checked directory's name has been taken by a symlink to
+    /// a directory outside. It lands in the checked directory, and nothing
+    /// lands outside. Run as root in an unprivileged user and mount
+    /// namespace (this test binary again, under `unshare`), so it needs
+    /// no privilege; skipped, saying why, where such namespaces are
+    /// refused (the hosted CI runner's `AppArmor` restriction, a container's
+    /// seccomp profile), unless `SIMURVAN_REQUIRE_USERNS` is set.
+    #[test]
+    fn a_real_mount_lands_in_the_pinned_directory_not_where_its_name_points() {
+        let name =
+            "rescue::tests::a_real_mount_lands_in_the_pinned_directory_not_where_its_name_points";
+        if std::env::var_os(IN_USERNS).is_none() {
+            let t = tempfile::tempdir().expect("temp dir");
+            if let Some(why) = userns_mounts_refused(t.path()) {
+                assert!(
+                    std::env::var_os(REQUIRE_USERNS).is_none(),
+                    "{REQUIRE_USERNS} is set, but a bind mount in a user namespace failed: {why}"
+                );
+                println!("skipped: no bind mount in an unprivileged user namespace here ({why})");
+                return;
+            }
+            let exe = std::env::current_exe().expect("this test binary");
+            let exe = exe.to_string_lossy();
+            let mut args = UNSHARE.to_vec();
+            args.extend([&*exe, "--exact", name, "--nocapture", "--test-threads=1"]);
+            let out = std::process::Command::new("unshare")
+                .args(&args)
+                .env(IN_USERNS, "1")
+                .output()
+                .expect("unshare");
+            let said = format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            assert!(out.status.success(), "{said}");
+            // The copy ran this test, not nothing.
+            assert!(said.contains("1 passed"), "{said}");
+            return;
+        }
+
+        let t = tempfile::tempdir().expect("temp dir");
+        let root = t.path().join("mnt");
+        let outside = t.path().join("outside");
+        let from = t.path().join("subvolume");
+        std::fs::create_dir_all(root.join("var/log")).expect("var/log");
+        // What the swapped name leads to has a log of its own, so a mount
+        // by name would succeed there.
+        std::fs::create_dir_all(outside.join("log")).expect("outside/log");
+        std::fs::create_dir(&from).expect("subvolume");
+        std::fs::write(from.join("marker"), "x").expect("marker");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: simurvan_system::System,
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let fd = open_dir(&root, DIR_FLAGS | OFlags::NOFOLLOW, Mode::empty()).expect("root");
+        let log = mount_dir(&fd, "/var/log", false).expect("var/log");
+        // The name is swapped for a symlink to a directory outside after
+        // the check and before the mount.
+        std::fs::rename(root.join("var"), root.join("moved")).expect("rename");
+        std::os::unix::fs::symlink(&outside, root.join("var")).expect("symlink");
+        let from_arg = from.to_string_lossy();
+        mount_at(&m, &["--bind", &from_arg], &log).expect("mount through the pinned target");
+
+        assert!(root.join("moved/log/marker").exists());
+        assert_eq!(outside.join("log").read_dir().expect("outside").count(), 0);
+        let mountinfo = std::fs::read_to_string("/proc/self/mountinfo").expect("mountinfo");
+        let at = root.join("moved/log");
+        let at = at.to_string_lossy();
+        let points: Vec<&str> = mountinfo
+            .lines()
+            .filter_map(|l| l.split(' ').nth(4))
+            .collect();
+        assert!(points.contains(&&*at), "{mountinfo}");
+        let away = outside.join("log");
+        let away = away.to_string_lossy();
+        assert!(!points.contains(&&*away), "{mountinfo}");
+    }
+
     /// Audit IC-4: the second install's repair mounts its own ESP (as its
     /// root records it), never the first install's, which comes first on
     /// the disk.
@@ -610,10 +842,7 @@ mod tests {
     fn a_second_install_on_the_disk_is_paired_with_its_own_efi_partition() {
         let (r, seen) = open_second(Some("77777777-7777-4777-8777-777777777777\n"));
         assert!(r.is_ok(), "{r:?}");
-        assert!(
-            seen.contains(&"mount /dev/nvme0n1p7 /mnt/boot".to_owned()),
-            "{seen:#?}"
-        );
+        assert!(mount_sent(&seen, "-t vfat /dev/nvme0n1p7"), "{seen:#?}");
         assert!(
             !seen.iter().any(|c| c.contains("/dev/nvme0n1p5")),
             "{seen:#?}"
@@ -625,7 +854,7 @@ mod tests {
                 .as_str(),
         ));
         assert!(r.is_ok(), "{r:?}");
-        assert!(seen.contains(&"mount /dev/nvme0n1p7 /mnt/boot".to_owned()));
+        assert!(mount_sent(&seen, "-t vfat /dev/nvme0n1p7"));
     }
 
     /// Audit IC-4: two "Simurvan EFI" partitions and no record of which is
@@ -638,7 +867,11 @@ mod tests {
                 .is_err_and(|e| e.contains("/dev/nvme0n1p5") && e.contains("/dev/nvme0n1p7")),
             "{r:?}"
         );
-        assert!(!seen.iter().any(|c| c.ends_with("/mnt/boot")), "{seen:#?}");
+        assert!(
+            !mount_sent(&seen, "-t vfat /dev/nvme0n1p5")
+                && !mount_sent(&seen, "-t vfat /dev/nvme0n1p7"),
+            "{seen:#?}"
+        );
         assert!(seen.contains(&"umount -R /mnt".to_owned()), "{seen:#?}");
     }
 
@@ -650,7 +883,8 @@ mod tests {
             let (r, seen) = open_second(Some(record));
             assert!(r.is_err(), "{record:?}: {r:?}");
             assert!(
-                !seen.iter().any(|c| c.ends_with("/mnt/boot")),
+                !mount_sent(&seen, "-t vfat /dev/nvme0n1p5")
+                    && !mount_sent(&seen, "-t vfat /dev/nvme0n1p7"),
                 "{record:?}: {seen:#?}"
             );
         }
@@ -697,6 +931,7 @@ mod tests {
     #[test]
     fn opens_mounts_runs_and_closes() {
         let t = tempfile::tempdir().expect("temp dir");
+        std::fs::create_dir_all(t.path().join("mnt/boot")).expect("boot");
         let f = parse(LSBLK).expect("fixture").remove(0);
         let m = Machine {
             root: t.path().to_owned(),
@@ -713,10 +948,11 @@ mod tests {
         assert!(!seen.iter().any(|c| c.contains("secret words")));
         assert!(!t.path().join("run/simurvan/rescue-key").exists());
         assert!(seen.contains(&"mount -o subvol=@ /dev/mapper/simurvan-rescue /mnt".to_owned()));
-        assert!(seen.contains(
-            &"mount -o subvol=@snapshots /dev/mapper/simurvan-rescue /mnt/.snapshots".to_owned()
+        assert!(mount_sent(
+            &seen,
+            "-o subvol=@snapshots /dev/mapper/simurvan-rescue"
         ));
-        assert!(seen.contains(&"mount /dev/nvme0n1p5 /mnt/boot".to_owned()));
+        assert!(mount_sent(&seen, "-t vfat /dev/nvme0n1p5"));
         // The installed system's menu and both copies of Limine, as its
         // own tools find them.
         for (rel, body) in [
@@ -986,6 +1222,7 @@ mod tests {
     #[test]
     fn an_earlier_unlock_still_open_is_closed_first() {
         let t = tempfile::tempdir().expect("temp dir");
+        std::fs::create_dir_all(t.path().join("mnt/boot")).expect("boot");
         let f = parse(LSBLK).expect("fixture").remove(0);
         let mapper = t.path().join("dev/mapper/simurvan-rescue");
         std::fs::create_dir_all(mapper.parent().expect("parent")).expect("dev/mapper");
@@ -1116,7 +1353,7 @@ mod tests {
             r.as_ref().is_err_and(|e| e.contains("still in use")),
             "{r:?}"
         );
-        assert!(m.exec.seen().iter().any(|c| c == "umount -R -l /mnt"));
+        assert!(m.exec.seen().iter().any(|c| c == "umount -l /mnt"));
     }
 
     #[test]
