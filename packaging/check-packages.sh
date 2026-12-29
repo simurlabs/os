@@ -5,8 +5,8 @@
 #   packaging/check-packages.sh CHANNEL PACKAGE...
 #
 # - the file's name is PKGNAME-PKGVER-ARCH.pkg.tar.* of its own .PKGINFO,
-#   and every line of that .PKGINFO is makepkg's `key = value` (or a
-#   comment): repo-add names the database entry by .PKGINFO, so every check
+#   and every .PKGINFO field is a supported makepkg `key = value`:
+#   repo-add names the database entry by .PKGINFO, so every check
 #   that goes by the file name (this one, the nonfree split, the keyring
 #   check, the hardware kernels' verify.sh) holds for the name installs see;
 # - PKGNAME is one this checkout's recipes build (pkgname of
@@ -22,7 +22,7 @@
 # that made the packages ran upstream code as an account that could add
 # files to out/. PUBLISH_RECIPES is a directory of recipes to take the
 # names from instead of packaging/ (tests/publish_github_test.sh). Needs
-# bsdtar or GNU tar with zstd, and what check-keyring-package.sh needs for
+# bsdtar with zstd, and what check-keyring-package.sh needs for
 # a keyring.
 
 set -Eeuo pipefail
@@ -31,6 +31,8 @@ shopt -s inherit_errexit
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=repo.conf
 source "$HERE/repo.conf"
+# shellcheck source=pkginfo.sh
+source "$HERE/pkginfo.sh"
 die() { printf 'check-packages: %s\n' "$*" >&2; exit 1; }
 
 CHANNEL=${1:?CHANNEL}
@@ -59,13 +61,7 @@ field() { # field KEY: the value of the one line KEY = VALUE of $info ($b's .PKG
 for p in "$@"; do
     b=$(basename -- "$p")
     [[ -f $p && ! -L $p ]] || die "$b: not a package file"
-    info=$(bsdtar -xOf "$p" .PKGINFO 2>/dev/null || tar -xOf "$p" .PKGINFO 2>/dev/null) || die "$b: no .PKGINFO"
-    # repo-add reads each line as `IFS=' =' read -r key value` and keeps the
-    # last value of a key (libalpm trims too): take only makepkg's own
-    # "key = value" form, so both read every line alike (audit RV-CI-1).
-    if odd=$(grep -nvE '^(#.*|[a-z0-9_]+ = .*)?$' <<<"$info"); then
-        die "$b: its .PKGINFO has a line repo-add would read otherwise: ${odd%%$'\n'*}"
-    fi
+    info=$(read_pkginfo "$p")
     n=$(field pkgname)
     v=$(field pkgver)
     a=$(field arch)

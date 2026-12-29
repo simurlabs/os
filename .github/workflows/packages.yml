@@ -158,8 +158,8 @@ jobs:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - run: bash packaging/use-snapshot.sh
-      # diffutils: cmp and diff, which check-keyring-package.sh runs.
-      - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl diffutils && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl diffutils
+      # check-keyring-package.sh uses cmp, Python and zstd.
+      - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl diffutils python zstd && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl diffutils python zstd
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.build.outputs.published != 'true'
         with:
@@ -285,6 +285,8 @@ jobs:
       # word of a job that ran upstream code.
       - name: Check the set
         run: bash packaging/nonfree.sh verify out/*.pkg.tar.zst
+      - name: Check package metadata before importing the key
+        run: bash packaging/check-packages.sh testing-nonfree out/*.pkg.tar.zst
       - name: Import the signing key
         env:
           KEY: ${{ secrets.REPO_SIGNING_SUBKEY }}
@@ -416,8 +418,8 @@ jobs:
           persist-credentials: false
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - run: bash packaging/use-snapshot.sh
-      # diffutils: cmp and diff, which check-keyring-package.sh runs.
-      - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl diffutils && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl diffutils
+      # check-keyring-package.sh uses cmp, Python and zstd.
+      - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl diffutils python zstd && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl diffutils python zstd
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: hardware-kernel-*

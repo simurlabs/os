@@ -44,7 +44,7 @@
 # - each publish job checks the packages a build handed on before its key
 #   is imported (packaging/check-packages.sh, audit RV-CI-1).
 #
-# Needs bash, python3 with PyYAML, gpg, zstd, cmp.
+# Needs bash, python3 with PyYAML, gpg, zstd, bsdtar, cmp.
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -296,7 +296,7 @@ PY
 # the key is imported: its file name is what its .PKGINFO says, its name
 # one this checkout builds, and a simurvan-keyring this checkout's,
 # whatever the file is called (audit RX-CI-3, RV-CI-1).
-for jf in packages.yml:publish packages.yml:hardware-kernels-publish packages-aarch64.yml:publish; do
+for jf in packages.yml:publish packages.yml:nonfree packages.yml:hardware-kernels-publish packages-aarch64.yml:publish; do
     python3 - "$ROOT/.github/workflows/${jf%%:*}" "${jf#*:}" >"$W/check-${jf/:/-}.sh" <<'PY'
 import sys, yaml
 steps = yaml.safe_load(open(sys.argv[1]))["jobs"][sys.argv[2]]["steps"]
@@ -317,7 +317,7 @@ case_() {
     [[ -z ${6:-} ]] || printf '%s\n' "$6" >>"$s/.PKGINFO"
     tar -C "$s" -cf - .PKGINFO | zstd -q -f -o "$d/out/$2"
 }
-case_ good simurvan-snapshot-1-1-any.pkg.tar.zst simurvan-snapshot 1-1 any
+case_ good simurvan-snapshot-1-1-any.pkg.tar.zst simurvan-snapshot 1-1 any $'xdata = pkgtype=pkg\ndepend = bash>=5\ndepend = coreutils'
 case_ forged "simurvan-keyring-$KRV-any.pkg.tar.zst" simurvan-keyring "$KRV" any
 case_ renamed zz-1-1-any.pkg.tar.zst simurvan-keyring 999-1 any
 case_ headers linux-t2-headers-7.3.6.arch1-1-x86_64.pkg.tar.zst simurvan-keyring 999-1 any
@@ -325,6 +325,7 @@ case_ stranger stranger-1-1-any.pkg.tar.zst stranger 1-1 any
 # repo-add reads either line as pkgname, the last one winning.
 case_ splitname simurvan-snapshot-1-1-any.pkg.tar.zst simurvan-snapshot 1-1 any pkgname=simurvan-keyring
 case_ spaced simurvan-snapshot-1-1-any.pkg.tar.zst simurvan-snapshot 1-1 any 'pkgname  =  simurvan-keyring'
+case_ reserved simurvan-snapshot-1-1-any.pkg.tar.zst simurvan-snapshot 1-1 any '_depends = inert'
 # stops CASE STEP PATTERN: STEP fails in $W/case-CASE, saying PATTERN
 stops() { ! (cd "$W/case-$1" && sh -e "$W/check-$2.sh") >"$W/stop-$1-$2.out" 2>&1 && grep -Eq -- "$3" "$W/stop-$1-$2.out"; }
 for jf in packages.yml-publish packages.yml-hardware-kernels-publish packages-aarch64.yml-publish; do
@@ -336,7 +337,17 @@ for jf in packages.yml-publish packages.yml-hardware-kernels-publish packages-aa
     check "$jf: a package this checkout does not build stops the publish" stops stranger "$jf" 'stranger is not a package this checkout'
     check "$jf: a second pkgname written key=value stops the publish" stops splitname "$jf" 'simurvan-snapshot-1-1-any\.pkg\.tar\.zst: its \.PKGINFO has a line repo-add would read otherwise: 4:pkgname=simurvan-keyring'
     check "$jf: ... and one with other spacing" stops spaced "$jf" 'repo-add would read otherwise: 4:pkgname  =  simurvan-keyring'
+    check "$jf: an internal field stops the publish" stops reserved "$jf" 'unsupported field: 4:_depends'
 done
+# The nonfree publish checks against NONFREE_PACKAGES (testing-nonfree).
+case_ nfgood nvidia-580xx-1-1-x86_64.pkg.tar.zst nvidia-580xx 1-1 x86_64 $'xdata = pkgtype=pkg\ndepend = linux'
+case_ nffree simurvan-snapshot-1-1-any.pkg.tar.zst simurvan-snapshot 1-1 any
+case_ nfreserved nvidia-580xx-1-1-x86_64.pkg.tar.zst nvidia-580xx 1-1 x86_64 '_depends = inert'
+if [[ -s $W/check-packages.yml-nonfree.sh ]]; then
+    check "packages.yml-nonfree: nonfree packages that are what they say go on" bash -c "cd '$W/case-nfgood' && sh -e '$W/check-packages.yml-nonfree.sh'"
+    check "packages.yml-nonfree: a free package stops the nonfree publish" stops nffree packages.yml-nonfree 'simurvan-snapshot is not a package'
+    check "packages.yml-nonfree: an internal field stops the publish" stops nfreserved packages.yml-nonfree 'unsupported field: 4:_depends'
+fi
 
 check "Packages (aarch64) builds on pull requests with no key; only main's publish job signs" python3 - "$ROOT/.github/workflows/packages-aarch64.yml" <<'PY'
 import sys, yaml
@@ -477,7 +488,7 @@ for word in ("build-packages.sh", "makepkg", "cargo", "iso/build.sh", "mkarchiso
     assert word not in srun, f"the sign job runs {word}"
 at = lambda w: next(i for i, r in enumerate(runs) if w in r)
 inst = runs[at("pacman-fetch.sh")]
-assert all(p in inst.split() for p in ("diffutils", "gnupg", "zstd", "curl", "jq")), f"the sign job does not install what check-keyring-package.sh and key-transition.sh run (cmp/diff: diffutils): {inst}"
+assert all(p in inst.split() for p in ("diffutils", "gnupg", "python", "zstd", "curl", "jq")), f"the sign job does not install what check-keyring-package.sh and key-transition.sh run (cmp: diffutils): {inst}"
 assert at("check-keyring-package.sh") < at("import-signing-key.sh") < at("key-transition.sh"), "the keyring is not checked before the old key is imported and used"
 assert "container" in s and "privileged" not in yaml.safe_dump(s.get("container")), s.get("container")
 PY

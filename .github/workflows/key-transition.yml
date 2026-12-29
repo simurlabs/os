@@ -62,8 +62,7 @@ jobs:
     # alone names (tests/signing_isolation_test.sh). The environment of its
     # own (main only, reviewer itscallssh) holds the job until the reviewer
     # approves; the secret stays where it is (docs/ORGANIZATION.md).
-    # check-keyring-package.sh needs cmp and diff: diffutils, which the base
-    # image lacks.
+    # check-keyring-package.sh uses cmp, Python and zstd.
     environment: key-transition
     # A writer of the package repository like Packages' publish jobs and
     # Promote: one at a time, queued, never cancelled (audit SH-15).
@@ -80,7 +79,7 @@ jobs:
         with:
           persist-credentials: false
       - run: bash packaging/use-snapshot.sh
-      - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl zstd diffutils && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl zstd diffutils
+      - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl zstd diffutils python && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl zstd diffutils python
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: transition-keyring
