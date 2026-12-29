@@ -795,6 +795,51 @@ mod tests {
     }
 
     #[test]
+    fn steam_takes_the_machines_own_32_bit_vulkan_driver_never_pacmans_pick() {
+        // Steam needs lib32-vulkan-driver (ADR 0365): the machine's own
+        // 32-bit Vulkan driver, there already or added with drivers32;
+        // where there is none, adding it is refused with the reason and
+        // pacman is never left to choose a provider.
+        let c = Catalog::parse(CATALOG).expect("apps.json");
+        assert!(
+            c.find("steam")
+                .expect("steam")
+                .needs
+                .contains(&VULKAN32.to_owned())
+        );
+        let p = plan_add(
+            &c,
+            &ids(&["steam"]),
+            &set(&["mesa", "vulkan-radeon"]),
+            Arch::X86_64,
+        )
+        .expect("plan");
+        assert!(p.install.contains(&"lib32-vulkan-radeon".to_owned()));
+        let have = set(&["mesa", "lib32-mesa", "vulkan-intel", "lib32-vulkan-intel"]);
+        assert!(plan_add(&c, &ids(&["steam"]), &have, Arch::X86_64).is_ok());
+        // The NVIDIA 580 driver has no 32-bit part yet.
+        let legacy = set(&["mesa", "nvidia-580xx-utils"]);
+        let e = plan_add(&c, &ids(&["steam"]), &legacy, Arch::X86_64).unwrap_err();
+        assert!(e.contains("NVIDIA 580") && e.contains("32-bit"), "{e}");
+        // No Vulkan driver of its own at all: refused, said plainly.
+        let e = plan_add(&c, &ids(&["wine", "steam"]), &set(&["mesa"]), Arch::X86_64).unwrap_err();
+        assert!(e.contains("Steam") && e.contains("Vulkan"), "{e}");
+        // Wine needs no Vulkan driver: still added there.
+        let p = plan_add(&c, &ids(&["wine"]), &legacy, Arch::X86_64).expect("plan");
+        assert_eq!(p.install[0], "lib32-mesa");
+        // A need is only one there is, and vulkan32 runs 32-bit programs.
+        let base = r#"{"sections":[{"id":"s","title":"S","icon":"code"}],"apps":[APPS]}"#;
+        let one = r#"{"id":"a","title":"A","icon":"glyph:a","section":"s","about":"","needs":["drivers32","vulkan32"],"packages":["x"]}"#;
+        assert!(
+            Catalog::parse(&base.replace("APPS", one))
+                .unwrap_err()
+                .contains("x86_64 only")
+        );
+        let fine = one.replace("\"packages\"", "\"arch\":[\"x86_64\"],\"packages\"");
+        assert!(Catalog::parse(&base.replace("APPS", &fine)).is_ok());
+    }
+
+    #[test]
     fn drivers32_follow_the_machines_own_64_bit_drivers() {
         let d = drivers32(&set(&["mesa", "vulkan-radeon"]));
         assert_eq!(d.packages, ids(&["lib32-mesa", "lib32-vulkan-radeon"]));
@@ -884,7 +929,23 @@ mod tests {
             .filter(|a| a.packages.iter().any(|p| p == "qt6ct"))
             .map(|a| a.id.as_str())
             .collect();
-        assert_eq!(qt, ["qutebrowser", "krita", "obs", "kdenlive", "telegram"]);
+        // Games' Qt 6 apps too (Prism Launcher, RetroArch, Dolphin, and
+        // GOverlay through qt6pas); mGBA is Qt 5, which qt6ct does not
+        // theme (ADR 0365).
+        assert_eq!(
+            qt,
+            [
+                "qutebrowser",
+                "krita",
+                "obs",
+                "kdenlive",
+                "telegram",
+                "prismlauncher",
+                "retroarch",
+                "dolphin",
+                "goverlay"
+            ]
+        );
         let have = set(&["krita", "obs-studio", "qt6ct"]);
         let gone = plan_remove(&c, &ids(&["krita"]), &have, &BTreeSet::new()).expect("plan");
         assert_eq!(gone, ids(&["krita"]));

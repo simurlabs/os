@@ -119,11 +119,13 @@ ok("Games' apps sit under Launchers, Emulators and Tools, in that order", groups
 ids = [a["id"] for a in games]
 ok("Games has Steam, Heroic, Lutris, Prism Launcher, RetroArch, Dolphin, PPSSPP and Wine", all(i in ids for i in ("steam", "heroic", "lutris", "prismlauncher", "retroarch", "dolphin", "ppsspp", "wine")))
 ok("a game that runs 32-bit programs asks for the 32-bit graphics drivers", all("drivers32" in a.get("needs", []) for a in games if a["id"] in ("steam", "lutris", "wine")))
-ok("an app with drivers32 or a lib32 package is for x86_64 only (aarch64 has no multilib)", all(a.get("arch") == ["x86_64"] for a in apps if "drivers32" in a.get("needs", []) or any(p.startswith("lib32-") for p in a["packages"])))
-ok("only drivers32 is a need", all(set(a.get("needs", [])) <= {"drivers32"} for a in apps))
+ok("an app with drivers32, vulkan32 or a lib32 package is for x86_64 only (aarch64 has no multilib)", all(a.get("arch") == ["x86_64"] for a in apps if a.get("needs") or any(p.startswith("lib32-") for p in a["packages"])))
+ok("only drivers32 and vulkan32 are needs", all(set(a.get("needs", [])) <= {"drivers32", "vulkan32"} for a in apps))
 ok("DuckStation (not redistributable) is left out", "duckstation" not in ids)
 ok("the page draws the small heads of a section", 'kind: "head", text: a.group' in view or "kind: \"head\", text: g" in view)
-ok("the page says once what the first game adds", "Installs.drivers32" in view and "The first game also adds 32-bit graphics drivers for your " in view)
+ok("the page says once what the first game adds", "Installs.drivers32" in view and "The first game also adds 32-bit graphics drivers" in view)
+ok("the line shows whenever a driver package is added, named graphics or not (lib32-mesa alone, NVIDIA 580)", "drivers32.packages.length > 0" in view and 'root.graphics32 !== "" ? " for your " + root.graphics32 : ""' in view)
+ok("Steam asks for the machine's own 32-bit Vulkan driver (vulkan32)", any(a["id"] == "steam" and "vulkan32" in a.get("needs", []) for a in apps))
 ok("the rail opens a gap above the first section apart", "info.apart" in view)
 
 svc = rd("shell/services/Installs.qml")
