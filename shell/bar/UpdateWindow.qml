@@ -7,15 +7,19 @@ import qs.services
 import qs.components
 import "../services/UpdateLogic.js" as Fmt
 
-// The update's own window (ADR 0338), a square in the middle of the screen
-// in use, opened by Update now. The answer at a glance first: how many
-// packages and how big the download is, then what kind of change each is.
-// Below, every package in its group (upgraded, new, leaving) with its
-// versions and size, ticked off as it is installed. At the foot, what to
-// do now: Update; while it runs, the step, a bar for how far and the
-// steps; at the end, Restart now or Later only when the new system needs a
-// restart, else Close. Esc closes it; an update going on keeps going, and
-// the Updates panel still shows it.
+// The update's own window (ADR 0338, larger and clearer in ADR 0369), in
+// the middle of the screen in use, opened by Update now. Its name alone at
+// the top; then three numbers (download speed, the size left of the
+// whole, packages done of all) and one accent bar under them for the
+// whole update: the window's one light. Below, one row per package: its
+// name, its version change muted after it, and on the right its bytes with
+// a thin neutral bar while it downloads, a tick once done, its size alone
+// while it waits; while installing, Installed, Installing or Waiting. The
+// package moving most is the lit row. A lost connection replaces the
+// numbers with one mark and two lines, and offers Update again. At the end
+// Up to date, or Restart now and Later when the new system needs a
+// restart. Escape closes it (an update going on keeps going, and the
+// Updates panel still shows it); Enter presses the default button.
 PanelWindow {
     id: win
     required property var modelData
@@ -23,8 +27,7 @@ PanelWindow {
 
     readonly property bool onThisScreen: !Hyprland.focusedMonitor || Hyprland.focusedMonitor.name === modelData.name
     readonly property bool shown: Updates.windowOpen && onThisScreen
-    // A square, as large as reads well, never past the screen.
-    readonly property real side: Math.round(Math.min(640, (modelData ? modelData.height : 800) * 0.8, (modelData ? modelData.width : 800) * 0.92))
+    readonly property var size: Fmt.windowSize(modelData ? modelData.width : 800, modelData ? modelData.height : 800)
 
     WlrLayershell.namespace: "simurvan-update"
     WlrLayershell.layer: WlrLayer.Overlay
@@ -43,23 +46,129 @@ PanelWindow {
     // focus moves to the one that is there (review on #397).
     onPhaseChanged: if (shown)
         Qt.callLater(() => win.first().forceActiveFocus())
+    onViewChanged: if (shown)
+        Qt.callLater(() => win.first().forceActiveFocus())
+    // The default button: what Enter presses.
     function first() {
         if (restartNow.visible)
             return restartNow;
+        if (againButton.visible)
+            return againButton;
         if (startButton.visible)
             return startButton;
         return closeButton;
     }
 
-    readonly property var upgrades: Updates.packages.filter(p => !p.added && !p.dropped)
-    readonly property var added: Updates.packages.filter(p => p.added).concat(Updates.also.map(a => ({
+    readonly property var also: Updates.also.map(a => ({
                 name: a.name,
                 size: a.size,
                 along: true
-            })))
-    readonly property var leaving: Updates.packages.filter(p => p.dropped)
+            }))
     readonly property int count: Updates.packages.length + Updates.also.length
     readonly property string phase: Updates.updating ? "running" : Updates.finished ? (Updates.runReboot !== "" || (Updates.restart && Updates.rebootWhy === "desktop") ? "restart" : "done") : "ready"
+    // What the window shows: ready, downloading, installing, offline,
+    // elsewhere (an update started outside it runs) or done.
+    readonly property string view: Fmt.windowState({
+        updating: Updates.updating,
+        finished: Updates.finished,
+        step: Updates.step,
+        error: Updates.error,
+        elsewhere: Updates.elsewhere
+    })
+    readonly property var rows: Updates.queue.length > 0 || win.phase !== "ready" ? Fmt.runList(Updates.queue, Updates.packages) : Updates.packages.concat(win.also)
+    // The whole download: the queue's sizes once known, else the check's.
+    readonly property real total: Updates.queue.length > 0 ? Updates.queue.reduce((a, x) => a + (Number(x.size) || 0), 0) : Updates.download
+    readonly property int installedCount: Object.keys(Updates.installed).length
+    // The package installing now: the first not done, while pacman installs.
+    readonly property string current: {
+        if (win.view !== "installing" || Updates.step !== "install" || Updates.phase !== "install")
+            return "";
+        for (const r of win.rows)
+            if (Updates.installed[r.name] !== true && !r.dropped)
+                return r.name;
+        return "";
+    }
+    // The three numbers (or fewer), big, each with its word under it.
+    readonly property var numbers: {
+        switch (win.view) {
+        case "downloading":
+            if (Updates.step !== "download")
+                return [
+                    {
+                        big: Fmt.stepTitle(Updates.step),
+                        small: win.total > 0 ? Fmt.leftOf(win.total) : ""
+                    }
+                ];
+            return [
+                {
+                    big: Fmt.speedText(Updates.speed),
+                    small: "Download speed"
+                },
+                {
+                    big: Fmt.bytesFine(Math.max(0, Updates.stepTotal - Updates.stepDone)),
+                    small: Fmt.leftOf(Updates.stepTotal)
+                },
+                {
+                    big: Fmt.countOf(Fmt.downloadedCount(Updates.queue, Updates.got), Updates.queue.length),
+                    small: "Packages downloaded"
+                }
+            ];
+        case "installing":
+            return [
+                {
+                    big: Updates.step === "install" ? Fmt.installTitle(Updates.phase) : Fmt.stepTitle(Updates.step),
+                    small: win.total > 0 ? "Downloaded " + Fmt.bytesFine(win.total) : ""
+                },
+                {
+                    big: Fmt.countOf(win.installedCount, Updates.stepTotal > 0 && Updates.step === "install" ? Updates.stepTotal : win.rows.length),
+                    small: "Packages installed"
+                }
+            ];
+        case "done":
+            return [
+                {
+                    big: "Up to date",
+                    small: Fmt.doneLine(win.rows.length, win.total)
+                }
+            ];
+        case "elsewhere":
+            return [
+                {
+                    big: "Updating elsewhere",
+                    small: "Another update is running (process " + Updates.elsewherePid + "); it goes on if you close this."
+                }
+            ];
+        case "ready":
+            return win.count === 0 ? [
+                {
+                    big: Updates.checked ? "Up to date" : "Checking for updates",
+                    small: ""
+                }
+            ] : [
+                {
+                    big: String(win.count),
+                    small: win.count === 1 ? "Package" : "Packages"
+                },
+                {
+                    big: Fmt.bytesFine(win.total),
+                    small: "To download"
+                }
+            ].filter(n => n.small !== "To download" || win.total > 0);
+        default:
+            return [];
+        }
+    }
+    // How far the whole update is, for the one light; -1 while it moves
+    // with no count (the lists, the snapshot, the check).
+    readonly property real far: {
+        if (win.view === "done")
+            return 1;
+        if (win.view === "downloading")
+            return Updates.step === "download" && Updates.stepTotal > 0 ? Fmt.fraction(Updates.stepDone, Updates.stepTotal) : -1;
+        if (win.view === "installing")
+            return Updates.step === "install" && Updates.stepTotal > 0 ? Fmt.fraction(win.installedCount, Updates.stepTotal) : -1;
+        return 0;
+    }
 
     // The desktop, dimmed: one thing to look at.
     Rectangle {
@@ -74,435 +183,253 @@ PanelWindow {
     Card {
         id: card
         anchors.centerIn: parent
-        width: win.side
-        height: win.side
-        frame: true
+        width: win.size.width
+        height: win.size.height
         // Clicks on the card stay on it.
         MouseArea {
             anchors.fill: parent
         }
+        // Its edge: 1 px, the theme's own border, never the accent.
+        Rectangle {
+            anchors.fill: parent
+            color: "transparent"
+            radius: card.radius
+            border.width: 1
+            border.color: Theme.border
+        }
 
         FocusScope {
             anchors.fill: parent
-            anchors.margins: 24
+            anchors.margins: 32
             focus: true
             Keys.onEscapePressed: Updates.closeWindow()
+            Keys.onReturnPressed: win.first().clicked(false)
+            Keys.onEnterPressed: win.first().clicked(false)
 
             ColumnLayout {
                 anchors.fill: parent
-                spacing: 14
+                spacing: 0
 
-                // The window's name, and a way out.
-                RowLayout {
-                    Layout.fillWidth: true
-                    spacing: 12
-                    // The mark alone, in the theme's accent (Saman 2026-12-27).
-                    Icon {
-                        Layout.alignment: Qt.AlignVCenter
-                        name: "refresh"
-                        size: 24
-                        color: Theme.accent
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 0
-                        Label {
-                            text: "System update"
-                            strong: true
-                            font.pixelSize: Math.round(17 * Appearance.textScale)
-                        }
-                        Label {
-                            text: win.phase === "running" ? "A snapshot is taken first; nothing is lost if it stops" : Updates.checked ? "Checked at " + Qt.formatTime(Updates.checkedAt, "HH:mm") : "Checking for updates"
-                            small: true
-                            color: Theme.muted
-                            elide: Text.ElideRight
-                            Layout.fillWidth: true
-                        }
-                    }
-                    IconButton {
-                        name: "x"
-                        label: "Close"
-                        onClicked: Updates.closeWindow()
-                    }
+                // The window's name, alone.
+                Label {
+                    text: "System update"
+                    strong: true
+                    font.pixelSize: Math.round(16 * Appearance.textScale)
                 }
 
-                // The answer at a glance: how many, and how big.
+                // The numbers.
                 RowLayout {
+                    id: numbersRow
                     Layout.fillWidth: true
-                    Layout.topMargin: 4
-                    spacing: 16
-                    ColumnLayout {
-                        spacing: 0
-                        Label {
-                            text: win.count
-                            font.pixelSize: Math.round(44 * Appearance.textScale)
-                            font.weight: Font.DemiBold
-                            font.features: {
-                                "tnum": 1
-                            }
-                        }
-                        Label {
-                            text: win.count === 1 ? "package" : "packages"
-                            small: true
-                            color: Theme.muted
-                        }
-                    }
-                    Item {
-                        Layout.fillWidth: true
-                    }
-                    ColumnLayout {
-                        spacing: 0
-                        visible: Fmt.bytes(Updates.download) !== ""
-                        Label {
-                            Layout.alignment: Qt.AlignRight
-                            text: Fmt.bytes(Updates.download)
-                            font.pixelSize: Math.round(44 * Appearance.textScale)
-                            font.weight: Font.DemiBold
-                            color: Theme.accent
-                            font.features: {
-                                "tnum": 1
-                            }
-                        }
-                        Label {
-                            Layout.alignment: Qt.AlignRight
-                            text: "to download"
-                            small: true
-                            color: Theme.muted
-                        }
-                    }
-                }
-
-                // What kind of change, in counts.
-                Flow {
-                    Layout.fillWidth: true
-                    spacing: 8
+                    Layout.topMargin: 18
+                    visible: win.view !== "offline"
+                    spacing: 0
                     Repeater {
-                        model: [
-                            {
-                                n: win.upgrades.length,
-                                word: "upgraded",
-                                ink: Theme.subtext
-                            },
-                            {
-                                n: win.added.length,
-                                word: "new",
-                                ink: Theme.accent
-                            },
-                            {
-                                n: win.leaving.length,
-                                word: "leaving",
-                                ink: Theme.danger
-                            }
-                        ].filter(c => c.n > 0)
-                        Rectangle {
+                        model: win.numbers
+                        ColumnLayout {
                             required property var modelData
-                            implicitWidth: chipText.implicitWidth + 20
-                            implicitHeight: 26
-                            radius: height / 2
-                            color: Qt.alpha(modelData.ink, 0.12)
+                            required property int index
+                            Layout.preferredWidth: win.numbers.length === 1 ? numbersRow.width : numbersRow.width / 3
+                            Layout.fillWidth: index === win.numbers.length - 1
+                            spacing: 2
                             Label {
-                                id: chipText
-                                anchors.centerIn: parent
-                                text: modelData.n + " " + modelData.word
+                                Layout.fillWidth: true
+                                text: modelData.big
+                                strong: true
+                                font.pixelSize: Math.round(26 * Appearance.textScale)
+                                font.features: {
+                                    "tnum": 1
+                                }
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                visible: text !== ""
+                                text: modelData.small
                                 small: true
-                                color: modelData.ink
+                                color: Theme.muted
                             }
                         }
                     }
                 }
 
-                Hairline {
+                // A lost connection: one mark and two lines.
+                RowLayout {
                     Layout.fillWidth: true
+                    Layout.topMargin: 18
+                    visible: win.view === "offline"
+                    spacing: 16
+                    Icon {
+                        Layout.alignment: Qt.AlignTop
+                        Layout.topMargin: 4
+                        name: "wifi-off"
+                        size: 26
+                        color: Theme.danger
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        Label {
+                            text: "Connection lost"
+                            strong: true
+                            font.pixelSize: Math.round(22 * Appearance.textScale)
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: "Nothing was changed. Update again once you are back online."
+                            color: Theme.subtext
+                        }
+                    }
                 }
 
-                // Every package in its group, ticked off as it is installed.
-                Flickable {
+                // The one light: how far the whole update is.
+                Rectangle {
+                    id: bar
+                    Layout.fillWidth: true
+                    Layout.topMargin: 18
+                    implicitHeight: 3
+                    visible: win.view === "downloading" || win.view === "installing" || win.view === "done"
+                    color: Theme.raised
+                    clip: true
+                    readonly property bool counted: win.far >= 0
+                    onCountedChanged: if (counted)
+                        light.x = 0
+                    Accessible.role: Accessible.ProgressBar
+                    Accessible.name: win.numbers.length > 0 ? win.numbers[0].big : "System update"
+                    Rectangle {
+                        id: light
+                        height: parent.height
+                        width: bar.counted ? parent.width * win.far : parent.width * 0.28
+                        color: Theme.accent
+                        Behavior on width {
+                            NumberAnimation {
+                                duration: Theme.motionSlow
+                                easing.type: Theme.curve
+                            }
+                        }
+                        XAnimator on x {
+                            running: !bar.counted && win.shown && !Theme.reducedMotion
+                            loops: Animation.Infinite
+                            from: -light.width
+                            to: bar.width
+                            duration: 1400
+                            easing.type: Easing.InOutSine
+                        }
+                    }
+                }
+
+                // One row per package.
+                ListView {
                     id: list
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    Layout.topMargin: 16
                     clip: true
-                    contentHeight: groups.implicitHeight
                     boundsBehavior: Flickable.StopAtBounds
-                    ColumnLayout {
-                        id: groups
-                        width: list.width
-                        spacing: 2
-                        // While it runs and after: one list, top to bottom
-                        // in the order pacman downloads (a few at a time,
-                        // the next starting as one ends), each package with
-                        // a bar for its own download, then a tick once it
-                        // is installed.
-                        Repeater {
-                            model: win.phase === "ready" ? [] : Fmt.runList(Updates.queue, Updates.packages)
-                            Item {
-                                id: runRow
-                                required property var modelData
-                                readonly property var st: Fmt.rowState(modelData.size, Updates.got[modelData.name], Updates.installed[modelData.name] === true)
-                                // The row being downloaded or installed stays in view.
-                                onStChanged: if (st.state === "downloading" || (Updates.step === "install" && Updates.stepPackage === modelData.name))
-                                    list.contentY = Math.max(0, Math.min(runRow.y + runRow.height - list.height + 8, list.contentHeight - list.height))
-                                Layout.fillWidth: true
-                                implicitHeight: 36
-                                Item {
-                                    id: runTick
-                                    anchors.left: parent.left
-                                    anchors.top: parent.top
-                                    anchors.topMargin: 6
-                                    width: 14
-                                    height: 14
-                                    Icon {
-                                        anchors.centerIn: parent
-                                        visible: runRow.st.state === "installed"
-                                        name: "check"
-                                        size: 14
-                                        color: Theme.success
-                                    }
-                                    Rectangle {
-                                        anchors.centerIn: parent
-                                        visible: runRow.st.state !== "installed"
-                                        width: 5
-                                        height: 5
-                                        radius: width / 2
-                                        color: runRow.st.state === "waiting" ? Theme.muted : Theme.accent
-                                    }
-                                }
-                                Label {
-                                    id: runName
-                                    anchors.left: runTick.right
-                                    anchors.leftMargin: 10
-                                    anchors.top: parent.top
-                                    anchors.topMargin: 3
-                                    width: Math.min(implicitWidth, parent.width * 0.45)
-                                    text: runRow.modelData.name
-                                    elide: Text.ElideRight
-                                    color: runRow.st.state === "waiting" ? Theme.subtext : Theme.text
-                                }
-                                Label {
-                                    anchors.right: parent.right
-                                    anchors.verticalCenter: runName.verticalCenter
-                                    anchors.left: runName.right
-                                    anchors.leftMargin: 12
-                                    horizontalAlignment: Text.AlignRight
-                                    text: runRow.modelData.dropped ? "leaves" : runRow.st.state === "installed" ? Fmt.change(runRow.modelData) || Fmt.bytes(runRow.modelData.size) : runRow.st.text
-                                    small: true
-                                    elide: Text.ElideLeft
-                                    color: runRow.st.state === "downloading" ? Theme.accent : Theme.muted
-                                    font.features: {
-                                        "tnum": 1
-                                    }
-                                }
-                                // Its own download, under its name.
-                                Rectangle {
-                                    anchors.left: runName.left
-                                    anchors.right: parent.right
-                                    anchors.bottom: parent.bottom
-                                    anchors.bottomMargin: 4
-                                    height: 3
-                                    radius: height / 2
-                                    color: Theme.raised
-                                    // Installed: the tick says it; the bar goes.
-                                    visible: !runRow.modelData.dropped && runRow.st.state !== "installed"
-                                    Rectangle {
-                                        height: parent.height
-                                        radius: parent.radius
-                                        width: parent.width * runRow.st.fraction
-                                        color: runRow.st.state === "downloaded" ? Qt.alpha(Theme.accent, 0.45) : Theme.accent
-                                        Behavior on width {
-                                            NumberAnimation {
-                                                duration: Theme.motionSlow
-                                                easing.type: Theme.curve
-                                            }
-                                        }
-                                    }
-                                }
+                    model: win.rows
+                    // The row moving (downloading most, or installing) stays in view.
+                    readonly property string lit: win.view === "downloading" ? Updates.moving : win.current
+                    onLitChanged: {
+                        for (let i = 0; i < win.rows.length; i++)
+                            if (win.rows[i].name === lit) {
+                                list.positionViewAtIndex(i, ListView.Contain);
+                                return;
                             }
-                        }
-                        Repeater {
-                            model: [
-                                {
-                                    title: "Upgraded",
-                                    rows: win.upgrades
-                                },
-                                {
-                                    title: "New",
-                                    rows: win.added
-                                },
-                                {
-                                    title: "Leaving",
-                                    rows: win.leaving
-                                }
-                            ].filter(g => g.rows.length > 0 && win.phase === "ready")
-                            ColumnLayout {
-                                required property var modelData
-                                Layout.fillWidth: true
-                                spacing: 2
-                                Label {
-                                    Layout.topMargin: 6
-                                    text: modelData.title
-                                    small: true
-                                    strong: true
-                                    color: Theme.subtext
-                                }
-                                Repeater {
-                                    model: modelData.rows
-                                    Item {
-                                        required property var modelData
-                                        readonly property bool ticked: win.phase !== "ready" && Updates.installed[modelData.name] === true
-                                        Layout.fillWidth: true
-                                        implicitHeight: 28
-                                        Item {
-                                            id: tick
-                                            anchors.left: parent.left
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            width: 14
-                                            height: 14
-                                            Icon {
-                                                anchors.centerIn: parent
-                                                visible: tick.parent.ticked
-                                                name: "check"
-                                                size: 14
-                                                color: Theme.success
-                                            }
-                                            Rectangle {
-                                                anchors.centerIn: parent
-                                                visible: !tick.parent.ticked
-                                                width: 5
-                                                height: 5
-                                                radius: width / 2
-                                                color: Theme.muted
-                                            }
-                                        }
-                                        Label {
-                                            id: rowName
-                                            anchors.left: tick.right
-                                            anchors.leftMargin: 10
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            width: Math.min(implicitWidth, parent.width * 0.4)
-                                            text: modelData.name
-                                            elide: Text.ElideRight
-                                            color: Theme.text
-                                        }
-                                        Label {
-                                            anchors.left: rowName.right
-                                            anchors.leftMargin: 12
-                                            anchors.right: rowSize.left
-                                            anchors.rightMargin: 12
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            horizontalAlignment: Text.AlignRight
-                                            text: modelData.along ? "comes along" : modelData.added ? "new" : modelData.dropped ? "leaves" : Fmt.change(modelData)
-                                            small: true
-                                            elide: Text.ElideLeft
-                                            color: Theme.muted
-                                            font.features: {
-                                                "tnum": 1
-                                            }
-                                        }
-                                        Label {
-                                            id: rowSize
-                                            anchors.right: parent.right
-                                            anchors.verticalCenter: parent.verticalCenter
-                                            width: 64
-                                            horizontalAlignment: Text.AlignRight
-                                            text: Fmt.bytes(modelData.size)
-                                            small: true
-                                            color: Theme.muted
-                                            font.features: {
-                                                "tnum": 1
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
                     }
-                }
-
-                Hairline {
-                    Layout.fillWidth: true
-                }
-
-                // While it runs: the step, how far, and the steps.
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    visible: win.phase === "running"
-                    spacing: 8
-                    Accessible.role: Accessible.ProgressBar
-                    Accessible.name: Fmt.stepTitle(Updates.step)
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Label {
-                            Layout.fillWidth: true
-                            text: Fmt.stepTitle(Updates.step) + (Updates.step === "install" && Updates.stepPackage !== "" ? "  " + Updates.stepPackage : "")
-                            strong: true
-                            elide: Text.ElideRight
+                    delegate: Item {
+                        id: row
+                        required property var modelData
+                        readonly property var st: Fmt.rowState(modelData.size, Updates.got[modelData.name], Updates.installed[modelData.name] === true)
+                        readonly property bool ticked: win.phase !== "ready" && Updates.installed[modelData.name] === true
+                        readonly property bool done: row.ticked || (win.view === "downloading" && row.st.state === "downloaded")
+                        readonly property bool waiting: win.view === "downloading" ? row.st.state === "waiting" : win.view === "installing" && !row.ticked && row.modelData.name !== win.current
+                        width: list.width
+                        height: 40
+                        // The lit row: the package moving most.
+                        Rectangle {
+                            anchors.fill: parent
+                            visible: row.modelData.name === list.lit && list.lit !== ""
+                            color: Theme.raised
+                        }
+                        Icon {
+                            id: tick
+                            x: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: row.done
+                            name: "check"
+                            size: 14
+                            color: Theme.success
                         }
                         Label {
-                            text: Fmt.stepCount(Updates.step, Updates.stepDone, Updates.stepTotal)
+                            id: rowName
+                            x: 40
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: Math.min(implicitWidth, row.width * 0.36)
+                            text: row.modelData.name
+                            color: row.waiting ? Theme.subtext : Theme.text
+                        }
+                        // Its version change, muted after the name; a long
+                        // one loses its middle, never wraps.
+                        Label {
+                            anchors.left: rowName.right
+                            anchors.leftMargin: 10
+                            anchors.right: rowEnd.left
+                            anchors.rightMargin: 16
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: Fmt.versions(row.modelData)
                             small: true
                             color: Theme.muted
+                            elide: Text.ElideMiddle
+                            wrapMode: Text.NoWrap
+                            maximumLineCount: 1
                             font.features: {
                                 "tnum": 1
                             }
                         }
-                    }
-                    Rectangle {
-                        id: track
-                        Layout.fillWidth: true
-                        implicitHeight: 8
-                        radius: height / 2
-                        color: Theme.raised
-                        clip: true
-                        readonly property bool counted: Updates.stepTotal > 0 && (Updates.step === "download" || Updates.step === "install")
-                        Rectangle {
-                            visible: track.counted
-                            height: parent.height
-                            radius: parent.radius
-                            width: Math.max(height, parent.width * Fmt.fraction(Updates.stepDone, Updates.stepTotal))
-                            color: Theme.accent
-                            Behavior on width {
-                                NumberAnimation {
-                                    duration: Theme.motionSlow
-                                    easing.type: Theme.curve
+                        Row {
+                            id: rowEnd
+                            anchors.right: parent.right
+                            anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 36
+                            // Its own download: a thin neutral bar.
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: win.view === "downloading" && row.st.state === "downloading"
+                                width: 96
+                                height: 3
+                                color: Theme.raised
+                                Rectangle {
+                                    height: parent.height
+                                    width: parent.width * row.st.fraction
+                                    color: Theme.subtext // the row's bar, never the accent
+                                }
+                            }
+                            Label {
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: win.view === "installing" ? Fmt.installRow(row.modelData.name, Updates.installed, win.current) : win.view === "done" ? (row.modelData.dropped ? "Removed" : "Installed") : row.modelData.dropped ? "leaves" : Fmt.rowRight(win.view === "downloading" ? row.st.state : "waiting", Updates.got[row.modelData.name], row.modelData.size)
+                                small: true
+                                color: Theme.muted
+                                font.features: {
+                                    "tnum": 1
                                 }
                             }
                         }
-                        Rectangle {
-                            id: sweep
-                            visible: !track.counted
-                            height: parent.height
-                            radius: parent.radius
-                            width: parent.width * 0.28
-                            color: Theme.accent
-                            XAnimator on x {
-                                running: sweep.visible && win.shown && !Theme.reducedMotion
-                                loops: Animation.Infinite
-                                from: -sweep.width
-                                to: track.width
-                                duration: 1400
-                                easing.type: Easing.InOutSine
-                            }
-                        }
-                    }
-                    UpdateSteps {
-                        Layout.fillWidth: true
-                        Layout.topMargin: 4
-                        step: Updates.step
-                        running: win.shown
                     }
                 }
 
                 // What to do now.
                 RowLayout {
                     Layout.fillWidth: true
+                    Layout.topMargin: 16
                     spacing: 8
                     Label {
                         Layout.fillWidth: true
-                        text: win.phase === "ready" ? (Updates.error !== "" ? Updates.error : "A snapshot is taken first; you can roll back") : win.phase === "restart" ? Fmt.rebootLine(Updates.rebootWhy) : win.phase === "done" ? "Updated. Everything is up to date." : ""
+                        text: win.phase === "restart" ? Fmt.rebootLine(Updates.rebootWhy) : win.view === "ready" && Updates.error !== "" ? Updates.error : ""
                         small: true
                         wrapMode: Text.Wrap
                         maximumLineCount: 2
                         elide: Text.ElideRight
-                        color: Updates.error !== "" && win.phase === "ready" ? Theme.danger : win.phase === "done" ? Theme.success : Theme.muted
+                        color: win.phase === "restart" ? Theme.muted : Theme.danger
                     }
                     Button {
                         id: laterButton
@@ -521,23 +448,29 @@ PanelWindow {
                         onClicked: Updates.restartNow()
                     }
                     Button {
-                        id: closeButton
-                        visible: win.phase === "done" || win.phase === "running" || (win.phase === "ready" && win.count === 0)
-                        text: win.phase === "running" ? "Hide" : "Close"
-                        primary: win.phase === "done"
-                        onClicked: Updates.closeWindow()
-                    }
-                    Button {
                         id: notNow
-                        visible: win.phase === "ready" && win.count > 0
+                        visible: win.view === "ready" && win.count > 0
                         text: "Not now"
                         onClicked: Updates.closeWindow()
                     }
                     Button {
+                        id: closeButton
+                        visible: win.phase !== "restart" && !notNow.visible
+                        text: win.phase === "running" ? "Hide" : "Close"
+                        primary: win.view === "done" || win.view === "elsewhere" || (win.view === "ready" && win.count === 0)
+                        onClicked: Updates.closeWindow()
+                    }
+                    Button {
+                        id: againButton
+                        visible: win.view === "offline"
+                        text: "Update again"
+                        primary: true
+                        onClicked: Updates.update()
+                    }
+                    Button {
                         id: startButton
-                        visible: win.phase === "ready" && win.count > 0
+                        visible: win.view === "ready" && win.count > 0
                         text: "Update"
-                        icon: "download"
                         primary: true
                         onClicked: Updates.update()
                     }

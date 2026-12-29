@@ -5,6 +5,13 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (the update window, larger and clearer; ADR 0369)
+- The update window is larger (760 × 580) and calmer: its name alone at the top, then three big numbers while it downloads (the speed, what is left of the whole download, and how many packages are done) with one bar for the whole update.
+- Each package is one row: its name, its version change in quiet text after it (for example 6.18.2 → 6.18.3), and on the right its own bytes with a thin bar while it downloads, a tick when done, or its size while it waits. The package moving most is highlighted.
+- While installing, the window says whether pacman is checking packages, installing or finishing up, and each row says Installed, Installing or Waiting.
+- A lost connection shows "Connection lost" and "Nothing was changed. Update again once you are back online." with an Update again button; a finished update shows "Up to date" with how many packages and how much was downloaded.
+- An update running from a terminal shows as running elsewhere; one that was killed never does.
+
 ### Fixed (a stopped update is never running; a lost connection is said plainly; ADR 0368)
 - If the network drops while an update fetches its packages, it now stops at once with "Connection lost — nothing was changed. Update again once you are back online", instead of waiting through retries and blaming the repository. Nothing has changed at that point, so updating again later is safe.
 - An update that was killed or hung and stopped no longer blocks the next one or shows as running: the next update finishes what it left (closes it, keeps it, or undoes it back to its snapshot) and goes on, where it used to ask for `sudo simurvan update --recover` in a terminal.

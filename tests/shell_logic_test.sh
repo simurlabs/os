@@ -1323,7 +1323,7 @@ check "0338: a new install pass ticks only its own; closing a finished run clear
             root.clearMarks();" "$1"' _ "$US"
 check "0338: a finished run never ticks what it did not install; an undone one ticks nothing" bash -c '! grep -qF "|| Updates.finished" "$1" && grep -qF "readonly property bool ticked: win.phase !== \"ready\" && Updates.installed[modelData.name] === true" "$1" && grep -qF "if (!root.runDone)
                     root.clearMarks();" "$2" && grep -qF "root.runDone = true;" "$2"' _ "$UW" "$US"
-check "0338: the sweeps stop with reduced motion; the focus follows the phase" bash -c 'grep -qF "running: sweep.visible && win.shown && !Theme.reducedMotion" "$1" && grep -qF "onPhaseChanged: if (shown)" "$1" && grep -qF "running: sweep.visible && progressBlock.visible && !Theme.reducedMotion" "$2"' _ "$UW" "$UP"
+check "0338: the sweeps stop with reduced motion; the focus follows the phase" bash -c 'grep -qF "running: !bar.counted && win.shown && !Theme.reducedMotion" "$1" && grep -qF "onPhaseChanged: if (shown)" "$1" && grep -qF "running: sweep.visible && progressBlock.visible && !Theme.reducedMotion" "$2"' _ "$UW" "$UP"
 check "ADR 0338: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0338-an-update-you-can-watch.md" ]] && grep -qF "0338-an-update-you-can-watch.md" "$1/docs/adr/README.md"' _ "$ROOT"
 
 # ---- ADR 0369: the update window, larger and clearer (Saman approved the

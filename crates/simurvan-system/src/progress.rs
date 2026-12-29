@@ -133,8 +133,9 @@ pub enum Step {
         files: Vec<(String, u64)>,
     },
     /// The packages the download brings, in the order pacman takes them,
-    /// each with its size: said once, before the first byte.
-    Queue(Vec<(String, u64)>),
+    /// each with its size and (ADR 0369) its versions, installed and
+    /// coming: said once, before the first byte.
+    Queue(Vec<Incoming>),
     /// The snapshot from before the update is being taken.
     Snapshot,
     /// So many packages are installed (or removed), of so many; the one
@@ -266,7 +267,9 @@ impl Step {
                 "step": "queue",
                 "packages": list
                     .iter()
-                    .map(|(n, b)| serde_json::json!({ "name": n, "size": b }))
+                    .map(|i| serde_json::json!({
+                        "name": i.name, "size": i.size, "from": i.from, "to": i.version
+                    }))
                     .collect::<Vec<_>>(),
             }),
             Self::Snapshot => serde_json::json!({ "step": "snapshot" }),
@@ -302,23 +305,32 @@ pub fn line(json: &str) {
     let _ = out.flush();
 }
 
-/// A package the update downloads: its file's name and its size.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A package the update downloads: its name, the version coming and the
+/// one installed now ("" when it is not installed, ADR 0369), its file's
+/// name and its size.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Incoming {
     pub name: String,
+    pub version: String,
+    pub from: String,
     pub file: String,
     pub size: u64,
 }
 
-/// What `pacman -Sp --print-format '%n %s %l'` prints, taken apart: one
-/// package a line, its name, size in bytes and location (the file's name
-/// is the location's last part). Lines that are not that are skipped.
+/// What `pacman -Sp` prints for [`parse_incoming`]: name, the version the
+/// transaction brings (from the sync databases), size and location.
+pub const INCOMING_FORMAT: &str = "%n %v %s %l";
+
+/// What `pacman -Sp --print-format` [`INCOMING_FORMAT`] prints, taken
+/// apart: one package a line, its name, version, size in bytes and
+/// location (the file's name is the location's last part). Lines that are
+/// not that are skipped.
 #[must_use]
 pub fn parse_incoming(text: &str) -> Vec<Incoming> {
     text.lines()
         .filter_map(|l| {
             let mut p = l.split_whitespace();
-            let (name, size, loc) = (p.next()?, p.next()?, p.next()?);
+            let (name, version, size, loc) = (p.next()?, p.next()?, p.next()?, p.next()?);
             if p.next().is_some() {
                 return None;
             }
@@ -326,11 +338,32 @@ pub fn parse_incoming(text: &str) -> Vec<Incoming> {
             let file = loc.rsplit('/').next()?.to_owned();
             (!file.is_empty()).then(|| Incoming {
                 name: name.to_owned(),
+                version: version.to_owned(),
+                from: String::new(),
                 file,
                 size,
             })
         })
         .collect()
+}
+
+/// Give each of `list` the version installed now, from what `pacman -Q`
+/// prints (`name version` a line, the local database, ADR 0369); a package
+/// not installed keeps "". Lines that are not that are skipped.
+pub fn with_installed(list: &mut [Incoming], installed: &str) {
+    let local: std::collections::HashMap<&str, &str> = installed
+        .lines()
+        .filter_map(|l| {
+            let mut p = l.split_whitespace();
+            let (name, version) = (p.next()?, p.next()?);
+            p.next().is_none().then_some((name, version))
+        })
+        .collect();
+    for i in list {
+        if let Some(v) = local.get(i.name.as_str()) {
+            (*v).clone_into(&mut i.from);
+        }
+    }
 }
 
 /// How much of each of `incoming` is downloaded into `caches`, in its
@@ -457,9 +490,7 @@ pub fn watch_download(incoming: Vec<Incoming>, caches: Vec<PathBuf>) -> Option<W
     if !enabled() || incoming.is_empty() {
         return None;
     }
-    step(&Step::Queue(
-        incoming.iter().map(|i| (i.name.clone(), i.size)).collect(),
-    ));
+    step(&Step::Queue(incoming.clone()));
     let mut last: Vec<Option<u64>> = vec![None; incoming.len()];
     let mut rate = Rate::new(RATE_WINDOW);
     let mut speed = 0;
