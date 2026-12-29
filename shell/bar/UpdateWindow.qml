@@ -189,14 +189,8 @@ PanelWindow {
         MouseArea {
             anchors.fill: parent
         }
-        // Its edge: 1 px, the theme's own border, never the accent.
-        Rectangle {
-            anchors.fill: parent
-            color: "transparent"
-            radius: card.radius
-            border.width: 1
-            border.color: Theme.border
-        }
+        // Unframed: the theme's own 1 px border, never the accent's frame.
+        frame: false
 
         FocusScope {
             anchors.fill: parent
@@ -397,7 +391,7 @@ PanelWindow {
                                 visible: win.view === "downloading" && row.st.state === "downloading"
                                 width: 96
                                 height: 3
-                                color: Theme.raised
+                                color: Theme.border
                                 Rectangle {
                                     height: parent.height
                                     width: parent.width * row.st.fraction
@@ -406,6 +400,9 @@ PanelWindow {
                             }
                             Label {
                                 anchors.verticalCenter: parent.verticalCenter
+                                // A fixed width, so the bars line up.
+                                width: Math.max(implicitWidth, 112)
+                                horizontalAlignment: Text.AlignRight
                                 text: win.view === "installing" ? Fmt.installRow(row.modelData.name, Updates.installed, win.current) : win.view === "done" ? (row.modelData.dropped ? "Removed" : "Installed") : row.modelData.dropped ? "leaves" : Fmt.rowRight(win.view === "downloading" ? row.st.state : "waiting", Updates.got[row.modelData.name], row.modelData.size)
                                 small: true
                                 color: Theme.muted
