@@ -131,6 +131,9 @@ one line.
   Vulkan driver and are still added there.
 - **The drivers line shows whenever a driver is added**, naming the
   graphics when there are any (lib32-mesa alone names none).
+- **Heroic depends on python.** Its Epic and GOG tools (legendary,
+  gogdl) are Python zip apps and the release bundles no interpreter; the
+  CI build checks their `python3` first line.
 - **Games' Qt 6 apps bring qt6ct** (ADR 0237): Prism Launcher, RetroArch,
   Dolphin, and GOverlay (qt6pas). mGBA is Qt 5, which qt6ct does not
   theme, so it brings none.

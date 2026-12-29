@@ -30,7 +30,7 @@ pkgdesc='Launcher for Epic, GOG and Amazon games (Simurvan package of the upstre
 arch=(x86_64)
 url='https://heroicgameslauncher.com'
 license=(GPL-3.0-only)
-depends=(alsa-lib gtk3 nss)
+depends=(alsa-lib gtk3 nss python)
 options=(!strip !debug)
 source=("Heroic-$pkgver-linux-x64.tar.xz::https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/releases/download/v$pkgver/Heroic-$pkgver-linux-x64.tar.xz"
         heroic.desktop)
