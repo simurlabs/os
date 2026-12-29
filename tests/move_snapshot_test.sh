@@ -169,5 +169,21 @@ fresh
 sed -i 's|^pkgrel=.*|pkgrel=2|' "$work/p/greetd/PKGBUILD"
 check "a greetd pkgrel without Simurvan's number is refused" fails move_to 2026/12/01
 
+# Malformed archive versions must be rejected before anything is written.
+day 2026/12/12 6.12.2-1 '12.12.0&-1'
+day 2026/12/13 6.12.2-1 12.12.0-1 0.57.2-2 '7.3.7.arch1|-1'
+reject_version() {
+    local out
+    if out=$(move_to "$1" 2>&1); then
+        printf 'unexpected successful move: %s\n' "$out"
+        return 1
+    fi
+    grep -Fq -- "invalid $2 version" <<<"$out" && diff -qr "$work/before" "$work/p"
+}
+fresh
+cp -a "$work/p" "$work/before"
+check "invalid limine version leaves packaging untouched" reject_version 2026/12/12 limine
+check "invalid linux version leaves packaging untouched" reject_version 2026/12/13 linux
+
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

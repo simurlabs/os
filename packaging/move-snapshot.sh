@@ -65,6 +65,9 @@ curl -fsSL --retry 3 -o "$work/old-extra.db" "$ARCHIVE/$old/extra/os/x86_64/extr
 qt() { tar -tzf "$1" | sed -n 's|^\(\./\)\{0,1\}qt6-base-\([^/]*-[^/-]*\)/$|\2|p' | head -n1; }
 lim=$(tar -tzf "$work/extra.db" | sed -n 's|^\(\./\)\{0,1\}limine-\([0-9][^/]*-[^/-]*\)/$|\2|p' | head -n1)
 [[ -n $lim ]] || die "limine not found in $new's extra.db"
+# These pins become both sed replacement text and shell assignments.
+# Match the Limine format required by simurvan-snapshot/PKGBUILD.
+[[ $lim =~ ^[0-9][0-9.]*-[0-9]+$ ]] || die "invalid limine version in $new's extra.db"
 qt_old=$(qt "$work/old-extra.db")
 qt_new=$(qt "$work/extra.db")
 [[ -n $qt_old && -n $qt_new ]] || die "qt6-base not found in extra.db"
@@ -109,6 +112,8 @@ done
 series() { [[ $1 =~ ^([0-9]+\.[0-9]+)[.] ]] && printf '%s' "${BASH_REMATCH[1]}"; }
 lx_new=$(tar -tzf "$work/core.db" | sed -n 's|^\(\./\)\{0,1\}linux-\([0-9][^/]*-[^/-]*\)/$|\2|p' | head -n1)
 [[ -n $lx_new ]] || die "linux not found in $new's core.db"
+# Match the Arch kernel version format used by bump-hardware-kernel.sh.
+[[ $lx_new =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?\.arch[0-9]+-[0-9]+$ ]] || die "invalid linux version in $new's core.db"
 lx_old=$(sed -n 's/^_linux=//p' "$NV_PKGBUILD")
 nv_rel=$(sed -n 's/^pkgrel=//p' "$NV_PKGBUILD")
 [[ -n $lx_old ]] || die "no _linux= in $NV_PKGBUILD"
@@ -121,7 +126,7 @@ s_new=$(series "$lx_new") || die "not a linux version: $lx_new in $new's core.db
 sed -i -e "s|^SNAPSHOT=.*|SNAPSHOT=$new|" -e "s|^LIMINE=.*|LIMINE=$lim|" "$CONF"
 sed -i -e "s|^pkgver=.*|pkgver=${new//\//.}|" -e "s|^pkgrel=.*|pkgrel=1|" "$SNAP_PKGBUILD"
 for want in "$CONF:SNAPSHOT=$new" "$CONF:LIMINE=$lim" "$SNAP_PKGBUILD:pkgver=${new//\//.}" "$SNAP_PKGBUILD:pkgrel=1"; do
-    grep -qx -- "${want#*:}" "${want%%:*}" || die "could not write the new day (${want#*:})"
+    grep -Fqx -- "${want#*:}" "${want%%:*}" || die "could not write the new day (${want#*:})"
 done
 say "snapshot: $old -> $new (simurvan-snapshot ${new//\//.}-1)"
 if [[ $lim != "${LIMINE:-}" ]]; then
@@ -163,7 +168,7 @@ if [[ $lx_new != "$lx_old" ]]; then
     nv_next=$((nv_rel + 1))
     sed -i -e "s|^_linux=.*|_linux=$lx_new|" -e "s|^pkgrel=.*|pkgrel=$nv_next|" "$NV_PKGBUILD"
     for want in "_linux=$lx_new" "pkgrel=$nv_next"; do
-        grep -qx -- "$want" "$NV_PKGBUILD" || die "could not move nvidia-580xx to linux $lx_new ($want)"
+        grep -Fqx -- "$want" "$NV_PKGBUILD" || die "could not move nvidia-580xx to linux $lx_new ($want)"
     done
     say "linux: $lx_old -> $lx_new; nvidia-580xx pkgrel $nv_rel -> $nv_next (to be built for it)"
 else

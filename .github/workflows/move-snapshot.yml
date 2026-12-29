@@ -43,6 +43,7 @@ jobs:
       # shell text (audit SH-14); move-snapshot.sh checks it is a day.
       - name: Move the x86_64 day
         id: day
+        shell: bash  # fail if move-snapshot.sh fails before tee
         env:
           DAY: ${{ inputs.day }}
         run: |
