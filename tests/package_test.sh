@@ -113,6 +113,10 @@ case ${ARTIFACT:-regular} in
     link) printf 'source fixture\n' >"$work/source"; ln -s ../source "$file" ;;
     fifo) mkfifo "$file" ;;
     extra) touch "$file" "$work/out/extra-1-1-any.pkg.tar.zst" ;;
+    missing) ;;
+    duplicate) touch "$file" "$work/out/$pkg-2-1-any.pkg.tar.zst" ;;
+    stray-sig) touch "$file" "$work/out/$pkg-2-1-any.pkg.tar.zst.sig" ;;
+    signed) printf 'package fixture\n' >"$file"; printf 'sig fixture\n' >"$file.sig" ;;
 esac
 echo "$work" >"$BPW/work"
 # SNAP=1: what the build's work copy held for makepkg.
@@ -257,6 +261,14 @@ S
     check "package export rejects symlinks" export_rejects link 'cannot export simurvan-keyring'
     check "package export rejects FIFOs" export_rejects fifo 'not a regular file'
     check "package export rejects unexpected names without publishing any files" export_rejects extra 'unexpected package artifact'
+    check "package export rejects a build with no archive" export_rejects missing 'no archive built for simurvan-keyring'
+    check "package export rejects two archives of one package" export_rejects duplicate 'multiple archives for simurvan-keyring'
+    check "package export rejects a signature without its archive" export_rejects stray-sig 'missing package for simurvan-keyring-2-1-any.pkg.tar.zst.sig'
+    export_signed() {
+        bp_run ARTIFACT=signed && grep -qx 'sig fixture' "$bpw/out/simurvan-keyring-1-1-any.pkg.tar.zst.sig" &&
+            [[ $(ls -A -- "$bpw/out") == $'simurvan-keyring-1-1-any.pkg.tar.zst\nsimurvan-keyring-1-1-any.pkg.tar.zst.sig' ]]
+    }
+    check "package export publishes an archive with its signature, and nothing else" export_signed
     rm -rf -- "$bpw"
 else
     echo "skip: build-packages.sh with stand-ins (needs root or fakeroot)"
