@@ -641,12 +641,35 @@ mod tests {
         assert_eq!(d["done"], 5);
         assert_eq!(d["total"], 9);
         assert_eq!(d["files"]["mesa"], 5);
-        let q: serde_json::Value =
-            serde_json::from_str(&Step::Queue(vec![("a".into(), 3), ("b".into(), 4)]).json())
-                .expect("json");
+        let q: serde_json::Value = serde_json::from_str(
+            &Step::Queue(vec![
+                Incoming {
+                    name: "a".into(),
+                    version: "2-1".into(),
+                    from: "1-1".into(),
+                    file: "a.pkg".into(),
+                    size: 3,
+                },
+                Incoming {
+                    name: "b".into(),
+                    version: "1:4.0-1".into(),
+                    from: String::new(),
+                    file: "b.pkg".into(),
+                    size: 4,
+                },
+            ])
+            .json(),
+        )
+        .expect("json");
         assert_eq!(q["step"], "queue");
         assert_eq!(q["packages"][1]["name"], "b");
         assert_eq!(q["packages"][1]["size"], 4);
+        // ADR 0369: each package's versions, the installed one ("" for a
+        // package not there yet) and the one coming, for the window's rows.
+        assert_eq!(q["packages"][0]["from"], "1-1");
+        assert_eq!(q["packages"][0]["to"], "2-1");
+        assert_eq!(q["packages"][1]["from"], "");
+        assert_eq!(q["packages"][1]["to"], "1:4.0-1");
         let i: serde_json::Value = serde_json::from_str(
             &Step::Install {
                 done: 2,
@@ -662,27 +685,51 @@ mod tests {
 
     #[test]
     fn incoming_is_taken_from_pacman_print() {
+        // ADR 0369: `%n %v %s %l`, the coming version second.
+        assert_eq!(INCOMING_FORMAT, "%n %v %s %l");
         let got = parse_incoming(
-            "mesa 23456 https://mirror/core/os/x86_64/mesa-1-1-x86_64.pkg.tar.zst\n\
-             local 10 file:///var/cache/pacman/pkg/local-1-any.pkg.tar.zst\n\
+            "mesa 1:25.3.0-2 23456 https://mirror/core/os/x86_64/mesa-1-1-x86_64.pkg.tar.zst\n\
+             local 1-1 10 file:///var/cache/pacman/pkg/local-1-any.pkg.tar.zst\n\
              garbage\n\
-             nosize abc https://x/y\n",
+             nosize 1-1 abc https://x/y\n\
+             oldformat 23456 https://x/oldformat-1-1-any.pkg.tar.zst\n",
         );
         assert_eq!(
             got,
             vec![
                 Incoming {
                     name: "mesa".into(),
+                    version: "1:25.3.0-2".into(),
+                    from: String::new(),
                     file: "mesa-1-1-x86_64.pkg.tar.zst".into(),
                     size: 23456
                 },
                 Incoming {
                     name: "local".into(),
+                    version: "1-1".into(),
+                    from: String::new(),
                     file: "local-1-any.pkg.tar.zst".into(),
                     size: 10
                 },
             ]
         );
+    }
+
+    #[test]
+    fn each_incoming_package_gets_its_installed_version() {
+        // ADR 0369: the installed version from `pacman -Q` (the local
+        // database); a package not installed keeps "".
+        let mut list = parse_incoming(
+            "linux 6.18.3.arch1-1 100 https://m/linux.pkg\n\
+             newdep 2-1 5 https://m/newdep.pkg\n",
+        );
+        with_installed(
+            &mut list,
+            "glibc 2.42-1\nlinux 6.18.2.arch1-1\nbroken line here\n",
+        );
+        assert_eq!(list[0].from, "6.18.2.arch1-1");
+        assert_eq!(list[0].version, "6.18.3.arch1-1");
+        assert_eq!(list[1].from, "");
     }
 
     #[test]
@@ -697,16 +744,19 @@ mod tests {
                 name: "a".into(),
                 file: "a.pkg".into(),
                 size: 100,
+                ..Incoming::default()
             },
             Incoming {
                 name: "b".into(),
                 file: "b.pkg".into(),
                 size: 30,
+                ..Incoming::default()
             },
             Incoming {
                 name: "c".into(),
                 file: "c.pkg".into(),
                 size: 7,
+                ..Incoming::default()
             },
         ];
         // a: whole (its size, not what is on disk); b: its part, never past
