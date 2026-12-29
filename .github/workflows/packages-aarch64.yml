@@ -21,6 +21,7 @@ on:
       - packaging/make-repo.sh
       - packaging/publish-github.sh
       - packaging/check-packages.sh
+      - packaging/pkginfo.sh
       - packaging/check-keyring-package.sh
       - packaging/keyring-accepts.sh
       - packaging/signature.sh

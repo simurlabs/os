@@ -44,7 +44,7 @@
 # - each publish job checks the packages a build handed on before its key
 #   is imported (packaging/check-packages.sh, audit RV-CI-1).
 #
-# Needs bash, python3 with PyYAML, gpg, zstd, cmp.
+# Needs bash, python3 with PyYAML, gpg, zstd, bsdtar, cmp.
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -317,7 +317,7 @@ case_() {
     [[ -z ${6:-} ]] || printf '%s\n' "$6" >>"$s/.PKGINFO"
     tar -C "$s" -cf - .PKGINFO | zstd -q -f -o "$d/out/$2"
 }
-case_ good simurvan-snapshot-1-1-any.pkg.tar.zst simurvan-snapshot 1-1 any
+case_ good simurvan-snapshot-1-1-any.pkg.tar.zst simurvan-snapshot 1-1 any $'xdata = pkgtype=pkg\ndepend = bash>=5\ndepend = coreutils'
 case_ forged "simurvan-keyring-$KRV-any.pkg.tar.zst" simurvan-keyring "$KRV" any
 case_ renamed zz-1-1-any.pkg.tar.zst simurvan-keyring 999-1 any
 case_ headers linux-t2-headers-7.3.6.arch1-1-x86_64.pkg.tar.zst simurvan-keyring 999-1 any
@@ -325,6 +325,7 @@ case_ stranger stranger-1-1-any.pkg.tar.zst stranger 1-1 any
 # repo-add reads either line as pkgname, the last one winning.
 case_ splitname simurvan-snapshot-1-1-any.pkg.tar.zst simurvan-snapshot 1-1 any pkgname=simurvan-keyring
 case_ spaced simurvan-snapshot-1-1-any.pkg.tar.zst simurvan-snapshot 1-1 any 'pkgname  =  simurvan-keyring'
+case_ reserved simurvan-snapshot-1-1-any.pkg.tar.zst simurvan-snapshot 1-1 any '_depends = inert'
 # stops CASE STEP PATTERN: STEP fails in $W/case-CASE, saying PATTERN
 stops() { ! (cd "$W/case-$1" && sh -e "$W/check-$2.sh") >"$W/stop-$1-$2.out" 2>&1 && grep -Eq -- "$3" "$W/stop-$1-$2.out"; }
 for jf in packages.yml-publish packages.yml-hardware-kernels-publish packages-aarch64.yml-publish; do
@@ -336,6 +337,7 @@ for jf in packages.yml-publish packages.yml-hardware-kernels-publish packages-aa
     check "$jf: a package this checkout does not build stops the publish" stops stranger "$jf" 'stranger is not a package this checkout'
     check "$jf: a second pkgname written key=value stops the publish" stops splitname "$jf" 'simurvan-snapshot-1-1-any\.pkg\.tar\.zst: its \.PKGINFO has a line repo-add would read otherwise: 4:pkgname=simurvan-keyring'
     check "$jf: ... and one with other spacing" stops spaced "$jf" 'repo-add would read otherwise: 4:pkgname  =  simurvan-keyring'
+    check "$jf: an internal field stops the publish" stops reserved "$jf" 'unsupported field: 4:_depends'
 done
 
 check "Packages (aarch64) builds on pull requests with no key; only main's publish job signs" python3 - "$ROOT/.github/workflows/packages-aarch64.yml" <<'PY'
