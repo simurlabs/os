@@ -174,18 +174,56 @@ pub fn read_db(repo: &str, raw: &[u8]) -> Result<Vec<Pkg>, String> {
     Ok(out)
 }
 
+/// The repositories pacman.conf turns on, in pacman's order: its own
+/// sections and those the files it includes declare, each read where
+/// its `Include =` stands.
 pub fn repos(root: &Path) -> Vec<String> {
-    let conf = std::fs::read_to_string(root.join("etc/pacman.conf")).unwrap_or_default();
-    let mut out: Vec<String> = Vec::new();
-    for l in conf.lines() {
-        if let Some(r) = l.trim().strip_prefix('[').and_then(|r| r.strip_suffix(']'))
-            && r != "options"
-            && !out.iter().any(|x| x == r)
+    conf_walk(root).0
+}
+
+/// pacman.conf read as pacman reads it: the repositories it turns on,
+/// in order, and every file read on the way (pacman.conf first, then
+/// each included file where its `Include =` stands). A file including
+/// itself is not read again, and the depth stops at pacman's ten.
+pub fn conf_walk(root: &Path) -> (Vec<String>, Vec<std::path::PathBuf>) {
+    let mut repos: Vec<String> = Vec::new();
+    let mut read: Vec<std::path::PathBuf> = Vec::new();
+    let mut open: Vec<std::path::PathBuf> = Vec::new();
+    let conf = root.join("etc/pacman.conf");
+    walk(root, &conf, &mut open, &mut repos, &mut read);
+    (repos, read)
+}
+
+fn walk(
+    root: &Path,
+    file: &Path,
+    open: &mut Vec<std::path::PathBuf>,
+    repos: &mut Vec<String>,
+    read: &mut Vec<std::path::PathBuf>,
+) {
+    if open.len() >= 10 || open.iter().any(|f| f == file) {
+        return;
+    }
+    read.push(file.to_path_buf());
+    let Ok(text) = std::fs::read_to_string(file) else {
+        return;
+    };
+    open.push(file.to_path_buf());
+    for l in text.lines() {
+        let l = l.trim();
+        if let Some(r) = l.strip_prefix('[').and_then(|r| r.strip_suffix(']')) {
+            if r != "options" && !repos.iter().any(|x| x == r) {
+                repos.push(r.to_owned());
+            }
+        } else if let Some(v) = l.strip_prefix("Include")
+            && let Some(path) = v.trim_start().strip_prefix('=')
         {
-            out.push(r.to_owned());
+            for f in crate::repo::included(root, path.trim()) {
+                walk(root, &f, open, repos, read);
+            }
         }
     }
-    out
+    open.pop();
 }
 
 pub fn read_all(root: &Path) -> (Vec<Pkg>, Vec<String>) {

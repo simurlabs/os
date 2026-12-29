@@ -24,7 +24,9 @@ every package could be read from without starting a program.
 
 1. **The synced databases, read directly.** `simurvan apps index`
    reads `/var/lib/pacman/sync/REPO.db` for each repository pacman.conf
-   turns on, in its order: a tar archive, gzip as Arch writes it, zstd
+   turns on, in its order, those its `Include =` files declare among them
+   (read where each `Include =` stands, nested ones too, as pacman does;
+   the index's signature names and prints the same list): a tar archive, gzip as Arch writes it, zstd
    as `repo-add` can, or plain (xz and bzip2 are refused by name), with
    one `NAME-VERSION/desc` per package. From a `desc` it takes the name,
    version, description, both sizes and the dependencies (the graphical
@@ -116,7 +118,8 @@ every package could be read from without starting a program.
 
 - `simurvan-cli` unit tests: `syncdb::tests` (desc fields, gzip, zstd and
   plain tar, xz said, a cut archive an error, GNU long names and pax
-  paths, pacman.conf's order and only the repositories on, a damaged
+  paths, pacman.conf's order and only the repositories on, repositories
+  an included file declares read in place, a damaged
   database said while the others read; a bench on real databases,
   ignored by default), `repo::tests` (the index read from databases with
   no pacman, kept until one changes, the machine's read first; the list

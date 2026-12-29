@@ -210,7 +210,7 @@ pub fn signature(root: &Path) -> Option<String> {
 
 /// The files an `Include =` of pacman.conf names: one path, or the files
 /// of its folder that a single `*` matches, A to Z.
-fn included(root: &Path, path: &str) -> Vec<PathBuf> {
+pub fn included(root: &Path, path: &str) -> Vec<PathBuf> {
     let at = root.join(path.trim_start_matches('/'));
     let Some((head, tail)) = path.rsplit_once('/') else {
         return vec![at];
@@ -234,30 +234,17 @@ fn included(root: &Path, path: &str) -> Vec<PathBuf> {
     out
 }
 
-/// A print of pacman.conf and every file it includes, as read now.
+/// A print of pacman.conf and every file it includes (nested ones too),
+/// as read now, with the repositories they turn on in pacman's order:
+/// the same walk the index reads its repositories by.
 fn conf_print(root: &Path) -> String {
     use std::hash::{Hash as _, Hasher as _};
-    let conf =
-        std::fs::read_to_string(root.join(PACMAN_CONF.trim_start_matches('/'))).unwrap_or_default();
+    let (repos, files) = crate::syncdb::conf_walk(root);
     let mut h = std::hash::DefaultHasher::new();
-    conf.hash(&mut h);
-    for l in conf.lines() {
-        let l = l.trim();
-        if let Some(v) = l.strip_prefix("Include")
-            && let Some(path) = v.trim_start().strip_prefix('=')
-        {
-            for f in included(root, path.trim()) {
-                f.to_string_lossy().hash(&mut h);
-                std::fs::read_to_string(&f).unwrap_or_default().hash(&mut h);
-            }
-        }
+    for f in files {
+        f.to_string_lossy().hash(&mut h);
+        std::fs::read_to_string(&f).unwrap_or_default().hash(&mut h);
     }
-    // The repositories it turns on, in its order, said outright.
-    let repos: Vec<&str> = conf
-        .lines()
-        .filter_map(|l| l.trim().strip_prefix('[')?.strip_suffix(']'))
-        .filter(|r| *r != "options")
-        .collect();
     format!("{}:{:016x}", repos.join("+"), h.finish())
 }
 
