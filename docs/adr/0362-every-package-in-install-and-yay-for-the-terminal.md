@@ -26,7 +26,8 @@ every package could be read from without starting a program.
    reads `/var/lib/pacman/sync/REPO.db` for each repository pacman.conf
    turns on, in its order, those its `Include =` files declare among them
    (read where each `Include =` stands, nested ones too, its path globbed
-   as pacman's glob(3) does: `*`, `?`, `[...]` in any part, A to Z;
+   as pacman's glob(3) does: `*`, `?`, `[...]` with POSIX classes and
+   `\` escapes in any part, A to Z;
    the index's signature names and prints the same list): a tar archive, gzip as Arch writes it, zstd
    as `repo-add` can, or plain (xz and bzip2 are refused by name), with
    one `NAME-VERSION/desc` per package. From a `desc` it takes the name,

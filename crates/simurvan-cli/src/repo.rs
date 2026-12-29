@@ -209,13 +209,13 @@ pub fn signature(root: &Path) -> Option<String> {
 }
 
 /// The files an `Include =` of pacman.conf names, globbed as pacman
-/// globs it (glob(3)): `*`, `?` and `[...]` classes (`!` or `^` negates,
-/// `a-z` ranges) in any part of the path, a dot file only for a part that
+/// globs it (glob(3)): `*`, `?`, `[...]` classes (`!` or `^` negates,
+/// `a-z` ranges, POSIX classes) and `\\` escapes in any part of the path, a dot file only for a part that
 /// starts with a dot, A to Z; a path with no pattern is itself, one whose
 /// pattern matches nothing names nothing.
 pub fn included(root: &Path, path: &str) -> Vec<PathBuf> {
     let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
-    if !parts.iter().any(|p| p.contains(['*', '?', '['])) {
+    if !parts.iter().any(|p| p.contains(['*', '?', '[', '\\'])) {
         return vec![root.join(path.trim_start_matches('/'))];
     }
     let mut at: Vec<PathBuf> = vec![root.to_path_buf()];
@@ -223,7 +223,7 @@ pub fn included(root: &Path, path: &str) -> Vec<PathBuf> {
         let last = i + 1 == parts.len();
         let mut next = Vec::new();
         for dir in &at {
-            if !part.contains(['*', '?', '[']) {
+            if !part.contains(['*', '?', '[', '\\']) {
                 let p = dir.join(part);
                 if last || p.is_dir() {
                     next.push(p);
@@ -251,7 +251,8 @@ pub fn included(root: &Path, path: &str) -> Vec<PathBuf> {
     at
 }
 
-/// Whether `name` matches the glob part `pat` (`*`, `?`, `[...]`).
+/// Whether `name` matches the glob part `pat` as glob(3) matches one:
+/// `*`, `?`, `[...]` classes and `\\` taking the next character as it is.
 fn glob_match(pat: &str, name: &str) -> bool {
     let p: Vec<char> = pat.chars().collect();
     let n: Vec<char> = name.chars().collect();
@@ -267,6 +268,7 @@ fn glob_match(pat: &str, name: &str) -> bool {
             }
             Some('?') => Some(pi + 1),
             Some('[') => class(&p, pi, n[ni]),
+            Some('\\') if pi + 1 < p.len() => (p[pi + 1] == n[ni]).then_some(pi + 2),
             Some(c) if *c == n[ni] => Some(pi + 1),
             _ => None,
         };
@@ -286,8 +288,30 @@ fn glob_match(pat: &str, name: &str) -> bool {
     p[pi..].iter().all(|c| *c == '*')
 }
 
+/// Whether `c` is in the POSIX class `name` (`alpha`, `digit`, ...).
+fn posix_class(name: &str, c: char) -> bool {
+    match name {
+        "alpha" => c.is_ascii_alphabetic(),
+        "digit" => c.is_ascii_digit(),
+        "alnum" => c.is_ascii_alphanumeric(),
+        "upper" => c.is_ascii_uppercase(),
+        "lower" => c.is_ascii_lowercase(),
+        "space" => c.is_ascii_whitespace() || c == '\u{b}',
+        "blank" => c == ' ' || c == '\t',
+        "punct" => c.is_ascii_punctuation(),
+        "xdigit" => c.is_ascii_hexdigit(),
+        "cntrl" => c.is_ascii_control(),
+        "print" => c.is_ascii_graphic() || c == ' ',
+        "graph" => c.is_ascii_graphic(),
+        _ => false,
+    }
+}
+
 /// The class `[...]` at `p[at]` against `c`: the index after it when `c`
-/// is in it, else `None`; a `[` with no closing `]` is itself.
+/// is in it, else `None`. `!` or `^` first negates, a `]` first is
+/// itself, `a-z` is a range, `[:digit:]` and the other POSIX classes are
+/// theirs, `\\` takes the next character as it is; a `[` with no closing
+/// `]` is itself.
 fn class(p: &[char], at: usize, c: char) -> Option<usize> {
     let mut i = at + 1;
     let neg = matches!(p.get(i), Some('!' | '^'));
@@ -297,12 +321,30 @@ fn class(p: &[char], at: usize, c: char) -> Option<usize> {
     let start = i;
     let mut hit = false;
     while i < p.len() && (p[i] != ']' || i == start) {
-        if p.get(i + 1) == Some(&'-') && p.get(i + 2).is_some_and(|e| *e != ']') {
-            hit |= p[i] <= c && c <= p[i + 2];
-            i += 3;
+        if p[i] == '[' && p.get(i + 1) == Some(&':') {
+            let rest: String = p[i + 2..].iter().collect();
+            if let Some(end) = rest.find(":]") {
+                hit |= posix_class(&rest[..end], c);
+                i += 2 + rest[..end].chars().count() + 2;
+                continue;
+            }
+        }
+        let (lo, after) = if p[i] == '\\' && i + 1 < p.len() {
+            (p[i + 1], i + 2)
         } else {
-            hit |= p[i] == c;
-            i += 1;
+            (p[i], i + 1)
+        };
+        if p.get(after) == Some(&'-') && p.get(after + 1).is_some_and(|e| *e != ']') {
+            let (hi, next) = if p[after + 1] == '\\' && after + 2 < p.len() {
+                (p[after + 2], after + 3)
+            } else {
+                (p[after + 1], after + 2)
+            };
+            hit |= lo <= c && c <= hi;
+            i = next;
+        } else {
+            hit |= lo == c;
+            i = after;
         }
     }
     if i >= p.len() {
