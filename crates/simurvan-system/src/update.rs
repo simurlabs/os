@@ -7872,4 +7872,30 @@ mod tests {
         assert!(m.exec.done(), "{:?}", m.exec.seen());
         assert!(!fallback::is_armed(&m));
     }
+
+    #[test]
+    fn a_stale_pacman_lock_is_removed_only_while_it_is_the_one_judged() {
+        // CodeRabbit on #426: a lock made again between the check and the
+        // removal (someone else removed the stale one, a pacman started) is
+        // a live pacman's: it stays, and nothing is left beside it.
+        use std::os::unix::fs::MetadataExt as _;
+        let t = tempfile::tempdir().expect("a temporary folder");
+        let lck = t.path().join("db.lck");
+        std::fs::write(&lck, "").expect("the stale lock");
+        let judged = std::fs::metadata(&lck).expect("it").ino();
+        // Replaced by a new lock with another inode.
+        let keep = t.path().join("keep");
+        std::fs::write(&keep, "live").expect("the live lock");
+        std::fs::rename(&keep, &lck).expect("in place");
+        assert!(!remove_if_same(&lck, judged).expect("no error"));
+        assert_eq!(std::fs::read_to_string(&lck).expect("kept"), "live");
+        assert_eq!(std::fs::read_dir(t.path()).expect("dir").count(), 1);
+        // The one judged: removed.
+        let now = std::fs::metadata(&lck).expect("it").ino();
+        assert!(remove_if_same(&lck, now).expect("no error"));
+        assert!(!lck.exists());
+        assert_eq!(std::fs::read_dir(t.path()).expect("dir").count(), 0);
+        // Already gone: nothing to do.
+        assert!(!remove_if_same(&lck, now).expect("no error"));
+    }
 }

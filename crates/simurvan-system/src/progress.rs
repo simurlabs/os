@@ -819,4 +819,54 @@ mod tests {
         assert_eq!(i["phase"], "verify");
         assert_eq!(Phase::Hooks.word(), "hooks");
     }
+
+    #[test]
+    fn the_install_phase_is_said_when_the_transaction_starts() {
+        // CodeRabbit on #426: `transaction started` moved to install with
+        // no line, so the reader kept `verify` until the first package.
+        let at = "[Sun 2026-12-27 3:40 AM (UTC+03:30)] [ALPM] ";
+        let mut r = InstallReader::new(2);
+        assert_eq!(r.line(&format!("{at}running '10-snap.hook'...")), None);
+        assert_eq!(
+            r.line(&format!("{at}transaction started")),
+            Some(Step::Install {
+                done: 0,
+                total: 2,
+                package: String::new(),
+                phase: Phase::Install
+            })
+        );
+        assert_eq!(
+            r.line(&format!("{at}upgraded mesa (1-1 -> 2-1)")),
+            Some(Step::Install {
+                done: 1,
+                total: 2,
+                package: "mesa".into(),
+                phase: Phase::Install
+            })
+        );
+        // A second transaction in the same watch never names no package
+        // (that starts a new pass in the panel, clearing its ticks).
+        assert_eq!(
+            r.line(&format!("{at}transaction started")),
+            Some(Step::Install {
+                done: 1,
+                total: 2,
+                package: "mesa".into(),
+                phase: Phase::Install
+            })
+        );
+        assert_eq!(
+            r.line(&format!("{at}running '30-systemd-daemon-reload.hook'...")),
+            Some(Step::Install {
+                done: 1,
+                total: 2,
+                package: "mesa".into(),
+                phase: Phase::Hooks
+            })
+        );
+        // Said once: a second hook is the same phase.
+        assert_eq!(r.line(&format!("{at}running '90-x.hook'...")), None);
+        assert_eq!(r.line(&format!("{at}transaction completed")), None);
+    }
 }
