@@ -3,8 +3,8 @@
 
 Reads every SVG under shell/assets/marks/{simple-icons,symbolic,glyph}/
 (one <path> each, its viewBox and fill rule) and writes
-shell/components/Marks.js: for each mark its path, the box the path
-covers and its fill rule, so shell/components/Mark.qml fits the drawing
+shell/components/Marks.js: for each mark its path (every number apart,
+every arc flag on its own), the box the path covers and its fill rule, so shell/components/Mark.qml fits the drawing
 to its own box and fills it with one colour.
 
   tools/marks.py           write Marks.js
@@ -172,6 +172,38 @@ def _arc(x1, y1, rx, ry, rot, large, sweep, x2, y2, n):
     return out
 
 
+def spelt_out(d):
+    """The path with every number apart and every arc flag a lone 0 or 1.
+
+    Simple Icons writes arc flags glued to what follows ("a1 1 0 011 1"),
+    which SVG allows but a path parser may read as one number; Marks.js
+    never leaves that to the parser that draws it."""
+    toks = TOKEN.findall(d)
+    out = []
+    i = 0
+    cmd = None
+    while i < len(toks):
+        t = toks[i]
+        if re.fullmatch(r"[A-Za-z]", t):
+            cmd = t
+            out.append(t)
+            i += 1
+            continue
+        if cmd is None:
+            raise ValueError("path data does not start with a command")
+        if cmd in "Aa":
+            out += toks[i:i + 3]
+            i += 3
+            (large, i), sweep = _flag_pair(toks, i)
+            out += [str(large), str(sweep)]
+            out += toks[i:i + 2]
+            i += 2
+        else:
+            out.append(t)
+            i += 1
+    return " ".join(out)
+
+
 def read(path):
     text = open(path, encoding="utf-8").read()
     ds = re.findall(r'<path\b[^>]*\bd="([^"]+)"', text)
@@ -179,7 +211,7 @@ def read(path):
         raise ValueError(f"{path}: one <path> wanted, found {len(ds)}")
     if re.search(r"<(?:g|circle|rect|ellipse|polygon|line|use)\b|transform=", text):
         raise ValueError(f"{path}: only one plain <path>, no groups, shapes or transforms")
-    d = " ".join(ds[0].split())
+    d = spelt_out(ds[0])
     evenodd = 'fill-rule="evenodd"' in text
     pts = points(d)
     xs, ys = [p[0] for p in pts], [p[1] for p in pts]
