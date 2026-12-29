@@ -134,7 +134,20 @@ ok("System's Look has a Layouts tile with the workspace's layout as its word",
 # The bar's glyph.
 ok("the bar's glyph sits after the workspace numbers, muted", "id: layoutGlyph" in bar and "Theme.muted" in bar[bar.find("id: layoutGlyph"):bar.find("id: layoutGlyph") + 4000])
 ok("the glyph follows Show on bar, for its own screen", "Layouts.showsOn(mon, layout)" in bar and 'root.barShow === "never"' in svc)
-ok("clicking it opens the switch", "Layouts.openFromBar()" in bar)
+ok("clicking it opens the switch", "Layouts.openFromBar(layoutGlyph.wsId)" in bar)
+
+# Review on #429 (CodeRabbit, Greptile).
+ok("the glyph opens the switch for its own screen's workspace, by pointer and by screen reader",
+   bar.count("Layouts.openFromBar(layoutGlyph.wsId)") == 2 and r'simurvan.layout.from_bar(\"" + id + "\")' in svc)
+ok("what the pointer lights on the switch, Lua is told, so letting go applies it",
+   "Layouts.light(tile.modelData)" in switch and r'simurvan.layout.light(\"" + n + "\")' in svc)
+ok("a screen reader can choose a layout on the page",
+   "Accessible.onPressAction: Layouts.set(card.modelData)" in view and "Accessible.onToggleAction: Layouts.set(card.modelData)" in view)
+ok("a choice or setting made while one is being written waits and is written next, never dropped",
+   "root.waitingSet" in svc and "root.waitingConfig" in svc and "if (setter.running)" in svc and "if (configer.running)" in svc)
+cli = rd("docs/CLI.md")
+ok("CLI.md says config's exits: 1 for a file that is not valid, 3 for one it cannot read",
+   "simurvan layouts config" in cli and "exit 3" in cli[cli.find("simurvan layouts config"):cli.find("simurvan layouts config") + 900])
 
 # Glyphs drawn by us.
 for n in ["tile", "main", "scroll", "stack", "float"]:

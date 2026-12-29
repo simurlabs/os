@@ -108,6 +108,13 @@ print("--")
 $4
 EOF
     HOME=$work/home XDG_CONFIG_HOME="" XDG_STATE_HOME="" SIMURVAN_ROOT=$work/root "$LUA" "$work/run.lua" 2>&1
+    # CodeRabbit on #429: a Lua run that fails fails the suite, so a
+    # traceback never passes a check that something is absent.
+    local rc=$?
+    if ((rc != 0)); then
+        printf 'LUA FAILED (exit %s)\n' "$rc"
+        printf '%s\n' "${4:0:120}" >>"$work/lua-failures"
+    fi
 }
 LAPTOP='{ { name = "eDP-1", width = 1920, height = 1080, transform = 0, scale = 1.25 } }'
 WIDE='{ { name = "DP-1", width = 3440, height = 1440, transform = 0, scale = 1 } }'
@@ -255,6 +262,45 @@ check "Stack: the window after" has "$(nw stack wider)" 'DISPATCH layout cyclene
 check "Tile: the window 5 % of the screen narrower" has "$(nw tile narrower)" 'DISPATCH resize {relative=true,x=-77,y=0}'
 check "Tile: wider" has "$(nw tile wider)" 'DISPATCH resize {relative=true,x=77,y=0}'
 check "Float: the window narrower too" has "$(nw float narrower)" 'DISPATCH resize {relative=true,x=-77,y=0}'
+
+# CodeRabbit on #429: Lua errors are failures. The harness itself is
+# checked: a run that raises is counted.
+out=$(run '' '' "$LAPTOP" 'error("on purpose")')
+check "the harness sees a Lua run that fails" has "$out" 'LUA FAILED (exit 1)'
+if [[ -s $work/lua-failures ]]; then
+    n=$(wc -l <"$work/lua-failures")
+    n=$((n - 1)) # the one on purpose above
+    if ((n > 0)); then
+        FAIL=$((FAIL + n))
+        printf 'FAIL %s Lua run(s) exited non-zero:\n' "$n"
+        grep -vF 'error("on purpose")' "$work/lua-failures"
+    fi
+fi
+
+# CodeRabbit on #429: Hyprland 0.57 hands its objects to Lua as userdata;
+# every check of a workspace, monitor or window takes a table or userdata.
+# shellcheck disable=SC2016  # $1 is bash -c's own argument
+check "no object from Hyprland is checked to be a table only" bash -c '! grep -qE "type\((ws|mon|w)\) [~=]= \"table\"" "$1" && grep -qF "local function obj(v)" "$1"' _ "$MOD"
+
+# CodeRabbit on #429: the bar's glyph opens the switch for its own screen's
+# workspace, not the focused one.
+out=$(run '' '' "$LAPTOP" 'ACTIVE = 2; layouts.from_bar("5")')
+check "the bar opens the switch for the workspace it names" has "$out" 'DISPATCH event simurvan-layouts open 5 tile main'
+out=$(run '' '' "$LAPTOP" 'ACTIVE = 2; layouts.from_bar("x")')
+check "... a name that is not a workspace number opens nothing" lacks "$out" 'open'
+
+# CodeRabbit on #429: what the pointer lights is what letting go applies.
+out=$(run '' '' "$LAPTOP" 'ACTIVE = 2; DOWN = { Super_L = true }; layouts.keys("next")(); layouts.light("float"); DOWN = {}; tick()')
+check "the pointer lights a layout and Lua is told" has "$out" 'DISPATCH event simurvan-layouts lit float'
+check "... letting go of SUPER applies the one the pointer lit" has "$out" 'RUN simurvan layouts set --workspace 2 float'
+out=$(run '' '' "$LAPTOP" 'layouts.light("float")')
+check "... and with the switch closed it does nothing" lacks "$out" 'lit'
+
+# CodeRabbit on #429: choosing Float again on a Float workspace floats
+# the windows tiled since (SUPER+T), and leaves the floating ones alone.
+out=$(run '{"version": 1, "workspaces": {"4": "float"}}' '' "$LAPTOP" 'wins({ { address = "0xa", floating = false, tags = "" }, { address = "0xb", floating = true, tags = "" } }); layouts.set("4", "float")')
+check "Float again floats a window tiled since" has "$out" 'DISPATCH float {action=enable,window=0xa}'
+check "... and leaves a floating one alone" lacks "$out" 'window=0xb'
 
 echo "hypr layouts: $PASS passed, $FAIL failed"
 ((FAIL == 0))

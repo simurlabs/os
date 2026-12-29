@@ -164,6 +164,8 @@ struct Fake {
     evals: RefCell<Vec<String>>,
     answer: Answer,
     fails: bool,
+    /// How many of the next reads of the workspaces fail.
+    read_fails: RefCell<u32>,
 }
 impl std::fmt::Debug for Fake {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -178,6 +180,7 @@ impl Fake {
             evals: RefCell::new(Vec::new()),
             answer: Box::new(answer),
             fails: false,
+            read_fails: RefCell::new(0),
         }
     }
     fn last(&self) -> String {
@@ -194,6 +197,13 @@ impl Hypr for Fake {
         }
     }
     fn workspaces(&mut self) -> Result<String, String> {
+        {
+            let mut n = self.read_fails.borrow_mut();
+            if *n > 0 {
+                *n -= 1;
+                return Err("Hyprland did not answer".to_owned());
+            }
+        }
         let last = self.last();
         Ok(match (self.answer)(&last) {
             Some(l) => format!(r#"[{{"id": 3, "tiledLayout": "{l}"}}]"#),
@@ -337,4 +347,63 @@ fn the_notice_says_what_was_kept_in_plain_words() {
     let (title, body) = notice(Layout::Scroll, Layout::Main, "3");
     assert_eq!(title, "Scroll didn't switch on");
     assert_eq!(body, "Workspace 3 stays in Main.");
+}
+
+// CodeRabbit and Greptile on #429: Hyprland took the switch but the read
+// back failed; the layout before is put back live too, not only in the
+// file, and the error says so.
+#[test]
+fn a_read_back_that_fails_puts_the_layout_before_back_live() {
+    let t = tempfile::tempdir().expect("temp");
+    let p = state_at(t.path(), r#"{"version": 1, "workspaces": {"3": "main"}}"#);
+    let mut h = Fake::new(|code| {
+        Some(
+            if code.contains("main") {
+                "master"
+            } else {
+                "scrolling"
+            }
+            .to_owned(),
+        )
+    });
+    *h.read_fails.borrow_mut() = 1;
+    assert!(matches!(
+        set_with(&mut h, &p, "3", Layout::Scroll, 2),
+        Outcome::Failed(_)
+    ));
+    assert_eq!(
+        h.last(),
+        r#"simurvan_layout_set("3", "main")"#,
+        "the one before, applied again live"
+    );
+    let s = State::parse(&std::fs::read_to_string(&p).expect("read"));
+    assert_eq!(s.pick("3"), Some(Layout::Main));
+}
+
+#[test]
+fn a_read_back_that_keeps_failing_says_the_layout_before_was_not_put_back() {
+    let t = tempfile::tempdir().expect("temp");
+    let p = state_at(t.path(), r#"{"version": 1, "workspaces": {"3": "main"}}"#);
+    let mut h = Fake::new(|_| Some("scrolling".to_owned()));
+    *h.read_fails.borrow_mut() = 100;
+    match set_with(&mut h, &p, "3", Layout::Scroll, 2) {
+        Outcome::Failed(e) => assert!(e.contains("not put back"), "{e}"),
+        o => panic!("{o:?}"),
+    }
+}
+
+// CodeRabbit on #429: when neither the layout before nor Tile holds,
+// it is a failure, never a Tile it did not see; the file keeps the one
+// before.
+#[test]
+fn when_no_layout_holds_it_fails_and_never_claims_tile() {
+    let t = tempfile::tempdir().expect("temp");
+    let p = state_at(t.path(), r#"{"version": 1, "workspaces": {"3": "stack"}}"#);
+    let mut h = Fake::new(|_| Some("master".to_owned()));
+    assert!(matches!(
+        set_with(&mut h, &p, "3", Layout::Scroll, 2),
+        Outcome::Failed(_)
+    ));
+    let s = State::parse(&std::fs::read_to_string(&p).expect("read"));
+    assert_eq!(s.pick("3"), Some(Layout::Stack));
 }
