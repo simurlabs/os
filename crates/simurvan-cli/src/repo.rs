@@ -996,16 +996,27 @@ pub fn mine(
         }) else {
             continue;
         };
-        if owned.iter().all(|p| local.contains_key(p))
-            && owned.iter().any(|p| !essentials.contains(p))
-        {
+        // A vendor app is there when its made package is (its unpacking
+        // tool may have gone since); any other app when all its packages are.
+        let there = if a.vendor.is_some() {
+            local.contains_key(main)
+        } else {
+            owned.iter().all(|p| local.contains_key(p))
+        };
+        if there && owned.iter().any(|p| !essentials.contains(p)) {
             let first = &local[main];
             out.push(Mine {
                 name: first.name.clone(),
                 title: a.title.clone(),
                 version: first.version.clone(),
                 about: a.about.clone(),
-                size: said(owned.iter().map(|p| local[p].size).sum()),
+                size: said(
+                    owned
+                        .iter()
+                        .filter_map(|p| local.get(p))
+                        .map(|l| l.size)
+                        .sum(),
+                ),
                 app: true,
                 curated: a.id.clone(),
             });

@@ -148,8 +148,10 @@ SHA-256 we read from the file on 2026-12-29.
   add is refused before the download, saying so and how to allow it; the
   lane never weakens pacman's setting itself. When pacman-conf cannot say,
   pacman decides, and its refusal is named as such.
-- The download, the unpacking and the packing need about twice the file's
-  size free in `/var/cache` while it runs (LM Studio: about 2.3 GB).
+- The download, the unpacking and the packing need room in `/var/cache`
+  for the checked download, the unpacked tree and the uncompressed
+  package archive at once (they are removed after `pacman -U` returns);
+  the peak is their sum, not yet measured for the pinned files.
 
 ## Tests
 

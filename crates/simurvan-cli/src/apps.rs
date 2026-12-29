@@ -428,6 +428,27 @@ pub fn stale_vendor(
     out
 }
 
+/// The vendor apps of `ids` to make now (`installed`: package name to
+/// pacman version, read under the update lock): those whose made package
+/// is missing or not at the recipe's pin. One whose pin is installed is
+/// left as it is (ADR 0366).
+pub fn vendor_to_make(
+    c: &Catalog,
+    ids: &[String],
+    installed: &BTreeMap<String, String>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for id in ids {
+        let Ok(a) = c.find(id) else { continue };
+        let Some(v) = &a.vendor else { continue };
+        let pinned = format!("{}-1", v.version);
+        if installed.get(&vendor::package_name(&a.id)) != Some(&pinned) && !out.contains(&a.id) {
+            out.push(a.id.clone());
+        }
+    }
+    out
+}
+
 /// What `remove` takes out: the installed packages of `ids`, less those an
 /// installed app not being removed also has, and never one of the base
 /// set.
@@ -509,6 +530,14 @@ struct Listing<'a> {
     apps: Vec<Row<'a>>,
     /// What the first game would add (ADR 0365), for the page's one line.
     drivers32: Drivers32,
+}
+
+/// Each installed package's pacman version, read now.
+fn installed_versions() -> BTreeMap<String, String> {
+    crate::repo::local(Path::new("/"))
+        .into_iter()
+        .map(|(n, l)| (n, l.version))
+        .collect()
 }
 
 fn installed_now() -> BTreeSet<String> {
@@ -639,7 +668,7 @@ pub fn add(ids: &[String]) -> ExitCode {
             return ExitCode::from(crate::EXIT_FAILED);
         }
     };
-    let mut plan = match plan_add(&c, ids, &installed_now(), Arch::HOST) {
+    let plan = match plan_add(&c, ids, &installed_now(), Arch::HOST) {
         Ok(p) => p,
         Err(e) => {
             tell!("{e}");
@@ -647,14 +676,10 @@ pub fn add(ids: &[String]) -> ExitCode {
         }
     };
     // A vendor app added again at an older version is made anew at its pin.
-    let versions: BTreeMap<String, String> = crate::repo::local(Path::new("/"))
-        .into_iter()
-        .map(|(n, l)| (n, l.version))
-        .collect();
+    let versions = installed_versions();
     for id in stale_vendor(&c, ids, &versions) {
         if !plan.vendor.contains(&id) {
             say!("{id}: making the version Simurvan pins now over the one installed.");
-            plan.vendor.push(id);
         }
     }
     if !plan.install.is_empty() {
@@ -680,16 +705,21 @@ pub fn add(ids: &[String]) -> ExitCode {
             return code;
         }
     }
-    for id in &plan.vendor {
+    for id in ids {
         let Ok(app) = c.find(id) else { continue };
         let Some(recipe) = &app.vendor else { continue };
         let machine = Machine::system();
         // Under the update lock, as `apps remove`: no update, undo or
-        // rollback runs beside pacman -U (ADR 0366).
+        // rollback runs beside pacman -U (ADR 0366). What is installed is
+        // read again under it, so a removal since the plan is made good
+        // and a pin already there is left alone.
         let _lock = match update::lock_for_change(&machine) {
             Ok(l) => l,
             Err(e) => return crate::sys_cmds::fail(&e),
         };
+        if vendor_to_make(&c, std::slice::from_ref(id), &installed_versions()).is_empty() {
+            continue;
+        }
         if let Err(e) = vendor::install_on(&machine, &app.id, &app.title, recipe) {
             tell!("{e}");
             return ExitCode::from(crate::EXIT_FAILED);
@@ -1175,7 +1205,14 @@ mod tests {
     #[test]
     fn under_the_lock_each_requested_vendor_app_is_made_unless_its_pin_is_there() {
         let c = Catalog::parse(CATALOG).expect("apps.json");
-        let pin = c.find("lm-studio").unwrap().vendor.as_ref().unwrap().version.clone();
+        let pin = c
+            .find("lm-studio")
+            .unwrap()
+            .vendor
+            .as_ref()
+            .unwrap()
+            .version
+            .clone();
         let at = |v: &str| -> BTreeMap<String, String> {
             [("simurvan-vendor-lm-studio".to_owned(), v.to_owned())]
                 .into_iter()
@@ -1183,7 +1220,10 @@ mod tests {
         };
         let want = ids(&["lm-studio", "codex"]);
         // Removed since the plan was made: made again.
-        assert_eq!(vendor_to_make(&c, &want, &BTreeMap::new()), ids(&["lm-studio"]));
+        assert_eq!(
+            vendor_to_make(&c, &want, &BTreeMap::new()),
+            ids(&["lm-studio"])
+        );
         assert_eq!(vendor_to_make(&c, &want, &at("0.1-1")), ids(&["lm-studio"]));
         assert_eq!(
             vendor_to_make(&c, &want, &at(&format!("{pin}-1"))),
