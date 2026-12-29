@@ -251,6 +251,13 @@ jobs:
         with:
           path: /var/cache/simurvan-yaru
           key: iso-yaru-v1-${{ hashFiles('packaging/yaru-icon-theme/**', 'packaging/snapshot.conf') }}
+      # And for yay (ADR 0362).
+      - name: Restore the yay cache
+        id: yaycache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /var/cache/simurvan-yay
+          key: iso-yay-v1-${{ hashFiles('packaging/yay/**', 'packaging/snapshot.conf') }}
       # The ISO is built from Simurvan's Arch snapshot (ADR 0012), so the
       # Quickshell built here links the Qt installed systems have (ADR 0015).
       - run: bash packaging/use-snapshot.sh
@@ -269,6 +276,7 @@ jobs:
           SIMURVAN_GREETD_CACHE: /var/cache/simurvan-handoff
           SIMURVAN_NVIM_CACHE: /var/cache/simurvan-nvim
           SIMURVAN_YARU_CACHE: /var/cache/simurvan-yaru
+          SIMURVAN_YAY_CACHE: /var/cache/simurvan-yay
         run: bash iso/build.sh --out out
       - name: What was built
         id: iso
@@ -360,6 +368,17 @@ jobs:
         with:
           path: /var/cache/simurvan-yaru
           key: ${{ steps.yarucache.outputs.cache-primary-key }}
+      - name: Is there a yay built here
+        id: yaybuilt
+        if: steps.yaycache.outputs.cache-hit != 'true'
+        shell: bash
+        run: echo "any=$(compgen -G '/var/cache/simurvan-yay/yay-*.pkg.tar.zst' >/dev/null && echo yes || echo no)" >>"$GITHUB_OUTPUT"
+      - name: Save the yay cache
+        if: steps.yaycache.outputs.cache-hit != 'true' && steps.yaybuilt.outputs.any == 'yes'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /var/cache/simurvan-yay
+          key: ${{ steps.yaycache.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: iso-under-test

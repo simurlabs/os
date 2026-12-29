@@ -5,10 +5,15 @@
 //! - `simurvan apps search WORDS... [--json]` ranks the synced databases'
 //!   packages: the name itself, then names that start with the words,
 //!   then graphical apps whose name has them, other names, and last the
-//!   descriptions. The databases are read once with `pacman -Si` into an
-//!   index kept in the account's cache, made again when a database
-//!   changes (`pacman -Sy`, an update); a search reads only that index and
-//!   the names of the installed packages, never pacman.
+//!   descriptions. The databases are read directly (ADR 0362, `syncdb`)
+//!   into the machine's index, /var/cache/simurvan, which a pacman hook
+//!   makes again after every transaction, or into the account's cache when
+//!   that one is missing or stale; a search reads only an index and the
+//!   names of the installed packages, never pacman.
+//! - `simurvan apps index [--system]` makes the index and the Install
+//!   page's list (every package A to Z with its state) when what they
+//!   were made from changed; `simurvan apps multilib on` turns Arch's
+//!   32-bit packages on for a machine that had them off (ADR 0240).
 //! - `simurvan apps info NAME [--json]` says what an install brings (the
 //!   packages with it, the download and the room it takes) or what a
 //!   removal frees, and why a removal is refused.
@@ -59,7 +64,9 @@ pub struct Pkg {
     pub app: bool,
 }
 
-/// `pacman -Si`'s size (`123.45 MiB`, C locale) in bytes.
+/// `pacman -Si`'s size (`123.45 MiB`, C locale) in bytes: the tests' stand-in
+/// databases are written as `pacman -Si` says them.
+#[cfg(test)]
 pub fn bytes(v: &str) -> u64 {
     let mut it = v.split_whitespace();
     let n: f64 = it.next().and_then(|n| n.parse().ok()).unwrap_or(0.0);
@@ -123,6 +130,7 @@ pub fn graphical(name: &str, depends: &[&str]) -> bool {
 }
 
 /// Every package `pacman -Si` (no names, C locale) gives, in its order.
+#[cfg(test)]
 pub fn parse_si(text: &str) -> Vec<Pkg> {
     let mut out = Vec::new();
     let mut p = Pkg::default();
@@ -200,56 +208,163 @@ pub fn signature(root: &Path) -> Option<String> {
     Some(format!("{};conf={}", parts.join(","), conf_print(root)))
 }
 
-/// The files an `Include =` of pacman.conf names: one path, or the files
-/// of its folder that a single `*` matches, A to Z.
-fn included(root: &Path, path: &str) -> Vec<PathBuf> {
-    let at = root.join(path.trim_start_matches('/'));
-    let Some((head, tail)) = path.rsplit_once('/') else {
-        return vec![at];
-    };
-    let Some((pre, post)) = tail.split_once('*') else {
-        return vec![at];
-    };
-    let dir = root.join(head.trim_start_matches('/'));
-    let mut out: Vec<PathBuf> = std::fs::read_dir(&dir)
-        .map(|rd| {
-            rd.filter_map(Result::ok)
+/// The files an `Include =` of pacman.conf names, globbed as pacman
+/// globs it (glob(3)): `*`, `?`, `[...]` classes (`!` or `^` negates,
+/// `a-z` ranges, POSIX classes) and `\\` escapes in any part of the path, a dot file only for a part that
+/// starts with a dot, A to Z; a path with no pattern is itself, one whose
+/// pattern matches nothing names nothing.
+pub fn included(root: &Path, path: &str) -> Vec<PathBuf> {
+    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    if !parts.iter().any(|p| p.contains(['*', '?', '[', '\\'])) {
+        return vec![root.join(path.trim_start_matches('/'))];
+    }
+    let mut at: Vec<PathBuf> = vec![root.to_path_buf()];
+    for (i, part) in parts.iter().enumerate() {
+        let last = i + 1 == parts.len();
+        let mut next = Vec::new();
+        for dir in &at {
+            if !part.contains(['*', '?', '[', '\\']) {
+                let p = dir.join(part);
+                if last || p.is_dir() {
+                    next.push(p);
+                }
+                continue;
+            }
+            let Ok(rd) = std::fs::read_dir(dir) else {
+                continue;
+            };
+            let mut hits: Vec<PathBuf> = rd
+                .filter_map(Result::ok)
                 .filter(|e| {
                     let n = e.file_name().to_string_lossy().into_owned();
-                    n.len() >= pre.len() + post.len() && n.starts_with(pre) && n.ends_with(post)
+                    (!n.starts_with('.') || part.starts_with('.')) && glob_match(part, &n)
                 })
                 .map(|e| e.path())
-                .collect()
-        })
-        .unwrap_or_default();
-    out.sort();
-    out
+                .filter(|p| last || p.is_dir())
+                .collect();
+            hits.sort();
+            next.append(&mut hits);
+        }
+        at = next;
+    }
+    at.sort();
+    at
 }
 
-/// A print of pacman.conf and every file it includes, as read now.
-fn conf_print(root: &Path) -> String {
-    use std::hash::{Hash as _, Hasher as _};
-    let conf =
-        std::fs::read_to_string(root.join(PACMAN_CONF.trim_start_matches('/'))).unwrap_or_default();
-    let mut h = std::hash::DefaultHasher::new();
-    conf.hash(&mut h);
-    for l in conf.lines() {
-        let l = l.trim();
-        if let Some(v) = l.strip_prefix("Include")
-            && let Some(path) = v.trim_start().strip_prefix('=')
-        {
-            for f in included(root, path.trim()) {
-                f.to_string_lossy().hash(&mut h);
-                std::fs::read_to_string(&f).unwrap_or_default().hash(&mut h);
+/// Whether `name` matches the glob part `pat` as glob(3) matches one:
+/// `*`, `?`, `[...]` classes and `\\` taking the next character as it is.
+fn glob_match(pat: &str, name: &str) -> bool {
+    let p: Vec<char> = pat.chars().collect();
+    let n: Vec<char> = name.chars().collect();
+    // One `*` to come back to: the classic linear matcher.
+    let (mut pi, mut ni) = (0, 0);
+    let mut star: Option<(usize, usize)> = None;
+    while ni < n.len() {
+        let step = match p.get(pi) {
+            Some('*') => {
+                star = Some((pi, ni));
+                pi += 1;
+                continue;
             }
+            Some('?') => Some(pi + 1),
+            Some('[') => class(&p, pi, n[ni]),
+            Some('\\') if pi + 1 < p.len() => (p[pi + 1] == n[ni]).then_some(pi + 2),
+            Some(c) if *c == n[ni] => Some(pi + 1),
+            _ => None,
+        };
+        match (step, star) {
+            (Some(np), _) => {
+                pi = np;
+                ni += 1;
+            }
+            (None, Some((sp, sn))) => {
+                pi = sp + 1;
+                ni = sn + 1;
+                star = Some((sp, sn + 1));
+            }
+            (None, None) => return false,
         }
     }
-    // The repositories it turns on, in its order, said outright.
-    let repos: Vec<&str> = conf
-        .lines()
-        .filter_map(|l| l.trim().strip_prefix('[')?.strip_suffix(']'))
-        .filter(|r| *r != "options")
-        .collect();
+    p[pi..].iter().all(|c| *c == '*')
+}
+
+/// Whether `c` is in the POSIX class `name` (`alpha`, `digit`, ...).
+fn posix_class(name: &str, c: char) -> bool {
+    match name {
+        "alpha" => c.is_ascii_alphabetic(),
+        "digit" => c.is_ascii_digit(),
+        "alnum" => c.is_ascii_alphanumeric(),
+        "upper" => c.is_ascii_uppercase(),
+        "lower" => c.is_ascii_lowercase(),
+        "space" => c.is_ascii_whitespace() || c == '\u{b}',
+        "blank" => c == ' ' || c == '\t',
+        "punct" => c.is_ascii_punctuation(),
+        "xdigit" => c.is_ascii_hexdigit(),
+        "cntrl" => c.is_ascii_control(),
+        "print" => c.is_ascii_graphic() || c == ' ',
+        "graph" => c.is_ascii_graphic(),
+        _ => false,
+    }
+}
+
+/// The class `[...]` at `p[at]` against `c`: the index after it when `c`
+/// is in it, else `None`. `!` or `^` first negates, a `]` first is
+/// itself, `a-z` is a range, `[:digit:]` and the other POSIX classes are
+/// theirs, `\\` takes the next character as it is; a `[` with no closing
+/// `]` is itself.
+fn class(p: &[char], at: usize, c: char) -> Option<usize> {
+    let mut i = at + 1;
+    let neg = matches!(p.get(i), Some('!' | '^'));
+    if neg {
+        i += 1;
+    }
+    let start = i;
+    let mut hit = false;
+    while i < p.len() && (p[i] != ']' || i == start) {
+        if p[i] == '[' && p.get(i + 1) == Some(&':') {
+            let rest: String = p[i + 2..].iter().collect();
+            if let Some(end) = rest.find(":]") {
+                hit |= posix_class(&rest[..end], c);
+                i += 2 + rest[..end].chars().count() + 2;
+                continue;
+            }
+        }
+        let (lo, after) = if p[i] == '\\' && i + 1 < p.len() {
+            (p[i + 1], i + 2)
+        } else {
+            (p[i], i + 1)
+        };
+        if p.get(after) == Some(&'-') && p.get(after + 1).is_some_and(|e| *e != ']') {
+            let (hi, next) = if p[after + 1] == '\\' && after + 2 < p.len() {
+                (p[after + 2], after + 3)
+            } else {
+                (p[after + 1], after + 2)
+            };
+            hit |= lo <= c && c <= hi;
+            i = next;
+        } else {
+            hit |= lo == c;
+            i = after;
+        }
+    }
+    if i >= p.len() {
+        // No closing bracket: a literal `[`.
+        return (c == '[').then_some(at + 1);
+    }
+    (hit != neg).then_some(i + 1)
+}
+
+/// A print of pacman.conf and every file it includes (nested ones too),
+/// as read now, with the repositories they turn on in pacman's order:
+/// the same walk the index reads its repositories by.
+fn conf_print(root: &Path) -> String {
+    use std::hash::{Hash as _, Hasher as _};
+    let (repos, files) = crate::syncdb::conf_walk(root);
+    let mut h = std::hash::DefaultHasher::new();
+    for f in files {
+        f.to_string_lossy().hash(&mut h);
+        std::fs::read_to_string(&f).unwrap_or_default().hash(&mut h);
+    }
     format!("{}:{:016x}", repos.join("+"), h.finish())
 }
 
@@ -312,6 +427,190 @@ pub fn cache_path() -> Option<PathBuf> {
     Some(base.join("simurvan/packages.tsv"))
 }
 
+/// The machine's own index and the Install page's list (ADR 0362), made
+/// by the pacman hook after every transaction, readable by every account.
+pub const SYSTEM_INDEX: &str = "var/cache/simurvan/packages.tsv";
+/// The machine's cache folder ([`SYSTEM_INDEX`]'s), made if missing and
+/// opened to 0755 whatever the umask, so every account reads the files
+/// in it; an account's own cache folder is never touched.
+///
+/// # Errors
+///
+/// It could not be made or opened.
+pub fn machine_cache_dir(root: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = root.join("var/cache/simurvan");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755))
+        .map_err(|e| format!("{}: {e}", dir.display()))
+}
+
+/// The Install page's list: every package A to Z, once, with its
+/// repository and whether it is installed.
+pub const SYSTEM_LIST: &str = "var/cache/simurvan/packages.list";
+/// The list's first line, before its count and what it was made from.
+pub const LIST_HEAD: &str = "# simurvan package list 1 ";
+
+/// The installed packages' print: the local database folder's time of
+/// change, which moves with every package installed or removed.
+pub fn local_print(root: &Path) -> String {
+    std::fs::metadata(root.join(LOCAL_DIR.trim_start_matches('/')))
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or_else(
+            || "none".to_owned(),
+            |t| format!("{}.{:09}", t.as_secs(), t.subsec_nanos()),
+        )
+}
+
+/// The list's text for `pkgs` (pacman's order) from databases of
+/// signature `sig` and installed packages of print `local`, made at
+/// `made` (ms since 1970): a first line with the count, what it was made
+/// from and `made=MS` (the page shows the newer of the machine's list
+/// and the account's own by it), then one row per package
+/// name, A to Z whatever the case, the copy pacman takes (the first
+/// repository's): `NAME\tREPO\tINSTALLED\tICON`, the icon's key empty
+/// for the one shared package glyph.
+pub fn list_text(
+    sig: &str,
+    local: &str,
+    made: u128,
+    pkgs: &[Pkg],
+    installed: &BTreeSet<String>,
+) -> String {
+    let mut seen = BTreeSet::new();
+    let mut rows: Vec<&Pkg> = pkgs
+        .iter()
+        .filter(|p| seen.insert(p.name.as_str()))
+        .collect();
+    rows.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    let mut t = String::with_capacity(rows.len() * 28 + 128);
+    let _ = writeln!(
+        t,
+        "{LIST_HEAD}{}\t{};local={}\tmade={made}",
+        rows.len(),
+        clean(sig),
+        clean(local)
+    );
+    for p in rows {
+        let _ = writeln!(
+            t,
+            "{}\t{}\t{}\t",
+            clean(&p.name),
+            clean(&p.repo),
+            u8::from(installed.contains(&p.name))
+        );
+    }
+    t
+}
+
+/// Whether a list's text was made from databases of `sig` and installed
+/// packages of print `local`.
+pub fn list_matches(text: &str, sig: &str, local: &str) -> bool {
+    let first = text.lines().next().unwrap_or("");
+    first
+        .strip_prefix(LIST_HEAD)
+        .and_then(|r| r.split('\t').nth(1))
+        .is_some_and(|from| from == format!("{};local={}", clean(sig), clean(local)))
+}
+
+/// Now, in ms since 1970 (0 on a clock before it).
+pub fn now_ms() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis())
+}
+
+/// What [`make`] did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Made {
+    /// No database was ever synced: nothing written.
+    NoDb,
+    /// The index and the list were both current.
+    Kept,
+    /// The list was written again from the index (a package installed or
+    /// removed).
+    List,
+    /// The databases were read and both written.
+    Both,
+}
+
+/// `text` written to `at` whole or not at all: a file of its own beside
+/// it, readable by all, renamed over it.
+fn write_whole(at: &Path, text: &str) -> Result<(), String> {
+    use std::io::Write as _;
+    use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+    let dir = at
+        .parent()
+        .ok_or_else(|| format!("{} has no folder", at.display()))?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let name = at
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let tmp = dir.join(format!(".{name}.{}", std::process::id()));
+    // One left by a run of the same number that was stopped (the hook's
+    // timeout) is ours to replace.
+    let _ = std::fs::remove_file(&tmp);
+    let done = (|| {
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o644)
+            .open(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        // The umask may have narrowed it: readable by every account.
+        f.set_permissions(std::fs::Permissions::from_mode(0o644))?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, at)
+    })();
+    if let Err(e) = done {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("{}: {e}", at.display()));
+    }
+    Ok(())
+}
+
+/// The index at `index_at` and the list at `list_at` for the machine at
+/// `root`, each written again (atomically, readable by all) only when
+/// what it was made from changed.
+///
+/// # Errors
+///
+/// When a file cannot be written.
+pub fn make(root: &Path, index_at: &Path, list_at: &Path) -> Result<Made, String> {
+    let Some(sig) = signature(root) else {
+        return Ok(Made::NoDb);
+    };
+    let local = local_print(root);
+    let kept = std::fs::read_to_string(index_at)
+        .ok()
+        .and_then(|t| read_index(&t, &sig));
+    let (pkgs, made) = if let Some(p) = kept {
+        if std::fs::read_to_string(list_at).is_ok_and(|t| list_matches(&t, &sig, &local)) {
+            return Ok(Made::Kept);
+        }
+        (p, Made::List)
+    } else {
+        let (p, bad) = crate::syncdb::read_all(root);
+        for b in &bad {
+            tell!("warning: {b}");
+        }
+        write_whole(index_at, &index_text(&sig, &p))?;
+        (p, Made::Both)
+    };
+    write_whole(
+        list_at,
+        &list_text(&sig, &local, now_ms(), &pkgs, &installed_names(root)),
+    )?;
+    Ok(made)
+}
+
 /// What a search can read.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Index {
@@ -320,40 +619,41 @@ pub enum Index {
     Ready(Vec<Pkg>),
 }
 
-/// The index of `m`'s synced databases: the one in `cache` when it was
-/// made from these databases, else made again with `pacman -Si` and kept
-/// there (a cache that cannot be written is only slower).
-///
-/// # Errors
-///
-/// When pacman cannot be asked.
-pub fn index<E: Exec>(m: &Machine<E>, cache: Option<&Path>) -> Result<Index, String> {
+/// The index of `m`'s synced databases: the machine's own (the pacman
+/// hook's, [`SYSTEM_INDEX`]) or the one in `cache` when it was made from
+/// these databases, else read from them again (never pacman, ADR 0362)
+/// and kept in `cache` (a cache that cannot be written is only slower).
+/// A database that does not read leaves only its own packages out.
+pub fn index<E: Exec>(m: &Machine<E>, cache: Option<&Path>) -> Index {
+    index_with(m, cache, &mut |w| tell!("warning: {w}"))
+}
+
+/// [`index`], each database that does not read said through `warn`
+/// (its packages left out, the others' kept), as [`make`] says them.
+pub fn index_with<E: Exec>(
+    m: &Machine<E>,
+    cache: Option<&Path>,
+    warn: &mut dyn FnMut(String),
+) -> Index {
     let Some(sig) = signature(&m.root) else {
-        return Ok(Index::NoDb);
+        return Index::NoDb;
     };
-    if let Some(c) = cache
-        && let Ok(text) = std::fs::read_to_string(c)
-        && let Some(pkgs) = read_index(&text, &sig)
-    {
-        return Ok(Index::Ready(pkgs));
-    }
-    let si = m
-        .exec
-        .output("pacman", &["-Si"])
-        .map_err(|e| format!("pacman could not list the repositories' packages: {e}"))?;
-    let pkgs = parse_si(&si);
-    if let Some(c) = cache
-        && let Some(dir) = c.parent()
-        && std::fs::create_dir_all(dir).is_ok()
-    {
-        let tmp = c.with_extension(format!("tsv.{}", std::process::id()));
-        if std::fs::write(&tmp, index_text(&sig, &pkgs)).is_ok()
-            && std::fs::rename(&tmp, c).is_err()
+    let system = m.root.join(SYSTEM_INDEX);
+    for c in std::iter::once(system.as_path()).chain(cache) {
+        if let Ok(text) = std::fs::read_to_string(c)
+            && let Some(pkgs) = read_index(&text, &sig)
         {
-            let _ = std::fs::remove_file(&tmp);
+            return Index::Ready(pkgs);
         }
     }
-    Ok(Index::Ready(pkgs))
+    let (pkgs, bad) = crate::syncdb::read_all(&m.root);
+    for b in bad {
+        warn(b);
+    }
+    if let Some(c) = cache {
+        let _ = write_whole(c, &index_text(&sig, &pkgs));
+    }
+    Index::Ready(pkgs)
 }
 
 /// The names of the installed packages, from the local database's
@@ -920,8 +1220,8 @@ pub fn search_cmd(words: &[String], json: bool, limit: usize) -> ExitCode {
     let m = Machine::system();
     let query = words.join(" ");
     let (state, hits, total) = match index(&m, cache_path().as_deref()) {
-        Ok(Index::NoDb) => ("nodb", Vec::new(), 0),
-        Ok(Index::Ready(pkgs)) => {
+        Index::NoDb => ("nodb", Vec::new(), 0),
+        Index::Ready(pkgs) => {
             let (h, t) = search(
                 &pkgs,
                 &query,
@@ -930,10 +1230,6 @@ pub fn search_cmd(words: &[String], json: bool, limit: usize) -> ExitCode {
                 limit,
             );
             ("ok", h, t)
-        }
-        Err(e) => {
-            tell!("{e}");
-            return ExitCode::from(crate::EXIT_FAILED);
         }
     };
     if json {
@@ -971,11 +1267,47 @@ pub fn search_cmd(words: &[String], json: bool, limit: usize) -> ExitCode {
     crate::emit(&t).map_or_else(|c| c, |()| ExitCode::SUCCESS)
 }
 
-/// `simurvan apps index`: the index made now if the databases changed,
-/// so the first search is quick.
-pub fn index_cmd() -> ExitCode {
-    match index(&Machine::system(), cache_path().as_deref()) {
-        Ok(_) => ExitCode::SUCCESS,
+/// `simurvan apps index [--system]`: the index and the Install page's
+/// list made now if the databases (or, for the list, the installed
+/// packages) changed. `--system` (root, the pacman hook) writes the
+/// machine's own under /var/cache/simurvan; without it an account makes
+/// its own in its cache, only when the machine's is missing or stale.
+pub fn index_cmd(system: bool) -> ExitCode {
+    let m = Machine::system();
+    let started = std::time::Instant::now();
+    let (index_at, list_at) = if system {
+        if !m.is_root() {
+            tell!("error: the machine's package index needs root (the pacman hook runs it)");
+            return ExitCode::from(crate::EXIT_USAGE);
+        }
+        // Open to every account whatever the hook's umask: the files
+        // alone being 0644 would not let them in.
+        if let Err(e) = machine_cache_dir(&m.root) {
+            tell!("{e}");
+            return ExitCode::from(crate::EXIT_FAILED);
+        }
+        (m.root.join(SYSTEM_INDEX), m.root.join(SYSTEM_LIST))
+    } else {
+        let Some(c) = cache_path() else {
+            tell!("error: no cache folder for this account (HOME is not set)");
+            return ExitCode::from(crate::EXIT_FAILED);
+        };
+        let list = c.with_file_name("packages.list");
+        (c, list)
+    };
+    let done = if system {
+        make(&m.root, &index_at, &list_at).map(Some)
+    } else {
+        account_index(&m.root, &index_at, &list_at)
+    };
+    match done {
+        Ok(None) => ExitCode::SUCCESS,
+        Ok(Some(made)) => {
+            if std::env::var_os("SIMURVAN_INDEX_TIME").is_some() {
+                tell!("{made:?} in {} ms", started.elapsed().as_millis());
+            }
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             tell!("{e}");
             ExitCode::from(crate::EXIT_FAILED)
@@ -983,24 +1315,125 @@ pub fn index_cmd() -> ExitCode {
     }
 }
 
-fn ready<E: Exec>(m: &Machine<E>) -> Result<Vec<Pkg>, ExitCode> {
-    match index(m, cache_path().as_deref()) {
-        Ok(Index::Ready(p)) => Ok(p),
-        Ok(Index::NoDb) => Ok(Vec::new()),
+/// An account's index and list (`index_at`, `list_at` in its cache):
+/// `None` when the machine's list is current for these databases and
+/// installed packages, and the account's own list, older, is removed so
+/// the page never shows it over the machine's; else [`make`] in the
+/// cache.
+///
+/// # Errors
+///
+/// The account's list could not be removed, or [`make`]'s.
+pub fn account_index(root: &Path, index_at: &Path, list_at: &Path) -> Result<Option<Made>, String> {
+    if let Some(sig) = signature(root)
+        && std::fs::read_to_string(root.join(SYSTEM_LIST))
+            .is_ok_and(|t| list_matches(&t, &sig, &local_print(root)))
+    {
+        return match std::fs::remove_file(list_at) {
+            Ok(()) => Ok(None),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("{}: {e}", list_at.display())),
+        };
+    }
+    make(root, index_at, list_at).map(Some)
+}
+
+/// The machine's own repository choices (ADR 0240): `MULTILIB=off` here
+/// leaves Arch's [multilib] off.
+pub const LOCAL_REPO_CONF: &str = "etc/simurvan/repo.conf";
+
+/// `text` (a repo.conf) with its `MULTILIB=` lines made `MULTILIB=on`,
+/// or the line added at its end.
+pub fn multilib_on_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 12);
+    let mut set = false;
+    for l in text.lines() {
+        if l.trim_start().starts_with("MULTILIB=") {
+            if !set {
+                out.push_str("MULTILIB=on\n");
+                set = true;
+            }
+        } else {
+            out.push_str(l);
+            out.push('\n');
+        }
+    }
+    if !set {
+        out.push_str("MULTILIB=on\n");
+    }
+    out
+}
+
+/// Arch's 32-bit packages ([multilib]) on for `m`, which had
+/// `MULTILIB=off`: the machine's repo.conf says on, pacman.conf gets the
+/// section (`pacman-repo`), its database is synced and the Install page's
+/// index made again.
+///
+/// # Errors
+///
+/// Not root, not `x86_64`, a pacman running, or a step failing (said).
+pub fn multilib_on<E: Exec>(m: &Machine<E>) -> Result<(), String> {
+    if m.arch != Arch::X86_64 {
+        return Err("32-bit packages are for x86_64 machines only".into());
+    }
+    if let Some(b) = busy(&m.root) {
+        return Err(b);
+    }
+    let at = m.root.join(LOCAL_REPO_CONF);
+    let was = std::fs::read_to_string(&at).unwrap_or_default();
+    write_whole(&at, &multilib_on_text(&was))?;
+    let step = |program: &str, args: &[&str]| -> Result<(), String> {
+        match m.exec.live(program, args) {
+            Ok(0) => Ok(()),
+            Ok(c) => Err(format!("{program} {} failed (exit {c})", args.join(" "))),
+            Err(e) => Err(format!("{program}: {e}")),
+        }
+    };
+    let conf = format!("/{}", PACMAN_CONF.trim_start_matches('/'));
+    if let Err(e) = step("/usr/share/simurvan/bin/pacman-repo", &[&conf]) {
+        // pacman.conf unchanged: the machine's choice put back as it was.
+        let _ = write_whole(&at, &was);
+        return Err(e);
+    }
+    step("pacman", &["-Sy", "--noconfirm"])?;
+    make(
+        &m.root,
+        &m.root.join(SYSTEM_INDEX),
+        &m.root.join(SYSTEM_LIST),
+    )?;
+    Ok(())
+}
+
+/// `simurvan apps multilib on`. Needs root.
+pub fn multilib_cmd() -> ExitCode {
+    let m = Machine::system();
+    if !m.is_root() {
+        tell!("error: turning on 32-bit packages needs root: run it with sudo");
+        return ExitCode::from(crate::EXIT_USAGE);
+    }
+    match multilib_on(&m) {
+        Ok(()) => {
+            say!("32-bit packages are on");
+            ExitCode::SUCCESS
+        }
         Err(e) => {
             tell!("{e}");
-            Err(ExitCode::from(crate::EXIT_FAILED))
+            ExitCode::from(crate::EXIT_FAILED)
         }
+    }
+}
+
+fn ready<E: Exec>(m: &Machine<E>) -> Vec<Pkg> {
+    match index(m, cache_path().as_deref()) {
+        Index::Ready(p) => p,
+        Index::NoDb => Vec::new(),
     }
 }
 
 /// `simurvan apps info NAME [--json]`.
 pub fn info_cmd(name: &str, json: bool) -> ExitCode {
     let m = Machine::system();
-    let pkgs = match ready(&m) {
-        Ok(p) => p,
-        Err(c) => return c,
-    };
+    let pkgs = ready(&m);
     let i = match info(&m, &pkgs, name, &essentials(&m.root, m.arch)) {
         Ok(i) => i,
         Err((code, e)) => {
@@ -1092,15 +1525,11 @@ pub fn add_packages(names: &[String]) -> ExitCode {
         return ExitCode::from(crate::EXIT_USAGE);
     }
     let pkgs = match index(&m, cache_path().as_deref()) {
-        Ok(Index::Ready(p)) => p,
-        Ok(Index::NoDb) => {
+        Index::Ready(p) => p,
+        Index::NoDb => {
             tell!(
                 "The package list is not downloaded yet: run `sudo simurvan update` once online."
             );
-            return ExitCode::from(crate::EXIT_FAILED);
-        }
-        Err(e) => {
-            tell!("{e}");
             return ExitCode::from(crate::EXIT_FAILED);
         }
     };
@@ -1337,35 +1766,371 @@ Installed Size  : 2.00 MiB
         assert_eq!(h[0].size, "100 MB");
     }
 
+    /// A machine with `pacman.conf` turning on `repos` and a synced
+    /// database for each (`pkgs` per repository).
+    type Fixture<'a> = &'a [(&'a str, &'a str, &'a str, &'a [&'a str])];
+
+    fn synced(root: &Path, dbs: &[(&str, Fixture)]) {
+        let sync = root.join("var/lib/pacman/sync");
+        std::fs::create_dir_all(&sync).unwrap();
+        std::fs::create_dir_all(root.join("etc")).unwrap();
+        let mut conf = String::from("[options]\n");
+        for (repo, pkgs) in dbs {
+            let _ = write!(conf, "[{repo}]\nServer = x\n");
+            std::fs::write(
+                sync.join(format!("{repo}.db")),
+                crate::syncdb::tests::db(pkgs),
+            )
+            .unwrap();
+        }
+        std::fs::write(root.join("etc/pacman.conf"), conf).unwrap();
+    }
+
     #[test]
-    fn the_index_is_kept_until_a_database_changes() {
+    fn the_index_is_read_from_the_databases_and_kept_until_one_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        // pacman is never asked: a call would fail the test.
+        let m = Machine {
+            root: root.to_path_buf(),
+            exec: Script::new(&[]),
+            arch: Arch::X86_64,
+        };
+        let cache = root.join("cache/simurvan/packages.tsv");
+        // Never synced: nothing to search.
+        assert_eq!(index(&m, Some(&cache)), Index::NoDb);
+        synced(
+            root,
+            &[
+                (
+                    "core",
+                    &[("bash", "5.2-1", "The GNU Bourne Again shell", &["glibc"])],
+                ),
+                (
+                    "extra",
+                    &[(
+                        "firefox",
+                        "134.0-1",
+                        "Fast, Private & Safe Web Browser",
+                        &["gtk3"],
+                    )],
+                ),
+            ],
+        );
+        let first = ready(index(&m, Some(&cache)));
+        let got: Vec<(&str, &str, bool)> = first
+            .iter()
+            .map(|p| (p.repo.as_str(), p.name.as_str(), p.app))
+            .collect();
+        assert_eq!(got, [("core", "bash", false), ("extra", "firefox", true)]);
+        assert_eq!(m.exec.ran(), Vec::<String>::new());
+        // Read back from the cache, not the databases: a cache of the
+        // same databases holding one other package is what comes back.
+        let sig = signature(root).unwrap();
+        let fake = [Pkg {
+            repo: "core".into(),
+            name: "from-the-cache".into(),
+            ..Pkg::default()
+        }];
+        std::fs::write(&cache, index_text(&sig, &fake)).unwrap();
+        assert_eq!(ready(index(&m, Some(&cache))), fake);
+        // A sync changes a database: read again.
+        synced(
+            root,
+            &[
+                (
+                    "core",
+                    &[("bash", "5.3-1", "The GNU Bourne Again shell", &["glibc"])],
+                ),
+                (
+                    "extra",
+                    &[(
+                        "firefox",
+                        "135.0-1",
+                        "Fast, Private & Safe Web Browser, newer",
+                        &["gtk3"],
+                    )],
+                ),
+            ],
+        );
+        let again = ready(index(&m, Some(&cache)));
+        assert_eq!(again[0].version, "5.3-1");
+        // An index of other databases is not read.
+        assert!(read_index(&std::fs::read_to_string(&cache).unwrap(), "other").is_none());
+    }
+
+    #[test]
+    fn the_machines_own_index_is_read_first_and_the_accounts_is_not_written() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
         let m = Machine {
             root: root.to_path_buf(),
-            exec: Script::new(&[("pacman -Si", Ok(SI.to_owned()))]),
+            exec: Script::new(&[]),
             arch: Arch::X86_64,
         };
-        let cache = root.join("cache/simurvan/packages.tsv");
-        // Never synced: nothing to search, pacman not asked.
-        assert_eq!(index(&m, Some(&cache)).unwrap(), Index::NoDb);
-        assert_eq!(m.exec.ran(), Vec::<String>::new());
-        let sync = root.join("var/lib/pacman/sync");
-        std::fs::create_dir_all(&sync).unwrap();
-        std::fs::write(sync.join("core.db"), "a").unwrap();
-        let first = ready(index(&m, Some(&cache)).unwrap());
-        assert_eq!(first.len(), 8);
-        assert_eq!(m.exec.ran().len(), 1);
-        // Read back from the cache: pacman not asked again.
-        let again = ready(index(&m, Some(&cache)).unwrap());
-        assert_eq!(again, first);
-        assert_eq!(m.exec.ran().len(), 1);
-        // A sync changes a database: made again.
-        std::fs::write(sync.join("extra.db"), "bb").unwrap();
-        index(&m, Some(&cache)).unwrap();
-        assert_eq!(m.exec.ran().len(), 2);
-        // An index of other databases is not read.
-        assert!(read_index(&std::fs::read_to_string(&cache).unwrap(), "other").is_none());
+        synced(root, &[("core", &[("bash", "5.2-1", "shell", &[])])]);
+        let sys = root.join(SYSTEM_INDEX);
+        let list = root.join(SYSTEM_LIST);
+        assert_eq!(make(root, &sys, &list).unwrap(), Made::Both);
+        let cache = root.join("home/cache/simurvan/packages.tsv");
+        let p = ready(index(&m, Some(&cache)));
+        assert_eq!(p[0].name, "bash");
+        assert!(
+            !cache.exists(),
+            "the machine's index was current: nothing of the account's written"
+        );
+    }
+
+    #[test]
+    fn the_list_is_every_package_a_to_z_once_with_its_state() {
+        let mk = |repo: &str, name: &str| Pkg {
+            repo: repo.into(),
+            name: name.into(),
+            ..Pkg::default()
+        };
+        let pkgs = [
+            mk("core", "zsh"),
+            mk("core", "bash"),
+            mk("extra", "Abiword"),
+            mk("extra", "bash"),
+            mk("multilib", "lib32-glibc"),
+        ];
+        let t = list_text("SIG", "LOCAL", 1_767_000_000_123, &pkgs, &set(&["bash"]));
+        let lines: Vec<&str> = t.lines().collect();
+        // Its head says when it was made (ms since 1970), so the page
+        // shows the newer of the machine's list and the account's own.
+        assert_eq!(
+            lines[0],
+            format!("{LIST_HEAD}4\tSIG;local=LOCAL\tmade=1767000000123")
+        );
+        // A to Z whatever the case, one row per name: the copy pacman
+        // takes, pacman.conf's first repository's. The last field is the
+        // icon's key: empty for the one shared package glyph.
+        assert_eq!(
+            &lines[1..],
+            [
+                "Abiword\textra\t0\t",
+                "bash\tcore\t1\t",
+                "lib32-glibc\tmultilib\t0\t",
+                "zsh\tcore\t0\t"
+            ]
+        );
+        assert!(list_matches(&t, "SIG", "LOCAL"));
+        assert!(!list_matches(&t, "SIG", "OTHER"));
+        assert!(!list_matches(&t, "OTHER", "LOCAL"));
+        assert!(!list_matches("", "SIG", "LOCAL"));
+    }
+
+    #[test]
+    fn the_machines_cache_folder_is_open_to_every_account() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        // Made by a run under umask 0077, or left so: opened to 0755.
+        let dir = root.join("var/cache/simurvan");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+        machine_cache_dir(root).unwrap();
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o755);
+        // Missing: made, open.
+        std::fs::remove_dir(&dir).unwrap();
+        machine_cache_dir(root).unwrap();
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o755);
+    }
+
+    #[test]
+    fn a_search_read_from_the_databases_says_one_that_does_not_read() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let m = Machine {
+            root: root.to_path_buf(),
+            exec: Script::new(&[]),
+            arch: Arch::X86_64,
+        };
+        synced(
+            root,
+            &[("core", &[("bash", "5.2-1", "shell", &[])]), ("extra", &[])],
+        );
+        std::fs::write(root.join("var/lib/pacman/sync/extra.db"), "not a database").unwrap();
+        let mut said = Vec::new();
+        let p = ready(index_with(&m, None, &mut |w| said.push(w)));
+        let names: Vec<&str> = p.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, ["bash"]);
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].contains("extra.db"), "{said:?}");
+    }
+
+    #[test]
+    fn a_list_says_when_it_was_made() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let list = root.join(SYSTEM_LIST);
+        synced(root, &[("core", &[("bash", "5.2-1", "shell", &[])])]);
+        let before = now_ms();
+        make(root, &root.join(SYSTEM_INDEX), &list).unwrap();
+        let t = std::fs::read_to_string(&list).unwrap();
+        let made: u128 = t
+            .lines()
+            .next()
+            .and_then(|l| l.rsplit_once("\tmade="))
+            .and_then(|(_, v)| v.parse().ok())
+            .unwrap();
+        assert!(made >= before && made <= now_ms(), "{t}");
+    }
+
+    #[test]
+    fn an_accounts_list_goes_once_the_machines_is_current() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let cache = root.join("home/a/.cache/simurvan");
+        let (index_at, list_at) = (cache.join("packages.tsv"), cache.join("packages.list"));
+        synced(root, &[("core", &[("bash", "5.2-1", "shell", &[])])]);
+        // No machine list yet: the account makes its own.
+        assert_eq!(
+            account_index(root, &index_at, &list_at).unwrap(),
+            Some(Made::Both)
+        );
+        assert!(list_at.exists());
+        // The hook made the machine's for these databases: the account's
+        // own, now older, goes, so it can never show over it.
+        make(root, &root.join(SYSTEM_INDEX), &root.join(SYSTEM_LIST)).unwrap();
+        assert_eq!(account_index(root, &index_at, &list_at).unwrap(), None);
+        assert!(!list_at.exists(), "the account's list stayed");
+        // Gone already: still nothing to do, no error.
+        assert_eq!(account_index(root, &index_at, &list_at).unwrap(), None);
+        // A sync with no transaction: the machine's is stale, the
+        // account's own is made again.
+        synced(root, &[("core", &[("bash", "5.3-1", "shell", &[])])]);
+        assert_eq!(
+            account_index(root, &index_at, &list_at).unwrap(),
+            Some(Made::Both)
+        );
+        assert!(list_at.exists());
+    }
+
+    #[test]
+    fn make_writes_both_files_readable_by_all_and_again_only_what_changed() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let sys = root.join(SYSTEM_INDEX);
+        let list = root.join(SYSTEM_LIST);
+        // Never synced: nothing written, no error (the hook goes on).
+        assert_eq!(make(root, &sys, &list).unwrap(), Made::NoDb);
+        assert!(!sys.exists() && !list.exists());
+        // A file left by a stopped run of this same number is replaced.
+        std::fs::create_dir_all(sys.parent().unwrap()).unwrap();
+        let stale = sys.with_file_name(format!(".packages.tsv.{}", std::process::id()));
+        std::fs::write(&stale, "half").unwrap();
+        synced(
+            root,
+            &[
+                ("core", &[("bash", "5.2-1", "shell", &[])]),
+                (
+                    "extra",
+                    &[
+                        ("gimp", "3.0-1", "images", &["gtk3"]),
+                        ("bash", "5.3-1", "newer", &[]),
+                    ],
+                ),
+            ],
+        );
+        assert_eq!(make(root, &sys, &list).unwrap(), Made::Both);
+        for f in [&sys, &list] {
+            let mode = std::fs::metadata(f).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o644, "{f:?}");
+        }
+        let dir = std::fs::read_dir(sys.parent().unwrap()).unwrap().count();
+        assert_eq!(dir, 2, "no temporary file left beside them");
+        let t = std::fs::read_to_string(&list).unwrap();
+        assert!(t.contains("\nbash\tcore\t0\t\n"), "{t}");
+        assert_eq!(make(root, &sys, &list).unwrap(), Made::Kept);
+        // bash installed: the list again, from the index.
+        std::fs::create_dir_all(root.join("var/lib/pacman/local/bash-5.2-1")).unwrap();
+        let local = root.join("var/lib/pacman/local");
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+        std::fs::File::open(&local)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        assert_eq!(make(root, &sys, &list).unwrap(), Made::List);
+        let t = std::fs::read_to_string(&list).unwrap();
+        assert!(t.contains("\nbash\tcore\t1\t\n"), "{t}");
+        // A damaged list is written again; a sync reads the databases.
+        std::fs::write(&list, "garbage").unwrap();
+        assert_eq!(make(root, &sys, &list).unwrap(), Made::List);
+        synced(
+            root,
+            &[(
+                "core",
+                &[
+                    ("bash", "5.4-1", "shell", &[]),
+                    ("nano", "8-1", "editor", &[]),
+                ],
+            )],
+        );
+        assert_eq!(make(root, &sys, &list).unwrap(), Made::Both);
+        assert!(
+            std::fs::read_to_string(&list)
+                .unwrap()
+                .contains("\nnano\tcore\t0\t\n")
+        );
+    }
+
+    #[test]
+    fn multilib_on_sets_the_line_turns_the_section_on_syncs_and_indexes() {
+        assert_eq!(multilib_on_text(""), "MULTILIB=on\n");
+        assert_eq!(
+            multilib_on_text("REPO_CHANNEL=stable\nMULTILIB=off\n# x\nMULTILIB=off\n"),
+            "REPO_CHANNEL=stable\nMULTILIB=on\n# x\n"
+        );
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        synced(root, &[("core", &[("bash", "5.2-1", "shell", &[])])]);
+        std::fs::create_dir_all(root.join("etc/simurvan")).unwrap();
+        std::fs::write(
+            root.join(LOCAL_REPO_CONF),
+            "REPO_CHANNEL=stable\nMULTILIB=off\n",
+        )
+        .unwrap();
+        let m = Machine {
+            root: root.to_path_buf(),
+            exec: Script::new(&[]),
+            arch: Arch::X86_64,
+        };
+        multilib_on(&m).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.join(LOCAL_REPO_CONF)).unwrap(),
+            "REPO_CHANNEL=stable\nMULTILIB=on\n"
+        );
+        assert_eq!(
+            m.exec.ran(),
+            [
+                "/usr/share/simurvan/bin/pacman-repo /etc/pacman.conf",
+                "pacman -Sy --noconfirm"
+            ]
+        );
+        assert!(
+            root.join(SYSTEM_LIST).exists(),
+            "the list made again after the sync"
+        );
+        // A pacman running: refused, nothing changed.
+        std::fs::write(root.join(LOCAL_REPO_CONF), "MULTILIB=off\n").unwrap();
+        std::fs::write(root.join("var/lib/pacman/db.lck"), "").unwrap();
+        assert!(multilib_on(&m).is_err());
+        assert_eq!(
+            std::fs::read_to_string(root.join(LOCAL_REPO_CONF)).unwrap(),
+            "MULTILIB=off\n"
+        );
+        // aarch64 never.
+        let arm = Machine {
+            root: root.to_path_buf(),
+            exec: Script::new(&[]),
+            arch: Arch::Aarch64,
+        };
+        assert!(multilib_on(&arm).unwrap_err().contains("x86_64"));
     }
 
     #[test]
@@ -1709,12 +2474,6 @@ Installed Size  : 2.00 MiB
     fn the_index_is_made_again_when_the_repositories_change() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
-        let m = Machine {
-            root: root.to_path_buf(),
-            exec: Script::new(&[("pacman -Si", Ok(SI.to_owned()))]),
-            arch: Arch::X86_64,
-        };
-        let cache = root.join("cache/simurvan/packages.tsv");
         let sync = root.join("var/lib/pacman/sync");
         std::fs::create_dir_all(&sync).unwrap();
         std::fs::write(sync.join("core.db"), "a").unwrap();
@@ -1727,41 +2486,89 @@ Installed Size  : 2.00 MiB
         .unwrap();
         std::fs::write(root.join("etc/pacman.d/mirrorlist"), "Server = x\n").unwrap();
         std::fs::write(root.join("etc/pacman.d/repos"), "Server = y\n").unwrap();
-        index(&m, Some(&cache)).unwrap();
-        index(&m, Some(&cache)).unwrap();
-        assert_eq!(m.exec.ran().len(), 1);
+        let mut seen = vec![signature(root).unwrap()];
+        let mut changed = |why: &str| {
+            let s = signature(root).unwrap();
+            assert!(!seen.contains(&s), "{why}: the index would be kept");
+            seen.push(s);
+        };
         // A repository turned off (its database stays): made again.
         std::fs::write(
             root.join("etc/pacman.conf"),
             "[options]\n[core]\nInclude = /etc/pacman.d/mirrorlist\n#[extra]\n#Include = /etc/pacman.d/repos\n",
         )
         .unwrap();
-        index(&m, Some(&cache)).unwrap();
-        assert_eq!(m.exec.ran().len(), 2);
+        changed("a repository turned off");
         // A file pacman.conf includes changes: made again.
         std::fs::write(
             root.join("etc/pacman.d/mirrorlist"),
             "[extra]\nServer = x\n",
         )
         .unwrap();
-        index(&m, Some(&cache)).unwrap();
-        assert_eq!(m.exec.ran().len(), 3);
+        changed("an included file changed");
         // The repositories moved (same files, same sizes): made again.
         let conf = "[options]\n[extra]\nInclude = /etc/pacman.d/repos\n[core]\nInclude = /etc/pacman.d/mirrorlist\n";
         std::fs::write(root.join("etc/pacman.conf"), conf).unwrap();
-        index(&m, Some(&cache)).unwrap();
+        changed("extra before core");
         let moved = conf.replace(
             "[extra]\nInclude = /etc/pacman.d/repos\n[core]\nInclude = /etc/pacman.d/mirrorlist\n",
             "[core]\nInclude = /etc/pacman.d/mirrorlist\n[extra]\nInclude = /etc/pacman.d/repos\n",
         );
         std::fs::write(root.join("etc/pacman.conf"), &moved).unwrap();
-        index(&m, Some(&cache)).unwrap();
-        assert_eq!(m.exec.ran().len(), 5);
+        changed("core before extra");
         assert!(
             signature(root).unwrap().contains(";conf=core+extra:"),
             "{:?}",
             signature(root)
         );
+    }
+
+    #[test]
+    fn a_glob_part_matches_as_glob3_does() {
+        for (pat, name, want) in [
+            ("[[:digit:]].conf", "1.conf", true),
+            ("[[:digit:]].conf", "a.conf", false),
+            ("[![:digit:]]*", "a1", true),
+            ("[![:digit:]]*", "1a", false),
+            ("[[:alpha:]_-]x", "_x", true),
+            ("[[:upper:][:digit:]]", "Q", true),
+            ("[[:upper:][:digit:]]", "q", false),
+            ("[[:alnum:]]?", "z9", true),
+            ("[[:space:]]", " ", true),
+            ("[[:xdigit:]][[:lower:]]", "Fz", true),
+            ("[[:punct:]]", "!", true),
+            ("[]a]", "]", true),
+            ("[a-]", "-", true),
+            ("\\*.conf", "*.conf", true),
+            ("\\*.conf", "a.conf", false),
+            ("a\\?", "a?", true),
+            ("*.co?f", "x.conf", true),
+            ("[ab", "[ab", true),
+        ] {
+            assert_eq!(glob_match(pat, name), want, "{pat} against {name}");
+        }
+    }
+
+    #[test]
+    fn the_index_signature_names_repositories_an_included_file_turns_on() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let sync = root.join("var/lib/pacman/sync");
+        std::fs::create_dir_all(&sync).unwrap();
+        std::fs::write(sync.join("core.db"), "a").unwrap();
+        std::fs::create_dir_all(root.join("etc/pacman.d")).unwrap();
+        std::fs::write(
+            root.join("etc/pacman.conf"),
+            "[options]\n[core]\nInclude = /etc/pacman.d/repos\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("etc/pacman.d/repos"),
+            "Server = x\n[extra]\nServer = y\n",
+        )
+        .unwrap();
+        let s = signature(root).unwrap();
+        assert!(s.contains(";conf=core+extra:"), "{s:?}");
     }
 
     #[test]

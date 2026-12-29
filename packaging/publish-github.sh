@@ -329,7 +329,7 @@ fi
 # package) would be other bytes under the same name, which a client that
 # cached the first one rejects. Such packages are left as published.
 contents() { "$HERE/channel-lock.sh" contents "$1"; }
-NEVER_SAME_BYTES="quickshell hyprland plymouth greetd simurvan-nvim yaru-icon-theme"
+NEVER_SAME_BYTES="quickshell hyprland plymouth greetd simurvan-nvim yaru-icon-theme yay"
 if [[ -f $repo/$REPO_NAME.db.tar.gz ]]; then
     published=$(tar -xzOf "$repo/$REPO_NAME.db.tar.gz" --wildcards '*/desc' | awk '/^%FILENAME%$/ { getline; print }')
     new=()

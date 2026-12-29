@@ -131,6 +131,8 @@ jobs:
       - run: bash tests/menu_perf_test.sh
       # ADR 0234: the Install section, its list and the packages on the snapshot.
       - run: bash tests/shell_install_test.sh
+      # ADR 0362: the Install page's Packages section, its index and hook.
+      - run: bash tests/install_packages_test.sh
       # Default apps (ADR 0259): the page, its CLI and who starts through it.
       - run: bash tests/shell_defaults_test.sh
       - run: bash tests/actions_test.sh
@@ -479,6 +481,10 @@ jobs:
       - run: pacman -S --noconfirm --needed meson sassc glib2-devel adwaita-icon-theme gsettings-desktop-schemas curl python && bash tests/icon_theme_test.sh
         env:
           YARU_SOURCE_CACHE: /var/cache/simurvan-yaru-sources
+      # yay, the terminal's AUR helper (ADR 0362): its recipe built by
+      # build-packages.sh as its own build account from the pinned tarball
+      # (Go modules checked against go.sum), and the built yay run.
+      - run: YAY_BUILD=1 bash tests/yay_package_test.sh
       # ADR 0160 (audit RX-UI-6): the lid closed with another screen on
       # turns the laptop's panel off, on the desktop and the login screen.
       - run: bash tests/lid_test.sh

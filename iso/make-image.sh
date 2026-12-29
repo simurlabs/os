@@ -14,7 +14,7 @@
 # WORK      scratch space (about 3 GB)
 # PKGS      the ISO's own packages (simurvan, its keyring and snapshot,
 #           quickshell, hyprland, plymouth, greetd, simurvan-nvim,
-#           yaru-icon-theme): installed into the image with what they need,
+#           yaru-icon-theme, yay): installed into the image with what they need,
 #           so the install's step 9 finds them there and downloads nothing
 #
 # Then it builds the block image of the same root (iso/root-image.sh, ADR
@@ -75,14 +75,14 @@ say "image: installing the base system into $tgt"
 pacstrap -C "$conf" -c -G -M "$tgt" "${pkgs[@]}" >"$work/image-pacstrap.log" 2>&1 ||
     { tail -n 40 "$work/image-pacstrap.log" >&2; die "pacstrap failed"; }
 own_files=()
-for p in simurvan-keyring simurvan-snapshot quickshell hyprland plymouth greetd simurvan-nvim yaru-icon-theme simurvan; do
+for p in simurvan-keyring simurvan-snapshot quickshell hyprland plymouth greetd simurvan-nvim yaru-icon-theme yay simurvan; do
     f=$(image_own_package "$own" "$p") || die "cannot take the ISO's own $p package"
     own_files+=("$f")
 done
 pacstrap -C "$conf" -c -G -M -U "$tgt" "${own_files[@]}" >>"$work/image-pacstrap.log" 2>&1 ||
     { tail -n 40 "$work/image-pacstrap.log" >&2; die "installing the ISO's own packages failed"; }
 pacman --root "$tgt" -Q >"$out/packages.txt"
-for p in simurvan simurvan-keyring simurvan-snapshot quickshell hyprland plymouth greetd simurvan-nvim yaru-icon-theme; do
+for p in simurvan simurvan-keyring simurvan-snapshot quickshell hyprland plymouth greetd simurvan-nvim yaru-icon-theme yay; do
     grep -q "^$p " "$out/packages.txt" || die "$p is not in the image"
 done
 # Exactly these builds, not the snapshot's package of the same name

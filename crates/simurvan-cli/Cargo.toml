@@ -37,6 +37,10 @@ any_ascii = "0.3"
 xkeysym = "0.2"
 # A theme grown from a picture (ADR 0354): PNG and JPEG only.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# pacman's synced databases read directly (ADR 0362): gzip as Arch's
+# repositories write them, zstd as repo-add can; both pure Rust.
+flate2 = "1"
+ruzstd = "0.9.1"
 
 [dev-dependencies]
 tempfile.workspace = true

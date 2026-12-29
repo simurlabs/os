@@ -18,7 +18,7 @@
 #     next app's button in the same press, as soon as the page opens, Enter
 #     there installs it, Backspace with no words goes back (ADR 0342);
 #   - the Install page's search (ADR 0258): typing anywhere on it lands in
-#     its field; the list's apps first, then From the repositories without
+#     its field; the list's apps first, then Packages without
 #     the list's own again; Down from the field reaches the first row's
 #     button, Down again a package's; Enter asks about it in the sheet,
 #     Enter there confirms, Esc calls it off, offline Enter changes
@@ -152,6 +152,13 @@ QtObject {
     property var info: null
     property string asking: ""
     property string askVerb: ""
+    // Packages (ADR 0362), as the list file has them.
+    property bool packagesWanted: false
+    property var packages: [{ name: "gogs", repo: "extra", installed: false }, { name: "gopass", repo: "extra", installed: true }, { name: "zsh", repo: "extra", installed: false }]
+    property int packagesCount: 3
+    property bool packagesLoaded: true
+    property bool multilibOff: false
+    function multilibOn() {}
     property var asked: []
     property var confirmed: []
     function inSection(id) { return apps.filter(a => a.section === id); }
@@ -617,7 +624,7 @@ Item {
             keyClick(Qt.Key_Tab);
             compare(v.Window.activeFocusItem.Accessible.name, "Back to the menu", "Tab reaches Back " + v.Window.activeFocusItem);
             keyClick(Qt.Key_Tab);
-            compare(v.Window.activeFocusItem.Accessible.name, "Find any app or package", "then the search field");
+            compare(v.Window.activeFocusItem.Accessible.name, "Search 3 packages", "then the search field, named by the package count");
             keyClick(Qt.Key_Tab);
             compare(v.Window.activeFocusItem.Accessible.name, "Install", "then the first app's button");
             compare(v.Window.activeFocusItem.index, 0, "the first app's own button");
@@ -663,9 +670,9 @@ Item {
             keyClick(Qt.Key_G);
             keyClick(Qt.Key_O);
             compare(v.words, "go", "typed into the field");
-            verify(v.Window.activeFocusItem.Accessible.name === "Find any app or package", "the field has the keys");
-            // The list's Go first, then the repositories, without Go again.
-            compare(v.rows.map(r => r.kind).join(), "app,head,pkg,pkg");
+            compare(v.Window.activeFocusItem.Accessible.name, "Search 3 packages", "the field has the keys");
+            // The list's Go first, then Packages, without Go again.
+            compare(v.rows.map(r => r.kind).join(), "app,head,plain,plain");
             compare(v.rows[2].pkg.name, "gogs");
             compare(v.rows[3].pkg.name, "gopass");
             // Down from the field: the first row's button; Down: a package's.
@@ -683,11 +690,11 @@ Item {
             compare(Installs.confirmed.join(), "add gogs", "Enter in the sheet installs it");
             verify(!v.sheetShown);
             // The keys back on the package's button; Down: an installed
-            // one's Remove, asked first; Esc calls it off.
+            // one's Installed, its removal asked first; Esc calls it off.
             wait(0);
             compare(v.Window.activeFocusItem.index, 2, "the keys are back on the row");
             keyClick(Qt.Key_Down);
-            compare(v.Window.activeFocusItem.Accessible.name, "Remove");
+            compare(v.Window.activeFocusItem.Accessible.name, "Installed");
             keyClick(Qt.Key_Space);
             compare(Installs.asked.join(), "add gogs,remove gopass");
             keyClick(Qt.Key_Escape);
@@ -714,9 +721,13 @@ Item {
             while (v.words !== "")
                 keyClick(Qt.Key_Backspace);
             compare(host.installBacks, backs, "erasing the words stays");
-            // With no words, Right walks the sections to Installed by you.
+            // With no words, Right walks the sections, Packages, then
+            // Installed by you.
             keyClick(Qt.Key_Right);
             compare(v.current, "browsers");
+            keyClick(Qt.Key_Right);
+            compare(v.current, "packages", "then Packages");
+            compare(v.rows.map(r => r.kind).join(), "plain,plain,plain");
             keyClick(Qt.Key_Right);
             compare(v.current, "mine", "then Installed by you");
             compare(v.rows.map(r => r.kind).join(), "mine");

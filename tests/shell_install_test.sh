@@ -91,14 +91,14 @@ ok("a password not given is said plainly", "126" in svc and "no password was giv
 
 cli_doc = rd("docs/CLI.md")
 ok("the Install tab is its page", 'if (id === "install" && !Ui.menuPage.startsWith("install"))' in launcher and 'Ui.menuPage = "install";' in launcher)
-ok("the page searches the list's apps, then the repositories", "Installs.match(root.words)" in view and '"From the repositories"' in view and '["simurvan", "apps", "search", "--json", "--limit", "40", "--"]' in svc)
+ok("the page searches the list's apps, then the repositories", "Installs.match(root.words)" in view and 'kind: "head", text: "Packages"' in view and '["simurvan", "apps", "search", "--json", "--limit", "40", "--"]' in svc)
 ok("a package's change is asked about first, then runs through pkexec", '["simurvan", "apps", "info", "--json", "--", name]' in svc and '["pkexec", "simurvan", "apps", verb, "--package", i.name]' in svc and "Installs.ask(" in view and "Installs.confirm()" in view)
 ok("Installed by you lists what the person installed", '["simurvan", "apps", "mine", "--json"]' in svc and '"Installed by you"' in view)
 ok("offline, no package list and a running pacman are said", all(x in view for x in ("You are offline", "not downloaded yet", "i.busy")))
 ok("the wait for the password can be called off, nothing else", "readonly property bool cancellable: root.job !== null && root.waiting" in svc and "Installs.cancel()" in view)
 ok("a refusal says why (Simurvan's own, needed by another)", "!adding && !i.removable ? i.why" in view)
-ok("the CLI has apps search, info, mine, index and --package", all(x in main for x in ("Search {", "Info {", "Mine {", "Index,", "package: bool")))
-ok("docs/CLI.md has a row for each new command", all(x in cli_doc for x in ("`simurvan apps search WORD... [--json] [--limit N]`", "`simurvan apps info PACKAGE [--json]`", "`simurvan apps mine [--json]`", "`simurvan apps index`", "`simurvan apps add --package PACKAGE...`", "`simurvan apps remove --package PACKAGE...`")))
+ok("the CLI has apps search, info, mine, index and --package", all(x in main for x in ("Search {", "Info {", "Mine {", "Index {", "package: bool")))
+ok("docs/CLI.md has a row for each new command", all(x in cli_doc for x in ("`simurvan apps search WORD... [--json] [--limit N]`", "`simurvan apps info PACKAGE [--json]`", "`simurvan apps mine [--json]`", "`simurvan apps index [--system]`", "`simurvan apps add --package PACKAGE...`", "`simurvan apps remove --package PACKAGE...`")))
 ok("right to left: every text of the page mirrors its alignment", view.count("horizontalAlignment: Text.AlignLeft") >= 8)
 
 print(f"shell install: {passed[0]} passed, {len(fails)} failed")

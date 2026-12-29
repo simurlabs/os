@@ -1,0 +1,24 @@
+# Simurvan (ADR 0362): the Install page's package index and list made
+# again after every package transaction, from the synced databases
+# (`simurvan apps index --system`, never pacman itself), into
+# /var/cache/simurvan, readable by every account. The page reads the list
+# file; nothing runs when the menu opens (ADR 0312).
+#
+# It never holds up or fails a transaction: its script stops the index
+# after a bounded time and exits 0 whatever happened. A missing or stale
+# index is made by the account on its own (`simurvan apps index`), so a
+# failure here only costs that account a few hundred milliseconds once.
+# A sync with no transaction (`pacman -Sy` alone) leaves the machine's
+# index stale until the next one; the account's own covers it meanwhile.
+
+[Trigger]
+Type = Package
+Operation = Install
+Operation = Upgrade
+Operation = Remove
+Target = *
+
+[Action]
+Description = Updating the Install page's package list (Simurvan)...
+When = PostTransaction
+Exec = /usr/share/simurvan/bin/packages-index
