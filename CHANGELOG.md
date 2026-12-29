@@ -6,7 +6,7 @@ versioning: [SemVer](https://semver.org).
 ## [Unreleased]
 
 ### Security
-- ISO rescue confines subvolume and EFI mounts to the selected installation and refuses symlinks in mount directories.
+- ISO rescue confines subvolume and EFI mounts to the selected installation and refuses symlinks in mount directories; the EFI partition is mounted only as FAT, so the boot repair cannot be sent outside it by a symlink on the partition.
 
 ### Added (window layouts; ADR 0370)
 - Five window layouts, each workspace its own: Tile (every window a fair share, the default), Main (one big window, the rest beside it), Scroll (columns on a strip that slides), Stack (one window fills the space) and Float (windows keep their own size). All are built into the desktop; nothing to install.

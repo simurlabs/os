@@ -323,6 +323,13 @@ fn mount_dir(root: &OwnedFd, path: &str, create: bool) -> rustix::io::Result<Own
     Ok(dir)
 }
 
+/// The path that names `dir` itself, whatever its name is now: the
+/// procfs link of this process's FD, then `.`, so the link is followed
+/// as a directory and never as the last component.
+fn pinned(dir: &OwnedFd) -> String {
+    format!("/proc/{}/fd/{}/.", std::process::id(), dir.as_raw_fd())
+}
+
 fn mount_at<E: Exec>(
     m: &Machine<E>,
     args: &[&str],
@@ -332,7 +339,7 @@ fn mount_at<E: Exec>(
     // helpers so libmount hands the kernel this reference, not a pathname
     // looked up again in the installed system. The trailing /. also makes
     // the procfs magic link an intermediate component for move_mount(2).
-    let to = format!("/proc/{}/fd/{}/.", std::process::id(), target.as_raw_fd());
+    let to = pinned(target);
     let mut command = vec!["--no-canonicalize", "--internal-only", "--no-mtab"];
     command.extend_from_slice(args);
     command.push(&to);
@@ -356,7 +363,11 @@ fn mount_all<E: Exec>(m: &Machine<E>, dev: &str, f: &Found) -> Result<(), String
     let esp = own_esp(recorded.as_deref(), &f.esps)?;
     let boot =
         mount_dir(&root, "/boot", false).map_err(|e| format!("open mount directory /boot: {e}"))?;
-    mount_at(m, &[esp.path.as_str()], &boot)
+    // FAT only: an EFI partition holds no symlinks, so what the repair
+    // writes under /boot (rebuild_menu) stays on the partition. A
+    // partition labelled "Simurvan EFI" with another filesystem on it is
+    // refused rather than mounted.
+    mount_at(m, &["-t", "vfat", esp.path.as_str()], &boot)
         .map_err(|e| format!("mount the EFI partition: {e}"))?;
     Ok(())
 }
@@ -661,7 +672,7 @@ mod tests {
         for (link, path, args) in [
             ("home", "/home", "-o subvol=@home /dev/nvme0n1p6"),
             ("var", "/var/log", "-o subvol=@log /dev/nvme0n1p6"),
-            ("boot", "/boot", "/dev/nvme0n1p5"),
+            ("boot", "/boot", "-t vfat /dev/nvme0n1p5"),
         ] {
             let t = tempfile::tempdir().expect("temp dir");
             let root = t.path().join("mnt");
@@ -693,6 +704,30 @@ mod tests {
         }
     }
 
+    /// The mount target names the directory that was checked, even when
+    /// its name is taken by a symlink afterwards: what goes through the
+    /// path lands in the pinned directory, never where the link points.
+    #[test]
+    fn the_pinned_target_follows_the_checked_directory_not_its_name() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let root = t.path().join("mnt");
+        let outside = t.path().join("outside");
+        std::fs::create_dir_all(root.join("var/log")).expect("var/log");
+        std::fs::create_dir(&outside).expect("outside");
+        let fd = open_dir(&root, DIR_FLAGS | OFlags::NOFOLLOW, Mode::empty()).expect("root");
+        let log = mount_dir(&fd, "/var/log", false).expect("var/log");
+        std::fs::rename(root.join("var"), root.join("moved")).expect("rename");
+        std::os::unix::fs::symlink(&outside, root.join("var")).expect("symlink");
+        std::fs::write(format!("{}/probe", pinned(&log)), "x").expect("write through");
+        assert!(root.join("moved/log/probe").exists());
+        assert_eq!(outside.read_dir().expect("outside").count(), 0);
+        // A symlink later in the path is refused the same way.
+        assert_eq!(
+            mount_dir(&fd, "/var/log", true).map(drop),
+            Err(rustix::io::Errno::LOOP)
+        );
+    }
+
     /// Audit IC-4: the second install's repair mounts its own ESP (as its
     /// root records it), never the first install's, which comes first on
     /// the disk.
@@ -700,7 +735,7 @@ mod tests {
     fn a_second_install_on_the_disk_is_paired_with_its_own_efi_partition() {
         let (r, seen) = open_second(Some("77777777-7777-4777-8777-777777777777\n"));
         assert!(r.is_ok(), "{r:?}");
-        assert!(mount_sent(&seen, "/dev/nvme0n1p7"), "{seen:#?}");
+        assert!(mount_sent(&seen, "-t vfat /dev/nvme0n1p7"), "{seen:#?}");
         assert!(
             !seen.iter().any(|c| c.contains("/dev/nvme0n1p5")),
             "{seen:#?}"
@@ -712,7 +747,7 @@ mod tests {
                 .as_str(),
         ));
         assert!(r.is_ok(), "{r:?}");
-        assert!(mount_sent(&seen, "/dev/nvme0n1p7"));
+        assert!(mount_sent(&seen, "-t vfat /dev/nvme0n1p7"));
     }
 
     /// Audit IC-4: two "Simurvan EFI" partitions and no record of which is
@@ -726,7 +761,8 @@ mod tests {
             "{r:?}"
         );
         assert!(
-            !mount_sent(&seen, "/dev/nvme0n1p5") && !mount_sent(&seen, "/dev/nvme0n1p7"),
+            !mount_sent(&seen, "-t vfat /dev/nvme0n1p5")
+                && !mount_sent(&seen, "-t vfat /dev/nvme0n1p7"),
             "{seen:#?}"
         );
         assert!(seen.contains(&"umount -R /mnt".to_owned()), "{seen:#?}");
@@ -740,7 +776,8 @@ mod tests {
             let (r, seen) = open_second(Some(record));
             assert!(r.is_err(), "{record:?}: {r:?}");
             assert!(
-                !mount_sent(&seen, "/dev/nvme0n1p5") && !mount_sent(&seen, "/dev/nvme0n1p7"),
+                !mount_sent(&seen, "-t vfat /dev/nvme0n1p5")
+                    && !mount_sent(&seen, "-t vfat /dev/nvme0n1p7"),
                 "{record:?}: {seen:#?}"
             );
         }
@@ -808,7 +845,7 @@ mod tests {
             &seen,
             "-o subvol=@snapshots /dev/mapper/simurvan-rescue"
         ));
-        assert!(mount_sent(&seen, "/dev/nvme0n1p5"));
+        assert!(mount_sent(&seen, "-t vfat /dev/nvme0n1p5"));
         // The installed system's menu and both copies of Limine, as its
         // own tools find them.
         for (rel, body) in [
