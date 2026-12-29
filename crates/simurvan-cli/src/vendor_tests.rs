@@ -42,6 +42,12 @@ struct Vend {
     log: RefCell<Vec<String>>,
     payload: Vec<u8>,
     packed: RefCell<Option<(String, String)>>,
+    /// What `pacman-conf LocalFileSigLevel` says; `None`: it fails.
+    siglevel: Option<String>,
+    /// curl leaves a link to this file instead of the download.
+    curl_link: Option<PathBuf>,
+    /// pacman -U's exit code.
+    pacman_code: i32,
 }
 impl Vend {
     fn new(payload: &[u8]) -> Self {
@@ -49,6 +55,9 @@ impl Vend {
             log: RefCell::new(Vec::new()),
             payload: payload.to_vec(),
             packed: RefCell::new(None),
+            siglevel: Some("PackageOptional\nPackageTrustedOnly\n".to_owned()),
+            curl_link: None,
+            pacman_code: 0,
         }
     }
 }
@@ -69,9 +78,18 @@ impl Exec for Vend {
                 .collect()
         };
         match inner.first().copied() {
+            Some("pacman-conf") => {
+                return self.siglevel.clone().ok_or_else(|| {
+                    simurvan_system::Error::Invalid("pacman-conf: no".to_owned())
+                });
+            }
             Some("curl") => {
                 let at = inner.iter().position(|a| *a == "--output").unwrap();
-                std::fs::write(inner[at + 1], &self.payload).unwrap();
+                if let Some(to) = &self.curl_link {
+                    std::os::unix::fs::symlink(to, inner[at + 1]).unwrap();
+                } else {
+                    std::fs::write(inner[at + 1], &self.payload).unwrap();
+                }
             }
             Some("install") => {
                 let n = inner.len();
@@ -91,7 +109,8 @@ impl Exec for Vend {
         Ok(String::new())
     }
     fn live(&self, program: &str, args: &[&str]) -> Result<i32, simurvan_system::Error> {
-        self.output(program, args).map(|_| 0)
+        let code = if program == "pacman" { self.pacman_code } else { 0 };
+        self.output(program, args).map(|_| code)
     }
 }
 
@@ -169,7 +188,7 @@ fn a_file_that_is_not_the_pinned_one_is_refused_before_anything_is_unpacked() {
         .expect("a download");
     assert!(
         curl.starts_with(
-            "setpriv --reuid nobody --regid nobody --clear-groups --no-new-privs -- curl --fail"
+            "setpriv --reuid nobody --regid nobody --clear-groups --no-new-privs -- curl -q --fail"
         ),
         "{curl}"
     );
@@ -177,6 +196,8 @@ fn a_file_that_is_not_the_pinned_one_is_refused_before_anything_is_unpacked() {
         curl.contains("--proto =https --proto-redir =https"),
         "{curl}"
     );
+    // No bigger than the pinned size allows (1 MB + a quarter + 16 MiB).
+    assert!(curl.contains("--max-filesize 17825792 "), "{curl}");
     assert!(
         !log.iter().any(|l| l.contains("install -m")
             || l.contains("bsdtar")
@@ -209,7 +230,8 @@ fn the_pinned_file_becomes_a_pacman_package_that_owns_every_file() {
     let pack = &log[at("bsdtar -cf")];
     assert!(
         pack.starts_with("bsdtar -cf ")
-            && pack.contains("--uid 0 --gid 0 --uname root --gname root"),
+            && pack.contains("--uid 0 --gid 0 --uname root --gname root")
+            && pack.contains("--no-xattrs --no-acls --no-fflags"),
         "{pack}"
     );
     assert!(
@@ -268,7 +290,7 @@ fn unpacked_files_lose_setuid_and_a_deb_stays_in_a_desktop_apps_places() {
         tree.join("usr/bin/claude-desktop"),
     )
     .unwrap();
-    tidy(tree, Kind::Deb).expect("tidy");
+    tidy(tree, Kind::Deb, "claude-desktop").expect("tidy");
     assert_eq!(
         std::fs::metadata(&sandbox).unwrap().permissions().mode() & 0o7777,
         0o755
@@ -279,26 +301,26 @@ fn unpacked_files_lose_setuid_and_a_deb_stays_in_a_desktop_apps_places() {
     std::fs::create_dir_all(tree.join("etc/apt")).unwrap();
     std::fs::write(tree.join("etc/apt/sources.list"), "x").unwrap();
     assert!(
-        tidy(tree, Kind::Deb)
+        tidy(tree, Kind::Deb, "claude-desktop")
             .unwrap_err()
             .contains("etc/apt/sources.list")
     );
     std::fs::remove_dir_all(tree.join("etc")).unwrap();
     std::fs::create_dir_all(tree.join("usr/lib/systemd/system")).unwrap();
     std::fs::write(tree.join("usr/lib/systemd/system/x.service"), "x").unwrap();
-    assert!(tidy(tree, Kind::Deb).is_err());
+    assert!(tidy(tree, Kind::Deb, "claude-desktop").is_err());
     std::fs::remove_dir_all(tree.join("usr/lib/systemd")).unwrap();
 
     // A link climbing out, or to a file the package does not have.
     std::os::unix::fs::symlink("../../../../etc/shadow", lib.join("out")).unwrap();
-    assert!(tidy(tree, Kind::Deb).unwrap_err().contains("links outside"));
+    assert!(tidy(tree, Kind::Deb, "claude-desktop").unwrap_err().contains("links outside"));
     std::fs::remove_file(lib.join("out")).unwrap();
     std::os::unix::fs::symlink("/etc/shadow", lib.join("abs")).unwrap();
-    assert!(tidy(tree, Kind::Deb).is_err());
+    assert!(tidy(tree, Kind::Deb, "claude-desktop").is_err());
     std::fs::remove_file(lib.join("abs")).unwrap();
     std::os::unix::fs::symlink("/usr/lib/claude-desktop/claude-desktop", lib.join("own")).unwrap();
     assert!(
-        tidy(tree, Kind::Deb).is_ok(),
+        tidy(tree, Kind::Deb, "claude-desktop").is_ok(),
         "an absolute link to its own file is fine"
     );
 }
@@ -326,4 +348,112 @@ fn an_appimages_own_menu_entry_starts_its_command() {
         icon: "x.png".to_owned(),
     });
     assert!(v.check("lm-studio").is_ok());
+}
+
+#[test]
+fn a_machine_that_wants_signed_local_packages_is_told_so_before_the_download() {
+    let payload = b"the vendor's claude";
+    let v = recipe(Kind::Binary, &sha_hex(payload));
+    for level in ["PackageRequired\nPackageTrustedOnly\n", "Required\n"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut m = machine(tmp.path(), payload);
+        m.exec.siglevel = Some(level.to_owned());
+        let err = install_on(&m, "claude-code", "Claude Code", &v).unwrap_err();
+        assert!(
+            err.contains("LocalFileSigLevel")
+                && err.contains("/etc/pacman.conf")
+                && err.contains("nothing was installed"),
+            "{err}"
+        );
+        let log = m.exec.log.borrow();
+        assert_eq!(log.first().map(String::as_str), Some("pacman-conf LocalFileSigLevel"));
+        assert!(!log.iter().any(|l| l.contains(" curl ")), "{log:?}");
+    }
+    // pacman-conf cannot say: pacman decides, with its own reason.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = machine(tmp.path(), payload);
+    m.exec.siglevel = None;
+    install_on(&m, "claude-code", "Claude Code", &v).expect("installed");
+    // pacman refusing the package is said so, not as an exit code alone.
+    let tmp = tempfile::tempdir().unwrap();
+    let mut m = machine(tmp.path(), payload);
+    m.exec.pacman_code = 1;
+    let err = install_on(&m, "claude-code", "Claude Code", &v).unwrap_err();
+    assert!(
+        err.contains("pacman refused") && err.contains("nothing was installed"),
+        "{err}"
+    );
+    assert!(!tmp.path().join(WORK).join("claude-code").exists());
+}
+
+#[test]
+fn a_download_left_as_a_link_is_refused_and_never_read() {
+    let tmp = tempfile::tempdir().unwrap();
+    let secret = tmp.path().join("shadow");
+    std::fs::write(&secret, "root:secret").unwrap();
+    let mut m = machine(tmp.path(), b"");
+    m.exec.curl_link = Some(secret.clone());
+    let v = recipe(Kind::Binary, &sha_hex(b"root:secret"));
+    let err = install_on(&m, "claude-code", "Claude Code", &v).unwrap_err();
+    assert!(
+        err.contains("not a plain file") && err.contains("nothing was installed"),
+        "{err}"
+    );
+    let log = m.exec.log.borrow();
+    assert!(
+        !log.iter().any(|l| l.contains("install -m") || l.contains("bsdtar")),
+        "{log:?}"
+    );
+}
+
+#[test]
+fn a_debs_usr_lib_is_only_its_own_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let tree = tmp.path();
+    std::fs::create_dir_all(tree.join("usr/lib/claude-desktop")).unwrap();
+    std::fs::write(tree.join("usr/lib/claude-desktop/claude-desktop"), "x").unwrap();
+    assert!(tidy(tree, Kind::Deb, "claude-desktop").is_ok());
+    // A library on the loader's path, a PAM module, a GTK module: refused.
+    for bad in ["usr/lib/libevil.so", "usr/lib/security/pam_x.so", "usr/lib/gtk-3.0/modules/x.so"] {
+        let p = tree.join(bad);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(&p, "x").unwrap();
+        let err = tidy(tree, Kind::Deb, "claude-desktop").unwrap_err();
+        assert!(err.contains(bad), "{bad}: {err}");
+        std::fs::remove_file(&p).unwrap();
+    }
+    // A relative link to a system file the package does not have.
+    std::fs::create_dir_all(tree.join("usr/bin")).unwrap();
+    std::os::unix::fs::symlink("../../etc/shadow", tree.join("usr/bin/x")).unwrap();
+    assert!(
+        tidy(tree, Kind::Deb, "claude-desktop")
+            .unwrap_err()
+            .contains("links outside")
+    );
+}
+
+#[test]
+fn a_link_in_an_apps_folder_stays_in_it_however_links_chain() {
+    let tmp = tempfile::tempdir().unwrap();
+    let tree = tmp.path();
+    let own = tree.join(PREFIX).join("cursor-cli");
+    let deep = own.join("d1/d2");
+    std::fs::create_dir_all(&deep).unwrap();
+    // To its own folder, or to a file it will have: fine.
+    std::os::unix::fs::symlink("../..", deep.join("x")).unwrap();
+    std::os::unix::fs::symlink("later.so", own.join("later")).unwrap();
+    assert!(tidy(tree, Kind::Tar, "cursor-cli").is_ok());
+    let refused = |name: &str, to: &str, at: &Path| {
+        let l = at.join(name);
+        std::os::unix::fs::symlink(to, &l).unwrap();
+        let r = tidy(tree, Kind::Tar, "cursor-cli");
+        std::fs::remove_file(&l).unwrap();
+        assert!(r.as_ref().is_err_and(|e| e.contains("links outside")), "{name} -> {to}: {r:?}");
+    };
+    refused("up", "..", &own);
+    refused("sh", "/usr/bin/sh", &own);
+    // Lexically inside (x/.. is d2), really out: x is the app's folder.
+    refused("y", "x/../../..", &deep);
+    // A loop is refused, not followed forever.
+    refused("loop", "loop", &own);
 }
