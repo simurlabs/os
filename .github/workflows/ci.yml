@@ -271,11 +271,11 @@ jobs:
       # [simurvan-nonfree] (ADR 0043): GitHub only, never mirrored, the
       # set only for the snapshot's linux; the Packages workflow builds it
       # on main only, so this is its check on pull requests.
-      # Its tools (PyYAML, zstd), installed only if the runner image lacks
+      # Its tools (PyYAML, zstd, bsdtar), installed only if the runner image lacks
       # them, so a runner image change can't turn this red.
       - run: |
-          if ! python3 -c 'import yaml' 2>/dev/null || ! command -v zstd >/dev/null; then
-            bash tests/ci/apt-install.sh python3-yaml zstd
+          if ! python3 -c 'import yaml' 2>/dev/null || ! command -v zstd >/dev/null || ! command -v bsdtar >/dev/null; then
+            bash tests/ci/apt-install.sh python3-yaml zstd libarchive-tools
           fi
       - run: bash tests/nonfree_test.sh
       # The audit of what the published channels serve (R1,

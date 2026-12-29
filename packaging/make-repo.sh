@@ -23,6 +23,8 @@ HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "$HERE/repo.conf"
 # shellcheck source=signature.sh
 source "$HERE/signature.sh"
+# shellcheck source=pkginfo.sh
+source "$HERE/pkginfo.sh"
 REPO_NAME=${DB_NAME:-$REPO_NAME}
 die() { printf 'make-repo: %s\n' "$*" >&2; exit 1; }
 
@@ -40,6 +42,9 @@ for p in "$@"; do
     [[ -f $p && $p == *.pkg.tar.* && $p != *.sig ]] || die "not a package: $p"
     cp -- "$p" "$REPO/"
     f="$REPO/$(basename -- "$p")"
+    # Check the copy repo-add will parse, including for callers that do not
+    # use the publisher's package admission check.
+    read_pkginfo "$f" >/dev/null
     rm -f -- "$f.sig"
     if [[ ${KEEP_SIGS:-} == 1 && -f $p.sig ]]; then
         # Promotion (ADR 0013): the signature testing served goes along
@@ -52,7 +57,7 @@ for p in "$@"; do
     added+=("$f")
 done
 db="$REPO/$REPO_NAME.db.tar.gz"
-GPGKEY=$KEY_FPR repo-add --sign --key "$KEY_FPR" --verify --remove "$db" "${added[@]}"
+env -u GH_TOKEN GPGKEY="$KEY_FPR" repo-add --sign --key "$KEY_FPR" --verify --remove "$db" "${added[@]}"
 for n in db files; do
     [[ -f $REPO/$REPO_NAME.$n.tar.gz.sig ]] || die "$REPO_NAME.$n is not signed"
 done
