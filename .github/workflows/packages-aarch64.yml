@@ -108,11 +108,11 @@ jobs:
             echo "quickshell $v is published for aarch64; not rebuilt"
             extra=
           fi
-          GNUPGHOME=/tmp/gnupg-build KEY_FPR=$BUILD_KEY_FPR bash packaging/build-aarch64.sh /tmp/a64 out $extra
+          GNUPGHOME=/tmp/gnupg-build KEY_FPR=$BUILD_KEY_FPR bash packaging/build-aarch64.sh /tmp/a64 /tmp/aarch64-packages $extra
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-aarch64
-          path: out/*.pkg.tar.zst
+          path: /tmp/aarch64-packages/*.pkg.tar.zst
           retention-days: 3
           if-no-files-found: error
 

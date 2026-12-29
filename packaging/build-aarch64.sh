@@ -10,6 +10,8 @@
 # root). Needs root, an aarch64 host, pacstrap and arch-chroot
 # (arch-install-scripts). The checkout must have its whole history:
 # simurvan's version counts commits.
+# OUT_DIR must be new, with existing root-owned parents and no symlinks.
+# Shared writable parents such as /tmp must have the sticky bit set.
 
 set -Eeuo pipefail
 shopt -s inherit_errexit
@@ -22,6 +24,41 @@ say() { printf '==> %s\n' "$*"; }
 # What is left on the disk this builds on, said at the points a build ran
 # out of it (and when it fails, below), so a full disk is read, not guessed.
 disk() { say "disk $1: $(df -h --output=avail,pcent "$W" | tail -n 1 | tr -s ' ') free/used"; }
+
+make_output_dir() {
+    local rest=$OUT parent=/ part info owner mode
+    if [[ $rest != /* ]]; then
+        cd -P -- .
+        rest=$PWD/$rest
+    fi
+    while [[ $rest == */ ]]; do rest=${rest%/}; done
+    rest=${rest#/}
+    while :; do
+        # Check from / downward. One non-dereferencing stat verifies the
+        # next entry is a root-owned directory. A checked parent prevents
+        # other users replacing it, including under a root-owned sticky dir.
+        info=$(stat -c '%u %f' -- "$parent") || die "cannot inspect output parent: $parent"
+        read -r owner mode <<< "$info"
+        if [[ $owner != 0 ]] ||
+            (( (16#$mode & 0170000) != 0040000 ||
+               ((16#$mode & 0022) != 0 && (16#$mode & 01000) == 0) )); then
+            die "unsafe output parent: $parent"
+        fi
+        [[ $rest == */* ]] || break
+        part=${rest%%/*}
+        rest=${rest#*/}
+        case $part in
+            '' | .) ;;
+            ..) die "OUT_DIR must not contain '..'" ;;
+            *) parent=${parent%/}/$part ;;
+        esac
+    done
+    case $rest in
+        '' | . | ..) die "OUT_DIR must name a new directory" ;;
+    esac
+    OUT=${parent%/}/$rest
+    mkdir -m 0755 -- "$OUT" || die "cannot create fresh output directory: $OUT"
+}
 
 W=${1:?WORK}
 OUT=${2:?OUT_DIR}
@@ -106,7 +143,7 @@ cp -a -- "$ROOT/." "$r/src/"
 disk "before the build"
 arch-chroot "$r" bash /src/packaging/build-packages.sh /out "${extra[@]}"
 
-mkdir -p -- "$OUT"
+make_output_dir
 n=0
 for p in "$r"/out/*.pkg.tar.zst; do
     [[ -f $p ]] || die "the build made no packages"
@@ -114,10 +151,11 @@ for p in "$r"/out/*.pkg.tar.zst; do
         *-aarch64.pkg.tar.zst | *-any.pkg.tar.zst) ;;
         *) die "$(basename -- "$p") is neither aarch64 nor any" ;;
     esac
-    cp -- "$p" "$OUT/"
+    install -m 0644 -T -- "$p" "$OUT/${p##*/}"
     n=$((n + 1))
 done
 for want in simurvan simurvan-keyring simurvan-snapshot; do
-    compgen -G "$OUT/$want-[0-9]*.pkg.tar.zst" >/dev/null || die "$want was not built"
+    matches=("$OUT/$want-"[0-9]*.pkg.tar.zst)
+    [[ -f ${matches[0]:-} ]] || die "$want was not built"
 done
 say "built $n packages for aarch64 against the copy"
