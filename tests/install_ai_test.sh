@@ -103,6 +103,7 @@ strip = view[view.find("id: tabStrip"):view.find("ListView {", view.find("id: ta
 ok("the tab strip is over the list, shown for a section with tabs", "visible: root.tabs.length > 0 && !root.searching" in strip)
 ok("a lit tab is a soft fill only: no accent, no border, no line", "Theme.raised" in strip and "Theme.accent" not in strip and "border" not in strip and "height: 1\n" not in strip)
 ok("no numeric radius in the strip", re.search(r"radius:\s*\d", strip) is None)
+ok("while searching, Left and Right step sections, never the hidden tabs", "if (!root.searching && root.tabs.length > 0 && t >= 0 && t < root.tabs.length)" in view)
 ok("Left and Right step through the tabs before the next section", "root.tab = root.tabs[t].id" in view and "root.tabs[root.tabs.length - 1].id" in view)
 ok("a section's rows are its open tab's", 'a.tab === root.currentTab' in view)
 ok("each tab can be read and pressed by assistive technology", "Accessible.role: Accessible.PageTab" in strip and "Accessible.onPressAction" in strip)

@@ -42,6 +42,8 @@ struct Vend {
     log: RefCell<Vec<String>>,
     payload: Vec<u8>,
     packed: RefCell<Option<(String, String)>>,
+    /// The modes of the packed tree's folders and the command's file.
+    modes: RefCell<Vec<(String, u32)>>,
     /// What `pacman-conf LocalFileSigLevel` says; `None`: it fails.
     siglevel: Option<String>,
     /// curl leaves a link to this file instead of the download.
@@ -55,6 +57,7 @@ impl Vend {
             log: RefCell::new(Vec::new()),
             payload: payload.to_vec(),
             packed: RefCell::new(None),
+            modes: RefCell::new(Vec::new()),
             siglevel: Some("PackageOptional\nPackageTrustedOnly\n".to_owned()),
             curl_link: None,
             pacman_code: 0,
@@ -104,6 +107,20 @@ impl Exec for Vend {
                     .map(|p| p.display().to_string())
                     .unwrap_or_default();
                 *self.packed.borrow_mut() = Some((info, link));
+                for rel in [
+                    "opt",
+                    "opt/simurvan-vendor",
+                    "opt/simurvan-vendor/claude-code",
+                    "opt/simurvan-vendor/claude-code/claude",
+                    "usr",
+                    "usr/bin",
+                ] {
+                    if let Ok(md) = std::fs::symlink_metadata(tree.join(rel)) {
+                        self.modes
+                            .borrow_mut()
+                            .push((rel.to_owned(), md.permissions().mode() & 0o7777));
+                    }
+                }
             }
             _ => {}
         }
@@ -208,6 +225,13 @@ fn a_file_that_is_not_the_pinned_one_is_refused_before_anything_is_unpacked() {
     );
     assert!(
         curl.contains("--proto =https --proto-redir =https"),
+        "{curl}"
+    );
+    // A stalled server ends the download (the update lock is held), with
+    // no short total limit (LM Studio's file is over 1 GB).
+    assert!(
+        curl.contains("--connect-timeout 30 --speed-limit 1024 --speed-time 60 ")
+            && !curl.contains("--max-time"),
         "{curl}"
     );
     // No bigger than the pinned size allows (1 MB + a quarter + 16 MiB).
@@ -520,4 +544,42 @@ fn the_private_id_is_no_accounts() {
     std::fs::write(tmp.path().join("etc/passwd"), &passwd).unwrap();
     assert!(!id_taken(tmp.path(), PRIVATE_IDS.0 + 4));
     assert!(id_taken(tmp.path(), PRIVATE_IDS.0 + 1));
+}
+
+#[test]
+fn the_package_is_usable_whatever_the_callers_umask() {
+    // Unpacked under a umask of 077: everyone may read what its owner
+    // reads and run what its owner runs; nobody else writes.
+    let tmp = tempfile::tempdir().unwrap();
+    let tree = tmp.path();
+    let own = tree.join(PREFIX).join("cursor-cli");
+    let sub = own.join("dist-package");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(sub.join("cursor-agent"), "x").unwrap();
+    std::fs::write(sub.join("index.js"), "x").unwrap();
+    let mode = |p: &Path, m: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+    mode(&sub.join("cursor-agent"), 0o700);
+    mode(&sub.join("index.js"), 0o600);
+    mode(&sub, 0o700);
+    mode(&own, 0o700);
+    tidy(tree, Kind::Tar, "cursor-cli").expect("tidy");
+    let got = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+    assert_eq!(got(&sub.join("cursor-agent")), 0o755);
+    assert_eq!(got(&sub.join("index.js")), 0o644);
+    assert_eq!(got(&sub), 0o755);
+    assert_eq!(got(&own), 0o755);
+    assert_eq!(got(&tree.join("opt")), 0o755);
+
+    // The folders root makes, and the cache folder, are 0755.
+    let tmp = tempfile::tempdir().unwrap();
+    let payload = b"the vendor's claude";
+    let m = machine(tmp.path(), payload);
+    let v = recipe(Kind::Binary, &sha_hex(payload));
+    install_on(&m, "claude-code", "Claude Code", &v).expect("installed");
+    let modes = m.exec.modes.borrow().clone();
+    assert_eq!(modes.len(), 6, "{modes:?}");
+    for (rel, mode) in &modes {
+        assert_eq!(*mode, 0o755, "{rel}: {mode:o}");
+    }
+    assert_eq!(got(&tmp.path().join(WORK)), 0o755);
 }
