@@ -30,6 +30,16 @@ Singleton {
     property real stepDone: 0          // bytes downloaded, or packages installed
     property real stepTotal: 0
     property string stepPackage: ""    // the package installed last
+    // ADR 0369: the download's speed (bytes a second), pacman's phase in
+    // the install (verify, install, hooks), and the package moving most.
+    property real speed: 0
+    property string phase: ""
+    property string moving: ""
+    // ADR 0369: an update started outside the shell holds the lock:
+    // its pid, read from its owner record and /proc by files, never a
+    // program (ADR 0312). A record a killed update left reads 0.
+    property int elsewherePid: 0
+    readonly property bool elsewhere: elsewherePid > 0 && !updating
     // Why the new system needs a restart (`kernel`, `microcode`,
     // `graphics`, or "" for none), kept until the restart: a later update
     // that needs none leaves it. `restartLater` once "Later" was chosen.
@@ -52,6 +62,9 @@ Singleton {
     // order pacman takes them, with their sizes, and the bytes each has.
     property var queue: []
     property var got: ({})
+    // ADR 0369: the packages the install pass under way installs (a retry
+    // leaves out what it holds back); [] when not known.
+    property var targets: []
     property bool finished: false      // the last update ended while the window was open
     function openWindow() {
         root.finished = false;
@@ -145,6 +158,9 @@ Singleton {
         root.stepDone = 0;
         root.stepTotal = 0;
         root.stepPackage = "";
+        root.speed = 0;
+        root.phase = "";
+        root.moving = "";
         root.clearMarks();
         root.runReboot = "";
         root.runShell = false;
@@ -163,6 +179,7 @@ Singleton {
     }
     // A run's package marks: the queue, the bytes each has, the ticks.
     function clearMarks() {
+        root.targets = [];
         root.installed = {};
         root.queue = [];
         root.got = {};
@@ -183,7 +200,16 @@ Singleton {
             root.queue = p.packages || [];
             return true;
         }
+        if (p.step === "targets") {
+            root.targets = p.packages || [];
+            return true;
+        }
+        if (p.step === "download")
+            root.speed = p.speed || 0;
+        if (p.step === "install")
+            root.phase = p.phase || "";
         if (p.files) {
+            root.moving = Fmt.movingMost(root.got, p.files) || root.moving;
             const got = Object.assign({}, root.got);
             for (const n in p.files)
                 got[n] = p.files[n];
@@ -378,6 +404,31 @@ Singleton {
             }
         }
     }
+    // ADR 0369: who holds the update lock, read while the window shows.
+    FileView {
+        id: ownerFile
+        path: "/run/simurvan/update-owner"
+        printErrors: false
+        onLoaded: ownerStat.reload()
+        onLoadFailed: root.elsewherePid = 0
+    }
+    FileView {
+        id: ownerStat
+        readonly property var pid: (ownerFile.text().match(/^pid=(\d+)\s*$/m) || [])[1]
+        path: pid ? "/proc/" + pid + "/stat" : ""
+        printErrors: false
+        onLoaded: root.elsewherePid = Fmt.ownerRunning(ownerFile.text(), ownerStat.text())
+        onLoadFailed: root.elsewherePid = 0
+    }
+    function readOwner() {
+        ownerFile.reload();
+    }
+    // A reopened window never shows the last reading: not running until
+    // the record is read again (CodeRabbit on #428).
+    onWindowOpenChanged: if (windowOpen) {
+        root.elsewherePid = 0;
+        root.readOwner();
+    }
     Timer {
         id: staleCheck
         interval: 2000
@@ -390,6 +441,8 @@ Singleton {
                 desktopStale.reload();
                 desktopPaused.reload();
             }
+            if (root.windowOpen && !root.updating)
+                root.readOwner();
         }
     }
     Process {

@@ -1097,8 +1097,12 @@ fn watch_download<E: Exec>(
         print.extend(targets(add, base));
         print
     };
-    args.extend(["--print-format", "%n %s %l"]);
-    let list = progress::parse_incoming(&m.exec.output("pacman", &args).ok()?);
+    args.extend(["--print-format", progress::INCOMING_FORMAT]);
+    let mut list = progress::parse_incoming(&m.exec.output("pacman", &args).ok()?);
+    // ADR 0369: the version each has now, for the window's rows; a local
+    // database that cannot be read leaves them without, never unwatched.
+    let installed = m.exec.output("pacman", &["-Q"]).unwrap_or_default();
+    progress::with_installed(&mut list, &installed);
     progress::expect(list.iter().map(|i| i.name.clone()).collect());
     let caches = caches(m).iter().map(|c| m.path(c)).collect();
     progress::watch_download(list, caches)

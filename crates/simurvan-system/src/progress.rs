@@ -100,6 +100,13 @@ pub fn hold_back(held: &str) {
     EXPECTED.store(left, Ordering::SeqCst);
 }
 
+/// The packages the next install pass installs, as far as is known: what
+/// the transaction brings less what a retry holds back.
+#[must_use]
+pub fn incoming() -> Vec<String> {
+    INCOMING.lock().map(|i| i.clone()).unwrap_or_default()
+}
+
 /// How many packages the next install pass expects.
 #[must_use]
 pub fn expected() -> usize {
@@ -133,8 +140,13 @@ pub enum Step {
         files: Vec<(String, u64)>,
     },
     /// The packages the download brings, in the order pacman takes them,
-    /// each with its size: said once, before the first byte.
-    Queue(Vec<(String, u64)>),
+    /// each with its size and (ADR 0369) its versions, installed and
+    /// coming: said once, before the first byte.
+    Queue(Vec<Incoming>),
+    /// The packages the install pass about to start installs (ADR 0369):
+    /// a retry's leave out what it holds back. Said before the pass's first
+    /// line; empty when not known.
+    Targets(Vec<String>),
     /// The snapshot from before the update is being taken.
     Snapshot,
     /// So many packages are installed (or removed), of so many; the one
@@ -266,9 +278,12 @@ impl Step {
                 "step": "queue",
                 "packages": list
                     .iter()
-                    .map(|(n, b)| serde_json::json!({ "name": n, "size": b }))
+                    .map(|i| serde_json::json!({
+                        "name": i.name, "size": i.size, "from": i.from, "to": i.version
+                    }))
                     .collect::<Vec<_>>(),
             }),
+            Self::Targets(names) => serde_json::json!({ "step": "targets", "packages": names }),
             Self::Snapshot => serde_json::json!({ "step": "snapshot" }),
             Self::Install {
                 done,
@@ -302,23 +317,32 @@ pub fn line(json: &str) {
     let _ = out.flush();
 }
 
-/// A package the update downloads: its file's name and its size.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A package the update downloads: its name, the version coming and the
+/// one installed now ("" when it is not installed, ADR 0369), its file's
+/// name and its size.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Incoming {
     pub name: String,
+    pub version: String,
+    pub from: String,
     pub file: String,
     pub size: u64,
 }
 
-/// What `pacman -Sp --print-format '%n %s %l'` prints, taken apart: one
-/// package a line, its name, size in bytes and location (the file's name
-/// is the location's last part). Lines that are not that are skipped.
+/// What `pacman -Sp` prints for [`parse_incoming`]: name, the version the
+/// transaction brings (from the sync databases), size and location.
+pub const INCOMING_FORMAT: &str = "%n %v %s %l";
+
+/// What `pacman -Sp --print-format` [`INCOMING_FORMAT`] prints, taken
+/// apart: one package a line, its name, version, size in bytes and
+/// location (the file's name is the location's last part). Lines that are
+/// not that are skipped.
 #[must_use]
 pub fn parse_incoming(text: &str) -> Vec<Incoming> {
     text.lines()
         .filter_map(|l| {
             let mut p = l.split_whitespace();
-            let (name, size, loc) = (p.next()?, p.next()?, p.next()?);
+            let (name, version, size, loc) = (p.next()?, p.next()?, p.next()?, p.next()?);
             if p.next().is_some() {
                 return None;
             }
@@ -326,11 +350,32 @@ pub fn parse_incoming(text: &str) -> Vec<Incoming> {
             let file = loc.rsplit('/').next()?.to_owned();
             (!file.is_empty()).then(|| Incoming {
                 name: name.to_owned(),
+                version: version.to_owned(),
+                from: String::new(),
                 file,
                 size,
             })
         })
         .collect()
+}
+
+/// Give each of `list` the version installed now, from what `pacman -Q`
+/// prints (`name version` a line, the local database, ADR 0369); a package
+/// not installed keeps "". Lines that are not that are skipped.
+pub fn with_installed(list: &mut [Incoming], installed: &str) {
+    let local: std::collections::HashMap<&str, &str> = installed
+        .lines()
+        .filter_map(|l| {
+            let mut p = l.split_whitespace();
+            let (name, version) = (p.next()?, p.next()?);
+            p.next().is_none().then_some((name, version))
+        })
+        .collect();
+    for i in list {
+        if let Some(v) = local.get(i.name.as_str()) {
+            (*v).clone_into(&mut i.from);
+        }
+    }
 }
 
 /// How much of each of `incoming` is downloaded into `caches`, in its
@@ -457,9 +502,7 @@ pub fn watch_download(incoming: Vec<Incoming>, caches: Vec<PathBuf>) -> Option<W
     if !enabled() || incoming.is_empty() {
         return None;
     }
-    step(&Step::Queue(
-        incoming.iter().map(|i| (i.name.clone(), i.size)).collect(),
-    ));
+    step(&Step::Queue(incoming.clone()));
     let mut last: Vec<Option<u64>> = vec![None; incoming.len()];
     let mut rate = Rate::new(RATE_WINDOW);
     let mut speed = 0;
@@ -562,6 +605,7 @@ pub fn watch_install(log: &Path) -> Option<Watch> {
     let log = log.to_path_buf();
     let mut from = std::fs::metadata(&log).map_or(0, |m| m.len());
     let mut reader = InstallReader::new(total);
+    step(&Step::Targets(incoming()));
     step(&Step::Install {
         done: 0,
         total,
@@ -622,6 +666,7 @@ mod tests {
         assert_eq!(expected(), 3);
         hold_back("linux,linux-headers");
         assert_eq!(expected(), 1);
+        assert_eq!(incoming(), vec!["firefox".to_owned()]);
     }
 
     #[test]
@@ -641,12 +686,41 @@ mod tests {
         assert_eq!(d["done"], 5);
         assert_eq!(d["total"], 9);
         assert_eq!(d["files"]["mesa"], 5);
-        let q: serde_json::Value =
-            serde_json::from_str(&Step::Queue(vec![("a".into(), 3), ("b".into(), 4)]).json())
-                .expect("json");
+        let q: serde_json::Value = serde_json::from_str(
+            &Step::Queue(vec![
+                Incoming {
+                    name: "a".into(),
+                    version: "2-1".into(),
+                    from: "1-1".into(),
+                    file: "a.pkg".into(),
+                    size: 3,
+                },
+                Incoming {
+                    name: "b".into(),
+                    version: "1:4.0-1".into(),
+                    from: String::new(),
+                    file: "b.pkg".into(),
+                    size: 4,
+                },
+            ])
+            .json(),
+        )
+        .expect("json");
         assert_eq!(q["step"], "queue");
         assert_eq!(q["packages"][1]["name"], "b");
         assert_eq!(q["packages"][1]["size"], 4);
+        // ADR 0369: each package's versions, the installed one ("" for a
+        // package not there yet) and the one coming, for the window's rows.
+        assert_eq!(q["packages"][0]["from"], "1-1");
+        assert_eq!(q["packages"][0]["to"], "2-1");
+        assert_eq!(q["packages"][1]["from"], "");
+        assert_eq!(q["packages"][1]["to"], "1:4.0-1");
+        // ADR 0369 (CodeRabbit on #428): the install pass names its own
+        // targets, so a package held back is never lit as installing.
+        let t: serde_json::Value =
+            serde_json::from_str(&Step::Targets(vec!["firefox".into()]).json()).expect("json");
+        assert_eq!(t["step"], "targets");
+        assert_eq!(t["packages"][0], "firefox");
         let i: serde_json::Value = serde_json::from_str(
             &Step::Install {
                 done: 2,
@@ -662,27 +736,51 @@ mod tests {
 
     #[test]
     fn incoming_is_taken_from_pacman_print() {
+        // ADR 0369: `%n %v %s %l`, the coming version second.
+        assert_eq!(INCOMING_FORMAT, "%n %v %s %l");
         let got = parse_incoming(
-            "mesa 23456 https://mirror/core/os/x86_64/mesa-1-1-x86_64.pkg.tar.zst\n\
-             local 10 file:///var/cache/pacman/pkg/local-1-any.pkg.tar.zst\n\
+            "mesa 1:25.3.0-2 23456 https://mirror/core/os/x86_64/mesa-1-1-x86_64.pkg.tar.zst\n\
+             local 1-1 10 file:///var/cache/pacman/pkg/local-1-any.pkg.tar.zst\n\
              garbage\n\
-             nosize abc https://x/y\n",
+             nosize 1-1 abc https://x/y\n\
+             oldformat 23456 https://x/oldformat-1-1-any.pkg.tar.zst\n",
         );
         assert_eq!(
             got,
             vec![
                 Incoming {
                     name: "mesa".into(),
+                    version: "1:25.3.0-2".into(),
+                    from: String::new(),
                     file: "mesa-1-1-x86_64.pkg.tar.zst".into(),
                     size: 23456
                 },
                 Incoming {
                     name: "local".into(),
+                    version: "1-1".into(),
+                    from: String::new(),
                     file: "local-1-any.pkg.tar.zst".into(),
                     size: 10
                 },
             ]
         );
+    }
+
+    #[test]
+    fn each_incoming_package_gets_its_installed_version() {
+        // ADR 0369: the installed version from `pacman -Q` (the local
+        // database); a package not installed keeps "".
+        let mut list = parse_incoming(
+            "linux 6.18.3.arch1-1 100 https://m/linux.pkg\n\
+             newdep 2-1 5 https://m/newdep.pkg\n",
+        );
+        with_installed(
+            &mut list,
+            "glibc 2.42-1\nlinux 6.18.2.arch1-1\nbroken line here\n",
+        );
+        assert_eq!(list[0].from, "6.18.2.arch1-1");
+        assert_eq!(list[0].version, "6.18.3.arch1-1");
+        assert_eq!(list[1].from, "");
     }
 
     #[test]
@@ -697,16 +795,19 @@ mod tests {
                 name: "a".into(),
                 file: "a.pkg".into(),
                 size: 100,
+                ..Incoming::default()
             },
             Incoming {
                 name: "b".into(),
                 file: "b.pkg".into(),
                 size: 30,
+                ..Incoming::default()
             },
             Incoming {
                 name: "c".into(),
                 file: "c.pkg".into(),
                 size: 7,
+                ..Incoming::default()
             },
         ];
         // a: whole (its size, not what is on disk); b: its part, never past
