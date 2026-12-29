@@ -93,6 +93,9 @@ pub enum Background {
 /// The endings a theme's film may have (ADR 0355).
 pub const VIDEO_EXTENSIONS: [&str; 3] = ["mp4", "webm", "mkv"];
 
+/// Maximum byte length of a theme's longest permitted relative path (a named film).
+pub const MAX_VIDEO_PATH: usize = 200;
+
 /// A film path a manifest may name: relative, inside the theme's folder
 /// (no `..`, no leading `/`), plain parts, one of [`VIDEO_EXTENSIONS`].
 pub fn video_path_ok(p: &str) -> bool {
@@ -101,7 +104,7 @@ pub fn video_path_ok(p: &str) -> bool {
     };
     VIDEO_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str())
         && !p.starts_with('/')
-        && p.len() <= 200
+        && p.len() <= MAX_VIDEO_PATH
         && p.split('/').all(|part| {
             !part.is_empty()
                 && part != "."

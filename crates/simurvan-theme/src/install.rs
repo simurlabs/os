@@ -98,7 +98,12 @@ fn named_films(src: &Path) -> Vec<PathBuf> {
     let Ok(text) = std::fs::read_to_string(&file) else {
         return Vec::new();
     };
-    match manifest::parse(&text).map(|m| m.background) {
+    named_films_in_manifest(&text)
+}
+
+/// The film paths allowed by a bounded manifest read from an install source.
+pub fn named_films_in_manifest(text: &str) -> Vec<PathBuf> {
+    match manifest::parse(text).map(|m| m.background) {
         Ok(Background::Video { intro, looped, .. }) => intro
             .into_iter()
             .chain(looped)
@@ -164,6 +169,8 @@ pub fn check_tree(src: &Path) -> Result<Vec<PathBuf>, String> {
 }
 
 fn walk(root: &Path, dir: &Path, named: &[PathBuf], out: &mut Vec<PathBuf>) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt as _;
+
     let rd = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     for e in rd {
         let e = e.map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -189,37 +196,49 @@ fn walk(root: &Path, dir: &Path, named: &[PathBuf], out: &mut Vec<PathBuf>) -> R
         if !meta.is_file() {
             return Err(format!("{shown}: refused: not a regular file"));
         }
-        let ext = p
-            .extension()
-            .and_then(|x| x.to_str())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        if RUNS.contains(&ext.as_str()) {
-            return Err(format!(
-                "{shown}: refused: a .{ext} file runs code; a theme carries data only"
-            ));
-        }
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            if meta.permissions().mode() & 0o111 != 0 {
-                return Err(format!(
-                    "{shown}: refused: executable; a theme carries data only"
-                ));
-            }
-        }
-        if !allowed(&rel, named) {
-            return Err(format!(
-                "{shown}: refused: not a file a theme is made of ({MANIFEST_FILE}, {COLORS_FILE}, preview.png, README.md, LICENSE, wallpapers/<n>-<name>.jpg, override/<app file>, intro and loop films (.mp4, .webm, .mkv), backgrounds/intros|loops/<stem> films, a film the manifest names)"
-            ));
-        }
-        let cap = cap_for(&rel, named);
-        if meta.len() > cap {
-            return Err(too_big(&shown, meta.len(), cap));
-        }
+        check_file(
+            &rel,
+            meta.permissions().mode() & 0o111 != 0,
+            meta.len(),
+            named,
+        )?;
         out.push(rel);
         if out.len() > MAX_FILES {
             return Err(format!("holds more than {MAX_FILES} files"));
         }
+    }
+    Ok(())
+}
+
+/// Check a regular file's path, executable bit and size before copying it.
+///
+/// # Errors
+/// Why the file cannot come with the theme.
+pub fn check_file(rel: &Path, executable: bool, len: u64, named: &[PathBuf]) -> Result<(), String> {
+    let shown = rel.display();
+    let ext = rel
+        .extension()
+        .and_then(|x| x.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if RUNS.contains(&ext.as_str()) {
+        return Err(format!(
+            "{shown}: refused: a .{ext} file runs code; a theme carries data only"
+        ));
+    }
+    if executable {
+        return Err(format!(
+            "{shown}: refused: executable; a theme carries data only"
+        ));
+    }
+    if !allowed(rel, named) {
+        return Err(format!(
+            "{shown}: refused: not a file a theme is made of ({MANIFEST_FILE}, {COLORS_FILE}, preview.png, README.md, LICENSE, wallpapers/<n>-<name>.jpg, override/<app file>, intro and loop films (.mp4, .webm, .mkv), backgrounds/intros|loops/<stem> films, a film the manifest names)"
+        ));
+    }
+    let cap = cap_for(rel, named);
+    if len > cap {
+        return Err(too_big(&shown.to_string(), len, cap));
     }
     Ok(())
 }

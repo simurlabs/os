@@ -5,8 +5,9 @@ use crate::appearance_panel::{self, Change, Choice};
 use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE, emit, write_atomic};
 use simurvan_theme::manifest::{self, MANIFEST_FILE};
 use simurvan_theme::{COLORS_FILE, Rgb, Theme, Variant, generate, install as data};
+use std::io::{self, BufRead as _, BufReader, Read as _, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::{ChildStdout, Command, ExitCode, Stdio};
 
 /// Where the reason a theme of one's own was not worn is kept, for the
 /// shell to show: `$XDG_STATE_HOME/simurvan/theme-error.json`.
@@ -256,22 +257,164 @@ impl Drop for Staging {
     }
 }
 
-/// The folder to install from: `source` itself, or a git repository
-/// cloned (shallow, no prompts) into `staging`.
+struct GitFile {
+    path: PathBuf,
+    object: String,
+    size: u64,
+    executable: bool,
+}
+
+/// Consume Git output with a caller-supplied bound, reaping Git even on rejection.
+fn read_git<T>(
+    repo: &Path,
+    args: &[&str],
+    read: impl FnOnce(ChildStdout) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut child = Command::new("git")
+        .arg("--git-dir")
+        .arg(repo)
+        .args(args)
+        .stdout(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("git {}: {e}", args[0]))?;
+    let result = child
+        .stdout
+        .take()
+        .ok_or_else(|| "could not read git output".to_owned())
+        .and_then(read);
+    if result.is_err() {
+        let _ = child.kill();
+    }
+    let status = child.wait();
+    let value = result?;
+    if !status.is_ok_and(|s| s.success()) {
+        return Err(format!("git {} failed", args[0]));
+    }
+    Ok(value)
+}
+
+fn git_files(repo: &Path) -> Result<Vec<GitFile>, String> {
+    // Include directories in the walk so repeated subtrees also consume
+    // the listing budget. Allow all parent paths of every permitted file,
+    // plus the two Git metadata files we discard.
+    const MAX_ENTRIES: usize = data::MAX_FILES * manifest::MAX_VIDEO_PATH + 2;
+    const MAX_RECORD: u64 = manifest::MAX_VIDEO_PATH as u64 + 128;
+    read_git(repo, &["ls-tree", "-rtlz", "HEAD", "--"], |stdout| {
+        let mut input = BufReader::new(stdout);
+        let mut record = Vec::new();
+        let mut files = Vec::new();
+        for index in 0..=MAX_ENTRIES {
+            record.clear();
+            if input
+                .by_ref()
+                .take(MAX_RECORD)
+                .read_until(0, &mut record)
+                .map_err(|e| format!("reading git tree: {e}"))?
+                == 0
+            {
+                break;
+            }
+            if index == MAX_ENTRIES {
+                return Err("too many entries in git theme tree".into());
+            }
+            let Some(bytes) = record.strip_suffix(&[0]) else {
+                return Err("invalid or oversized git tree entry".into());
+            };
+            let line = std::str::from_utf8(bytes).map_err(|_| "non-UTF-8 git tree entry")?;
+            let (info, path) = line.split_once('\t').ok_or("invalid git tree entry")?;
+            if path.len() > manifest::MAX_VIDEO_PATH
+                || path.split('/').any(|part| {
+                    matches!(part, "" | "." | "..") || part.eq_ignore_ascii_case(".git")
+                })
+            {
+                return Err(format!("{path:?}: refused: invalid theme path"));
+            }
+            let fields: Vec<_> = info.split_ascii_whitespace().collect();
+            match fields.as_slice() {
+                ["040000", "tree", _, "-"] => {}
+                ["120000", "blob", _, _] => {
+                    return Err(format!("{path:?}: refused: a symbolic link"));
+                }
+                [mode @ ("100644" | "100755"), "blob", object, size] => {
+                    if matches!(path, ".gitignore" | ".gitattributes") {
+                        continue;
+                    }
+                    if files.len() == data::MAX_FILES {
+                        return Err(format!("holds more than {} files", data::MAX_FILES));
+                    }
+                    files.push(GitFile {
+                        path: PathBuf::from(path),
+                        object: (*object).to_owned(),
+                        size: size.parse().map_err(|_| "invalid git blob size")?,
+                        executable: *mode == "100755",
+                    });
+                }
+                _ => return Err(format!("{path:?}: refused: not a regular file")),
+            }
+        }
+        Ok(files)
+    })
+}
+
+fn read_blob(repo: &Path, file: &GitFile, out: &mut impl Write) -> Result<(), String> {
+    read_git(repo, &["cat-file", "blob", &file.object], |mut input| {
+        let n = io::copy(&mut input.by_ref().take(file.size), out)
+            .map_err(|e| format!("{}: {e}", file.path.display()))?;
+        if n != file.size || input.read(&mut [0]).map_err(|e| e.to_string())? != 0 {
+            return Err(format!("{}: git blob size changed", file.path.display()));
+        }
+        Ok(())
+    })
+}
+
+fn materialize_theme(repo: &Path, into: &Path) -> Result<(), String> {
+    let files = git_files(repo)?;
+    let mut named = Vec::new();
+    if let Some(file) = files.iter().find(|f| f.path == Path::new(MANIFEST_FILE)) {
+        data::check_file(&file.path, file.executable, file.size, &[])?;
+        let mut buf = Vec::new();
+        read_blob(repo, file, &mut buf)?;
+        if let Ok(text) = std::str::from_utf8(&buf) {
+            named = data::named_films_in_manifest(text);
+        }
+    } else if !files.iter().any(|f| f.path == Path::new(COLORS_FILE)) {
+        return Err(format!("holds neither {MANIFEST_FILE} nor {COLORS_FILE}"));
+    }
+    // Check the expanded size at each path, including repeated blob IDs.
+    // Together with the count limit this bounds every write to the theme tree.
+    for file in &files {
+        data::check_file(&file.path, file.executable, file.size, &named)?;
+    }
+    std::fs::create_dir(into).map_err(|e| e.to_string())?;
+    for file in &files {
+        let target = into.join(&file.path);
+        let parent = target.parent().ok_or("missing theme directory")?;
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        let mut out =
+            std::fs::File::create_new(&target).map_err(|e| format!("{}: {e}", target.display()))?;
+        read_blob(repo, file, &mut out)?;
+    }
+    Ok(())
+}
+
+/// The folder to install from: `source` itself, or checked files from a
+/// shallow Git fetch. Never check out the remote tree or run its filters.
 fn fetched(source: &str, staging: &Path) -> Result<PathBuf, ExitCode> {
     if source.starts_with("https://") || source.starts_with("file://") {
-        let into = staging.join("fetched");
+        let repo = staging.join("objects.git");
         let ok = Command::new("git")
             .args([
                 "clone",
                 "--quiet",
+                "--bare",
+                "--no-local",
                 "--depth",
                 "1",
                 "--no-tags",
                 "--",
                 source,
             ])
-            .arg(&into)
+            .arg(&repo)
             .env("GIT_TERMINAL_PROMPT", "0")
             .status()
             .is_ok_and(|s| s.success());
@@ -281,6 +424,8 @@ fn fetched(source: &str, staging: &Path) -> Result<PathBuf, ExitCode> {
                 format!("could not fetch {source} with git"),
             ));
         }
+        let into = staging.join("fetched");
+        materialize_theme(&repo, &into).map_err(|why| fail(EXIT_FAILED, why))?;
         return Ok(into);
     }
     if source.contains("://") || source.starts_with("git@") {

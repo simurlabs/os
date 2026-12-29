@@ -164,12 +164,37 @@ check "a broken theme is refused" fails "$BIN" theme install "$TMP/src/bad"
 if command -v git >/dev/null; then
     mkdir -p "$TMP/repo"
     manifest willow Willow >"$TMP/repo/theme.json"
+    printf '*.json text\n' >"$TMP/repo/.gitattributes"
     git -C "$TMP/repo" init -q && git -C "$TMP/repo" add -A &&
         git -C "$TMP/repo" -c user.name=t -c user.email=t@t commit -qm t
     out=$("$BIN" theme install "file://$TMP/repo" 2>&1)
     check "install from git" test $? -eq 0
     check "git theme installed" test -f "$OWN/willow/theme.json"
     check "no .git came along" test ! -e "$OWN/willow/.git"
+    check "no .gitattributes came along" test ! -e "$OWN/willow/.gitattributes"
+    check "git installs the committed bytes" cmp -s "$TMP/repo/theme.json" "$OWN/willow/theme.json"
+
+    manifest alder Alder >"$TMP/repo/theme.json"
+    truncate -s 524289 "$TMP/repo/README.md"
+    git -C "$TMP/repo" add -A &&
+        git -C "$TMP/repo" -c user.name=t -c user.email=t@t commit -qm "test file limit"
+    out=$("$BIN" theme install "file://$TMP/repo" 2>&1)
+    check "git install refuses a file over its cap" test $? -ne 0
+    check "git install names the oversized file" has "$out" "README.md: refused:"
+    check "oversized git theme was not installed" test ! -e "$OWN/alder"
+
+    rm "$TMP/repo/README.md"
+    mkdir "$TMP/repo/wallpapers"
+    for n in {1..64}; do
+        printf '%s' "$n" >"$TMP/repo/wallpapers/$n-test.jpg"
+    done
+    git -C "$TMP/repo" add -A &&
+        git -C "$TMP/repo" -c user.name=t -c user.email=t@t commit -qm "test file count"
+    out=$("$BIN" theme install "file://$TMP/repo" 2>&1)
+    check "git install enforces its file count" test $? -ne 0
+    check "git install reports its count limit" has "$out" "holds more than 64 files"
+    check "git theme over the count limit was not installed" test ! -e "$OWN/alder"
+    check "rejected git install cleans up staging" test -z "$(find "$OWN" -name '.install-*' -print)"
 fi
 
 # remove
