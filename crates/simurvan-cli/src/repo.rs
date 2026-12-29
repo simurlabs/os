@@ -2482,6 +2482,32 @@ Installed Size  : 2.00 MiB
     }
 
     #[test]
+    fn a_glob_part_matches_as_glob3_does() {
+        for (pat, name, want) in [
+            ("[[:digit:]].conf", "1.conf", true),
+            ("[[:digit:]].conf", "a.conf", false),
+            ("[![:digit:]]*", "a1", true),
+            ("[![:digit:]]*", "1a", false),
+            ("[[:alpha:]_-]x", "_x", true),
+            ("[[:upper:][:digit:]]", "Q", true),
+            ("[[:upper:][:digit:]]", "q", false),
+            ("[[:alnum:]]?", "z9", true),
+            ("[[:space:]]", " ", true),
+            ("[[:xdigit:]][[:lower:]]", "Fz", true),
+            ("[[:punct:]]", "!", true),
+            ("[]a]", "]", true),
+            ("[a-]", "-", true),
+            ("\\*.conf", "*.conf", true),
+            ("\\*.conf", "a.conf", false),
+            ("a\\?", "a?", true),
+            ("*.co?f", "x.conf", true),
+            ("[ab", "[ab", true),
+        ] {
+            assert_eq!(glob_match(pat, name), want, "{pat} against {name}");
+        }
+    }
+
+    #[test]
     fn the_index_signature_names_repositories_an_included_file_turns_on() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
