@@ -31,6 +31,10 @@ check "... each with its SHA-256 (the tarball's as upstream publishes it)" bash 
 check "the desktop entry's SHA-256 is the file's" test "$(sha256sum "$PKG/heroic.desktop" | cut -d' ' -f1)" = "${sums[1]:-}"
 check "the licence is Heroic's: GPL-3.0-only" test "$(var license)" = GPL-3.0-only
 check "x86_64 only" test "$(var arch)" = x86_64
+# legendary (Epic) and gogdl (GOG) ship as Python zip apps
+# (#!/usr/bin/env python3) and the release bundles no interpreter.
+mapfile -t deps < <(var depends)
+check "it depends on python, which its Epic and GOG tools run on" bash -c '[[ " $* " == *" python "* ]]' _ "${deps[@]}"
 check "no setuid chrome-sandbox" bash -c '! grep -Eq "chmod [0-7]*4[0-7]{3}|chmod u\+s" "$1" && grep -q "chmod 0755 \"\$pkgdir/opt/heroic/chrome-sandbox\"" "$1"' _ "$PKG/PKGBUILD"
 check "nothing in the recipe runs as root or with sudo" bash -c '! grep -Eq "^[^#]*\b(sudo|doas|pkexec|runuser)\b" "$1"' _ "$PKG/PKGBUILD"
 check "it is wired like the other own packages (build-packages, Packages, publish)" bash -c '
@@ -57,6 +61,8 @@ if [[ ${HEROIC_BUILD:-0} == 1 ]]; then
         bsdtar -xf "$f" -C "$work/root"
         check "it holds /opt/heroic/heroic, /usr/bin/heroic, its desktop entry and icon" bash -c '
             test -x "$1/opt/heroic/heroic" -a -L "$1/usr/bin/heroic" -a -f "$1/usr/share/applications/heroic.desktop" -a -f "$1/usr/share/pixmaps/heroic.png"' _ "$work/root"
+        check "its legendary and gogdl run on python3 (hence the dependency)" bash -c '
+            n=0; while IFS= read -r f; do head -c 64 "$f" | grep -q "^#!/usr/bin/env python3" || exit 1; n=$((n + 1)); done < <(find "$1/opt/heroic" -type f \( -name legendary -o -name gogdl \)); ((n >= 2))' _ "$work/root"
         check "its chrome-sandbox is not setuid" bash -c '! test -u "$1/opt/heroic/chrome-sandbox"' _ "$work/root"
     fi
 fi
