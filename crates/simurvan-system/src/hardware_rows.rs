@@ -525,7 +525,8 @@ pub fn services<'a>(rows: impl IntoIterator<Item = &'a Row>) -> Vec<String> {
 /// `(row, reason, lines)` in order; each line once, under the first row
 /// that gives it, under a header saying it is generated and from what. A
 /// line that is not one a row may give ([`valid_modprobe_line`]) is left
-/// out. `None` when there are no lines.
+/// out. Row identifiers and reasons stay on one comment line. `None` when
+/// there are no lines.
 pub fn modprobe_conf<'a>(
     rows: impl IntoIterator<Item = (&'a str, &'a str, &'a [String])>,
 ) -> Option<String> {
@@ -540,7 +541,11 @@ pub fn modprobe_conf<'a>(
         if lines.is_empty() {
             continue;
         }
-        let _ = write!(body, "\n# {row}: {}\n", one_line(reason));
+        let row = one_line(row);
+        let reason = one_line(reason);
+        // A trailing backslash would join the first directive to the comment.
+        let reason = reason.trim_end_matches('\\');
+        let _ = write!(body, "\n# {row}: {reason}\n");
         for l in lines {
             done.insert(l);
             let _ = writeln!(body, "{l}");
@@ -662,6 +667,18 @@ mod tests {
         s.iter().map(|x| (*x).to_owned()).collect()
     }
 
+    #[test]
+    fn modprobe_metadata_stays_on_one_comment_line() {
+        let directives = v(&["blacklist pcspkr"]);
+        let text = modprobe_conf([(
+            "audio\r\ninstall\n label",
+            "the\n speakers\\",
+            directives.as_slice(),
+        )])
+        .expect("module lines");
+        assert!(text.ends_with("\n# audio install label: the speakers\nblacklist pcspkr\n"));
+    }
+
     /// Audit SY-19: the record's values went to the system as they were
     /// (only whitespace was filtered from kernel arguments). A damaged or
     /// edited record now gives only what the table may give: no `install`
@@ -670,7 +687,7 @@ mod tests {
     #[test]
     fn a_damaged_record_puts_only_what_the_table_may_give_on_the_system() {
         let record = serde_json::json!({ "rows": [{
-            "row": "audio",
+            "row": "audio\ninstall\n label",
             "reason": "the speakers",
             "status": "applied",
             "cmdline": [

@@ -33,8 +33,15 @@ versioning: [SemVer](https://semver.org).
 - Wherever the keyboard stands in a panel it wears the pointer's soft fill instead of an accent ring, and clicking a button or a row no longer leaves a ring on it. Bluetooth cards, the Keys panel's chosen row and a notification card under the pointer lose their accent edges for the same soft fill.
 - No panel shows the keys at its foot any more; the keys work as before.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c515010346c8b46a4c5112a8cd3c8953519ab601e433a28c77dd3d64141dd5e9 -->
+
 ### Fixed
 - Closing the menu while Default apps or Install was still settling no longer logs a TypeError.
+- Hardware row identifiers stay inside comments in the generated modprobe configuration, so they cannot add module directives.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ### Added (AI in Install, and the vendor lane; ADR 0366)
 - Install has an AI section after Games, with two tabs. Terminal: Claude Code, Codex, Gemini CLI, opencode, Qwen Code, Copilot CLI and Cursor CLI. Apps: Claude, LM Studio, Ollama and OpenCode Desktop. Each is one click, with its own mark in one colour; Left and Right step through the tabs.
