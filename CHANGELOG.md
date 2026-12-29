@@ -8,7 +8,7 @@ versioning: [SemVer](https://semver.org).
 ### Fixed (a stopped update is never running; a lost connection is said plainly; ADR 0368)
 - If the network drops while an update fetches its packages, it now stops at once with "Connection lost — nothing was changed. Update again once you are back online", instead of waiting through retries and blaming the repository. Nothing has changed at that point, so updating again later is safe.
 - An update that was killed or hung and stopped no longer blocks the next one or shows as running: the next update finishes what it left (closes it, keeps it, or undoes it back to its snapshot) and goes on, where it used to ask for `sudo simurvan update --recover` in a terminal.
-- A pacman lock left by a pacman that was stopped is cleared by the next update; a pacman that is really running is still waited for.
+- A pacman lock left by a pacman that was stopped is no longer reported as pacman running: the update says no pacman is running, that nothing was changed, and how to remove the lock. A pacman that is really running is still waited for.
 - `simurvan update --status` tells, without root, whether an update is running, from the process that holds the update lock; a process that is gone, or a pid used again since, never counts. A second update names the process holding the lock.
 - The update's progress lines now carry the download speed, the bytes left, and whether pacman is checking packages, installing or running its hooks, for the larger update window that is being designed.
 

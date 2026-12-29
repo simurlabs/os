@@ -3,7 +3,7 @@
 - Status: proposed (2026-12-29)
 - Date: 2026-12-29
 - Builds on: ADR 0019 (every package fetched before the pre snapshot), ADR 0120 and 0154 (signals held, recovery), ADR 0338 (progress lines for the Updates panel)
-- Changes: `simurvan update` (settles what a killed update left; clears a pacman lock no process holds; a lost connection is its own error), `simurvan update --status` (new), the update lock (its owner written to `/run/simurvan/update-owner`), `simurvan-progress` lines (`speed`, `left`, `phase`)
+- Changes: `simurvan update` (settles what a killed update left; says a pacman lock no process holds as left behind, never as running; a lost connection is its own error), `simurvan update --status` (new), the update lock (its owner written to `/run/simurvan/update-owner`), `simurvan-progress` lines (`speed`, `left`, `phase`)
 
 ## Context
 
@@ -57,14 +57,16 @@ What the code did before this ADR:
    press asks again until the restart empties `/run`. A rollback cut off is left to its
    own message, as before. `simurvan apps remove` keeps refusing until an
    update or the boot has settled it.
-3. **A pacman lock no process holds is cleared.** Under the update lock,
-   `db.lck` that no process has open (`/proc/*/fd`, as ADR 0154 reads it)
-   and that is at least 30 s old is removed, with a warning. It is moved
-   aside under a name of its own in one step and removed only when the
-   file moved is the one judged; a lock made again meanwhile is linked
-   back to its name (never over another) and kept. libalpm makes
-   the file and holds it open in one call, so a held or new lock is never
-   touched; those are refused, and a held one is said as pacman's.
+3. **A pacman lock no process holds is said as left behind.** `db.lck`
+   that no process has open (`/proc/*/fd`, as ADR 0154 reads it) and that
+   is at least 30 s old is refused as "no pacman is running, but one that
+   was stopped left /var/lib/pacman/db.lck behind; nothing was changed.
+   Remove it with `sudo rm /var/lib/pacman/db.lck`, then update again",
+   never as pacman running. It is not removed by Simurvan: a removal by
+   name can take the lock of a pacman that made it again meanwhile, and
+   no rename or second look closes that window (review on #426). A lock
+   held or made a moment ago is "pacman is running". The killed update's
+   own lock is still removed by its undo, as `--recover` always did.
 4. **The lock names its owner.** Whoever takes the update lock (an update,
    recovery, rollback or boot change) writes `/run/simurvan/update-owner`
    with its pid and start time (`/proc/PID/stat` field 22), and removes it

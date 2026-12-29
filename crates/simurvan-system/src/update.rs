@@ -676,7 +676,6 @@ fn record_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry, pre: u32) -> Res
 /// Nothing in the way of an update: no unfinished one, no pacman running;
 /// kept modules an earlier update stopped short of putting back are back.
 fn ready<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
-    clear_stale_pacman_lock(m)?;
     settle_dead_update(m)?;
     refuse_unfinished(m)?;
     // Kept modules an update stopped short of putting back (a crash
@@ -700,78 +699,16 @@ fn ready<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
 /// changed then.
 pub fn lock_for_change<E: Exec>(m: &Machine<E>) -> Result<Lock, Error> {
     let held = lock(m)?;
-    clear_stale_pacman_lock(m)?;
     refuse_unfinished(m)?;
     Ok(held)
 }
 
-/// How old a pacman lock no process holds must be before it is taken for
-/// one a killed pacman left (ADR 0368): libalpm makes the file and holds
+/// How old a pacman lock no process holds must be before it is said as
+/// one a stopped pacman left (ADR 0368): libalpm makes the file and holds
 /// it open in one call, so an unheld one this old is no starting pacman's.
+/// It is never removed here: a removal by name could take the lock of a
+/// pacman that made it again meanwhile (review on #426).
 const STALE_PACMAN_LOCK: std::time::Duration = std::time::Duration::from_secs(30);
-
-/// Remove pacman's lock when a killed pacman left it (ADR 0368): no
-/// process holds it ([`pacman_lock_held`]) and it is older than
-/// [`STALE_PACMAN_LOCK`]. Called under the update lock, so no update,
-/// rollback or boot change of ours is running either. A lock held, or
-/// made a moment ago, is left as it is and refused as pacman's.
-///
-/// # Errors
-///
-/// When the stale lock cannot be removed.
-fn clear_stale_pacman_lock<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
-    use std::os::unix::fs::MetadataExt as _;
-    let lck = m.path(PACMAN_LOCK);
-    let Ok(md) = std::fs::metadata(&lck) else {
-        return Ok(());
-    };
-    let old = md
-        .modified()
-        .ok()
-        .and_then(|t| t.elapsed().ok())
-        .is_some_and(|age| age >= STALE_PACMAN_LOCK);
-    if !old || pacman_lock_held(m) {
-        return Ok(());
-    }
-    if remove_if_same(&lck, md.ino()).map_err(crate::io_err(&lck))? {
-        crate::warn(&format!(
-            "simurvan: removed {PACMAN_LOCK}, left by a pacman that was stopped; no pacman is running"
-        ));
-    }
-    Ok(())
-}
-
-/// Remove `lck` only while it is still the file (inode `judged`) found
-/// stale (review on #426): it is moved aside under a name of its own in
-/// one step, and removed only when the file moved is that one. One made
-/// again meanwhile (someone removed the stale file and a pacman started) is
-/// a live pacman's: it is linked back to its name, never over another, and
-/// nothing is left beside it. True when the stale file was removed.
-///
-/// # Errors
-///
-/// When the file cannot be moved, read or put back.
-fn remove_if_same(lck: &Path, judged: u64) -> std::io::Result<bool> {
-    use std::os::unix::fs::MetadataExt as _;
-    let aside = lck.with_extension(format!("lck.stale-{}", std::process::id()));
-    match std::fs::rename(lck, &aside) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(e) => return Err(e),
-    }
-    if std::fs::metadata(&aside)?.ino() == judged {
-        std::fs::remove_file(&aside)?;
-        return Ok(true);
-    }
-    match std::fs::hard_link(&aside, lck) {
-        Ok(()) => {}
-        // Yet another lock took the name: the newest stays.
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(e) => return Err(e),
-    }
-    std::fs::remove_file(&aside)?;
-    Ok(false)
-}
 
 /// Settle an update that was killed or hung up and stopped (ADR 0368):
 /// its journal is unfinished, yet the update lock this run holds was free,
@@ -875,13 +812,18 @@ fn refuse_unfinished<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     // kept modules below go back (audit SYS-20). A pacman that changes
     // anything holds its lock the whole time ([`pacman_lock_held`]); one
     // that holds none (`pacman -Q`) changes nothing (audit RV-SYS-4).
-    if m.path(PACMAN_LOCK).exists() {
-        return Err(Error::Busy(if pacman_lock_held(m) {
-            "pacman is running; update again when it is done".to_owned()
-        } else {
+    if let Ok(md) = std::fs::metadata(m.path(PACMAN_LOCK)) {
+        let old = md
+            .modified()
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age >= STALE_PACMAN_LOCK);
+        return Err(Error::Busy(if old && !pacman_lock_held(m) {
             format!(
-                "pacman is running, or crashed and left {PACMAN_LOCK} behind; remove it only if no pacman is running"
+                "no pacman is running, but one that was stopped left {PACMAN_LOCK} behind; nothing was changed. Remove it with `sudo rm {PACMAN_LOCK}`, then update again"
             )
+        } else {
+            "pacman is running; update again when it is done".to_owned()
         }));
     }
     Ok(())
@@ -7608,7 +7550,7 @@ mod tests {
         let m = machine(r, Script::default());
         let e = run(&m, &opts());
         assert!(
-            matches!(&e, Err(Error::Busy(why)) if why.contains("no pacman is running") && why.contains("sudo rm /var/lib/pacman/db.lck") && !why.contains("pacman is running,")),
+            matches!(&e, Err(Error::Busy(why)) if why.contains("no pacman is running") && why.contains("sudo rm /var/lib/pacman/db.lck") && !why.starts_with("pacman is running")),
             "{e:?}"
         );
         assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
