@@ -201,6 +201,12 @@ enum Command {
         /// the end whether a restart is needed (ADR 0338).
         #[arg(long, conflicts_with = "dry_run")]
         progress: bool,
+        /// Whether an update, recovery, rollback or boot change runs now,
+        /// as one JSON line (`{"running","pid"}`), read without root from
+        /// its live lock owner: one that was killed is not running (ADR
+        /// 0368).
+        #[arg(long, conflicts_with_all = ["dry_run", "yes", "file", "add", "state_only", "retry_pending", "recover", "progress"])]
+        status: bool,
     },
     /// Make an earlier snapshot the whole system again, from the next boot.
     /// The current system is kept and can be restored. Needs root.
@@ -1175,6 +1181,7 @@ fn monitors(c: MonitorsCmd) -> ExitCode {
 /// --progress` still only retries what is due.
 #[derive(Debug, PartialEq, Eq)]
 enum UpdateRun {
+    Status,
     Recover,
     RetryPending,
     Json,
@@ -1183,6 +1190,7 @@ enum UpdateRun {
 
 fn update_run(c: &Command) -> Option<UpdateRun> {
     match c {
+        Command::Update { status: true, .. } => Some(UpdateRun::Status),
         Command::Update { recover: true, .. } => Some(UpdateRun::Recover),
         Command::Update {
             retry_pending: true,
@@ -1200,6 +1208,7 @@ fn update(c: Command) -> ExitCode {
     }
     debug_assert!(update_run(&c).is_some());
     match c {
+        Command::Update { status: true, .. } => sys_cmds::update_status(),
         Command::Update {
             recover: true,
             reboot_if_needed,

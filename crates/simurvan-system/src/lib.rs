@@ -96,6 +96,10 @@ pub enum Error {
     Busy(String),
     #[error("this needs root: run it with sudo")]
     NotRoot,
+    /// The network went away while packages were being fetched; nothing
+    /// was changed (ADR 0368). The message is the whole line people see.
+    #[error("{0}")]
+    Offline(String),
     #[error("{0}")]
     Invalid(String),
     /// Not enough free space to change the system safely.
