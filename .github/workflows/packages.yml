@@ -285,6 +285,8 @@ jobs:
       # word of a job that ran upstream code.
       - name: Check the set
         run: bash packaging/nonfree.sh verify out/*.pkg.tar.zst
+      - name: Check package metadata before importing the key
+        run: bash packaging/check-packages.sh testing-nonfree out/*.pkg.tar.zst
       - name: Import the signing key
         env:
           KEY: ${{ secrets.REPO_SIGNING_SUBKEY }}
