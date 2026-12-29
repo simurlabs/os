@@ -540,21 +540,28 @@ check "  ... a run whose screens change mid-half (no report written) prints INVA
     unset MOTION_BENCH_SCREENS
     s=$1/sstate; mkdir -p "$s"
     printf "eDP-1 HDMI-A-1\n" >"$1/scr"
+    # Still before the run, so the stand-in reports moving only when the
+    # bench starts its moving half.
+    printf "{\"motion\":\"still\"}\n" >"$1/icfg/simurvan/wallpaper.json"
     shell() { local was="" m
         while :; do
             m=$(grep -o "\"motion\":\"[a-z]*\"" "$1/icfg/simurvan/wallpaper.json" 2>/dev/null | cut -d\" -f4)
             if [[ -n $m && $m != "$was" ]]; then
                 if [[ $m == moving ]]; then t=true; else t=false; fi
                 printf "{\"screen\":\"eDP-1\",\"kind\":\"shader\",\"mode\":\"%s\",\"ticking\":%s}\n" "$m" "$t" >"$s/eDP-1.json"
+                # The screen goes a second into the moving half, counted
+                # from the report that starts it, not from when the run began
+                # (a slow runner reached the half after a fixed 1 s and saw
+                # one screen from the start: flaky on main fbf31c2d).
+                [[ $m == moving ]] && ( sleep 1; printf "eDP-1\n" >"$1/scr" ) &
                 was=$m
             fi
             sleep 0.05
         done; }
     shell "$1" & sh=$!
-    ( sleep 1; printf "eDP-1\n" >"$1/scr" ) &
-    HYPR_SCREENS=$1/scr XDG_CONFIG_HOME=$1/icfg MOTION_STATE=$s MOTION_BENCH_SINCE=0 MOTION_BENCH_WAIT=2 MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=2 MOTION_BENCH_SETTLE=0 "$2" >"$1/sout" 2>&1
+    HYPR_SCREENS=$1/scr XDG_CONFIG_HOME=$1/icfg MOTION_STATE=$s MOTION_BENCH_SINCE=0 MOTION_BENCH_WAIT=2 MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=3 MOTION_BENCH_SETTLE=0 "$2" >"$1/sout" 2>&1
     r=$?; kill "$sh"; wait
-    ((r == 3)) && grep -q "INVALID: the moving half" "$1/sout" && grep -q "screens changed" "$1/sout" && grep -qx "{\"motion\":\"moving\"}" "$1/icfg/simurvan/wallpaper.json"' _ "$bh" "$BENCH"
+    ((r == 3)) && grep -q "INVALID: the moving half" "$1/sout" && grep -q "screens changed" "$1/sout" && grep -qx "{\"motion\":\"still\"}" "$1/icfg/simurvan/wallpaper.json"' _ "$bh" "$BENCH"
 # A whole run against a report that says frozen: stopped, non-zero, no
 # rows, settings put back.
 mkdir -p "$bh/vcfg/simurvan"
