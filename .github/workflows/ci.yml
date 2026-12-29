@@ -42,7 +42,7 @@ jobs:
       - run: cargo test --all --locked
       # The repair's real bind mount through its pinned target (rescue.rs,
       # Greptile on #453) needs an unprivileged user and mount namespace,
-      # which this runner's AppArmor refuses (Ubuntu 24.04), so it skips
+      # which the hosted runner's AppArmor refuses by default, so it skips
       # above. Lift that and run it again, required to run this time.
       - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: cargo test -p simurvan-install-core --lib --locked a_real_mount_lands_in_the_pinned_directory -- --nocapture

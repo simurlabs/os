@@ -760,7 +760,7 @@ mod tests {
     /// lands outside. Run as root in an unprivileged user and mount
     /// namespace (this test binary again, under `unshare`), so it needs
     /// no privilege; skipped, saying why, where such namespaces are
-    /// refused (the `AppArmor` restriction of Ubuntu 24.04, a container's
+    /// refused (the hosted CI runner's `AppArmor` restriction, a container's
     /// seccomp profile), unless `SIMURVAN_REQUIRE_USERNS` is set.
     #[test]
     fn a_real_mount_lands_in_the_pinned_directory_not_where_its_name_points() {
