@@ -12,6 +12,12 @@ sudo iso/build.sh            # about 15-30 min, needs ~6 GB free in /var/tmp
 ls out/                      # simurvan-YYYY.MM.DD-x86_64.iso and .sha256
 ```
 
+The build recreates its scratch directory at `/var/tmp/simurvan-iso` with
+mode 0700. To use `SIMURVAN_ISO_WORK`, choose a directory under an existing
+root owned path. The build rejects symlinks and directories writable by
+other users along that path, except for root owned sticky parents such as
+`/var/tmp`.
+
 The ISO is compressed for size (the release profile). For a quick build you
 will not publish, `sudo SIMURVAN_ISO_COMPRESSION=fast iso/build.sh` stores
 the same files in zstd: larger, and about ten minutes faster (ADR 0037).

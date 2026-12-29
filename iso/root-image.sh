@@ -1,7 +1,7 @@
 # shellcheck shell=bash
 # The new system as one block image (ADR 0087, S1 of ADR 0086): the root
 # file system an install will write to the disk as it is. Sourced by
-# iso/make-image.sh and tests/root_image_test.sh. Needs mkfs.btrfs and
+# iso/build.sh, iso/make-image.sh and tests/root_image_test.sh. Needs mkfs.btrfs and
 # btrfs from btrfs-progs 7.3 or later (SOURCE_DATE_EPOCH, DETERMINISTIC_SEED)
 # and a C compiler (CC, or cc).
 #
@@ -79,6 +79,40 @@
 #   root's airootfs.sfs, the same compression profile), an image over 3
 #   times it. Prints why; returns 0 when none, 1 for a regression, 2 for a
 #   wrong call.
+
+# Check an absolute, normalized workspace path from the top down. A
+# trusted sticky parent (such as /var/tmp) protects entries owned by
+# the builder, but the workspace itself must not allow other writers.
+root_image_work_check() {
+    local dir=$1 ancestor=${2:-0} parent owner mode
+    if [[ $dir != / ]]; then
+        parent=${dir%/*}
+        root_image_work_check "${parent:-/}" 1 || return 1
+    fi
+    # stat does not follow symlinks by default; check type, owner and
+    # permissions from the same lookup.
+    read -r owner mode < <(stat -c '%u %f' -- "$dir") || return 1
+    mode=$((16#$mode))
+    if [[ $owner != "$EUID" && ( $ancestor != 1 || $owner != 0 ) ]] ||
+        (( (mode & 0170000) != 0040000 ||
+           ((mode & 0022) && !(ancestor && (mode & 01000))) )); then
+        printf 'root-image: unsafe workspace path component: %s\n' "$dir" >&2
+        return 1
+    fi
+}
+
+# The existing workspace can be cleared only after checking it and its
+# ancestors. mkdir without -p fails if the name has been claimed since then.
+root_image_work_create() {
+    local dir=$1 parent=${1%/*}
+    [[ $dir != / ]] || return 1
+    root_image_work_check "${parent:-/}" 1 || return 1
+    if [[ -e $dir || -L $dir ]]; then
+        root_image_work_check "$dir" || return 1
+        rm -rf -- "$dir" || return 1
+    fi
+    mkdir -m 700 -- "$dir"
+}
 
 root_image_shim() {
     local work=$1 here

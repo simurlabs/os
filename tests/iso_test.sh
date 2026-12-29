@@ -50,6 +50,25 @@ expect 0 "the initramfs keeps the medium it found, by path, number and ISO file,
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 
+# shellcheck source=../iso/root-image.sh
+source "$ROOT/iso/root-image.sh"
+workspace_parent=$tmp/workspace-parent
+workspace=$workspace_parent/build
+mkdir -m 1777 -- "$workspace_parent"
+expect 0 "ISO workspace can be created under a trusted sticky parent" root_image_work_create "$workspace"
+expect 0 "ISO workspace is private" test "$(stat -c '%a' -- "$workspace")" = 700
+touch -- "$workspace/stale"
+expect 0 "the builder can recreate its own workspace" root_image_work_create "$workspace"
+expect 1 "recreating the workspace removes old build files" test -e "$workspace/stale"
+chmod 0777 -- "$workspace"
+expect 1 "a writable workspace is refused" root_image_work_create "$workspace"
+chmod 0777 -- "$workspace_parent"
+expect 1 "a writable ancestor is refused" root_image_work_create "$workspace_parent/absent"
+chmod 1777 -- "$workspace_parent"
+ln -s -- "$workspace" "$workspace_parent/link"
+expect 1 "a workspace symlink is refused" root_image_work_create "$workspace_parent/link"
+expect 1 "an ancestor symlink is refused" root_image_work_create "$workspace_parent/link/absent"
+
 # packaging/pacman-repo.sh: the [simurvan] section the ISO installer and
 # install.sh add to the new system's pacman.conf.
 REPOSH="$ROOT/packaging/pacman-repo.sh"

@@ -109,9 +109,12 @@ fi
 [[ -x $BIN ]] || die "simurvan binary not found at $BIN"
 file -b "$BIN" | grep -q 'x86-64' || die "$BIN is not an x86-64 binary"
 
+# shellcheck source=root-image.sh disable=SC1091
+source "$ROOT/iso/root-image.sh"
+# Normalize without following symlinks; check the same path we will use.
+IFS= read -r -d '' WORK < <(realpath -zms -- "$WORK") || die "cannot resolve the ISO workspace"
+root_image_work_create "$WORK" || die "cannot create a safe ISO workspace at $WORK"
 say "preparing profile in $WORK"
-rm -rf -- "$WORK"
-mkdir -p -- "$WORK"
 P="$WORK/profile"
 cp -r /usr/share/archiso/configs/releng "$P"
 cp -rT "$ROOT/iso/profile/airootfs" "$P/airootfs"

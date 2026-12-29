@@ -63,6 +63,10 @@ source "$HERE/live-root.sh"
 iso_compression "${SIMURVAN_ISO_COMPRESSION:-release}" || exit 2
 
 [[ -d $live/usr && -d $tree ]] || die "no live root at $live or no ISO tree at $tree"
+IFS= read -r -d '' work < <(realpath -zms -- "$work") || die "cannot resolve the ISO workspace"
+if [[ $work == / ]] || ! root_image_work_check "$work"; then
+    die "unsafe ISO workspace"
+fi
 out=$tree/simurvan/image tgt=$work/image-root
 mapfile -t pkgs < <("$installer" --packages "$base")
 ((${#pkgs[@]} > 10)) || die "the package list is too short: ${pkgs[*]}"
