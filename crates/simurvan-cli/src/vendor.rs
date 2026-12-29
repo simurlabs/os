@@ -86,15 +86,28 @@ pub fn id_taken(root: &Path, id: u32) -> bool {
 
 /// The source other than `files` that `subid:` in nsswitch.conf names,
 /// if any: subuid(5) lets a plugin delegate subordinate IDs, which
-/// [`id_taken`] cannot read.
-fn subid_plugin(root: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(root.join("etc/nsswitch.conf")).ok()?;
-    text.lines()
-        .map(|l| l.split('#').next().unwrap_or_default().trim())
-        .filter_map(|l| l.strip_prefix("subid:"))
+/// [`id_taken`] cannot read. The key is read as shadow reads it (any
+/// case, after leading blanks; a line need not be UTF-8). No file: none;
+/// a file that cannot be read: `Err`, never taken as none.
+fn subid_plugin(root: &Path) -> Result<Option<String>, String> {
+    let p = root.join("etc/nsswitch.conf");
+    let bytes = match std::fs::read(&p) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("/etc/nsswitch.conf: {e}")),
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    Ok(text
+        .lines()
+        .map(|l| l.split('#').next().unwrap_or_default().trim_start())
+        .filter_map(|l| {
+            l.get(..6)
+                .filter(|k| k.eq_ignore_ascii_case("subid:"))
+                .and_then(|_| l.get(6..))
+        })
         .flat_map(str::split_whitespace)
         .find(|s| *s != "files")
-        .map(str::to_owned)
+        .map(str::to_owned))
 }
 
 /// A user ID of [`PRIVATE_IDS`] nothing on the machine at `root` has.
@@ -103,7 +116,13 @@ fn subid_plugin(root: &Path) -> Option<String> {
 ///
 /// When no random source can be read, or every try was taken.
 pub fn private_id(root: &Path) -> Result<u32, String> {
-    if let Some(src) = subid_plugin(root) {
+    let plugin = subid_plugin(root).map_err(|e| {
+        format!(
+            "{e}: where subordinate user IDs come from cannot be read, so the ID the download \
+             would run as cannot be checked; nothing was installed"
+        )
+    })?;
+    if let Some(src) = plugin {
         return Err(format!(
             "subordinate user IDs come from \"{src}\" here (subid in /etc/nsswitch.conf), \
              which may delegate the ID the download would run as and cannot be checked, so \
