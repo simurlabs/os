@@ -624,7 +624,7 @@ Item {
             keyClick(Qt.Key_Tab);
             compare(v.Window.activeFocusItem.Accessible.name, "Back to the menu", "Tab reaches Back " + v.Window.activeFocusItem);
             keyClick(Qt.Key_Tab);
-            compare(v.Window.activeFocusItem.Accessible.name, "Find any app or package", "then the search field");
+            compare(v.Window.activeFocusItem.Accessible.name, "Search 3 packages", "then the search field, named by the package count");
             keyClick(Qt.Key_Tab);
             compare(v.Window.activeFocusItem.Accessible.name, "Install", "then the first app's button");
             compare(v.Window.activeFocusItem.index, 0, "the first app's own button");
