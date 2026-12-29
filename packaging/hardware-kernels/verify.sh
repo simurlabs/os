@@ -18,8 +18,8 @@
 #   them and its vermagic is the kernel's release. DKMS (NVIDIA's DKMS
 #   driver on these machines, ADR 0068) needs exactly that.
 #
-# Runs on Arch with base-devel (the Packages workflow's build job). Nothing
-# is installed: both packages are unpacked under a scratch directory.
+# Runs on Arch with base-devel and Python 3.14+ (for zstd tar archives).
+# The packages are unpacked separately under a scratch directory.
 
 set -Eeuo pipefail
 shopt -s inherit_errexit
@@ -51,15 +51,45 @@ done
 [[ -n $headers ]] || die "$recipe-headers-$v-x86_64.pkg.tar.zst was not built"
 
 work=$(mktemp -d -p "${TMPDIR:-/var/tmp}" hk-verify.XXXXXX)
-trap 'rm -rf -- "$work"' EXIT
-mkdir -p "$work/root"
-tar --zstd -xf "$kernel" -C "$work/root"
-tar --zstd -xf "$headers" -C "$work/root"
-mapfile -t rels < <(find "$work/root/usr/lib/modules" -mindepth 1 -maxdepth 1 -type d -printf '%f\n')
+verifier=''
+cleanup() {
+    if [[ -n $verifier ]]; then
+        pkill -KILL -u "$verifier" 2>/dev/null || true
+        userdel "$verifier" || printf 'hardware-kernels verify: could not remove %s\n' "$verifier" >&2
+    fi
+    rm -rf -- "$work"
+}
+trap cleanup EXIT
+mkdir -- "$work"/{kernel,headers,mod,tmp}
+as_verifier=()
+if ((EUID == 0)); then
+    # Neither archive parsing nor the packaged Makefile needs root.
+    useradd --system --no-create-home --home-dir "$work/tmp" --shell /bin/false "simurvan-verify-$$" ||
+        die "cannot create the verification account"
+    verifier=simurvan-verify-$$
+    chmod 0711 "$work"
+    chown "$verifier": "$work"/{kernel,headers,mod,tmp}
+    as_verifier=(setpriv --reuid "$verifier" --regid "$(id -g "$verifier")" --clear-groups --no-new-privs --bounding-set=-all --)
+fi
+export HOME="$work/tmp" TMPDIR="$work/tmp"
+
+extract() {
+    # Keep relative links used by Kbuild, but reject links escaping this
+    # archive's own tree and special files. Do not restore owners or setuid bits.
+    # Open the input before dropping privileges so it can be private to the caller.
+    "${as_verifier[@]}" python3 -I -c '
+import sys, tarfile
+with tarfile.open(fileobj=sys.stdin.buffer, mode="r:zst") as archive:
+    archive.extractall(sys.argv[1], filter="data")
+' "$2" <"$1" || die "cannot safely extract ${1##*/}"
+}
+extract "$kernel" "$work/kernel"
+extract "$headers" "$work/headers"
+mapfile -t rels < <(find "$work/kernel/usr/lib/modules" -mindepth 1 -maxdepth 1 -type d -printf '%f\n')
 ((${#rels[@]} == 1)) || die "expected one kernel release, found: ${rels[*]:-none}"
 rel=${rels[0]}
 [[ $rel == *"${recipe#linux}" ]] || die "kernel release $rel does not end in ${recipe#linux}"
-mods=$work/root/usr/lib/modules/$rel
+mods=$work/kernel/usr/lib/modules/$rel
 [[ $(<"$mods/pkgbase") == "$recipe" ]] || die "$mods/pkgbase is not $recipe"
 sig=$(dd if="$mods/vmlinuz" bs=1 skip=$((0x202)) count=4 status=none)
 [[ $sig == HdrS ]] || die "the boot image has no x86 boot signature (HdrS at 0x202)"
@@ -82,7 +112,8 @@ done
 echo "$recipe $v: release $rel, pkgbase, boot signature, ${#MODULES[@]} keyboard modules ($builtin built in)"
 
 # The headers build a module.
-mkdir -p "$work/mod"
+build=$work/headers/usr/lib/modules/$rel/build
+[[ -d $build && ! -L $build ]] || die "$recipe-headers has no build directory for $rel"
 cat >"$work/mod/simurvan_probe.c" <<'EOF'
 #include <linux/module.h>
 static int __init simurvan_probe_init(void) { return 0; }
@@ -92,8 +123,11 @@ module_exit(simurvan_probe_exit);
 MODULE_LICENSE("GPL");
 EOF
 echo 'obj-m := simurvan_probe.o' >"$work/mod/Makefile"
-make -C "$mods/build" M="$work/mod" modules >"$work/mod.log" 2>&1 ||
+if [[ -n $verifier ]]; then
+    chown -- "$verifier": "$work/mod/"{Makefile,simurvan_probe.c}
+fi
+"${as_verifier[@]}" make -C "$build" M="$work/mod" modules </dev/null >"$work/mod.log" 2>&1 ||
     { tail -n 40 "$work/mod.log" >&2; die "a module does not build against $recipe-headers"; }
-magic=$(modinfo -F vermagic "$work/mod/simurvan_probe.ko")
+magic=$("${as_verifier[@]}" modinfo -F vermagic "$work/mod/simurvan_probe.ko")
 [[ $magic == "$rel "* ]] || die "the module built against the headers is for '$magic', not $rel"
 echo "$recipe-headers $v: a module builds against them (vermagic $rel)"

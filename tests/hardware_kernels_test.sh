@@ -34,7 +34,7 @@
 #   secret, no key, no publish or mirror step, and Packages never starts
 #   from it.
 #
-# Needs bash, coreutils, git, awk, sed, tar with zstd, gpg.
+# Needs bash, coreutils, git, awk, sed, tar with zstd, Python 3.14+, gpg.
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -305,14 +305,18 @@ check "plan.sh refuses an unknown option" fails bash "$PLAN" --publish testing "
 # modinfo are stand-ins too (the module build itself needs the real
 # headers: CI's build job runs it on the real packages).
 VERIFY=$ROOT/packaging/hardware-kernels/verify.sh
-mkdir -p "$work/bin"
-printf '%s\n' '#!/usr/bin/env bash' \
+# The temporary verifier account in root CI must be able to reach the
+# stand-ins and its own scratch directory, without listing this directory.
+chmod 0711 "$work"
+mkdir -m 0755 "$work/bin"
+printf '%s\n' '#!/bin/bash' \
     '# make -C BUILD M=DIR modules: the module, unless told it does not build.' \
+    '((EUID != 0)) && [[ $1 == -C && -f $2/Makefile && -L $2/Makefile ]] || exit 3' \
     '[[ -z ${HK_MAKE_FAILS:-} ]] || { echo "error: headers broken" >&2; exit 2; }' \
     'for a; do [[ $a == M=* ]] && : >"${a#M=}/simurvan_probe.ko"; done' \
     'exit 0' >"$work/bin/make"
-printf '%s\n' '#!/usr/bin/env bash' 'printf "%s SMP preempt mod_unload\n" "$HK_VERMAGIC"' >"$work/bin/modinfo"
-chmod +x "$work/bin/make" "$work/bin/modinfo"
+printf '%s\n' '#!/bin/bash' 'printf "%s SMP preempt mod_unload\n" "$HK_VERMAGIC"' >"$work/bin/modinfo"
+chmod 0755 "$work/bin/make" "$work/bin/modinfo"
 # The keyboard modules verify.sh holds RECIPE to.
 modules_of() { sed -n "s/^    $1) MODULES=(\(.*\)) ;;\$/\1/p" "$VERIFY"; }
 # mkkernel RECIPE VERSION RELEASE [options]: the recipe's two packages, as
@@ -321,8 +325,11 @@ modules_of() { sed -n "s/^    $1) MODULES=(\(.*\)) ;;\$/\1/p" "$VERIFY"; }
 #   pkgbase=X    pkgbase says X
 #   drop=M       no module file for M
 #   builtin=M    M built in (modules.builtin) instead of a file
+#   badlink      headers contain a link outside the package
+#   fifo         headers contain an unsupported file type
 mkkernel() {
     local recipe=$1 ver=$2 rel=$3 opt r=$work/pk/root m sig=HdrS pkgbase=$1 drop=' ' builtin=' '
+    local build="usr/lib/modules/$rel/build" fixture=''
     shift 3
     for opt; do
         case $opt in
@@ -330,6 +337,7 @@ mkkernel() {
             pkgbase=*) pkgbase=${opt#pkgbase=} ;;
             drop=*) drop+="${opt#drop=} " ;;
             builtin=*) builtin+="${opt#builtin=} " ;;
+            badlink|fifo) fixture=$opt ;;
         esac
     done
     rm -rf -- "$work/pk"
@@ -337,7 +345,12 @@ mkkernel() {
     { head -c $((0x202)) /dev/zero; printf '%s' "$sig"; head -c 64 /dev/zero; } >"$r/usr/lib/modules/$rel/vmlinuz"
     printf '%s\n' "$pkgbase" >"$r/usr/lib/modules/$rel/pkgbase"
     : >"$r/usr/lib/modules/$rel/modules.builtin"
-    : >"$r/usr/lib/modules/$rel/build/Makefile"
+    : >"$r/$build/Kbuild"
+    ln -s Kbuild "$r/$build/Makefile"
+    case $fixture in
+        badlink) ln -s /dev/null "$r/$build/external" ;;
+        fifo) mkfifo "$r/$build/fifo" ;;
+    esac
     for m in $(modules_of "$recipe"); do
         [[ $drop == *" $m "* ]] && continue
         if [[ $builtin == *" $m "* ]]; then
@@ -390,6 +403,10 @@ for recipe in linux-t2 linux-surface; do
     check "$recipe: a package of another version is refused" says "is not $recipe-$v or $recipe-headers-$v" verify "$recipe" "${files[@]}" "$work/pk/$recipe-0.1-1-x86_64.pkg.tar.zst"
     check "$recipe: headers that build no module are refused" says "a module does not build against $recipe-headers" env HK_MAKE_FAILS=1 PATH="$work/bin:$PATH" TMPDIR="$work" HK_VERMAGIC="$rel" bash "$VERIFY" "$recipe" "${files[@]}"
     check "$recipe: a module built for another kernel is refused" says "not $rel" env HK_VERMAGIC=7.0.0-arch1-1 PATH="$work/bin:$PATH" TMPDIR="$work" bash "$VERIFY" "$recipe" "${files[@]}"
+    mkkernel "$recipe" "$v" "$rel" badlink
+    check "$recipe: an absolute link in the headers is refused" says 'cannot safely extract' verify "$recipe" "${files[@]}"
+    mkkernel "$recipe" "$v" "$rel" fifo
+    check "$recipe: a special file in the headers is refused" says 'cannot safely extract' verify "$recipe" "${files[@]}"
 done
 check "verify.sh knows only the two recipes" says 'not a hardware kernel recipe: linux-zen' verify linux-zen
 

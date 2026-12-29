@@ -375,7 +375,7 @@ jobs:
       # Built with the toolchain of Simurvan's Arch snapshot (ADR 0012),
       # as every package of [simurvan].
       - run: bash packaging/use-snapshot.sh
-      - run: bash packaging/pacman-fetch.sh --needed base-devel git gnupg curl kmod zstd file && pacman -S --noconfirm --needed base-devel git gnupg curl kmod zstd file
+      - run: bash packaging/pacman-fetch.sh --needed base-devel git gnupg curl kmod zstd file python && pacman -S --noconfirm --needed base-devel git gnupg curl kmod zstd file python
       - name: Build
         env:
           KERNEL: ${{ matrix.kernel }}
