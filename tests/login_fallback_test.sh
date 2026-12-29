@@ -296,7 +296,9 @@ L BUSY_CALLS=1000000 SIMURVAN_DISPLAY_LOCK_WAIT=2 SIMURVAN_DISPLAY_RETRY_WAIT=0.
 check "SH-M3: the wait for the lock is bounded ($((SECONDS - t0)) s)" test $((SECONDS - t0)) -le 4
 check "SH-M3: ... and a lock never freed sets nothing, no restart" bash -c 'grep -q "the display fallback was not set" "$1/journal" && ! grep -q reboot "$1/systemctl" 2>/dev/null' _ "$work"
 check "SH-M3: the bound fits inside the unit's own start timeout" bash -c 'w=$(grep -oP "LOCK_WAIT=\\$\\{SIMURVAN_DISPLAY_LOCK_WAIT:-\\K[0-9]+" "$1"); t=$(grep -oP "^TimeoutStartSec=\\K[0-9]+" "$2"); [[ -n $w && -n $t ]] && ((w + 120 <= t))' _ "$LF" "$U/simurvan-display-fallback.service"
-check "SH-M3: the lock's words are simurvan update's own" grep -qF 'Err(Error::Busy("another `simurvan update` is running".into()))' "$ROOT/crates/simurvan-system/src/update.rs"
+# ADR 0368: the line may go on with the holder's process; the scripts
+# match the words, not the whole line.
+check "SH-M3: the lock's words are simurvan update's own" grep -qF '"another `simurvan update` is running' "$ROOT/crates/simurvan-system/src/update.rs"
 rm -f "$work/systemctl" "$work/simurvan"
 mkdir -p "$work/e2e" && : >"$work/e2e/hold-reboot"
 (sleep 2; rm -f "$work/e2e/hold-reboot") &
