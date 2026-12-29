@@ -267,6 +267,22 @@ local function adopt(ws, mon)
     hl.exec_cmd("simurvan layouts adopt " .. id .. " " .. name)
 end
 
+-- A workspace made: a pick it has takes its screen's shape now (at
+-- start the workspace was not there, so the pick was put back as on an
+-- "other" screen: a Main on a tall screen lost its main window on top);
+-- one with no pick takes its screen's layout.
+local function made(ws)
+    if type(ws) ~= "table" or ws.special then return end
+    local n = tonumber(ws.id)
+    if not n or n <= 0 then return end
+    local id = tostring(math.floor(n))
+    if M.picks[id] then
+        M.rule(id, M.picks[id], M.shape(ws.monitor))
+    else
+        adopt(ws)
+    end
+end
+
 -- ------------------------------------------------------- the switch
 -- SUPER+Y opens it with the next layout lit (SUPER+SHIFT+Y the one
 -- before). Y or the arrows move the light; letting go of SUPER, or
@@ -402,8 +418,8 @@ function M.load()
     M.single()
     bind_switch()
     _G.simurvan_layout_set = M.set
-    hl.on("workspace.created_early", function(ws) adopt(ws) end)
-    hl.on("workspace.created", function(ws) adopt(ws) end)
+    hl.on("workspace.created_early", function(ws) made(ws) end)
+    hl.on("workspace.created", function(ws) made(ws) end)
     hl.on("config.reloaded", function()
         local ok, list = pcall(hl.get_workspaces)
         if ok and type(list) == "table" then
