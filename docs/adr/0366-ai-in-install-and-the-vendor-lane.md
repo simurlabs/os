@@ -57,7 +57,8 @@ SHA-256 we read from the file on 2026-12-29.
      process has it, so no other service, as `nobody` would be, can
      touch the files while they are made; curl https only,
      redirects too, `-q` so no curlrc is read, at most the pinned size
-     plus a quarter and 16 MiB), copies it into a file of root's, mode
+     plus a quarter and 16 MiB, ended by a server that sends under 1 KB/s
+     for 60 s but with no total limit, since the update lock is held), copies it into a file of root's, mode
      0600 until checked (opened with `O_NOFOLLOW`: a link or anything but
      a plain file left there is refused, so root never reads another
      file; nothing that account holds open can change what is checked) and **refuses it unless its
@@ -73,8 +74,10 @@ SHA-256 we read from the file on 2026-12-29.
      Desktop's writes an apt source and an AppArmor profile) never run;
    - takes the files back once that account's programs have ended,
      refuses any file outside `/opt/simurvan-vendor/<id>/` (but a .deb's),
-     takes set-user-ID and
-     set-group-ID bits off (Electron's sandbox works through user
+     gives every file a system package's mode whatever root's umask was
+     (everyone reads what the owner reads and runs what the owner runs,
+     only the owner writes; the folders root makes are 0755), takes
+     set-user-ID and set-group-ID bits off (Electron's sandbox works through user
      namespaces, as Heroic's does, ADR 0365), follows every link as the
      kernel would through the links it meets (40 hops at most) and
      refuses one that leads out of the app: out of

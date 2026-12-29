@@ -210,10 +210,11 @@ FocusScope {
         return -1;
     }
     // Left and Right step through a section's tabs before the next
-    // section, so every tab is a key away (ADR 0366).
+    // section, so every tab is a key away (ADR 0366). While searching the
+    // tabs are hidden, so the keys step sections, which ends the search.
     function moveSection(d) {
         const t = root.tabs.findIndex(x => x.id === root.currentTab) + d;
-        if (root.tabs.length > 0 && t >= 0 && t < root.tabs.length) {
+        if (!root.searching && root.tabs.length > 0 && t >= 0 && t < root.tabs.length) {
             root.tab = root.tabs[t].id;
             return;
         }

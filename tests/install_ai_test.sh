@@ -92,7 +92,7 @@ ok("the download is bounded by the pinned size and reads no curlrc", '"-q",' in 
 ok("the package keeps no extended attributes (no file capabilities)", '"--no-xattrs"' in lane and '"--no-acls"' in lane)
 ok("nothing from the file runs: an AppImage is read with unsquashfs at its offset", '"unsquashfs"' in lane and '"-offset"' in lane and "appimage_offset" in lane and "--appimage-extract" not in lane)
 ok("a .deb's scripts never run and its files stay in a desktop app's places", "DEB_ALLOWED" in lane and "postinst" not in lane.replace("maintainer scripts", ""))
-ok("set-user-ID bits come off", "0o6000" in lane)
+ok("set-user-ID bits come off; modes are a system package's whatever the umask", "fn shared_mode" in lane and "(u << 6) | (go << 3) | go" in lane and "dirs_0755(&m.root, WORK)" in lane)
 ok("a pacman package owns the files; pacman -U under the update lock", '"pacman", &["-U", "--noconfirm"' in lane and "lock_for_change" in apps_rs and "vendor::install_on" in apps_rs)
 ok("the package's files are root's", '"--uid".to_owned(),\n        "0".to_owned()' in lane)
 ok("removal takes the made package with the app's own", "fn owned(&self)" in apps_rs and "vendor::package_name(&self.id)" in apps_rs)

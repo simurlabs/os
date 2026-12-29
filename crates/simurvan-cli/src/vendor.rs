@@ -507,14 +507,40 @@ pub fn tidy(tree: &Path, kind: Kind, id: &str) -> Result<(), String> {
                 ));
             }
         } else {
-            let mode = meta.permissions().mode();
-            if mode & 0o6000 != 0 {
-                std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode & 0o1777))
+            let mode = meta.permissions().mode() & 0o7777;
+            let want = shared_mode(mode, meta.is_dir());
+            if mode != want {
+                std::fs::set_permissions(p, std::fs::Permissions::from_mode(want))
                     .map_err(|e| format!("{}: {e}", p.display()))?;
             }
         }
     }
     Ok(())
+}
+
+/// The mode a file of a system package has, from what its unpacking left
+/// (under whatever umask root had): set-user-ID, set-group-ID and sticky
+/// bits off; everyone may read what the owner reads and run what the
+/// owner runs (a folder: enter it); only the owner writes.
+fn shared_mode(mode: u32, dir: bool) -> u32 {
+    let u = (mode >> 6) & 0o7;
+    let u = if dir { u | 0o5 } else { u };
+    let go = u & 0o5;
+    (u << 6) | (go << 3) | go
+}
+
+/// `rel`'s folders under `tree` made, each 0755 whatever the umask.
+fn dirs_0755(tree: &Path, rel: &str) -> Result<PathBuf, String> {
+    let mut at = tree.to_path_buf();
+    for c in Path::new(rel).components() {
+        at.push(c);
+        if !at.is_dir() {
+            std::fs::create_dir(&at).map_err(|e| format!("{}: {e}", at.display()))?;
+        }
+        std::fs::set_permissions(&at, std::fs::Permissions::from_mode(0o755))
+            .map_err(|e| format!("{}: {e}", at.display()))?;
+    }
+    Ok(at)
 }
 
 /// The `.PKGINFO` pacman reads for the package made of `id`.
@@ -701,6 +727,8 @@ fn fetch_checked<E: Exec>(
     work: &Path,
 ) -> Result<(PathBuf, PathBuf, PathBuf, PathBuf), String> {
     let _ = std::fs::remove_dir_all(work);
+    // The cache folders every install enters: 0755 whatever the umask.
+    dirs_0755(&m.root, WORK)?;
     let tree = work.join("tree");
     let own = tree.join(PREFIX).join(id);
     let unpack = work.join("unpack");
@@ -737,6 +765,14 @@ fn fetch_checked<E: Exec>(
             "--proto-redir",
             "=https",
             "--tlsv1.2",
+            // A server that stops sending ends it (the update lock is
+            // held); no total limit, LM Studio's file is over 1 GB.
+            "--connect-timeout",
+            "30",
+            "--speed-limit",
+            "1024",
+            "--speed-time",
+            "60",
             "--silent",
             "--show-error",
             "--max-filesize",
@@ -860,8 +896,7 @@ fn pack_and_install<E: Exec>(
     run(m, "chown", &["-R", "root:root", &s(tree), &s(unpack)])?;
     tidy(tree, v.kind, id).map_err(|e| format!("{title}: {e}"))?;
     if !v.bin.is_empty() {
-        let bin = tree.join("usr/bin");
-        std::fs::create_dir_all(&bin).map_err(|e| format!("{}: {e}", bin.display()))?;
+        let bin = dirs_0755(tree, "usr/bin")?;
         for (cmd, target) in &v.bin {
             if std::fs::symlink_metadata(own.join(target)).is_err() {
                 return Err(format!(
@@ -887,13 +922,12 @@ fn pack_and_install<E: Exec>(
             std::fs::read_to_string(&entry).map_err(|e| format!("{}: {e}", entry.display()))?;
         let cmd = v.bin.keys().next().map_or("", String::as_str);
         let icon = Path::new("/").join(PREFIX).join(id).join(&d.icon);
-        let apps = tree.join("usr/share/applications");
-        std::fs::create_dir_all(&apps).map_err(|e| format!("{}: {e}", apps.display()))?;
-        std::fs::write(
-            apps.join(format!("{}.desktop", package_name(id))),
-            desktop_entry(&text, cmd, &s(&icon)),
-        )
-        .map_err(|e| format!("{}: {e}", apps.display()))?;
+        let apps = dirs_0755(tree, "usr/share/applications")?;
+        let out = apps.join(format!("{}.desktop", package_name(id)));
+        std::fs::write(&out, desktop_entry(&text, cmd, &s(&icon)))
+            .map_err(|e| format!("{}: {e}", apps.display()))?;
+        std::fs::set_permissions(&out, std::fs::Permissions::from_mode(0o644))
+            .map_err(|e| format!("{}: {e}", out.display()))?;
     }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

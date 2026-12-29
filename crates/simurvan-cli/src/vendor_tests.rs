@@ -98,6 +98,10 @@ impl Exec for Vend {
             Some("install") => {
                 let n = inner.len();
                 std::fs::copy(inner[n - 2], inner[n - 1]).unwrap();
+                let m = inner.iter().position(|a| *a == "-m").unwrap();
+                let mode = u32::from_str_radix(inner[m + 1], 8).unwrap();
+                std::fs::set_permissions(inner[n - 1], std::fs::Permissions::from_mode(mode))
+                    .unwrap();
             }
             Some("bsdtar") if inner.get(1) == Some(&"-cf") => {
                 let c = inner.iter().position(|a| *a == "-C").unwrap();
@@ -557,7 +561,8 @@ fn the_package_is_usable_whatever_the_callers_umask() {
     std::fs::create_dir_all(&sub).unwrap();
     std::fs::write(sub.join("cursor-agent"), "x").unwrap();
     std::fs::write(sub.join("index.js"), "x").unwrap();
-    let mode = |p: &Path, m: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+    let mode =
+        |p: &Path, m: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
     mode(&sub.join("cursor-agent"), 0o700);
     mode(&sub.join("index.js"), 0o600);
     mode(&sub, 0o700);
