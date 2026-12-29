@@ -64,9 +64,11 @@ function M.setup()
     }
     M.adapters[#M.adapters + 1] = "delve"
   end
-  local python = langs.has("python3") and "python3" or (langs.has("python") and "python" or nil)
-  if python and vim.system({ python, "-c", "import debugpy" }):wait().code == 0 then
-    dap.adapters.python = { type = "executable", command = python, args = { "-m", "debugpy.adapter" } }
+  -- debugpy is a system package. Keep project Python settings out of the adapter.
+  local adapter_python = "/usr/bin/python3"
+  if langs.has(adapter_python) and vim.system({ adapter_python, "-I", "-c", "import debugpy" }):wait().code == 0 then
+    dap.adapters.python = { type = "executable", command = adapter_python, args = { "-I", "-m", "debugpy.adapter" } }
+    local python = langs.has("python3") and "python3" or (langs.has("python") and "python" or adapter_python)
     dap.configurations.python = {
       {
         type = "python",
