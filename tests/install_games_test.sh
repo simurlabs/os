@@ -102,6 +102,11 @@ ok("an app's row shows its mark at 19 px on the 34 px tile, text colour at 85 %"
 boost = re.search(r"readonly property real boost: root\.boxW > root\.boxH \* 1\.25 \? ([0-9.]+) : 1", mark)
 wide = [k for k, b in re.findall(r'^    "([a-z]+:[a-z0-9-]+)": \[\[[-0-9.e]+, [-0-9.e]+, ([-0-9.e]+, [-0-9.e]+)\]', marks_js, re.M)
         if (lambda w, h: float(w) > float(h) * 1.25)(*b.split(", "))]
+# The smoothing layer holds the drawing alone: letters (php at a wide
+# font) may draw past the item and are never cut by it.
+ok("the layer is on the drawing alone, never on the letters", re.search(r"^    layer\.", mark, re.M) is None
+   and re.search(r"^    Item \{\n        id: drawing\n(?:        .*\n)*?        layer\.enabled: GraphicsInfo\.api !== GraphicsInfo\.Software\n(?:        .*\n|\n|            .*\n)*?        Shape \{", mark, re.M) is not None
+   and mark.index("id: drawing") < mark.index("Shape {") < mark.index("Text {"))
 ok("a wide mark's item is as wide as its boosted drawing (the layer never cuts its edges)", boost is not None and float(boost.group(1)) > 1 and bool(wide)
    and "implicitWidth: Math.ceil(root.size * root.boost)" in mark and "implicitHeight: root.size" in mark)
 ok("every row is one line, 48 px (a small head and a note lower)", 'height: modelData.kind === "head" ? 30 : modelData.kind === "note" ? 36 : 48' in view and "oneLine" not in view)
