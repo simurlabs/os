@@ -149,6 +149,12 @@ check "... kept too, so it never changes under you" has "$out" 'RUN simurvan lay
 out=$(run '{"version": 1, "workspaces": {"5": "stack"}}' '' "$WIDE" 'on("workspace.created_early", { id = 5, special = false, monitor = { width = 3440, height = 1440, transform = 0 } })')
 check "a workspace with a pick keeps it on a wide screen" lacks "$out" 'adopt'
 check "... and its pick is the rule" lacks "$out" 'layout=scrolling'
+# Graphite on #429: at start the workspace is not there yet, so its pick
+# was put back without its screen's shape; when it is made, on a tall
+# screen, a saved Main gets its main window on top again (never adopted).
+out=$(run '{"version": 1, "workspaces": {"2": "main"}}' '' "$LAPTOP" 'on("workspace.created_early", { id = 2, special = false, monitor = { width = 1080, height = 1920, transform = 0 } })')
+check "a saved Main made on a tall screen gets the main window on top again" has "$(sed -n '/^--$/,$p' <<<"$out")" 'WSRULE {layout=master,layout_opts={orientation=top},workspace=2}'
+check "... its pick kept, not adopted" lacks "$out" 'adopt'
 out=$(run '' '{"wide": "tile"}' "$WIDE" 'on("workspace.created_early", { id = 5, special = false, monitor = { width = 3440, height = 1440, transform = 0 } })')
 check "the user's layer says wide screens Tile" has "$out" 'RUN simurvan layouts adopt 5 tile'
 out=$(run '' '{"wide": "spiral"}' "$WIDE" 'on("workspace.created_early", { id = 5, special = false, monitor = { width = 3440, height = 1440, transform = 0 } })')
