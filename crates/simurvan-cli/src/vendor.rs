@@ -730,10 +730,12 @@ fn fetch_checked<E: Exec>(
     // The cache folders every install enters: 0755 whatever the umask.
     dirs_0755(&m.root, WORK)?;
     let tree = work.join("tree");
-    let own = tree.join(PREFIX).join(id);
     let unpack = work.join("unpack");
     let fetch = work.join("fetch");
-    for d in [&own, &unpack, &fetch] {
+    // 0755 whatever the umask: the unpacking's account passes through
+    // root's folders above the app's own to reach it.
+    let own = dirs_0755(&m.root, &format!("{WORK}/{id}/tree/{PREFIX}/{id}"))?;
+    for d in [&unpack, &fetch] {
         std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
     }
     // The work folder is root's; `uid` gets only the folders it writes:
