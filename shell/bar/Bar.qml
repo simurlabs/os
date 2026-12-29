@@ -663,9 +663,9 @@ PanelWindow {
     })
 
     // The launcher: the Simurgh in the theme's accent (ADR 0239),
-    // answering like every cell (ADR 0256): a plain fill when pointed at,
-    // tinted with the accent while the menu is open on this screen, with
-    // the line on its edge.
+    // answering like every cell (ADR 0256, 0367): a plain fill when
+    // pointed at, tinted with the accent while the menu is open on this
+    // screen, and no line.
     Component {
         id: launcherKind
         Item {
@@ -675,13 +675,12 @@ PanelWindow {
             Accessible.name: "Launcher"
             Accessible.onPressAction: Ui.launcher()
             CellFace {
-                hovered: launchHover.hovered
+                hovered: launchHover.hovered && !Ui.keysShown
                 pressed: launchMouse.pressed
                 open: Ui.launcherOpen && win.here
-                threaded: true
                 press: launchMark
             }
-            HoverHandler { id: launchHover; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: Qt.PointingHandCursor }
+            HoverHandler { id: launchHover; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: Qt.PointingHandCursor; onPointChanged: if (hovered) Ui.pointerMoved(launchHover.point.scenePosition) }
             SimurghMark { id: launchMark; anchors.centerIn: parent; size: Math.round(win.thickness * 0.65); color: Theme.accent }
             MouseArea { id: launchMouse; anchors.fill: parent; onClicked: Ui.launcher() }
         }
@@ -732,7 +731,7 @@ PanelWindow {
                         height: 22
                         radius: Theme.radiusSmall
                         // Pointed at: the cells' wash, at once (ADR 0256).
-                        color: active ? Theme.accent : (wsHover.hovered ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, Theme.dark ? 0.07 : 0.06) : "transparent")
+                        color: active ? Theme.accent : (wsHover.hovered && !Ui.keysShown ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, Theme.dark ? 0.07 : 0.06) : "transparent")
                         border.color: active ? Theme.accent : (used ? Theme.border : "transparent")
                         border.width: Theme.borderWidth
                         // For a screen reader (audit UI-6): a square says nothing there.
@@ -763,7 +762,7 @@ PanelWindow {
                                 }
                             }
                         }
-                        HoverHandler { id: wsHover; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: Qt.PointingHandCursor }
+                        HoverHandler { id: wsHover; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: Qt.PointingHandCursor; onPointChanged: if (hovered) Ui.pointerMoved(wsHover.point.scenePosition) }
                         MouseArea { anchors.fill: parent; onClicked: { Ui.close(); Hypr.focusWorkspace(square.modelData); } }
                     }
                 }

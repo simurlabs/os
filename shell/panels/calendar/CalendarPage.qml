@@ -348,11 +348,5 @@ FocusScope {
                 }
             }
         }
-
-        KeyHints {
-            Layout.fillWidth: true
-            Layout.topMargin: 8
-            hints: root.away ? [["←→↑↓", "Day"], ["PgUp PgDn", "Month"], ["T", "Today"], ["Esc", "Close"]] : [["←→↑↓", "Day"], ["PgUp PgDn", "Month"], ["Esc", "Close"]]
-        }
     }
 }

@@ -1,18 +1,15 @@
 import QtQuick
 import qs.services
 
-// Drawn over a control while it has keyboard focus. Keyboard users always
-// see where they are; mouse users never see it.
+// The keys' light on a control (ADR 0346, 0367): the pointer's own soft
+// glass, under the control's content, only while the keys have the light.
+// No ring and no line: a control the keys are on looks as it does under
+// the pointer, and a click (which also gives focus) shows nothing.
 Rectangle {
     property Item target: parent
     anchors.fill: parent
-    anchors.margins: -4
-    radius: {
-        const r = target && target.radius !== undefined ? target.radius : Theme.radiusSmall;
-        return r > 0 ? r + 4 : 0;   // a square surface stays square (ADR 0185, 0246)
-    }
-    color: "transparent"
-    border.color: Theme.accent
-    border.width: 2
-    visible: target && target.activeFocus
+    z: -1
+    radius: target && target.radius !== undefined ? target.radius : Theme.radiusSmall
+    color: Theme.cursorFill
+    visible: !!target && target.activeFocus && Ui.keysShown
 }

@@ -30,13 +30,12 @@ Grid {
             Accessible.name: modelData.tooltipTitle || modelData.title || modelData.id
             // Answers like every bar cell (ADR 0256); open while its menu is.
             CellFace {
-                hovered: trayHover.hovered
+                hovered: trayHover.hovered && !Ui.keysShown
                 pressed: trayMouse.pressed
                 open: menu.visible
-                threaded: true
                 press: trayIcon
             }
-            HoverHandler { id: trayHover; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: Qt.PointingHandCursor }
+            HoverHandler { id: trayHover; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: Qt.PointingHandCursor; onPointChanged: if (hovered) Ui.pointerMoved(trayHover.point.scenePosition) }
             IconImage {
                 id: trayIcon
                 anchors.centerIn: parent

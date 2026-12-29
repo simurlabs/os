@@ -406,11 +406,13 @@ PanelWindow {
 
         visible: row !== null
         implicitHeight: body.implicitHeight + 28
-        color: Theme.surface
+        // Under the pointer: the soft glass over the card, never an accent
+        // line (ADR 0367, the menu's rule).
+        color: card.pointed ? Qt.tint(Theme.surface, Theme.glassHover) : Theme.surface
+        Behavior on color { ColorAnimation { duration: Theme.motionFast } }
         // The windows' own border (ADR 0335): the inactive window colour at
-        // the window border's width, the accent under the pointer, red when
-        // critical.
-        border.color: critical ? Theme.danger : (card.pointed ? Theme.accent : Theme.border)
+        // the window border's width, red when critical.
+        border.color: critical ? Theme.danger : Theme.border
         border.width: Theme.windowBorder
         Behavior on border.color { ColorAnimation { duration: Theme.motion } }
         Accessible.role: Accessible.AlertMessage

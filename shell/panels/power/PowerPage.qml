@@ -171,11 +171,5 @@ FocusScope {
                 onClicked: root.act("poweroff")
             }
         }
-
-        KeyHints {
-            Layout.fillWidth: true
-            Layout.topMargin: 4
-            hints: [[(System.canHibernate ? "L S H O R " : "L S O R ") + (System.canFirmwareSetup ? "F P" : "P"), "Choose"], ["Enter", root.armed !== "" ? "Do it" : "Choose"], ["Esc", "Close"]]
-        }
     }
 }

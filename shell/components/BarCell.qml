@@ -21,10 +21,14 @@ Item {
     property real spacing: 8
     readonly property bool vertical: Ui.barVertical
     // Under a pointer that hovers (a mouse or a touchpad; a finger never
-    // leaves a cell lit), while the cell is shown; or forced for a preview
-    // (SIMURVAN_DEBUG_HOVER=<the cell's letter>; Ui reads it once).
-    readonly property bool hovered: visible && (hover.hovered || (Ui.debugHover !== "" && Ui.debugHover === letter))
-    readonly property color ink: alert ? Theme.danger : (lit ? Theme.accent : (hovered || (Ui.barMode && selected) ? Theme.text : Theme.subtext))
+    // leaves a cell lit), while the cell is shown and the pointer has the
+    // light (ADR 0346: a key that moves puts it out); or forced for a
+    // preview (SIMURVAN_DEBUG_HOVER=<the cell's letter>; Ui reads it once).
+    readonly property bool hovered: visible && ((hover.hovered && !Ui.keysShown) || (Ui.debugHover !== "" && Ui.debugHover === letter))
+    // Bar mode's choice, while the keys have the light: drawn exactly as a
+    // hover is (ADR 0367).
+    readonly property bool keyed: Ui.barMode && selected && Ui.keysShown
+    readonly property color ink: alert ? Theme.danger : (lit ? Theme.accent : (hovered || keyed ? Theme.text : Theme.subtext))
     property string screenName: ""
     // false: a left click only runs `clicked` (the layout cell switches
     // layout) and a right click opens the panel.
@@ -84,9 +88,8 @@ Item {
         hovered: root.hovered
         pressed: mouse.pressed
         open: root.lit
-        focused: Ui.barMode && root.selected
+        focused: Ui.barMode && root.selected && Ui.keysShown
         alert: root.alert
-        threaded: root.page !== ""
         press: row
     }
     // A row along the bar, a column across a bar on a side; each piece is
@@ -127,6 +130,8 @@ Item {
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         cursorShape: Qt.PointingHandCursor
         onHoveredChanged: if (!hovered) root.tipHeld = false
+        // A real move on the bar hands the light back to the pointer.
+        onPointChanged: if (hovered) Ui.pointerMoved(hover.point.scenePosition)
     }
     MouseArea {
         id: mouse
