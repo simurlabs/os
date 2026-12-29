@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Security
+- The installer verifies private local copies of the root and boot archives before extracting them, so changes to the installation medium cannot alter the files being unpacked.
+
 ### Added (window layouts; ADR 0370)
 - Five window layouts, each workspace its own: Tile (every window a fair share, the default), Main (one big window, the rest beside it), Scroll (columns on a strip that slides), Stack (one window fills the space) and Float (windows keep their own size). All are built into the desktop; nothing to install.
 - SUPER+Y switches the layout of the workspace in front: the next one is lit, Y or the arrows move the light, letting go of SUPER (or Enter) applies it, Esc cancels. SUPER+SHIFT+Y starts from the one before. SUPER+[ and SUPER+] make the window, the main window or the column narrower or wider (in Stack: the window before or after).

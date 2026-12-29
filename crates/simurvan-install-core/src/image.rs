@@ -294,6 +294,7 @@ pub fn excludes(list: &[Shared]) -> String {
 /// The image on the medium, checked against the signed manifest.
 pub struct Found<'a, E: Exec> {
     medium: medium::Mounted<'a, E>,
+    staged: tempfile::TempDir,
     pub shared: Vec<Shared>,
     /// The block image ([`crate::block_image::BLOCK`], ADR 0088) when the
     /// medium carries it, with the SHA-256 the signed manifest gives it
@@ -324,6 +325,11 @@ impl<E: Exec> Found<'_, E> {
     #[must_use]
     pub fn dir(&self) -> PathBuf {
         self.medium.root().join(DIR)
+    }
+
+    /// Only these local copies may be passed to the extractors.
+    pub(crate) fn archive_dir(&self) -> PathBuf {
+        self.staged.path().join(DIR)
     }
 
     /// The live system's root image (ADR 0025): archiso's copy in RAM when
@@ -373,8 +379,8 @@ pub fn present<E: Exec>(m: &Machine<E>) -> bool {
     on_medium(m) == OnMedium::Image
 }
 
-/// The image, its three files checked against the medium's manifest, whose
-/// signature is checked again. `Ok(None)`: this medium has no image (an
+/// The image, with private local copies of its archives and shared list
+/// checked against a locally authenticated manifest. `Ok(None)`: no image (an
 /// ISO built without one, or a medium no longer there).
 ///
 /// # Errors
@@ -388,14 +394,31 @@ pub fn open<E: Exec>(m: &Machine<E>) -> Result<Option<Found<'_, E>>, String> {
     if !root.join(DIR).join(ROOT_TAR).is_file() {
         return Ok(None);
     }
-    let manifest = root.join(medium::MANIFEST);
-    medium::verify_signature(
-        m,
-        &m.path(medium::KEYRING),
-        &manifest,
-        &root.join(medium::SIGNATURE),
-    )
-    .map_err(|e| format!("{}: {e}", medium::MANIFEST))?;
+    // A read-only mount does not make the underlying medium immutable.
+    // Verify and consume the same local copies, including the manifest
+    // itself. Keep them under /run, outside both the medium and the target.
+    let staged = tempfile::Builder::new()
+        .prefix("simurvan-image-")
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(m.path("/run"))
+        .map_err(|e| format!("cannot stage the system image: {e}"))?;
+    std::fs::create_dir_all(staged.path().join(DIR))
+        .map_err(|e| format!("cannot stage the system image: {e}"))?;
+    let stage = |rel: &str| {
+        let to = staged.path().join(rel);
+        let copy = || {
+            let mut from = std::fs::File::open(root.join(rel))?;
+            let mut file = std::fs::File::create_new(&to)?;
+            std::io::copy(&mut from, &mut file)
+        };
+        copy()
+            .map(|_| to)
+            .map_err(|e| format!("cannot stage {rel}: {e}"))
+    };
+    let manifest = stage(medium::MANIFEST)?;
+    let sig = stage(medium::SIGNATURE)?;
+    medium::verify_signature(m, &m.path(medium::KEYRING), &manifest, &sig)
+        .map_err(|e| format!("{}: {e}", medium::MANIFEST))?;
     let text =
         std::fs::read_to_string(&manifest).map_err(|e| format!("{}: {e}", medium::MANIFEST))?;
     let list = Manifest::parse(m.arch, &text)?;
@@ -407,13 +430,14 @@ pub fn open<E: Exec>(m: &Machine<E>) -> Result<Option<Found<'_, E>>, String> {
             .iter()
             .find(|e| e.path == rel)
             .ok_or_else(|| format!("{rel} is not in the medium's manifest"))?;
-        let got = sha256_of(&root.join(&rel), &mut buf).map_err(|e| format!("{rel}: {e}"))?;
+        let local = stage(&rel)?;
+        let got = sha256_of(&local, &mut buf).map_err(|e| format!("{rel}: {e}"))?;
         if got != want.sha256 {
             return Err(format!("{rel} is not as built (its SHA-256 differs)"));
         }
     }
     let shared = Shared::parse_list(
-        &std::fs::read_to_string(root.join(DIR).join(SHARED))
+        &std::fs::read_to_string(staged.path().join(DIR).join(SHARED))
             .map_err(|e| format!("{SHARED}: {e}"))?,
     )?;
     let block_rel = format!("{DIR}/{}", crate::block_image::BLOCK);
@@ -427,6 +451,7 @@ pub fn open<E: Exec>(m: &Machine<E>) -> Result<Option<Found<'_, E>>, String> {
     });
     Ok(Some(Found {
         medium: md,
+        staged,
         shared,
         block,
     }))
@@ -970,11 +995,25 @@ mod tests {
             exec: Script::default().ok("gpgv", VALID),
             arch: simurvan_system::Arch::X86_64,
         };
-        let f = open(&m);
-        assert!(f.as_ref().is_ok_and(|f| {
-            f.as_ref()
-                .is_some_and(|f| f.shared.len() == 1 && f.dir().ends_with("simurvan/image"))
-        }));
+        let f = open(&m).expect("verified image").expect("image present");
+        assert_eq!(f.shared.len(), 1);
+        let staged = f.archive_dir();
+        let stage_root = f.staged.path().to_owned();
+        assert!(stage_root.starts_with(m.path("/run")));
+        assert_eq!(
+            stage_root.metadata().expect("staging folder").mode() & 0o077,
+            0
+        );
+        for (archive, contents) in [(ROOT_TAR, b"root"), (BOOT_TAR, b"boot")] {
+            let source = f.dir().join(archive);
+            std::fs::remove_file(source).expect("remove original archive");
+            assert_eq!(
+                std::fs::read(staged.join(archive)).expect("read staged archive"),
+                contents
+            );
+        }
+        drop(f);
+        assert!(!stage_root.exists());
     }
 
     #[test]

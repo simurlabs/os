@@ -815,9 +815,7 @@ fn unpack<E: Exec>(
     f: &crate::image::Found<'_, E>,
     progress: &mut dyn FnMut(Event),
 ) -> Result<(), Error> {
-    use crate::image::{BOOT_TAR, ROOT_TAR, ZSTD_LONG};
     use std::sync::atomic::{AtomicBool, Ordering};
-    let dir = f.dir();
     let view = live_view(m, env, f);
     let live = view
         .as_ref()
@@ -852,7 +850,7 @@ fn unpack<E: Exec>(
             sent += size;
             progress(Event::Progress(sent, all));
         };
-        let tars = unpack_archives(m, mnt, &dir, ROOT_TAR, BOOT_TAR, ZSTD_LONG, &mut |_| {
+        let tars = unpack_archives(m, mnt, f, &mut |_| {
             rx.try_iter().for_each(&mut report);
         });
         if tars.is_err() {
@@ -977,14 +975,7 @@ fn install_block_or_files<E: Exec>(
         Ok(note) => {
             target_mounted(m, STEPS[6], mnt, root, esp)?;
             progress(Event::Note(note));
-            let dir = f.dir();
-            unpack_boot(
-                m,
-                mnt,
-                &dir,
-                crate::image::BOOT_TAR,
-                crate::image::ZSTD_LONG,
-            )?;
+            unpack_boot(m, mnt, f)?;
             unpack_tail(m, env)
         }
         Err(why) => {
@@ -1199,14 +1190,12 @@ fn keyring_stop<E: Exec>(m: &Machine<E>, mnt: &str) {
 fn unpack_archives<E: Exec>(
     m: &Machine<E>,
     mnt: &str,
-    dir: &Path,
-    root_tar: &str,
-    boot_tar: &str,
-    long: &str,
+    image: &crate::image::Found<'_, E>,
     line: &mut dyn FnMut(&str),
 ) -> Result<(), Error> {
+    use crate::image::{ROOT_TAR, ZSTD_LONG};
     let root_cmd = format!(
-        "zstd -dc {long} -- \"$1\" | tar -xvpf - --xattrs --xattrs-include='*' --acls --numeric-owner -C \"$2\""
+        "zstd -dc {ZSTD_LONG} -- \"$1\" | tar -xvpf - --xattrs --xattrs-include='*' --acls --numeric-owner -C \"$2\""
     );
     m.exec
         .stream(
@@ -1217,26 +1206,25 @@ fn unpack_archives<E: Exec>(
                 "-c",
                 &root_cmd,
                 "simurvan-image",
-                &dir.join(root_tar).to_string_lossy(),
+                &image.archive_dir().join(ROOT_TAR).to_string_lossy(),
                 mnt,
             ],
             line,
         )
         .map_err(step_err(STEPS[6]))?;
-    unpack_boot(m, mnt, dir, boot_tar, long)
+    unpack_boot(m, mnt, image)
 }
 
 /// The image's `/boot` archive onto the ESP mounted at `mnt/boot`.
 fn unpack_boot<E: Exec>(
     m: &Machine<E>,
     mnt: &str,
-    dir: &Path,
-    boot_tar: &str,
-    long: &str,
+    image: &crate::image::Found<'_, E>,
 ) -> Result<(), Error> {
+    use crate::image::{BOOT_TAR, ZSTD_LONG};
     // FAT keeps no owners or modes: the ESP's own mount options decide.
     let esp_cmd = format!(
-        "zstd -dc {long} -- \"$1\" | tar -xvf - --no-same-owner --no-same-permissions -C \"$2\""
+        "zstd -dc {ZSTD_LONG} -- \"$1\" | tar -xvf - --no-same-owner --no-same-permissions -C \"$2\""
     );
     run(
         m,
@@ -1248,7 +1236,7 @@ fn unpack_boot<E: Exec>(
             "-c",
             &esp_cmd,
             "simurvan-image",
-            &dir.join(boot_tar).to_string_lossy(),
+            &image.archive_dir().join(BOOT_TAR).to_string_lossy(),
             &format!("{mnt}/boot"),
         ],
     )?;
@@ -5400,11 +5388,14 @@ mod install_tests {
             "{seen:?}"
         );
         assert!(
-            seen.iter().any(|c| c.contains("root.tar.zst /mnt")),
+            seen.iter()
+                .any(|c| c.contains("/run/simurvan-image-") && c.ends_with("/root.tar.zst /mnt")),
             "{seen:?}"
         );
         assert!(
-            seen.iter().any(|c| c.contains("boot.tar.zst /mnt/boot")),
+            seen.iter()
+                .any(|c| c.contains("/run/simurvan-image-")
+                    && c.ends_with("/boot.tar.zst /mnt/boot")),
             "{seen:?}"
         );
         // ADR 0051: the keyring is begun beside the next steps, after the
@@ -5638,7 +5629,9 @@ mod install_tests {
         let tune = pos("btrfstune -M ");
         let mount = pos("mount -t btrfs -o subvol=@,compress=zstd:1,noatime /dev/vda2 /mnt");
         let grow = pos("btrfs filesystem resize max /mnt");
-        let boot = at("boot.tar.zst /mnt/boot");
+        let boot = seen.iter().position(|c| {
+            c.contains("/run/simurvan-image-") && c.ends_with("/boot.tar.zst /mnt/boot")
+        });
         let fat = pos("mkfs.fat");
         assert!(in_order(fat, tune), "{seen:?}");
         assert!(
