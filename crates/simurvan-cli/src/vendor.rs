@@ -1,0 +1,756 @@
+//! The vendor lane (ADR 0366): an app whose licence lets a person download
+//! and use it but not let anyone else pass it on (Claude Code, Claude
+//! Desktop, LM Studio, the Copilot and Cursor CLIs). Simurvan never hosts
+//! or redistributes it. Its recipe in apps.json pins the vendor's own URL,
+//! the version and the file's SHA-256 for each arch; `simurvan apps add`
+//! downloads that file on the machine, refuses it unless its SHA-256 is
+//! the pinned one, unpacks it, and makes it a pacman package on the spot,
+//! so pacman owns every file and `simurvan apps remove` takes them all.
+//!
+//! Only what needs root runs as root: the download and the unpacking (all
+//! that reads the network or parses the vendor's file) run as `nobody`
+//! (setpriv, no new privileges) in a folder made for it; root then takes
+//! the folder back, checks the checksum before anything is unpacked,
+//! tidies the files, writes `.PKGINFO`, packs them and runs `pacman -U`. Nothing from the file runs at any step (an
+//! `AppImage` is read with unsquashfs, never started; a .deb's maintainer
+//! scripts are never run). Set-user-ID bits are taken off.
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use simurvan_system::{Arch, Exec, Machine};
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::io::Read as _;
+use std::os::unix::fs::PermissionsExt as _;
+use std::path::{Component, Path, PathBuf};
+
+/// Where a vendor app's own files go: `/opt/simurvan-vendor/<id>/`.
+pub const PREFIX: &str = "opt/simurvan-vendor";
+/// Where the work is done, one folder per app, gone when it ends.
+pub const WORK: &str = "var/cache/simurvan/vendor";
+/// The account the download, the unpacking and the packing run as.
+pub const NOBODY: &str = "nobody";
+
+/// How the vendor ships its file.
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    /// One program (Claude Code).
+    Binary,
+    /// A tar archive, gzip, xz or zstd (the Copilot and Cursor CLIs).
+    Tar,
+    /// A Debian package (Claude Desktop): its files where it puts them,
+    /// in the places a desktop app may use; its scripts never run.
+    Deb,
+    /// An `AppImage` (LM Studio): its squashfs read, the program never run.
+    Appimage,
+}
+
+/// The vendor's file for one arch.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct VendorFile {
+    pub url: String,
+    pub sha256: String,
+    /// The download's size in MB, for the row.
+    pub mb: u32,
+}
+
+/// A vendor-lane recipe.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Vendor {
+    /// The vendor's version this recipe pins.
+    pub version: String,
+    /// Its licence as pacman records it: always a `LicenseRef-` (a free
+    /// licence is built into [simurvan] instead, never this lane).
+    pub licence: String,
+    /// The vendor's own page for it.
+    pub page: String,
+    pub kind: Kind,
+    /// What the program needs from Arch's repositories to run: the made
+    /// package's `depend` lines, so `pacman -U` brings them as
+    /// dependencies and `pacman -Rns` takes them with it when nothing
+    /// else needs them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub depends: Vec<String>,
+    /// By pacman's arch name.
+    pub files: BTreeMap<String, VendorFile>,
+    /// Commands put in /usr/bin, each a link to a file of the app's folder
+    /// (a .deb brings its own).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bin: BTreeMap<String, String>,
+    /// For an app whose file brings no menu entry where the desktop reads
+    /// one (an AppImage): its own entry and icon inside its folder, put in
+    /// /usr/share/applications pointing at its command (ADR 0366).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<Desktop>,
+}
+
+/// An app's menu entry, inside its folder.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Desktop {
+    pub file: String,
+    pub icon: String,
+}
+
+/// The vendor's own desktop entry `text`, made to start `cmd` (with the
+/// arguments it gave its own program) and show `icon`, and never to
+/// try another program first.
+pub fn desktop_entry(text: &str, cmd: &str, icon: &str) -> String {
+    let mut out = String::new();
+    let mut in_entry = false;
+    for l in text.lines() {
+        let t = l.trim();
+        if t.starts_with('[') {
+            in_entry = t == "[Desktop Entry]";
+        }
+        if in_entry && t.starts_with("TryExec=") {
+            continue;
+        }
+        if t.starts_with("Exec=") {
+            let args: Vec<&str> = t
+                .trim_start_matches("Exec=")
+                .split_whitespace()
+                .skip(1)
+                .collect();
+            let _ = writeln!(
+                out,
+                "Exec={}",
+                std::iter::once(cmd)
+                    .chain(args)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            );
+        } else if in_entry && t.starts_with("Icon=") {
+            let _ = writeln!(out, "Icon={icon}");
+        } else {
+            let _ = writeln!(out, "{l}");
+        }
+    }
+    out
+}
+
+/// The pacman package a vendor app becomes.
+pub fn package_name(id: &str) -> String {
+    format!("simurvan-vendor-{id}")
+}
+
+fn is_hex64(s: &str) -> bool {
+    s.len() == 64
+        && s.chars()
+            .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
+}
+
+/// A relative path inside the app's folder: no `..`, not absolute.
+fn inside(p: &str) -> bool {
+    !p.is_empty()
+        && Path::new(p)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
+}
+
+impl Vendor {
+    /// Whether the recipe can be followed safely.
+    ///
+    /// # Errors
+    ///
+    /// Says what is wrong with it.
+    pub fn check(&self, id: &str) -> Result<(), String> {
+        let bad = |why: &str| Err(format!("apps.json: {id}: vendor: {why}"));
+        if self.version.is_empty()
+            || !self
+                .version
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._+".contains(c))
+        {
+            return bad("the version is no pacman version");
+        }
+        if !self.licence.starts_with("LicenseRef-") || self.licence.contains(char::is_whitespace) {
+            return bad(
+                "the vendor lane is for licences that forbid passing it on (LicenseRef-…); a free one is built into [simurvan]",
+            );
+        }
+        if !self.page.starts_with("https://") {
+            return bad("its page is not https");
+        }
+        if self.files.is_empty() {
+            return bad("no file");
+        }
+        for (arch, f) in &self.files {
+            if ![Arch::X86_64, Arch::Aarch64]
+                .iter()
+                .any(|a| a.name() == arch)
+            {
+                return bad(&format!("\"{arch}\" is no arch Simurvan is built for"));
+            }
+            if !f.url.starts_with("https://") || f.url.contains(char::is_whitespace) {
+                return bad(&format!("the {arch} file is not one https URL"));
+            }
+            if !is_hex64(&f.sha256) {
+                return bad(&format!(
+                    "the {arch} SHA-256 is not 64 lowercase hex digits"
+                ));
+            }
+        }
+        if self.kind != Kind::Deb && self.bin.is_empty() {
+            return bad("no command named in bin");
+        }
+        if self.kind == Kind::Binary && self.bin.len() != 1 {
+            return bad("a binary is one command");
+        }
+        if let Some(d) = &self.desktop
+            && (self.bin.is_empty()
+                || !inside(&d.file)
+                || !inside(&d.icon)
+                || !d.file.ends_with(".desktop"))
+        {
+            return bad(
+                "its desktop entry is not a .desktop file and an icon inside the app, with a command",
+            );
+        }
+        for (cmd, target) in &self.bin {
+            if cmd.is_empty()
+                || !cmd
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_.".contains(c))
+                || cmd.starts_with('.')
+            {
+                return bad(&format!("\"{cmd}\" is no command name"));
+            }
+            if !inside(target) {
+                return bad(&format!("{cmd}: \"{target}\" is not a path inside the app"));
+            }
+        }
+        Ok(())
+    }
+
+    /// The file for `arch`, if the vendor ships one.
+    pub fn file(&self, arch: Arch) -> Option<&VendorFile> {
+        self.files.get(arch.name())
+    }
+}
+
+/// The SHA-256 of the file at `p`, in lowercase hex.
+///
+/// # Errors
+///
+/// When it cannot be read.
+pub fn sha256_of(p: &Path) -> Result<String, String> {
+    let mut f = std::fs::File::open(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f
+            .read(&mut buf)
+            .map_err(|e| format!("{}: {e}", p.display()))?;
+        if n == 0 {
+            break;
+        }
+        h.update(buf.get(..n).unwrap_or_default());
+    }
+    Ok(h.finalize().iter().fold(String::new(), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    }))
+}
+
+/// Where an `AppImage`'s squashfs starts: the end of its ELF runtime (the
+/// section headers' end), where `hsqs` must be.
+///
+/// # Errors
+///
+/// When the file is no 64-bit little-endian ELF followed by a squashfs.
+pub fn appimage_offset(head: &[u8]) -> Result<u64, String> {
+    let no = || "the file is no AppImage (no ELF runtime followed by a squashfs)".to_owned();
+    if head.get(..4) != Some(b"\x7fELF".as_slice())
+        || head.get(4) != Some(&2)
+        || head.get(5) != Some(&1)
+    {
+        return Err(no());
+    }
+    let u64_at = |o: usize| -> Option<u64> {
+        head.get(o..o + 8)
+            .and_then(|b| b.try_into().ok())
+            .map(u64::from_le_bytes)
+    };
+    let u16_at = |o: usize| -> Option<u16> {
+        head.get(o..o + 2)
+            .and_then(|b| b.try_into().ok())
+            .map(u16::from_le_bytes)
+    };
+    let (Some(shoff), Some(ent), Some(num)) = (u64_at(0x28), u16_at(0x3A), u16_at(0x3C)) else {
+        return Err(no());
+    };
+    let off = shoff
+        .checked_add(u64::from(ent) * u64::from(num))
+        .ok_or_else(no)?;
+    let at = usize::try_from(off).map_err(|_| no())?;
+    if head.get(at..at + 4) != Some(b"hsqs".as_slice()) {
+        return Err(no());
+    }
+    Ok(off)
+}
+
+/// The places a .deb's files may go: a desktop app's own. Anything else
+/// (/etc, a service, a udev rule, /usr/local) is refused, so a vendor
+/// file never changes the system beside its own app.
+const DEB_ALLOWED: [&str; 8] = [
+    "opt/",
+    "usr/bin/",
+    "usr/lib/",
+    "usr/share/applications/",
+    "usr/share/icons/",
+    "usr/share/pixmaps/",
+    "usr/share/doc/",
+    "usr/share/metainfo/",
+];
+/// Left out of a .deb without a word: Debian's own bookkeeping.
+const DEB_DROPPED: [&str; 2] = ["usr/share/lintian", "usr/share/doc-base"];
+/// Under usr/lib, folders a desktop app must not bring.
+const DEB_LIB_REFUSED: [&str; 6] = [
+    "usr/lib/systemd",
+    "usr/lib/udev",
+    "usr/lib/sysusers.d",
+    "usr/lib/tmpfiles.d",
+    "usr/lib/modules",
+    "usr/lib/firmware",
+];
+
+fn rel_of(tree: &Path, p: &Path) -> String {
+    p.strip_prefix(tree)
+        .map(|r| r.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Every path under `dir`, deepest last, links not followed.
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+    let rd = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    for e in rd {
+        let e = e.map_err(|e| format!("{}: {e}", dir.display()))?;
+        let p = e.path();
+        let t = e.file_type().map_err(|e| format!("{}: {e}", p.display()))?;
+        out.push(p.clone());
+        if t.is_dir() {
+            walk(&p, out)?;
+        }
+    }
+    Ok(())
+}
+
+/// Make the unpacked tree safe to hand to pacman: set-user-ID and
+/// set-group-ID bits off (Electron's chrome-sandbox runs unprivileged
+/// with user namespaces, as Heroic does, ADR 0365); for a .deb, Debian's
+/// bookkeeping dropped and anything outside a desktop app's places
+/// refused; every link must stay inside the tree.
+///
+/// # Errors
+///
+/// Names the path refused.
+pub fn tidy(tree: &Path, kind: Kind) -> Result<(), String> {
+    if kind == Kind::Deb {
+        for d in DEB_DROPPED {
+            let p = tree.join(d);
+            if p.exists() {
+                std::fs::remove_dir_all(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+            }
+        }
+    }
+    let mut all = Vec::new();
+    walk(tree, &mut all)?;
+    for p in &all {
+        let rel = rel_of(tree, p);
+        let meta = std::fs::symlink_metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        if kind == Kind::Deb && !meta.is_dir() {
+            let ok = DEB_ALLOWED.iter().any(|a| rel.starts_with(a))
+                && !DEB_LIB_REFUSED
+                    .iter()
+                    .any(|r| rel == *r || rel.starts_with(&format!("{r}/")));
+            if !ok {
+                return Err(format!(
+                    "the package brings {rel}, outside the places a desktop app may use; nothing was installed"
+                ));
+            }
+        }
+        if meta.file_type().is_symlink() {
+            let target = std::fs::read_link(p).map_err(|e| format!("{}: {e}", p.display()))?;
+            let parent = Path::new(&rel).parent().unwrap_or_else(|| Path::new(""));
+            let joined = if target.is_absolute() {
+                target.clone()
+            } else {
+                Path::new("/").join(parent).join(&target)
+            };
+            // Lexically: a link climbing out of the root is refused; an
+            // absolute one may name only what the package itself has.
+            let mut depth: Vec<&std::ffi::OsStr> = Vec::new();
+            for c in joined.components() {
+                match c {
+                    Component::Normal(n) => depth.push(n),
+                    Component::ParentDir if depth.pop().is_none() => {
+                        return Err(format!(
+                            "{rel} links outside the app ({}); nothing was installed",
+                            target.display()
+                        ));
+                    }
+                    _ => {}
+                }
+            }
+            let inner: PathBuf = depth.iter().collect();
+            if target.is_absolute() && std::fs::symlink_metadata(tree.join(&inner)).is_err() {
+                return Err(format!(
+                    "{rel} links outside the app ({}); nothing was installed",
+                    target.display()
+                ));
+            }
+        } else {
+            let mode = meta.permissions().mode();
+            if mode & 0o6000 != 0 {
+                std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode & 0o1777))
+                    .map_err(|e| format!("{}: {e}", p.display()))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The `.PKGINFO` pacman reads for the package made of `id`.
+pub fn pkginfo(id: &str, title: &str, v: &Vendor, arch: Arch, size: u64, now: u64) -> String {
+    let host = v
+        .file(arch)
+        .and_then(|f| f.url.strip_prefix("https://"))
+        .and_then(|u| u.split('/').next())
+        .unwrap_or("the vendor");
+    let mut t = format!(
+        "# Made on this machine by `simurvan apps add {id}` (ADR 0366) from\n\
+         # the vendor's own file, its SHA-256 checked; never redistributed.\n\
+         pkgname = {name}\n\
+         pkgbase = {name}\n\
+         pkgver = {ver}-1\n\
+         pkgdesc = {title}, downloaded from {host}\n\
+         url = {page}\n\
+         builddate = {now}\n\
+         packager = Simurvan vendor lane (this machine)\n\
+         size = {size}\n\
+         arch = {arch}\n\
+         license = {licence}\n",
+        name = package_name(id),
+        ver = v.version,
+        page = v.page,
+        arch = arch.name(),
+        licence = v.licence,
+    );
+    for d in &v.depends {
+        let _ = writeln!(t, "depend = {d}");
+    }
+    t
+}
+
+fn bytes_in(tree: &Path) -> u64 {
+    let mut all = Vec::new();
+    if walk(tree, &mut all).is_err() {
+        return 0;
+    }
+    all.iter()
+        .filter_map(|p| std::fs::symlink_metadata(p).ok())
+        .filter(std::fs::Metadata::is_file)
+        .map(|m| m.len())
+        .sum()
+}
+
+/// `args` run as `nobody`, never gaining a privilege.
+fn as_nobody<E: Exec>(m: &Machine<E>, args: &[&str]) -> Result<(), String> {
+    let mut all = vec![
+        "--reuid",
+        NOBODY,
+        "--regid",
+        NOBODY,
+        "--clear-groups",
+        "--no-new-privs",
+        "--",
+    ];
+    all.extend_from_slice(args);
+    run(m, "setpriv", &all)
+}
+
+fn run<E: Exec>(m: &Machine<E>, cmd: &str, args: &[&str]) -> Result<(), String> {
+    match m.exec.live(cmd, args) {
+        Ok(0) => Ok(()),
+        Ok(code) => Err(format!(
+            "{cmd} {}: exit {code}",
+            args.last().copied().unwrap_or_default()
+        )),
+        Err(e) => Err(format!("{cmd}: {e}")),
+    }
+}
+
+fn s(p: &Path) -> String {
+    p.to_string_lossy().into_owned()
+}
+
+/// Download, check, unpack, pack and install `id`'s vendor file on `m`.
+/// The caller holds the update lock. The work folder is gone afterwards,
+/// whatever happened.
+///
+/// # Errors
+///
+/// Says what stopped it; nothing is installed then. A file whose SHA-256
+/// is not the pinned one is refused before anything is unpacked.
+pub fn install_on<E: Exec>(
+    m: &Machine<E>,
+    id: &str,
+    title: &str,
+    v: &Vendor,
+) -> Result<(), String> {
+    let Some(file) = v.file(m.arch) else {
+        return Err(format!("{title} has no file for {}", m.arch.name()));
+    };
+    let work = m.root.join(WORK).join(id);
+    let result = build_and_install(m, id, title, v, file, &work);
+    let _ = std::fs::remove_dir_all(&work);
+    result
+}
+
+fn build_and_install<E: Exec>(
+    m: &Machine<E>,
+    id: &str,
+    title: &str,
+    v: &Vendor,
+    file: &VendorFile,
+    work: &Path,
+) -> Result<(), String> {
+    let (tree, own, unpack, dl) = fetch_checked(m, id, title, v, file, work)?;
+    unpack_as_nobody(m, title, v, &tree, &own, &unpack, &dl)?;
+    pack_and_install(m, id, title, v, work, &tree, &own, &unpack)
+}
+
+/// The work folder made, the vendor's file downloaded as `nobody`,
+/// copied into root's and checked against its pin: (tree, the app's
+/// folder in it, the unpack folder, the checked file).
+fn fetch_checked<E: Exec>(
+    m: &Machine<E>,
+    id: &str,
+    title: &str,
+    v: &Vendor,
+    file: &VendorFile,
+    work: &Path,
+) -> Result<(PathBuf, PathBuf, PathBuf, PathBuf), String> {
+    let _ = std::fs::remove_dir_all(work);
+    let tree = work.join("tree");
+    let own = tree.join(PREFIX).join(id);
+    let unpack = work.join("unpack");
+    let fetch = work.join("fetch");
+    for d in [&own, &unpack, &fetch] {
+        std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+    }
+    // The work folder is root's; `nobody` gets only the folders it writes.
+    std::fs::set_permissions(work, std::fs::Permissions::from_mode(0o711))
+        .map_err(|e| format!("{}: {e}", work.display()))?;
+    let owner = format!("{NOBODY}:{NOBODY}");
+    run(
+        m,
+        "chown",
+        &["-R", &owner, &s(&fetch), &s(&tree), &s(&unpack)],
+    )?;
+    let fetched = fetch.join("file");
+    say!("Downloading {title} {} from the vendor", v.version);
+    as_nobody(
+        m,
+        &[
+            "curl",
+            "--fail",
+            "--location",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--tlsv1.2",
+            "--silent",
+            "--show-error",
+            "--output",
+            &s(&fetched),
+            &file.url,
+        ],
+    )
+    .map_err(|e| {
+        format!(
+            "{title} could not be downloaded from {} ({e}); nothing was installed",
+            file.url
+        )
+    })?;
+    // Copied into a file of root's before the check, so nothing `nobody`
+    // still holds open can change what was checked.
+    let dl = work.join("download");
+    std::fs::copy(&fetched, &dl).map_err(|e| format!("{}: {e}", fetched.display()))?;
+    let _ = std::fs::remove_dir_all(&fetch);
+    std::fs::set_permissions(&dl, std::fs::Permissions::from_mode(0o644))
+        .map_err(|e| format!("{}: {e}", dl.display()))?;
+    let got = sha256_of(&dl)?;
+    if got != file.sha256 {
+        return Err(format!(
+            "{title}: the file from {} is not the one Simurvan pinned for version {} \
+             (SHA-256 {got}, pinned {}), so it was refused and nothing was installed. \
+             The vendor changed the file without a new version; the recipe needs a bump.",
+            file.url, v.version, file.sha256
+        ));
+    }
+    Ok((tree, own, unpack, dl))
+}
+
+/// The checked file unpacked as `nobody`, nothing from it run.
+fn unpack_as_nobody<E: Exec>(
+    m: &Machine<E>,
+    title: &str,
+    v: &Vendor,
+    tree: &Path,
+    own: &Path,
+    unpack: &Path,
+    dl: &Path,
+) -> Result<(), String> {
+    match v.kind {
+        Kind::Binary => {
+            let target = v.bin.values().next().map_or("", String::as_str);
+            as_nobody(m, &["install", "-m", "0755", &s(dl), &s(&own.join(target))])?;
+        }
+        Kind::Tar => as_nobody(m, &["bsdtar", "-xf", &s(dl), "-C", &s(own)])?,
+        Kind::Deb => {
+            as_nobody(m, &["bsdtar", "-xf", &s(dl), "-C", &s(unpack)])?;
+            let data = std::fs::read_dir(unpack)
+                .map_err(|e| format!("{}: {e}", unpack.display()))?
+                .filter_map(Result::ok)
+                .map(|e| e.path())
+                .find(|p| {
+                    p.file_name()
+                        .is_some_and(|n| n.to_string_lossy().starts_with("data.tar"))
+                })
+                .ok_or_else(|| {
+                    format!("{title}: the .deb has no data.tar; nothing was installed")
+                })?;
+            as_nobody(m, &["bsdtar", "-xf", &s(&data), "-C", &s(tree)])?;
+            let _ = std::fs::remove_dir(own);
+            let _ = std::fs::remove_dir(tree.join(PREFIX));
+            let _ = std::fs::remove_dir(tree.join("opt"));
+        }
+        Kind::Appimage => {
+            let mut head = vec![0u8; 1 << 22];
+            let n = std::fs::File::open(dl)
+                .and_then(|mut f| f.read(&mut head))
+                .map_err(|e| format!("{}: {e}", dl.display()))?;
+            head.truncate(n);
+            let off = appimage_offset(&head)
+                .map_err(|e| format!("{title}: {e}; nothing was installed"))?;
+            as_nobody(
+                m,
+                &[
+                    "unsquashfs",
+                    "-quiet",
+                    "-no-progress",
+                    "-no-xattrs",
+                    "-force",
+                    "-offset",
+                    &off.to_string(),
+                    "-dest",
+                    &s(own),
+                    &s(dl),
+                ],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// The files taken back by root, tidied, linked, described and packed as
+/// root's, then installed with `pacman -U`.
+#[allow(clippy::too_many_arguments)]
+fn pack_and_install<E: Exec>(
+    m: &Machine<E>,
+    id: &str,
+    title: &str,
+    v: &Vendor,
+    work: &Path,
+    tree: &Path,
+    own: &Path,
+    unpack: &Path,
+) -> Result<(), String> {
+    // The unpacked files taken back from `nobody` before root reads them,
+    // so no other process of that account can change them from here on.
+    run(m, "chown", &["-R", "root:root", &s(tree), &s(unpack)])?;
+    tidy(tree, v.kind).map_err(|e| format!("{title}: {e}"))?;
+    if !v.bin.is_empty() {
+        let bin = tree.join("usr/bin");
+        std::fs::create_dir_all(&bin).map_err(|e| format!("{}: {e}", bin.display()))?;
+        for (cmd, target) in &v.bin {
+            if std::fs::symlink_metadata(own.join(target)).is_err() {
+                return Err(format!(
+                    "{title}: the recipe's {cmd} is {target}, which the vendor's file does not have; nothing was installed"
+                ));
+            }
+            let link = bin.join(cmd);
+            let to = Path::new("/").join(PREFIX).join(id).join(target);
+            std::os::unix::fs::symlink(&to, &link)
+                .map_err(|e| format!("{}: {e}", link.display()))?;
+        }
+    }
+    if let Some(d) = &v.desktop {
+        let entry = own.join(&d.file);
+        let meta = std::fs::symlink_metadata(&entry);
+        if !meta.as_ref().is_ok_and(std::fs::Metadata::is_file) {
+            return Err(format!(
+                "{title}: the vendor's file has no {}; nothing was installed",
+                d.file
+            ));
+        }
+        let text =
+            std::fs::read_to_string(&entry).map_err(|e| format!("{}: {e}", entry.display()))?;
+        let cmd = v.bin.keys().next().map_or("", String::as_str);
+        let icon = Path::new("/").join(PREFIX).join(id).join(&d.icon);
+        let apps = tree.join("usr/share/applications");
+        std::fs::create_dir_all(&apps).map_err(|e| format!("{}: {e}", apps.display()))?;
+        std::fs::write(
+            apps.join(format!("{}.desktop", package_name(id))),
+            desktop_entry(&text, cmd, &s(&icon)),
+        )
+        .map_err(|e| format!("{}: {e}", apps.display()))?;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    let info = pkginfo(id, title, v, m.arch, bytes_in(tree), now);
+    std::fs::write(tree.join(".PKGINFO"), info).map_err(|e| format!("{}: {e}", tree.display()))?;
+    let mut tops: Vec<String> = std::fs::read_dir(tree)
+        .map_err(|e| format!("{}: {e}", tree.display()))?
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n != ".PKGINFO")
+        .collect();
+    tops.sort();
+    let pkg = work.join(format!(
+        "{}-{}-1-{}.pkg.tar",
+        package_name(id),
+        v.version,
+        m.arch.name()
+    ));
+    let mut args = vec![
+        "bsdtar".to_owned(),
+        "-cf".to_owned(),
+        s(&pkg),
+        "--uid".to_owned(),
+        "0".to_owned(),
+        "--gid".to_owned(),
+        "0".to_owned(),
+        "--uname".to_owned(),
+        "root".to_owned(),
+        "--gname".to_owned(),
+        "root".to_owned(),
+        "-C".to_owned(),
+        s(tree),
+        ".PKGINFO".to_owned(),
+    ];
+    args.extend(tops);
+    // Packing only reads the finished files (bsdtar follows no link when
+    // it writes), so it runs as root on files root now owns.
+    let refs: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
+    run(m, "bsdtar", &refs)?;
+    say!("Installing {title}");
+    run(m, "pacman", &["-U", "--noconfirm", &s(&pkg)])
+}
+
+#[cfg(test)]
+#[path = "vendor_tests.rs"]
+mod tests;

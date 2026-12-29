@@ -63,6 +63,7 @@ mod theme_apply;
 mod theme_films;
 mod theme_manifest;
 mod theme_still;
+mod vendor;
 use shell_cmds::{NetCmd, OnOff, PowerAuto, WifiCmd};
 
 const EXIT_FAILED: u8 = 1;

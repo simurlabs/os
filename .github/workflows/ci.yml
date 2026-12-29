@@ -135,6 +135,7 @@ jobs:
       - run: bash tests/install_packages_test.sh
       # ADR 0365: one-colour marks on every Install row, and Games.
       - run: bash tests/install_games_test.sh
+      # ADR 0366: AI in Install, and the vendor lane.
       - run: bash tests/install_ai_test.sh
       # Default apps (ADR 0259): the page, its CLI and who starts through it.
       - run: bash tests/shell_defaults_test.sh

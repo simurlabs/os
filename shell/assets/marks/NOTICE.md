@@ -4,13 +4,16 @@ Every row of the menu's Install page shows its app's mark in one colour (the the
 
 ## Simple Icons (`simple-icons/`)
 
-From simple-icons 16.42.0 (npm `simple-icons-16.42.0.tgz`, SHA-256 `8f67a6ef3e7917bdc9cc72e8552eec07ffb5aeb3403e54e27134d17167301171`), licensed CC0-1.0 (https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md). Only marks that carry no licence of their own are used: where Simple Icons records a separate licence for a logo (CC BY, CC BY-SA, BSD), the row takes a glyph drawn here or letters instead. Files are as published, unchanged.
+From simple-icons 16.42.0 (npm `simple-icons-16.42.0.tgz`, SHA-256 `8f67a6ef3e7917bdc9cc72e8552eec07ffb5aeb3403e54e27134d17167301171`), licensed CC0-1.0 (https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md). Only marks that carry no licence of their own are used: where Simple Icons records a separate licence for a logo (CC BY, CC BY-SA, BSD, MIT: GitHub Copilot's), the row takes a glyph drawn here or letters instead. OpenAI's mark is not in this version, so Codex takes a drawn glyph (ADR 0366). Files are as published, unchanged.
 
 | file | mark of | Simple Icons' source for it |
 |---|---|---|
 | `simple-icons/audacity.svg` | Audacity | https://github.com/audacity/audacity/blob/c818449c69193f5311b430fbf600d8d6cbe49047/images/audacity.svg |
 | `simple-icons/blender.svg` | Blender | https://www.blender.org/about/logo |
+| `simple-icons/claude.svg` | Claude | https://claude.ai |
+| `simple-icons/claudecode.svg` | Claude Code | https://code.claude.com |
 | `simple-icons/cplusplus.svg` | C++ | https://github.com/isocpp/logos/tree/64ef037049f87ac74875dbe72695e59118b52186 |
+| `simple-icons/cursor.svg` | Cursor | https://cursor.com/brand |
 | `simple-icons/dbeaver.svg` | DBeaver | https://dbeaver.com |
 | `simple-icons/discord.svg` | Discord | https://discord.com/branding |
 | `simple-icons/docker.svg` | Docker | https://www.docker.com/company/newsroom/media-resources/ |
@@ -19,18 +22,23 @@ From simple-icons 16.42.0 (npm `simple-icons-16.42.0.tgz`, SHA-256 `8f67a6ef3e79
 | `simple-icons/elixir.svg` | Elixir | https://github.com/elixir-lang/elixir-lang.github.com/tree/031746384ee23b9be19298c92a9699c56cc05845/images/logo |
 | `simple-icons/firefox.svg` | Firefox | https://mozilla.design/firefox/logos-usage/ |
 | `simple-icons/go.svg` | Go | https://blog.golang.org/go-brand |
+| `simple-icons/googlegemini.svg` | Google Gemini | https://gemini.google.com |
 | `simple-icons/heroicgameslauncher.svg` | Heroic Games Launcher | https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/blob/aefe212367acbce1964491c8e254826b124e34cb/src/frontend/assets/heroic-icon.svg |
 | `simple-icons/kdenlive.svg` | Kdenlive | https://kdenlive.org/trademark-logo/ |
 | `simple-icons/kotlin.svg` | Kotlin | https://www.jetbrains.com/company/brand/logos/ |
 | `simple-icons/krita.svg` | Krita | https://krita.org/en/about/press/ |
 | `simple-icons/libreoffice.svg` | LibreOffice | https://wiki.documentfoundation.org/Marketing/Branding |
+| `simple-icons/lmstudio.svg` | LM Studio | https://files.lmstudio.ai/lmstudio_icon2.svg |
 | `simple-icons/lua.svg` | Lua | https://www.lua.org/images/ |
 | `simple-icons/lutris.svg` | Lutris | https://github.com/lutris/lutris/blob/f62feaef063868cb39afddefbb9ba7a5928bd978/share/icons/hicolor/scalable/apps/lutris.svg |
 | `simple-icons/mariadb.svg` | MariaDB | https://mariadb.com/about-us/logos/ |
 | `simple-icons/nodedotjs.svg` | Node.js | https://nodejs.org/en/about/branding |
 | `simple-icons/obsidian.svg` | Obsidian | https://obsidian.md |
 | `simple-icons/obsstudio.svg` | OBS Studio | https://commons.wikimedia.org/wiki/File:OBS.svg |
+| `simple-icons/ollama.svg` | Ollama | https://github.com/ollama/ollama/issues/2152#issuecomment-1905286922 |
+| `simple-icons/opencode.svg` | OpenCode | https://github.com/anomalyco/opencode/blob/1251a870cb384543c150c4a72fb101b55eec971b/packages/identity/mark.svg |
 | `simple-icons/postgresql.svg` | PostgreSQL | https://wiki.postgresql.org/wiki/Logo |
+| `simple-icons/qwen.svg` | QWen | https://qwen.ai |
 | `simple-icons/retroarch.svg` | RetroArch | https://github.com/libretro/RetroArch/blob/b01aabf7d1f025999ad0f7812e6e6816d011e631/media/retroarch.svg |
 | `simple-icons/signal.svg` | Signal | https://signal.org/brand |
 | `simple-icons/steam.svg` | Steam | https://partner.steamgames.com/doc/marketing/branding |
@@ -62,6 +70,7 @@ Glyphs drawn for Simurvan from plain geometry (circles, rectangles, polygons and
 | `glyph/gauge.svg` | a gauge | MangoHud |
 | `glyph/gear.svg` | a gear | Rust |
 | `glyph/gem.svg` | a cut gem | Ruby |
+| `glyph/goggles.svg` | two rounded lenses on one bridge | Copilot CLI |
 | `glyph/handheld.svg` | a wide handheld | PPSSPP |
 | `glyph/key.svg` | a key | Valkey |
 | `glyph/keyboard.svg` | a keyboard | qutebrowser |
@@ -69,6 +78,7 @@ Glyphs drawn for Simurvan from plain geometry (circles, rectangles, polygons and
 | `glyph/pencil.svg` | a pencil | Xournal++ |
 | `glyph/pocket.svg` | an upright handheld | mGBA |
 | `glyph/pointer.svg` | a pointer | ScummVM |
+| `glyph/prompt.svg` | a prompt and a cursor bar in a rounded frame | Codex |
 | `glyph/sliders.svg` | three sliders | GOverlay |
 
 ## Letters

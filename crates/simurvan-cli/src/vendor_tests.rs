@@ -1,4 +1,4 @@
-#![allow(clippy::expect_used, clippy::unwrap_used)]
+#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 use super::*;
 use std::cell::RefCell;
 
@@ -64,7 +64,9 @@ impl Exec for Vend {
                 .copied()
                 .collect()
         } else {
-            std::iter::once(program).chain(args.iter().copied()).collect()
+            std::iter::once(program)
+                .chain(args.iter().copied())
+                .collect()
         };
         match inner.first().copied() {
             Some("curl") => {
@@ -119,13 +121,18 @@ fn a_recipe_pins_an_https_file_by_sha256_and_is_for_licences_that_forbid_passing
     r.files.get_mut("x86_64").unwrap().url = "http://vendor.example/claude".to_owned();
     assert!(r.check("x").is_err());
     let mut r = good.clone();
-    r.files.insert("riscv64".to_owned(), good.files["x86_64"].clone());
+    r.files
+        .insert("riscv64".to_owned(), good.files["x86_64"].clone());
     assert!(r.check("x").is_err());
     let mut r = good.clone();
     r.version = "2.1-1".to_owned();
-    assert!(r.check("x").is_err(), "a dash is pacman's release separator");
+    assert!(
+        r.check("x").is_err(),
+        "a dash is pacman's release separator"
+    );
     let mut r = good.clone();
-    r.bin.insert("claude".to_owned(), "../../usr/bin/sh".to_owned());
+    r.bin
+        .insert("claude".to_owned(), "../../usr/bin/sh".to_owned());
     assert!(r.check("x").is_err());
     let mut r = good.clone();
     r.bin.insert("claude".to_owned(), "/usr/bin/sh".to_owned());
@@ -133,7 +140,11 @@ fn a_recipe_pins_an_https_file_by_sha256_and_is_for_licences_that_forbid_passing
     let mut r = good;
     r.bin.clear();
     assert!(r.check("x").is_err(), "a binary names its command");
-    assert!(recipe(Kind::Deb, &"a".repeat(64)).check("claude-desktop").is_ok());
+    assert!(
+        recipe(Kind::Deb, &"a".repeat(64))
+            .check("claude-desktop")
+            .is_ok()
+    );
 }
 
 #[test]
@@ -142,18 +153,41 @@ fn a_file_that_is_not_the_pinned_one_is_refused_before_anything_is_unpacked() {
     let m = machine(tmp.path(), b"something else");
     let v = recipe(Kind::Binary, &sha_hex(b"the vendor's claude"));
     let err = install_on(&m, "claude-code", "Claude Code", &v).unwrap_err();
-    assert!(err.contains("refused") && err.contains("nothing was installed"), "{err}");
-    assert!(err.contains(&sha_hex(b"something else")) && err.contains(&v.files["x86_64"].sha256), "{err}");
+    assert!(
+        err.contains("refused") && err.contains("nothing was installed"),
+        "{err}"
+    );
+    assert!(
+        err.contains(&sha_hex(b"something else")) && err.contains(&v.files["x86_64"].sha256),
+        "{err}"
+    );
     let log = m.exec.log.borrow();
     // Downloaded as nobody, never gaining a privilege; then nothing more.
-    let curl = log.iter().find(|l| l.contains(" curl ")).expect("a download");
-    assert!(curl.starts_with("setpriv --reuid nobody --regid nobody --clear-groups --no-new-privs -- curl --fail"), "{curl}");
-    assert!(curl.contains("--proto =https --proto-redir =https"), "{curl}");
+    let curl = log
+        .iter()
+        .find(|l| l.contains(" curl "))
+        .expect("a download");
     assert!(
-        !log.iter().any(|l| l.contains("install -m") || l.contains("bsdtar") || l.contains("unsquashfs") || l.starts_with("pacman")),
+        curl.starts_with(
+            "setpriv --reuid nobody --regid nobody --clear-groups --no-new-privs -- curl --fail"
+        ),
+        "{curl}"
+    );
+    assert!(
+        curl.contains("--proto =https --proto-redir =https"),
+        "{curl}"
+    );
+    assert!(
+        !log.iter().any(|l| l.contains("install -m")
+            || l.contains("bsdtar")
+            || l.contains("unsquashfs")
+            || l.starts_with("pacman")),
         "{log:?}"
     );
-    assert!(!tmp.path().join(WORK).join("claude-code").exists(), "the work folder is left behind");
+    assert!(
+        !tmp.path().join(WORK).join("claude-code").exists(),
+        "the work folder is left behind"
+    );
 }
 
 #[test]
@@ -165,12 +199,24 @@ fn the_pinned_file_becomes_a_pacman_package_that_owns_every_file() {
     v.depends = vec!["ripgrep".to_owned()];
     install_on(&m, "claude-code", "Claude Code", &v).expect("installed");
     let log = m.exec.log.borrow();
-    let at = |needle: &str| log.iter().position(|l| l.contains(needle)).unwrap_or_else(|| panic!("{needle}: {log:?}"));
+    let at = |needle: &str| {
+        log.iter()
+            .position(|l| l.contains(needle))
+            .unwrap_or_else(|| panic!("{needle}: {log:?}"))
+    };
     // Download and unpack as nobody; pack and install as root, in order.
     assert!(log[at("install -m 0755")].starts_with("setpriv --reuid nobody"));
     let pack = &log[at("bsdtar -cf")];
-    assert!(pack.starts_with("bsdtar -cf ") && pack.contains("--uid 0 --gid 0 --uname root --gname root"), "{pack}");
-    assert!(at(" curl ") < at("install -m") && at("install -m") < at("bsdtar -cf") && at("bsdtar -cf") < at("pacman -U"));
+    assert!(
+        pack.starts_with("bsdtar -cf ")
+            && pack.contains("--uid 0 --gid 0 --uname root --gname root"),
+        "{pack}"
+    );
+    assert!(
+        at(" curl ") < at("install -m")
+            && at("install -m") < at("bsdtar -cf")
+            && at("bsdtar -cf") < at("pacman -U")
+    );
     assert!(log[at("pacman -U")].starts_with("pacman -U --noconfirm "));
     assert!(log[at("pacman -U")].ends_with("simurvan-vendor-claude-code-2.1.352-1-x86_64.pkg.tar"));
     let (info, link) = m.exec.packed.borrow().clone().expect("packed");
@@ -217,15 +263,26 @@ fn unpacked_files_lose_setuid_and_a_deb_stays_in_a_desktop_apps_places() {
     std::fs::write(&sandbox, "x").unwrap();
     std::fs::set_permissions(&sandbox, std::fs::Permissions::from_mode(0o4755)).unwrap();
     std::fs::write(lib.join("claude-desktop"), "x").unwrap();
-    std::os::unix::fs::symlink("../lib/claude-desktop/claude-desktop", tree.join("usr/bin/claude-desktop")).unwrap();
+    std::os::unix::fs::symlink(
+        "../lib/claude-desktop/claude-desktop",
+        tree.join("usr/bin/claude-desktop"),
+    )
+    .unwrap();
     tidy(tree, Kind::Deb).expect("tidy");
-    assert_eq!(std::fs::metadata(&sandbox).unwrap().permissions().mode() & 0o7777, 0o755);
+    assert_eq!(
+        std::fs::metadata(&sandbox).unwrap().permissions().mode() & 0o7777,
+        0o755
+    );
     assert!(!tree.join("usr/share/lintian").exists());
 
     // A file in /etc (a service, an apt source) is refused.
     std::fs::create_dir_all(tree.join("etc/apt")).unwrap();
     std::fs::write(tree.join("etc/apt/sources.list"), "x").unwrap();
-    assert!(tidy(tree, Kind::Deb).unwrap_err().contains("etc/apt/sources.list"));
+    assert!(
+        tidy(tree, Kind::Deb)
+            .unwrap_err()
+            .contains("etc/apt/sources.list")
+    );
     std::fs::remove_dir_all(tree.join("etc")).unwrap();
     std::fs::create_dir_all(tree.join("usr/lib/systemd/system")).unwrap();
     std::fs::write(tree.join("usr/lib/systemd/system/x.service"), "x").unwrap();
@@ -240,20 +297,33 @@ fn unpacked_files_lose_setuid_and_a_deb_stays_in_a_desktop_apps_places() {
     assert!(tidy(tree, Kind::Deb).is_err());
     std::fs::remove_file(lib.join("abs")).unwrap();
     std::os::unix::fs::symlink("/usr/lib/claude-desktop/claude-desktop", lib.join("own")).unwrap();
-    assert!(tidy(tree, Kind::Deb).is_ok(), "an absolute link to its own file is fine");
+    assert!(
+        tidy(tree, Kind::Deb).is_ok(),
+        "an absolute link to its own file is fine"
+    );
 }
 
 #[test]
 fn an_appimages_own_menu_entry_starts_its_command() {
     let text = "[Desktop Entry]\nName=LM Studio\nExec=AppRun --no-sandbox %U\nTryExec=AppRun\nIcon=lm-studio\nType=Application\n";
-    let out = desktop_entry(text, "lm-studio", "/opt/simurvan-vendor/lm-studio/lm-studio.png");
+    let out = desktop_entry(
+        text,
+        "lm-studio",
+        "/opt/simurvan-vendor/lm-studio/lm-studio.png",
+    );
     assert_eq!(
         out,
         "[Desktop Entry]\nName=LM Studio\nExec=lm-studio --no-sandbox %U\nIcon=/opt/simurvan-vendor/lm-studio/lm-studio.png\nType=Application\n"
     );
     let mut v = recipe(Kind::Appimage, &"a".repeat(64));
-    v.desktop = Some(Desktop { file: "../x.desktop".to_owned(), icon: "x.png".to_owned() });
+    v.desktop = Some(Desktop {
+        file: "../x.desktop".to_owned(),
+        icon: "x.png".to_owned(),
+    });
     assert!(v.check("lm-studio").is_err());
-    v.desktop = Some(Desktop { file: "x.desktop".to_owned(), icon: "x.png".to_owned() });
+    v.desktop = Some(Desktop {
+        file: "x.desktop".to_owned(),
+        icon: "x.png".to_owned(),
+    });
     assert!(v.check("lm-studio").is_ok());
 }

@@ -8,6 +8,7 @@
 //! lock, snapshot pair, health check and undo); `simurvan apps remove
 //! ID...` takes the packages out again, never one the base set (ADR 0222)
 //! or another installed app still uses.
+use crate::vendor;
 use serde::{Deserialize, Serialize};
 use simurvan_system::baseline;
 use simurvan_system::{Arch, Exec, Machine, update};
@@ -32,6 +33,17 @@ pub struct Section {
     /// Shown after a gap below the sections before it (Games, ADR 0365).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub apart: bool,
+    /// Its tabs, each app in one (AI: Terminal and Apps, ADR 0366).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<Tab>,
+}
+
+/// A tab of a section: the agents for the terminal, the desktop apps.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Tab {
+    pub id: String,
+    pub title: String,
+    pub icon: String,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -57,13 +69,33 @@ pub struct App {
     /// aarch64 has no [multilib] (ADR 0240 decision 3, ADR 0365).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub arch: Vec<String>,
+    /// The tab of its section it sits in, where the section has tabs.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tab: String,
+    /// Arch's packages; for a vendor app, what its file needs beside it.
+    #[serde(default)]
     pub packages: Vec<String>,
+    /// The vendor lane's recipe (ADR 0366): the vendor's own file, pinned
+    /// by SHA-256, downloaded and made a package on the machine.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vendor: Option<vendor::Vendor>,
 }
 
 impl App {
     /// Whether this app installs on a machine of `arch`.
     pub fn offered_on(&self, arch: Arch) -> bool {
-        self.arch.is_empty() || self.arch.iter().any(|a| a == arch.name())
+        (self.arch.is_empty() || self.arch.iter().any(|a| a == arch.name()))
+            && self.vendor.as_ref().is_none_or(|v| v.file(arch).is_some())
+    }
+
+    /// Every package it is on the machine: its packages and, for a vendor
+    /// app, the package its file became.
+    pub fn owned(&self) -> Vec<String> {
+        let mut all = self.packages.clone();
+        if self.vendor.is_some() {
+            all.push(vendor::package_name(&self.id));
+        }
+        all
     }
 
     /// Whether it takes a [multilib] package: a need (drivers32, vulkan32),
@@ -232,7 +264,33 @@ impl Catalog {
                     a.id
                 ));
             }
-            if a.packages.is_empty() {
+            let sec = c.sections.iter().find(|s| s.id == a.section);
+            match sec {
+                Some(s) if !s.tabs.is_empty() => {
+                    if !s.tabs.iter().any(|t| t.id == a.tab) {
+                        return Err(format!(
+                            "apps.json: {} is in no tab of {} (\"{}\")",
+                            a.id, s.id, a.tab
+                        ));
+                    }
+                }
+                _ if !a.tab.is_empty() => {
+                    return Err(format!("apps.json: {}: {} has no tabs", a.id, a.section));
+                }
+                _ => {}
+            }
+            if let Some(v) = &a.vendor {
+                v.check(&a.id)?;
+                if let Some(p) = v.depends.iter().find(|p| !valid_name(p)) {
+                    return Err(format!("apps.json: {}: \"{p}\" is no package name", a.id));
+                }
+                if a.runs_32_bit() {
+                    return Err(format!(
+                        "apps.json: {}: a vendor app runs no 32-bit programs",
+                        a.id
+                    ));
+                }
+            } else if a.packages.is_empty() {
                 return Err(format!("apps.json: {} has no packages", a.id));
             }
             for p in &a.packages {
@@ -271,7 +329,7 @@ impl Catalog {
 
 /// An app is installed when every one of its packages is.
 pub fn is_installed(app: &App, have: &BTreeSet<String>) -> bool {
-    app.packages.iter().all(|p| have.contains(p))
+    app.owned().iter().all(|p| have.contains(p))
 }
 
 /// What `add` does: packages to take out first (Podman's `docker` when
@@ -282,6 +340,9 @@ pub struct AddPlan {
     pub remove_first: Vec<String>,
     pub install: Vec<String>,
     pub docker: bool,
+    /// Vendor apps to make from their vendor's file after `install`
+    /// (ADR 0366), by id.
+    pub vendor: Vec<String>,
 }
 
 pub fn plan_add(
@@ -317,7 +378,14 @@ pub fn plan_add(
             return Err(why);
         }
     }
+    let mut from_vendor = Vec::new();
     for a in wanted {
+        if a.vendor.is_some()
+            && !have.contains(&vendor::package_name(&a.id))
+            && !from_vendor.contains(&a.id)
+        {
+            from_vendor.push(a.id.clone());
+        }
         docker |= a.packages.iter().any(|p| p == "docker");
         for p in &a.packages {
             if !have.contains(p) && !install.contains(p) {
@@ -334,6 +402,7 @@ pub fn plan_add(
         remove_first,
         install,
         docker,
+        vendor: from_vendor,
     })
 }
 
@@ -350,19 +419,15 @@ pub fn plan_remove(
     for id in ids {
         c.find(id)?;
     }
-    let kept: BTreeSet<&str> = c
+    let kept: BTreeSet<String> = c
         .apps
         .iter()
         .filter(|a| !ids.contains(&a.id) && is_installed(a, have))
-        .flat_map(|a| a.packages.iter().map(String::as_str))
+        .flat_map(App::owned)
         .collect();
     for id in ids {
-        for p in &c.find(id)?.packages {
-            if have.contains(p)
-                && !kept.contains(p.as_str())
-                && !base.contains(p)
-                && !gone.contains(p)
-            {
+        for p in &c.find(id)?.owned() {
+            if have.contains(p) && !kept.contains(p) && !base.contains(p) && !gone.contains(p) {
                 gone.push(p.clone());
             }
         }
@@ -471,7 +536,11 @@ pub fn list(json: bool) -> ExitCode {
                     .iter()
                     .filter(|p| !have.contains(*p))
                     .map(|p| mib.get(p).copied().unwrap_or(0.0))
-                    .sum()
+                    .sum::<f64>()
+                    + a.vendor
+                        .as_ref()
+                        .and_then(|v| v.file(Arch::HOST))
+                        .map_or(0.0, |f| f64::from(f.mb))
             };
             Row {
                 app: a,
@@ -576,6 +645,21 @@ pub fn add(ids: &[String]) -> ExitCode {
         let code = crate::sys_cmds::update(false, true, None, plan.install.clone(), false);
         if !crate::sys_cmds::kept(code) {
             return code;
+        }
+    }
+    for id in &plan.vendor {
+        let Ok(app) = c.find(id) else { continue };
+        let Some(recipe) = &app.vendor else { continue };
+        let machine = Machine::system();
+        // Under the update lock, as `apps remove`: no update, undo or
+        // rollback runs beside pacman -U (ADR 0366).
+        let _lock = match update::lock_for_change(&machine) {
+            Ok(l) => l,
+            Err(e) => return crate::sys_cmds::fail(&e),
+        };
+        if let Err(e) = vendor::install_on(&machine, &app.id, &app.title, recipe) {
+            tell!("{e}");
+            return ExitCode::from(crate::EXIT_FAILED);
         }
     }
     if plan.docker {
@@ -937,18 +1021,51 @@ mod tests {
     fn ai_has_a_terminal_tab_and_an_apps_tab() {
         let c = Catalog::parse(CATALOG).expect("apps.json");
         let ai = c.sections.iter().find(|s| s.id == "ai").expect("ai");
-        let tabs: Vec<(&str, &str)> = ai.tabs.iter().map(|t| (t.id.as_str(), t.title.as_str())).collect();
+        let tabs: Vec<(&str, &str)> = ai
+            .tabs
+            .iter()
+            .map(|t| (t.id.as_str(), t.title.as_str()))
+            .collect();
         assert_eq!(tabs, [("terminal", "Terminal"), ("apps", "Apps")]);
         let in_tab = |t: &str| -> Vec<&str> {
-            c.apps.iter().filter(|a| a.section == "ai" && a.tab == t).map(|a| a.id.as_str()).collect()
+            c.apps
+                .iter()
+                .filter(|a| a.section == "ai" && a.tab == t)
+                .map(|a| a.id.as_str())
+                .collect()
         };
         assert_eq!(
             in_tab("terminal"),
-            ["claude-code", "codex", "gemini-cli", "opencode", "qwen-code", "copilot-cli", "cursor-cli"]
+            [
+                "claude-code",
+                "codex",
+                "gemini-cli",
+                "opencode",
+                "qwen-code",
+                "copilot-cli",
+                "cursor-cli"
+            ]
         );
-        assert_eq!(in_tab("apps"), ["claude-desktop", "lm-studio", "ollama", "opencode-desktop"]);
-        let vendor: Vec<&str> = c.apps.iter().filter(|a| a.vendor.is_some()).map(|a| a.id.as_str()).collect();
-        assert_eq!(vendor, ["claude-code", "copilot-cli", "cursor-cli", "claude-desktop", "lm-studio"]);
+        assert_eq!(
+            in_tab("apps"),
+            ["claude-desktop", "lm-studio", "ollama", "opencode-desktop"]
+        );
+        let vendor: Vec<&str> = c
+            .apps
+            .iter()
+            .filter(|a| a.vendor.is_some())
+            .map(|a| a.id.as_str())
+            .collect();
+        assert_eq!(
+            vendor,
+            [
+                "claude-code",
+                "copilot-cli",
+                "cursor-cli",
+                "claude-desktop",
+                "lm-studio"
+            ]
+        );
         let codex = c.find("codex").expect("codex");
         assert_eq!(codex.packages, ids(&["openai-codex"]));
         // A tab outside its section's, or a section without tabs, refused.
@@ -968,7 +1085,8 @@ mod tests {
         assert!(!is_installed(lms, &set(&["squashfs-tools"])));
         let have = set(&["squashfs-tools", "simurvan-vendor-lm-studio"]);
         assert!(is_installed(lms, &have));
-        assert!(plan_add(&c, &ids(&["lm-studio"]), &have, Arch::X86_64).expect("plan").vendor.is_empty());
+        let again = plan_add(&c, &ids(&["lm-studio"]), &have, Arch::X86_64).expect("plan");
+        assert_eq!(again.vendor, Vec::<String>::new());
         let gone = plan_remove(&c, &ids(&["lm-studio"]), &have, &BTreeSet::new()).expect("plan");
         assert_eq!(gone, ids(&["squashfs-tools", "simurvan-vendor-lm-studio"]));
         // Offered on an arch only where the vendor ships a file for it.
@@ -978,7 +1096,11 @@ mod tests {
                 v.files.remove("aarch64");
             }
         }
-        assert!(one.offered(Arch::Aarch64).iter().all(|a| a.vendor.is_none()));
+        assert!(
+            one.offered(Arch::Aarch64)
+                .iter()
+                .all(|a| a.vendor.is_none())
+        );
         assert!(plan_add(&one, &ids(&["claude-code"]), &set(&[]), Arch::Aarch64).is_err());
         // Every recipe follows the lane's rules.
         for a in c.apps.iter().filter(|a| a.vendor.is_some()) {

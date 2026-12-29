@@ -41,6 +41,23 @@
    "title": "Games",
    "icon": "gamepad-2",
    "apart": true
+  },
+  {
+   "id": "ai",
+   "title": "AI",
+   "icon": "sparkles",
+   "tabs": [
+    {
+     "id": "terminal",
+     "title": "Terminal",
+     "icon": "terminal"
+    },
+    {
+     "id": "apps",
+     "title": "Apps",
+     "icon": "app-window"
+    }
+   ]
   }
  ],
  "apps": [
@@ -700,6 +717,234 @@
    "packages": [
     "goverlay",
     "qt6ct"
+   ]
+  },
+  {
+   "id": "claude-code",
+   "title": "Claude Code",
+   "icon": "mark:claudecode",
+   "section": "ai",
+   "tab": "terminal",
+   "about": "Anthropic's coding agent, downloaded from Anthropic",
+   "packages": [],
+   "vendor": {
+    "version": "2.1.352",
+    "licence": "LicenseRef-Anthropic-Commercial-Terms",
+    "page": "https://code.claude.com/docs/en/setup",
+    "kind": "binary",
+    "files": {
+     "x86_64": {
+      "url": "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.352/linux-x64/claude",
+      "sha256": "8bc94a846d365351c589c3e249b3c15de0f4fa7b17e32b903ad137d9cfdfa2fa",
+      "mb": 306
+     },
+     "aarch64": {
+      "url": "https://storage.googleapis.com/claude-code-dist-86c565f3-f756-42ad-8dfa-d59b1c096819/claude-code-releases/2.1.352/linux-arm64/claude",
+      "sha256": "c8cb45c2b0d99c8ff8c8d5c82bee3164a367da500de74635afb656278edf8588",
+      "mb": 328
+     }
+    },
+    "bin": {
+     "claude": "claude"
+    }
+   }
+  },
+  {
+   "id": "codex",
+   "title": "Codex",
+   "icon": "glyph:prompt",
+   "section": "ai",
+   "tab": "terminal",
+   "about": "OpenAI's coding agent",
+   "packages": [
+    "openai-codex"
+   ]
+  },
+  {
+   "id": "gemini-cli",
+   "title": "Gemini CLI",
+   "icon": "mark:googlegemini",
+   "section": "ai",
+   "tab": "terminal",
+   "about": "Google's coding agent",
+   "packages": [
+    "gemini-cli"
+   ]
+  },
+  {
+   "id": "opencode",
+   "title": "opencode",
+   "icon": "mark:opencode",
+   "section": "ai",
+   "tab": "terminal",
+   "about": "An open coding agent for any model",
+   "packages": [
+    "opencode"
+   ]
+  },
+  {
+   "id": "qwen-code",
+   "title": "Qwen Code",
+   "icon": "mark:qwen",
+   "section": "ai",
+   "tab": "terminal",
+   "about": "Alibaba's coding agent for Qwen models",
+   "packages": [
+    "qwen-code"
+   ]
+  },
+  {
+   "id": "copilot-cli",
+   "title": "Copilot CLI",
+   "icon": "glyph:goggles",
+   "section": "ai",
+   "tab": "terminal",
+   "about": "GitHub Copilot's agent, downloaded from GitHub",
+   "packages": [],
+   "vendor": {
+    "version": "1.0.129",
+    "licence": "LicenseRef-GitHub-Copilot-CLI",
+    "page": "https://github.com/github/copilot-cli",
+    "kind": "tar",
+    "files": {
+     "x86_64": {
+      "url": "https://github.com/github/copilot-cli/releases/download/v1.0.129/copilot-linux-x64.tar.gz",
+      "sha256": "b505a3226876543e5f24a20fe00916b80ece8d349a78e7ab6d37dcb368bddf87",
+      "mb": 180
+     },
+     "aarch64": {
+      "url": "https://github.com/github/copilot-cli/releases/download/v1.0.129/copilot-linux-arm64.tar.gz",
+      "sha256": "cf54443fc1a324fa72eb1a5a94f22f622252b54bf43af7c9d8e892f155ea6701",
+      "mb": 174
+     }
+    },
+    "bin": {
+     "copilot": "copilot"
+    }
+   }
+  },
+  {
+   "id": "cursor-cli",
+   "title": "Cursor CLI",
+   "icon": "mark:cursor",
+   "section": "ai",
+   "tab": "terminal",
+   "about": "Cursor's agent, downloaded from Cursor",
+   "packages": [],
+   "vendor": {
+    "version": "2026.12.23.045d656",
+    "licence": "LicenseRef-Cursor-Terms",
+    "page": "https://cursor.com/cli",
+    "kind": "tar",
+    "files": {
+     "x86_64": {
+      "url": "https://downloads.cursor.com/lab/2026.12.23-045d656/linux/x64/agent-cli-package.tar.gz",
+      "sha256": "a3e30342107d18925ec8f0caaddfdaea187ea05b7d8498259c34e3bbb5635094",
+      "mb": 166
+     },
+     "aarch64": {
+      "url": "https://downloads.cursor.com/lab/2026.12.23-045d656/linux/arm64/agent-cli-package.tar.gz",
+      "sha256": "9e4036633c7f34754a335156876a5bd257c97387e8f2de39277205ecbaaa004d",
+      "mb": 164
+     }
+    },
+    "bin": {
+     "cursor-agent": "dist-package/cursor-agent"
+    }
+   }
+  },
+  {
+   "id": "claude-desktop",
+   "title": "Claude",
+   "icon": "mark:claude",
+   "section": "ai",
+   "tab": "apps",
+   "about": "Anthropic's desktop app: chat, Cowork and Claude Code, downloaded from Anthropic",
+   "packages": [],
+   "vendor": {
+    "version": "20.3155.2",
+    "licence": "LicenseRef-Anthropic-Commercial-Terms",
+    "page": "https://code.claude.com/docs/en/desktop-linux",
+    "kind": "deb",
+    "depends": [
+     "gtk3",
+     "nss",
+     "xdg-utils",
+     "libsecret",
+     "libxtst",
+     "bubblewrap",
+     "socat"
+    ],
+    "files": {
+     "x86_64": {
+      "url": "https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_20.3155.2_amd64.deb",
+      "sha256": "e99991bef3885b50237c0abd65259d2c501f1d4f86638efc708320f0e9dbcdd0",
+      "mb": 182
+     },
+     "aarch64": {
+      "url": "https://downloads.claude.ai/claude-desktop/apt/stable/pool/main/c/claude-desktop/claude-desktop_20.3155.2_arm64.deb",
+      "sha256": "0f4e299dbffd9cec7bc96be3cdfdbe4f0576fa1e24559f30caa27ff7ddb3ce67",
+      "mb": 174
+     }
+    }
+   }
+  },
+  {
+   "id": "lm-studio",
+   "title": "LM Studio",
+   "icon": "mark:lmstudio",
+   "section": "ai",
+   "tab": "apps",
+   "about": "Models on your own machine, downloaded from LM Studio",
+   "packages": [
+    "squashfs-tools"
+   ],
+   "vendor": {
+    "version": "0.4.32.3",
+    "licence": "LicenseRef-LM-Studio-Terms",
+    "page": "https://lmstudio.ai/download",
+    "kind": "appimage",
+    "files": {
+     "x86_64": {
+      "url": "https://installers.lmstudio.ai/linux/x64/0.4.32-3/LM-Studio-0.4.32-3-x64.AppImage",
+      "sha256": "9637162f336c59ed8d242c1eee46bcd22695b9c82540c4d4eefd39e9b17e04a5",
+      "mb": 1093
+     },
+     "aarch64": {
+      "url": "https://installers.lmstudio.ai/linux/arm64/0.4.32-3/LM-Studio-0.4.32-3-arm64.AppImage",
+      "sha256": "7878bfb8577b055fb9d4b83443f098f8065e6c75404e9369b3b858ec1ddd102f",
+      "mb": 1302
+     }
+    },
+    "bin": {
+     "lm-studio": "lm-studio"
+    },
+    "desktop": {
+     "file": "ai.elementlabs.lmstudio.desktop",
+     "icon": "usr/share/icons/hicolor/512x512/apps/lm-studio.png"
+    }
+   }
+  },
+  {
+   "id": "ollama",
+   "title": "Ollama",
+   "icon": "mark:ollama",
+   "section": "ai",
+   "tab": "apps",
+   "about": "Run open models locally, with its server",
+   "packages": [
+    "ollama"
+   ]
+  },
+  {
+   "id": "opencode-desktop",
+   "title": "OpenCode Desktop",
+   "icon": "mark:opencode",
+   "section": "ai",
+   "tab": "apps",
+   "about": "opencode in a window of its own",
+   "packages": [
+    "opencode-desktop"
    ]
   }
  ]

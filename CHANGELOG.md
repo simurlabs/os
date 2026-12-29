@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (AI in Install, and the vendor lane; ADR 0366)
+- Install has an AI section after Games, with two tabs. Terminal: Claude Code, Codex, Gemini CLI, opencode, Qwen Code, Copilot CLI and Cursor CLI. Apps: Claude, LM Studio, Ollama and OpenCode Desktop. Each is one click, with its own mark in one colour; Left and Right step through the tabs.
+- Apps whose licence lets you download and use them but not pass them on (Claude Code, Claude, LM Studio, the Copilot and Cursor CLIs) come straight from their vendor: Simurvan pins the vendor's file by version and SHA-256, downloads and unpacks it without root, refuses a file that does not match, and installs it as a pacman package, so Remove takes every file. Simurvan never hosts these files.
+
 ### Added (Games in Install, and each app's own mark; ADR 0365)
 - Install has a new Games section after a gap below the other sections: Steam, Heroic, Lutris and Prism Launcher; RetroArch, Dolphin, PPSSPP, DeSmuME, mGBA and ScummVM; Wine, MangoHud, GameMode, Gamescope and GOverlay, each one click. The first game that needs them also adds the 32-bit graphics drivers for your graphics, and a line above the list says so.
 - Every app in Install now shows its own mark in one colour, and every row is one line: the mark, the name and Install or ✓ Installed. An installed app is removed from Installed by you.
