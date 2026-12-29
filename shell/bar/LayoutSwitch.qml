@@ -112,12 +112,20 @@ PanelWindow {
                         id: hover
                         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
                         cursorShape: Qt.PointingHandCursor
-                        onPointChanged: if (hovered) Ui.pointerMoved(hover.point.scenePosition)
+                        // A real pointer move takes the light from the keys;
+                        // then what letting go of SUPER applies is what is
+                        // lit. A still pointer under the switch as it opens
+                        // never takes the keys' choice.
+                        onPointChanged: {
+                            if (!hovered)
+                                return;
+                            Ui.pointerMoved(hover.point.scenePosition);
+                            if (!Ui.keysShown && Layouts.lit !== tile.modelData)
+                                Layouts.light(tile.modelData);
+                        }
                         onHoveredChanged: {
                             if (hovered) {
                                 win.pointed = tile.modelData;
-                                // What letting go of SUPER applies is what is lit.
-                                Layouts.light(tile.modelData);
                             }
                             else if (win.pointed === tile.modelData)
                                 win.pointed = "";
