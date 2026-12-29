@@ -580,19 +580,18 @@ Item {
         }
         // The list could not be read: said, never "Reading" forever, and
         // Try again reads it again, by keyboard.
-        // ADR 0367: a page closed while its service still answers (the
-        // list read again, the sheet put away) says nothing: work it puts
-        // off to after this frame dies with it. Qt.callLater ran that work
-        // on a page already gone ("TypeError: Property 'indexOf' of object
-        // DefaultsView ... is not a function" in CI).
+        // ADR 0367: a page closed in the same frame as work it put off to
+        // after the frame (the keys put back after a choice, the sheet's
+        // way back to its row) says nothing: that work dies with it.
+        // Qt.callLater ran it on a page already gone ("TypeError: Property
+        // 'indexOf' of object DefaultsView ... is not a function" in CI on
+        // Qt 6.10, where a page's functions go the moment it is unloaded).
         function test_9z_a_closed_page_says_nothing() {
             failOnWarning(/TypeError|ReferenceError/);
             defaultsLoader.active = true;
             tryVerify(() => defaultsLoader.item !== null);
-            const d = defaultsLoader.item;
+            defaultsLoader.item.choose("browser", "b.desktop");
             defaultsLoader.active = false;
-            Defaults.rows = Defaults.rows.slice();
-            d.choose("browser", "b.desktop");
             wait(50);
             Defaults.chosen = [];
             installLoader.active = true;
