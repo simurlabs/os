@@ -11,11 +11,16 @@
 //! skipped; a database that does not read is an error for that database
 //! alone, so one damaged repository never hides the others.
 use crate::repo::{Pkg, graphical};
-use std::io::Read as _;
+use std::io::Read;
 use std::path::Path;
 
 /// Where pacman keeps the synced databases.
 pub const SYNC_DIR: &str = "var/lib/pacman/sync";
+
+/// The most a database may unpack to: Arch's biggest (extra) is tens of
+/// MB unpacked, so this leaves room while a crafted frame cannot take the
+/// machine's memory.
+pub const MAX_UNPACKED: u64 = 1 << 30;
 
 /// The archive inside `raw`: gzip and zstd are unpacked, a plain tar is
 /// taken as it is. xz and bzip2, which `repo-add` can also write, are
@@ -23,33 +28,50 @@ pub const SYNC_DIR: &str = "var/lib/pacman/sync";
 ///
 /// # Errors
 ///
-/// When the compression is unknown or does not unpack.
+/// When the compression is unknown, does not unpack, or unpacks past
+/// [`MAX_UNPACKED`].
 pub fn unpack(raw: &[u8]) -> Result<Vec<u8>, String> {
-    let mut out = Vec::new();
-    match raw {
-        [0x1f, 0x8b, ..] => {
-            flate2::read::MultiGzDecoder::new(raw)
-                .read_to_end(&mut out)
-                .map_err(|e| format!("gzip: {e}"))?;
+    unpack_bounded(raw, MAX_UNPACKED)
+}
+
+/// [`unpack`] with at most `max` bytes unpacked: past it, an error, the
+/// rest never read.
+///
+/// # Errors
+///
+/// As [`unpack`].
+pub fn unpack_bounded(raw: &[u8], max: u64) -> Result<Vec<u8>, String> {
+    fn bounded(r: impl Read, max: u64, what: &str) -> Result<Vec<u8>, String> {
+        let mut out = Vec::new();
+        r.take(max.saturating_add(1))
+            .read_to_end(&mut out)
+            .map_err(|e| format!("{what}: {e}"))?;
+        if out.len() as u64 > max {
+            return Err(format!("{what}: unpacks bigger than {max} bytes"));
         }
+        Ok(out)
+    }
+    match raw {
+        [0x1f, 0x8b, ..] => bounded(flate2::read::MultiGzDecoder::new(raw), max, "gzip"),
         [0x28, 0xb5, 0x2f, 0xfd, ..] => {
-            ruzstd::decoding::StreamingDecoder::new(raw)
-                .map_err(|e| format!("zstd: {e}"))?
-                .read_to_end(&mut out)
-                .map_err(|e| format!("zstd: {e}"))?;
+            let d =
+                ruzstd::decoding::StreamingDecoder::new(raw).map_err(|e| format!("zstd: {e}"))?;
+            bounded(d, max, "zstd")
         }
         [0xfd, b'7', b'z', b'X', b'Z', 0, ..] => {
-            return Err("compressed with xz, which this reader does not take".into());
+            Err("compressed with xz, which this reader does not take".into())
         }
         [b'B', b'Z', b'h', ..] => {
-            return Err("compressed with bzip2, which this reader does not take".into());
+            Err("compressed with bzip2, which this reader does not take".into())
         }
         _ if raw.len() >= 512 && raw.get(257..262) == Some(b"ustar".as_slice()) => {
-            out.extend_from_slice(raw);
+            if raw.len() as u64 > max {
+                return Err(format!("tar: bigger than {max} bytes"));
+            }
+            Ok(raw.to_vec())
         }
-        _ => return Err("not a pacman database (no known compression, no tar)".into()),
+        _ => Err("not a pacman database (no known compression, no tar)".into()),
     }
-    Ok(out)
 }
 
 /// A header field: the text up to its first NUL.
@@ -479,7 +501,7 @@ pub mod tests {
             assert!(e.contains("bigger than"), "{e}");
             assert_eq!(unpack_bounded(&raw, 4 << 20).unwrap().len(), big.len());
         }
-        assert!(MAX_UNPACKED >= 1 << 30, "real databases fit");
+        const { assert!(MAX_UNPACKED >= 1 << 30, "real databases fit") };
     }
 
     #[test]

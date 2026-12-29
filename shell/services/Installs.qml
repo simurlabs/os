@@ -65,7 +65,13 @@ Singleton {
     // shown. Each one's text ("" when it does not read) and whether it
     // has answered since wanted.
     readonly property string systemList: "/var/cache/simurvan/packages.list"
-    readonly property string userList: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/simurvan/packages.list"
+    // Where the CLI writes it: XDG_CACHE_HOME only when absolute, else
+    // HOME/.cache (repo.rs cache_path).
+    readonly property string cacheHome: {
+        const x = Quickshell.env("XDG_CACHE_HOME") || "";
+        return x.startsWith("/") ? x : (Quickshell.env("HOME") || "") + "/.cache";
+    }
+    readonly property string userList: root.cacheHome + "/simurvan/packages.list"
     property string systemText: ""
     property string userText: ""
     property bool systemRead: false

@@ -212,6 +212,8 @@ FocusScope {
     }
     function actionText(r) {
         const busy = Installs.job !== null && Installs.job.id === root.rowId(r);
+        if (r.kind === "switch")
+            return busy ? "Turning on" : "Turn on";
         if (busy)
             return Installs.job.verb === "add" ? "Installing" : "Removing";
         if (r.kind === "app")
@@ -220,8 +222,6 @@ FocusScope {
             return r.pkg.installed ? "Remove" : "Install";
         if (r.kind === "plain")
             return r.pkg.installed ? "Installed" : "Install";
-        if (r.kind === "switch")
-            return busy ? "Turning on" : "Turn on";
         return "Remove";
     }
     function rowId(r) {

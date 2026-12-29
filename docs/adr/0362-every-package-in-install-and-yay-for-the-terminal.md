@@ -30,8 +30,10 @@ every package could be read from without starting a program.
    as `repo-add` can, or plain (xz and bzip2 are refused by name), with
    one `NAME-VERSION/desc` per package. From a `desc` it takes the name,
    version, description, both sizes and the dependencies (the graphical
-   mark). A database that does not read is said and skipped; the others
-   still read. No tar or pacman library: a small ustar reader with GNU
+   mark). A database that does not read is said and skipped (by the
+   index and by a search that reads the databases itself); the others
+   still read. A database unpacks to at most 1 GiB (Arch's biggest is
+   tens of MB): past it, it is said, never read into memory whole. No tar or pacman library: a small ustar reader with GNU
    long names and pax paths, `flate2` and `ruzstd` (pure Rust).
    Measured on Arch's core, extra and multilib of 2026-12-29 (15,849
    packages, release build, 2-CPU sandbox): about 135 ms to read all
@@ -46,7 +48,8 @@ every package could be read from without starting a program.
    `NAME TAB REPO TAB INSTALLED TAB ICON`, the icon key empty for the one
    shared package glyph (curated marks fill it in the next part). Each is
    written whole (a file of its own beside it, renamed over it), mode
-   0644, and only when what it was made from changed: a package installed
+   0644, in `/var/cache/simurvan` opened to 0755 whatever the hook's
+   umask, and only when what it was made from changed: a package installed
    or removed writes the list again from the index, a sync reads the
    databases.
 3. **A pacman hook, never in the way.** `93-simurvan-packages-index.hook`

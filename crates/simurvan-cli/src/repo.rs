@@ -310,6 +310,21 @@ pub fn cache_path() -> Option<PathBuf> {
 /// The machine's own index and the Install page's list (ADR 0362), made
 /// by the pacman hook after every transaction, readable by every account.
 pub const SYSTEM_INDEX: &str = "var/cache/simurvan/packages.tsv";
+/// The machine's cache folder ([`SYSTEM_INDEX`]'s), made if missing and
+/// opened to 0755 whatever the umask, so every account reads the files
+/// in it; an account's own cache folder is never touched.
+///
+/// # Errors
+///
+/// It could not be made or opened.
+pub fn machine_cache_dir(root: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = root.join("var/cache/simurvan");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755))
+        .map_err(|e| format!("{}: {e}", dir.display()))
+}
+
 /// The Install page's list: every package A to Z, once, with its
 /// repository and whether it is installed.
 pub const SYSTEM_LIST: &str = "var/cache/simurvan/packages.list";
@@ -490,6 +505,16 @@ pub enum Index {
 /// and kept in `cache` (a cache that cannot be written is only slower).
 /// A database that does not read leaves only its own packages out.
 pub fn index<E: Exec>(m: &Machine<E>, cache: Option<&Path>) -> Index {
+    index_with(m, cache, &mut |w| tell!("warning: {w}"))
+}
+
+/// [`index`], each database that does not read said through `warn`
+/// (its packages left out, the others' kept), as [`make`] says them.
+pub fn index_with<E: Exec>(
+    m: &Machine<E>,
+    cache: Option<&Path>,
+    warn: &mut dyn FnMut(String),
+) -> Index {
     let Some(sig) = signature(&m.root) else {
         return Index::NoDb;
     };
@@ -501,7 +526,10 @@ pub fn index<E: Exec>(m: &Machine<E>, cache: Option<&Path>) -> Index {
             return Index::Ready(pkgs);
         }
     }
-    let (pkgs, _bad) = crate::syncdb::read_all(&m.root);
+    let (pkgs, bad) = crate::syncdb::read_all(&m.root);
+    for b in bad {
+        warn(b);
+    }
     if let Some(c) = cache {
         let _ = write_whole(c, &index_text(&sig, &pkgs));
     }
@@ -1131,6 +1159,12 @@ pub fn index_cmd(system: bool) -> ExitCode {
         if !m.is_root() {
             tell!("error: the machine's package index needs root (the pacman hook runs it)");
             return ExitCode::from(crate::EXIT_USAGE);
+        }
+        // Open to every account whatever the hook's umask: the files
+        // alone being 0644 would not let them in.
+        if let Err(e) = machine_cache_dir(&m.root) {
+            tell!("{e}");
+            return ExitCode::from(crate::EXIT_FAILED);
         }
         (m.root.join(SYSTEM_INDEX), m.root.join(SYSTEM_LIST))
     } else {

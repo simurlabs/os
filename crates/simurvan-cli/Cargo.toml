@@ -40,7 +40,7 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 # pacman's synced databases read directly (ADR 0362): gzip as Arch's
 # repositories write them, zstd as repo-add can; both pure Rust.
 flate2 = "1"
-ruzstd = "0.8"
+ruzstd = "0.9.1"
 
 [dev-dependencies]
 tempfile.workspace = true
