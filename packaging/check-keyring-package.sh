@@ -11,7 +11,7 @@
 # files: simurvan-trusted listing exactly REPO_TRUSTED_FPRS (`FPR:4:`),
 # simurvan-revoked exactly REPO_REVOKED_FPRS, simurvan.gpg exactly the keys
 # of simurvan.asc (the same bytes as gpg exports them from this checkout),
-# and simurvan.expires a time or `never`. Needs tar with zstd, gpg, cmp.
+# and simurvan.expires a time or `never`. Needs python3, tar, zstd, gpg, cmp.
 set -Eeuo pipefail
 shopt -s inherit_errexit
 
@@ -30,16 +30,53 @@ want=simurvan-keyring-$ver-any.pkg.tar.zst
 work=$(mktemp -d)
 trap 'gpgconf --homedir "$work/a" --kill all 2>/dev/null; gpgconf --homedir "$work/b" --kill all 2>/dev/null; rm -rf -- "$work"' EXIT
 
-# Every member, by type and name, before anything is extracted.
+# makepkg writes these short paths as plain ustar headers. Reject extensions
+# before parsing members: pacman must not see overriding paths or attributes.
 K=usr/share/pacman/keyrings
-listing=$(tar -I zstd -tvf "$pkg") || die "$pkg: not a zstd tar archive"
-files=$(awk '{ print substr($1, 1, 1) " " $NF }' <<<"$listing" | sed 's|/$||' | sort)
-expected=$(printf '%s\n' "- .BUILDINFO" "- .INSTALL" "- .MTREE" "- .PKGINFO" \
-    "d usr" "d usr/share" "d usr/share/pacman" "d $K" \
-    "- $K/simurvan-revoked" "- $K/simurvan-trusted" "- $K/simurvan.expires" "- $K/simurvan.gpg" | sort)
-[[ $files == "$expected" ]] || die "$want holds other files than the keyring's: $(diff <(printf '%s\n' "$expected") <(printf '%s\n' "$files") | sed -n 's/^[<>] //p' | tr '\n' ',' | sed 's/,$//')"
+zstd -dc -- "$pkg" >"$work/archive" || die "$want: not a zstd archive"
+python3 - "$work/archive" "$K" <<'PYTHON' || die "$want: invalid keyring archive"
+import sys
+import tarfile
+
+archive, keyrings = sys.argv[1:]
+directories = ("usr", "usr/share", "usr/share/pacman", keyrings)
+files = (".BUILDINFO", ".INSTALL", ".MTREE", ".PKGINFO")
+files += tuple(f"{keyrings}/{name}" for name in (
+    "simurvan-revoked", "simurvan-trusted", "simurvan.expires", "simurvan.gpg",
+))
+expected = {name: (tarfile.DIRTYPE, 0o755) for name in directories}
+expected.update({name: (tarfile.REGTYPE, 0o644) for name in files})
+
+block = tarfile.BLOCKSIZE
+end = bytes(block)
+with open(archive, "rb") as stream:
+    while (header := stream.read(block)) != end:
+        if (header[257:265] != b"ustar\0" b"00"
+                or header[156:157] not in (tarfile.REGTYPE, tarfile.DIRTYPE)
+                or any(header[345:500])):
+            sys.exit("expected a plain ustar file or directory")
+        try:
+            member = tarfile.TarInfo.frombuf(header, "ascii", "strict")
+        except (tarfile.HeaderError, UnicodeError):
+            sys.exit("invalid ustar header")
+        name = member.name
+        raw_name = header[:100].split(b"\0", 1)[0].decode("ascii")
+        names = (name, name + "/") if member.type == tarfile.DIRTYPE else (name,)
+        if raw_name not in names or expected.pop(name, None) != (member.type, member.mode):
+            sys.exit(f"unexpected member, type or mode: {raw_name!r}")
+        if (member.uid != 0 or member.gid != 0
+                or member.uname not in ("root", "") or member.gname not in ("root", "")
+                or member.linkname or member.size < 0
+                or (member.type == tarfile.DIRTYPE and member.size != 0)):
+            sys.exit(f"unexpected ownership or attributes: {name!r}")
+        stream.seek((member.size + block - 1) // block * block, 1)
+    if stream.read(block) != end or any(any(chunk) for chunk in iter(lambda: stream.read(65536), b"")):
+        sys.exit("invalid end of tar archive")
+if expected:
+    sys.exit(f"missing keyring members: {', '.join(expected)}")
+PYTHON
 mkdir -p "$work/x"
-tar -I zstd -xf "$pkg" -C "$work/x" --no-same-owner --no-same-permissions
+tar -xf "$work/archive" -C "$work/x" --no-same-owner --no-same-permissions
 
 info() { sed -n "s/^$1 = //p" "$work/x/.PKGINFO"; }
 [[ $(info pkgname) == simurvan-keyring && $(info pkgver) == "$ver" && $(info arch) == any ]] ||

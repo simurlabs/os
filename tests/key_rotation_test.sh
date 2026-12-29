@@ -27,7 +27,7 @@
 #   new key) then makes it refuse the old key's;
 # - key-transition.sh refuses once REPO_KEY_STAGE=new, and a keyring in
 #   candidates whose .sig is by an expired key of the old key.
-# Needs bash, gpg (gpgv when there), tar with zstd. pacman-key's own --populate is
+# Needs bash, gpg (gpgv when there), GNU tar, zstd and python3. pacman-key's own --populate is
 # not run here (it needs a pacman install); tests/package_test.sh checks
 # the installed keyring on a built system.
 set -uo pipefail
@@ -102,6 +102,7 @@ fi
 package() (
     # shellcheck source=../packaging/simurvan-keyring/PKGBUILD
     source "$1/simurvan-keyring/PKGBUILD"
+    umask 022 # match makepkg
     rm -rf -- "$1/pkg"
     mkdir -p -- "$1/pkg"
     startdir=$1/simurvan-keyring pkgdir=$1/pkg package
@@ -131,19 +132,34 @@ check "simurvan.expires is the earliest of the trusted keys' signing" bash -c "
     [[ \$(cat '$T/pkg/$KR/simurvan.expires') == \"\$want\" ]]"
 
 # A package file as makepkg lays it out, from DIR/pkg.
-pack() { # pack DIR OUT
-    local d=$1/pkg v
+pack() { # pack DIR OUT [tar options]
+    local d=$1/pkg out=$2 v
     v=$(bash -c '. "$1"; printf "%s-%s" "$pkgver" "$pkgrel"' _ "$1/simurvan-keyring/PKGBUILD")
     printf 'pkgname = simurvan-keyring\npkgver = %s\narch = any\n' "$v" >"$d/.PKGINFO"
     printf 'format = 2\n' >"$d/.BUILDINFO"
     printf 'x\n' >"$d/.MTREE"
     cp -- "$1/simurvan-keyring/simurvan-keyring.install" "$d/.INSTALL"
-    tar -C "$d" -I zstd -cf "$2/simurvan-keyring-$v-any.pkg.tar.zst" .BUILDINFO .INSTALL .MTREE .PKGINFO usr
-    printf '%s\n' "$2/simurvan-keyring-$v-any.pkg.tar.zst"
+    shift 2
+    chmod 644 "$d"/.{PKGINFO,BUILDINFO,MTREE,INSTALL} || return
+    tar -C "$d" --format=ustar --owner=root:0 --group=root:0 "$@" \
+        -I zstd -cf "$out/simurvan-keyring-$v-any.pkg.tar.zst" .BUILDINFO .INSTALL .MTREE .PKGINFO usr || return
+    printf '%s\n' "$out/simurvan-keyring-$v-any.pkg.tar.zst"
 }
 mkdir -p "$W/out"
 PKG=$(pack "$T" "$W/out")
 check "check-keyring-package.sh takes this checkout's keyring" bash "$T/check-keyring-package.sh" "$PKG"
+# The package makepkg itself writes (plain ustar, root, 0644/0755) passes
+# too. makepkg refuses root and is not on every runner, so this runs only
+# where it can.
+if ((EUID != 0)) && command -v makepkg >/dev/null && command -v fakeroot >/dev/null; then
+    rm -rf -- "$W/mk" && mkdir -p "$W/mk/out" && cp -r -- "$T/simurvan-keyring" "$T/repo.conf" "$T/check-keyring-package.sh" "$W/mk/"
+    check "check-keyring-package.sh takes the keyring makepkg builds" bash -c "
+        cd '$W/mk/simurvan-keyring' &&
+        PKGEXT=.pkg.tar.zst PKGDEST='$W/mk/out' SRCDEST='$W/mk/src' BUILDDIR='$W/mk/build' makepkg -f --nodeps --skipinteg >/dev/null 2>&1 &&
+        bash '$W/mk/check-keyring-package.sh' '$W/mk/out/$(basename -- "$PKG")'"
+else
+    echo "skip: the keyring makepkg builds (needs makepkg and fakeroot, not root)"
+fi
 # tampered NAME CMD: a copy of the package's tree changed by CMD (run in
 # the tree), packed again: refused.
 tampered() {
@@ -153,7 +169,7 @@ tampered() {
     package "$d" >/dev/null 2>&1 || return 1
     (cd -- "$d/pkg" && eval "$*") || return 1
     mkdir -p "$d/out"
-    p=$(pack "$d" "$d/out")
+    p=$(pack "$d" "$d/out") || return 1
     ! bash "$T/check-keyring-package.sh" "$p"
 }
 gpg_() { GNUPGHOME=$W/gx gpg --batch --quiet "$@" 2>/dev/null; }
@@ -165,11 +181,77 @@ check "... refuses one that trusts another key" tampered trust "printf '%s:4:\n'
 check "... refuses one that drops a trusted key" tampered drop "sed -i 1d $KR/simurvan-trusted"
 check "... refuses one with another revoked list" tampered revoke "printf '%s\n' $REPO_KEY_FPR >$KR/simurvan-revoked"
 check "... refuses one with another file" tampered extra "printf x >$KR/extra"
+check "... refuses executable keyring data" tampered mode "chmod 755 $KR/simurvan.expires"
+check "... refuses special permission bits" tampered special "chmod 4644 $KR/simurvan.expires"
+check "... refuses a writable directory" tampered directory "chmod 777 $KR"
+reject_archive() {
+    local reason=$1 dir=$2 pkg message
+    shift 2
+    mkdir -p "$W/$dir" || return 1
+    pkg=$(pack "$T" "$W/$dir" "$@") || return 1
+    if message=$(bash "$T/check-keyring-package.sh" "$pkg" 2>&1); then return 1; fi
+    [[ $message == *"$reason"* ]]
+}
+check "... refuses a non-root owner" reject_archive 'unexpected ownership' owner --owner=123
+check "... refuses a whitespace-bearing member name" reject_archive 'unexpected member' name --transform='s/^\.BUILDINFO$/.BUILDINFO notes/'
+check "... refuses archive extensions" reject_archive 'plain ustar' pax --format=pax
+check "... refuses a group other than root" reject_archive 'unexpected ownership' group --group=123
+check "... refuses a world-writable trusted list (#42)" tampered writable "chmod 666 $KR/simurvan-trusted"
+# mangled NAME MODE REASON: this checkout's package with its tar stream
+# changed by MODE (below), refused with REASON. The names are ones GNU tar
+# -tv listed as the expected member (its last field) before #18.
+mangled() {
+    local d=$W/m-$1 out
+    mkdir -p "$d" || return 1
+    out=$d/$(basename -- "$PKG")
+    zstd -dcq -- "$PKG" | python3 -c '
+import io, sys, tarfile
+mode, data = sys.argv[1], sys.stdin.buffer.read()
+B, end = tarfile.BLOCKSIZE, 0
+while data[end:end + B] != bytes(B):  # the end blocks follow the last member
+    end += B + -(-tarfile.TarInfo.frombuf(data[end:end + B], "ascii", "strict").size // B) * B
+def rebuild(edit):
+    src, out = tarfile.open(fileobj=io.BytesIO(data)), io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w", format=tarfile.USTAR_FORMAT) as dst:
+        for m in src.getmembers():
+            edit(m)
+            dst.addfile(m, src.extractfile(m) if m.isfile() else None)
+    return out.getvalue()
+def rename(old, new, mode=None):
+    def edit(m):
+        if m.name == old:
+            m.name = new
+            m.mode = m.mode if mode is None else mode
+    return edit
+if mode == "generator":   # a setuid systemd generator listed as .BUILDINFO
+    out = rebuild(rename(".BUILDINFO", "usr/lib/systemd/system-generators/x .BUILDINFO", 0o4755))
+elif mode == "newline":
+    out = rebuild(rename(".MTREE", "x\n.MTREE"))
+elif mode == "duplicate":  # a second .PKGINFO after the first
+    first = data.index(b".PKGINFO\0")
+    size = tarfile.TarInfo.frombuf(data[first:first + B], "ascii", "strict").size
+    out = data[:end] + data[first:first + B + -(-size // B) * B] + data[end:]
+elif mode == "noend":
+    out = data[:end]
+elif mode == "truncated":
+    out = data[:end - B // 2]
+elif mode == "trailing":
+    out = data + b"x" * B
+sys.stdout.buffer.write(out)
+' "$2" | zstd -qf -o "$out" || return 1
+    ! bash "$T/check-keyring-package.sh" "$out" >"$d/err" 2>&1 && grep -qF -- "$3" "$d/err"
+}
+check "... refuses a setuid generator named '... .BUILDINFO' (#18)" mangled generator generator 'unexpected member'
+check "... refuses a member name with a newline (#18)" mangled newline newline 'unexpected member'
+check "... refuses a repeated member" mangled duplicate duplicate 'unexpected member'
+check "... refuses an archive without its end blocks" mangled noend noend 'invalid keyring archive'
+check "... refuses truncated member data" mangled truncated truncated 'invalid keyring archive'
+check "... refuses data after the end blocks" mangled trailing trailing 'invalid keyring archive'
 check "... refuses one with an empty simurvan.expires" tampered expires ": >$KR/simurvan.expires"
 check "... refuses one with another install script" bash -c "
     rm -rf '$W/t-inst' && mkdir -p '$W/t-inst/x' '$W/t-inst/o' && cd '$W/t-inst' &&
-    tar -I zstd -xf '$PKG' -C x && echo 'echo hi' >>x/.INSTALL &&
-    tar -C x -I zstd -cf '$W/t-inst/o/$(basename -- "$PKG")' .BUILDINFO .INSTALL .MTREE .PKGINFO usr &&
+    umask 022 && tar -I zstd -xf '$PKG' -C x && echo 'echo hi' >>x/.INSTALL &&
+    tar -C x --format=ustar --owner=root:0 --group=root:0 -I zstd -cf '$W/t-inst/o/$(basename -- "$PKG")' .BUILDINFO .INSTALL .MTREE .PKGINFO usr &&
     ! bash '$T/check-keyring-package.sh' '$W/t-inst/o/$(basename -- "$PKG")'"
 check "... refuses another version's name" bash -c "cp '$PKG' '$W/out/simurvan-keyring-1-1-any.pkg.tar.zst' && ! bash '$T/check-keyring-package.sh' '$W/out/simurvan-keyring-1-1-any.pkg.tar.zst'"
 
