@@ -52,7 +52,25 @@ pub struct App {
     /// graphics drivers of the machine's own (see `drivers32`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub needs: Vec<String>,
+    /// The machines it is offered on, by pacman's arch name; none named,
+    /// every one. An app that runs 32-bit programs is for `x86_64` only:
+    /// aarch64 has no [multilib] (ADR 0240 decision 3, ADR 0365).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arch: Vec<String>,
     pub packages: Vec<String>,
+}
+
+impl App {
+    /// Whether this app installs on a machine of `arch`.
+    pub fn offered_on(&self, arch: Arch) -> bool {
+        self.arch.is_empty() || self.arch.iter().any(|a| a == arch.name())
+    }
+
+    /// Whether it takes a [multilib] package: drivers32, or a lib32 one.
+    fn runs_32_bit(&self) -> bool {
+        self.needs.iter().any(|n| n == DRIVERS32)
+            || self.packages.iter().any(|p| p.starts_with("lib32-"))
+    }
 }
 
 /// The one need there is: the 32-bit graphics drivers a 32-bit game, or
@@ -77,6 +95,20 @@ const DRIVER_PAIRS: [(&str, &str, &str); 4] = [
 pub struct Drivers32 {
     pub packages: Vec<String>,
     pub graphics: Vec<String>,
+}
+
+/// The 32-bit drivers for the page: those of `drivers32` when one of the
+/// apps offered needs them, else none (an aarch64 machine has no game that
+/// does, ADR 0365).
+pub fn drivers32_for(offered: &[&App], have: &BTreeSet<String>) -> Drivers32 {
+    if offered
+        .iter()
+        .any(|a| a.needs.iter().any(|n| n == DRIVERS32))
+    {
+        drivers32(have)
+    } else {
+        Drivers32::default()
+    }
 }
 
 pub fn drivers32(have: &BTreeSet<String>) -> Drivers32 {
@@ -154,6 +186,22 @@ impl Catalog {
             if let Some(n) = a.needs.iter().find(|n| *n != DRIVERS32) {
                 return Err(format!("apps.json: {}: \"{n}\" is no need", a.id));
             }
+            if let Some(x) = a
+                .arch
+                .iter()
+                .find(|x| ![Arch::X86_64, Arch::Aarch64].iter().any(|m| m.name() == *x))
+            {
+                return Err(format!(
+                    "apps.json: {}: \"{x}\" is no arch Simurvan is built for",
+                    a.id
+                ));
+            }
+            if a.runs_32_bit() && a.arch != [Arch::X86_64.name()] {
+                return Err(format!(
+                    "apps.json: {} runs 32-bit programs, so it is for x86_64 only (\"arch\": [\"x86_64\"])",
+                    a.id
+                ));
+            }
             if a.packages.is_empty() {
                 return Err(format!("apps.json: {} has no packages", a.id));
             }
@@ -176,6 +224,11 @@ impl Catalog {
     pub fn load() -> Result<Self, String> {
         let text = std::fs::read_to_string(SHIPPED).unwrap_or_else(|_| CATALOG.to_owned());
         Self::parse(&text)
+    }
+
+    /// The apps a machine of `arch` is offered, in the list's order.
+    pub fn offered(&self, arch: Arch) -> Vec<&App> {
+        self.apps.iter().filter(|a| a.offered_on(arch)).collect()
     }
 
     fn find(&self, id: &str) -> Result<&App, String> {
@@ -201,14 +254,27 @@ pub struct AddPlan {
     pub docker: bool,
 }
 
-pub fn plan_add(c: &Catalog, ids: &[String], have: &BTreeSet<String>) -> Result<AddPlan, String> {
+pub fn plan_add(
+    c: &Catalog,
+    ids: &[String],
+    have: &BTreeSet<String>,
+    arch: Arch,
+) -> Result<AddPlan, String> {
     let mut install = Vec::new();
     let mut docker = false;
     // The 32-bit drivers first, once, when one of the apps needs them
     // (ADR 0365): the game's own packages then find them there.
     let mut wanted = Vec::new();
     for id in ids {
-        wanted.push(c.find(id)?);
+        let a = c.find(id)?;
+        if !a.offered_on(arch) {
+            return Err(format!(
+                "{id} is not offered on {}: it installs on {} only",
+                arch.name(),
+                a.arch.join(", ")
+            ));
+        }
+        wanted.push(a);
     }
     if wanted
         .iter()
@@ -337,8 +403,9 @@ pub fn list(json: bool) -> ExitCode {
         }
     };
     let have = installed_now();
-    let missing: BTreeSet<&str> = c
-        .apps
+    // Only what installs on this machine (ADR 0365).
+    let offered = c.offered(Arch::HOST);
+    let missing: BTreeSet<&str> = offered
         .iter()
         .flat_map(|a| a.packages.iter())
         .filter(|p| !have.contains(*p))
@@ -358,10 +425,9 @@ pub fn list(json: bool) -> ExitCode {
             .unwrap_or_default()
     };
     let mib = sizes(&si);
-    let rows: Vec<Row> = c
-        .apps
+    let rows: Vec<Row> = offered
         .iter()
-        .map(|a| {
+        .map(|&a| {
             let installed = is_installed(a, &have);
             let size = if installed {
                 0.0
@@ -383,7 +449,7 @@ pub fn list(json: bool) -> ExitCode {
         match serde_json::to_string(&Listing {
             sections: &c.sections,
             apps: rows,
-            drivers32: drivers32(&have),
+            drivers32: drivers32_for(&offered, &have),
         }) {
             Ok(t) => t + "\n",
             Err(e) => {
@@ -447,7 +513,7 @@ pub fn add(ids: &[String]) -> ExitCode {
             return ExitCode::from(crate::EXIT_FAILED);
         }
     };
-    let plan = match plan_add(&c, ids, &installed_now()) {
+    let plan = match plan_add(&c, ids, &installed_now(), Arch::HOST) {
         Ok(p) => p,
         Err(e) => {
             tell!("{e}");
@@ -656,7 +722,10 @@ mod tests {
         }
         let need = one.replace("\"packages\"", "\"needs\":[\"drivers64\"],\"packages\"");
         assert!(Catalog::parse(&with(&need)).unwrap_err().contains("need"));
-        let good = one.replace("\"packages\"", "\"needs\":[\"drivers32\"],\"packages\"");
+        let good = one.replace(
+            "\"packages\"",
+            "\"needs\":[\"drivers32\"],\"arch\":[\"x86_64\"],\"packages\"",
+        );
         assert!(Catalog::parse(&with(&good)).is_ok());
     }
 

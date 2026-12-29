@@ -36,7 +36,12 @@ def points(d):
     i = 0
     cmd = None
     x = y = sx = sy = 0.0
-    cx = cy = None  # last control point, for S and T
+    # The last control point and the kind of curve it belongs to ("C" or
+    # "Q"): S reflects it only after C or S, T only after Q or T; after
+    # anything else the current point is the first control point (SVG 1.1,
+    # 8.3.6 and 8.3.7).
+    cx = cy = None
+    ck = None
     pts = []
     n = 24
 
@@ -53,7 +58,7 @@ def points(d):
             if cmd in "Zz":
                 x, y = sx, sy
                 pts.append((x, y))
-                cx = cy = None
+                cx = cy = ck = None
                 continue
         if cmd is None:
             raise ValueError("path data does not start with a command")
@@ -69,49 +74,49 @@ def points(d):
             ex, ey = num() + ox, num() + oy
             pts.extend(_arc(x, y, rx, ry, rot, large, sweep, ex, ey, n))
             x, y = ex, ey
-            cx = cy = None
+            cx = cy = ck = None
         elif up == "M":
             x, y = num() + ox, num() + oy
             sx, sy = x, y
             pts.append((x, y))
             cmd = "l" if rel else "L"
-            cx = cy = None
+            cx = cy = ck = None
         elif up == "L":
             x, y = num() + ox, num() + oy
             pts.append((x, y))
-            cx = cy = None
+            cx = cy = ck = None
         elif up == "H":
             x = num() + ox
             pts.append((x, y))
-            cx = cy = None
+            cx = cy = ck = None
         elif up == "V":
             y = num() + oy
             pts.append((x, y))
-            cx = cy = None
+            cx = cy = ck = None
         elif up in "CS":
             if up == "C":
                 x1, y1 = num() + ox, num() + oy
             else:
-                x1, y1 = (2 * x - cx, 2 * y - cy) if cx is not None else (x, y)
+                x1, y1 = (2 * x - cx, 2 * y - cy) if ck == "C" else (x, y)
             x2, y2 = num() + ox, num() + oy
             ex, ey = num() + ox, num() + oy
             for k in range(1, n + 1):
                 t = k / n
                 a, b, c, e = (1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t * t, t ** 3
                 pts.append((a * x + b * x1 + c * x2 + e * ex, a * y + b * y1 + c * y2 + e * ey))
-            cx, cy = x2, y2
+            cx, cy, ck = x2, y2, "C"
             x, y = ex, ey
         elif up in "QT":
             if up == "Q":
                 x1, y1 = num() + ox, num() + oy
             else:
-                x1, y1 = (2 * x - cx, 2 * y - cy) if cx is not None else (x, y)
+                x1, y1 = (2 * x - cx, 2 * y - cy) if ck == "Q" else (x, y)
             ex, ey = num() + ox, num() + oy
             for k in range(1, n + 1):
                 t = k / n
                 a, b, c = (1 - t) ** 2, 2 * (1 - t) * t, t * t
                 pts.append((a * x + b * x1 + c * ex, a * y + b * y1 + c * ey))
-            cx, cy = x1, y1
+            cx, cy, ck = x1, y1, "Q"
             x, y = ex, ey
     return pts
 

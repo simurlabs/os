@@ -498,6 +498,9 @@
    "needs": [
     "drivers32"
    ],
+   "arch": [
+    "x86_64"
+   ],
    "packages": [
     "steam"
    ]
@@ -512,6 +515,9 @@
    "needs": [
     "drivers32"
    ],
+   "arch": [
+    "x86_64"
+   ],
    "packages": [
     "heroic-games-launcher"
    ]
@@ -525,6 +531,9 @@
    "about": "Games from every store and runner, set up by community scripts",
    "needs": [
     "drivers32"
+   ],
+   "arch": [
+    "x86_64"
    ],
    "packages": [
     "lutris"
@@ -628,6 +637,9 @@
    "needs": [
     "drivers32"
    ],
+   "arch": [
+    "x86_64"
+   ],
    "packages": [
     "wine",
     "winetricks"
@@ -640,6 +652,9 @@
    "group": "Tools",
    "section": "games",
    "about": "Frame rate, temperatures and load over a game",
+   "arch": [
+    "x86_64"
+   ],
    "packages": [
     "mangohud",
     "lib32-mangohud"
@@ -652,6 +667,9 @@
    "group": "Tools",
    "section": "games",
    "about": "The processor and graphics set for play while a game runs",
+   "arch": [
+    "x86_64"
+   ],
    "packages": [
     "gamemode",
     "lib32-gamemode"

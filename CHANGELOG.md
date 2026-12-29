@@ -9,6 +9,7 @@ versioning: [SemVer](https://semver.org).
 - Install has a new Games section after a gap below the other sections: Steam, Heroic, Lutris and Prism Launcher; RetroArch, Dolphin, PPSSPP, DeSmuME, mGBA and ScummVM; Wine, MangoHud, GameMode, Gamescope and GOverlay, each one click. The first game that needs them also adds the 32-bit graphics drivers for your graphics, and a line above the list says so.
 - Every app in Install now shows its own mark in one colour, and every row is one line: the mark, the name and Install or ✓ Installed. An installed app is removed from Installed by you.
 - Heroic is built by Simurvan from its pinned release and signed into Simurvan's own repository.
+- Steam, Heroic, Lutris, Wine, MangoHud and GameMode are offered on x86_64 machines only, since they need 32-bit packages that ARM machines do not have.
 
 ### Added (every package in Install, and yay for the terminal; ADR 0362)
 - The Install page has a new Packages section, after a gap below the app sections: every package of the official repositories, A to Z, each with one package icon, its name and Install or ✓ Installed. The search field says how many there are ("Search 15,849 packages"), and installing still shows what comes with a package first. On a machine with 32-bit packages turned off, a switch at the top turns them on.

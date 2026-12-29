@@ -100,6 +100,26 @@ one line.
   yet (`lib32-nvidia-580xx-utils`); on such a machine only lib32-mesa is
   added.
 
+## Note (review, 2026-12-29)
+
+- **Games that run 32-bit programs are offered on x86_64 only.** aarch64
+  has no `[multilib]` (ADR 0240 decision 3), and Heroic's recipe is
+  `arch=(x86_64)`. An app in apps.json may carry `"arch"` (pacman's
+  names; none, every machine); `simurvan apps` refuses a list where an
+  app with `drivers32` or a `lib32-` package is not `["x86_64"]` alone,
+  lists only the apps offered on the machine it runs on, sends the
+  32-bit drivers line only when one of those needs it, and refuses to
+  add an app not offered there. `tests/install_games_test.sh` checks that
+  an app built from a recipe of ours that is `arch=(x86_64)` says so.
+- **A wide mark keeps its edges.** A wide drawing is boosted 1.12 times;
+  `Mark` is now as wide as the boosted drawing (`implicitWidth:
+  Math.ceil(size * boost)`), centred on its tile, so the smoothing layer,
+  which draws only inside the item, never cuts it.
+- **tools/marks.py reads mixed curves as SVG does.** It reflects the last
+  control point only for S after C or S and for T after Q or T (SVG 1.1,
+  8.3.6 and 8.3.7); the test measures such paths against their known
+  boxes. No shipped mark changes.
+
 ## Consequences
 
 - Every list row is shorter (48 px, was 60), so a section shows more at

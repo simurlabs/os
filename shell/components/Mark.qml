@@ -24,8 +24,10 @@ Item {
     readonly property real boost: root.boxW > root.boxH * 1.25 ? 1.12 : 1
     readonly property real k: root.size * root.boost / Math.max(root.boxW, root.boxH)
 
-    implicitWidth: size
-    implicitHeight: size
+    // As wide as the drawing: a boosted wide mark is wider than `size`,
+    // and the layer below draws only inside the item.
+    implicitWidth: Math.ceil(root.size * root.boost)
+    implicitHeight: root.size
     // Smooth edges as Icon.qml draws them (ADR 0267).
     layer.enabled: root.m !== null && GraphicsInfo.api !== GraphicsInfo.Software
     layer.samples: 4
