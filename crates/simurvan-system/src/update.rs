@@ -7530,6 +7530,10 @@ mod tests {
     /// `/proc/PID/stat` for a process started at `start` clock ticks, its
     /// name with a space and a parenthesis as a kernel thread's can have.
     fn stat_of(r: &Path, pid: u32, start: u64) {
+        stat_in(r, pid, 'S', start);
+    }
+    /// As [`stat_of`], in the process state `state` (field 3).
+    fn stat_in(r: &Path, pid: u32, state: char, start: u64) {
         let rest = (4..=21)
             .map(|i| i.to_string())
             .collect::<Vec<_>>()
@@ -7537,7 +7541,7 @@ mod tests {
         write(
             r,
             &format!("proc/{pid}/stat"),
-            &format!("{pid} (simurvan (x)) S {rest} {start} 0 0\n"),
+            &format!("{pid} (simurvan (x)) {state} {rest} {start} 0 0\n"),
         );
     }
 
@@ -7630,5 +7634,168 @@ mod tests {
         let line: serde_json::Value =
             serde_json::from_str(&status_json(&status(&m))).expect("json");
         assert_eq!(line, serde_json::json!({ "running": true, "pid": 31337 }));
+    }
+
+    #[test]
+    fn a_killed_owner_its_parent_has_not_reaped_is_not_running() {
+        // Greptile on #426: after SIGKILL the process stays a zombie, its
+        // stat and start time unchanged, until pkexec collects it.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let m = machine(r, Script::default());
+        write(r, "run/simurvan/update-owner", "pid=31337\nstart=99\n");
+        for dead in ['Z', 'X', 'x'] {
+            stat_in(r, 31337, dead, 99);
+            assert_eq!(
+                status(&m),
+                Status {
+                    running: false,
+                    pid: None
+                },
+                "{dead}"
+            );
+        }
+        for alive in ['R', 'S', 'D', 'T'] {
+            stat_in(r, 31337, alive, 99);
+            assert_eq!(
+                status(&m),
+                Status {
+                    running: true,
+                    pid: Some(31337)
+                },
+                "{alive}"
+            );
+        }
+    }
+
+    /// Run by [`the_owner_record_is_readable_by_everyone_under_umask_077`]
+    /// under that umask, never on its own.
+    #[test]
+    #[ignore = "run under umask 077 by the test below"]
+    fn owner_under_umask_077_inner() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let me = std::process::id();
+        stat_of(r, me, 777);
+        write(
+            r,
+            "proc/self/stat",
+            &std::fs::read_to_string(r.join(format!("proc/{me}/stat"))).expect("stat"),
+        );
+        let m = machine(r, Script::default());
+        let held = lock(&m).expect("the lock");
+        let mode = |p: &str| std::fs::metadata(r.join(p)).expect(p).permissions().mode() & 0o777;
+        // Anyone reads the record, and reaches it through its folder; the
+        // lock's own folder stays root's alone.
+        assert_eq!(mode("run/simurvan/update-owner"), 0o644);
+        assert_eq!(mode("run/simurvan") & 0o005, 0o005);
+        assert_eq!(mode("run/simurvan/lock"), 0o700);
+        drop(held);
+    }
+
+    #[test]
+    fn the_owner_record_is_readable_by_everyone_under_umask_077() {
+        // Greptile on #426: an update started under umask 077 left a
+        // record only root could read, so `--status` said not running.
+        let exe = std::env::current_exe().expect("this test");
+        let out = std::process::Command::new("sh")
+            .args([
+                "-c",
+                "umask 077 && exec \"$0\" --ignored --exact update::tests::owner_under_umask_077_inner --test-threads 1",
+            ])
+            .arg(&exe)
+            .output()
+            .expect("the inner test");
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"));
+    }
+
+    /// An update cut off during pacman, its kernel in /boot and pacman's
+    /// lock left; the calls of its undo, as recovery makes them.
+    fn cut_off_in_pacman(r: &Path) -> Script {
+        upgrade_kernel(r.to_owned())();
+        journal_at(r, "version=1\nphase=pacman\npre=60\ndesktop=\n");
+        write(r, "var/lib/pacman/db.lck", "");
+        aged(r, "var/lib/pacman/db.lck", 120);
+        let cp = snap_dbs(r, 60, Some(61));
+        let s = Script::default()
+            .out(&post_as(60, "simurvan update (interrupted)"), "61\n")
+            .effect(
+                "snapper --no-dbus -c root undochange 60..61",
+                undo_kernel(r.to_owned()),
+                Reply::Out(String::new()),
+            )
+            .out(&cp, "");
+        healthy(s, &[])
+    }
+
+    #[test]
+    fn an_undo_that_needs_a_restart_is_asked_for_until_the_restart() {
+        // Greptile on #426: the undo finishes the journal, so a second
+        // press found nothing to settle and updated on a kernel whose
+        // modules are gone.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let s = cut_off_in_pacman(r);
+        // The running kernel's modules went with the undo.
+        write(r, "proc/sys/kernel/osrelease", "6.18.0-arch1-1\n");
+        let m = machine(r, s);
+        let e = run(&m, &opts());
+        assert!(
+            matches!(&e, Err(Error::Busy(why)) if why.contains("Restart the computer")),
+            "{e:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert_eq!(phase(r), "finished");
+        // Pressed again before the restart: asked again, nothing run.
+        let m = machine(r, Script::default());
+        let e = run(&m, &opts());
+        assert!(
+            matches!(&e, Err(Error::Busy(why)) if why.contains("Restart the computer")),
+            "{e:?}"
+        );
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+        // After the restart (/run is empty again) the update goes on.
+        assert!(std::fs::remove_dir_all(r.join("run/simurvan")).is_ok());
+        let m = machine(
+            r,
+            Script::default()
+                .out(DF, "Avail\n53687091200\n")
+                .code(SYNC, 1)
+                .out(NM, "u 1\n"),
+        );
+        assert!(matches!(run(&m, &opts()), Err(Error::Offline(_))));
+    }
+
+    #[test]
+    fn a_settled_update_takes_its_fallback_off_even_when_the_update_stops() {
+        // Greptile on #426: as `recover`, the settle takes the fallback
+        // boot entry off itself; the update's own later disarm never runs
+        // when its sync fails.
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        with_entry(&r);
+        write(&r, "boot/simurvan-fallback/armed", "");
+        journal_at(
+            &r,
+            "version=1\nstarted=1795000000\nphase=verified\npre=7\npost=8\n",
+        );
+        let m = machine(
+            &r,
+            Script::default()
+                .out(DISARM, "")
+                .out(DF, "Avail\n53687091200\n")
+                .code(SYNC, 1)
+                .out(NM, "u 1\n"),
+        );
+        assert!(matches!(run(&m, &opts()), Err(Error::Offline(_))));
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(!fallback::is_armed(&m));
     }
 }
