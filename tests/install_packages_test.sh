@@ -78,10 +78,15 @@ check "docs/CLI.md has a row for apps index --system and apps multilib" bash -c 
 # The shell: the list through a FileView, only once wanted.
 check "Installs reads the machine's list file through a FileView" bash -c '
     grep -q "FileView" "$1" && grep -q "/var/cache/simurvan/packages.list" "$1"' _ "$INSTALLS"
-check "... and the account's own list when the machine's is missing" grep -q '.cache/simurvan/packages.list' "$INSTALLS"
-check "... only once the section or a search wants it (empty path before)" grep -q 'path: root.packagesWanted' "$INSTALLS"
-check "... read again when the file changes and after each job" bash -c '
-    grep -q "watchChanges: true" "$1" && grep -q "onFileChanged" "$1" && grep -q "packageFile.reload()" "$1"' _ "$INSTALLS"
+check "... and the account's own list beside it" grep -q '.cache/simurvan/packages.list' "$INSTALLS"
+check "... both read, the newer by the made-at time in its head shows" bash -c '
+    grep -q "id: systemFile" "$1" && grep -q "id: userFile" "$1" &&
+    grep -q "made=" "$1" && grep -q "function showNewer" "$1" &&
+    ! grep -q "useUserList" "$1"' _ "$INSTALLS"
+check "... only once the section or a search wants it (empty path before)" bash -c '
+    [[ $(grep -c "path: root.packagesWanted" "$1") -ge 3 ]]' _ "$INSTALLS"
+check "... read again when a file changes and the account's after each index" bash -c '
+    grep -q "watchChanges: true" "$1" && grep -q "onFileChanged" "$1" && grep -q "userFile.reload()" "$1"' _ "$INSTALLS"
 check "the 32-bit switch reads /etc/simurvan/repo.conf, only once wanted" bash -c '
     grep -q "/etc/simurvan/repo.conf" "$1" && grep -q "multilibOff" "$1"' _ "$INSTALLS"
 check "... and turns it on through pkexec simurvan apps multilib on" grep -q '"pkexec", "simurvan", "apps", "multilib", "on"' "$INSTALLS"

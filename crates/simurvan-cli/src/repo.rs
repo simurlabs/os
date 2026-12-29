@@ -1703,9 +1703,14 @@ Installed Size  : 2.00 MiB
             mk("extra", "bash"),
             mk("multilib", "lib32-glibc"),
         ];
-        let t = list_text("SIG", "LOCAL", &pkgs, &set(&["bash"]));
+        let t = list_text("SIG", "LOCAL", 1_767_000_000_123, &pkgs, &set(&["bash"]));
         let lines: Vec<&str> = t.lines().collect();
-        assert_eq!(lines[0], format!("{LIST_HEAD}4\tSIG;local=LOCAL"));
+        // Its head says when it was made (ms since 1970), so the page
+        // shows the newer of the machine's list and the account's own.
+        assert_eq!(
+            lines[0],
+            format!("{LIST_HEAD}4\tSIG;local=LOCAL\tmade=1767000000123")
+        );
         // A to Z whatever the case, one row per name: the copy pacman
         // takes, pacman.conf's first repository's. The last field is the
         // icon's key: empty for the one shared package glyph.
@@ -1722,6 +1727,54 @@ Installed Size  : 2.00 MiB
         assert!(!list_matches(&t, "SIG", "OTHER"));
         assert!(!list_matches(&t, "OTHER", "LOCAL"));
         assert!(!list_matches("", "SIG", "LOCAL"));
+    }
+
+    #[test]
+    fn a_list_says_when_it_was_made() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let list = root.join(SYSTEM_LIST);
+        synced(root, &[("core", &[("bash", "5.2-1", "shell", &[])])]);
+        let before = now_ms();
+        make(root, &root.join(SYSTEM_INDEX), &list).unwrap();
+        let t = std::fs::read_to_string(&list).unwrap();
+        let made: u128 = t
+            .lines()
+            .next()
+            .and_then(|l| l.rsplit_once("\tmade="))
+            .and_then(|(_, v)| v.parse().ok())
+            .unwrap();
+        assert!(made >= before && made <= now_ms(), "{t}");
+    }
+
+    #[test]
+    fn an_accounts_list_goes_once_the_machines_is_current() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let cache = root.join("home/a/.cache/simurvan");
+        let (index_at, list_at) = (cache.join("packages.tsv"), cache.join("packages.list"));
+        synced(root, &[("core", &[("bash", "5.2-1", "shell", &[])])]);
+        // No machine list yet: the account makes its own.
+        assert_eq!(
+            account_index(root, &index_at, &list_at).unwrap(),
+            Some(Made::Both)
+        );
+        assert!(list_at.exists());
+        // The hook made the machine's for these databases: the account's
+        // own, now older, goes, so it can never show over it.
+        make(root, &root.join(SYSTEM_INDEX), &root.join(SYSTEM_LIST)).unwrap();
+        assert_eq!(account_index(root, &index_at, &list_at).unwrap(), None);
+        assert!(!list_at.exists(), "the account's list stayed");
+        // Gone already: still nothing to do, no error.
+        assert_eq!(account_index(root, &index_at, &list_at).unwrap(), None);
+        // A sync with no transaction: the machine's is stale, the
+        // account's own is made again.
+        synced(root, &[("core", &[("bash", "5.3-1", "shell", &[])])]);
+        assert_eq!(
+            account_index(root, &index_at, &list_at).unwrap(),
+            Some(Made::Both)
+        );
+        assert!(list_at.exists());
     }
 
     #[test]
