@@ -57,6 +57,16 @@ ok("every drawn icon is in Marks.js", bool(drawn) and all(i in keys for i in dra
 letters = sorted(a["id"] for a in apps if a.get("icon", "").startswith("letters:"))
 ok("letters only where no free mark or glyph is drawn (fonts, PHP, Vivaldi)", letters == ["cascadia", "cjk", "firacode", "liberation", "php", "vivaldi"])
 ok("Marks.js is what tools/marks.py makes of the SVGs", subprocess.run([sys.executable, os.path.join(root, "tools/marks.py"), "--check"]).returncode == 0)
+def arcs_spelt_out(js):
+    # Every arc's seven numbers apart, its two flags each a lone 0 or 1:
+    # Marks.js never leaves a flag glued to what follows ("a1 1 0 011 1").
+    for d in re.findall(r'(?:true|false), "([^"]+)"\]', js):
+        for seg in re.findall(r"[Aa]([^A-Za-z]*)", d):
+            n = re.findall(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?", seg)
+            if len(n) % 7 or any(n[i] not in ("0", "1") for k in range(0, len(n), 7) for i in (k + 3, k + 4)):
+                return False
+    return True
+ok("Marks.js spells every arc flag out on its own, for Qt's path parser", bool(keys) and arcs_spelt_out(marks_js))
 ok("every mark is one plain path, no colour of its own", bool(svgs) and all(
     rd(f"shell/assets/marks/{s}").count("<path") == 1 and not re.search(r"fill=\"#|fill:\s*#|<g\b|transform=|style=", rd(f"shell/assets/marks/{s}")) for s in svgs))
 ok("NOTICE.md names every SVG", bool(svgs) and all(f"`{s}`" in notice for s in svgs))
