@@ -558,6 +558,20 @@ fn the_private_id_is_no_accounts() {
     std::fs::write(tmp.path().join("etc/passwd"), &passwd).unwrap();
     assert!(!id_taken(tmp.path(), PRIVATE_IDS.0 + 4));
     assert!(id_taken(tmp.path(), PRIVATE_IDS.0 + 1));
+    // Nor one delegated to an account as a subordinate ID (subuid(5),
+    // subgid(5)), which it could map into a user namespace.
+    let first = PRIVATE_IDS.0 + 1000;
+    std::fs::write(
+        tmp.path().join("etc/subuid"),
+        format!("saman:100000:65536\nbuilder:{first}:65536\n"),
+    )
+    .unwrap();
+    assert!(id_taken(tmp.path(), first));
+    assert!(id_taken(tmp.path(), first + 65535));
+    assert!(!id_taken(tmp.path(), first + 65536));
+    assert!(!id_taken(tmp.path(), first - 1));
+    std::fs::write(tmp.path().join("etc/subgid"), format!("1000:{}:10\n", first + 70000)).unwrap();
+    assert!(id_taken(tmp.path(), first + 70005));
 }
 
 #[test]
