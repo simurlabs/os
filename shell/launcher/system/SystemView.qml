@@ -113,6 +113,14 @@ FocusScope {
                     words: "font typeface interface text letters",
                     icon: "type",
                     note: Fonts.sans
+                },
+                {
+                    // ADR 0370: the workspace's window layout and the rest.
+                    id: "page:layouts",
+                    title: "Layouts",
+                    words: "layout layouts window tiling tile main master scroll scrolling stack monocle float dialogs",
+                    icon: "layout-tile",
+                    note: Layouts.title(Layouts.current)
                 }
             ]
         },

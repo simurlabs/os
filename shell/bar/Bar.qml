@@ -8,6 +8,7 @@ import qs.services
 import qs.components
 import "../services/Notify.js" as Notify
 import "../services/BarOrder.js" as BarOrder
+import "../services/LayoutsLogic.js" as LayoutsLogic
 
 // The bar (ADR 0187): one square strip along an edge of the screen, the
 // bottom unless moved (ADR 0191, 0282: any of the four). Its cells sit in
@@ -765,6 +766,78 @@ PanelWindow {
                         HoverHandler { id: wsHover; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: Qt.PointingHandCursor; onPointChanged: if (hovered) Ui.pointerMoved(wsHover.point.scenePosition) }
                         MouseArea { anchors.fill: parent; onClicked: { Ui.close(); Hypr.focusWorkspace(square.modelData); } }
                     }
+                }
+                // ADR 0370: this screen's workspace layout, a quiet mono
+                // glyph after the numbers; "Show on bar" (the Layouts
+                // page) says when. A click opens the layout switch.
+                Item {
+                    id: layoutGlyph
+                    readonly property var mon: Hyprland.monitors.values.find(m => m.name === win.screenName) || null
+                    readonly property int wsId: mon && mon.activeWorkspace ? mon.activeWorkspace.id : Layouts.focusedId
+                    readonly property string layout: Layouts.pickOf(wsId)
+                    // Scroll: where the focus is on the tape, one dot a
+                    // column (up to five). Stack: which window of how many.
+                    // Not on a side, where the bar is narrow.
+                    readonly property var tapeDots: layout === "scroll" && !win.vertical ? LayoutsLogic.dots(LayoutsLogic.tape(Layouts.windows, wsId, Layouts.activeAddress)) : []
+                    readonly property string stackCount: layout === "stack" && !win.vertical ? LayoutsLogic.stackText(Layouts.windows, wsId, Layouts.activeAddress) : ""
+                    visible: Layouts.showsOn(mon, layout)
+                    width: glyphRow.implicitWidth + (tapeDots.length > 0 || stackCount !== "" ? 10 : 0)
+                    height: 22
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Layout: " + Layouts.title(layout) + (stackCount !== "" ? ", window " + stackCount.replace(" / ", " of ") : "") + ". Switch layout"
+                    Accessible.onPressAction: Layouts.openFromBar()
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: Theme.radiusSmall
+                        // Pointed at: the cells' wash, as the squares (ADR 0256).
+                        color: glyphHover.hovered && !Ui.keysShown ? Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, Theme.dark ? 0.07 : 0.06) : "transparent"
+                    }
+                    Row {
+                        id: glyphRow
+                        anchors.centerIn: parent
+                        spacing: 4
+                        Item {
+                            width: 22
+                            height: 22
+                            Icon {
+                                anchors.centerIn: parent
+                                name: Layouts.glyph(layoutGlyph.layout)
+                                size: 14
+                                color: Theme.muted
+                            }
+                        }
+                        Row {
+                            id: tapeDots
+                            visible: layoutGlyph.tapeDots.length > 0
+                            y: (glyphRow.height - height) / 2
+                            spacing: 3
+                            Repeater {
+                                model: layoutGlyph.tapeDots
+                                Rectangle {
+                                    required property bool modelData
+                                    width: 4
+                                    height: 4
+                                    radius: width / 2
+                                    color: Theme.muted
+                                    opacity: modelData ? 1 : 0.4
+                                }
+                            }
+                        }
+                        Text {
+                            id: stackCount
+                            visible: layoutGlyph.stackCount !== ""
+                            height: 22
+                            verticalAlignment: Text.AlignVCenter
+                            text: layoutGlyph.stackCount
+                            font.family: Theme.font
+                            font.features: { "tnum": 1 }
+                            font.pixelSize: 11
+                            font.weight: Font.Medium
+                            color: Theme.muted
+                        }
+                    }
+                    HoverHandler { id: glyphHover; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: Qt.PointingHandCursor; onPointChanged: if (hovered) Ui.pointerMoved(glyphHover.point.scenePosition) }
+                    MouseArea { anchors.fill: parent; onClicked: { Ui.close(); Layouts.openFromBar(); } }
                 }
             }
         }

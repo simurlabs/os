@@ -5,6 +5,14 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (window layouts; ADR 0370)
+- Five window layouts, each workspace its own: Tile (every window a fair share, the default), Main (one big window, the rest beside it), Scroll (columns on a strip that slides), Stack (one window fills the space) and Float (windows keep their own size). All are built into the desktop; nothing to install.
+- SUPER+Y switches the layout of the workspace in front: the next one is lit, Y or the arrows move the light, letting go of SUPER (or Enter) applies it, Esc cancels. SUPER+SHIFT+Y starts from the one before. SUPER+[ and SUPER+] make the window, the main window or the column narrower or wider (in Stack: the window before or after).
+- Each workspace keeps its layout after a reload, a restart and a reboot. A new workspace takes its screen's layout once: wide screens Scroll, tall screens Main, others Tile. A switch that does not hold is undone with one notice.
+- Settings → Look → Layouts: the layouts as pictures, the layout for wide, tall and other screens, Dialogs float, One window on a wide screen (Centred or Full width) and Show on bar (Always, Only when changed, Never).
+- The bar shows the workspace's layout as a quiet glyph after the workspace numbers; a click opens the switch. On Scroll small dots show where you are on the strip, and on Stack it says which window of how many, such as 2 / 4.
+- Dialogs and pickers float centred within 90 % of the screen; the picture-in-picture window floats pinned in a corner.
+
 ### Changed (the update window, larger and clearer; ADR 0369)
 - The update window is larger (760 × 580) and calmer: its name alone at the top, then three big numbers while it downloads (the speed, what is left of the whole download, and how many packages are done) with one bar for the whole update.
 - Each package is one row: its name, its version change in quiet text after it (for example 6.18.2 → 6.18.3), and on the right its own bytes with a thin bar while it downloads, a tick when done, or its size while it waits. The package moving most is highlighted.

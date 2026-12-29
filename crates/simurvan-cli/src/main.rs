@@ -270,6 +270,10 @@ enum Command {
     /// Touchpad and mouse, for the Keyboard panel (ADR 0205).
     #[command(subcommand)]
     Pointer(PointerCmd),
+    /// Window layouts, each workspace its own (ADR 0370): Tile, Main,
+    /// Scroll, Stack or Float.
+    #[command(subcommand)]
+    Layouts(LayoutsCmd),
     /// The Fonts room in the Simurvan menu (ADR 0339).
     #[command(subcommand)]
     Font(FontCmd),
@@ -590,6 +594,75 @@ enum PointerCmd {
         #[arg(long, value_name = "on|off", value_parser = on_off)]
         touchpad: Option<bool>,
     },
+}
+
+#[derive(Debug, Clone, Subcommand)]
+enum LayoutsCmd {
+    /// The settings and every workspace's layout, as JSON.
+    Get,
+    /// A workspace's layout: kept, applied and read back; undone whole,
+    /// with one notice, when it did not hold.
+    Set {
+        /// The workspace by its number; the one in front when not given.
+        #[arg(long, value_name = "N")]
+        workspace: Option<String>,
+        /// tile, main, scroll, stack or float.
+        layout: String,
+    },
+    /// Keep a new workspace's screen layout, only where it has none
+    /// (hypr/layouts.lua, when a workspace is made).
+    Adopt { workspace: String, layout: String },
+    /// Change the settings, kept in ~/.config/simurvan/layouts.json.
+    Config {
+        /// The layout a new workspace takes on a wide screen.
+        #[arg(long, value_parser = layout_name)]
+        wide: Option<String>,
+        /// ... on a tall (portrait) screen.
+        #[arg(long, value_parser = layout_name)]
+        tall: Option<String>,
+        /// ... on any other screen.
+        #[arg(long, value_parser = layout_name)]
+        other: Option<String>,
+        /// One window on a wide screen: centred (16:9) or full.
+        #[arg(long, value_parser = ["centred", "full"])]
+        single: Option<String>,
+        /// Dialogs and pickers float, centred.
+        #[arg(long, value_name = "on|off", value_parser = on_off)]
+        dialogs: Option<bool>,
+        /// The layout's glyph on the bar: always, changed or never.
+        #[arg(long, value_parser = ["always", "changed", "never"])]
+        bar: Option<String>,
+    },
+}
+
+fn layout_name(s: &str) -> Result<String, String> {
+    layouts::Layout::parse(s)
+        .map(|l| l.name().to_owned())
+        .ok_or_else(|| "tile, main, scroll, stack or float".into())
+}
+
+fn layouts_cmd(c: LayoutsCmd) -> ExitCode {
+    use layouts::{Bar, Change, Layout, Single};
+    match c {
+        LayoutsCmd::Get => layouts::get(),
+        LayoutsCmd::Set { workspace, layout } => layouts::set(workspace.as_deref(), &layout),
+        LayoutsCmd::Adopt { workspace, layout } => layouts::adopt(&workspace, &layout),
+        LayoutsCmd::Config {
+            wide,
+            tall,
+            other,
+            single,
+            dialogs,
+            bar,
+        } => layouts::config(Change {
+            wide: wide.as_deref().map(Layout::or_tile),
+            tall: tall.as_deref().map(Layout::or_tile),
+            other: other.as_deref().map(Layout::or_tile),
+            single: single.as_deref().and_then(Single::parse),
+            dialogs,
+            bar: bar.as_deref().and_then(Bar::parse),
+        }),
+    }
 }
 
 fn on_off(s: &str) -> Result<bool, String> {
@@ -1340,6 +1413,7 @@ fn main() -> ExitCode {
             DefaultsCmd::Launch { app, args } => defaults::launch_cmd(&app, &args),
         },
         Command::Pointer(c) => pointer(c),
+        Command::Layouts(c) => layouts_cmd(c),
         Command::Font(c) => match c {
             FontCmd::List { json } => font_panel::list(json),
             FontCmd::Current { json } => font_panel::current_cmd(json),

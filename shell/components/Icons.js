@@ -33,6 +33,16 @@ var P = {
     "languages": "M5 8l6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6",
     "mouse": "M6 3H18V21H6ZM12 3V10M6 10H18",
     "touchpad": "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM2 14h20M12 14v6",
+    // The five window layouts (ADR 0370), drawn by Simurvan on the same
+    // grid and stroke: Tile, Main, Scroll, Stack and Float.
+    "layout-tile": "M3 4h18v16H3ZM12 4v16M12 12h9",
+    "layout-main": "M3 4h18v16H3ZM14 4v16M14 9.33h7M14 14.67h7",
+    "layout-scroll": "M7 4h10v16H7ZM3 6v12M21 6v12",
+    "layout-stack": "M4 9h16v11H4ZM6 6h12M8 3h8",
+    "layout-float": "M3 4h11v9H3ZM14 8h7v12H9v-7",
+    // Two screen shapes for the Layouts page, ours too: wide and tall.
+    "screen-wide": "M1 7h22v10H1ZM9 20h6",
+    "screen-tall": "M7 2h10v20H7ZM10 19h4",
     "phone": "M7 2H17V22H7ZM11 18h2",
     "pointer": "M4 4L11 21L13.5 13.5L21 11Z",
     "qr": "M3 3H8V8H3ZM16 3H21V8H16ZM3 16H8V21H3ZM21 16h-3a2 2 0 0 0-2 2v3M21 21v.01M12 7v3a2 2 0 0 1-2 2H7M3 12h.01M12 3h.01M12 16v.01M16 12h1M21 12v.01M12 21v-1",

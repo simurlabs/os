@@ -213,6 +213,54 @@
    "keys": "window"
   },
   {
+   "id": "window:layouts",
+   "title": "Switch layout",
+   "words": "layout layouts switch tile main scroll stack float tiling",
+   "key": [
+    "SUPER",
+    "Y"
+   ],
+   "bind": "Y",
+   "do": "hl:layouts",
+   "keys": "window"
+  },
+  {
+   "id": "window:layoutsback",
+   "title": "Switch layout, the one before",
+   "key": [
+    "SUPER",
+    "SHIFT",
+    "Y"
+   ],
+   "bind": "SHIFT + Y",
+   "do": "hl:layoutsback",
+   "keys": "window"
+  },
+  {
+   "id": "window:narrower",
+   "title": "Narrower",
+   "words": "narrower smaller shrink split ratio column width",
+   "key": [
+    "SUPER",
+    "["
+   ],
+   "bind": "bracketleft",
+   "do": "hl:narrower",
+   "keys": "window"
+  },
+  {
+   "id": "window:wider",
+   "title": "Wider",
+   "words": "wider bigger grow split ratio column width",
+   "key": [
+    "SUPER",
+    "]"
+   ],
+   "bind": "bracketright",
+   "do": "hl:wider",
+   "keys": "window"
+  },
+  {
    "id": "family:focus",
    "title": "Focus",
    "key": [
@@ -657,6 +705,13 @@
    "title": "Appearance",
    "words": "appearance border gaps text size font wallpaper background edge look",
    "icon": "brush",
+   "group": "style"
+  },
+  {
+   "id": "menu:layouts",
+   "title": "Layouts",
+   "words": "layout layouts window windows tiling tile dwindle main master scroll scrolling stack monocle float floating wide tall screen dialogs",
+   "icon": "layout-tile",
    "group": "style"
   },
   {

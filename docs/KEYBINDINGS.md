@@ -56,6 +56,10 @@ section, `~/.config/simurvan/apps.lua`, e.g. `simurvan.apps.browser =
 | `SUPER+F` | `window.fullscreen` | toggle fullscreen |
 | `SUPER+T` | `window.float` | toggle floating |
 | `SUPER+Tab` | `window.last` | last focused window |
+| `SUPER+Y` | `window:layouts` | switch this workspace's layout (ADR 0370): the next one lit, Y or the arrows move the light, let go of SUPER (or Enter) to apply, Esc cancels |
+| `SUPER+SHIFT+Y` | `window:layoutsback` | the same, the layout before lit |
+| `SUPER+[` | `window:narrower` | narrower: Tile the window, Main the main window's share, Scroll the column; Stack the window before |
+| `SUPER+]` | `window:wider` | wider (Stack: the window after) |
 | `SUPER+1..9` | `workspace.go.N` | go to workspace |
 | `SUPER+SHIFT+1..9` | `workspace.send.N` | send window to workspace |
 
