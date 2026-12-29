@@ -13,7 +13,8 @@
 //! the folder back, checks the checksum before anything is unpacked,
 //! tidies the files, writes `.PKGINFO`, packs them and runs `pacman -U`. Nothing from the file runs at any step (an
 //! `AppImage` is read with unsquashfs, never started; a .deb's maintainer
-//! scripts are never run). Set-user-ID bits are taken off.
+//! scripts are never run). Set-user-ID bits and extended attributes (file
+//! capabilities) are taken off; every link stays inside the app.
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use simurvan_system::{Arch, Exec, Machine};
@@ -38,7 +39,7 @@ pub enum Kind {
     Binary,
     /// A tar archive, gzip, xz or zstd (the Copilot and Cursor CLIs).
     Tar,
-    /// A Debian package (Claude Desktop): its files where it puts them,
+    /// A .deb package (Claude Desktop): its files where it puts them,
     /// in the places a desktop app may use; its scripts never run.
     Deb,
     /// An `AppImage` (LM Studio): its squashfs read, the program never run.
@@ -291,28 +292,92 @@ pub fn appimage_offset(head: &[u8]) -> Result<u64, String> {
 
 /// The places a .deb's files may go: a desktop app's own. Anything else
 /// (/etc, a service, a udev rule, /usr/local) is refused, so a vendor
-/// file never changes the system beside its own app.
-const DEB_ALLOWED: [&str; 8] = [
+/// file never changes the system beside its own app. Under `usr/lib`
+/// only the app's own folder, `usr/lib/<id>/` ([`deb_place_ok`]): a file
+/// straight in usr/lib is on the loader's path, and every other folder
+/// there is read by something else (PAM's modules, GTK's, systemd's,
+/// sysctl's, the initramfs hooks), so none is named one by one.
+const DEB_ALLOWED: [&str; 7] = [
     "opt/",
     "usr/bin/",
-    "usr/lib/",
     "usr/share/applications/",
     "usr/share/icons/",
     "usr/share/pixmaps/",
     "usr/share/doc/",
     "usr/share/metainfo/",
 ];
-/// Left out of a .deb without a word: Debian's own bookkeeping.
+/// Left out of a .deb without a word: the packager's own bookkeeping.
 const DEB_DROPPED: [&str; 2] = ["usr/share/lintian", "usr/share/doc-base"];
-/// Under usr/lib, folders a desktop app must not bring.
-const DEB_LIB_REFUSED: [&str; 6] = [
-    "usr/lib/systemd",
-    "usr/lib/udev",
-    "usr/lib/sysusers.d",
-    "usr/lib/tmpfiles.d",
-    "usr/lib/modules",
-    "usr/lib/firmware",
-];
+
+/// Whether a .deb's file at `rel` is in a place app `id` may use.
+fn deb_place_ok(rel: &str, id: &str) -> bool {
+    DEB_ALLOWED.iter().any(|a| rel.starts_with(a))
+        || rel
+            .strip_prefix("usr/lib/")
+            .and_then(|r| r.strip_prefix(id))
+            .is_some_and(|r| r.starts_with('/'))
+}
+
+/// Where the link at `link` (relative to `tree`) really leads once it is
+/// installed with `tree` as `/`: each link met on the way followed as the
+/// kernel would, inside `tree`. `None` when it climbs above `/` or loops.
+fn resolve_in(tree: &Path, link: &Path) -> Option<PathBuf> {
+    let mut at: Vec<std::ffi::OsString> = link
+        .parent()
+        .map(|p| {
+            p.components()
+                .filter_map(|c| match c {
+                    Component::Normal(n) => Some(n.to_owned()),
+                    _ => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut todo: std::collections::VecDeque<std::ffi::OsString> =
+        std::collections::VecDeque::new();
+    let push_target = |todo: &mut std::collections::VecDeque<std::ffi::OsString>,
+                       at: &mut Vec<std::ffi::OsString>,
+                       t: &Path| {
+        let mut parts: Vec<std::ffi::OsString> = Vec::new();
+        for c in t.components() {
+            match c {
+                Component::RootDir => {
+                    at.clear();
+                    parts.clear();
+                }
+                Component::ParentDir => parts.push("..".into()),
+                Component::Normal(n) => parts.push(n.to_owned()),
+                _ => {}
+            }
+        }
+        for p in parts.into_iter().rev() {
+            todo.push_front(p);
+        }
+    };
+    let first = std::fs::read_link(tree.join(link)).ok()?;
+    push_target(&mut todo, &mut at, &first);
+    let mut hops = 0;
+    while let Some(c) = todo.pop_front() {
+        if c == ".." {
+            at.pop()?;
+            continue;
+        }
+        at.push(c);
+        let here: PathBuf = at.iter().collect();
+        let is_link =
+            std::fs::symlink_metadata(tree.join(&here)).is_ok_and(|m| m.file_type().is_symlink());
+        if is_link {
+            hops += 1;
+            if hops > 40 {
+                return None;
+            }
+            let t = std::fs::read_link(tree.join(&here)).ok()?;
+            at.pop();
+            push_target(&mut todo, &mut at, &t);
+        }
+    }
+    Some(at.iter().collect())
+}
 
 fn rel_of(tree: &Path, p: &Path) -> String {
     p.strip_prefix(tree)
@@ -335,16 +400,20 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     Ok(())
 }
 
-/// Make the unpacked tree safe to hand to pacman: set-user-ID and
-/// set-group-ID bits off (Electron's chrome-sandbox runs unprivileged
-/// with user namespaces, as Heroic does, ADR 0365); for a .deb, Debian's
-/// bookkeeping dropped and anything outside a desktop app's places
-/// refused; every link must stay inside the tree.
+/// Make the unpacked tree of app `id` safe to hand to pacman:
+/// set-user-ID and set-group-ID bits off (Electron's chrome-sandbox runs
+/// unprivileged with user namespaces, as Heroic does, ADR 0365); for a
+/// .deb, the packager's bookkeeping dropped and anything outside a desktop
+/// app's places refused. Every link, followed as the kernel would through
+/// the links it meets, must lead inside the app: into its own folder
+/// (`/opt/simurvan-vendor/<id>`), or for a .deb to a file the package
+/// itself has.
 ///
 /// # Errors
 ///
 /// Names the path refused.
-pub fn tidy(tree: &Path, kind: Kind) -> Result<(), String> {
+pub fn tidy(tree: &Path, kind: Kind, id: &str) -> Result<(), String> {
+    let own = Path::new(PREFIX).join(id);
     if kind == Kind::Deb {
         for d in DEB_DROPPED {
             let p = tree.join(d);
@@ -358,42 +427,22 @@ pub fn tidy(tree: &Path, kind: Kind) -> Result<(), String> {
     for p in &all {
         let rel = rel_of(tree, p);
         let meta = std::fs::symlink_metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
-        if kind == Kind::Deb && !meta.is_dir() {
-            let ok = DEB_ALLOWED.iter().any(|a| rel.starts_with(a))
-                && !DEB_LIB_REFUSED
-                    .iter()
-                    .any(|r| rel == *r || rel.starts_with(&format!("{r}/")));
-            if !ok {
-                return Err(format!(
-                    "the package brings {rel}, outside the places a desktop app may use; nothing was installed"
-                ));
-            }
+        if kind == Kind::Deb && !meta.is_dir() && !deb_place_ok(&rel, id) {
+            return Err(format!(
+                "the package brings {rel}, outside the places a desktop app may use; nothing was installed"
+            ));
         }
         if meta.file_type().is_symlink() {
             let target = std::fs::read_link(p).map_err(|e| format!("{}: {e}", p.display()))?;
-            let parent = Path::new(&rel).parent().unwrap_or_else(|| Path::new(""));
-            let joined = if target.is_absolute() {
-                target.clone()
-            } else {
-                Path::new("/").join(parent).join(&target)
-            };
-            // Lexically: a link climbing out of the root is refused; an
-            // absolute one may name only what the package itself has.
-            let mut depth: Vec<&std::ffi::OsStr> = Vec::new();
-            for c in joined.components() {
-                match c {
-                    Component::Normal(n) => depth.push(n),
-                    Component::ParentDir if depth.pop().is_none() => {
-                        return Err(format!(
-                            "{rel} links outside the app ({}); nothing was installed",
-                            target.display()
-                        ));
-                    }
-                    _ => {}
+            let to = resolve_in(tree, Path::new(&rel));
+            let ok = to.as_ref().is_some_and(|t| {
+                if kind == Kind::Deb {
+                    std::fs::symlink_metadata(tree.join(t)).is_ok()
+                } else {
+                    t.starts_with(&own)
                 }
-            }
-            let inner: PathBuf = depth.iter().collect();
-            if target.is_absolute() && std::fs::symlink_metadata(tree.join(&inner)).is_err() {
+            });
+            if !ok {
                 return Err(format!(
                     "{rel} links outside the app ({}); nothing was installed",
                     target.display()
@@ -454,6 +503,55 @@ fn bytes_in(tree: &Path) -> u64 {
         .sum()
 }
 
+/// Whether this machine's pacman takes only signed local packages
+/// (`LocalFileSigLevel = Required`): a package made here is unsigned, so
+/// pacman would refuse it. `false` when pacman-conf cannot say; pacman
+/// then decides, with its own reason.
+fn local_files_signed_only<E: Exec>(m: &Machine<E>) -> bool {
+    m.exec
+        .output("pacman-conf", &["LocalFileSigLevel"])
+        .is_ok_and(|o| {
+            o.split_whitespace()
+                .any(|t| t == "Required" || t == "PackageRequired")
+        })
+}
+
+/// The download `from` (in a folder of `nobody`'s) copied into a new file
+/// of root's at `to`, readable by root only: opened without following a
+/// link (`O_NOFOLLOW`, `O_NONBLOCK` for a pipe) and refused unless it is a
+/// plain file, so nothing `nobody` left there makes root read another file.
+fn copy_plain(from: &Path, to: &Path) -> Result<(), String> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let refuse = || {
+        format!(
+            "the download at {} is not a plain file; nothing was installed",
+            from.display()
+        )
+    };
+    let mut src = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(from)
+        .map_err(|_| refuse())?;
+    if !src.metadata().is_ok_and(|m| m.is_file()) {
+        return Err(refuse());
+    }
+    let mut dst = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(to)
+        .map_err(|e| format!("{}: {e}", to.display()))?;
+    std::io::copy(&mut src, &mut dst).map_err(|e| format!("{}: {e}", from.display()))?;
+    Ok(())
+}
+
+/// The largest download curl takes for a file pinned at `mb` MB: a
+/// quarter more and 16 MiB, so a server cannot fill /var/cache.
+fn max_bytes(mb: u32) -> u64 {
+    (u64::from(mb) + u64::from(mb) / 4 + 16) * 1024 * 1024
+}
+
 /// `args` run as `nobody`, never gaining a privilege.
 fn as_nobody<E: Exec>(m: &Machine<E>, args: &[&str]) -> Result<(), String> {
     let mut all = vec![
@@ -501,6 +599,14 @@ pub fn install_on<E: Exec>(
     let Some(file) = v.file(m.arch) else {
         return Err(format!("{title} has no file for {}", m.arch.name()));
     };
+    if local_files_signed_only(m) {
+        return Err(format!(
+            "{title} is made into a package on this machine, which cannot be signed, and this \
+             machine's pacman takes only signed local packages (LocalFileSigLevel = Required in \
+             /etc/pacman.conf), so nothing was installed. Set LocalFileSigLevel = Optional \
+             there to allow it."
+        ));
+    }
     let work = m.root.join(WORK).join(id);
     let result = build_and_install(m, id, title, v, file, &work);
     let _ = std::fs::remove_dir_all(&work);
@@ -550,10 +656,13 @@ fn fetch_checked<E: Exec>(
     )?;
     let fetched = fetch.join("file");
     say!("Downloading {title} {} from the vendor", v.version);
+    let max = max_bytes(file.mb).to_string();
     as_nobody(
         m,
         &[
             "curl",
+            // First, so no curlrc is read.
+            "-q",
             "--fail",
             "--location",
             "--proto",
@@ -563,6 +672,8 @@ fn fetch_checked<E: Exec>(
             "--tlsv1.2",
             "--silent",
             "--show-error",
+            "--max-filesize",
+            &max,
             "--output",
             &s(&fetched),
             &file.url,
@@ -577,10 +688,8 @@ fn fetch_checked<E: Exec>(
     // Copied into a file of root's before the check, so nothing `nobody`
     // still holds open can change what was checked.
     let dl = work.join("download");
-    std::fs::copy(&fetched, &dl).map_err(|e| format!("{}: {e}", fetched.display()))?;
+    copy_plain(&fetched, &dl).map_err(|e| format!("{title}: {e}"))?;
     let _ = std::fs::remove_dir_all(&fetch);
-    std::fs::set_permissions(&dl, std::fs::Permissions::from_mode(0o644))
-        .map_err(|e| format!("{}: {e}", dl.display()))?;
     let got = sha256_of(&dl)?;
     if got != file.sha256 {
         return Err(format!(
@@ -590,6 +699,9 @@ fn fetch_checked<E: Exec>(
             file.url, v.version, file.sha256
         ));
     }
+    // Only the checked file is readable by `nobody`, who unpacks it.
+    std::fs::set_permissions(&dl, std::fs::Permissions::from_mode(0o644))
+        .map_err(|e| format!("{}: {e}", dl.display()))?;
     Ok((tree, own, unpack, dl))
 }
 
@@ -671,7 +783,7 @@ fn pack_and_install<E: Exec>(
     // The unpacked files taken back from `nobody` before root reads them,
     // so no other process of that account can change them from here on.
     run(m, "chown", &["-R", "root:root", &s(tree), &s(unpack)])?;
-    tidy(tree, v.kind).map_err(|e| format!("{title}: {e}"))?;
+    tidy(tree, v.kind, id).map_err(|e| format!("{title}: {e}"))?;
     if !v.bin.is_empty() {
         let bin = tree.join("usr/bin");
         std::fs::create_dir_all(&bin).map_err(|e| format!("{}: {e}", bin.display()))?;
@@ -738,6 +850,10 @@ fn pack_and_install<E: Exec>(
         "root".to_owned(),
         "--gname".to_owned(),
         "root".to_owned(),
+        // No file capabilities, ACLs or flags reach pacman.
+        "--no-xattrs".to_owned(),
+        "--no-acls".to_owned(),
+        "--no-fflags".to_owned(),
         "-C".to_owned(),
         s(tree),
         ".PKGINFO".to_owned(),
@@ -748,7 +864,13 @@ fn pack_and_install<E: Exec>(
     let refs: Vec<&str> = args.iter().skip(1).map(String::as_str).collect();
     run(m, "bsdtar", &refs)?;
     say!("Installing {title}");
-    run(m, "pacman", &["-U", "--noconfirm", &s(&pkg)])
+    run(m, "pacman", &["-U", "--noconfirm", &s(&pkg)]).map_err(|e| {
+        format!(
+            "pacman refused {title}'s package ({e}; its reason is above), so nothing was \
+             installed. A package made on this machine is unsigned: a pacman.conf with \
+             LocalFileSigLevel = Required refuses it."
+        )
+    })
 }
 
 #[cfg(test)]

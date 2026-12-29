@@ -52,8 +52,11 @@ SHA-256 we read from the file on 2026-12-29.
    - then, under the update lock (as `apps remove`), in
      `/var/cache/simurvan/vendor/<id>/` (root's, mode 0711), downloads
      the file **as `nobody`** (`setpriv --no-new-privs`, curl https only,
-     redirects too), copies it into a file of root's (nothing `nobody`
-     holds open can change what is checked) and **refuses it unless its
+     redirects too, `-q` so no curlrc is read, at most the pinned size
+     plus a quarter and 16 MiB), copies it into a file of root's, mode
+     0600 until checked (opened with `O_NOFOLLOW`: a link or anything but
+     a plain file left there is refused, so root never reads another
+     file; nothing `nobody` holds open can change what is checked) and **refuses it unless its
      SHA-256 is the pinned one**, before anything is unpacked: "the file
      … is not the one Simurvan pinned for version …, so it was refused
      and nothing was installed";
@@ -65,18 +68,23 @@ SHA-256 we read from the file on 2026-12-29.
      Desktop's writes an apt source and an AppArmor profile) never run;
    - takes the files back from `nobody`, takes set-user-ID and
      set-group-ID bits off (Electron's sandbox works through user
-     namespaces, as Heroic's does, ADR 0365), refuses a link climbing out
-     of the tree or naming a file the package lacks, and keeps a .deb's
-     files to a desktop app's places (`/opt`, `/usr/bin`, `/usr/lib`
-     but not its systemd, udev, sysusers, tmpfiles, modules or firmware
-     folders, `/usr/share/applications`, `icons`, `pixmaps`, `doc`,
-     `metainfo`; Debian's lintian files dropped; anything else refused);
+     namespaces, as Heroic's does, ADR 0365), follows every link as the
+     kernel would through the links it meets (40 hops at most) and
+     refuses one that leads out of the app: out of
+     `/opt/simurvan-vendor/<id>/`, or for a .deb to a file the package
+     lacks; keeps a .deb's files to a desktop app's places (`/opt`,
+     `/usr/bin`, only its own `/usr/lib/<id>/` (a file straight in
+     `/usr/lib` is on the loader's path and every other folder there is
+     read by something else: PAM, GTK, systemd, the initramfs),
+     `/usr/share/applications`, `icons`, `pixmaps`, `doc`, `metainfo`;
+     the packager's lintian files dropped; anything else refused);
    - places every other kind's files in `/opt/simurvan-vendor/<id>/`,
      with `/usr/bin` links for the commands the recipe names and, for an
      AppImage, its own desktop entry pointed at that command and icon;
    - writes `.PKGINFO` (`simurvan-vendor-<id>`, the vendor's version,
      its `LicenseRef-`, the recipe's runtime `depends`) and packs the
-     files as root's with bsdtar, then `pacman -U`. pacman brings the
+     files as root's with bsdtar, without extended attributes, ACLs or
+     flags (no file capabilities reach pacman), then `pacman -U`. pacman brings the
      `depends` as dependencies and owns every file, so conflicts are
      refused by pacman and `simurvan apps remove` (`pacman -Rns`) takes
      the app and what only it needed.
@@ -122,8 +130,12 @@ SHA-256 we read from the file on 2026-12-29.
   same app installs the newer pinned version over it. Offering that on
   the page is follow-up work.
 - `pacman -U` takes the made package as any local file
-  (`LocalFileSigLevel`, Arch's default `Optional`); a machine set to
-  `Required` refuses it, with pacman's own reason.
+  (`LocalFileSigLevel`, Arch's default `Optional`). A package made on
+  the machine cannot be signed, so on a machine set to `Required`
+  (`pacman-conf LocalFileSigLevel` says `Required`/`PackageRequired`) the
+  add is refused before the download, saying so and how to allow it; the
+  lane never weakens pacman's setting itself. When pacman-conf cannot say,
+  pacman decides, and its refusal is named as such.
 - The download, the unpacking and the packing need about twice the file's
   size free in `/var/cache` while it runs (LM Studio: about 2.3 GB).
 

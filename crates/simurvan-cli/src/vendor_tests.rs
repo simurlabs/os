@@ -79,9 +79,10 @@ impl Exec for Vend {
         };
         match inner.first().copied() {
             Some("pacman-conf") => {
-                return self.siglevel.clone().ok_or_else(|| {
-                    simurvan_system::Error::Invalid("pacman-conf: no".to_owned())
-                });
+                return self
+                    .siglevel
+                    .clone()
+                    .ok_or_else(|| simurvan_system::Error::Invalid("pacman-conf: no".to_owned()));
             }
             Some("curl") => {
                 let at = inner.iter().position(|a| *a == "--output").unwrap();
@@ -109,7 +110,11 @@ impl Exec for Vend {
         Ok(String::new())
     }
     fn live(&self, program: &str, args: &[&str]) -> Result<i32, simurvan_system::Error> {
-        let code = if program == "pacman" { self.pacman_code } else { 0 };
+        let code = if program == "pacman" {
+            self.pacman_code
+        } else {
+            0
+        };
         self.output(program, args).map(|_| code)
     }
 }
@@ -202,7 +207,7 @@ fn a_file_that_is_not_the_pinned_one_is_refused_before_anything_is_unpacked() {
         !log.iter().any(|l| l.contains("install -m")
             || l.contains("bsdtar")
             || l.contains("unsquashfs")
-            || l.starts_with("pacman")),
+            || l.starts_with("pacman -U")),
         "{log:?}"
     );
     assert!(
@@ -313,7 +318,11 @@ fn unpacked_files_lose_setuid_and_a_deb_stays_in_a_desktop_apps_places() {
 
     // A link climbing out, or to a file the package does not have.
     std::os::unix::fs::symlink("../../../../etc/shadow", lib.join("out")).unwrap();
-    assert!(tidy(tree, Kind::Deb, "claude-desktop").unwrap_err().contains("links outside"));
+    assert!(
+        tidy(tree, Kind::Deb, "claude-desktop")
+            .unwrap_err()
+            .contains("links outside")
+    );
     std::fs::remove_file(lib.join("out")).unwrap();
     std::os::unix::fs::symlink("/etc/shadow", lib.join("abs")).unwrap();
     assert!(tidy(tree, Kind::Deb, "claude-desktop").is_err());
@@ -366,7 +375,10 @@ fn a_machine_that_wants_signed_local_packages_is_told_so_before_the_download() {
             "{err}"
         );
         let log = m.exec.log.borrow();
-        assert_eq!(log.first().map(String::as_str), Some("pacman-conf LocalFileSigLevel"));
+        assert_eq!(
+            log.first().map(String::as_str),
+            Some("pacman-conf LocalFileSigLevel")
+        );
         assert!(!log.iter().any(|l| l.contains(" curl ")), "{log:?}");
     }
     // pacman-conf cannot say: pacman decides, with its own reason.
@@ -401,7 +413,8 @@ fn a_download_left_as_a_link_is_refused_and_never_read() {
     );
     let log = m.exec.log.borrow();
     assert!(
-        !log.iter().any(|l| l.contains("install -m") || l.contains("bsdtar")),
+        !log.iter()
+            .any(|l| l.contains("install -m") || l.contains("bsdtar")),
         "{log:?}"
     );
 }
@@ -414,7 +427,11 @@ fn a_debs_usr_lib_is_only_its_own_folder() {
     std::fs::write(tree.join("usr/lib/claude-desktop/claude-desktop"), "x").unwrap();
     assert!(tidy(tree, Kind::Deb, "claude-desktop").is_ok());
     // A library on the loader's path, a PAM module, a GTK module: refused.
-    for bad in ["usr/lib/libevil.so", "usr/lib/security/pam_x.so", "usr/lib/gtk-3.0/modules/x.so"] {
+    for bad in [
+        "usr/lib/libevil.so",
+        "usr/lib/security/pam_x.so",
+        "usr/lib/gtk-3.0/modules/x.so",
+    ] {
         let p = tree.join(bad);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(&p, "x").unwrap();
@@ -448,7 +465,10 @@ fn a_link_in_an_apps_folder_stays_in_it_however_links_chain() {
         std::os::unix::fs::symlink(to, &l).unwrap();
         let r = tidy(tree, Kind::Tar, "cursor-cli");
         std::fs::remove_file(&l).unwrap();
-        assert!(r.as_ref().is_err_and(|e| e.contains("links outside")), "{name} -> {to}: {r:?}");
+        assert!(
+            r.as_ref().is_err_and(|e| e.contains("links outside")),
+            "{name} -> {to}: {r:?}"
+        );
     };
     refused("up", "..", &own);
     refused("sh", "/usr/bin/sh", &own);
