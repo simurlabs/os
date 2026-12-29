@@ -85,7 +85,7 @@ ok("Up/Down (J, K) walk; Esc closes the menu, Backspace closes the drawer then g
    and "k === Qt.Key_Down || k === Qt.Key_J" in view and "k === Qt.Key_Up || k === Qt.Key_K" in view)
 ok("Enter or Space on a row runs it", "event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Space" in row)
 ok("a drawer opens on the app in use", "if (c && c.current) return c;" in nview and "r.firstChoice().forceActiveFocus()" in nview)
-ok("the keys come back to the kind after a choice", "function choose(kind, id) { Defaults.set(kind, id); root.drawer = \"\"; root.at = kind; Qt.callLater(root.refind);" in nview)
+ok("the keys come back to the kind after a choice", "function choose(kind, id) { Defaults.set(kind, id); root.drawer = \"\"; root.at = kind; soon.call(root.refind);" in nview)
 ok("its keys are listed with the menu's", "Default apps: a kind's apps, then use one" in rd("shell/services/MenuText.js") and "Default apps: a kind's apps, then use one" in rd("docs/KEYBINDINGS.md"))
 
 # The look.

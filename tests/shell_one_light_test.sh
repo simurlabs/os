@@ -252,7 +252,7 @@ for d, _, fs in os.walk(os.path.join(root, "shell")):
         if fn.endswith(".qml") and "KeyHints" in rd(os.path.relpath(os.path.join(d, fn), root)):
             hinted.append(os.path.relpath(os.path.join(d, fn), root))
 ok("no panel has a key-hint footer, and the footer is gone (Saman: every page, ADR 0340, 0367)",
-   not hinted and not os.path.exists(os.path.join(root, "shell/components/KeyHints.qml")))
+   not hinted and "KeyHints.qml" not in os.listdir(os.path.join(root, "shell", "components")))
 if hinted:
     print("     " + "\n     ".join(hinted[:12]))
 

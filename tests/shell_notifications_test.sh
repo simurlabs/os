@@ -389,7 +389,8 @@ ok("0225: an app with no icon gets a line icon, stroke 2", "property string line
 ok("0225: a notification's picture shows small at its right, rounded, never fetched", "ClippingRectangle {" in page and "width: 48" in page and "Notify.safeImage(modelData.image" in page and "Notify.safeImage(n.image" in svc)
 ok("0225: M mutes the chosen notification's app; the header has a control and says Muted", "k === Qt.Key_M" in page and "root.toggleMute(note.modelData.app)" in page and "root.toggleMute(group.modelData.app)" in page and 'text: "Muted"' in page)
 ok("0225: muting is said on the summary", '(on ? "Muted " : "Unmuted ")' in page)
-ok("0225: the keys at the foot name M", '["M", Notifications.isMuted(f.modelData.app) ? "Unmute" : "Mute"]' in page)
+# changed (ADR 0367): no footer names it; M still mutes the chosen row's app.
+ok("0225/0367: M mutes the chosen row's app, no footer names it", "Qt.Key_M" in page and '["M", Notifications.isMuted' not in page)
 ok("0225: muted apps are kept with the history and hold their cards", "muted: root.muted," in svc and "o.muted" in svc and "muted: root.muted" in svc)
 PY
 )

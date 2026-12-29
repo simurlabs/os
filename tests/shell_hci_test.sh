@@ -134,7 +134,7 @@ sh = rd("shell/shell.qml")
 ok("Headers carry only the back arrow, the title and an optional control", "KeyChord" not in ph and "accentSoft" not in ph and "property string icon" not in ph)
 # changed (ADR 0367): no panel has keys at its foot any more (Saman); the
 # keys' light still waits for the keyboard.
-ok("No keys at a panel's foot; the keys' light waits for the keyboard", not __import__("os").path.exists(__import__("os").path.join(root, "shell/components/KeyHints.qml")) and "property bool keysShown: false" in ui)
+ok("No keys at a panel's foot; the keys' light waits for the keyboard", "KeyHints.qml" not in __import__("os").listdir(__import__("os").path.join(root, "shell", "components")) and "property bool keysShown: false" in ui)
 ok("A click opens a panel without the keys; bar mode with them", "root.keysShown = root.barMode;" in ui)
 # (ADR 0246: the page sits one level deeper, so the indentation is not part of the check)
 ok("A panel's key or any key pressed in it shows the keys", "Ui.toggle(page); Ui.keysShown = true;" in sh and re.search(r"Ui\.keysShown = true;\n\s*if \(k === Qt\.Key_Escape\)", pn) is not None)
