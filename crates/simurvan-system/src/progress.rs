@@ -459,6 +459,7 @@ mod tests {
             &Step::Download {
                 done: 5,
                 total: 9,
+                speed: 2,
                 files: vec![("mesa".into(), 5)],
             }
             .json(),
@@ -479,6 +480,7 @@ mod tests {
                 done: 2,
                 total: 3,
                 package: "mesa".into(),
+                phase: Phase::Install,
             }
             .json(),
         )
@@ -605,5 +607,67 @@ mod tests {
             alpm_done("[2026-12-27T03:40:00+0330] [PACMAN] upgraded x"),
             None
         );
+    }
+
+    #[test]
+    fn the_download_says_its_speed_and_what_is_left() {
+        // ADR 0368: the window shows how fast and how much is left.
+        let d: serde_json::Value = serde_json::from_str(
+            &Step::Download {
+                done: 5,
+                total: 9,
+                speed: 2,
+                files: vec![("mesa".into(), 5)],
+            }
+            .json(),
+        )
+        .expect("json");
+        assert_eq!(d["speed"], 2);
+        assert_eq!(d["left"], 4);
+    }
+
+    #[test]
+    fn the_speed_is_the_bytes_of_the_last_seconds() {
+        let t0 = std::time::Instant::now();
+        let s = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut r = Rate::new(Duration::from_secs(3));
+        // One reading is no speed yet.
+        assert_eq!(r.push(s(0), 0), 0);
+        assert_eq!(r.push(s(1000), 1000), 1000);
+        assert_eq!(r.push(s(2000), 3000), 1500);
+        // What is older than the window no longer counts: from 1 s to 4 s,
+        // 1000 to 7000 bytes.
+        assert_eq!(r.push(s(4000), 7000), 2000);
+        // A stall reads as it is: down to nothing once the window holds no
+        // new bytes.
+        assert_eq!(r.push(s(7500), 7000), 0);
+        // A count that goes back (a retry from the archive starts its file
+        // again) never reads as a negative or huge speed.
+        assert_eq!(r.push(s(8000), 100), 0);
+    }
+
+    #[test]
+    fn the_install_phase_is_read_from_the_log() {
+        let at = "[Sun 2026-12-27 3:40 AM (UTC+03:30)] ";
+        assert_eq!(log_phase(&format!("{at}[ALPM] transaction started")), Some(Phase::Install));
+        assert_eq!(
+            log_phase(&format!("{at}[ALPM] running '30-systemd-daemon-reload.hook'...")),
+            Some(Phase::Hooks)
+        );
+        assert_eq!(log_phase(&format!("{at}[ALPM] transaction completed")), Some(Phase::Hooks));
+        assert_eq!(log_phase(&format!("{at}[ALPM] upgraded mesa (1-1 -> 2-1)")), None);
+        assert_eq!(log_phase(&format!("{at}[PACMAN] running 'x'")), None);
+        let i: serde_json::Value = serde_json::from_str(
+            &Step::Install {
+                done: 0,
+                total: 3,
+                package: String::new(),
+                phase: Phase::Verify,
+            }
+            .json(),
+        )
+        .expect("json");
+        assert_eq!(i["phase"], "verify");
+        assert_eq!(Phase::Hooks.word(), "hooks");
     }
 }

@@ -5010,8 +5010,9 @@ mod tests {
         refused(|e| matches!(e, Error::Busy(_)));
         assert!(std::fs::remove_file(r.join("var/lib/pacman/db.lck")).is_ok());
 
-        journal_at(r, "version=1\nphase=pacman\npre=9\n");
-        refused(|e| matches!(e, Error::Busy(m) if m.contains("snapshot 9")));
+        // An unfinished record is settled by the update itself now (ADR
+        // 0368, the tests of a killed update below); one no one can read
+        // still stops it.
         journal_at(r, "rubbish");
         refused(|e| matches!(e, Error::Invalid(m) if m.contains("unreadable")));
         journal_at(r, "version=1\nphase=finished\nresult=ok\n");
@@ -5040,17 +5041,21 @@ mod tests {
         let script = Script::default()
             .out(DF, "Avail\n53687091200\n")
             .code(SYNC, 1)
+            .out(NM, "u 4\n")
             .code(SYNC, 1)
-            .code(SYNC, 1);
+            .out(NM, "u 4\n")
+            .code(SYNC, 1)
+            .out(NM, "u 4\n");
         let m = machine(root, script);
         let e = run(&m, &opts());
         assert!(
             matches!(&e, Err(Error::Failed { stderr, .. }) if stderr.contains("Nothing was changed")),
             "{e:?}"
         );
-        // three tries, and no snapshot, journal or pacman -Su after them
+        // three tries (the network up each time), and no snapshot, journal
+        // or pacman -Su after them
         assert!(m.exec.done(), "{:?}", m.exec.seen());
-        assert_eq!(m.exec.seen().len(), 4, "{:?}", m.exec.seen());
+        assert_eq!(m.exec.seen().len(), 7, "{:?}", m.exec.seen());
         assert!(!root.join("var/lib/simurvan/update/journal").exists());
     }
 
@@ -5086,7 +5091,8 @@ mod tests {
             .out(DF, "Avail\n53687091200\n")
             .out(SYNC, "")
             .fail(QSNAP, "error: package 'simurvan-snapshot' was not found")
-            .code(FETCH, 1);
+            .code(FETCH, 1)
+            .out(NM, "u 4\n");
         let m = machine(root, script);
         let e = run(&m, &opts());
         assert!(
@@ -5209,6 +5215,7 @@ mod tests {
             Script::default()
                 .out(DF, "Avail\n53687091200\n")
                 .code(SYNC, 1)
+                .out(NM, "u 4\n")
                 .out(SYNC, "")
                 .fail(QSNAP, "error: package 'simurvan-snapshot' was not found"),
             &[],
@@ -7132,5 +7139,221 @@ mod tests {
         let w = missing_fetch_warning();
         assert!(w.contains(PACMAN_FETCH) && w.contains("ADR 0019"), "{w}");
         assert!(w.contains("sudo pacman -S simurvan"), "{w}");
+    }
+
+    /// NetworkManager's answer to whether the internet is reached.
+    const NM: &str = "busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Connectivity";
+
+    /// Make `rel` under `r` look written `secs` seconds ago.
+    fn aged(r: &Path, rel: &str, secs: u64) {
+        let f = std::fs::File::options()
+            .write(true)
+            .open(r.join(rel))
+            .expect("the file");
+        let then = std::time::SystemTime::now() - std::time::Duration::from_secs(secs);
+        f.set_modified(then).expect("its time");
+    }
+
+    #[test]
+    fn a_connection_lost_while_syncing_stops_at_once_with_nothing_changed() {
+        // ADR 0368: no waiting through the retries for a network that is
+        // gone; one plain line the panel shows as it is.
+        let tmp = setup().expect("test fixture");
+        let root = tmp.path();
+        let script = Script::default()
+            .out(DF, "Avail\n53687091200\n")
+            .code(SYNC, 1)
+            .out(NM, "u 1\n");
+        let m = machine(root, script);
+        let e = run(&m, &opts());
+        assert!(
+            matches!(&e, Err(Error::Offline(why)) if why.starts_with("Connection lost") && why.contains("nothing was changed")),
+            "{e:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(!root.join("var/lib/simurvan/update/journal").exists());
+    }
+
+    #[test]
+    fn a_connection_lost_while_downloading_says_so_and_changes_nothing() {
+        let tmp = setup().expect("test fixture");
+        let root = tmp.path();
+        write(root, "usr/share/simurvan/bin/pacman-fetch", "#!/bin/sh\n");
+        let script = Script::default()
+            .out(DF, "Avail\n53687091200\n")
+            .out(SYNC, "")
+            .fail(QSNAP, "error: package 'simurvan-snapshot' was not found")
+            .code(FETCH, 1)
+            .out(NM, "u 3\n");
+        let m = machine(root, script);
+        let e = run(&m, &opts());
+        assert!(
+            matches!(&e, Err(Error::Offline(why)) if why.starts_with("Connection lost") && why.contains("nothing was changed")),
+            "{e:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(
+            !m.exec.seen().iter().any(|c| c.contains("snapper")),
+            "{:?}",
+            m.exec.seen()
+        );
+        assert!(!root.join("var/lib/simurvan/update/journal").exists());
+    }
+
+    #[test]
+    fn no_network_manager_answer_keeps_the_repository_message() {
+        // Nothing proves the network is gone: the failure is said as before.
+        assert_eq!(offline(&machine(Path::new("/"), Script::default().fail(NM, "no bus"))), false);
+        assert!(offline(&machine(Path::new("/"), Script::default().out(NM, "u 1\n"))));
+        assert!(offline(&machine(Path::new("/"), Script::default().out(NM, "u 2\n"))));
+        assert!(!offline(&machine(Path::new("/"), Script::default().out(NM, "u 4\n"))));
+        assert!(!offline(&machine(Path::new("/"), Script::default().out(NM, "u 0\n"))));
+    }
+
+    #[test]
+    fn an_update_killed_before_pacman_is_closed_by_the_next_one() {
+        // kill -9 at the pre snapshot: the lock went with the process. The
+        // next update closes the record and goes on; it never says an
+        // update is running or waits for a restart.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        journal_at(r, "version=1\nstarted=1795000000\nphase=started\n");
+        let script = Script::default()
+            .out(DF, "Avail\n53687091200\n")
+            .code(SYNC, 1)
+            .out(NM, "u 1\n");
+        let m = machine(r, script);
+        let e = run(&m, &opts());
+        assert!(matches!(&e, Err(Error::Offline(_))), "{e:?}");
+        assert_eq!(phase(r), "finished");
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+    }
+
+    #[test]
+    fn an_update_killed_after_its_check_is_kept_by_the_next_one() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        journal_at(r, "version=1\nstarted=1795000000\nphase=verified\npre=7\npost=8\n");
+        let script = Script::default()
+            .out(DF, "Avail\n53687091200\n")
+            .code(SYNC, 1)
+            .out(NM, "u 1\n");
+        let m = machine(r, script);
+        let e = run(&m, &opts());
+        assert!(matches!(&e, Err(Error::Offline(_))), "{e:?}");
+        assert_eq!(phase(r), "finished");
+    }
+
+    #[test]
+    fn a_dead_update_beside_a_live_pacman_is_said_as_pacman() {
+        // A pacman someone else runs holds its lock: the record waits for
+        // it, and the message names pacman, not an update.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        journal_at(r, "version=1\nstarted=1795000000\nphase=pacman\npre=9\n");
+        holds_lock(r, 4242);
+        let m = machine(r, Script::default());
+        let e = run(&m, &opts());
+        assert!(
+            matches!(&e, Err(Error::Busy(why)) if why.contains("pacman is running")),
+            "{e:?}"
+        );
+        assert!(!matches!(&e, Err(Error::Busy(why)) if why.contains("another `simurvan update`")));
+        assert_eq!(phase(r), "pacman");
+    }
+
+    #[test]
+    fn a_pacman_lock_no_process_holds_is_cleared_once_it_is_old() {
+        // A pacman killed with -9 leaves db.lck; no process has it open.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        write(r, "var/lib/pacman/db.lck", "");
+        aged(r, "var/lib/pacman/db.lck", 120);
+        let script = Script::default()
+            .out(DF, "Avail\n53687091200\n")
+            .code(SYNC, 1)
+            .out(NM, "u 1\n");
+        let m = machine(r, script);
+        let e = run(&m, &opts());
+        assert!(matches!(&e, Err(Error::Offline(_))), "{e:?}");
+        assert!(!r.join("var/lib/pacman/db.lck").exists());
+    }
+
+    #[test]
+    fn a_pacman_lock_just_made_or_held_is_never_cleared() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        // A pacman that is starting this moment: young, kept.
+        write(r, "var/lib/pacman/db.lck", "");
+        let m = machine(r, Script::default());
+        assert!(matches!(run(&m, &opts()), Err(Error::Busy(_))));
+        assert!(r.join("var/lib/pacman/db.lck").exists());
+        // An old one a live pacman holds: kept, and said as pacman's.
+        aged(r, "var/lib/pacman/db.lck", 120);
+        holds_lock(r, 4243);
+        let m = machine(r, Script::default());
+        let e = run(&m, &opts());
+        assert!(
+            matches!(&e, Err(Error::Busy(why)) if why.contains("pacman is running")),
+            "{e:?}"
+        );
+        assert!(r.join("var/lib/pacman/db.lck").exists());
+    }
+
+    /// `/proc/PID/stat` for a process started at `start` clock ticks, its
+    /// name with a space and a parenthesis as a kernel thread's can have.
+    fn stat_of(r: &Path, pid: u32, start: u64) {
+        let rest = (4..=21).map(|i| i.to_string()).collect::<Vec<_>>().join(" ");
+        write(
+            r,
+            &format!("proc/{pid}/stat"),
+            &format!("{pid} (simurvan (x)) S {rest} {start} 0 0\n"),
+        );
+    }
+
+    #[test]
+    fn the_running_update_is_its_live_lock_owner_only() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let me = std::process::id();
+        stat_of(r, me, 777);
+        write(r, "proc/self/stat", &std::fs::read_to_string(r.join(format!("proc/{me}/stat"))).expect("stat"));
+        let m = machine(r, Script::default());
+        assert_eq!(status(&m), Status { running: false, pid: None });
+        let held = lock(&m).expect("the lock");
+        assert_eq!(status(&m), Status { running: true, pid: Some(me) });
+        // A second taker names who holds it.
+        let e = lock(&m).expect_err("held");
+        assert!(
+            matches!(&e, Error::Busy(why) if why.contains("another `simurvan update` is running") && why.contains(&format!("process {me}"))),
+            "{e:?}"
+        );
+        drop(held);
+        assert_eq!(status(&m), Status { running: false, pid: None });
+        assert!(!r.join("run/simurvan/update-owner").exists());
+    }
+
+    #[test]
+    fn a_killed_or_reused_owner_is_never_running() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let m = machine(r, Script::default());
+        // kill -9: the record stays, the process is gone.
+        write(r, "run/simurvan/update-owner", "pid=31337\nstart=99\n");
+        assert_eq!(status(&m), Status { running: false, pid: None });
+        // The pid came back as another program, started later.
+        stat_of(r, 31337, 12345);
+        assert_eq!(status(&m), Status { running: false, pid: None });
+        // A record no one can read is not an update either.
+        write(r, "run/simurvan/update-owner", "rubbish");
+        assert_eq!(status(&m), Status { running: false, pid: None });
+        // The same process, still there.
+        stat_of(r, 31337, 99);
+        write(r, "run/simurvan/update-owner", "pid=31337\nstart=99\n");
+        assert_eq!(status(&m), Status { running: true, pid: Some(31337) });
+        assert_eq!(
+            status_json(&status(&m)),
+            r#"{"running":true,"pid":31337}"#
+        );
     }
 }
