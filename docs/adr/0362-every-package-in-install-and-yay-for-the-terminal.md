@@ -38,9 +38,10 @@ every package could be read from without starting a program.
    three and write both files, 8 ms when both are current.
 2. **The machine's own index and list.** `simurvan apps index --system`
    (root) writes `/var/cache/simurvan/packages.tsv` (ADR 0258's index,
-   same format) and `packages.list`: a first line with the count and
-   what it was made from (the databases' signature and the local
-   database folder's time of change), then one row per package name, A
+   same format) and `packages.list`: a first line with the count, what
+   it was made from (the databases' signature and the local database
+   folder's time of change) and when it was made (`made=` ms since
+   1970), then one row per package name, A
    to Z whatever the case, the copy pacman takes:
    `NAME TAB REPO TAB INSTALLED TAB ICON`, the icon key empty for the one
    shared package glyph (curated marks fill it in the next part). Each is
@@ -56,15 +57,19 @@ every package could be read from without starting a program.
    index stale until the next one.
 4. **The account's own as the fallback.** Without `--system`, an
    account makes its index and list in `~/.cache/simurvan` only when
-   the machine's list is missing or stale; a search reads the machine's
-   index first, then the account's. The Install page still runs
+   the machine's list is missing or stale, and removes its own list once
+   the machine's is current; a search reads the machine's index first,
+   then the account's. The Install page still runs
    `simurvan apps index` when it opens, as before, which is now a check
    of two files when the machine's are current.
 5. **Packages in the Install page.** After a gap below the sections,
    before Installed by you. Its rows come from the list file, read by a
-   FileView once the page has drawn (a file, no program: ADR 0312), the
-   machine's, else the account's; read again when the file changes and
-   after each job. The search field says "Search 15,849 packages". A row
+   FileView once the page has drawn (a file, no program: ADR 0312): both
+   the machine's and the account's are read and the newer by its
+   `made=` shows (the machine's on a tie), so a stale machine list never
+   hides a current account list after a sync with no transaction; read
+   again when a file changes, the account's after each `apps index`, the
+   machine's after each job. The search field says "Search 15,849 packages". A row
    is the one package glyph in the text colour at 85 % on the neutral
    tile, the name, and Install or ✓ Installed (the job's word while it
    runs). Install and Remove go through ADR 0258's sheet. The search's

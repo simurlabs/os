@@ -330,12 +330,20 @@ pub fn local_print(root: &Path) -> String {
 }
 
 /// The list's text for `pkgs` (pacman's order) from databases of
-/// signature `sig` and installed packages of print `local`: a first line
-/// with the count and what it was made from, then one row per package
+/// signature `sig` and installed packages of print `local`, made at
+/// `made` (ms since 1970): a first line with the count, what it was made
+/// from and `made=MS` (the page shows the newer of the machine's list
+/// and the account's own by it), then one row per package
 /// name, A to Z whatever the case, the copy pacman takes (the first
 /// repository's): `NAME\tREPO\tINSTALLED\tICON`, the icon's key empty
 /// for the one shared package glyph.
-pub fn list_text(sig: &str, local: &str, pkgs: &[Pkg], installed: &BTreeSet<String>) -> String {
+pub fn list_text(
+    sig: &str,
+    local: &str,
+    made: u128,
+    pkgs: &[Pkg],
+    installed: &BTreeSet<String>,
+) -> String {
     let mut seen = BTreeSet::new();
     let mut rows: Vec<&Pkg> = pkgs
         .iter()
@@ -350,7 +358,7 @@ pub fn list_text(sig: &str, local: &str, pkgs: &[Pkg], installed: &BTreeSet<Stri
     let mut t = String::with_capacity(rows.len() * 28 + 128);
     let _ = writeln!(
         t,
-        "{LIST_HEAD}{}\t{};local={}",
+        "{LIST_HEAD}{}\t{};local={}\tmade={made}",
         rows.len(),
         clean(sig),
         clean(local)
@@ -373,8 +381,15 @@ pub fn list_matches(text: &str, sig: &str, local: &str) -> bool {
     let first = text.lines().next().unwrap_or("");
     first
         .strip_prefix(LIST_HEAD)
-        .and_then(|r| r.split_once('\t'))
-        .is_some_and(|(_, from)| from == format!("{};local={}", clean(sig), clean(local)))
+        .and_then(|r| r.split('\t').nth(1))
+        .is_some_and(|from| from == format!("{};local={}", clean(sig), clean(local)))
+}
+
+/// Now, in ms since 1970 (0 on a clock before it).
+pub fn now_ms() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis())
 }
 
 /// What [`make`] did.
@@ -456,7 +471,7 @@ pub fn make(root: &Path, index_at: &Path, list_at: &Path) -> Result<Made, String
     };
     write_whole(
         list_at,
-        &list_text(&sig, &local, &pkgs, &installed_names(root)),
+        &list_text(&sig, &local, now_ms(), &pkgs, &installed_names(root)),
     )?;
     Ok(made)
 }
@@ -1119,12 +1134,6 @@ pub fn index_cmd(system: bool) -> ExitCode {
         }
         (m.root.join(SYSTEM_INDEX), m.root.join(SYSTEM_LIST))
     } else {
-        if let Some(sig) = signature(&m.root)
-            && std::fs::read_to_string(m.root.join(SYSTEM_LIST))
-                .is_ok_and(|t| list_matches(&t, &sig, &local_print(&m.root)))
-        {
-            return ExitCode::SUCCESS;
-        }
         let Some(c) = cache_path() else {
             tell!("error: no cache folder for this account (HOME is not set)");
             return ExitCode::from(crate::EXIT_FAILED);
@@ -1132,8 +1141,14 @@ pub fn index_cmd(system: bool) -> ExitCode {
         let list = c.with_file_name("packages.list");
         (c, list)
     };
-    match make(&m.root, &index_at, &list_at) {
-        Ok(made) => {
+    let done = if system {
+        make(&m.root, &index_at, &list_at).map(Some)
+    } else {
+        account_index(&m.root, &index_at, &list_at)
+    };
+    match done {
+        Ok(None) => ExitCode::SUCCESS,
+        Ok(Some(made)) => {
             if std::env::var_os("SIMURVAN_INDEX_TIME").is_some() {
                 tell!("{made:?} in {} ms", started.elapsed().as_millis());
             }
@@ -1144,6 +1159,29 @@ pub fn index_cmd(system: bool) -> ExitCode {
             ExitCode::from(crate::EXIT_FAILED)
         }
     }
+}
+
+/// An account's index and list (`index_at`, `list_at` in its cache):
+/// `None` when the machine's list is current for these databases and
+/// installed packages, and the account's own list, older, is removed so
+/// the page never shows it over the machine's; else [`make`] in the
+/// cache.
+///
+/// # Errors
+///
+/// The account's list could not be removed, or [`make`]'s.
+pub fn account_index(root: &Path, index_at: &Path, list_at: &Path) -> Result<Option<Made>, String> {
+    if let Some(sig) = signature(root)
+        && std::fs::read_to_string(root.join(SYSTEM_LIST))
+            .is_ok_and(|t| list_matches(&t, &sig, &local_print(root)))
+    {
+        return match std::fs::remove_file(list_at) {
+            Ok(()) => Ok(None),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("{}: {e}", list_at.display())),
+        };
+    }
+    make(root, index_at, list_at).map(Some)
 }
 
 /// The machine's own repository choices (ADR 0240): `MULTILIB=off` here

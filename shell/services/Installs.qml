@@ -16,8 +16,10 @@ import Quickshell.Io
 //
 // Packages (ADR 0362): every package of the enabled repositories, A to
 // Z, read from the list file the pacman hook keeps
-// (/var/cache/simurvan/packages.list; the account's own in
-// ~/.cache/simurvan when the machine's is missing) through a FileView,
+// (/var/cache/simurvan/packages.list) and the account's own
+// (~/.cache/simurvan/packages.list, which `simurvan apps index` makes when
+// the machine's is missing or stale and removes once it is current), each
+// through a FileView, the newer by the made-at time in its head shown,
 // only once the Packages section or a search wants it: opening the menu
 // or the page reads nothing more and starts no program (ADR 0312). The
 // 32-bit packages switch reads /etc/simurvan/repo.conf the same way.
@@ -59,10 +61,15 @@ Singleton {
     property var packages: []
     property int packagesCount: 0
     property bool packagesLoaded: false
-    // The machine's list, else the account's own when it is missing.
+    // The machine's list and the account's own: both read, the newer
+    // shown. Each one's text ("" when it does not read) and whether it
+    // has answered since wanted.
     readonly property string systemList: "/var/cache/simurvan/packages.list"
     readonly property string userList: (Quickshell.env("XDG_CACHE_HOME") || (Quickshell.env("HOME") + "/.cache")) + "/simurvan/packages.list"
-    property bool useUserList: false
+    property string systemText: ""
+    property string userText: ""
+    property bool systemRead: false
+    property bool userRead: false
     // MULTILIB=off in the machine's repo.conf (ADR 0240): the 32-bit
     // packages switch shows.
     property bool multilibOff: false
@@ -82,6 +89,28 @@ Singleton {
         root.packages = out;
         root.packagesCount = out.length;
         root.packagesLoaded = true;
+    }
+    // When a list was made: its head's made=MS, 0 when it has none.
+    function madeAt(text) {
+        const end = text.indexOf("\n");
+        const m = /\tmade=(\d+)/.exec(end < 0 ? text : text.slice(0, end));
+        return m ? Number(m[1]) : 0;
+    }
+    // Once both have answered: the newer list, the machine's on a tie (a
+    // sync with no transaction leaves it stale while the account's own is
+    // current; the next transaction makes the machine's newer again).
+    function showNewer() {
+        if (!root.systemRead || !root.userRead)
+            return;
+        const s = root.systemText;
+        const u = root.userText;
+        if (s === "" && u === "") {
+            root.packages = [];
+            root.packagesCount = 0;
+            root.packagesLoaded = true;
+            return;
+        }
+        root.readPackages(u !== "" && (s === "" || root.madeAt(u) > root.madeAt(s)) ? u : s);
     }
     function installedPackage(name) {
         const p = root.packages.find(x => x.name === name);
@@ -218,18 +247,37 @@ Singleton {
     }
 
     FileView {
-        id: packageFile
-        path: root.packagesWanted ? (root.useUserList ? root.userList : root.systemList) : ""
+        id: systemFile
+        path: root.packagesWanted ? root.systemList : ""
         watchChanges: true
         onFileChanged: reload()
-        onLoaded: root.readPackages(text())
+        onLoaded: {
+            root.systemText = text();
+            root.systemRead = true;
+            root.showNewer();
+        }
         onLoadFailed: error => {
-            // No machine list yet (no transaction since this version):
-            // the account's own, which `simurvan apps index` makes.
-            if (!root.useUserList)
-                root.useUserList = true;
-            else
-                root.packagesLoaded = true;
+            // No machine list yet (no transaction since this version).
+            root.systemText = "";
+            root.systemRead = true;
+            root.showNewer();
+        }
+    }
+    FileView {
+        id: userFile
+        path: root.packagesWanted ? root.userList : ""
+        watchChanges: true
+        onFileChanged: reload()
+        onLoaded: {
+            root.userText = text();
+            root.userRead = true;
+            root.showNewer();
+        }
+        onLoadFailed: error => {
+            // None, or removed once the machine's was current.
+            root.userText = "";
+            root.userRead = true;
+            root.showNewer();
         }
     }
     FileView {
@@ -267,10 +315,10 @@ Singleton {
     Process {
         id: indexer
         command: ["simurvan", "apps", "index"]
-        // The account's own list may be new: read it if it is the one used.
+        // The account's own list may be new, or gone: read it again.
         onExited: (code, status) => {
-            if (root.packagesWanted && root.useUserList)
-                packageFile.reload();
+            if (root.packagesWanted)
+                userFile.reload();
         }
     }
 
@@ -385,8 +433,7 @@ Singleton {
             root.loadMine();
             // The hook wrote the list again: read now, whatever the watch saw.
             if (root.packagesWanted) {
-                root.useUserList = false;
-                packageFile.reload();
+                systemFile.reload();
                 repoConf.reload();
             }
             if (root.query.trim() !== "")
