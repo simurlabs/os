@@ -676,6 +676,7 @@ fn record_before_pacman<E: Exec>(m: &Machine<E>, j: &mut Entry, pre: u32) -> Res
 /// Nothing in the way of an update: no unfinished one, no pacman running;
 /// kept modules an earlier update stopped short of putting back are back.
 fn ready<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    settle_dead_update(m)?;
     refuse_unfinished(m)?;
     // Kept modules an update stopped short of putting back (a crash
     // between pacman and the step after it).
@@ -702,6 +703,91 @@ pub fn lock_for_change<E: Exec>(m: &Machine<E>) -> Result<Lock, Error> {
     Ok(held)
 }
 
+/// How old a pacman lock no process holds must be before it is said as
+/// one a stopped pacman left (ADR 0368): libalpm makes the file and holds
+/// it open in one call, so an unheld one this old is no starting pacman's.
+/// It is never removed here: a removal by name could take the lock of a
+/// pacman that made it again meanwhile (review on #426).
+const STALE_PACMAN_LOCK: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Settle an update that was killed or hung up and stopped (ADR 0368):
+/// its journal is unfinished, yet the update lock this run holds was free,
+/// so no process of it is left. What `simurvan update --recover` does at
+/// boot is done here, so the update never says that one is running or
+/// waits for a restart over it: closed when it stopped before pacman, kept
+/// when it was checked, undone back to its pre snapshot otherwise. A
+/// pacman still running is waited for (`Busy`, said as pacman's); an undo
+/// that left the running kernel without its modules asks for the restart.
+///
+/// # Errors
+///
+/// As [`recover_journal`], and `Busy` when the restart is needed first.
+fn settle_dead_update<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
+    // An undo here that left the running kernel without its modules is
+    // asked to be restarted until it is: the mark is in /run, gone at the
+    // next boot (Greptile on #426).
+    if m.path(RESTART_FIRST).exists() {
+        return Err(restart_first());
+    }
+    // A rollback cut off first decides which root this is: left to
+    // refuse_unfinished, which says how to finish it.
+    if crate::rollback::pending(m) || crate::rollback::reboot_pending(m).is_some() {
+        return Ok(());
+    }
+    let Some(j) = read_journal(m)? else {
+        return Ok(());
+    };
+    if j.phase.is_finished() {
+        return Ok(());
+    }
+    if pacman_lock_held(m) {
+        return Err(Error::Busy(
+            "pacman is running; update again when it is done".into(),
+        ));
+    }
+    let at = j.phase.to_string();
+    let _held = crate::interrupt::hold();
+    let done = recover_journal(m)?;
+    // As `recover`: the normal boot entry is the default again, now, not
+    // only once this update reaches its own disarm (Greptile on #426).
+    if done != Recovered::Nothing {
+        fallback::disarm(m)?;
+    }
+    let what = match &done {
+        Recovered::Nothing => return Ok(()),
+        Recovered::Closed { .. } | Recovered::AnotherRoot { .. } => {
+            "it had changed nothing and was closed".to_owned()
+        }
+        Recovered::Kept { pre, post } => {
+            format!("it had finished and is kept (snapshots {pre}..{post})")
+        }
+        Recovered::Undone { pre } => format!("it was undone back to snapshot {pre}"),
+    };
+    crate::warn(&format!(
+        "simurvan: an earlier update was stopped at {at} and is not running; {what}"
+    ));
+    if matches!(done, Recovered::Undone { .. }) && modules_missing(m) {
+        if let Err(e) = crate::write_atomic(&m.path(RESTART_FIRST), b"undone\n") {
+            crate::warn(&format!(
+                "simurvan: could not note the restart needed ({e})"
+            ));
+        }
+        return Err(restart_first());
+    }
+    Ok(())
+}
+
+/// Written when [`settle_dead_update`] undid an update and the running
+/// kernel lost its modules: every update waits for the restart. In `/run`,
+/// so the restart itself clears it.
+const RESTART_FIRST: &str = "/run/simurvan/update-restart";
+
+fn restart_first() -> Error {
+    Error::Busy(
+        "An earlier update was stopped half way and has been undone; your system is as it was. Restart the computer, then update again".into(),
+    )
+}
+
 /// [`Error::Busy`] while an update or rollback is unfinished, a rollback
 /// waits for the restart, or pacman holds its lock. Reads only.
 fn refuse_unfinished<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
@@ -726,10 +812,19 @@ fn refuse_unfinished<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
     // kept modules below go back (audit SYS-20). A pacman that changes
     // anything holds its lock the whole time ([`pacman_lock_held`]); one
     // that holds none (`pacman -Q`) changes nothing (audit RV-SYS-4).
-    if m.path(PACMAN_LOCK).exists() {
-        return Err(Error::Busy(format!(
-            "pacman is running, or crashed and left {PACMAN_LOCK} behind; remove it only if no pacman is running"
-        )));
+    if let Ok(md) = std::fs::metadata(m.path(PACMAN_LOCK)) {
+        let old = md
+            .modified()
+            .ok()
+            .and_then(|t| t.elapsed().ok())
+            .is_some_and(|age| age >= STALE_PACMAN_LOCK);
+        return Err(Error::Busy(if old && !pacman_lock_held(m) {
+            format!(
+                "no pacman is running, but one that was stopped left {PACMAN_LOCK} behind; nothing was changed. Remove it with `sudo rm {PACMAN_LOCK}`, then update again"
+            )
+        } else {
+            "pacman is running; update again when it is done".to_owned()
+        }));
     }
     Ok(())
 }
@@ -759,6 +854,10 @@ fn sync_once<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
         if code == 0 {
             return Ok(());
         }
+        // No network: said at once, never after the retries' wait.
+        if offline(m) {
+            return Err(connection_lost());
+        }
         if attempt < SYNC_ATTEMPTS {
             crate::warn(&format!(
                 "simurvan: could not sync the package databases; trying again in {SYNC_RETRY_SECS}s ({attempt}/{SYNC_ATTEMPTS})"
@@ -771,6 +870,34 @@ fn sync_once<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
         code: Some(code),
         stderr: "could not download the package databases: a repository is unreachable, or is being published right now and its database and signature do not match yet. Nothing was changed; try again in a few minutes".into(),
     })
+}
+
+/// Whether `NetworkManager` says the internet is not reached (ADR 0368):
+/// its `Connectivity` is none, a captive portal or limited (1, 2, 3).
+/// Unknown (0), no `NetworkManager` or no answer proves nothing: false, and
+/// the failure is said as the repository's.
+fn offline<E: Exec>(m: &Machine<E>) -> bool {
+    m.exec
+        .output(
+            "busctl",
+            &[
+                "get-property",
+                "org.freedesktop.NetworkManager",
+                "/org/freedesktop/NetworkManager",
+                "org.freedesktop.NetworkManager",
+                "Connectivity",
+            ],
+        )
+        .is_ok_and(|a| matches!(a.trim(), "u 1" | "u 2" | "u 3"))
+}
+
+/// The line a lost connection is said with: every package is fetched
+/// before the pre snapshot (ADR 0019), so nothing was changed, and the
+/// update is safe to run again.
+fn connection_lost() -> Error {
+    Error::Offline(
+        "Connection lost — nothing was changed. Update again once you are back online".into(),
+    )
 }
 
 /// The package that names the day of Arch this machine follows (ADR 0012).
@@ -897,6 +1024,9 @@ fn download<E: Exec>(m: &Machine<E>, add: &[String], base: &[String]) -> Result<
         return Ok(());
     }
     let code = m.exec.live(PACMAN_FETCH, &targets(add, base))?;
+    if code != 0 && offline(m) {
+        return Err(connection_lost());
+    }
     if code != 0 {
         return Err(Error::Failed {
             program: PACMAN_FETCH.into(),
@@ -2164,13 +2294,131 @@ fn check_space<E: Exec>(m: &Machine<E>) -> Result<(), Error> {
 /// frees it for every copy.
 #[derive(Debug)]
 #[must_use = "the update lock is held only while this lives"]
-pub struct Lock(std::fs::File);
+pub struct Lock(std::fs::File, Option<PathBuf>);
 
 impl Drop for Lock {
     fn drop(&mut self) {
+        // The owner record first: once unlocked, a next holder writes its
+        // own, which this must never remove.
+        if let Some(owner) = &self.1 {
+            let _ = std::fs::remove_file(owner);
+        }
         // Should it fail, the close frees the lock once the last copy goes.
         let _ = self.0.unlock();
     }
+}
+
+/// Who holds the update lock, for readers without root (ADR 0368): this
+/// process's id and start time (clock ticks after boot, `/proc/PID/stat`
+/// field 22), so a record a killed holder left, or one whose id another
+/// program has since, never reads as an update running. In `/run`, gone at
+/// every boot; in `/run/simurvan`, which only root writes.
+const OWNER: &str = "/run/simurvan/update-owner";
+
+/// Fields 3 and 22 of `/proc/PID/stat`: the process's state and its start
+/// time in clock ticks after boot. They follow the name's closing
+/// parenthesis (a name can hold spaces and parentheses) as its 1st and
+/// 20th fields.
+fn process_start(stat: &str) -> Option<(char, u64)> {
+    let rest = &stat[stat.rfind(')')? + 1..];
+    let mut fields = rest.split_whitespace();
+    let state = fields.next()?.chars().next()?;
+    Some((state, fields.nth(18)?.parse().ok()?))
+}
+
+/// This process's start time ([`process_start`]).
+fn start_time(stat: &str) -> Option<u64> {
+    process_start(stat).map(|(_, start)| start)
+}
+
+/// Write [`OWNER`] for this process; `None` when its start time cannot be
+/// read or the record cannot be written (the lock holds all the same).
+///
+/// Readable by everyone whatever the umask (Greptile on #426): the file is
+/// made 0644 explicitly before it is written and renamed into place, and
+/// its folder can be passed by everyone ([`reachable_dirs`]).
+fn write_owner<E: Exec>(m: &Machine<E>) -> Option<PathBuf> {
+    use std::io::Write as _;
+    use std::os::unix::fs::PermissionsExt as _;
+    let start = start_time(&std::fs::read_to_string(m.path("/proc/self/stat")).ok()?)?;
+    let path = m.path(OWNER);
+    reachable_dirs(path.parent()?).ok()?;
+    let text = format!("pid={}\nstart={start}\n", std::process::id());
+    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+    let made = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.set_permissions(std::fs::Permissions::from_mode(0o644))?;
+        f.write_all(text.as_bytes())?;
+        drop(f);
+        std::fs::rename(&tmp, &path)
+    })();
+    if made.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+        return None;
+    }
+    Some(path)
+}
+
+/// Make `dir` and every missing folder above it 0755 whatever the umask, so
+/// everyone can pass through them; folders already there are left as they
+/// are (Greptile on #426).
+fn reachable_dirs(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    if dir.is_dir() {
+        return Ok(());
+    }
+    if let Some(parent) = dir.parent() {
+        reachable_dirs(parent)?;
+    }
+    match std::fs::create_dir(dir) {
+        Ok(()) => std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755)),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+/// The live holder of the update lock as [`OWNER`] names it: its id when
+/// that process still runs and started when the record says.
+fn live_owner<E: Exec>(m: &Machine<E>) -> Option<u32> {
+    let text = std::fs::read_to_string(m.path(OWNER)).ok()?;
+    let field = |k: &str| {
+        text.lines()
+            .find_map(|l| l.strip_prefix(k)?.strip_prefix('='))
+            .map(str::trim)
+    };
+    let pid: u32 = field("pid")?.parse().ok()?;
+    let start: u64 = field("start")?.parse().ok()?;
+    let proc_stat = std::fs::read_to_string(m.path(&format!("/proc/{pid}/stat"))).ok()?;
+    let (state, started) = process_start(&proc_stat)?;
+    // A zombie (killed, not yet collected by pkexec) or a dead process
+    // keeps its stat and start time: not running (Greptile on #426).
+    (started == start && !matches!(state, 'Z' | 'X' | 'x')).then_some(pid)
+}
+
+/// Whether an update, recovery, rollback or boot change is running now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Status {
+    pub running: bool,
+    /// The process running it.
+    pub pid: Option<u32>,
+}
+
+/// Whether the update lock has a live holder (ADR 0368), read without
+/// root from [`OWNER`]: a record whose process is gone (killed, hung up
+/// and stopped, or a pid used again since) is not running.
+#[must_use]
+pub fn status<E: Exec>(m: &Machine<E>) -> Status {
+    let pid = live_owner(m);
+    Status {
+        running: pid.is_some(),
+        pid,
+    }
+}
+
+/// [`status`] as the one JSON line `simurvan update --status` prints.
+#[must_use]
+pub fn status_json(s: &Status) -> String {
+    serde_json::json!({ "running": s.running, "pid": s.pid }).to_string()
 }
 
 /// Hold the update lock for as long as the returned [`Lock`] lives.
@@ -2183,10 +2431,11 @@ impl Drop for Lock {
 pub(crate) fn lock<E: Exec>(m: &Machine<E>) -> Result<Lock, Error> {
     let (f, path) = lock_file(m)?;
     match f.try_lock() {
-        Ok(()) => Ok(Lock(f)),
-        Err(std::fs::TryLockError::WouldBlock) => {
-            Err(Error::Busy("another `simurvan update` is running".into()))
-        }
+        Ok(()) => Ok(Lock(f, write_owner(m))),
+        Err(std::fs::TryLockError::WouldBlock) => Err(Error::Busy(live_owner(m).map_or_else(
+            || "another `simurvan update` is running".to_owned(),
+            |pid| format!("another `simurvan update` is running (process {pid})"),
+        ))),
         Err(std::fs::TryLockError::Error(e)) => Err(crate::io_err(&path)(e)),
     }
 }
@@ -2201,7 +2450,7 @@ pub(crate) fn lock<E: Exec>(m: &Machine<E>) -> Result<Lock, Error> {
 pub(crate) fn wait_lock<E: Exec>(m: &Machine<E>) -> Result<Lock, Error> {
     let (f, path) = lock_file(m)?;
     f.lock().map_err(crate::io_err(&path))?;
-    Ok(Lock(f))
+    Ok(Lock(f, write_owner(m)))
 }
 
 /// A lock of its own in the update lock's private directory ([`LOCK_DIR`]),
@@ -2273,7 +2522,9 @@ fn lock_file<E: Exec>(m: &Machine<E>) -> Result<(std::fs::File, PathBuf), Error>
 fn private_dir(dir: &Path) -> Result<(), Error> {
     use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
     if let Some(parent) = dir.parent() {
-        std::fs::create_dir_all(parent).map_err(crate::io_err(parent))?;
+        // Everyone passes through the folders above it (`/run/simurvan`
+        // holds the lock's public owner record): 0755, whatever the umask.
+        reachable_dirs(parent).map_err(crate::io_err(parent))?;
     }
     match std::fs::DirBuilder::new().mode(0o700).create(dir) {
         Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
@@ -4856,12 +5107,18 @@ mod tests {
             "{got:?}"
         );
         assert_eq!(phase(r), "undoing");
-        // And a new update refuses until it is recovered.
-        let again = run(&machine(r, Script::default()), &opts());
+        // A new update tries the undo again first (ADR 0368: no process of
+        // the old one is left), and stops on it with the same way back; it
+        // never starts its own over a half undone system.
+        let s = Script::default().fail("snapper --no-dbus -c root undochange 40..41", "boom");
+        let m = machine(r, s);
+        let again = run(&m, &opts());
         assert!(
-            matches!(&again, Err(Error::Busy(msg)) if msg.contains("--recover")),
+            matches!(&again, Err(Error::Invalid(msg)) if msg.contains("sudo simurvan rollback 40")),
             "{again:?}"
         );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert_eq!(phase(r), "undoing");
     }
 
     #[test]
@@ -5010,8 +5267,9 @@ mod tests {
         refused(|e| matches!(e, Error::Busy(_)));
         assert!(std::fs::remove_file(r.join("var/lib/pacman/db.lck")).is_ok());
 
-        journal_at(r, "version=1\nphase=pacman\npre=9\n");
-        refused(|e| matches!(e, Error::Busy(m) if m.contains("snapshot 9")));
+        // An unfinished record is settled by the update itself now (ADR
+        // 0368, the tests of a killed update below); one no one can read
+        // still stops it.
         journal_at(r, "rubbish");
         refused(|e| matches!(e, Error::Invalid(m) if m.contains("unreadable")));
         journal_at(r, "version=1\nphase=finished\nresult=ok\n");
@@ -5040,17 +5298,21 @@ mod tests {
         let script = Script::default()
             .out(DF, "Avail\n53687091200\n")
             .code(SYNC, 1)
+            .out(NM, "u 4\n")
             .code(SYNC, 1)
-            .code(SYNC, 1);
+            .out(NM, "u 4\n")
+            .code(SYNC, 1)
+            .out(NM, "u 4\n");
         let m = machine(root, script);
         let e = run(&m, &opts());
         assert!(
             matches!(&e, Err(Error::Failed { stderr, .. }) if stderr.contains("Nothing was changed")),
             "{e:?}"
         );
-        // three tries, and no snapshot, journal or pacman -Su after them
+        // three tries (the network up each time), and no snapshot, journal
+        // or pacman -Su after them
         assert!(m.exec.done(), "{:?}", m.exec.seen());
-        assert_eq!(m.exec.seen().len(), 4, "{:?}", m.exec.seen());
+        assert_eq!(m.exec.seen().len(), 7, "{:?}", m.exec.seen());
         assert!(!root.join("var/lib/simurvan/update/journal").exists());
     }
 
@@ -5086,7 +5348,8 @@ mod tests {
             .out(DF, "Avail\n53687091200\n")
             .out(SYNC, "")
             .fail(QSNAP, "error: package 'simurvan-snapshot' was not found")
-            .code(FETCH, 1);
+            .code(FETCH, 1)
+            .out(NM, "u 4\n");
         let m = machine(root, script);
         let e = run(&m, &opts());
         assert!(
@@ -5209,6 +5472,7 @@ mod tests {
             Script::default()
                 .out(DF, "Avail\n53687091200\n")
                 .code(SYNC, 1)
+                .out(NM, "u 4\n")
                 .out(SYNC, "")
                 .fail(QSNAP, "error: package 'simurvan-snapshot' was not found"),
             &[],
@@ -7132,5 +7396,457 @@ mod tests {
         let w = missing_fetch_warning();
         assert!(w.contains(PACMAN_FETCH) && w.contains("ADR 0019"), "{w}");
         assert!(w.contains("sudo pacman -S simurvan"), "{w}");
+    }
+
+    /// `NetworkManager`'s answer to whether the internet is reached.
+    const NM: &str = "busctl get-property org.freedesktop.NetworkManager /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Connectivity";
+
+    /// Make `rel` under `r` look written `secs` seconds ago.
+    fn aged(r: &Path, rel: &str, secs: u64) {
+        let f = std::fs::File::options()
+            .write(true)
+            .open(r.join(rel))
+            .expect("the file");
+        let then = std::time::SystemTime::now() - std::time::Duration::from_secs(secs);
+        f.set_modified(then).expect("its time");
+    }
+
+    #[test]
+    fn a_connection_lost_while_syncing_stops_at_once_with_nothing_changed() {
+        // ADR 0368: no waiting through the retries for a network that is
+        // gone; one plain line the panel shows as it is.
+        let tmp = setup().expect("test fixture");
+        let root = tmp.path();
+        let script = Script::default()
+            .out(DF, "Avail\n53687091200\n")
+            .code(SYNC, 1)
+            .out(NM, "u 1\n");
+        let m = machine(root, script);
+        let e = run(&m, &opts());
+        assert!(
+            matches!(&e, Err(Error::Offline(why)) if why.starts_with("Connection lost") && why.contains("nothing was changed")),
+            "{e:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(!root.join("var/lib/simurvan/update/journal").exists());
+    }
+
+    #[test]
+    fn a_connection_lost_while_downloading_says_so_and_changes_nothing() {
+        let tmp = setup().expect("test fixture");
+        let root = tmp.path();
+        write(root, "usr/share/simurvan/bin/pacman-fetch", "#!/bin/sh\n");
+        let script = Script::default()
+            .out(DF, "Avail\n53687091200\n")
+            .out(SYNC, "")
+            .fail(QSNAP, "error: package 'simurvan-snapshot' was not found")
+            .code(FETCH, 1)
+            .out(NM, "u 3\n");
+        let m = machine(root, script);
+        let e = run(&m, &opts());
+        assert!(
+            matches!(&e, Err(Error::Offline(why)) if why.starts_with("Connection lost") && why.contains("nothing was changed")),
+            "{e:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(
+            !m.exec.seen().iter().any(|c| c.contains("snapper")),
+            "{:?}",
+            m.exec.seen()
+        );
+        assert!(!root.join("var/lib/simurvan/update/journal").exists());
+    }
+
+    #[test]
+    fn no_network_manager_answer_keeps_the_repository_message() {
+        // Nothing proves the network is gone: the failure is said as before.
+        assert!(!offline(&machine(
+            Path::new("/"),
+            Script::default().fail(NM, "no bus")
+        )));
+        assert!(offline(&machine(
+            Path::new("/"),
+            Script::default().out(NM, "u 1\n")
+        )));
+        assert!(offline(&machine(
+            Path::new("/"),
+            Script::default().out(NM, "u 2\n")
+        )));
+        assert!(!offline(&machine(
+            Path::new("/"),
+            Script::default().out(NM, "u 4\n")
+        )));
+        assert!(!offline(&machine(
+            Path::new("/"),
+            Script::default().out(NM, "u 0\n")
+        )));
+    }
+
+    #[test]
+    fn an_update_killed_before_pacman_is_closed_by_the_next_one() {
+        // kill -9 at the pre snapshot: the lock went with the process. The
+        // next update closes the record and goes on; it never says an
+        // update is running or waits for a restart.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        journal_at(r, "version=1\nstarted=1795000000\nphase=started\n");
+        let script = Script::default()
+            .out(DF, "Avail\n53687091200\n")
+            .code(SYNC, 1)
+            .out(NM, "u 1\n");
+        let m = machine(r, script);
+        let e = run(&m, &opts());
+        assert!(matches!(&e, Err(Error::Offline(_))), "{e:?}");
+        assert_eq!(phase(r), "finished");
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+    }
+
+    #[test]
+    fn an_update_killed_after_its_check_is_kept_by_the_next_one() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        journal_at(
+            r,
+            "version=1\nstarted=1795000000\nphase=verified\npre=7\npost=8\n",
+        );
+        let script = Script::default()
+            .out(DF, "Avail\n53687091200\n")
+            .code(SYNC, 1)
+            .out(NM, "u 1\n");
+        let m = machine(r, script);
+        let e = run(&m, &opts());
+        assert!(matches!(&e, Err(Error::Offline(_))), "{e:?}");
+        assert_eq!(phase(r), "finished");
+    }
+
+    #[test]
+    fn a_dead_update_beside_a_live_pacman_is_said_as_pacman() {
+        // A pacman someone else runs holds its lock: the record waits for
+        // it, and the message names pacman, not an update.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        journal_at(r, "version=1\nstarted=1795000000\nphase=pacman\npre=9\n");
+        holds_lock(r, 4242);
+        let m = machine(r, Script::default());
+        let e = run(&m, &opts());
+        assert!(
+            matches!(&e, Err(Error::Busy(why)) if why.contains("pacman is running")),
+            "{e:?}"
+        );
+        assert!(!matches!(&e, Err(Error::Busy(why)) if why.contains("another `simurvan update`")));
+        assert_eq!(phase(r), "pacman");
+    }
+
+    #[test]
+    fn a_pacman_lock_no_process_holds_is_said_as_left_behind_never_removed() {
+        // A pacman killed with -9 leaves db.lck; no process has it open.
+        // It is never "running", and never removed by us (Greptile and
+        // CodeRabbit on #426: a removal by name can take a live pacman's
+        // lock made again meanwhile); the message says how to clear it.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        write(r, "var/lib/pacman/db.lck", "");
+        aged(r, "var/lib/pacman/db.lck", 120);
+        let m = machine(r, Script::default());
+        let e = run(&m, &opts());
+        assert!(
+            matches!(&e, Err(Error::Busy(why)) if why.contains("no pacman is running") && why.contains("sudo rm /var/lib/pacman/db.lck") && !why.starts_with("pacman is running")),
+            "{e:?}"
+        );
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+        assert!(r.join("var/lib/pacman/db.lck").exists());
+    }
+
+    #[test]
+    fn a_pacman_lock_just_made_or_held_is_never_cleared() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        // A pacman that is starting this moment: young, kept.
+        write(r, "var/lib/pacman/db.lck", "");
+        let m = machine(r, Script::default());
+        assert!(matches!(run(&m, &opts()), Err(Error::Busy(_))));
+        assert!(r.join("var/lib/pacman/db.lck").exists());
+        // An old one a live pacman holds: kept, and said as pacman's.
+        aged(r, "var/lib/pacman/db.lck", 120);
+        holds_lock(r, 4243);
+        let m = machine(r, Script::default());
+        let e = run(&m, &opts());
+        assert!(
+            matches!(&e, Err(Error::Busy(why)) if why.contains("pacman is running")),
+            "{e:?}"
+        );
+        assert!(r.join("var/lib/pacman/db.lck").exists());
+    }
+
+    /// `/proc/PID/stat` for a process started at `start` clock ticks, its
+    /// name with a space and a parenthesis as a kernel thread's can have.
+    fn stat_of(r: &Path, pid: u32, start: u64) {
+        stat_in(r, pid, 'S', start);
+    }
+    /// As [`stat_of`], in the process state `state` (field 3).
+    fn stat_in(r: &Path, pid: u32, state: char, start: u64) {
+        let rest = (4..=21)
+            .map(|i| i.to_string())
+            .collect::<Vec<_>>()
+            .join(" ");
+        write(
+            r,
+            &format!("proc/{pid}/stat"),
+            &format!("{pid} (simurvan (x)) {state} {rest} {start} 0 0\n"),
+        );
+    }
+
+    #[test]
+    fn the_running_update_is_its_live_lock_owner_only() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let me = std::process::id();
+        stat_of(r, me, 777);
+        write(
+            r,
+            "proc/self/stat",
+            &std::fs::read_to_string(r.join(format!("proc/{me}/stat"))).expect("stat"),
+        );
+        let m = machine(r, Script::default());
+        assert_eq!(
+            status(&m),
+            Status {
+                running: false,
+                pid: None
+            }
+        );
+        let held = lock(&m).expect("the lock");
+        assert_eq!(
+            status(&m),
+            Status {
+                running: true,
+                pid: Some(me)
+            }
+        );
+        // A second taker names who holds it.
+        let e = lock(&m).expect_err("held");
+        assert!(
+            matches!(&e, Error::Busy(why) if why.contains("another `simurvan update` is running") && why.contains(&format!("process {me}"))),
+            "{e:?}"
+        );
+        drop(held);
+        assert_eq!(
+            status(&m),
+            Status {
+                running: false,
+                pid: None
+            }
+        );
+        assert!(!r.join("run/simurvan/update-owner").exists());
+    }
+
+    #[test]
+    fn a_killed_or_reused_owner_is_never_running() {
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let m = machine(r, Script::default());
+        // kill -9: the record stays, the process is gone.
+        write(r, "run/simurvan/update-owner", "pid=31337\nstart=99\n");
+        assert_eq!(
+            status(&m),
+            Status {
+                running: false,
+                pid: None
+            }
+        );
+        // The pid came back as another program, started later.
+        stat_of(r, 31337, 12345);
+        assert_eq!(
+            status(&m),
+            Status {
+                running: false,
+                pid: None
+            }
+        );
+        // A record no one can read is not an update either.
+        write(r, "run/simurvan/update-owner", "rubbish");
+        assert_eq!(
+            status(&m),
+            Status {
+                running: false,
+                pid: None
+            }
+        );
+        // The same process, still there.
+        stat_of(r, 31337, 99);
+        write(r, "run/simurvan/update-owner", "pid=31337\nstart=99\n");
+        assert_eq!(
+            status(&m),
+            Status {
+                running: true,
+                pid: Some(31337)
+            }
+        );
+        let line: serde_json::Value =
+            serde_json::from_str(&status_json(&status(&m))).expect("json");
+        assert_eq!(line, serde_json::json!({ "running": true, "pid": 31337 }));
+    }
+
+    #[test]
+    fn a_killed_owner_its_parent_has_not_reaped_is_not_running() {
+        // Greptile on #426: after SIGKILL the process stays a zombie, its
+        // stat and start time unchanged, until pkexec collects it.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let m = machine(r, Script::default());
+        write(r, "run/simurvan/update-owner", "pid=31337\nstart=99\n");
+        for dead in ['Z', 'X', 'x'] {
+            stat_in(r, 31337, dead, 99);
+            assert_eq!(
+                status(&m),
+                Status {
+                    running: false,
+                    pid: None
+                },
+                "{dead}"
+            );
+        }
+        for alive in ['R', 'S', 'D', 'T'] {
+            stat_in(r, 31337, alive, 99);
+            assert_eq!(
+                status(&m),
+                Status {
+                    running: true,
+                    pid: Some(31337)
+                },
+                "{alive}"
+            );
+        }
+    }
+
+    /// Run by [`the_owner_record_is_readable_by_everyone_under_umask_077`]
+    /// under that umask, never on its own.
+    #[test]
+    #[ignore = "run under umask 077 by the test below"]
+    fn owner_under_umask_077_inner() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let me = std::process::id();
+        stat_of(r, me, 777);
+        write(
+            r,
+            "proc/self/stat",
+            &std::fs::read_to_string(r.join(format!("proc/{me}/stat"))).expect("stat"),
+        );
+        let m = machine(r, Script::default());
+        let held = lock(&m).expect("the lock");
+        let mode = |p: &str| std::fs::metadata(r.join(p)).expect(p).permissions().mode() & 0o777;
+        // Anyone reads the record, and reaches it through its folder; the
+        // lock's own folder stays root's alone.
+        assert_eq!(mode("run/simurvan/update-owner"), 0o644);
+        assert_eq!(mode("run/simurvan") & 0o005, 0o005);
+        assert_eq!(mode("run/simurvan/lock"), 0o700);
+        drop(held);
+    }
+
+    #[test]
+    fn the_owner_record_is_readable_by_everyone_under_umask_077() {
+        // Greptile on #426: an update started under umask 077 left a
+        // record only root could read, so `--status` said not running.
+        let exe = std::env::current_exe().expect("this test");
+        let out = std::process::Command::new("sh")
+            .args([
+                "-c",
+                "umask 077 && exec \"$0\" --ignored --exact update::tests::owner_under_umask_077_inner --test-threads 1",
+            ])
+            .arg(&exe)
+            .output()
+            .expect("the inner test");
+        assert!(
+            out.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(String::from_utf8_lossy(&out.stdout).contains("1 passed"));
+    }
+
+    /// An update cut off during pacman, its kernel in /boot and pacman's
+    /// lock left; the calls of its undo, as recovery makes them.
+    fn cut_off_in_pacman(r: &Path) -> Script {
+        upgrade_kernel(r.to_owned())();
+        journal_at(r, "version=1\nphase=pacman\npre=60\ndesktop=\n");
+        write(r, "var/lib/pacman/db.lck", "");
+        aged(r, "var/lib/pacman/db.lck", 120);
+        let cp = snap_dbs(r, 60, Some(61));
+        let s = Script::default()
+            .out(&post_as(60, "simurvan update (interrupted)"), "61\n")
+            .effect(
+                "snapper --no-dbus -c root undochange 60..61",
+                undo_kernel(r.to_owned()),
+                Reply::Out(String::new()),
+            )
+            .out(&cp, "");
+        healthy(s, &[])
+    }
+
+    #[test]
+    fn an_undo_that_needs_a_restart_is_asked_for_until_the_restart() {
+        // Greptile on #426: the undo finishes the journal, so a second
+        // press found nothing to settle and updated on a kernel whose
+        // modules are gone.
+        let t = setup().expect("test fixture");
+        let r = t.path();
+        let undo = cut_off_in_pacman(r);
+        // The running kernel's modules went with the undo.
+        write(r, "proc/sys/kernel/osrelease", "6.18.0-arch1-1\n");
+        let m = machine(r, undo);
+        let e = run(&m, &opts());
+        assert!(
+            matches!(&e, Err(Error::Busy(why)) if why.contains("Restart the computer")),
+            "{e:?}"
+        );
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert_eq!(phase(r), "finished");
+        // Pressed again before the restart: asked again, nothing run.
+        let m = machine(r, Script::default());
+        let e = run(&m, &opts());
+        assert!(
+            matches!(&e, Err(Error::Busy(why)) if why.contains("Restart the computer")),
+            "{e:?}"
+        );
+        assert!(m.exec.seen().is_empty(), "{:?}", m.exec.seen());
+        // After the restart (/run is empty again) the update goes on.
+        assert!(std::fs::remove_dir_all(r.join("run/simurvan")).is_ok());
+        let m = machine(
+            r,
+            Script::default()
+                .out(DF, "Avail\n53687091200\n")
+                .code(SYNC, 1)
+                .out(NM, "u 1\n"),
+        );
+        assert!(matches!(run(&m, &opts()), Err(Error::Offline(_))));
+    }
+
+    #[test]
+    fn a_settled_update_takes_its_fallback_off_even_when_the_update_stops() {
+        // Greptile on #426: as `recover`, the settle takes the fallback
+        // boot entry off itself; the update's own later disarm never runs
+        // when its sync fails.
+        let t = setup().expect("test fixture");
+        let r = t.path().to_owned();
+        with_entry(&r);
+        write(&r, "boot/simurvan-fallback/armed", "");
+        journal_at(
+            &r,
+            "version=1\nstarted=1795000000\nphase=verified\npre=7\npost=8\n",
+        );
+        let m = machine(
+            &r,
+            Script::default()
+                .out(DISARM, "")
+                .out(DF, "Avail\n53687091200\n")
+                .code(SYNC, 1)
+                .out(NM, "u 1\n"),
+        );
+        assert!(matches!(run(&m, &opts()), Err(Error::Offline(_))));
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(!fallback::is_armed(&m));
     }
 }

@@ -1644,3 +1644,17 @@ fn simurvan_cli_conf(interface: &str, mono: &str) -> String {
         "<?xml version=\"1.0\"?>\n<fontconfig>\n  <alias>\n    <family>sans-serif</family>\n    <prefer>\n      <family>{interface}</family>\n      <family>Vazirmatn</family>\n    </prefer>\n  </alias>\n  <alias>\n    <family>monospace</family>\n    <prefer>\n      <family>{mono}</family>\n      <family>Vazirmatn</family>\n    </prefer>\n  </alias>\n</fontconfig>\n"
     )
 }
+
+/// `simurvan update --status` (ADR 0368): whether an update runs, read
+/// without root from its live lock owner; a usage error beside anything
+/// that runs one.
+#[test]
+fn update_status_is_one_json_line_without_root() {
+    let o = simurvan(&["update", "--status"]);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("one JSON line");
+    assert!(v["running"].is_boolean(), "{v}");
+    assert_eq!(code(&simurvan(&["update", "--status", "-y"])), 2);
+    assert_eq!(code(&simurvan(&["update", "--status", "--recover"])), 2);
+    assert_eq!(code(&simurvan(&["update", "--status", "--dry-run"])), 2);
+}

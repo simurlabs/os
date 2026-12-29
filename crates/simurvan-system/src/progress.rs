@@ -8,12 +8,13 @@
 //! in pacman's caches, the install by the `[ALPM]` lines pacman writes to
 //! its log as each package is done, which are English in every locale.
 
+use std::collections::VecDeque;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The word every progress line starts with.
 pub const PREFIX: &str = "simurvan-progress ";
@@ -121,11 +122,14 @@ pub fn enabled() -> bool {
 pub enum Step {
     /// The package lists are being brought up to date.
     Sync,
-    /// So many bytes of the packages are downloaded, of so many; and each
-    /// package whose download moved since the last line, with its bytes.
+    /// So many bytes of the packages are downloaded, of so many, at
+    /// `speed` bytes a second over the last seconds ([`Rate`], ADR 0368);
+    /// and each package whose download moved since the last line, with its
+    /// bytes. Its line also says the bytes `left`.
     Download {
         done: u64,
         total: u64,
+        speed: u64,
         files: Vec<(String, u64)>,
     },
     /// The packages the download brings, in the order pacman takes them,
@@ -139,10 +143,103 @@ pub enum Step {
         done: usize,
         total: usize,
         package: String,
+        /// Where pacman is in its transaction (ADR 0368).
+        phase: Phase,
     },
     /// The new system is being checked.
     Check,
 }
+
+/// Where pacman is in a transaction (ADR 0368), read from its log: its
+/// packages checked and its hooks before the first change (`verify`), the
+/// packages themselves (`install`), then the hooks after them (`hooks`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Phase {
+    Verify,
+    Install,
+    Hooks,
+}
+
+impl Phase {
+    /// The phase as its line says it.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Verify => "verify",
+            Self::Install => "install",
+            Self::Hooks => "hooks",
+        }
+    }
+}
+
+/// The phase one line of pacman's log starts: `[ALPM] transaction started`
+/// (libalpm logs it once its packages are checked, before the first
+/// change), a hook run (`[ALPM] running '...'`) or `[ALPM] transaction
+/// completed`. Any other line starts none.
+#[must_use]
+pub fn log_phase(line: &str) -> Option<Phase> {
+    let rest = line.split("] [ALPM] ").nth(1)?;
+    if rest.starts_with("transaction started") {
+        Some(Phase::Install)
+    } else if rest.starts_with("running '") || rest.starts_with("transaction completed") {
+        Some(Phase::Hooks)
+    } else {
+        None
+    }
+}
+
+/// The download's speed over the last seconds (ADR 0368): readings of the
+/// bytes downloaded so far, and the bytes a second between the oldest one
+/// still in the window and the newest. A count that went back (a file
+/// started again from another mirror) starts the readings afresh.
+#[derive(Debug)]
+pub struct Rate {
+    window: Duration,
+    seen: VecDeque<(Instant, u64)>,
+}
+
+impl Rate {
+    #[must_use]
+    pub const fn new(window: Duration) -> Self {
+        Self {
+            window,
+            seen: VecDeque::new(),
+        }
+    }
+
+    /// Add the reading `done` at `at`; the speed in bytes a second.
+    pub fn push(&mut self, at: Instant, done: u64) -> u64 {
+        if self.seen.back().is_some_and(|&(_, b)| b > done) {
+            self.seen.clear();
+        }
+        self.seen.push_back((at, done));
+        while self
+            .seen
+            .get(1)
+            .is_some_and(|&(t, _)| at.saturating_duration_since(t) >= self.window)
+        {
+            self.seen.pop_front();
+        }
+        let Some(&(t0, b0)) = self.seen.front() else {
+            return 0;
+        };
+        let secs = at.saturating_duration_since(t0).as_secs_f64();
+        if secs <= 0.0 {
+            return 0;
+        }
+        #[allow(
+            clippy::cast_precision_loss,
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a speed in bytes a second, far below 2^52, never negative"
+        )]
+        let speed = ((done - b0) as f64 / secs).round() as u64;
+        speed
+    }
+}
+
+/// The window the download's speed is measured over.
+const RATE_WINDOW: Duration = Duration::from_secs(3);
 
 impl Step {
     /// The step as its line, without the prefix.
@@ -150,12 +247,20 @@ impl Step {
     pub fn json(&self) -> String {
         match self {
             Self::Sync => serde_json::json!({ "step": "sync" }),
-            Self::Download { done, total, files } => {
+            Self::Download {
+                done,
+                total,
+                speed,
+                files,
+            } => {
                 let files: serde_json::Map<String, serde_json::Value> = files
                     .iter()
                     .map(|(n, b)| (n.clone(), (*b).into()))
                     .collect();
-                serde_json::json!({ "step": "download", "done": done, "total": total, "files": files })
+                serde_json::json!({
+                    "step": "download", "done": done, "total": total,
+                    "speed": speed, "left": total.saturating_sub(*done), "files": files
+                })
             }
             Self::Queue(list) => serde_json::json!({
                 "step": "queue",
@@ -169,8 +274,10 @@ impl Step {
                 done,
                 total,
                 package,
+                phase,
             } => serde_json::json!({
-                "step": "install", "done": done, "total": total, "package": package
+                "step": "install", "done": done, "total": total, "package": package,
+                "phase": phase.word()
             }),
             Self::Check => serde_json::json!({ "step": "check" }),
         }
@@ -354,8 +461,15 @@ pub fn watch_download(incoming: Vec<Incoming>, caches: Vec<PathBuf>) -> Option<W
         incoming.iter().map(|i| (i.name.clone(), i.size)).collect(),
     ));
     let mut last: Vec<Option<u64>> = vec![None; incoming.len()];
+    let mut rate = Rate::new(RATE_WINDOW);
+    let mut speed = 0;
     Some(spawn(move || {
         let each = downloaded_each(&incoming, &caches);
+        let done: u64 = each.iter().sum();
+        let now = rate.push(Instant::now(), done);
+        // A stall is said too: the speed falls while no file moves.
+        let stalled = now != speed;
+        speed = now;
         let files: Vec<(String, u64)> = incoming
             .iter()
             .zip(&each)
@@ -367,14 +481,74 @@ pub fn watch_download(incoming: Vec<Incoming>, caches: Vec<PathBuf>) -> Option<W
                 })
             })
             .collect();
-        if !files.is_empty() {
+        if !files.is_empty() || stalled {
             step(&Step::Download {
-                done: each.iter().sum(),
+                done,
                 total,
+                speed,
                 files,
             });
         }
     }))
+}
+
+/// pacman's log read a line at a time into install lines (ADR 0338, 0368):
+/// one for each package done, and one when the phase moves, at
+/// `transaction started` (install) and at the first hook after it (hooks).
+/// A phase line names the last package done, never none: a line naming no
+/// package starts a new pass in the panel and clears its ticks; before the
+/// first package there is nothing to clear.
+#[derive(Debug)]
+pub struct InstallReader {
+    total: usize,
+    done: usize,
+    phase: Phase,
+    last: String,
+}
+
+impl InstallReader {
+    #[must_use]
+    pub const fn new(total: usize) -> Self {
+        Self {
+            total,
+            done: 0,
+            phase: Phase::Verify,
+            last: String::new(),
+        }
+    }
+
+    /// The install line `line` of the log gives, if any.
+    pub fn line(&mut self, line: &str) -> Option<Step> {
+        if let Some(p) = alpm_done(line) {
+            self.done += 1;
+            self.phase = Phase::Install;
+            p.clone_into(&mut self.last);
+            return Some(self.step());
+        }
+        let next = log_phase(line)?;
+        let moved = match next {
+            // Each transaction start is said (another transaction in the
+            // same watch goes back from its hooks to install).
+            Phase::Install => true,
+            // The hooks before the first change stay part of `verify`.
+            Phase::Hooks => self.phase == Phase::Install,
+            Phase::Verify => false,
+        };
+        if !moved {
+            return None;
+        }
+        self.phase = next;
+        Some(self.step())
+    }
+
+    fn step(&self) -> Step {
+        Step::Install {
+            done: self.done,
+            total: self.total.max(self.done),
+            package: self.last.clone(),
+            phase: self.phase,
+        }
+    }
 }
 
 /// Watch pacman's log at `log` from where it ends now, for the packages
@@ -387,11 +561,12 @@ pub fn watch_install(log: &Path) -> Option<Watch> {
     let total = EXPECTED.load(Ordering::SeqCst);
     let log = log.to_path_buf();
     let mut from = std::fs::metadata(&log).map_or(0, |m| m.len());
-    let mut done = 0usize;
+    let mut reader = InstallReader::new(total);
     step(&Step::Install {
-        done,
+        done: 0,
         total,
         package: String::new(),
+        phase: Phase::Verify,
     });
     Some(spawn(move || {
         // Only what was written since the last look, never the whole log.
@@ -404,16 +579,13 @@ pub fn watch_install(log: &Path) -> Option<Watch> {
         };
         // Each package its own line, so the window ticks every one off.
         for l in new.lines() {
-            if let Some(p) = alpm_done(l) {
-                done += 1;
-                if let Ok(mut t) = TOUCHED.lock() {
+            if let Some(next) = reader.line(l) {
+                if let Some(p) = alpm_done(l)
+                    && let Ok(mut t) = TOUCHED.lock()
+                {
                     t.push(p.to_owned());
                 }
-                step(&Step::Install {
-                    done,
-                    total: total.max(done),
-                    package: p.to_owned(),
-                });
+                step(&next);
             }
         }
         from += u64::try_from(used).unwrap_or(0);
@@ -459,6 +631,7 @@ mod tests {
             &Step::Download {
                 done: 5,
                 total: 9,
+                speed: 2,
                 files: vec![("mesa".into(), 5)],
             }
             .json(),
@@ -479,6 +652,7 @@ mod tests {
                 done: 2,
                 total: 3,
                 package: "mesa".into(),
+                phase: Phase::Install,
             }
             .json(),
         )
@@ -605,5 +779,128 @@ mod tests {
             alpm_done("[2026-12-27T03:40:00+0330] [PACMAN] upgraded x"),
             None
         );
+    }
+
+    #[test]
+    fn the_download_says_its_speed_and_what_is_left() {
+        // ADR 0368: the window shows how fast and how much is left.
+        let d: serde_json::Value = serde_json::from_str(
+            &Step::Download {
+                done: 5,
+                total: 9,
+                speed: 2,
+                files: vec![("mesa".into(), 5)],
+            }
+            .json(),
+        )
+        .expect("json");
+        assert_eq!(d["speed"], 2);
+        assert_eq!(d["left"], 4);
+    }
+
+    #[test]
+    fn the_speed_is_the_bytes_of_the_last_seconds() {
+        let t0 = std::time::Instant::now();
+        let s = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut r = Rate::new(Duration::from_secs(3));
+        // One reading is no speed yet.
+        assert_eq!(r.push(s(0), 0), 0);
+        assert_eq!(r.push(s(1000), 1000), 1000);
+        assert_eq!(r.push(s(2000), 3000), 1500);
+        // What is older than the window no longer counts: from 1 s to 4 s,
+        // 1000 to 7000 bytes.
+        assert_eq!(r.push(s(4000), 7000), 2000);
+        // A stall reads as it is: down to nothing once the window holds no
+        // new bytes.
+        assert_eq!(r.push(s(7500), 7000), 0);
+        // A count that goes back (a retry from the archive starts its file
+        // again) never reads as a negative or huge speed.
+        assert_eq!(r.push(s(8000), 100), 0);
+    }
+
+    #[test]
+    fn the_install_phase_is_read_from_the_log() {
+        let at = "[Sun 2026-12-27 3:40 AM (UTC+03:30)] ";
+        assert_eq!(
+            log_phase(&format!("{at}[ALPM] transaction started")),
+            Some(Phase::Install)
+        );
+        assert_eq!(
+            log_phase(&format!(
+                "{at}[ALPM] running '30-systemd-daemon-reload.hook'..."
+            )),
+            Some(Phase::Hooks)
+        );
+        assert_eq!(
+            log_phase(&format!("{at}[ALPM] transaction completed")),
+            Some(Phase::Hooks)
+        );
+        assert_eq!(
+            log_phase(&format!("{at}[ALPM] upgraded mesa (1-1 -> 2-1)")),
+            None
+        );
+        assert_eq!(log_phase(&format!("{at}[PACMAN] running 'x'")), None);
+        let i: serde_json::Value = serde_json::from_str(
+            &Step::Install {
+                done: 0,
+                total: 3,
+                package: String::new(),
+                phase: Phase::Verify,
+            }
+            .json(),
+        )
+        .expect("json");
+        assert_eq!(i["phase"], "verify");
+        assert_eq!(Phase::Hooks.word(), "hooks");
+    }
+
+    #[test]
+    fn the_install_phase_is_said_when_the_transaction_starts() {
+        // CodeRabbit on #426: `transaction started` moved to install with
+        // no line, so the reader kept `verify` until the first package.
+        let at = "[Sun 2026-12-27 3:40 AM (UTC+03:30)] [ALPM] ";
+        let mut r = InstallReader::new(2);
+        assert_eq!(r.line(&format!("{at}running '10-snap.hook'...")), None);
+        assert_eq!(
+            r.line(&format!("{at}transaction started")),
+            Some(Step::Install {
+                done: 0,
+                total: 2,
+                package: String::new(),
+                phase: Phase::Install
+            })
+        );
+        assert_eq!(
+            r.line(&format!("{at}upgraded mesa (1-1 -> 2-1)")),
+            Some(Step::Install {
+                done: 1,
+                total: 2,
+                package: "mesa".into(),
+                phase: Phase::Install
+            })
+        );
+        // A second transaction in the same watch never names no package
+        // (that starts a new pass in the panel, clearing its ticks).
+        assert_eq!(
+            r.line(&format!("{at}transaction started")),
+            Some(Step::Install {
+                done: 1,
+                total: 2,
+                package: "mesa".into(),
+                phase: Phase::Install
+            })
+        );
+        assert_eq!(
+            r.line(&format!("{at}running '30-systemd-daemon-reload.hook'...")),
+            Some(Step::Install {
+                done: 1,
+                total: 2,
+                package: "mesa".into(),
+                phase: Phase::Hooks
+            })
+        );
+        // Said once: a second hook is the same phase.
+        assert_eq!(r.line(&format!("{at}running '90-x.hook'...")), None);
+        assert_eq!(r.line(&format!("{at}transaction completed")), None);
     }
 }

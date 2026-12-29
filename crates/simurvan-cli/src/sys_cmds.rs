@@ -26,6 +26,7 @@ fn exit_code(e: &Error) -> u8 {
         Error::Invalid(_) | Error::NotRoot => EXIT_USAGE,
         Error::Io { .. } | Error::Spawn { .. } => EXIT_IO,
         Error::Busy(_)
+        | Error::Offline(_)
         | Error::Layout(_)
         | Error::NoSpace(_)
         | Error::Failed { .. }
@@ -293,6 +294,13 @@ pub fn update_json(file: Option<PathBuf>) -> ExitCode {
     };
     let sizes = up::sizes(&Machine::system(), &list);
     crate::emit(&pending_json(&list, &sizes)).map_or_else(|c| c, |()| ExitCode::SUCCESS)
+}
+
+/// `simurvan update --status` (ADR 0368): whether an update runs, from
+/// its live lock owner; no root.
+pub fn update_status() -> ExitCode {
+    let s = up::status(&Machine::system());
+    crate::emit(&format!("{}\n", up::status_json(&s))).map_or_else(|c| c, |()| ExitCode::SUCCESS)
 }
 
 pub fn update(

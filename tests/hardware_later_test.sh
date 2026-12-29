@@ -604,7 +604,9 @@ check "SH-M3: a lock never freed: ends 0" A APPS_BUSY=1000000 SIMURVAN_APPS_LOCK
 check "SH-M3: ... within its bound ($((SECONDS - t0)) s)" test $((SECONDS - t0)) -le 4
 check "SH-M3: ... then pending until the next boot, still enabled" bash -c "grep -q 'trying again at the next boot' '$W/apps.out' && ! test -e '$W/systemctl.log'"
 # shellcheck disable=SC2016  # the backticks are literal
-check "SH-M3: the lock's words are simurvan update's own" grep -qF 'Err(Error::Busy("another `simurvan update` is running".into()))' "$ROOT/crates/simurvan-system/src/update.rs"
+# ADR 0368: the line may go on with the holder's process; the scripts
+# match the words, not the whole line.
+check "SH-M3: the lock's words are simurvan update's own" grep -qF '"another `simurvan update` is running' "$ROOT/crates/simurvan-system/src/update.rs"
 
 printf 'hardware later: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))
