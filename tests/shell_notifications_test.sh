@@ -369,7 +369,8 @@ ok("0207: actions and codes to copy are words, not buttons", "readonly property 
 ok("0207: C twice within 3 s clears all, the rows go red, Esc keeps them", "root.clearArmed = true" in page and "interval: 3000" in page and "armed: root.clearArmed" in page and '"Press C again to clear all"' in page)
 ok("0207: what just happened is said on the summary", 'summary.say("Closed")' in page and 'summary.say("Cleared " + n)' in page)
 ok("0207: the keyboard never falls off the panel when a row goes", "function refind()" in page and "Qt.callLater(" in page and "root.refind();" in page)
-ok("0207: the keys at the foot name the chosen row's effect", "readonly property var hints:" in page and "hints: root.hints" in page and '["Del", "Close"]' in page)
+# changed (ADR 0367): no key-hint footer (Saman); Delete still closes the row.
+ok("0207/0367: no keys at the foot; Delete still closes the chosen row", "KeyHints" not in page and "hints: root.hints" not in page and "Qt.Key_Delete" in page)
 ok("0207: nothing moves sideways from a notification", re.search(r"Keys\.onLeftPressed: event => \{\s*Ui\.key\(event\);\s*event\.accepted = true;", page) is not None)
 ok("0225: the line under the count names what matters, after why cards wait", "Notify.headlineRow(Notifications.rows, Notifications.muted)" in page and 'root.headline !== "" ? root.headline' in page and page.find('"full screen": "An app fills') < page.find('root.headline !== "" ? root.headline'))
 ok("0225: a critical headline is said in red", "root.headRow.urgency === 2 ? Theme.danger" in page)

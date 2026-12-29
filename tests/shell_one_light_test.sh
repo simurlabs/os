@@ -212,6 +212,50 @@ ok("Bluetooth cards: the keys tint the raised fill, as hover does",
 ok("Sound chips: keys and hover are one look",
    "(chip.selected && Ui.keysShown) || (hov.hovered && !Ui.keysShown) ? Qt.alpha(Theme.raised, 0.9)" in snd)
 
+# ADR 0367 (Saman, item 4 of 2026-12-29): the bar and the panels follow the
+# menu's look. No line appears on a bar cell when its icon is clicked, no
+# ring marks the keys' choice anywhere; the keys' light is the pointer's
+# fill, and one light at a time on the bar too.
+cf = rd("shell/components/CellFace.qml")
+ok("CellFace: no line and no ring: open or chosen, a cell is its fill only",
+   cf != "" and "threadLine" not in cf and "ringRect" not in cf and "border." not in cf and "threaded" not in cf)
+cell = rd("shell/components/BarCell.qml")
+bar = rd("shell/bar/Bar.qml")
+tray = rd("shell/bar/Tray.qml")
+ok("BarCell: its hover is gated by the keys and its moves hand the light back",
+   re.search(r"readonly property bool hovered: visible && \(\(hover\.hovered && !Ui\.keysShown\)", cell) is not None
+   and "Ui.pointerMoved(hover.point.scenePosition)" in cell)
+ok("BarCell: bar mode's choice shows only while the keys have the light",
+   "focused: Ui.barMode && root.selected && Ui.keysShown" in cell)
+ok("the launcher cell, the tray and the workspaces: hover gated by the keys, moves reported",
+   all("CellFace" in t for t in (bar, tray))
+   and not [l for l in (bar + tray).splitlines() if re.search(r"^\s*hovered: \w+\.hovered\s*$", l)]
+   and "Ui.pointerMoved(launchHover.point.scenePosition)" in bar and "Ui.pointerMoved(trayHover.point.scenePosition)" in tray
+   and "wsHover.hovered && !Ui.keysShown" in bar)
+fr = rd("shell/components/FocusRing.qml")
+ok("FocusRing: the keys' light is the pointer's soft fill under the content, never an accent ring",
+   fr != "" and "border" not in fr and "Theme.cursorFill" in fr and "Ui.keysShown" in fr and "z: -1" in fr)
+btp = rd("shell/panels/bluetooth/BluetoothPage.qml")
+ok("Bluetooth cards: the keys' card wears no accent edge (its fill says it)",
+   "card.selected ? Theme.accent" not in btp and "card.selected || card.armed ? 1.5" not in btp)
+kpp = rd("shell/panels/keys/KeysPage.qml")
+ok("Keys panel: the keys' row is the soft fill, no dark band and no accent ring",
+   "border.color: on ? Theme.accent" not in kpp and "on ? Theme.accentSoft" not in kpp)
+toasts = rd("shell/bar/Toasts.qml")
+ok("Toasts: the pointer lights a card with a soft fill, never an accent line",
+   "card.pointed ? Theme.accent" not in toasts)
+lr = rd("shell/components/ListRow.qml")
+ok("ListRow reports real pointer moves (a click must hand the light back)", "Ui.pointerMoved" in lr)
+hinted = []
+for d, _, fs in os.walk(os.path.join(root, "shell")):
+    for fn in fs:
+        if fn.endswith(".qml") and "KeyHints" in rd(os.path.relpath(os.path.join(d, fn), root)):
+            hinted.append(os.path.relpath(os.path.join(d, fn), root))
+ok("no panel has a key-hint footer, and the footer is gone (Saman: every page, ADR 0340, 0367)",
+   not hinted and not os.path.exists(os.path.join(root, "shell/components/KeyHints.qml")))
+if hinted:
+    print("     " + "\n     ".join(hinted[:12]))
+
 print(f"\n{passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
 PY

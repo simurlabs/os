@@ -128,13 +128,13 @@ ok("Keyboard has no ring round rows", "FocusRing" not in kp + kbar)
 
 # ADR 0208: quieter panels.
 ph = rd("shell/components/PageHeader.qml")
-kh = rd("shell/components/KeyHints.qml")
 ui = rd("shell/services/Ui.qml")
 pn = rd("shell/panels/Panel.qml")
 sh = rd("shell/shell.qml")
 ok("Headers carry only the back arrow, the title and an optional control", "KeyChord" not in ph and "accentSoft" not in ph and "property string icon" not in ph)
-ok("The keys at the foot show only once the keyboard is in use", "visible: Ui.keysShown" in kh and "property bool keysShown: false" in ui)
-ok("The keys at the foot are quiet words: no boxes, no line above", "Rectangle" not in kh and "border" not in kh)
+# changed (ADR 0367): no panel has keys at its foot any more (Saman); the
+# keys' light still waits for the keyboard.
+ok("No keys at a panel's foot; the keys' light waits for the keyboard", not __import__("os").path.exists(__import__("os").path.join(root, "shell/components/KeyHints.qml")) and "property bool keysShown: false" in ui)
 ok("A click opens a panel without the keys; bar mode with them", "root.keysShown = root.barMode;" in ui)
 # (ADR 0246: the page sits one level deeper, so the indentation is not part of the check)
 ok("A panel's key or any key pressed in it shows the keys", "Ui.toggle(page); Ui.keysShown = true;" in sh and re.search(r"Ui\.keysShown = true;\n\s*if \(k === Qt\.Key_Escape\)", pn) is not None)
@@ -146,14 +146,15 @@ ok("Notifications name the app in quiet words, with its icon and count, no x", "
 mdp = rd("shell/panels/media/MediaPage.qml")
 ok("Media opens with one large summary line", "id: summary" in mdp and "24 * Appearance.textScale" in mdp)
 ok("Media says what each key did", "summary.say(" in mdp and "interval: 1800" in mdp)
-ok("Media keys follow what the player can do", "hints: root.hints" in mdp)
+# changed (ADR 0367): no key-hint footer (Saman); the keys still work.
+ok("Media keys still work with no hints row", "KeyHints" not in mdp and "hints:" not in mdp and "Media.seek(" in mdp)
 ok("Media keeps the keyboard when the player changes", "onActiveFocusItemChanged" in mdp and "KeyNavigation" not in mdp)
 # ADR 0210: Updates takes the same rules.
 upp = rd("shell/panels/updates/UpdatesPage.qml")
 ok("Updates opens with one large summary line", "id: summary" in upp and "24 * Appearance.textScale" in upp)
 ok("Updates shows its work with Feel's busy line on the row", "busy: Updates.updating" in upp and "busy: Updates.checking" in upp)
 ok("Updates rolls back only on a second Enter", "Enter again to roll back" in upp)
-ok("Updates keys follow the chosen row", "hints: root.hints" in upp)
+ok("Updates keys still work with no hints row (ADR 0367)", "KeyHints" not in upp and "hints:" not in upp and "Enter again to roll back" in upp)
 
 print(f"shell hci: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)

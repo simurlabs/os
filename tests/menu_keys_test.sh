@@ -580,6 +580,33 @@ Item {
         }
         // The list could not be read: said, never "Reading" forever, and
         // Try again reads it again, by keyboard.
+        // ADR 0367: a page closed while its service still answers (the
+        // list read again, the sheet put away) says nothing: work it puts
+        // off to after this frame dies with it. Qt.callLater ran that work
+        // on a page already gone ("TypeError: Property 'indexOf' of object
+        // DefaultsView ... is not a function" in CI).
+        function test_9z_a_closed_page_says_nothing() {
+            failOnWarning(/TypeError|ReferenceError/);
+            defaultsLoader.active = true;
+            tryVerify(() => defaultsLoader.item !== null);
+            const d = defaultsLoader.item;
+            defaultsLoader.active = false;
+            Defaults.rows = Defaults.rows.slice();
+            d.choose("browser", "b.desktop");
+            wait(50);
+            Defaults.chosen = [];
+            installLoader.active = true;
+            tryVerify(() => installLoader.item !== null);
+            const v = installLoader.item;
+            Installs.online = true;
+            Installs.ask("big", "add");
+            Installs.info = { name: "big", repo: "extra", version: "1", about: "x", installed: false, app: false, online: true, busy: "", brings: ["a"], download: "1 MB", disk: "2 MB", removable: false, why: "", takes: [], frees: "" };
+            tryVerify(() => v.sheetShown);
+            installLoader.active = false;
+            Installs.dismiss();
+            wait(50);
+        }
+
         function test_9c_default_apps_a_list_that_failed_says_so() {
             const rows = Defaults.rows;
             Defaults.rows = [];
