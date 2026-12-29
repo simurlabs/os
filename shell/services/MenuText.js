@@ -800,14 +800,6 @@ function rank(index, query, used, nowSeconds, limit, lang) {
     return kept.slice(0, limit).map(x => x[1]);
 }
 
-// ---- The menu's greeting (ADR 0245), by the hour of the day.
-function greeting(hour) {
-    if (hour >= 5 && hour < 12) return "Good morning";
-    if (hour >= 12 && hour < 17) return "Good afternoon";
-    if (hour >= 17 && hour < 22) return "Good evening";
-    return "Good night";
-}
-
 // ---- The menu's tabs (ADR 0245): each of actions.json's groups lives in
 // exactly one tab. The tab a group opens in, "" when none holds it.
 const tabs = [
