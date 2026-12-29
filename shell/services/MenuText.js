@@ -352,6 +352,9 @@ const controls = {
     "toggle:night": { kind: "toggle", what: "night", label: "Night light", panel: "display" },
     "toggle:awake": { kind: "toggle", what: "awake", label: "Keep awake", panel: null },
     "toggle:mic": { kind: "toggle", what: "mic", label: "Microphone mute", panel: "sound" },
+    // ADR 0371: Appearance's two switches; no panel (Appearance is a page).
+    "toggle:glass": { kind: "toggle", what: "glass", label: "Glass", panel: null },
+    "toggle:rounded": { kind: "toggle", what: "rounded", label: "Rounded corners", panel: null },
     "shell:powermode": { kind: "choice", what: "profile", label: "Power mode", panel: "battery" }
 };
 function controlOf(id) {
@@ -361,7 +364,8 @@ function controlOf(id) {
 // a control it cannot move (ADR 0306). `facts` is what LiveSettings reads:
 // { level (a slider's value or null), chosen (the power mode or null),
 // wifi (Status.wifi: null with no Wi-Fi device), adapter (the Bluetooth
-// adapter or null), mic (a microphone to mute) }.
+// adapter or null), mic (a microphone to mute), glass (the desktop can
+// blur: Appearance.glassHere, ADR 0371) }.
 function controlAvailable(c, facts) {
     if (!c) return false;
     const f = facts || {};
@@ -370,6 +374,7 @@ function controlAvailable(c, facts) {
     if (c.what === "wifi") return f.wifi !== null && f.wifi !== undefined;
     if (c.what === "bluetooth") return f.adapter !== null && f.adapter !== undefined;
     if (c.what === "mic") return f.mic === true;
+    if (c.what === "glass") return f.glass === true;
     return true;
 }
 // Whether a tap on a search row works the row's own action: not when it
@@ -450,6 +455,8 @@ const commandNames = [
     ["night light", "toggle:night"], ["nightlight", "toggle:night"], ["night", "toggle:night"],
     ["keep awake", "toggle:awake"], ["awake", "toggle:awake"],
     ["microphone", "toggle:mic"], ["mic", "toggle:mic"],
+    ["glass", "toggle:glass"], ["blur", "toggle:glass"], ["frosted glass", "toggle:glass"],
+    ["rounded corners", "toggle:rounded"], ["round corners", "toggle:rounded"], ["rounded", "toggle:rounded"],
     ["power mode", "shell:powermode"], ["power profile", "shell:powermode"], ["power", "shell:powermode"]
 ];
 const commandValues = [

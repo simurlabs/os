@@ -46,7 +46,7 @@ ok("0340: Menu opens an action by its id", "function openId(id)" in menu and "it
 tiles = re.findall(r'id: "([a-z]+:[a-z:-]+)"', sv)
 pages = [t for t in tiles if t.startswith("page:")]
 acts = [t for t in tiles if not t.startswith("page:")]
-ok("0340: twenty tiles in six sections, Fonts (ADR 0339), Touchpad (ADR 0344) and Layouts (ADR 0370) with them (" + str(len(tiles)) + ")", len(tiles) == 20 and sv.count("title: \"") >= 23)
+ok("0340: twenty-two tiles in six sections, Fonts (ADR 0339), Touchpad (ADR 0344), Layouts (ADR 0370), Glass and Rounded corners (ADR 0371) with them (" + str(len(tiles)) + ")", len(tiles) == 22 and sv.count("title: \"") >= 25)
 dv = read("shell/launcher/defaults/DefaultsView.qml")
 ok("0344: Default apps is its own section, after Input, its icon a window of apps", re.search(r'title: "Input",.*?title: "Default apps",\s*icon: "app-window"', sv, re.S) is not None and "Input and apps" not in sv)
 ok("0344: its rows are the kinds Defaults reads, each with the app that opens it now or no word", "Defaults.rows" in sv and '"page:defaults:" + r.kind' in sv and 'r.default ? r.default.name : ""' in sv and "Defaults.load()" in sv)

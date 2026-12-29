@@ -217,6 +217,8 @@ Singleton {
             else if (name === "night") Status.setNightLight(!Status.nightLight);
             else if (name === "awake") Toggles.toggleKeepAwake();
             else if (name === "mic") Toggles.toggleMic();
+            // ADR 0371: Appearance's switches.
+            else if (name === "glass" || name === "rounded") LiveSettings.flip(name);
         } else if (kind === "tool") {
             // After the menu has left the screen, or it is in the picture.
             later.tool = name;

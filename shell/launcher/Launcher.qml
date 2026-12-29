@@ -456,6 +456,10 @@ PanelWindow {
             return Status.dnd ? "On" : "Off";
         case "toggle:night":
             return Status.nightLight ? "On" : "Off";
+        case "toggle:glass":
+            return !Appearance.glassHere ? "Needs a GPU" : Appearance.glass ? "On" : "Off";
+        case "toggle:rounded":
+            return Appearance.choice.rounded === true ? "On" : "Off";
         case "shell:themes":
             return MenuText.themeName(Theme.data.name);
         case "menu:keyboard":
@@ -555,10 +559,16 @@ PanelWindow {
             anchors.bottom: parent.bottom
             anchors.left: parent.left
             // A tone deeper than the card: depth from tones, not lines.
+            // With Rounded corners (ADR 0371) its outer corners follow the
+            // card's, on whichever side the strip stands.
             Rectangle {
                 anchors.fill: parent
                 color: Theme.base
                 opacity: 0.55
+                topLeftRadius: Ui.rightToLeft ? 0 : Appearance.corner
+                bottomLeftRadius: Ui.rightToLeft ? 0 : Appearance.corner
+                topRightRadius: Ui.rightToLeft ? Appearance.corner : 0
+                bottomRightRadius: Ui.rightToLeft ? Appearance.corner : 0
             }
             Column {
                 anchors.centerIn: parent

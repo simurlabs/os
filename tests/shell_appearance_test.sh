@@ -87,6 +87,41 @@ ok("every animation in the menu stops with reduced motion", guarded and durs and
 ok("rows glide one light, no accent edge", "highlight: Rectangle" in la and not re.search(r'width: [23]\s*;?\s*color: Theme\.accent', la))
 ok("the wallpaper picture is decoded at the screen's size", "sourceSize.width: width" in rd("shell/bar/Wallpaper.qml"))
 
+# ---- ADR 0371: Glass and Rounded corners, two switches
+surf = rd("shell/components/Surface.qml")
+card = rd("shell/components/Card.qml")
+bar = rd("shell/bar/Bar.qml")
+osd = rd("shell/bar/Osd.qml")
+toasts = rd("shell/bar/Toasts.qml")
+live = rd("shell/services/LiveSettings.qml")
+mt = rd("shell/services/MenuText.js")
+sysv = rd("shell/launcher/system/SystemView.qml")
+ok("0371: the page has the two switches, each kept through Appearance.set",
+   'title: "Glass"' in view and 'title: "Rounded corners"' in view
+   and "Appearance.set({ glass: !root.glass })" in view and "Appearance.set({ rounded: !root.rounded })" in view)
+ok("0371: Glass is dimmed and says why where the desktop cannot blur", 'note: Appearance.glassHere ? "" : "Needs a GPU"' in view and "usable: Appearance.glassHere" in view)
+ok("0371: the picture shows both before they are kept", view.count("radius: root.rounded ? Math.round(Appearance.cornerSize * shot.k) : 0") == 2 and view.count("root.glass && Appearance.glassHere") >= 3)
+ok("0371: the shell sends --glass and --rounded as on and off", 'glass: "--glass", rounded: "--rounded"' in ap and 'k === "glass" || k === "rounded"' in ap)
+ok("0371: the radius is the backend's, read with the choice", "root.cornerSize = j.corner" in ap and "pub const ROUNDING: u8 = 12;" in rs and "corner: ROUNDING" in rs)
+ok("0371: Glass shows only where the backend says the desktop blurs", "root.glassHere = j.glass_here !== false" in ap and "readonly property bool glass: choice.glass === true && glassHere" in ap)
+ok("0371: a glass surface stays over the blur's threshold (ignore_alpha 0.4)", re.search(r"Qt\.alpha\(c, Theme\.dark \? 0\.7 : 0\.78\)", ap) is not None and "ignore_alpha = 0.4" in rs)
+ok("0371: the menu, the panels, the bar, the notice and the notifications wear both",
+   "color: Appearance.glassy(root.fill)" in surf and surf.count("radius: Appearance.corner") == 2
+   and "color: Appearance.glassy(Theme.surface)" in bar and "radius: Appearance.corner" in osd and "Appearance.glassy(Theme.surface)" in osd
+   and toasts.count("radius: Appearance.corner") == 4 and "Math.max(Theme.radiusWindow, Appearance.corner)" in card)
+ok("0371: a glass surface's shadow stays under the blur's threshold, so no halo is frosted", "Theme.dark ? (Appearance.glass ? 0.45 : 0.8) : 0.24" in surf)
+ok("0371: the menu's strip of tabs follows the card's corners on either side", "topLeftRadius: Ui.rightToLeft ? 0 : Appearance.corner" in la and "topRightRadius: Ui.rightToLeft ? Appearance.corner : 0" in la)
+layers = re.search(r'GLASS_LAYERS: &str = "\^simurvan-\(([a-z|]+)\)\$"', rs)
+spaces = set(re.findall(r'WlrLayershell\.namespace: "simurvan-([a-z-]+)"', "".join(rd(os.path.join("shell", d, f)) for d in ("bar", "launcher", "panels") for f in os.listdir(os.path.join(S, d)) if f.endswith(".qml"))))
+ok("0371: every layer Glass blurs is one the shell has (" + (layers.group(1) if layers else "none") + ")", layers is not None and set(layers.group(1).split("|")) <= spaces and {"island", "menu", "panel"} <= set(layers.group(1).split("|")))
+ok("0371: both are switches the menu finds and flips, and plain words set them",
+   all(any(a["id"] == i and a.get("group") == "style" for a in actions["actions"]) for i in ("toggle:glass", "toggle:rounded"))
+   and '"toggle:glass": { kind: "toggle", what: "glass"' in mt and '["rounded corners", "toggle:rounded"]' in mt
+   and 'if (c.what === "glass") return f.glass === true;' in mt and "Appearance.set({ glass: value })" in live and "Appearance.set({ rounded: value })" in live
+   and '"toggle:glass", "toggle:rounded"' in live and 'name === "glass" || name === "rounded"' in menu)
+ok("0371: Settings, Look holds both, flipped where they stand", 'id: "toggle:glass"' in sysv and 'id: "toggle:rounded"' in sysv and "LiveSettings.flip(id.slice(7))" in sysv)
+ok("ADR 0371: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0371-glass-and-rounded-corners.md")) and "0371-glass-and-rounded-corners.md" in rd("docs/adr/README.md"))
+
 n = sum(1 for _ in fails)
 print(f"shell appearance: {passed[0]} passed, {n} failed")
 sys.exit(1 if fails else 0)

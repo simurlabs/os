@@ -535,6 +535,14 @@ enum AppearanceCmd {
         /// A picture's full path, or `colour` for the theme's colour.
         #[arg(long)]
         wallpaper: Option<String>,
+        /// Glass: the desktop blurred behind the windows, the bar, the
+        /// menu and the panels: on or off (ADR 0371).
+        #[arg(long, value_parser = on_off)]
+        glass: Option<bool>,
+        /// Rounded corners on windows and the shell's surfaces: on or off
+        /// (ADR 0371).
+        #[arg(long, value_parser = on_off)]
+        rounded: Option<bool>,
     },
     /// With By hour on, put on the theme for this minute.
     Tick,
@@ -2368,6 +2376,8 @@ fn appearance(c: AppearanceCmd) -> ExitCode {
             text,
             edge,
             wallpaper,
+            glass,
+            rounded,
         } => appearance_panel::set(
             appearance_panel::Change {
                 theme,
@@ -2380,6 +2390,8 @@ fn appearance(c: AppearanceCmd) -> ExitCode {
                 text,
                 edge,
                 wallpaper,
+                glass,
+                rounded,
             },
             &apply_choice,
         ),

@@ -52,6 +52,8 @@ FocusScope {
     readonly property string text: ch.text
     readonly property string edge: ch.edge || "hairline"
     readonly property string wallpaper: ch.wallpaper === "" ? "colour" : "picture"
+    readonly property bool glass: ch.glass === true
+    readonly property bool rounded: ch.rounded === true
     // Picture…: the next picture each time (Pictures/Wallpapers, Pictures,
     // the system's own), the theme's colour when there is none.
     function nextPicture() {
@@ -110,7 +112,26 @@ FocusScope {
             }
         }
 
-        // Open apps: their border and the gaps between them. Corners stay square.
+        // Glass and Rounded corners (ADR 0371): two switches, one look each,
+        // shown on the picture above the moment they are flipped.
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+            PageSwitch {
+                title: "Glass"
+                note: Appearance.glassHere ? "" : "Needs a GPU"
+                on: root.glass && Appearance.glassHere
+                usable: Appearance.glassHere
+                onFlipped: Appearance.set({ glass: !root.glass })
+            }
+            PageSwitch {
+                title: "Rounded corners"
+                on: root.rounded
+                onFlipped: Appearance.set({ rounded: !root.rounded })
+            }
+        }
+
+        // Open apps: their border and the gaps between them.
         RowLayout {
             Layout.fillWidth: true
             spacing: 16
@@ -252,7 +273,9 @@ FocusScope {
                 y: g
                 width: (shot.width - 3 * g) / 2
                 height: shot.height - 22 - 2 * g
-                color: root.t.surface
+                radius: root.rounded ? Math.round(Appearance.cornerSize * shot.k) : 0
+                // Glass: the focused one nearly whole, the other see-through.
+                color: root.glass && Appearance.glassHere ? Qt.alpha(root.t.surface, index === 0 ? 0.9 : 0.72) : root.t.surface
                 border.color: index === 0 ? root.ink : root.t.border
                 border.width: root.border
                 Column {
@@ -280,7 +303,8 @@ FocusScope {
             height: 66
             x: shot.width - width - 10
             y: shot.height - 20 - height - 6
-            color: root.t.surface
+            radius: root.rounded ? Math.round(Appearance.cornerSize * shot.k) : 0
+            color: root.glass && Appearance.glassHere ? Qt.alpha(root.t.surface, Theme.dark ? 0.7 : 0.78) : root.t.surface
             border.color: likeWindows ? root.ink : root.t.border
             border.width: likeWindows ? root.border : 1
             Column {
@@ -301,7 +325,7 @@ FocusScope {
             x: shot.border.width
             width: shot.width - 2 * shot.border.width
             height: 20
-            color: root.t.surface
+            color: root.glass && Appearance.glassHere ? Qt.alpha(root.t.surface, Theme.dark ? 0.7 : 0.78) : root.t.surface
             Rectangle { width: parent.width; height: 1; color: root.t.border }
             Rectangle { width: 20; height: 20; color: root.ink }
             Row {
@@ -309,6 +333,70 @@ FocusScope {
                 Repeater { model: 5; Rectangle { required property int index; width: 8; height: 8; color: index === 0 ? root.ink : "transparent"; border.color: root.t.border; border.width: 1 } }
             }
             Rectangle { anchors.centerIn: parent; width: 36; height: 5; color: root.t.text }
+        }
+    }
+
+    // One of the page's switches: its name and its switch on one soft
+    // tile; a click anywhere on it, or Space or Enter on the switch, flips
+    // it. One that cannot work here is dimmed and says why in two words.
+    component PageSwitch: Rectangle {
+        id: sw
+        property string title: ""
+        property string note: ""
+        property bool on: false
+        property bool usable: true
+        signal flipped
+        Layout.fillWidth: true
+        implicitHeight: 52
+        radius: Theme.radiusInner
+        // Lit as the menu lights a row: under the pointer, or the keys on
+        // its switch (Tab to it, Space or Enter flips it).
+        color: (tap.containsMouse || (knob.activeFocus && Ui.keysShown)) && sw.usable ? Theme.glassPressed : Theme.glassHover
+        opacity: sw.usable ? 1 : 0.5
+        Behavior on color {
+            ColorAnimation {
+                duration: Theme.motionFast
+            }
+        }
+        MouseArea {
+            id: tap
+            anchors.fill: parent
+            hoverEnabled: true
+            enabled: sw.usable
+            cursorShape: Qt.PointingHandCursor
+            onClicked: sw.flipped()
+        }
+        Column {
+            anchors.left: parent.left
+            anchors.leftMargin: 14
+            anchors.right: knob.left
+            anchors.rightMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 1
+            Label {
+                width: parent.width
+                text: sw.title
+                strong: true
+                elide: Text.ElideRight
+            }
+            Label {
+                visible: sw.note !== ""
+                width: parent.width
+                text: sw.note
+                small: true
+                color: Theme.muted
+            }
+        }
+        Toggle {
+            id: knob
+            anchors.right: parent.right
+            anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            label: sw.title
+            on: sw.on
+            enabled: sw.usable
+            takesFocus: sw.usable
+            onToggled: sw.flipped()
         }
     }
 }

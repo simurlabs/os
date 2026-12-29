@@ -9,6 +9,11 @@
 //! alone; the shell reads the text size and the wallpaper from the file
 //! itself. With "By hour" on, `tick` (the shell calls it each minute) puts
 //! Porcelain on by day and Night by night.
+//!
+//! Two switches (ADR 0371): Glass (the compositor's blur behind the
+//! windows, the bar, the menu and the panels, kept in the page's block of
+//! look.lua) and Rounded corners (windows through the theme file, the
+//! shell's surfaces from this file, one radius for both: [`ROUNDING`]).
 
 use crate::keyboard_panel::{hyprctl, merge_block, write_atomic};
 use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE};
@@ -71,6 +76,9 @@ pub const TEXT: [&str; 3] = ["small", "normal", "large"];
 /// The menu's and panels' edge (ADR 0249): the theme's hairline, or the
 /// windows' own border (the accent at the window border's width).
 pub const EDGES: [&str; 2] = ["hairline", "window"];
+/// Rounded corners (ADR 0371): the one radius of application windows and
+/// of the shell's surfaces (the menu, the panels, the notifications).
+pub const ROUNDING: u8 = 12;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -92,6 +100,12 @@ pub struct Choice {
     pub edge: String,
     /// Empty: the theme's colour. Else a picture's full path.
     pub wallpaper: String,
+    /// Glass (ADR 0371): windows, the bar, the menu and the panels a
+    /// little see-through, the desktop blurred behind them.
+    pub glass: bool,
+    /// Rounded corners (ADR 0371): windows and the shell's surfaces at
+    /// [`ROUNDING`]; off, the theme's own (square on every built-in).
+    pub rounded: bool,
 }
 
 impl Default for Choice {
@@ -107,6 +121,8 @@ impl Default for Choice {
             text: "normal".into(),
             edge: "hairline".into(),
             wallpaper: String::new(),
+            glass: false,
+            rounded: false,
         }
     }
 }
@@ -208,7 +224,8 @@ fn rgb(hex: &str) -> Option<Rgb> {
 }
 
 /// The theme with the choice put on it: the accent (and its soft fill,
-/// the accent over the theme's base) and the windows' border.
+/// the accent over the theme's base), the windows' border and, with
+/// Rounded corners on, the windows' corners (ADR 0371).
 pub fn dress(mut t: Theme, c: &Choice) -> Theme {
     if let Some(a) = ACCENTS.iter().find(|a| a.0 == c.accent) {
         let hex = if t.variant == Variant::Light {
@@ -227,6 +244,9 @@ pub fn dress(mut t: Theme, c: &Choice) -> Theme {
         }
     }
     t.shape.window_border = c.border;
+    if c.rounded {
+        t.shape.window_rounding = ROUNDING;
+    }
     t
 }
 
@@ -237,6 +257,52 @@ pub fn rule(c: &Choice) -> String {
         c.gaps,
         if c.gaps == 0 { 0 } else { c.gaps * 2 + 2 }
     )
+}
+
+/// The shell's layers that wear Glass (ADR 0371): the bar, the menu, the
+/// panels, the shelf, the on-screen notice and the notifications.
+pub const GLASS_LAYERS: &str = "^simurvan-(island|menu|panel|shelf|osd|notifications)$";
+
+/// Glass as Lua, read by `hyprctl eval` and look.lua (ADR 0371), a frost:
+/// a thick dual-Kawase blur (Hyprland's own) with a
+/// little grain and the colours kept alive (vibrancy). On: the focused
+/// window nearly whole, the others a little see-through (fullscreen ones
+/// stay whole, Hyprland's `fullscreen_opacity`; pictures and films stay
+/// whole by a rule), the
+/// desktop blurred behind them and behind the shell's layers. Only where
+/// the GPU draws: where Hyprland draws in software (`hypr/gpu.lua`) blur
+/// costs every frame, so nothing is turned on there; gpu.lua turns blur
+/// off there again after every read of the config. Off: every value back
+/// to the system's (look.lua), so one `hyprctl eval` takes it back.
+pub fn glass_rule(c: &Choice) -> String {
+    use std::fmt::Write as _;
+    let on = c.glass;
+    let mut s = String::new();
+    if on {
+        s.push_str(
+            "local gpu = rawget(_G, \"simurvan\") and simurvan.gpu\n\
+             if not (gpu and gpu.light ~= false and gpu.software_cards()) then\n\
+             \x20   hl.config({ decoration = { active_opacity = 0.97, inactive_opacity = 0.9, \
+             blur = { enabled = true, size = 10, passes = 3, noise = 0.02, contrast = 1.0, \
+             brightness = 1.0, vibrancy = 0.25, vibrancy_darkness = 0.2, popups = true, xray = false } } })\n\
+             end\n",
+        );
+    } else {
+        s.push_str(
+            "hl.config({ decoration = { active_opacity = 1.0, inactive_opacity = 1.0, blur = { enabled = false } } })\n",
+        );
+    }
+    let _ = write!(
+        s,
+        "hl.layer_rule({{ name = \"simurvan-glass\", match = {{ namespace = \"{GLASS_LAYERS}\" }}, blur = true, ignore_alpha = 0.4, enabled = {on} }})\n\
+         hl.window_rule({{ name = \"simurvan-glass-pictures\", match = {{ class = \"^(mpv|imv|vlc|org\\\\.gnome\\\\.Loupe)$\" }}, opaque = true, enabled = {on} }})"
+    );
+    s
+}
+
+/// The page's block of look.lua: the gaps, then Glass.
+pub fn block(c: &Choice) -> String {
+    format!("{}\n{}", rule(c), glass_rule(c))
 }
 
 fn config_dir() -> Option<PathBuf> {
@@ -326,6 +392,31 @@ struct Got {
     /// The theme showing now.
     showing: String,
     pictures: Vec<String>,
+    /// Whether Glass can show on this machine (ADR 0371): not where every
+    /// GPU draws in software, where the desktop goes without blur.
+    glass_here: bool,
+    /// Rounded corners' radius, so the shell draws the windows' own.
+    corner: u8,
+}
+
+/// Whether the desktop can blur (ADR 0371): false where every DRM card
+/// draws in software, the rule `hypr/gpu.lua` turns the effects off by;
+/// a machine with no card found is not taken for software. The sysfs is
+/// under `SIMURVAN_ROOT` (tests only), as gpu.lua reads it.
+pub fn glass_here(sys: &Path) -> bool {
+    let cards = crate::machine::gpus(sys);
+    cards.is_empty() || cards.iter().any(|g| !g.software)
+}
+
+fn sys_root() -> PathBuf {
+    let root = std::env::var_os("SIMURVAN_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    if root.as_os_str().is_empty() {
+        PathBuf::from("/sys")
+    } else {
+        root.join("sys")
+    }
 }
 
 /// `simurvan appearance get`: the choice, the theme showing now and the
@@ -339,6 +430,8 @@ pub fn get() -> ExitCode {
         choice,
         showing,
         pictures: pictures(),
+        glass_here: glass_here(&sys_root()),
+        corner: ROUNDING,
     };
     match serde_json::to_string(&got) {
         Ok(s) => match crate::emit(&format!("{s}\n")) {
@@ -365,6 +458,8 @@ pub struct Change {
     pub text: Option<String>,
     pub edge: Option<String>,
     pub wallpaper: Option<String>,
+    pub glass: Option<bool>,
+    pub rounded: Option<bool>,
 }
 
 /// The choice with the change on it.
@@ -401,6 +496,12 @@ pub fn changed(mut c: Choice, ch: Change) -> Choice {
     if let Some(v) = ch.wallpaper {
         c.wallpaper = if v == "colour" { String::new() } else { v };
     }
+    if let Some(v) = ch.glass {
+        c.glass = v;
+    }
+    if let Some(v) = ch.rounded {
+        c.rounded = v;
+    }
     c
 }
 
@@ -411,7 +512,8 @@ pub fn set(ch: Change, apply_theme: &dyn Fn(&str, &Choice) -> ExitCode) -> ExitC
         return ExitCode::from(EXIT_IO);
     };
     let old = read_choice(&path).unwrap_or_default();
-    let gaps_changed = ch.gaps.is_some();
+    // The gaps and Glass live in the page's block of look.lua.
+    let block_changed = ch.gaps.is_some() || ch.glass.is_some();
     // A theme chosen now must be wearable; a kept one is left as it is.
     let theme_chosen = ch.theme.is_some();
     let new = changed(old, ch);
@@ -435,16 +537,16 @@ pub fn set(ch: Change, apply_theme: &dyn Fn(&str, &Choice) -> ExitCode) -> ExitC
         eprintln!("error: could not write {}: {e}", path.display());
         return ExitCode::from(EXIT_IO);
     }
-    if gaps_changed {
+    if block_changed {
         if let Some(look) = config_dir().map(|d| d.join("look.lua")) {
             let file = std::fs::read_to_string(&look).unwrap_or_default();
-            if let Err(e) = write_atomic(&look, &merge_block(&file, BEGIN, END, &rule(&new))) {
+            if let Err(e) = write_atomic(&look, &merge_block(&file, BEGIN, END, &block(&new))) {
                 eprintln!("error: could not write {}: {e}", look.display());
                 return ExitCode::from(EXIT_IO);
             }
         }
         // Now, too; without a desktop (a test, a TTY) the file is enough.
-        let _ = hyprctl(&["eval", &rule(&new)]);
+        let _ = hyprctl(&["eval", &block(&new)]);
     }
     apply_theme(theme_at(&new, now_minutes()), &new)
 }
@@ -682,5 +784,121 @@ mod tests {
         assert_eq!(n.edge, "window");
         assert_eq!(n.border, 3, "the edge leaves the windows' border alone");
         assert!(check(&n).is_ok());
+    }
+
+    #[test]
+    fn glass_and_rounded_are_off_until_chosen_and_an_old_file_still_reads() {
+        let d = Choice::default();
+        assert!(!d.glass && !d.rounded);
+        // A file written before the two switches (ADR 0371) reads as off.
+        let old: Choice = serde_json::from_str(r#"{"theme":"night","edge":"window"}"#).unwrap();
+        assert!(!old.glass && !old.rounded);
+        assert!(check(&old).is_ok());
+        let n = changed(
+            old,
+            Change {
+                glass: Some(true),
+                rounded: Some(true),
+                ..Change::default()
+            },
+        );
+        assert!(n.glass && n.rounded);
+        assert_eq!(n.edge, "window", "the switches leave the rest alone");
+        let back = changed(
+            n,
+            Change {
+                glass: Some(false),
+                ..Change::default()
+            },
+        );
+        assert!(!back.glass && back.rounded);
+    }
+
+    #[test]
+    fn rounded_corners_round_the_windows_and_off_keeps_the_themes_own() {
+        let t = simurvan_theme::builtin("night").unwrap().unwrap();
+        let on = Choice {
+            rounded: true,
+            ..Choice::default()
+        };
+        assert_eq!(dress(t.clone(), &on).shape.window_rounding, ROUNDING);
+        let issues = dress(t.clone(), &on).check();
+        assert!(issues.is_empty(), "{issues:?}");
+        // Off: a theme's own corners stay, square or not.
+        let mut own = t.clone();
+        own.shape.window_rounding = 6;
+        assert_eq!(dress(own, &Choice::default()).shape.window_rounding, 6);
+        assert_eq!(dress(t, &Choice::default()).shape.window_rounding, 0);
+        // Its controls never grow with it: the shell's radii are its own.
+        let d = dress(simurvan_theme::builtin("porcelain").unwrap().unwrap(), &on);
+        assert_eq!(d.shape.radius_window, 0);
+    }
+
+    #[test]
+    fn glass_blurs_only_where_the_gpu_draws_and_off_puts_every_value_back() {
+        let on = glass_rule(&Choice {
+            glass: true,
+            ..Choice::default()
+        });
+        assert!(on.contains("blur = { enabled = true"));
+        assert!(on.contains("gpu.light ~= false and gpu.software_cards()"));
+        assert!(
+            on.contains("enabled = true })"),
+            "the shell's layers blur: {on}"
+        );
+        assert!(on.contains(GLASS_LAYERS));
+        assert!(on.contains("opaque = true, enabled = true"));
+        let off = glass_rule(&Choice::default());
+        assert!(
+            off.contains(
+                "active_opacity = 1.0, inactive_opacity = 1.0, blur = { enabled = false }"
+            )
+        );
+        assert!(off.contains("blur = true, ignore_alpha = 0.4, enabled = false"));
+        assert!(off.contains("opaque = true, enabled = false"));
+        assert!(!off.contains("software_cards"));
+    }
+
+    #[test]
+    fn the_block_holds_the_gaps_then_glass_and_a_second_write_replaces_it() {
+        let a = Choice {
+            glass: true,
+            gaps: 12,
+            ..Choice::default()
+        };
+        let b = block(&a);
+        assert!(b.starts_with(&rule(&a)));
+        assert!(b.ends_with(&glass_rule(&a)));
+        let once = merge_block("-- mine", BEGIN, END, &b);
+        let twice = merge_block(&once, BEGIN, END, &block(&Choice::default()));
+        assert_eq!(twice.matches(BEGIN).count(), 1);
+        assert!(twice.starts_with("-- mine\n"));
+        assert!(twice.contains("blur = { enabled = false }"));
+        assert!(!twice.contains("blur = { enabled = true"));
+    }
+
+    #[test]
+    fn glass_is_offered_where_a_card_draws_with_its_gpu() {
+        let card = |d: &Path, name: &str, driver: &str| {
+            let dev = d.join("class/drm").join(name).join("device");
+            std::fs::create_dir_all(&dev).unwrap();
+            std::os::unix::fs::symlink(
+                format!("../../../bus/pci/drivers/{driver}"),
+                dev.join("driver"),
+            )
+            .unwrap();
+        };
+        let none = tempfile::tempdir().unwrap();
+        assert!(
+            glass_here(none.path()),
+            "no card found: not taken for software"
+        );
+        let soft = tempfile::tempdir().unwrap();
+        card(soft.path(), "card0", "bochs-drm");
+        assert!(!glass_here(soft.path()));
+        let gpu = tempfile::tempdir().unwrap();
+        card(gpu.path(), "card0", "simple-framebuffer");
+        card(gpu.path(), "card1", "i915");
+        assert!(glass_here(gpu.path()));
     }
 }

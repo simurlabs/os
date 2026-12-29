@@ -14,7 +14,8 @@ Singleton {
     id: root
 
     property var choice: ({ theme: "sunset", by_hour: false, day_from: "07:00", night_from: "19:00",
-        accent: "theme", border: 2, gaps: 6, text: "normal", edge: "hairline", wallpaper: "" })
+        accent: "theme", border: 2, gaps: 6, text: "normal", edge: "hairline", wallpaper: "",
+        glass: false, rounded: false })
     property string showing: "sunset"
     property var pictures: []
     property string error: ""
@@ -25,6 +26,21 @@ Singleton {
     // The menu's and panels' edge (ADR 0249): the windows' own border
     // (the accent at its width) when chosen, else the theme's hairline.
     readonly property bool edgeLikeWindows: choice.edge === "window"
+
+    // Glass and Rounded corners (ADR 0371), two switches. Glass shows only
+    // where the desktop can blur (the backend's glass_here: not where
+    // every GPU draws in software); its surfaces keep the theme's colour,
+    // a little see-through, the compositor blurring what is behind them.
+    property bool glassHere: true
+    property int cornerSize: 12
+    readonly property bool glass: choice.glass === true && glassHere
+    // The one radius of the windows and the shell's surfaces; 0 is square.
+    readonly property int corner: choice.rounded === true ? cornerSize : 0
+    // A surface's colour as Glass wears it: always over the compositor's
+    // threshold (its layer rule's ignore_alpha, 0.4), so it is blurred.
+    function glassy(c) {
+        return root.glass ? Qt.alpha(c, Theme.dark ? 0.7 : 0.78) : c;
+    }
 
     // A change shows at once (the page draws from `choice`) and is then kept;
     // changes made while one is being kept go out together after it.
@@ -42,11 +58,12 @@ Singleton {
         if (keys.length === 0) return;
         root.pending = {};
         const flag = { theme: "--theme", by_hour: "--by-hour", day_from: "--day-from", night_from: "--night-from",
-            accent: "--accent", border: "--border", gaps: "--gaps", text: "--text", edge: "--edge", wallpaper: "--wallpaper" };
+            accent: "--accent", border: "--border", gaps: "--gaps", text: "--text", edge: "--edge", wallpaper: "--wallpaper",
+            glass: "--glass", rounded: "--rounded" };
         const args = [];
         for (const k of keys) {
             let v = p[k];
-            if (k === "by_hour") v = v ? "on" : "off";
+            if (k === "by_hour" || k === "glass" || k === "rounded") v = v ? "on" : "off";
             if (k === "wallpaper" && v === "") v = "colour";
             args.push(flag[k] + "=" + v);
         }
@@ -67,6 +84,8 @@ Singleton {
                     if (Object.keys(root.pending).length === 0 && !setter.running) root.choice = j.choice || j;
                     root.showing = j.showing;
                     root.pictures = j.pictures || [];
+                    root.glassHere = j.glass_here !== false;
+                    if (j.corner > 0) root.cornerSize = j.corner;
                 } catch (e) {}
             }
         }

@@ -407,6 +407,23 @@ def main():
                     check=True,
                 )
                 files.append(theme)
+            # ADR 0371: the Appearance page's block of look.lua, Glass on
+            # and off (with Rounded corners on and wider gaps), as
+            # `simurvan appearance set` writes it.
+            for glass in ("on", "off"):
+                home = os.path.join(tmp, "glass-" + glass)
+                os.makedirs(home)
+                env = dict(os.environ, HOME=home, XDG_CONFIG_HOME=os.path.join(home, ".config"),
+                           XDG_DATA_HOME=os.path.join(home, ".local/share"),
+                           XDG_STATE_HOME=os.path.join(home, ".local/state"))
+                subprocess.run([simurvan, "appearance", "set", "--glass", glass, "--rounded", "on", "--gaps", "12"],
+                               env=env, capture_output=True)
+                look = os.path.join(home, ".config/simurvan/look.lua")
+                block = open(look, encoding="utf-8").read() if os.path.exists(look) else ""
+                if ("blur = { enabled = " + ("true" if glass == "on" else "false")) not in block:
+                    print("error: appearance set --glass " + glass + " wrote no Glass block", file=sys.stderr)
+                    return 1
+                files.append(look)
         else:
             print("note: no simurvan binary; theme file not checked", file=sys.stderr)
         root = os.path.join(tmp, "root")

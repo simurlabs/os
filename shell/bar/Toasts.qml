@@ -138,7 +138,8 @@ PanelWindow {
             visible: stack.moreCount > 0 && !Ui.barOnTop
             width: parent.width
             height: stack.lineHeight
-            color: Theme.surface
+            radius: Appearance.corner
+            color: Appearance.glassy(Theme.surface)
             Label {
                 anchors.centerIn: parent
                 text: stack.moreCount + " more in Notifications · SUPER+CTRL+I"
@@ -166,7 +167,8 @@ PanelWindow {
             visible: stack.moreCount > 0 && Ui.barOnTop
             width: parent.width
             height: stack.lineHeight
-            color: Theme.surface
+            radius: Appearance.corner
+            color: Appearance.glassy(Theme.surface)
             Label {
                 anchors.centerIn: parent
                 text: stack.moreCount + " more in Notifications · SUPER+CTRL+I"
@@ -377,7 +379,8 @@ PanelWindow {
             width: deck.width
             height: deck.lineHeight
             y: Ui.barOnTop ? deck.height - height : 0
-            color: Theme.surface
+            radius: Appearance.corner
+            color: Appearance.glassy(Theme.surface)
             Label {
                 anchors.centerIn: parent
                 text: (rep.count - deck.shownCount) + " more from " + deck.app + " in Notifications"
@@ -408,7 +411,9 @@ PanelWindow {
         implicitHeight: body.implicitHeight + 28
         // Under the pointer: the soft glass over the card, never an accent
         // line (ADR 0367, the menu's rule).
-        color: card.pointed ? Qt.tint(Theme.surface, Theme.glassHover) : Theme.surface
+        color: Appearance.glassy(card.pointed ? Qt.tint(Theme.surface, Theme.glassHover) : Theme.surface)
+        // Rounded corners (ADR 0371), as the menu and the panels.
+        radius: Appearance.corner
         Behavior on color { ColorAnimation { duration: Theme.motionFast } }
         // The windows' own border (ADR 0335): the inactive window colour at
         // the window border's width, red when critical.

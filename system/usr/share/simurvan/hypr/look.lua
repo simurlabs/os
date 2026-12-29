@@ -22,6 +22,9 @@ hl.config({
     decoration = {
         active_opacity = 1.0,
         inactive_opacity = 1.0,
+        -- No blur and every window whole unless Appearance's Glass is on
+        -- (ADR 0371): its block in ~/.config/simurvan/look.lua turns them
+        -- on where the GPU draws (`simurvan appearance set --glass on`).
         blur = { enabled = false },
         -- ADR 0273: no window casts a shadow (the theme file says the same).
         shadow = { enabled = false },
