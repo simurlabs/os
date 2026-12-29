@@ -227,7 +227,7 @@ check "the tray's menu leaves room for its shadow and keeps its place by the bar
 # ADR 0335 amends ADR 0247 for the notification cards: they wear the
 # windows' border (the inactive window colour at its width; the accent
 # under the pointer; danger when critical). The other popups keep no line.
-check "the bar's popups wear no line around them, only danger's when it warns; the notification cards wear the windows' border (ADR 0335)" bash -c 'grep -qF "border.width: win.alert ? 2 : 0" "$1" && grep -qF "border.color: critical ? Theme.danger : (card.pointed ? Theme.accent : Theme.border)" "$2" && grep -qF "border.width: Theme.windowBorder" "$2" && grep -qF "Surface {" "$3"' _ "$ROOT/shell/bar/Osd.qml" "$ROOT/shell/bar/Toasts.qml" "$ROOT/shell/bar/TrayMenu.qml"
+check "the bar's popups wear no line around them, only danger's when it warns; the notification cards wear the windows' border, lit by the pointer with the soft glass, never the accent (ADR 0335, 0367)" bash -c 'grep -qF "border.width: win.alert ? 2 : 0" "$1" && grep -qF "border.color: critical ? Theme.danger : Theme.border" "$2" && grep -qF "color: card.pointed ? Qt.tint(Theme.surface, Theme.glassHover) : Theme.surface" "$2" && grep -qF "border.width: Theme.windowBorder" "$2" && grep -qF "Surface {" "$3"' _ "$ROOT/shell/bar/Osd.qml" "$ROOT/shell/bar/Toasts.qml" "$ROOT/shell/bar/TrayMenu.qml"
 check "inner parts share the shell's corners, never the theme's control radius" bash -c '! grep -nF "Theme.radiusControl" "$@"' _ "${FAMILY_FILES[@]}"
 check "one switch: a pill with a round knob that slides on the render thread" \
     bash -c 'grep -qF "radius: height / 2" "$1" && grep -qF "XAnimator {" "$1" && ! grep -qF "NumberAnimation" "$1"' _ "$ROOT/shell/components/Toggle.qml"
