@@ -134,7 +134,9 @@ one line.
 - **Games' small heads are plain** (Launchers, Emulators, Tools): small,
   strong, muted, never capitals or spaced letters (the menu's rule,
   `tests/menu_perf_test.sh`); `Mark` takes the icon layer exactly as
-  every drawn icon does (ADR 0267, `tests/shell_icons_smooth_test.sh`).
+  every drawn icon does (ADR 0267, `tests/shell_icons_smooth_test.sh`),
+  on an item that holds the drawing alone, so letters wider than the item
+  (php in a wide font) are never cut.
 - **Heroic depends on python.** Its Epic and GOG tools (legendary,
   gogdl) are Python zip apps and the release bundles no interpreter; the
   CI build checks their `python3` first line.

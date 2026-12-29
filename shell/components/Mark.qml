@@ -25,30 +25,36 @@ Item {
     readonly property real k: root.size * root.boost / Math.max(root.boxW, root.boxH)
 
     // As wide as the drawing: a boosted wide mark is wider than `size`,
-    // and the layer below draws only inside the item.
+    // and its layer draws only inside the item.
     implicitWidth: Math.ceil(root.size * root.boost)
     implicitHeight: root.size
-    // Smooth edges as Icon.qml draws them (ADR 0267).
-    layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
-    layer.samples: 4
-    layer.smooth: true
 
-    Shape {
+    // Smooth edges as Icon.qml draws them (ADR 0267), on the drawing
+    // alone: letters may run past the item and are never cut by a layer.
+    Item {
+        id: drawing
+        anchors.fill: parent
         visible: root.m !== null
-        width: root.boxX + root.boxW
-        height: root.boxY + root.boxH
-        scale: root.k
-        transformOrigin: Item.TopLeft
-        x: root.width / 2 - (root.boxX + root.boxW / 2) * root.k
-        y: root.height / 2 - (root.boxY + root.boxH / 2) * root.k
-        preferredRendererType: Shape.GeometryRenderer
-        ShapePath {
-            strokeColor: "transparent"
-            strokeWidth: 0
-            fillColor: root.color
-            fillRule: root.m && root.m[1] ? ShapePath.OddEvenFill : ShapePath.WindingFill
-            PathSvg {
-                path: root.m ? root.m[2] : ""
+        layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
+        layer.samples: 4
+        layer.smooth: true
+
+        Shape {
+            width: root.boxX + root.boxW
+            height: root.boxY + root.boxH
+            scale: root.k
+            transformOrigin: Item.TopLeft
+            x: root.width / 2 - (root.boxX + root.boxW / 2) * root.k
+            y: root.height / 2 - (root.boxY + root.boxH / 2) * root.k
+            preferredRendererType: Shape.GeometryRenderer
+            ShapePath {
+                strokeColor: "transparent"
+                strokeWidth: 0
+                fillColor: root.color
+                fillRule: root.m && root.m[1] ? ShapePath.OddEvenFill : ShapePath.WindingFill
+                PathSvg {
+                    path: root.m ? root.m[2] : ""
+                }
             }
         }
     }
