@@ -29,7 +29,7 @@ Item {
     implicitWidth: Math.ceil(root.size * root.boost)
     implicitHeight: root.size
     // Smooth edges as Icon.qml draws them (ADR 0267).
-    layer.enabled: root.m !== null && GraphicsInfo.api !== GraphicsInfo.Software
+    layer.enabled: GraphicsInfo.api !== GraphicsInfo.Software
     layer.samples: 4
     layer.smooth: true
 

@@ -600,8 +600,6 @@ FocusScope {
                                     small: true
                                     strong: true
                                     color: Theme.muted
-                                    font.capitalization: Font.AllUppercase
-                                    font.letterSpacing: 0.6
                                 }
                             }
                         }

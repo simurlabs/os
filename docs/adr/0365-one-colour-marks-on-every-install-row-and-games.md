@@ -131,6 +131,10 @@ one line.
   Vulkan driver and are still added there.
 - **The drivers line shows whenever a driver is added**, naming the
   graphics when there are any (lib32-mesa alone names none).
+- **Games' small heads are plain** (Launchers, Emulators, Tools): small,
+  strong, muted, never capitals or spaced letters (the menu's rule,
+  `tests/menu_perf_test.sh`); `Mark` takes the icon layer exactly as
+  every drawn icon does (ADR 0267, `tests/shell_icons_smooth_test.sh`).
 - **Heroic depends on python.** Its Epic and GOG tools (legendary,
   gogdl) are Python zip apps and the release bundles no interpreter; the
   CI build checks their `python3` first line.
