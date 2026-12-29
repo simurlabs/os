@@ -54,8 +54,9 @@ SHA-256 we read from the file on 2026-12-29.
      the file **as a user ID of its own** (`setpriv --no-new-privs`; picked
      at random from the range systemd's user ID ranges leave unused,
      1879048192–2147483646, and given only when no account, group,
-     subordinate ID range (`/etc/subuid`, `/etc/subgid`) or process has
-     it; the update lock keeps it the install's alone, so no other service, as `nobody` would be, can
+     subordinate ID range (`/etc/subuid`, `/etc/subgid`; a `subid:`
+     plugin in nsswitch.conf, which could delegate it unseen, stops the
+     install) or process has it; the update lock keeps it the install's alone, so no other service, as `nobody` would be, can
      touch the files while they are made; curl https only,
      redirects too, `-q` so no curlrc is read, at most the pinned size
      plus a quarter and 16 MiB, ended by a server that sends under 1 KB/s

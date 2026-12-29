@@ -84,12 +84,32 @@ pub fn id_taken(root: &Path, id: u32) -> bool {
     })
 }
 
+/// The source other than `files` that `subid:` in nsswitch.conf names,
+/// if any: subuid(5) lets a plugin delegate subordinate IDs, which
+/// [`id_taken`] cannot read.
+fn subid_plugin(root: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(root.join("etc/nsswitch.conf")).ok()?;
+    text.lines()
+        .map(|l| l.split('#').next().unwrap_or_default().trim())
+        .filter_map(|l| l.strip_prefix("subid:"))
+        .flat_map(str::split_whitespace)
+        .find(|s| *s != "files")
+        .map(str::to_owned)
+}
+
 /// A user ID of [`PRIVATE_IDS`] nothing on the machine at `root` has.
 ///
 /// # Errors
 ///
 /// When no random source can be read, or every try was taken.
 pub fn private_id(root: &Path) -> Result<u32, String> {
+    if let Some(src) = subid_plugin(root) {
+        return Err(format!(
+            "subordinate user IDs come from \"{src}\" here (subid in /etc/nsswitch.conf), \
+             which may delegate the ID the download would run as and cannot be checked, so \
+             nothing was installed"
+        ));
+    }
     let span = u64::from(PRIVATE_IDS.1 - PRIVATE_IDS.0) + 1;
     let mut rnd = std::fs::File::open("/dev/urandom").map_err(|e| format!("/dev/urandom: {e}"))?;
     for _ in 0..16 {

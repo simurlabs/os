@@ -677,7 +677,9 @@ fn subordinate_ids_from_a_source_that_cannot_be_read_stop_the_install() {
     .unwrap();
     let err = private_id(tmp.path()).unwrap_err();
     assert!(
-        err.contains("nsswitch.conf") && err.contains("sss") && err.contains("nothing was installed"),
+        err.contains("nsswitch.conf")
+            && err.contains("sss")
+            && err.contains("nothing was installed"),
         "{err}"
     );
 }
