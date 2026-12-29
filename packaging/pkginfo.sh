@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared by check-packages.sh and make-repo.sh. The caller supplies die().
 read_pkginfo() {
     local p=$1 b=${1##*/} members info odd
