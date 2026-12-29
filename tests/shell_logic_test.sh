@@ -1377,7 +1377,8 @@ ok("0370: Stack says which window of how many, as 2 / 4", stackText(wins, 3, "0x
 ok("0370: Stack with one window or no focus there says nothing", stackText(wins, 4, "0xf") === "" && stackText(wins, 3, "0xf") === "");
 ok("0370: a window Hyprland has not described yet is left out, never a crash", tape([{ address: "0x1" }, W("0x2", 0, 3)], 3, "0x2").count === 1 && stackText([null, W("0x2", 0, 3)], 3, "0x2") === "");
 ')
-check "0370: the bar glyph shows the Scroll dots and the Stack count from the logic, muted, no numeric radius" bash -c 'grep -qF "LayoutsLogic.dots(" "$1" && grep -qF "LayoutsLogic.stackText(" "$1" && grep -qF "id: tapeDots" "$1" && grep -qF "id: stackCount" "$1"' _ "$ROOT/shell/bar/Bar.qml"
+check "0370: the bar glyph shows the Scroll dots and the Stack count from the logic, muted, no numeric radius" bash -c 'grep -qF "LayoutsLogic.dots(" "$1" && grep -qF "LayoutsLogic.stackText(" "$1" && grep -qF "id: tapeDotsRow" "$1" && grep -qF "id: stackCountText" "$1"' _ "$ROOT/shell/bar/Bar.qml"
+check "0370: no id in the glyph shares a property name, so width and the spoken name read the values (an id wins over a property in QML)" bash -c '! grep -qE "id: (tapeDots|stackCount)$" "$1"' _ "$ROOT/shell/bar/Bar.qml"
 check "0370: the service reads the windows again only on window events and only for Scroll or Stack (no polling)" bash -c 'grep -qF "Hyprland.refreshToplevels()" "$1" && grep -qF "root.wantsWindows" "$1" && ! grep -qF "Timer {" "$1"' _ "$ROOT/shell/services/Layouts.qml"
 
 echo "shell logic: $PASS passed, $FAIL failed"
