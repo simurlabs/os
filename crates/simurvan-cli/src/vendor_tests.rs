@@ -682,4 +682,20 @@ fn subordinate_ids_from_a_source_that_cannot_be_read_stop_the_install() {
             && err.contains("nothing was installed"),
         "{err}"
     );
+    // The key as shadow reads it: any case, after leading blanks.
+    std::fs::write(tmp.path().join("etc/nsswitch.conf"), "  SUBID:\tsss\n").unwrap();
+    assert!(private_id(tmp.path()).unwrap_err().contains("sss"));
+    // A line that is not UTF-8 does not hide a later one.
+    let mut bytes = b"# caf\xe9 \xff\n".to_vec();
+    bytes.extend_from_slice(b"subid: sss\n");
+    std::fs::write(tmp.path().join("etc/nsswitch.conf"), bytes).unwrap();
+    assert!(private_id(tmp.path()).unwrap_err().contains("sss"));
+    // A file that is there but cannot be read: refused, not taken as none.
+    std::fs::remove_file(tmp.path().join("etc/nsswitch.conf")).unwrap();
+    std::fs::create_dir(tmp.path().join("etc/nsswitch.conf")).unwrap();
+    assert!(
+        private_id(tmp.path())
+            .unwrap_err()
+            .contains("nsswitch.conf")
+    );
 }
