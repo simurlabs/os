@@ -703,16 +703,52 @@ pub struct Enterprise<'a> {
     pub domain: Option<&'a str>,
 }
 
+const ENTERPRISE_SERVER_POLICY: &str = "802-1x.eap,802-1x.system-ca-certs,802-1x.domain-suffix-match,802-1x.ca-cert,802-1x.ca-path,802-1x.phase1-auth-flags";
+
+/// Reuse a profile only when we can confirm the requested outer TLS policy.
+fn check_saved_server_policy<R: Runner>(
+    host: &Host<R>,
+    profile: &Saved,
+    domain: &str,
+) -> Result<(), Error> {
+    let policy = host.run(
+        "nmcli",
+        &[
+            "-g",
+            ENTERPRISE_SERVER_POLICY,
+            "connection",
+            "show",
+            "uuid",
+            &profile.uuid,
+        ],
+    )?;
+    let fields: Vec<_> = policy.split_terminator('\n').collect();
+    // Require a single tunneled method and suffix. A custom CA can add
+    // trust alongside the system store, and phase 1 flags can disable
+    // certificate time checks. Leave existing profile settings intact.
+    if matches!(fields.as_slice(), ["peap" | "ttls", "yes", suffix, "", "", "none"]
+        if suffix.eq_ignore_ascii_case(domain))
+    {
+        return Ok(());
+    }
+    Err(Error::Invalid(format!(
+        "Cannot verify the saved Wi-Fi profile for {} uses system certificates and server domain {domain}; update the profile or forget it and reconnect with the domain",
+        profile.ssid
+    )))
+}
+
 /// Joins the enterprise (802.1X) network `ssid` with `sign_in`: a new
 /// profile (WPA-EAP, the method chosen, the user name), brought up with the
 /// password through a private file, removed again when the first
 /// connection fails, as [`connect`] does for a password. A network saved
-/// before is brought up by its profile with the new password.
+/// before is brought up by its profile with the new password, provided
+/// its server verification settings satisfy the requested domain policy.
 ///
 /// # Errors
 ///
 /// Fails when the name, user name, password or domain is not valid, the
-/// network is in range and not an enterprise one, or `nmcli` fails.
+/// network is in range and not an enterprise one, the saved profile's
+/// requested server policy cannot be verified, or `nmcli` fails.
 pub fn connect_enterprise<R: Runner>(
     host: &Host<R>,
     ssid: &str,
@@ -737,6 +773,9 @@ pub fn connect_enterprise<R: Runner>(
     host.runtime_dir()?;
     let saved = saved(host)?;
     if let Some(profile) = saved_for(&saved, ssid) {
+        if let Some(domain) = domain {
+            check_saved_server_policy(host, profile, domain)?;
+        }
         return up_with_key(host, &profile.uuid, "802-1x.password", sign_in.password);
     }
     let nets = scan(host, &saved, false)?;
@@ -1393,6 +1432,87 @@ mod tests {
             for (cmd, _) in h.runner.seen.borrow().iter() {
                 assert!(!cmd.contains("s3cret"), "{cmd}");
             }
+            assert!(!file.exists());
+        }
+    }
+
+    #[test]
+    fn saved_enterprise_profile_with_unverified_policy_never_receives_password() {
+        for policy in [
+            "ttls\nno\n\n\n\nnone\n",
+            "ttls\nno\ncorp.example\n\n\nnone\n",
+            "ttls\nyes\nexample\n\n\nnone\n",
+            "ttls\nyes\ncorp.example;other.example\n\n\nnone\n",
+            "ttls\nyes\ncorp.example\n/etc/custom.pem\n\nnone\n",
+            "ttls\nyes\ncorp.example\n\n/etc/custom-ca\nnone\n",
+            "ttls\nyes\ncorp.example\n\n\ntls-disable-time-checks\n",
+            "ttls, pwd\nyes\ncorp.example\n\n\nnone\n",
+            "",
+        ] {
+            let t = tempfile::tempdir().expect("temp dir");
+            let h = host(
+                Script::default()
+                    .expect(SAVED, "u-corp:802-11-wireless:0\n")
+                    .expect(&ssid_of("u-corp"), "Corp\n")
+                    .expect(
+                        &format!("nmcli -g {ENTERPRISE_SERVER_POLICY} connection show uuid u-corp"),
+                        policy,
+                    ),
+                t.path(),
+            );
+            let sign_in = Enterprise {
+                identity: "saman",
+                password: "s3cret",
+                eap: Eap::Ttls,
+                domain: Some("corp.example"),
+            };
+            assert!(
+                matches!(
+                    connect_enterprise(&h, "Corp", sign_in),
+                    Err(Error::Invalid(_))
+                ),
+                "{policy:?}"
+            );
+            assert!(h.runner.done());
+            assert_eq!(h.runner.seen.borrow().len(), 3);
+        }
+    }
+
+    #[test]
+    fn saved_enterprise_profile_can_reconnect_without_changing_its_settings() {
+        for domain in [Some(" Corp.Example "), None] {
+            let t = tempfile::tempdir().expect("temp dir");
+            let file = t
+                .path()
+                .join(format!("simurvan-wifi-{}-0", std::process::id()));
+            let mut script = Script::default()
+                .expect(SAVED, "u-corp:802-11-wireless:0\n")
+                .expect(&ssid_of("u-corp"), "Corp\n");
+            if domain.is_some() {
+                script = script.expect(
+                    &format!("nmcli -g {ENTERPRISE_SERVER_POLICY} connection show uuid u-corp"),
+                    "peap\nyes\ncorp.example\n\n\nnone\n",
+                );
+            }
+            let h = host(
+                script.expect(
+                    &format!(
+                        "nmcli connection up uuid u-corp passwd-file {}",
+                        file.display()
+                    ),
+                    "",
+                ),
+                t.path(),
+            );
+            let sign_in = Enterprise {
+                identity: "saman",
+                password: "s3cret",
+                eap: Eap::Peap,
+                domain,
+            };
+            let result = connect_enterprise(&h, "Corp", sign_in);
+            assert!(result.is_ok(), "{result:?}");
+            assert!(h.runner.done());
             assert!(!file.exists());
         }
     }
