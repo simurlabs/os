@@ -61,6 +61,12 @@ local function chunk(name)
     if ok then return v end
     return nil
 end
+-- An object Hyprland hands to Lua: a table, or userdata in Hyprland 0.57
+-- (HL.Workspace, HL.Monitor, HL.Window); both are read by field.
+local function obj(v)
+    local t = type(v)
+    return t == "table" or t == "userdata"
+end
 local json = chunk("json")
 local function read_json(path)
     if not json then return nil end
@@ -110,7 +116,7 @@ end
 -- A screen's shape: "wide" (2.1:1 or wider: 21:9, 32:9), "tall"
 -- (portrait, also a screen turned on its side) or "other".
 function M.shape(mon)
-    if type(mon) ~= "table" then return "other" end
+    if not obj(mon) then return "other" end
     local w, h = tonumber(mon.width), tonumber(mon.height)
     if not w or not h or w <= 0 or h <= 0 then return "other" end
     local t = tonumber(mon.transform) or 0
@@ -138,7 +144,7 @@ end
 
 local function workspace(id)
     local ok, ws = pcall(hl.get_workspace, tonumber(id))
-    if ok and type(ws) == "table" then return ws end
+    if ok and obj(ws) then return ws end
     return nil
 end
 local function shape_of(id)
@@ -174,7 +180,9 @@ function M.set(id, name)
     name = or_tile(name)
     local before = M.picks[id]
     M.picks[id] = name
-    if name == "float" and before ~= "float" then
+    -- Float, again too: windows tiled since (SUPER+T) float again;
+    -- floating ones are left as they are.
+    if name == "float" then
         M.rule(id, name, shape_of(id))
         for _, w in ipairs(windows(id)) do
             if not w.floating then
@@ -204,7 +212,7 @@ local function any_of(list)
 end
 M.dialogs = chunk("dialogs") or { classes = {}, titles = {}, pip = {} }
 function M.is_dialog(w)
-    if type(w) ~= "table" then return false end
+    if not obj(w) then return false end
     for _, c in ipairs(M.dialogs.classes or {}) do if w.class == c then return true end end
     for _, t in ipairs(M.dialogs.titles or {}) do if w.title == t then return true end end
     for _, t in ipairs(M.dialogs.pip or {}) do if w.title == t then return true end end
@@ -255,7 +263,7 @@ end
 
 -- A workspace with no pick: its screen's layout, kept.
 local function adopt(ws, mon)
-    if type(ws) ~= "table" or ws.special then return end
+    if not obj(ws) or ws.special then return end
     local n = tonumber(ws.id)
     if not n or n <= 0 then return end
     local id = tostring(math.floor(n))
@@ -272,7 +280,7 @@ end
 -- "other" screen: a Main on a tall screen lost its main window on top);
 -- one with no pick takes its screen's layout.
 local function made(ws)
-    if type(ws) ~= "table" or ws.special then return end
+    if not obj(ws) or ws.special then return end
     local n = tonumber(ws.id)
     if not n or n <= 0 then return end
     local id = tostring(math.floor(n))
@@ -303,14 +311,14 @@ local function stop()
 end
 local function active_id()
     local ok, ws = pcall(hl.get_active_workspace)
-    if not ok or type(ws) ~= "table" or ws.special then return nil end
+    if not ok or not obj(ws) or ws.special then return nil end
     local n = tonumber(ws.id)
     if not n or n <= 0 then return nil end
     return tostring(math.floor(n))
 end
-function M.open(by, held)
+function M.open(by, held, on)
     if sw then return M.step(by) end
-    local id = active_id()
+    local id = on or active_id()
     if not id then return end
     local current = M.picks[id] or "tile"
     local lit = (index(current) - 1 + by) % #M.names + 1
@@ -343,8 +351,23 @@ function M.cancel()
 end
 -- From the shell (`Hyprland.dispatch`): each returns a dispatcher that
 -- does nothing more, as hl.dispatch wants one.
-function M.from_bar()
-    M.open(1, false)
+-- The bar's glyph names its own screen's workspace (by its bare number);
+-- without one, the workspace in front.
+function M.from_bar(id)
+    if id == nil then
+        M.open(1, false)
+    elseif tostring(id):match("^[1-9]%d*$") then
+        M.open(1, false, tostring(id))
+    end
+    return hl.dsp.no_op()
+end
+-- The pointer lit a layout on the switch: letting go of SUPER, or Enter,
+-- applies that one.
+function M.light(name)
+    if sw and valid(name) and M.names[sw.lit] ~= name then
+        sw.lit = index(name)
+        post("lit " .. name)
+    end
     return hl.dsp.no_op()
 end
 function M.choose(name)
@@ -372,7 +395,7 @@ function M.size(by)
     else
         local ok, mon = pcall(hl.get_active_monitor)
         local w = 1280
-        if ok and type(mon) == "table" and tonumber(mon.width) then
+        if ok and obj(mon) and tonumber(mon.width) then
             w = tonumber(mon.width) / (tonumber(mon.scale) or 1)
             if (tonumber(mon.transform) or 0) % 2 == 1 then w = tonumber(mon.height) / (tonumber(mon.scale) or 1) end
         end
@@ -431,9 +454,9 @@ function M.load()
     -- A window opened on a Float workspace was floated by its rule: marked,
     -- so leaving Float tiles it again. A dialog stays a dialog.
     hl.on("window.open", function(w)
-        if type(w) ~= "table" or not w.floating or M.is_dialog(w) then return end
+        if not obj(w) or not w.floating or M.is_dialog(w) then return end
         local ws = w.workspace
-        local n = type(ws) == "table" and tonumber(ws.id) or nil
+        local n = obj(ws) and tonumber(ws.id) or nil
         if n and M.picks[tostring(math.floor(n))] == "float" then
             hl.dispatch(hl.dsp.window.tag({ tag = "+" .. M.mark, window = w }))
         end

@@ -468,23 +468,40 @@ pub fn set_with(h: &mut impl Hypr, state_path: &Path, ws: &str, l: Layout, tries
     };
     match apply(h, ws, l, tries) {
         Err(e) => {
+            // Hyprland may have taken it before the read back failed: the
+            // one before is put back live too, and said when it was not.
             undo(&mut state);
+            let back = before.unwrap_or(Layout::Tile);
+            if back != l && !matches!(apply(h, ws, back, tries), Ok(Seen::Holds | Seen::Absent)) {
+                return Outcome::Failed(format!(
+                    "{e}; the layout before ({}) was not put back",
+                    back.title()
+                ));
+            }
             Outcome::Failed(e)
         }
         Ok(Seen::Holds) => Outcome::Set,
         Ok(Seen::Absent) => Outcome::Later,
         Ok(Seen::Other(_)) => {
-            // The one before, else Tile; never half switched.
-            let mut kept = before.unwrap_or(Layout::Tile);
-            if kept == l || !matches!(apply(h, ws, kept, tries), Ok(Seen::Holds | Seen::Absent)) {
-                kept = Layout::Tile;
-                if kept != l {
-                    let _ = apply(h, ws, kept, tries);
+            // The one before, else Tile, each read back; never half
+            // switched, and never a Tile it did not see.
+            let mut attempted = Vec::new();
+            for kept in [before.unwrap_or(Layout::Tile), Layout::Tile] {
+                if kept == l || attempted.contains(&kept) {
+                    continue;
+                }
+                attempted.push(kept);
+                if matches!(apply(h, ws, kept, tries), Ok(Seen::Holds | Seen::Absent)) {
+                    state.put(ws, kept);
+                    let _ = write_state(state_path, &state);
+                    return Outcome::Reverted { wanted: l, kept };
                 }
             }
-            state.put(ws, kept);
-            let _ = write_state(state_path, &state);
-            Outcome::Reverted { wanted: l, kept }
+            undo(&mut state);
+            Outcome::Failed(format!(
+                "{} did not hold, and no layout before it could be put back",
+                l.title()
+            ))
         }
     }
 }

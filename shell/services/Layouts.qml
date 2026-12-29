@@ -131,8 +131,17 @@ Singleton {
         if (root.known(n))
             Hyprland.dispatch("simurvan.layout.choose(\"" + n + "\")");
     }
-    function openFromBar() {
-        Hyprland.dispatch("simurvan.layout.from_bar()");
+    // The bar's glyph names its own screen's workspace.
+    function openFromBar(id) {
+        if (id > 0)
+            Hyprland.dispatch("simurvan.layout.from_bar(\"" + id + "\")");
+        else
+            Hyprland.dispatch("simurvan.layout.from_bar()");
+    }
+    // The pointer lit a layout on the switch: Lua applies that one.
+    function light(n) {
+        if (root.known(n))
+            Hyprland.dispatch("simurvan.layout.light(\"" + n + "\")");
     }
     function cancel() {
         Hyprland.dispatch("simurvan.layout.close()");
@@ -141,6 +150,10 @@ Singleton {
 
     // What went wrong with the last change, said once on the page.
     property string error: ""
+    // A choice or setting made while one is being written waits and is
+    // written next (the last choice, every setting key), never dropped.
+    property string waitingSet: ""
+    property var waitingConfig: ({})
     function set(n) {
         if (!root.known(n) || root.focusedId <= 0)
             return;
@@ -148,12 +161,32 @@ Singleton {
         const p = Object.assign({}, root.picks);
         p[String(root.focusedId)] = n;
         root.picks = p;
-        setter.command = ["simurvan", "layouts", "set", "--workspace", String(root.focusedId), n];
+        const cmd = ["simurvan", "layouts", "set", "--workspace", String(root.focusedId), n];
+        if (setter.running) {
+            root.waitingSet = JSON.stringify(cmd);
+            return;
+        }
+        setter.command = cmd;
         setter.running = true;
     }
     function config(key, value) {
         root.error = "";
-        configer.command = ["simurvan", "layouts", "config", "--" + key, String(value)];
+        const w = Object.assign({}, root.waitingConfig);
+        w[key] = String(value);
+        root.waitingConfig = w;
+        if (configer.running)
+            return;
+        root.configNext();
+    }
+    function configNext() {
+        const keys = Object.keys(root.waitingConfig);
+        if (keys.length === 0)
+            return;
+        const cmd = ["simurvan", "layouts", "config"];
+        for (const k of keys)
+            cmd.push("--" + k, root.waitingConfig[k]);
+        root.waitingConfig = {};
+        configer.command = cmd;
         configer.running = true;
     }
 
@@ -182,6 +215,11 @@ Singleton {
         onExited: code => {
             if (code !== 0)
                 root.error = setterErr.text.replace(/^error: /, "").trim() || "The layout did not change";
+            if (root.waitingSet !== "") {
+                setter.command = JSON.parse(root.waitingSet);
+                root.waitingSet = "";
+                setter.running = true;
+            }
             state.reload();
         }
     }
@@ -193,6 +231,7 @@ Singleton {
         onExited: code => {
             if (code !== 0)
                 root.error = configErr.text.replace(/^error: /, "").trim() || "The setting was not kept";
+            root.configNext();
         }
     }
 }

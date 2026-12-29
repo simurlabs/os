@@ -785,7 +785,7 @@ PanelWindow {
                     height: 22
                     Accessible.role: Accessible.Button
                     Accessible.name: "Layout: " + Layouts.title(layout) + (stackCount !== "" ? ", window " + stackCount.replace(" / ", " of ") : "") + ". Switch layout"
-                    Accessible.onPressAction: Layouts.openFromBar()
+                    Accessible.onPressAction: Layouts.openFromBar(layoutGlyph.wsId)
                     Rectangle {
                         anchors.fill: parent
                         radius: Theme.radiusSmall
@@ -837,7 +837,7 @@ PanelWindow {
                         }
                     }
                     HoverHandler { id: glyphHover; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: Qt.PointingHandCursor; onPointChanged: if (hovered) Ui.pointerMoved(glyphHover.point.scenePosition) }
-                    MouseArea { anchors.fill: parent; onClicked: { Ui.close(); Layouts.openFromBar(); } }
+                    MouseArea { anchors.fill: parent; onClicked: { Ui.close(); Layouts.openFromBar(layoutGlyph.wsId); } }
                 }
             }
         }

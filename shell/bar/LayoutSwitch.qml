@@ -114,8 +114,11 @@ PanelWindow {
                         cursorShape: Qt.PointingHandCursor
                         onPointChanged: if (hovered) Ui.pointerMoved(hover.point.scenePosition)
                         onHoveredChanged: {
-                            if (hovered)
+                            if (hovered) {
                                 win.pointed = tile.modelData;
+                                // What letting go of SUPER applies is what is lit.
+                                Layouts.light(tile.modelData);
+                            }
                             else if (win.pointed === tile.modelData)
                                 win.pointed = "";
                         }

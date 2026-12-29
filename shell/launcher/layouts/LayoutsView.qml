@@ -110,6 +110,8 @@ FocusScope {
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: Layouts.title(modelData)
                     Accessible.checked: chosen
+                    Accessible.onPressAction: Layouts.set(card.modelData)
+                    Accessible.onToggleAction: Layouts.set(card.modelData)
                     Keys.onPressed: event => {
                         Ui.key(event, true);
                         const k = event.key;
