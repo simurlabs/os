@@ -492,6 +492,33 @@ pub mod tests {
     }
 
     #[test]
+    fn include_paths_are_globbed_as_pacman_globs_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        for d in ["etc/pacman.d/a1", "etc/pacman.d/b2", "etc/pacman.d/zz"] {
+            std::fs::create_dir_all(root.join(d)).unwrap();
+        }
+        for (f, r) in [
+            ("etc/pacman.d/a1/x.conf", "ax"),
+            ("etc/pacman.d/b2/x.conf", "bx"),
+            ("etc/pacman.d/zz/x.conf", "zx"),
+            ("etc/pacman.d/b2/y.conf", "by"),
+            ("etc/pacman.d/b2/.h.conf", "hidden"),
+        ] {
+            std::fs::write(root.join(f), format!("[{r}]\n")).unwrap();
+        }
+        // `?`, a class with a range, a negated class and `*` in a folder's
+        // place; dot files only for a pattern that starts with a dot; a
+        // pattern that matches nothing reads nothing.
+        std::fs::write(
+            root.join("etc/pacman.conf"),
+            "[options]\nInclude = /etc/pacman.d/?[0-9]/x.conf\nInclude = /etc/pacman.d/[!ab]*/x.conf\nInclude = /etc/pacman.d/*/[xy].co?f\nInclude = /etc/pacman.d/*/*.none\n",
+        )
+        .unwrap();
+        assert_eq!(repos(root), ["ax", "bx", "zx", "by"]);
+    }
+
+    #[test]
     fn an_archive_that_unpacks_past_the_bound_is_refused_not_read_whole() {
         // A database that would unpack bigger than the bound is said, never
         // read into memory whole (a crafted frame cannot exhaust it).
