@@ -585,6 +585,21 @@ fn the_private_id_is_no_accounts() {
     bytes.extend_from_slice(format!("late:x:{0}:{0}::/:/bin/false\n", first + 95000).as_bytes());
     std::fs::write(tmp.path().join("etc/passwd"), &bytes).unwrap();
     assert!(id_taken(tmp.path(), first + 95000).unwrap());
+    // Ranges as shadow reads them: hexadecimal and octal too (strtoul base 0).
+    let hex = first + 0x20_0000;
+    std::fs::write(
+        tmp.path().join("etc/subuid"),
+        format!("h:{hex:#x}:0x10\no:0{:o}:010\n", hex + 0x100),
+    )
+    .unwrap();
+    assert!(id_taken(tmp.path(), hex + 0xf).unwrap());
+    assert!(!id_taken(tmp.path(), hex + 0x10).unwrap());
+    assert!(id_taken(tmp.path(), hex + 0x107).unwrap());
+    assert!(!id_taken(tmp.path(), hex + 0x108).unwrap());
+    // A range that cannot be read is never taken as free.
+    std::fs::write(tmp.path().join("etc/subuid"), "bad:12z:5\n").unwrap();
+    assert!(id_taken(tmp.path(), hex).unwrap_err().contains("subuid"));
+    std::fs::write(tmp.path().join("etc/subuid"), "# none\n\n").unwrap();
     // A database that is there but cannot be read: an error, never "free".
     std::fs::remove_file(tmp.path().join("etc/subgid")).unwrap();
     std::fs::create_dir(tmp.path().join("etc/subgid")).unwrap();
