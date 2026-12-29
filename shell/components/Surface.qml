@@ -39,7 +39,7 @@ Item {
     }
     Rectangle {
         anchors.fill: parent
-        radius: Appearance.corner
+        radius: Theme.radiusOuter
         color: Appearance.glassy(root.fill)
     }
     Item {
@@ -51,7 +51,7 @@ Item {
     // windows' own border: the accent at the window border's width.
     Rectangle {
         anchors.fill: parent
-        radius: Appearance.corner
+        radius: Theme.radiusOuter
         color: "transparent"
         border.color: Appearance.edgeLikeWindows ? Theme.accent : Theme.border
         border.width: Appearance.edgeLikeWindows ? Theme.windowBorder : Theme.borderWidth

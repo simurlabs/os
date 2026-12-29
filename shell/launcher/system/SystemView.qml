@@ -102,21 +102,6 @@ FocusScope {
                     note: ""
                 },
                 {
-                    // ADR 0371: a switch, flipped where it stands.
-                    id: "toggle:glass",
-                    title: "Glass",
-                    words: "glass blur frosted transparent translucent see through effects",
-                    icon: "layers",
-                    note: !Appearance.glassHere ? "Needs a GPU" : Appearance.glass ? "On" : "Off"
-                },
-                {
-                    id: "toggle:rounded",
-                    title: "Rounded corners",
-                    words: "rounded corners round radius rounding windows",
-                    icon: "app-window",
-                    note: Appearance.choice.rounded === true ? "On" : "Off"
-                },
-                {
                     id: "shell:themes",
                     title: "Themes",
                     icon: "sun-moon",
@@ -136,6 +121,21 @@ FocusScope {
                     words: "layout layouts window tiling tile main master scroll scrolling stack monocle float dialogs",
                     icon: "layout-tile",
                     note: Layouts.title(Layouts.current)
+                },
+                {
+                    // ADR 0371: a switch, flipped where it stands.
+                    id: "toggle:glass",
+                    title: "Glass",
+                    words: "glass blur frosted transparent translucent see through effects",
+                    icon: "layers",
+                    note: !Appearance.glassHere ? "Needs a GPU" : Appearance.glass ? "On" : "Off"
+                },
+                {
+                    id: "toggle:rounded",
+                    title: "Rounded corners",
+                    words: "rounded corners round radius rounding windows",
+                    icon: "app-window",
+                    note: Appearance.choice.rounded === true ? "On" : "Off"
                 }
             ]
         },

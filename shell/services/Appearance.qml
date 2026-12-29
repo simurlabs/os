@@ -32,10 +32,11 @@ Singleton {
     // every GPU draws in software); its surfaces keep the theme's colour,
     // a little see-through, the compositor blurring what is behind them.
     property bool glassHere: true
-    property int cornerSize: 12
     readonly property bool glass: choice.glass === true && glassHere
-    // The one radius of the windows and the shell's surfaces; 0 is square.
-    readonly property int corner: choice.rounded === true ? cornerSize : 0
+    // Rounded corners' radius, the backend's; the shell itself takes it
+    // from the theme file (Theme.radiusOuter), so this is for the page's
+    // picture, which shows a choice before it is kept.
+    property int cornerSize: 12
     // A surface's colour as Glass wears it: always over the compositor's
     // threshold (its layer rule's ignore_alpha, 0.4), so it is blurred.
     function glassy(c) {
@@ -45,7 +46,14 @@ Singleton {
     // A change shows at once (the page draws from `choice`) and is then kept;
     // changes made while one is being kept go out together after it.
     property var pending: ({})
+    // Each change counts up; a read begun before the last change is old
+    // and never shows its choice. A read asked for while one runs is
+    // made again once it ends, so the newest file always shows last.
+    property int changes: 0
+    property int readAt: 0
+    property bool readAgain: false
     function set(change) {
+        root.changes++;
         const next = Object.assign({}, root.choice, change);
         root.choice = next;
         root.pending = Object.assign({}, root.pending, change);
@@ -71,17 +79,25 @@ Singleton {
         setter.command = ["simurvan", "appearance", "set"].concat(args);
         setter.running = true;
     }
-    function refresh() { if (!getter.running) getter.running = true; }
+    function refresh() {
+        if (getter.running) root.readAgain = true;
+        else getter.running = true;
+    }
 
     Process {
         id: getter
         command: ["simurvan", "appearance", "get"]
         running: true
+        onRunningChanged: if (running) root.readAt = root.changes
+        onExited: if (root.readAgain) {
+            root.readAgain = false;
+            running = true;
+        }
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
                     const j = JSON.parse(text);
-                    if (Object.keys(root.pending).length === 0 && !setter.running) root.choice = j.choice || j;
+                    if (Object.keys(root.pending).length === 0 && !setter.running && root.readAt === root.changes) root.choice = j.choice || j;
                     root.showing = j.showing;
                     root.pictures = j.pictures || [];
                     root.glassHere = j.glass_here !== false;

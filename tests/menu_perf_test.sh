@@ -122,7 +122,7 @@ check "no monospace and no capitals in the menu" \
     bash -c '! grep -nE "fontMono|JetBrains|toUpperCase\(|Font\.AllUppercase|SmallCaps" "$@"' _ "${MENU[@]}"
 check "numbers in tabular figures" bash -c 'grep -qF "\"tnum\": 1" "$1"' _ "$LA"
 check "the card is the shell's surface: square on every theme unless Rounded corners is on (ADR 0371), edged by the theme's hairline (ADR 0248) or, when chosen, like the windows (ADR 0249)" \
-    bash -c 'grep -qF "Surface {" "$1" && ! grep -qF "Card {" "$1" && [[ $(grep -cF "radius: Appearance.corner" "$2") == 2 ]] && grep -qF "border.color: Appearance.edgeLikeWindows ? Theme.accent : Theme.border" "$2" && grep -qF "border.width: Appearance.edgeLikeWindows ? Theme.windowBorder : Theme.borderWidth" "$2" && grep -qE "readonly property int radiusOuter: 0$" "$3" && grep -qF "readonly property int corner: choice.rounded === true ? cornerSize : 0" "$4"' _ "$LA" "${KIT[0]}" "$ROOT/shell/services/Theme.qml" "$ROOT/shell/services/Appearance.qml"
+    bash -c 'grep -qF "Surface {" "$1" && ! grep -qF "Card {" "$1" && [[ $(grep -cF "radius: Theme.radiusOuter" "$2") == 2 ]] && grep -qF "border.color: Appearance.edgeLikeWindows ? Theme.accent : Theme.border" "$2" && grep -qF "border.width: Appearance.edgeLikeWindows ? Theme.windowBorder : Theme.borderWidth" "$2" && grep -qF "readonly property int radiusOuter: radiusWindow" "$3" && grep -qF "readonly property bool rounded: radiusWindow > 0" "$3"' _ "$LA" "${KIT[0]}" "$ROOT/shell/services/Theme.qml"
 check "the shadow is one pre-blurred picture in nine pieces" \
     bash -c 'grep -qF "BorderImage {" "$1" && grep -qF "art/shadow.png" "$1" && test -s "$2"' _ "${KIT[0]}" "$ROOT/shell/components/art/shadow.png"
 check "the desktop only lightly dimmed (at most 25%)" \

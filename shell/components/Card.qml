@@ -6,9 +6,9 @@ import qs.services
 // included) and costs nothing.
 Item {
     id: root
-    // A theme's own corners, or the windows' radius with Rounded corners
-    // on (ADR 0371).
-    property real radius: Math.max(Theme.radiusWindow, Appearance.corner)
+    // The theme file's corners: square, or the windows' radius with
+    // Rounded corners on (ADR 0371).
+    property real radius: Theme.radiusWindow
     property color fill: Theme.surface
     property bool shadow: true
     // Framed as a focused window is: the accent, the windows' width

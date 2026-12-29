@@ -287,7 +287,7 @@ FocusScope {
         x: Math.max(0, Math.min(root.width - width, card.x + row.x + root.faceMiddle(Math.max(0, root.named)) - width / 2))
         width: tipRow.implicitWidth + 20
         height: 30
-        radius: height / 2
+        radius: Math.min(height / 2, Theme.radiusPill)
         color: Theme.raised
         border.width: 1
         border.color: Theme.border

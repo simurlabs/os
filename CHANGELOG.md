@@ -8,8 +8,11 @@ versioning: [SemVer](https://semver.org).
 ### Added (Glass and Rounded corners; ADR 0371)
 - Two switches on the Appearance page, right under its picture: Glass and Rounded corners. Tab reaches each, Space or Enter flips it, and the picture shows it at once. The menu finds both as switches, "glass on" or "rounded corners off" sets them, and Settings, Look lists them.
 - Glass: a frosted look: a thick blur with a little grain and the colours kept alive. The desktop is blurred behind the bar, the menu, the panels, the notices and the notifications, which keep the theme's colour a little see-through; the window in front stays nearly whole, the others a little see-through; a fullscreen window, pictures and films stay whole. Only where the graphics card draws: in software rendering the switch says "Needs a GPU". `simurvan appearance set --glass on|off`.
-- Rounded corners: windows and the shell's surfaces (menu, panels, shelf, dialogs, notices, notifications) at one 12 px radius; GTK apps follow through the theme. Off keeps the theme's own corners. `simurvan appearance set --rounded on|off`.
-- Both off by default; nothing changes until one is flipped, and either applies at once with no restart.
+- Rounded corners: the windows and the whole shell round at once: menu, panels, shelf, dialogs, notices and notifications at 12 px, tiles, fields and every hover's light softly inside, fields and tabs as capsules; GTK apps, the launcher, notifications and the lock screen follow through the theme. `simurvan appearance set --rounded on|off`.
+
+### Changed (the shell is flat unless rounded; ADR 0371)
+- Without Rounded corners every part of the shell is square: its tiles, fields, chips, tabs and the light under the pointer or the keys, as its cards already were. Dots, sliders' knobs and switches keep their round shape.
+- Both switches are off by default and either applies at once with no restart.
 
 ### Security
 - ISO rescue confines subvolume and EFI mounts to the selected installation and refuses symlinks in mount directories; the EFI partition is mounted only as FAT, so the boot repair cannot be sent outside it by a symlink on the partition.

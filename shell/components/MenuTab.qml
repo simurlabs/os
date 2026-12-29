@@ -52,7 +52,7 @@ Item {
     Rectangle {
         anchors.fill: well
         anchors.margins: -3
-        radius: well.radius + 3
+        radius: Theme.rounded ? well.radius + 3 : 0
         color: "transparent"
         border.color: Theme.accent
         border.width: 2

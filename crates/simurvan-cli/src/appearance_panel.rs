@@ -12,8 +12,8 @@
 //!
 //! Two switches (ADR 0371): Glass (the compositor's blur behind the
 //! windows, the bar, the menu and the panels, kept in the page's block of
-//! look.lua) and Rounded corners (windows through the theme file, the
-//! shell's surfaces from this file, one radius for both: [`ROUNDING`]).
+//! look.lua) and Rounded corners (one radius, [`ROUNDING`], for the
+//! windows and the shell alike, all through the theme as rendered).
 
 use crate::keyboard_panel::{hyprctl, merge_block, write_atomic};
 use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE};
@@ -79,6 +79,9 @@ pub const EDGES: [&str; 2] = ["hairline", "window"];
 /// Rounded corners (ADR 0371): the one radius of application windows and
 /// of the shell's surfaces (the menu, the panels, the notifications).
 pub const ROUNDING: u8 = 12;
+/// ...and of what sits inside them (a field, a hover's light, the lock
+/// screen's controls), softer.
+pub const ROUNDING_CONTROL: u8 = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -103,7 +106,7 @@ pub struct Choice {
     /// Glass (ADR 0371): windows, the bar, the menu and the panels a
     /// little see-through, the desktop blurred behind them.
     pub glass: bool,
-    /// Rounded corners (ADR 0371): windows and the shell's surfaces at
+    /// Rounded corners (ADR 0371): windows and the whole shell at
     /// [`ROUNDING`]; off, the theme's own (square on every built-in).
     pub rounded: bool,
 }
@@ -225,7 +228,11 @@ fn rgb(hex: &str) -> Option<Rgb> {
 
 /// The theme with the choice put on it: the accent (and its soft fill,
 /// the accent over the theme's base), the windows' border and, with
-/// Rounded corners on, the windows' corners (ADR 0371).
+/// Rounded corners on, every corner (ADR 0371): the windows'
+/// (`window_rounding`), the shell's surfaces and what reads them (the
+/// shell, the launcher, notifications: `radius_window`) and the controls
+/// inside (`radius_control`). Off, the theme's own: square on every
+/// built-in.
 pub fn dress(mut t: Theme, c: &Choice) -> Theme {
     if let Some(a) = ACCENTS.iter().find(|a| a.0 == c.accent) {
         let hex = if t.variant == Variant::Light {
@@ -246,6 +253,8 @@ pub fn dress(mut t: Theme, c: &Choice) -> Theme {
     t.shape.window_border = c.border;
     if c.rounded {
         t.shape.window_rounding = ROUNDING;
+        t.shape.radius_window = ROUNDING;
+        t.shape.radius_control = ROUNDING_CONTROL;
     }
     t
 }
@@ -260,8 +269,9 @@ pub fn rule(c: &Choice) -> String {
 }
 
 /// The shell's layers that wear Glass (ADR 0371): the bar, the menu, the
-/// panels, the shelf, the on-screen notice and the notifications.
-pub const GLASS_LAYERS: &str = "^simurvan-(island|menu|panel|shelf|osd|notifications)$";
+/// panels, the shelf, the on-screen notice, the notifications and the
+/// screens' numbers (every layer the shell draws a `Surface` on).
+pub const GLASS_LAYERS: &str = "^simurvan-(island|menu|panel|shelf|osd|notifications|identify)$";
 
 /// Glass as Lua, read by `hyprctl eval` and look.lua (ADR 0371), a frost:
 /// a thick dual-Kawase blur (Hyprland's own) with a
@@ -300,9 +310,26 @@ pub fn glass_rule(c: &Choice) -> String {
     s
 }
 
-/// The page's block of look.lua: the gaps, then Glass.
+/// The page's block of look.lua: the gaps, then Glass only while it is
+/// on, so the page never speaks for blur or opacity it was not asked
+/// about: with Glass off the user's own settings (or the system's) hold.
 pub fn block(c: &Choice) -> String {
-    format!("{}\n{}", rule(c), glass_rule(c))
+    if c.glass {
+        format!("{}\n{}", rule(c), glass_rule(c))
+    } else {
+        rule(c)
+    }
+}
+
+/// What `appearance set` tells the running desktop: the new block and,
+/// when Glass was on and is turned off now, Glass's values taken back
+/// once (the file no longer holds them, so a reload agrees).
+pub fn live(old: &Choice, new: &Choice) -> String {
+    if old.glass && !new.glass {
+        format!("{}\n{}", rule(new), glass_rule(new))
+    } else {
+        block(new)
+    }
 }
 
 fn config_dir() -> Option<PathBuf> {
@@ -516,7 +543,7 @@ pub fn set(ch: Change, apply_theme: &dyn Fn(&str, &Choice) -> ExitCode) -> ExitC
     let block_changed = ch.gaps.is_some() || ch.glass.is_some();
     // A theme chosen now must be wearable; a kept one is left as it is.
     let theme_chosen = ch.theme.is_some();
-    let new = changed(old, ch);
+    let new = changed(old.clone(), ch);
     let checked = if theme_chosen {
         check(&new)
     } else {
@@ -546,7 +573,7 @@ pub fn set(ch: Change, apply_theme: &dyn Fn(&str, &Choice) -> ExitCode) -> ExitC
             }
         }
         // Now, too; without a desktop (a test, a TTY) the file is enough.
-        let _ = hyprctl(&["eval", &block(&new)]);
+        let _ = hyprctl(&["eval", &live(&old, &new)]);
     }
     apply_theme(theme_at(&new, now_minutes()), &new)
 }
@@ -829,9 +856,18 @@ mod tests {
         own.shape.window_rounding = 6;
         assert_eq!(dress(own, &Choice::default()).shape.window_rounding, 6);
         assert_eq!(dress(t, &Choice::default()).shape.window_rounding, 0);
-        // Its controls never grow with it: the shell's radii are its own.
+        // The whole shell with it: its surfaces and the controls inside.
         let d = dress(simurvan_theme::builtin("porcelain").unwrap().unwrap(), &on);
-        assert_eq!(d.shape.radius_window, 0);
+        assert_eq!(d.shape.radius_window, ROUNDING);
+        assert_eq!(d.shape.radius_control, ROUNDING_CONTROL);
+        let flat = dress(
+            simurvan_theme::builtin("porcelain").unwrap().unwrap(),
+            &Choice::default(),
+        );
+        assert_eq!(
+            (flat.shape.radius_window, flat.shape.radius_control),
+            (0, 0)
+        );
     }
 
     #[test]
@@ -873,8 +909,31 @@ mod tests {
         let twice = merge_block(&once, BEGIN, END, &block(&Choice::default()));
         assert_eq!(twice.matches(BEGIN).count(), 1);
         assert!(twice.starts_with("-- mine\n"));
-        assert!(twice.contains("blur = { enabled = false }"));
-        assert!(!twice.contains("blur = { enabled = true"));
+        assert!(
+            !twice.contains("blur"),
+            "Glass off speaks for nothing: {twice}"
+        );
+    }
+
+    #[test]
+    fn the_gaps_alone_never_touch_blur_or_opacity() {
+        // Regression: a gaps-only change turned the user's own blur off.
+        let gaps = Choice {
+            gaps: 8,
+            ..Choice::default()
+        };
+        assert_eq!(block(&gaps), rule(&gaps));
+        assert_eq!(live(&Choice::default(), &gaps), rule(&gaps));
+        assert_eq!(live(&gaps, &gaps), rule(&gaps));
+        // Only Glass turned off takes its values back, once and live.
+        let on = Choice {
+            glass: true,
+            ..gaps.clone()
+        };
+        let back = live(&on, &gaps);
+        assert!(back.contains("blur = { enabled = false }"));
+        assert!(back.contains("opaque = true, enabled = false"));
+        assert!(!block(&gaps).contains("opacity"));
     }
 
     #[test]

@@ -565,10 +565,10 @@ PanelWindow {
                 anchors.fill: parent
                 color: Theme.base
                 opacity: 0.55
-                topLeftRadius: Ui.rightToLeft ? 0 : Appearance.corner
-                bottomLeftRadius: Ui.rightToLeft ? 0 : Appearance.corner
-                topRightRadius: Ui.rightToLeft ? Appearance.corner : 0
-                bottomRightRadius: Ui.rightToLeft ? Appearance.corner : 0
+                topLeftRadius: Ui.rightToLeft ? 0 : Theme.radiusOuter
+                bottomLeftRadius: Ui.rightToLeft ? 0 : Theme.radiusOuter
+                topRightRadius: Ui.rightToLeft ? Theme.radiusOuter : 0
+                bottomRightRadius: Ui.rightToLeft ? Theme.radiusOuter : 0
             }
             Column {
                 anchors.centerIn: parent
@@ -672,7 +672,7 @@ PanelWindow {
                         readonly property bool on: Ui.menuPage === ptab.modelData[0]
                         width: ptabRow.implicitWidth + 28
                         height: 34
-                        radius: height / 2
+                        radius: Math.min(height / 2, Theme.radiusPill)
                         color: ptab.on ? Theme.accentSoft : (ptabMouse.containsMouse && !Ui.keysShown) ? Qt.alpha(Theme.text, 0.06) : "transparent"
                         Accessible.role: Accessible.PageTab
                         Accessible.name: ptab.modelData[1]
@@ -917,7 +917,7 @@ PanelWindow {
                     anchors.topMargin: 20
                     width: Math.min(480, parent.width)
                     height: 46
-                    radius: height / 2
+                    radius: Math.min(height / 2, Theme.radiusPill)
                     color: Theme.raised
                     // The keyboard's ring while the keys are here (ADR
                     // 0255); a softer line while typing with no key moved.
@@ -1369,7 +1369,7 @@ PanelWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             width: row.isSum ? 40 : 34
                             height: width
-                            radius: Theme.radiusSmall + 2
+                            radius: Theme.rounded ? Theme.radiusSmall + 2 : 0
                             color: row.isApp ? "transparent" : row.sel && (Ui.keysShown || !list.pointerOn) ? Theme.accentSoft : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06)
                             IconImage {
                                 anchors.centerIn: parent

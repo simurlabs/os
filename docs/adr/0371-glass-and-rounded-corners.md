@@ -39,7 +39,7 @@ What decided the shape:
      at 0.9; a fullscreen window stays whole (`fullscreen_opacity`), and so
      do mpv, imv, VLC and Loupe (a rule), so a picture or a film is never
      dimmed;
-   - the shell's layers (`simurvan-island|menu|panel|shelf|osd|notifications`)
+   - the shell's layers (`simurvan-island|menu|panel|shelf|osd|notifications|identify`)
      blurred behind by a named layer rule, `ignore_alpha 0.4`;
    - their surfaces keep the theme's colour at 70 % (dark) or 78 % (light),
      always over that threshold, and the card's shadow lighter (0.45 at its
@@ -52,35 +52,46 @@ What decided the shape:
      settle turns blur off there again after each read. `appearance get`
      says `glass_here` by the same rule (`machine::gpus`), and the page and
      Settings show the switch dimmed with "Needs a GPU".
-3. **Rounded corners** is one radius, 12 px (`ROUNDING`, sent to the shell
-   as `corner`), for both:
-   - windows through the theme (`dress` sets `window_rounding`), so the
-     theme file and the GTK apps' `--window-radius` follow with every
-     theme; off, the theme's own corners stay;
+3. **Flat unless rounded.** Without Rounded corners the whole shell is
+   flat and square: the menu, the panels, the tiles, the fields, the chips
+   and every hover's light (Saman, 2026-12-30: "only round when I choose
+   Rounded corners; then the whole shell is round"). `Theme.radiusInner`,
+   `radiusSmall` and `radiusPill` are 0 unless the theme file is rounded;
+   a dot, a slider's knob and the switch stay round, as they are shapes,
+   not corners.
+4. **Rounded corners** is one radius, 12 px (`ROUNDING`; 8 px,
+   `ROUNDING_CONTROL`, for what sits inside), put on the theme by `dress`
+   (`window_rounding`, `radius_window`, `radius_control`), so everything
+   that reads the theme follows at once: Hyprland's windows, the GTK apps'
+   `--window-radius`, the launcher and notification files, the lock
+   screen's controls, and the shell, which reads `radius_window` from its
+   theme file (`Theme.rounded`) with no new dependency between its
+   services. Off, the theme's own corners (square on every built-in):
    - the shell: `Surface` (the menu, the panels, the shelf, the tray menu),
      `Card` (the dialogs and the switcher), the notice and the notification
-     cards. The menu's strip of tabs, the one thing that touches the card's
+     cards at 12; tiles, fields and hovers at 12 or 8; fields, chips and
+     tabs as capsules. The menu's strip of tabs, the one thing that touches the card's
      edge, rounds its own outer corners on whichever side it stands; every
      other page is padded well inside the corners, so nothing is clipped.
      The bar stays square: it runs edge to edge.
-4. **Keys first.** Both are on the Appearance page right under its
+5. **Keys first.** Both are on the Appearance page right under its
    picture, side by side, one soft tile each: Tab reaches each switch,
    Space or Enter flips it, the tile lights as a row does. The menu finds
    them as switches (Style: "Glass", "Rounded corners"; the row is the
    switch, ADR 0306), plain words set them ("glass on", "blur off",
    "rounded corners on", ADR 0311), and Settings → Look lists both, flipped
    where they stand without closing the menu.
-5. **Cheap.** No effect in QML; the shell only changes a colour's alpha and
+6. **Cheap.** No effect in QML; the shell only changes a colour's alpha and
    a rectangle's radius. The compositor does the one blur, on the GPU.
 
 ## Consequences
 
-- Square and opaque stays the default, unchanged byte for byte until a
-  switch is flipped.
+- Opaque stays the default; the shell's inner corners (tiles, fields,
+  hovers) become square by default, the windows and the shell's cards
+  stay as they were until a switch is flipped.
 - A whole window is see-through with Glass, never only its background;
   the focused one is nearly whole so its text stays crisp.
 - An app's own popups are blurred only when the app draws them see-through.
-- The menu's inner tiles keep their 12 px radius inside a 12 px card.
 
 ## Tests
 

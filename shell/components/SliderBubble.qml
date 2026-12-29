@@ -16,7 +16,7 @@ Rectangle {
     width: words.implicitWidth + 16
     height: words.implicitHeight + 8
     x: Math.max(0, Math.min(span - width, at - width / 2))
-    radius: height / 2
+    radius: Math.min(height / 2, Theme.radiusPill)
     color: Qt.tint(Theme.surface, Theme.glassPressed)
     border.width: 1
     border.color: Theme.glassEdge

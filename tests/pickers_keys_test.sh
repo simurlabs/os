@@ -72,6 +72,8 @@ QtObject {
     property color cursorEdge: Qt.alpha(accent, 0.6)
     property int borderWidth: 1
     property int radiusSmall: 8
+    property bool rounded: false
+    property int radiusPill: 0
     property int radiusInner: 12
     property int motion: 0
     property int motionFast: 0
@@ -83,7 +85,7 @@ EOF
 cat >"$work/imports/qs/services/Appearance.qml" <<'EOF'
 pragma Singleton
 import QtQuick
-QtObject { property real textScale: 1 }
+QtObject { property real textScale: 1; property bool glass: false; property bool glassHere: true; function glassy(c) { return c } }
 EOF
 cat >"$work/imports/qs/services/Ui.qml" <<'EOF'
 pragma Singleton

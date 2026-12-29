@@ -72,6 +72,8 @@ QtObject {
     property int glassIn: 0
     property int glassOut: 0
     property int radiusSmall: 6
+    property bool rounded: false
+    property int radiusPill: 0
     property bool reducedMotion: true
     property string font: "sans"
 }
@@ -79,7 +81,7 @@ Q
 cat >"$work/qs/services/Appearance.qml" <<'Q'
 pragma Singleton
 import QtQuick
-QtObject { property real textScale: 1 }
+QtObject { property real textScale: 1; property bool glass: false; property bool glassHere: true; function glassy(c) { return c } }
 Q
 cat >"$work/qs/services/Status.qml" <<'Q'
 pragma Singleton

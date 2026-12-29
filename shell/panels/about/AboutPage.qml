@@ -162,7 +162,7 @@ FocusScope {
                     visible: root.channel !== ""
                     width: chipText.implicitWidth + 18
                     height: 22
-                    radius: height / 2
+                    radius: Math.min(height / 2, Theme.radiusPill)
                     color: Theme.accentSoft
                     Label {
                         id: chipText

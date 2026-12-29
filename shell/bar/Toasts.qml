@@ -138,7 +138,7 @@ PanelWindow {
             visible: stack.moreCount > 0 && !Ui.barOnTop
             width: parent.width
             height: stack.lineHeight
-            radius: Appearance.corner
+            radius: Theme.radiusOuter
             color: Appearance.glassy(Theme.surface)
             Label {
                 anchors.centerIn: parent
@@ -167,7 +167,7 @@ PanelWindow {
             visible: stack.moreCount > 0 && Ui.barOnTop
             width: parent.width
             height: stack.lineHeight
-            radius: Appearance.corner
+            radius: Theme.radiusOuter
             color: Appearance.glassy(Theme.surface)
             Label {
                 anchors.centerIn: parent
@@ -379,7 +379,7 @@ PanelWindow {
             width: deck.width
             height: deck.lineHeight
             y: Ui.barOnTop ? deck.height - height : 0
-            radius: Appearance.corner
+            radius: Theme.radiusOuter
             color: Appearance.glassy(Theme.surface)
             Label {
                 anchors.centerIn: parent
@@ -413,7 +413,7 @@ PanelWindow {
         // line (ADR 0367, the menu's rule).
         color: Appearance.glassy(card.pointed ? Qt.tint(Theme.surface, Theme.glassHover) : Theme.surface)
         // Rounded corners (ADR 0371), as the menu and the panels.
-        radius: Appearance.corner
+        radius: Theme.radiusOuter
         Behavior on color { ColorAnimation { duration: Theme.motionFast } }
         // The windows' own border (ADR 0335): the inactive window colour at
         // the window border's width, red when critical.
