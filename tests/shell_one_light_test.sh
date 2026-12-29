@@ -233,8 +233,22 @@ ok("the launcher cell, the tray and the workspaces: hover gated by the keys, mov
    and "Ui.pointerMoved(launchHover.point.scenePosition)" in bar and "Ui.pointerMoved(trayHover.point.scenePosition)" in tray
    and "wsHover.hovered && !Ui.keysShown" in bar)
 fr = rd("shell/components/FocusRing.qml")
-ok("FocusRing: the keys' light is the pointer's soft fill under the content, never an accent ring",
-   fr != "" and "border" not in fr and "Theme.cursorFill" in fr and "Ui.keysShown" in fr and "z: -1" in fr)
+ok("FocusRing: the keys' light is the pointer's soft fill, never an accent ring",
+   fr != "" and "border" not in fr and "Theme.cursorFill" in fr and "Ui.keysShown" in fr)
+# Greptile on #427: a negative z draws a child under its parent's own fill,
+# so a filled Button hid it. The fill stays in the stacking order and each
+# control declares it before its content: over the control's background,
+# under its words and icons.
+ok("FocusRing keeps the normal stacking order (no z of its own)", re.search(r"^\s*z\s*:", fr, re.M) is None)
+under = []
+for f in ("shell/components/Button.qml", "shell/components/IconButton.qml", "shell/components/ListRow.qml", "shell/components/Toggle.qml"):
+    t = rd(f)
+    first = re.search(r"\n    (Row|Label|Icon|Text|Rectangle|Loader|Column|Item)\s*\{", t)
+    if "FocusRing {}" not in t or (first and t.index("FocusRing {}") > first.start()):
+        under.append(f)
+ok("every control draws FocusRing before its content (over its fill, under its words)", not under)
+if under:
+    print("     " + "\n     ".join(under))
 btp = rd("shell/panels/bluetooth/BluetoothPage.qml")
 ok("Bluetooth cards: the keys' card wears no accent edge (its fill says it)",
    "card.selected ? Theme.accent" not in btp and "card.selected || card.armed ? 1.5" not in btp)
