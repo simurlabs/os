@@ -12,6 +12,7 @@
 use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -431,12 +432,19 @@ fn user_file() -> Option<PathBuf> {
 }
 
 pub(crate) fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
+    let dir = path
+        .parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    std::fs::create_dir_all(dir)?;
+    let (tmp, mut file) = crate::create_temp(dir, path, false)?;
+    let result = file
+        .write_all(text.as_bytes())
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
     }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
+    result
 }
 
 /// `simurvan keyboard set`: check, apply now, and keep in input.lua. What
@@ -502,6 +510,31 @@ mod tests {
         reason = "a test fails loudly on a broken fixture"
     )]
     use super::*;
+
+    #[test]
+    fn atomic_write_leaves_existing_temp_links_untouched() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("menu-keys.json");
+        let unrelated = dir.path().join("unrelated");
+        let links = [
+            output.with_extension("tmp"),
+            dir.path()
+                .join(format!(".menu-keys.json.tmp-{}-0", std::process::id())),
+        ];
+        std::fs::write(&unrelated, "keep").unwrap();
+        std::fs::write(&output, "old").unwrap();
+        for link in &links {
+            std::os::unix::fs::symlink(&unrelated, link).unwrap();
+        }
+
+        write_atomic(&output, "export").unwrap();
+
+        assert_eq!(std::fs::read_to_string(output).unwrap(), "export");
+        assert_eq!(std::fs::read_to_string(&unrelated).unwrap(), "keep");
+        for link in links {
+            assert_eq!(std::fs::read_link(link).unwrap(), unrelated);
+        }
+    }
 
     const LST: &str = "! model\n  pc105           Generic 105-key PC\n\n! layout\n  us              English (US)\n  ir              Persian\n  de              German\n\n! variant\n  pes_keypad      ir: Persian (with Persian keypad)\n  ku_ara          ir: Kurdish (Iran, Arabic-Latin)\n  dvorak          us: English (Dvorak)\n  nodeadkeys      de: German (no dead keys)\n  azerty          de: AZERTY\n  azb             ir: Azerbaijani (Iran)\n\n! option\n  grp                  Switching to another layout\n  grp:switch           Right Alt (while pressed)\n  grp:alt_shift_toggle Alt+Shift\n  grp:win_space_toggle Win+Space\n  grp:ctrl_shift_toggle_bidir Left Ctrl+Left Shift chooses previous layout\n  caps:escape          Make Caps Lock an additional Esc\n";
 

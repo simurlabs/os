@@ -3,8 +3,16 @@
 All notable changes are documented here. Format: [Keep a Changelog](https://keepachangelog.com),
 versioning: [SemVer](https://semver.org).
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:ac238f22ab00c6f62e19660d0c1cf7a42cbc3b751c9fdd57fd3e306ca6df14e3 -->
+
 ## [Unreleased]
 
+### Security
+- Menu key exports and desktop settings saves now create temporary files exclusively before replacing their output, so a preexisting symbolic link cannot redirect the write.
+
+<!-- /coderabbit-ai-generated:v1 -->
 ### Added (window layouts; ADR 0370)
 - Five window layouts, each workspace its own: Tile (every window a fair share, the default), Main (one big window, the rest beside it), Scroll (columns on a strip that slides), Stack (one window fills the space) and Float (windows keep their own size). All are built into the desktop; nothing to install.
 - SUPER+Y switches the layout of the workspace in front: the next one is lit, Y or the arrows move the light, letting go of SUPER (or Enter) applies it, Esc cancels. SUPER+SHIFT+Y starts from the one before. SUPER+[ and SUPER+] make the window, the main window or the column narrower or wider (in Stack: the window before or after).
