@@ -75,11 +75,35 @@ si_used = sorted(s for s in svgs if s.startswith("simple-icons/"))
 ok("no Simple Icons mark that carries a licence of its own (CC BY, CC BY-SA, BSD)", not any(s.split("/")[1][:-4] in ("vivaldi", "gimp", "inkscape", "rust", "zig", "ruby", "php", "openjdk") for s in si_used))
 ok("the drawn glyphs are Simurvan's own, nothing copied", all(not re.search(r"phosphor|fontawesome|material", rd(f"shell/assets/marks/{s}"), re.I) for s in svgs) and "drawn for Simurvan" in notice)
 ok("every mark in the folder is used by an app", sorted(i for i in keys) == sorted(set(drawn)))
+sys.path.insert(0, os.path.join(root, "tools"))
+try:
+    import marks as marks_py
+    def ys(d):
+        return [p[1] for p in marks_py.points(d)]
+    # SVG reflects the last control point only for S after C or S, and
+    # for T after Q or T; otherwise the current point is the control
+    # point. Each of these lies on y >= 0 when read so.
+    curves_ok = (min(ys("M0 0 Q10 10 20 0 S30 0 40 0")) == 0
+                 and min(ys("M0 0 C0 10 20 10 20 0 T40 0")) == 0
+                 and min(ys("M0 0 Q10 10 20 0 T40 0")) < 0
+                 and min(ys("M0 0 C0 10 20 10 20 0 S40 0 40 0")) < 0
+                 and min(ys("M0 0 Q10 10 20 0 L30 0 T40 0")) == 0)
+except Exception as e:  # noqa: BLE001
+    print(f"  marks.py: {e}")
+    curves_ok = False
+ok("tools/marks.py reflects a control point only after a curve of the same kind (S after C/S, T after Q/T)", curves_ok)
 
 view = rd("shell/launcher/install/InstallView.qml")
 mark = rd("shell/components/Mark.qml")
 ok("Mark.qml fills the path with one colour, fitted to its own box", "Marks.get(root.name)" in mark and "fillColor: root.color" in mark and "ShapePath.WindingFill" in mark and "ShapePath.OddEvenFill" in mark)
 ok("an app's row shows its mark at 19 px on the 34 px tile, text colour at 85 %", re.search(r"Mark \{[^}]*name: [^}]*\.icon[^}]*size: 19[^}]*color: Theme\.text[^}]*opacity: 0\.85", view, re.S) is not None and "width: 34" in view and "height: 34" in view)
+# A wide mark is drawn boost times larger than a square one; its item is
+# as wide as that drawing, so the layer it is smoothed in never cuts it.
+boost = re.search(r"readonly property real boost: root\.boxW > root\.boxH \* 1\.25 \? ([0-9.]+) : 1", mark)
+wide = [k for k, b in re.findall(r'^    "([a-z]+:[a-z0-9-]+)": \[\[[-0-9.e]+, [-0-9.e]+, ([-0-9.e]+, [-0-9.e]+)\]', marks_js, re.M)
+        if (lambda w, h: float(w) > float(h) * 1.25)(*b.split(", "))]
+ok("a wide mark's item is as wide as its boosted drawing (the layer never cuts its edges)", boost is not None and float(boost.group(1)) > 1 and bool(wide)
+   and "implicitWidth: Math.ceil(root.size * root.boost)" in mark and "implicitHeight: root.size" in mark)
 ok("every row is one line, 48 px (a small head and a note lower)", 'height: modelData.kind === "head" ? 30 : modelData.kind === "note" ? 36 : 48' in view and "oneLine" not in view)
 ok("no description line on any row", "face.about" not in view and "parts.push(face.about)" not in view)
 ok("no keyboard ring on a row (one light: the soft fill)", "border.color: Theme.accent\n                                    border.width: 2" not in view)
@@ -95,6 +119,7 @@ ok("Games' apps sit under Launchers, Emulators and Tools, in that order", groups
 ids = [a["id"] for a in games]
 ok("Games has Steam, Heroic, Lutris, Prism Launcher, RetroArch, Dolphin, PPSSPP and Wine", all(i in ids for i in ("steam", "heroic", "lutris", "prismlauncher", "retroarch", "dolphin", "ppsspp", "wine")))
 ok("a game that runs 32-bit programs asks for the 32-bit graphics drivers", all("drivers32" in a.get("needs", []) for a in games if a["id"] in ("steam", "lutris", "wine")))
+ok("an app with drivers32 or a lib32 package is for x86_64 only (aarch64 has no multilib)", all(a.get("arch") == ["x86_64"] for a in apps if "drivers32" in a.get("needs", []) or any(p.startswith("lib32-") for p in a["packages"])))
 ok("only drivers32 is a need", all(set(a.get("needs", [])) <= {"drivers32"} for a in apps))
 ok("DuckStation (not redistributable) is left out", "duckstation" not in ids)
 ok("the page draws the small heads of a section", 'kind: "head", text: a.group' in view or "kind: \"head\", text: g" in view)
@@ -120,6 +145,7 @@ for n in os.listdir(pk):
             ours[m.group(1)] = t
 gpk = sorted({p for a in games for p in a["packages"]})
 ok("Heroic is our own recipe, pinned by SHA-256", "heroic-games-launcher" in ours and re.search(r"^sha256sums=\('[0-9a-f]{64}'", ours.get("heroic-games-launcher", ""), re.M) is not None)
+ok("an app with a recipe of ours built for x86_64 only says so (Heroic)", all(a.get("arch") == ["x86_64"] for a in apps if any(re.search(r"^arch=\(x86_64\)", ours.get(p, ""), re.M) for p in a["packages"])) and any(a["id"] == "heroic" and a.get("arch") == ["x86_64"] for a in apps))
 snap = re.search(r"^SNAPSHOT=(\S+)", rd("packaging/snapshot.conf"), re.M)
 url = re.search(r"^ARCHIVE_URL=(\S+)", rd("packaging/snapshot.conf"), re.M)
 names = set()

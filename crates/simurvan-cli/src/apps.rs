@@ -661,6 +661,71 @@ mod tests {
     }
 
     #[test]
+    fn an_app_that_runs_32_bit_programs_is_for_x86_64_only() {
+        // ADR 0365: aarch64 has no [multilib] (ADR 0240 decision 3), so an
+        // app asking for drivers32 or carrying a lib32 package says it is
+        // for x86_64 only, and an arch is one Simurvan is built for.
+        let base = r#"{"sections":[{"id":"s","title":"S","icon":"code"}],"apps":[APPS]}"#;
+        let with = |apps: &str| base.replace("APPS", apps);
+        let one =
+            r#"{"id":"a","title":"A","icon":"glyph:a","section":"s","about":"","packages":["x"]}"#;
+        let needs = one.replace("\"packages\"", "\"needs\":[\"drivers32\"],\"packages\"");
+        assert!(
+            Catalog::parse(&with(&needs))
+                .unwrap_err()
+                .contains("x86_64 only")
+        );
+        let lib32 = one.replace("[\"x\"]", "[\"x\",\"lib32-x\"]");
+        assert!(
+            Catalog::parse(&with(&lib32))
+                .unwrap_err()
+                .contains("x86_64 only")
+        );
+        let both = lib32.replace(
+            "\"packages\"",
+            "\"arch\":[\"x86_64\",\"aarch64\"],\"packages\"",
+        );
+        assert!(
+            Catalog::parse(&with(&both))
+                .unwrap_err()
+                .contains("x86_64 only")
+        );
+        let fine = needs.replace("\"packages\"", "\"arch\":[\"x86_64\"],\"packages\"");
+        assert!(Catalog::parse(&with(&fine)).is_ok());
+        let odd = one.replace("\"packages\"", "\"arch\":[\"riscv64\"],\"packages\"");
+        assert!(Catalog::parse(&with(&odd)).unwrap_err().contains("riscv64"));
+    }
+
+    #[test]
+    fn aarch64_is_offered_only_what_installs_there() {
+        let c = Catalog::parse(CATALOG).expect("apps.json");
+        // Steam, Wine, Lutris (drivers32), MangoHud and GameMode (lib32)
+        // and Heroic (its recipe is arch=(x86_64)) are x86_64's only.
+        for id in ["steam", "heroic", "lutris", "wine", "mangohud", "gamemode"] {
+            let a = c.find(id).expect(id);
+            assert!(a.offered_on(Arch::X86_64), "{id}");
+            assert!(!a.offered_on(Arch::Aarch64), "{id}");
+        }
+        let arm = c.offered(Arch::Aarch64);
+        assert!(
+            arm.iter()
+                .all(|a| a.needs.is_empty() && !a.packages.iter().any(|p| p.starts_with("lib32-")))
+        );
+        assert!(arm.iter().any(|a| a.id == "retroarch"));
+        assert_eq!(c.offered(Arch::X86_64).len(), c.apps.len());
+        // Asked for anyway, it is refused with the reason, nothing planned.
+        let have = set(&["mesa"]);
+        let e = plan_add(&c, &ids(&["firefox", "steam"]), &have, Arch::Aarch64).unwrap_err();
+        assert!(e.contains("steam") && e.contains("aarch64"), "{e}");
+        assert!(plan_add(&c, &ids(&["firefox"]), &have, Arch::Aarch64).is_ok());
+        // With no game there that needs them, the page is told of no
+        // 32-bit drivers to add.
+        assert_eq!(drivers32_for(&arm, &have), Drivers32::default());
+        let x86 = c.offered(Arch::X86_64);
+        assert_eq!(drivers32_for(&x86, &have).packages, ids(&["lib32-mesa"]));
+    }
+
+    #[test]
     fn drivers32_follow_the_machines_own_64_bit_drivers() {
         let d = drivers32(&set(&["mesa", "vulkan-radeon"]));
         assert_eq!(d.packages, ids(&["lib32-mesa", "lib32-vulkan-radeon"]));
@@ -692,12 +757,12 @@ mod tests {
     fn a_game_brings_the_32_bit_drivers_first_and_only_once() {
         let c = Catalog::parse(CATALOG).expect("apps.json");
         let have = set(&["mesa", "vulkan-radeon"]);
-        let p = plan_add(&c, &ids(&["steam", "wine"]), &have).expect("plan");
+        let p = plan_add(&c, &ids(&["steam", "wine"]), &have, Arch::X86_64).expect("plan");
         assert_eq!(p.install[..2], ids(&["lib32-mesa", "lib32-vulkan-radeon"]));
         assert_eq!(p.install.iter().filter(|x| *x == "lib32-mesa").count(), 1);
         assert!(p.install.contains(&"steam".to_owned()) && p.install.contains(&"wine".to_owned()));
         // An app that runs no 32-bit program brings none.
-        let p = plan_add(&c, &ids(&["firefox"]), &have).expect("plan");
+        let p = plan_add(&c, &ids(&["firefox"]), &have, Arch::X86_64).expect("plan");
         assert!(!p.install.iter().any(|x| x.starts_with("lib32-")));
     }
 
@@ -705,13 +770,13 @@ mod tests {
     fn add_installs_only_what_is_missing_and_replaces_podmans_docker() {
         let c = Catalog::parse(CATALOG).expect("apps.json");
         let have = set(&["lldb", "podman-docker"]);
-        let p = plan_add(&c, &ids(&["rust"]), &have).expect("plan");
+        let p = plan_add(&c, &ids(&["rust"]), &have, Arch::X86_64).expect("plan");
         assert_eq!(p.install, ids(&["rust", "rust-analyzer"]));
         assert!(p.remove_first.is_empty() && !p.docker);
-        let p = plan_add(&c, &ids(&["docker"]), &have).expect("plan");
+        let p = plan_add(&c, &ids(&["docker"]), &have, Arch::X86_64).expect("plan");
         assert_eq!(p.remove_first, ids(&["podman-docker"]));
         assert!(p.docker && p.install.contains(&"docker".to_owned()));
-        assert!(plan_add(&c, &ids(&["nope"]), &have).is_err());
+        assert!(plan_add(&c, &ids(&["nope"]), &have, Arch::X86_64).is_err());
     }
 
     #[test]
