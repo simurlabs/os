@@ -70,13 +70,14 @@ name=$(basename -- "$1")
 pkg=$work/$name
 if get "$pkg" "$REPO_URL/candidates/$name" && get "$pkg.sig" "$REPO_URL/candidates/$name.sig"; then
     say "$name is in candidates already (an earlier run): publishing that copy"
+    "$HERE/check-keyring-package.sh" "$pkg"
 else
     rm -f -- "$pkg" "$pkg.sig"
     cp -- "$1" "$pkg"
+    "$HERE/check-keyring-package.sh" "$pkg"
     gpg --batch --yes --local-user "$OLD" --detach-sign --no-armor --output "$pkg.sig" "$pkg" ||
         die "cannot sign $name with $OLD"
 fi
-"$HERE/check-keyring-package.sh" "$pkg"
 only_old "$pkg.sig" "$pkg" || die "$name.sig is not one signature by $OLD"
 
 say "candidates: $name"
