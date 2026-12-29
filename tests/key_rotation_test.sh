@@ -183,6 +183,58 @@ reject_archive() {
 check "... refuses a non-root owner" reject_archive 'unexpected ownership' owner --owner=123
 check "... refuses a whitespace-bearing member name" reject_archive 'unexpected member' name --transform='s/^\.BUILDINFO$/.BUILDINFO notes/'
 check "... refuses archive extensions" reject_archive 'plain ustar' pax --format=pax
+check "... refuses a group other than root" reject_archive 'unexpected ownership' group --group=123
+check "... refuses a world-writable trusted list (#42)" tampered writable "chmod 666 $KR/simurvan-trusted"
+# mangled NAME MODE REASON: this checkout's package with its tar stream
+# changed by MODE (below), refused with REASON. The names are ones GNU tar
+# -tv listed as the expected member (its last field) before #18.
+mangled() {
+    local d=$W/m-$1 out
+    mkdir -p "$d" || return 1
+    out=$d/$(basename -- "$PKG")
+    zstd -dcq -- "$PKG" | python3 -c '
+import io, sys, tarfile
+mode, data = sys.argv[1], sys.stdin.buffer.read()
+B, end = tarfile.BLOCKSIZE, 0
+while data[end:end + B] != bytes(B):  # the end blocks follow the last member
+    end += B + -(-tarfile.TarInfo.frombuf(data[end:end + B], "ascii", "strict").size // B) * B
+def rebuild(edit):
+    src, out = tarfile.open(fileobj=io.BytesIO(data)), io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w", format=tarfile.USTAR_FORMAT) as dst:
+        for m in src.getmembers():
+            edit(m)
+            dst.addfile(m, src.extractfile(m) if m.isfile() else None)
+    return out.getvalue()
+def rename(old, new, mode=None):
+    def edit(m):
+        if m.name == old:
+            m.name = new
+            m.mode = m.mode if mode is None else mode
+    return edit
+if mode == "generator":   # a setuid systemd generator listed as .BUILDINFO
+    out = rebuild(rename(".BUILDINFO", "usr/lib/systemd/system-generators/x .BUILDINFO", 0o4755))
+elif mode == "newline":
+    out = rebuild(rename(".MTREE", "x\n.MTREE"))
+elif mode == "duplicate":  # a second .PKGINFO after the first
+    first = data.index(b".PKGINFO\0")
+    size = tarfile.TarInfo.frombuf(data[first:first + B], "ascii", "strict").size
+    out = data[:end] + data[first:first + B + -(-size // B) * B] + data[end:]
+elif mode == "noend":
+    out = data[:end]
+elif mode == "truncated":
+    out = data[:end - B // 2]
+elif mode == "trailing":
+    out = data + b"x" * B
+sys.stdout.buffer.write(out)
+' "$2" | zstd -qf -o "$out" || return 1
+    ! bash "$T/check-keyring-package.sh" "$out" >"$d/err" 2>&1 && grep -qF -- "$3" "$d/err"
+}
+check "... refuses a setuid generator named '... .BUILDINFO' (#18)" mangled generator generator 'unexpected member'
+check "... refuses a member name with a newline (#18)" mangled newline newline 'unexpected member'
+check "... refuses a repeated member" mangled duplicate duplicate 'unexpected member'
+check "... refuses an archive without its end blocks" mangled noend noend 'invalid keyring archive'
+check "... refuses truncated member data" mangled truncated truncated 'invalid keyring archive'
+check "... refuses data after the end blocks" mangled trailing trailing 'invalid keyring archive'
 check "... refuses one with an empty simurvan.expires" tampered expires ": >$KR/simurvan.expires"
 check "... refuses one with another install script" bash -c "
     rm -rf '$W/t-inst' && mkdir -p '$W/t-inst/x' '$W/t-inst/o' && cd '$W/t-inst' &&
