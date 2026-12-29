@@ -2268,6 +2268,54 @@ Installed Size  : 2.00 MiB
         );
     }
 
+    #[test]
+    fn a_vendor_app_is_installed_by_you_with_its_made_package() {
+        let pkg = |name: &str, version: &str, explicit: bool| {
+            (
+                name.to_owned(),
+                Local {
+                    name: name.to_owned(),
+                    version: version.to_owned(),
+                    about: String::new(),
+                    size: 1024,
+                    explicit,
+                    depends: Vec::new(),
+                    provides: Vec::new(),
+                    app: false,
+                },
+            )
+        };
+        let c = Catalog::parse(crate::apps::CATALOG).unwrap();
+        let l: BTreeMap<String, Local> = [
+            pkg("simurvan-vendor-claude-code", "2.1.352-1", true),
+            pkg("squashfs-tools", "4.7-1", true),
+        ]
+        .into_iter()
+        .collect();
+        let rows = mine(&l, &BTreeSet::new(), &c);
+        let cc = rows
+            .iter()
+            .find(|r| r.curated == "claude-code")
+            .unwrap_or_else(|| panic!("{rows:?}"));
+        // Removable from the page: its made package named, its version.
+        assert_eq!(
+            (cc.name.as_str(), cc.version.as_str()),
+            ("simurvan-vendor-claude-code", "2.1.352-1")
+        );
+        // LM Studio's unsquashfs alone is not LM Studio.
+        assert!(!rows.iter().any(|r| r.curated == "lm-studio"), "{rows:?}");
+        let mut l = l;
+        l.extend([pkg("simurvan-vendor-lm-studio", "0.4.32.3-1", true)]);
+        let rows = mine(&l, &BTreeSet::new(), &c);
+        let lms = rows.iter().find(|r| r.curated == "lm-studio").unwrap();
+        assert_eq!(lms.name, "simurvan-vendor-lm-studio");
+        assert_eq!(lms.size, said(2048));
+        assert!(
+            !rows.iter().any(|r| r.name == "squashfs-tools" && r.curated.is_empty()),
+            "{rows:?}"
+        );
+    }
+
     /// Answers each program line from its table; records them.
     struct Script {
         answers: Vec<(String, Result<String, ()>)>,

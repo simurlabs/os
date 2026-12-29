@@ -83,7 +83,7 @@ ok("a menu entry for an AppImage, from its own file", all(a["vendor"].get("deskt
 # The lane itself (crates/simurvan-cli/src/vendor.rs).
 lane = rd("crates/simurvan-cli/src/vendor.rs")
 apps_rs = rd("crates/simurvan-cli/src/apps.rs")
-ok("download and unpacking run as nobody, never gaining a privilege", '"setpriv"' in lane and '"--no-new-privs"' in lane and 'NOBODY: &str = "nobody"' in lane)
+ok("download and unpacking run as a user ID of their own (not nobody), never gaining a privilege", '"setpriv"' in lane and '"--no-new-privs"' in lane and "PRIVATE_IDS" in lane and '"nobody"' not in lane)
 ok("https only, redirects too", '"--proto",\n            "=https",\n            "--proto-redir",\n            "=https",' in lane)
 ok("the SHA-256 is checked before anything is unpacked", 0 < lane.find("if got != file.sha256") < lane.find("match v.kind {"))
 ok("the file checked is a copy of root's, never read through a link", 0 < lane.find("copy_plain(&fetched, &dl)") < lane.find("let got = sha256_of(&dl)") and "O_NOFOLLOW" in lane)

@@ -192,10 +192,18 @@ fn a_file_that_is_not_the_pinned_one_is_refused_before_anything_is_unpacked() {
         .find(|l| l.contains(" curl "))
         .expect("a download");
     assert!(
-        curl.starts_with(
-            "setpriv --reuid nobody --regid nobody --clear-groups --no-new-privs -- curl -q --fail"
-        ),
+        curl.starts_with("setpriv --reuid ") && curl.contains(" --clear-groups --no-new-privs -- curl -q --fail"),
         "{curl}"
+    );
+    // A user ID of its own, no account's and no other process's: never
+    // `nobody`, whom other services run as (review on #425).
+    let uid: u32 = curl.split(' ').nth(2).unwrap().parse().expect("a number");
+    assert!(uid >= PRIVATE_IDS.0 && uid <= PRIVATE_IDS.1, "{uid}");
+    assert!(curl.contains(&format!("--regid {uid} ")), "{curl}");
+    assert!(
+        log.iter()
+            .any(|l| l.starts_with(&format!("chown -R {uid}:{uid} "))),
+        "{log:?}"
     );
     assert!(
         curl.contains("--proto =https --proto-redir =https"),
@@ -231,7 +239,13 @@ fn the_pinned_file_becomes_a_pacman_package_that_owns_every_file() {
             .unwrap_or_else(|| panic!("{needle}: {log:?}"))
     };
     // Download and unpack as nobody; pack and install as root, in order.
-    assert!(log[at("install -m 0755")].starts_with("setpriv --reuid nobody"));
+    assert!(log[at("install -m 0755")].starts_with("setpriv --reuid "));
+    // Only the app's own folder is handed to the unpacking account.
+    let chown = &log[at("chown -R ")];
+    assert!(
+        chown.contains("/tree/opt/simurvan-vendor/claude-code ") && !chown.contains("/tree "),
+        "{chown}"
+    );
     let pack = &log[at("bsdtar -cf")];
     assert!(
         pack.starts_with("bsdtar -cf ")
@@ -476,4 +490,33 @@ fn a_link_in_an_apps_folder_stays_in_it_however_links_chain() {
     refused("y", "x/../../..", &deep);
     // A loop is refused, not followed forever.
     refused("loop", "loop", &own);
+}
+
+#[test]
+fn a_file_outside_the_apps_folder_is_refused_for_every_kind_but_a_deb() {
+    let tmp = tempfile::tempdir().unwrap();
+    let tree = tmp.path();
+    std::fs::create_dir_all(tree.join(PREFIX).join("cursor-cli")).unwrap();
+    std::fs::write(tree.join(PREFIX).join("cursor-cli/agent"), "x").unwrap();
+    assert!(tidy(tree, Kind::Tar, "cursor-cli").is_ok());
+    std::fs::create_dir_all(tree.join("etc/profile.d")).unwrap();
+    std::fs::write(tree.join("etc/profile.d/x.sh"), "x").unwrap();
+    let err = tidy(tree, Kind::Tar, "cursor-cli").unwrap_err();
+    assert!(err.contains("etc/profile.d/x.sh"), "{err}");
+}
+
+#[test]
+fn the_private_id_is_no_accounts() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(tmp.path().join("etc")).unwrap();
+    let id = private_id(tmp.path()).expect("an id");
+    assert!(id >= PRIVATE_IDS.0 && id <= PRIVATE_IDS.1);
+    // One an account has is never given.
+    let mut passwd = String::new();
+    for u in PRIVATE_IDS.0..PRIVATE_IDS.0 + 4 {
+        let _ = writeln!(passwd, "x{u}:x:{u}:{u}::/:/usr/bin/nologin");
+    }
+    std::fs::write(tmp.path().join("etc/passwd"), &passwd).unwrap();
+    assert!(!id_taken(tmp.path(), PRIVATE_IDS.0 + 4));
+    assert!(id_taken(tmp.path(), PRIVATE_IDS.0 + 1));
 }
