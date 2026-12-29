@@ -11,9 +11,11 @@
 #![deny(clippy::print_stdout)]
 
 use clap::{Parser, Subcommand};
+use rustix::fs::{self as fd_fs, AtFlags, Mode, OFlags};
 use simurvan_config::{ConfigError, Severity};
 use simurvan_doctor::{Host, Status};
 use std::io::Write;
+use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -3457,51 +3459,117 @@ fn config_init(path: &Path, force: bool) -> ExitCode {
     }
 }
 
-/// The file a path finally names, following symlinks one link at a time
-/// (a dangling one too, so its target is created). A dotfile manager's
-/// link (stow, chezmoi) must stay a link: the new text goes to its target.
-///
-/// A link is followed only where [`may_follow`] allows it (ADR 0148): one
-/// someone else planted in a directory others can write (`/tmp`, a shared
-/// `--output` directory) is refused, so a write as root never lands in the
-/// file it points at (audit RC-4).
-fn follow_symlinks(path: &Path) -> std::io::Result<PathBuf> {
+/// The resolved destination: the path is for display, the directory handle
+/// is for filesystem operations, and the metadata is from the opened entry.
+struct WriteDestination {
+    path: PathBuf,
+    dir: OwnedFd,
+    old: Option<std::fs::Metadata>,
+}
+
+fn output_parent(path: &Path) -> &Path {
+    path.parent()
+        .filter(|d| !d.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+}
+
+/// Open the parent relative to the current resolution directory. Create
+/// missing directories relative to their own opened parents.
+fn open_output_dir(base: BorrowedFd<'_>, path: &Path) -> std::io::Result<OwnedFd> {
+    let flags = OFlags::PATH | OFlags::DIRECTORY | OFlags::CLOEXEC;
+    match fd_fs::openat(base, path, flags, Mode::empty()) {
+        Err(rustix::io::Errno::NOENT) => {
+            let Some(name) = path.file_name() else {
+                return Err(rustix::io::Errno::NOENT.into());
+            };
+            let parent = open_output_dir(base, output_parent(path))?;
+            match fd_fs::mkdirat(&parent, name, Mode::from_raw_mode(0o777)) {
+                Ok(()) | Err(rustix::io::Errno::EXIST) => {}
+                Err(e) => return Err(e.into()),
+            }
+            Ok(fd_fs::openat(
+                &parent,
+                name,
+                flags | OFlags::NOFOLLOW,
+                Mode::empty(),
+            )?)
+        }
+        result => Ok(result?),
+    }
+}
+
+/// Follow the final link one hop at a time, including a dangling link. The
+/// link's owner and target come from the same open handle (ADR 0148).
+fn follow_symlinks(path: &Path) -> std::io::Result<WriteDestination> {
     follow_symlinks_as(path, effective_uid())
 }
 
-/// [`follow_symlinks`] for a process whose effective uid is `euid`.
-fn follow_symlinks_as(path: &Path, euid: Option<u32>) -> std::io::Result<PathBuf> {
+fn follow_symlinks_as(path: &Path, euid: Option<u32>) -> std::io::Result<WriteDestination> {
+    use std::os::unix::ffi::OsStringExt as _;
     use std::os::unix::fs::MetadataExt as _;
-    // The kernel's own limit (MAXSYMLINKS).
+
     const MAX_LINKS: usize = 40;
-    let mut p = path.to_path_buf();
+    let mut display = path.to_path_buf();
+    let mut base = None;
+    let mut next = path.to_path_buf();
     for _ in 0..MAX_LINKS {
-        match std::fs::symlink_metadata(&p) {
-            Ok(m) if m.file_type().is_symlink() => {
-                let dir = p
-                    .parent()
-                    .filter(|d| !d.as_os_str().is_empty())
-                    .unwrap_or(Path::new("."));
-                let d = std::fs::metadata(dir)?;
-                if !may_follow(m.uid(), d.mode(), d.uid(), euid) {
-                    return Err(std::io::Error::new(
-                        std::io::ErrorKind::PermissionDenied,
-                        format!(
-                            "{} is a symbolic link another account made in a directory others can write; not following it (ADR 0148)",
-                            p.display()
-                        ),
-                    ));
-                }
-                let target = std::fs::read_link(&p)?;
-                p = match p.parent() {
-                    Some(dir) if target.is_relative() => dir.join(target),
-                    _ => target,
-                };
-            }
-            Ok(_) => return Ok(p),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(p),
-            Err(e) => return Err(e),
+        let name = next.file_name().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "output has no file name")
+        })?;
+        // Path::file_name normalizes trailing '/' and '/.'. Those names
+        // require a directory and must not be turned into regular files.
+        let raw = next.as_os_str().as_encoded_bytes();
+        if raw.ends_with(b"/") || raw.ends_with(b"/.") {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "output must name a file",
+            ));
         }
+
+        let dir = open_output_dir(
+            base.as_ref().map_or(fd_fs::CWD, OwnedFd::as_fd),
+            output_parent(&next),
+        )?;
+        let entry = match fd_fs::openat(
+            &dir,
+            name,
+            OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        ) {
+            Ok(fd) => std::fs::File::from(fd),
+            Err(rustix::io::Errno::NOENT) => {
+                return Ok(WriteDestination {
+                    path: display,
+                    dir,
+                    old: None,
+                });
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let m = entry.metadata()?;
+        if !m.file_type().is_symlink() {
+            return Ok(WriteDestination {
+                path: display,
+                dir,
+                old: Some(m),
+            });
+        }
+        let d = fd_fs::fstat(&dir)?;
+        if !may_follow(m.uid(), d.st_mode, d.st_uid, euid) {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!(
+                    "{} is a symbolic link another account made in a directory others can write; not following it (ADR 0148)",
+                    display.display()
+                ),
+            ));
+        }
+        // An empty name reads the link held by the descriptor, even if the
+        // directory entry was removed or replaced after openat.
+        let target = fd_fs::readlinkat(&entry, "", Vec::new())?;
+        next = std::ffi::OsString::from_vec(target.into_bytes()).into();
+        display = display.with_file_name(&next);
+        base = Some(dir);
     }
     Err(std::io::Error::other(format!(
         "{}: more than {MAX_LINKS} symbolic links",
@@ -3550,30 +3618,22 @@ fn effective_uid() -> Option<u32> {
 /// directory afterwards is a warning, not a failed write.
 fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<Option<PathBuf>> {
     use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
-    let path = &follow_symlinks(path)?;
-    let dir = path
-        .parent()
-        .filter(|d| !d.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    std::fs::create_dir_all(dir)?;
-
-    let old = match std::fs::metadata(path) {
-        Ok(m) => Some(m),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
-    };
+    let WriteDestination { path, dir, old } = follow_symlinks(path)?;
+    let name = path.file_name().unwrap_or_default();
+    let display_dir = output_parent(&path);
+    let dir = dir.as_fd();
     // The temp file first: a write that cannot start leaves no backup
     // behind it (audit RX-CL-14).
-    let (tmp, mut f) = create_temp(dir, path, old.is_some())?;
+    let (tmp, mut f) = create_temp(dir, &path, old.is_some())?;
     if let Ok(m) = f.metadata() {
-        remove_stale_temps(dir, path, &tmp, m.uid());
+        remove_stale_temps(dir, name, &tmp, m.uid());
     }
     let backup = match &old {
-        Some(_) if backup => match keep_backup(path, dir) {
+        Some(_) if backup => match keep_backup(dir, &path) {
             Ok(b) => Some(b),
             Err(e) => {
                 drop(f);
-                let _ = std::fs::remove_file(&tmp);
+                let _ = fd_fs::unlinkat(dir, &tmp, AtFlags::empty());
                 return Err(e);
             }
         },
@@ -3605,25 +3665,25 @@ fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<Opti
             f.set_permissions(std::fs::Permissions::from_mode(mode))?;
         }
         f.sync_all()?;
-        std::fs::rename(&tmp, path)
+        Ok(fd_fs::renameat(dir, &tmp, dir, name)?)
     })();
     if let Err(e) = result {
-        let _ = std::fs::remove_file(&tmp);
+        let _ = fd_fs::unlinkat(dir, &tmp, AtFlags::empty());
         // The old file is still in place: a backup of it is not needed.
         if let Some(b) = &backup {
-            let _ = std::fs::remove_file(b);
+            let _ = fd_fs::unlinkat(dir, b, AtFlags::empty());
         }
         return Err(e);
     }
     // Persist the rename itself.
-    if let Err(e) = std::fs::File::open(dir).and_then(|d| d.sync_all()) {
+    if let Err(e) = open_readable_dir(dir).and_then(fd_fs::fsync) {
         eprintln!(
             "warning: wrote {}, but could not sync {}: {e}; a power cut now could bring the old file back",
             path.display(),
-            dir.display()
+            display_dir.display()
         );
     }
-    Ok(backup)
+    Ok(backup.map(|b| path.with_file_name(b)))
 }
 
 /// Removes temp files an earlier write of `path` left behind when it was
@@ -3633,20 +3693,34 @@ fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<Opti
 /// (the owner of `ours`) and untouched for a minute, so a write running now
 /// keeps its own. Best effort: what cannot be read or removed stays, and
 /// the write goes on.
-fn remove_stale_temps(dir: &Path, path: &Path, ours: &Path, me: u32) {
+fn remove_stale_temps(
+    dir: BorrowedFd<'_>,
+    name: &std::ffi::OsStr,
+    ours: &std::ffi::OsStr,
+    me: u32,
+) {
     use std::os::unix::fs::MetadataExt as _;
     let mut prefix = std::ffi::OsString::from(".");
-    prefix.push(path.file_name().unwrap_or_default());
+    prefix.push(name);
     prefix.push(".tmp-");
     let prefix = prefix.as_encoded_bytes();
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = open_readable_dir(dir).and_then(fd_fs::Dir::new) else {
         return;
     };
     for entry in entries.flatten() {
-        if !entry.file_name().as_encoded_bytes().starts_with(prefix) || entry.path() == ours {
+        let name = entry.file_name();
+        if !name.to_bytes().starts_with(prefix) || name.to_bytes() == ours.as_encoded_bytes() {
             continue;
         }
-        let Ok(m) = std::fs::symlink_metadata(entry.path()) else {
+        let Ok(fd) = fd_fs::openat(
+            dir,
+            name,
+            OFlags::PATH | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        ) else {
+            continue;
+        };
+        let Ok(m) = std::fs::File::from(fd).metadata() else {
             continue;
         };
         let old = m
@@ -3655,9 +3729,18 @@ fn remove_stale_temps(dir: &Path, path: &Path, ours: &Path, me: u32) {
             .and_then(|t| t.elapsed().ok())
             .is_some_and(|age| age >= std::time::Duration::from_secs(60));
         if m.file_type().is_file() && m.uid() == me && old {
-            let _ = std::fs::remove_file(entry.path());
+            let _ = fd_fs::unlinkat(dir, name, AtFlags::empty());
         }
     }
+}
+
+fn open_readable_dir(dir: BorrowedFd<'_>) -> rustix::io::Result<OwnedFd> {
+    fd_fs::openat(
+        dir,
+        ".",
+        OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )
 }
 
 /// Whose the new file of [`write_atomic`] is, from the writer's (uid, gid)
@@ -3694,26 +3777,25 @@ fn owner_to_keep(writer: (u32, u32), old: (u32, u32)) -> Keep {
 /// opened. Over an existing file it starts as 0600; a new file gets 0666
 /// less the umask, as `File::create` gives.
 fn create_temp(
-    dir: &Path,
+    dir: BorrowedFd<'_>,
     path: &Path,
     over_old: bool,
-) -> std::io::Result<(PathBuf, std::fs::File)> {
-    use std::os::unix::fs::OpenOptionsExt as _;
+) -> std::io::Result<(std::ffi::OsString, std::fs::File)> {
+    let name = path.file_name().unwrap_or_default();
     let pid = std::process::id();
     for n in 0..100_u32 {
-        let mut name = std::ffi::OsString::from(".");
-        name.push(path.file_name().unwrap_or_default());
-        name.push(format!(".tmp-{pid}-{n}"));
-        let tmp = dir.join(name);
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(if over_old { 0o600 } else { 0o666 })
-            .open(&tmp)
-        {
-            Ok(f) => return Ok((tmp, f)),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e),
+        let mut tmp = std::ffi::OsString::from(".");
+        tmp.push(name);
+        tmp.push(format!(".tmp-{pid}-{n}"));
+        match fd_fs::openat(
+            dir,
+            &tmp,
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
+            Mode::from_raw_mode(if over_old { 0o600 } else { 0o666 }),
+        ) {
+            Ok(fd) => return Ok((tmp, fd.into())),
+            Err(rustix::io::Errno::EXIST) => {}
+            Err(e) => return Err(e.into()),
         }
     }
     Err(std::io::Error::other(format!(
@@ -3722,12 +3804,12 @@ fn create_temp(
     )))
 }
 
-/// Keep the file at `path` as the first free one of `<name>.bak`,
-/// `<name>.bak.1`, `<name>.bak.2`…, and return its path. A hard link: the
+/// Keep the file named by `name` as the first free one of `<name>.bak`,
+/// `<name>.bak.1`, `<name>.bak.2`…, and return its name. A hard link: the
 /// old file itself (its mode, owner and time), made at once, and a name that
 /// exists is never replaced. Where links are refused (a FAT disk) it is
 /// copied into a new file instead, still never over another.
-fn keep_backup(path: &Path, dir: &Path) -> std::io::Result<PathBuf> {
+fn keep_backup(dir: BorrowedFd<'_>, path: &Path) -> std::io::Result<std::ffi::OsString> {
     let name = path.file_name().unwrap_or_default();
     for n in 0..1000_u32 {
         let mut b = name.to_os_string();
@@ -3736,10 +3818,9 @@ fn keep_backup(path: &Path, dir: &Path) -> std::io::Result<PathBuf> {
         } else {
             format!(".bak.{n}")
         });
-        let b = dir.join(b);
-        let made = match std::fs::hard_link(path, &b) {
-            Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => copy_new(path, &b),
-            r => r,
+        let made = match fd_fs::linkat(dir, name, dir, &b, AtFlags::empty()) {
+            Err(e) if e != rustix::io::Errno::EXIST => copy_new(dir, name, &b),
+            r => r.map_err(Into::into),
         };
         match made {
             Ok(()) => return Ok(b),
@@ -3753,22 +3834,39 @@ fn keep_backup(path: &Path, dir: &Path) -> std::io::Result<PathBuf> {
     )))
 }
 
-/// Copy `from` into `to`, which must not exist yet, with `from`'s mode.
-fn copy_new(from: &Path, to: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::OpenOptionsExt as _;
-    let mut src = std::fs::File::open(from)?;
-    let mut dst = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(to)?;
+/// Copy a file into a new backup, without following a link inserted after
+/// resolution. Nonblocking open prevents a substituted FIFO from hanging.
+fn copy_new(
+    dir: BorrowedFd<'_>,
+    from: &std::ffi::OsStr,
+    to: &std::ffi::OsStr,
+) -> std::io::Result<()> {
+    let mut src = std::fs::File::from(fd_fs::openat(
+        dir,
+        from,
+        OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?);
+    let meta = src.metadata()?;
+    if !meta.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "backup source is not a regular file",
+        ));
+    }
+    let mut dst = std::fs::File::from(fd_fs::openat(
+        dir,
+        to,
+        OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
+        Mode::from_raw_mode(0o600),
+    )?);
     let result = (|| {
         std::io::copy(&mut src, &mut dst)?;
-        dst.set_permissions(src.metadata()?.permissions())?;
+        dst.set_permissions(meta.permissions())?;
         dst.sync_all()
     })();
     if result.is_err() {
-        let _ = std::fs::remove_file(to);
+        let _ = fd_fs::unlinkat(dir, to, AtFlags::empty());
     }
     result
 }
@@ -4004,16 +4102,45 @@ mod write_atomic_tests {
         std::fs::remove_file(&link).unwrap();
 
         assert_eq!(
-            refused.map_err(|e| e.kind()),
-            Err(std::io::ErrorKind::PermissionDenied),
+            refused.err().map(|e| e.kind()),
+            Some(std::io::ErrorKind::PermissionDenied),
             "followed another account's link in /tmp"
         );
         assert_eq!(
-            followed.unwrap(),
+            followed.unwrap().path,
             victim,
             "its owner's own link is followed"
         );
         assert_eq!(std::fs::read_to_string(&victim).unwrap(), "secret\n");
+    }
+
+    #[test]
+    fn a_dangling_link_chain_creates_and_backs_up_the_target() {
+        use std::os::unix::fs::symlink;
+
+        let d = tempfile::tempdir().unwrap();
+        let config = d.path().join("config");
+        let dots = d.path().join("dots");
+        std::fs::create_dir(&config).unwrap();
+        std::fs::create_dir(&dots).unwrap();
+        let link = config.join("colors.conf");
+        let next = dots.join("colors.conf");
+        let target = dots.join("generated/nested/actual.conf");
+        symlink("../dots/colors.conf", &link).unwrap();
+        symlink("generated/nested/actual.conf", &next).unwrap();
+
+        assert_eq!(write_atomic(&link, b"first", true).unwrap(), None);
+        let backup = write_atomic(&link, b"second", true).unwrap().unwrap();
+
+        assert_eq!(
+            backup.parent().unwrap().canonicalize().unwrap(),
+            target.parent().unwrap()
+        );
+        assert_eq!(backup.file_name().unwrap(), "actual.conf.bak");
+        assert_eq!(std::fs::read(backup).unwrap(), b"first");
+        assert_eq!(std::fs::read(target).unwrap(), b"second");
+        assert!(std::fs::read_link(link).is_ok());
+        assert!(std::fs::read_link(next).is_ok());
     }
 
     #[test]

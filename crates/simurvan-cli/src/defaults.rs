@@ -1118,30 +1118,31 @@ fn terminal_first(ini: &Ini, id: &str) -> String {
 /// kept in someone's dotfiles stay links), flushed, given the old file's
 /// mode, and renamed over it.
 pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    use rustix::fs::{self as fd_fs, AtFlags, Mode, OFlags};
+
     let target = crate::follow_symlinks(path)?;
-    let dir = target.parent().unwrap_or(Path::new("/"));
-    std::fs::create_dir_all(dir)?;
-    let mode = std::fs::metadata(&target).map_or(0o644, |m| m.permissions().mode() & 0o7777);
-    let name = target
-        .file_name()
-        .map_or_else(|| "defaults".into(), |n| n.to_string_lossy().into_owned());
-    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
+    let dir = &target.dir;
+    let mode = target
+        .old
+        .map_or(0o644, |m| m.permissions().mode() & 0o7777);
+    let name = target.path.file_name().unwrap_or_default();
+    let tmp = format!(".{}.{}.tmp", name.to_string_lossy(), std::process::id());
+    let mut f = std::fs::File::from(fd_fs::openat(
+        dir,
+        tmp.as_str(),
+        OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC,
+        Mode::from_raw_mode(0o666),
+    )?);
     let written = (|| {
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)?;
         f.write_all(text.as_bytes())?;
         f.set_permissions(std::fs::Permissions::from_mode(mode))?;
         f.sync_all()?;
-        std::fs::rename(&tmp, &target)?;
-        if let Ok(d) = std::fs::File::open(dir) {
-            let _ = d.sync_all();
-        }
+        fd_fs::renameat(dir, tmp.as_str(), dir, name)?;
+        let _ = crate::open_readable_dir(std::os::fd::AsFd::as_fd(dir)).and_then(fd_fs::fsync);
         Ok(())
     })();
     if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
+        let _ = fd_fs::unlinkat(dir, tmp.as_str(), AtFlags::empty());
     }
     written
 }

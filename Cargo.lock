@@ -1261,6 +1261,7 @@ dependencies = [
  "futures-lite",
  "image",
  "libc",
+ "rustix 0.38.44",
  "ruzstd",
  "serde",
  "serde_json",
