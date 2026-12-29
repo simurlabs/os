@@ -71,8 +71,9 @@ if [[ ${YAY_BUILD:-0} == 1 ]]; then
     if [[ -n $f ]]; then
         mkdir -p "$work/root"
         bsdtar -xf "$f" -C "$work/root"
+        # makepkg's zipman (on in makepkg.conf's OPTIONS) gzips man pages.
         check "it holds /usr/bin/yay, its man page and completions" bash -c '
-            test -x "$1/usr/bin/yay" -a -f "$1/usr/share/man/man8/yay.8" -a -f "$1/usr/share/bash-completion/completions/yay"' _ "$work/root"
+            test -x "$1/usr/bin/yay" -a -f "$1/usr/share/man/man8/yay.8.gz" -a -f "$1/usr/share/bash-completion/completions/yay" -a -f "$1/usr/share/zsh/site-functions/_yay" -a -f "$1/usr/share/fish/vendor_completions.d/yay.fish"' _ "$work/root"
         check "the built yay says its pinned version" bash -c '"$1/usr/bin/yay" --version | grep -q "^yay v13.1.1 "' _ "$work/root"
         check "its size is said: $(du -sh "$work/root/usr/bin/yay" | cut -f1)" true
     fi
