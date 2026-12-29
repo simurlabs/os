@@ -99,14 +99,25 @@ if ((EUID == 0)) || ((${#bp_wrap[@]})); then
     # id builder: the account exists only when BUILDER_EXISTS=1.
     printf '#!/bin/sh\necho "id $*" >>"$BPW/calls.log"\n[ "${BUILDER_EXISTS:-0}" = 1 ]\n' >"$bpw/bin/id"
     printf '#!/bin/sh\nexit 0\n' >"$bpw/bin/makepkg"
-    # runuser -u builder -- env VARS... bash -c SCRIPT _ WORK PKG: keeps its
-    # arguments, and "builds" PKG into WORK/out (or fails, MAKEPKG_FAIL=1).
+    # Stand in for makepkg; run the export commands on the fixture files.
     cat >"$bpw/bin/runuser" <<'S'
 #!/usr/bin/env bash
+if [[ $4 != env ]]; then shift 3; exec "$@"; fi
 printf '%s\n' "$@" >>"$BPW/runuser.log"
 [[ ${MAKEPKG_FAIL:-0} == 1 ]] && exit 4
 work=${*: -2:1} pkg=${*: -1}
-mkdir -p "$work/out" && : >"$work/out/$pkg-1-1-any.pkg.tar.zst"
+mkdir -p "$work/out"
+file=$work/out/$pkg-1-1-any.pkg.tar.zst
+case ${ARTIFACT:-regular} in
+    regular) printf 'package fixture\n' >"$file" ;;
+    link) printf 'source fixture\n' >"$work/source"; ln -s ../source "$file" ;;
+    fifo) mkfifo "$file" ;;
+    extra) touch "$file" "$work/out/extra-1-1-any.pkg.tar.zst" ;;
+    missing) ;;
+    duplicate) touch "$file" "$work/out/$pkg-2-1-any.pkg.tar.zst" ;;
+    stray-sig) touch "$file" "$work/out/$pkg-2-1-any.pkg.tar.zst.sig" ;;
+    signed) printf 'package fixture\n' >"$file"; printf 'sig fixture\n' >"$file.sig" ;;
+esac
 echo "$work" >"$BPW/work"
 # SNAP=1: what the build's work copy held for makepkg.
 [[ ${SNAP:-0} == 1 ]] && cp -a -- "$work/src" "$BPW/src"
@@ -114,6 +125,7 @@ exit 0
 S
     chmod +x "$bpw/bin"/*
     check "SH-M5: build-packages.sh builds with the stand-ins" bp_run
+    check "package export preserves regular artifact bytes" grep -qx 'package fixture' "$bpw/out/simurvan-keyring-1-1-any.pkg.tar.zst"
     check "SH-M5: it never changes git's system configuration" bash -c "! grep -q '^git config --system' '$bpw/calls.log'"
     check "SH-M5: makepkg alone gets safe.directory, in its own environment" bash -c "grep -qxF GIT_CONFIG_COUNT=1 '$bpw/runuser.log' && grep -qxF GIT_CONFIG_KEY_0=safe.directory '$bpw/runuser.log' && grep -qxF 'GIT_CONFIG_VALUE_0=*' '$bpw/runuser.log'"
     check "SH-M5: the account it made is removed again" bash -c "u=\$(sed -n 's/^useradd .* //p' '$bpw/calls.log' | tail -n1); [[ -n \$u ]] && grep -qx \"userdel \$u\" '$bpw/calls.log'"
@@ -242,6 +254,21 @@ S
     check "ADR 0019: ... with the configuration they were downloaded with" \
         bash -c "[[ \$(grep -c -- '--config $bpw/pacman.conf ' '$bpw/pacman.log') == 2 && \$(wc -l <'$bpw/pacman.log') == 3 ]] && ! grep -v -- '--config ' '$bpw/pacman.log'"
     check "ADR 0019: ... and then greetd is built" grep -qx greetd "$bpw/runuser.log"
+    rm -- "$bpw/out/"*.pkg.tar.zst
+    export_rejects() {
+        ! bp_run ARTIFACT="$1" && [[ -z $(ls -A -- "$bpw/out") ]] && grep -qF "$2" "$bpw/run.out"
+    }
+    check "package export rejects symlinks" export_rejects link 'cannot export simurvan-keyring'
+    check "package export rejects FIFOs" export_rejects fifo 'not a regular file'
+    check "package export rejects unexpected names without publishing any files" export_rejects extra 'unexpected package artifact'
+    check "package export rejects a build with no archive" export_rejects missing 'no archive built for simurvan-keyring'
+    check "package export rejects two archives of one package" export_rejects duplicate 'multiple archives for simurvan-keyring'
+    check "package export rejects a signature without its archive" export_rejects stray-sig 'missing package for simurvan-keyring-2-1-any.pkg.tar.zst.sig'
+    export_signed() {
+        bp_run ARTIFACT=signed && grep -qx 'sig fixture' "$bpw/out/simurvan-keyring-1-1-any.pkg.tar.zst.sig" &&
+            [[ $(ls -A -- "$bpw/out") == $'simurvan-keyring-1-1-any.pkg.tar.zst\nsimurvan-keyring-1-1-any.pkg.tar.zst.sig' ]]
+    }
+    check "package export publishes an archive with its signature, and nothing else" export_signed
     rm -rf -- "$bpw"
 else
     echo "skip: build-packages.sh with stand-ins (needs root or fakeroot)"

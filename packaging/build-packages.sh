@@ -114,7 +114,7 @@ die() { printf 'build-packages: %s\n' "$*" >&2; exit 1; }
 command -v makepkg >/dev/null || die "makepkg not found (pacman/base-devel)"
 # What this build adds to the machine goes again when it ends, however
 # it ends: its work copy and its account (audit SH-M5).
-work='' builder=''
+work='' builder='' export_dir=''
 cleanup() {
     if [[ -n $builder ]]; then
         # Anything still running as it is this build's own leftover (a
@@ -123,6 +123,7 @@ cleanup() {
         userdel "$builder" >/dev/null 2>&1 ||
             printf 'build-packages: could not remove the account %s this build made\n' "$builder" >&2
     fi
+    if [[ -n $export_dir ]]; then rm -rf -- "$export_dir"; fi
     [[ -n $work ]] && rm -rf -- "$work"
 }
 trap cleanup EXIT
@@ -286,5 +287,57 @@ for pkg in "${pkgs[@]}"; do
     runuser -u "$builder" -- env "${env_bin[@]}" PKGDEST="$work/out" SRCDEST="$work/sources" \
         bash -c 'cd "$1/src/packaging/$2" && makepkg --noconfirm --nodeps --cleanbuild' _ "$work" "$pkg"
 done
-cp -- "$work"/out/*.pkg.tar.* "$OUT/"
+# makepkg owns these paths. Enumerate and read them as the builder, and
+# publish only new regular files from a private staging directory.
+export_dir=$(mktemp -d -- "$OUT/.export.XXXXXX")
+# The caller's checkout and working directory can be private (install.sh).
+(cd / && runuser -u "$builder" -- find -P "$work/out" -mindepth 1 -maxdepth 1 -name '*.pkg.tar*' -printf '%f\0') >"$export_dir/names"
+declare -A expected=() archives=()
+for pkg in "${pkgs[@]}"; do
+    expected[$pkg]=1
+    case $pkg in linux-t2 | linux-surface) expected[$pkg-headers]=1 ;; esac
+done
+artifacts=()
+while IFS= read -r -d '' file; do
+    [[ ${file%.sig} =~ ^([a-z0-9@._+-]+)-[a-zA-Z0-9:+._~]+-[0-9]+(\.[0-9]+)*-(any|x86_64|aarch64)\.pkg\.tar(\.[a-z0-9]+)?$ ]] ||
+        die "invalid package artifact name: $file"
+    pkg=${BASH_REMATCH[1]}
+    [[ ${expected[$pkg]:-} ]] || die "unexpected package artifact: $file"
+    if [[ $file != *.sig ]]; then
+        [[ ! ${archives[$pkg]:-} ]] || die "multiple archives for $pkg"
+        archives[$pkg]=$file
+    fi
+    # Perl is supplied by base-devel via automake. Open directories without
+    # following links, then check and read the same open file descriptor.
+    # O_NONBLOCK keeps opening a FIFO from hanging before the type check.
+    # shellcheck disable=SC2016
+    runuser -u "$builder" -- /usr/bin/perl -MFcntl=:DEFAULT -e '
+        for my $path ($ARGV[0], "out") {
+            sysopen(my $dir, $path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW) or die "$path: $!\n";
+            chdir($dir) or die "$path: $!\n";
+        }
+        my $name = $ARGV[1];
+        sysopen(my $in, $name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) or die "$name: $!\n";
+        -f $in or die "$name: not a regular file\n";
+        while (1) {
+            defined(read($in, my $buf, 1024 * 1024)) or die "$name: $!\n";
+            last unless length $buf;
+            print $buf or die "write $name: $!\n";
+        }
+        close(STDOUT) or die "write $name: $!\n";
+    ' -- "$work" "$file" >"$export_dir/$file" || die "cannot export $file"
+    artifacts+=("$file")
+done <"$export_dir/names"
+for pkg in "${!expected[@]}"; do
+    [[ ${archives[$pkg]:-} ]] || die "no archive built for $pkg"
+done
+for file in "${artifacts[@]}"; do
+    [[ $file != *.sig || -f $export_dir/${file%.sig} ]] || die "missing package for $file"
+done
+for file in "${artifacts[@]}"; do
+    mv -fT -- "$export_dir/$file" "$OUT/$file"
+done
+rm -- "$export_dir/names"
+rmdir -- "$export_dir"
+export_dir=''
 ls -1 "$OUT"
