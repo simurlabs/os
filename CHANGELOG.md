@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Security (vulnerable Rust dependencies bumped; RUSTSEC-2026-0724, 0649, 0650, 0659)
+- zbus 5.19.0 → 5.19.2 (with zbus_macros, zvariant 5.15.2, zvariant_utils 4.2.1): a D-Bus message with an unknown header field no longer cuts the Bluetooth agent, the status wake and the drives watcher off the bus (RUSTSEC-2026-0724).
+- serde_json 1.0.154 → 1.0.157: deep JSON can no longer overflow the stack, RawValue from a map is validated, and a bool map key no longer yields a non-UTF-8 error (RUSTSEC-2026-0650, 0649, 0659). Only `Cargo.lock` changes.
+
 ### Added (window layouts; ADR 0370)
 - Five window layouts, each workspace its own: Tile (every window a fair share, the default), Main (one big window, the rest beside it), Scroll (columns on a strip that slides), Stack (one window fills the space) and Float (windows keep their own size). All are built into the desktop; nothing to install.
 - SUPER+Y switches the layout of the workspace in front: the next one is lit, Y or the arrows move the light, letting go of SUPER (or Enter) applies it, Esc cancels. SUPER+SHIFT+Y starts from the one before. SUPER+[ and SUPER+] make the window, the main window or the column narrower or wider (in Stack: the window before or after).
