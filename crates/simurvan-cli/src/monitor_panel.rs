@@ -17,7 +17,9 @@ use crate::machine::{HYPRCTL_LIMIT, HyprMonitor, STEPS, show, valid};
 use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::io::{self, Write as _};
+use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
+use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
 
 /// How long a tried change stays without `keep`.
@@ -557,14 +559,61 @@ fn now() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-fn runtime_dir() -> PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR")
-        .map_or_else(std::env::temp_dir, PathBuf::from)
-        .join("simurvan")
+fn unsafe_state(path: &Path) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        format!("unsafe monitor trial path: {}", path.display()),
+    )
 }
 
-fn trial_path() -> PathBuf {
-    runtime_dir().join("monitor-trial.json")
+fn runtime_dir_at(xdg: Option<&Path>, temp: &Path, uid: u32) -> io::Result<PathBuf> {
+    let base = xdg.unwrap_or(temp);
+    if !base.is_absolute() || base.components().any(|c| c == Component::ParentDir) {
+        return Err(unsafe_state(base));
+    }
+    let base: PathBuf = base.components().collect();
+    // Check from the root down so other users cannot swap a checked
+    // component between validation and use. A trusted sticky directory
+    // (such as /tmp) protects its trusted owners' entries from replacement.
+    let ancestors: Vec<_> = base.ancestors().collect();
+    for path in ancestors.into_iter().rev() {
+        let m = std::fs::symlink_metadata(path)?;
+        if !m.is_dir()
+            || (m.uid() != 0 && m.uid() != uid)
+            || (m.mode() & 0o022 != 0 && m.mode() & 0o1000 == 0)
+            || (xdg.is_some() && path == base && (m.uid() != uid || m.mode() & 0o777 != 0o700))
+        {
+            return Err(unsafe_state(path));
+        }
+    }
+
+    let dir = base.join(if xdg.is_some() {
+        "simurvan".to_string()
+    } else {
+        format!("simurvan-monitor-{uid}")
+    });
+    match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e),
+    }
+    let m = std::fs::symlink_metadata(&dir)?;
+    // An existing session folder may be readable, but its XDG parent is
+    // already private. The fallback has no such parent.
+    let forbidden = if xdg.is_some() { 0o022 } else { 0o077 };
+    if !m.is_dir() || m.uid() != uid || m.mode() & forbidden != 0 {
+        return Err(unsafe_state(&dir));
+    }
+    Ok(dir)
+}
+
+fn check_state_file(path: &Path, uid: u32) -> io::Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Ok(m) if m.is_file() && m.uid() == uid && m.mode() & 0o022 == 0 && m.nlink() == 1 => Ok(()),
+        Ok(_) => Err(unsafe_state(path)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 fn user_file() -> Option<PathBuf> {
@@ -574,12 +623,22 @@ fn user_file() -> Option<PathBuf> {
     Some(base.join("simurvan").join("monitors.lua"))
 }
 
-fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+fn write_atomic(path: &Path, text: &str) -> io::Result<()> {
+    write_atomic_with_mode(path, text, 0o666)
+}
+
+fn write_atomic_with_mode(path: &Path, text: &str, mode: u32) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, text)?;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(mode)
+        .open(&tmp)?
+        .write_all(text.as_bytes())?;
     std::fs::rename(&tmp, path)
 }
 
@@ -1019,7 +1078,7 @@ pub fn try_layout(json: &str, seconds: u64) -> ExitCode {
         .unwrap_or_default();
     let all = screens_with(&found, Path::new("/sys"), &file);
     match plan_layout(&all, &layout) {
-        Ok(plan) => with_trial_lock(|| start_trial(plan, seconds)),
+        Ok(plan) => with_trial_lock(|path| start_trial(path, plan, seconds)),
         Err(e) => {
             eprintln!("error: {e}");
             ExitCode::from(EXIT_USAGE)
@@ -1029,9 +1088,9 @@ pub fn try_layout(json: &str, seconds: u64) -> ExitCode {
 
 /// Write the trial down, start its revert in its own session, then apply
 /// it: no change is ever made that nothing puts back.
-fn start_trial(plan: Plan, seconds: u64) -> ExitCode {
+fn start_trial(path: &Path, plan: Plan, seconds: u64) -> ExitCode {
     // A trial already running is put back first: one at a time.
-    let _ = put_back(None);
+    let _ = put_back_at(path, None, eval);
     let t = Trial {
         id: format!("{}-{}", std::process::id(), now()),
         output: String::new(),
@@ -1047,8 +1106,8 @@ fn start_trial(plan: Plan, seconds: u64) -> ExitCode {
             return ExitCode::from(EXIT_FAILED);
         }
     };
-    if let Err(e) = write_atomic(&trial_path(), &text) {
-        eprintln!("error: {}: {e}", trial_path().display());
+    if let Err(e) = write_atomic_with_mode(path, &text, 0o600) {
+        eprintln!("error: {}: {e}", path.display());
         return ExitCode::from(EXIT_IO);
     }
     // The revert runs on its own, in its own session: the shell closing,
@@ -1066,12 +1125,12 @@ fn start_trial(plan: Plan, seconds: u64) -> ExitCode {
     if !matches!(spawned, Ok(s) if s.success()) {
         // No revert waiting means no trial: never leave a change that
         // nothing puts back.
-        let _ = std::fs::remove_file(trial_path());
+        let _ = std::fs::remove_file(path);
         eprintln!("error: could not start the revert; nothing changed");
         return ExitCode::from(EXIT_FAILED);
     }
     if let Err(c) = eval(&t.after.join("\n")) {
-        let _ = std::fs::remove_file(trial_path());
+        let _ = std::fs::remove_file(path);
         return c;
     }
     crate::emit(&format!("{}\n", t.id))
@@ -1146,8 +1205,9 @@ pub fn try_change(
         ),
         transform.unwrap_or(screen.transform),
     );
-    with_trial_lock(|| {
+    with_trial_lock(|path| {
         start_trial(
+            path,
             Plan {
                 before: vec![before],
                 block: vec![(rule_key(&screen.name), Some(after.clone()))],
@@ -1163,6 +1223,32 @@ fn read_trial_at(path: &Path) -> Option<Trial> {
     serde_json::from_str(&text).ok()
 }
 
+/// Hold the lock at `path` while `f` runs.
+fn with_lock_at<T>(path: &Path, f: impl FnOnce() -> T) -> io::Result<T> {
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
+    file.lock()?;
+    let out = f();
+    drop(file);
+    Ok(out)
+}
+
+fn with_trial_in<T>(dir: &Path, uid: u32, f: impl FnOnce(&Path) -> T) -> io::Result<T> {
+    let lock = dir.join("monitor-trial.lock");
+    check_state_file(&lock, uid)?;
+    with_lock_at(&lock, || {
+        let path = dir.join("monitor-trial.json");
+        check_state_file(&path, uid)?;
+        check_state_file(&path.with_extension("tmp"), uid)?;
+        Ok(f(&path))
+    })?
+}
+
 /// The lock every change to the trial holds (review on #396): starting
 /// one, putting it back, keeping it and setting a layout run one at a
 /// time, from the read of the record to its end. A revert whose timer
@@ -1171,32 +1257,21 @@ fn read_trial_at(path: &Path) -> Option<Trial> {
 /// A set waits for a revert under way, so an old put back can never land
 /// after a new layout. The kernel lets the lock go when its holder ends,
 /// however it ends.
-fn trial_lock_path() -> PathBuf {
-    runtime_dir().join("monitor-trial.lock")
-}
-
-/// Hold the lock at `path` while `f` runs.
-fn with_lock_at<T>(path: &Path, f: impl FnOnce() -> T) -> Result<T, ExitCode> {
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path)
-        .and_then(|f| f.lock().map(|()| f))
-        .map_err(|e| {
-            eprintln!("error: {}: {e}", path.display());
+fn with_trial_lock(f: impl FnOnce(&Path) -> ExitCode) -> ExitCode {
+    let xdg = std::env::var_os("XDG_RUNTIME_DIR").filter(|s| !s.is_empty());
+    let result = crate::effective_uid()
+        .ok_or_else(|| io::Error::other("could not determine the effective user ID"))
+        .and_then(|uid| {
+            let dir = runtime_dir_at(xdg.as_deref().map(Path::new), &std::env::temp_dir(), uid)?;
+            with_trial_in(&dir, uid, f)
+        });
+    match result {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("error: {e}");
             ExitCode::from(EXIT_IO)
-        })?;
-    let out = f();
-    drop(file);
-    Ok(out)
-}
-
-fn with_trial_lock(f: impl FnOnce() -> ExitCode) -> ExitCode {
-    with_lock_at(&trial_lock_path(), f).unwrap_or_else(|c| c)
+        }
+    }
 }
 
 /// Put the trial written at `path` back with `apply`: only the one named,
@@ -1235,16 +1310,12 @@ fn keep_at(path: &Path, save: impl FnOnce(&Trial) -> Result<(), ExitCode>) -> Re
     Ok(())
 }
 
-fn put_back(id: Option<&str>) -> Result<bool, ExitCode> {
-    put_back_at(&trial_path(), id, eval)
-}
-
 /// `simurvan monitors revert [--trial ID] [--after SECONDS]`.
 pub fn revert(id: Option<&str>, after: u64) -> ExitCode {
     if after > 0 {
         std::thread::sleep(std::time::Duration::from_secs(after));
     }
-    with_trial_lock(|| match put_back(id) {
+    with_trial_lock(|path| match put_back_at(path, id, eval) {
         Ok(_) => ExitCode::SUCCESS,
         Err(c) => c,
     })
@@ -1273,7 +1344,7 @@ fn save_block(block: &[(String, Option<String>)]) -> Result<(), ExitCode> {
 
 /// `simurvan monitors keep`: the tried change becomes the screen's rule.
 pub fn keep() -> ExitCode {
-    with_trial_lock(|| match keep_at(&trial_path(), save_trial) {
+    with_trial_lock(|path| match keep_at(path, save_trial) {
         Ok(()) => ExitCode::SUCCESS,
         Err(c) => c,
     })
@@ -1314,8 +1385,8 @@ pub fn set_layout(json: &str) -> ExitCode {
         }
     };
     // Held from the put back to the save: a revert waits for it.
-    with_trial_lock(|| {
-        if let Err(code) = put_back(None) {
+    with_trial_lock(|path| {
+        if let Err(code) = put_back_at(path, None, eval) {
             eprintln!(
                 "error: the screens of the running trial could not be put back; nothing changed"
             );
@@ -1615,6 +1686,73 @@ mod tests {
         assert!(three.contains(&l2) && three.contains(&l3));
         // An empty file is only the block.
         assert_eq!(merge("", "eDP-1", &l1), format!("{BEGIN}\n{l1}\n{END}\n"));
+    }
+
+    #[test]
+    fn trial_runtime_rejects_replaced_or_shared_directories() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        let temp = tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let base = temp.path();
+        let uid = crate::effective_uid().unwrap();
+        let fallback = runtime_dir_at(None, base, uid).unwrap();
+        assert_ne!(fallback, base.join("simurvan"));
+        assert_eq!(fallback.metadata().unwrap().mode() & 0o777, 0o700);
+
+        std::fs::set_permissions(&fallback, std::fs::Permissions::from_mode(0o777)).unwrap();
+        assert!(runtime_dir_at(None, base, uid).is_err());
+        std::fs::remove_dir(&fallback).unwrap();
+        symlink(base, &fallback).unwrap();
+        assert!(runtime_dir_at(None, base, uid).is_err());
+
+        let shared = base.join("shared");
+        std::fs::create_dir(&shared).unwrap();
+        std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o777)).unwrap();
+        let xdg = shared.join("runtime");
+        std::fs::DirBuilder::new().mode(0o700).create(&xdg).unwrap();
+        assert!(runtime_dir_at(Some(&xdg), base, uid).is_err());
+        assert!(!xdg.join("simurvan").exists());
+    }
+
+    #[test]
+    fn trial_operations_require_safe_state_files() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        let temp = tempfile::Builder::new()
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir()
+            .unwrap();
+        let uid = crate::effective_uid().unwrap();
+        let dir = runtime_dir_at(Some(temp.path()), temp.path(), uid).unwrap();
+        let path = dir.join("monitor-trial.json");
+        let record = r#"{"id":"7","output":"eDP-1","before":"b","after":"a","until":0}"#;
+        std::fs::write(&path, record).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        // A valid older trial already in the desktop runtime dir is usable.
+        assert_eq!(
+            with_trial_in(&dir, uid, |p| read_trial_at(p).unwrap().id).unwrap(),
+            "7"
+        );
+
+        for name in [
+            "monitor-trial.lock",
+            "monitor-trial.json",
+            "monitor-trial.tmp",
+        ] {
+            let entry = dir.join(name);
+            let _ = std::fs::remove_file(&entry);
+            symlink(temp.path().join("outside"), &entry).unwrap();
+            assert!(with_trial_in(&dir, uid, |_| unreachable!()).is_err());
+            std::fs::remove_file(entry).unwrap();
+        }
+        std::fs::write(&path, record).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o666)).unwrap();
+        assert!(with_trial_in(&dir, uid, |_| unreachable!()).is_err());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let alias = temp.path().join("alias");
+        std::fs::hard_link(&path, alias).unwrap();
+        assert!(with_trial_in(&dir, uid, |_| unreachable!()).is_err());
     }
 
     #[test]

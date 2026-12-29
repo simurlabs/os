@@ -34,6 +34,7 @@ versioning: [SemVer](https://semver.org).
 - No panel shows the keys at its foot any more; the keys work as before.
 
 ### Fixed
+- Monitor commands only use trial files from a checked runtime directory. Outside a desktop runtime directory, the fallback is private to the current user.
 - Closing the menu while Default apps or Install was still settling no longer logs a TypeError.
 
 ### Added (AI in Install, and the vendor lane; ADR 0366)
