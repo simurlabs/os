@@ -588,8 +588,16 @@ fn the_private_id_is_no_accounts() {
     // A database that is there but cannot be read: an error, never "free".
     std::fs::remove_file(tmp.path().join("etc/subgid")).unwrap();
     std::fs::create_dir(tmp.path().join("etc/subgid")).unwrap();
-    assert!(id_taken(tmp.path(), first + 99999).unwrap_err().contains("subgid"));
-    assert!(private_id(tmp.path()).unwrap_err().contains("nothing was installed"));
+    assert!(
+        id_taken(tmp.path(), first + 99999)
+            .unwrap_err()
+            .contains("subgid")
+    );
+    assert!(
+        private_id(tmp.path())
+            .unwrap_err()
+            .contains("nothing was installed")
+    );
 }
 
 #[test]

@@ -35,28 +35,48 @@ pub const WORK: &str = "var/cache/simurvan/vendor";
 /// container is given one; [`id_taken`] checks the rest.
 pub const PRIVATE_IDS: (u32, u32) = (1_879_048_192, 2_147_483_646);
 
+/// The file at `rel` under `root` as text, read through lines that are
+/// not UTF-8 (as shadow reads its databases line by line); `None` when it
+/// is not there.
+///
+/// # Errors
+///
+/// When it is there but cannot be read.
+fn read_db(root: &Path, rel: &str) -> Result<Option<String>, String> {
+    match std::fs::read(root.join(rel)) {
+        Ok(b) => Ok(Some(String::from_utf8_lossy(&b).into_owned())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("/{rel}: {e}")),
+    }
+}
+
 /// Whether an account or group of the machine at `root` has `id`, it is
 /// delegated as a subordinate ID, or a process runs with it (any of its
 /// real, effective, saved or file IDs). The ID is the install's alone for
 /// its whole run: every vendor install holds the update lock, so no two
 /// pick at once.
-pub fn id_taken(root: &Path, id: u32) -> bool {
+///
+/// # Errors
+///
+/// When one of those databases is there but cannot be read: the ID is
+/// never taken as free then.
+pub fn id_taken(root: &Path, id: u32) -> Result<bool, String> {
     let want = id.to_string();
-    let in_db = |file: &str, fields: &[usize]| {
-        std::fs::read_to_string(root.join(file)).is_ok_and(|t| {
+    let in_db = |file: &str, fields: &[usize]| -> Result<bool, String> {
+        Ok(read_db(root, file)?.is_some_and(|t| {
             t.lines().any(|l| {
                 let f: Vec<&str> = l.split(':').collect();
                 fields.iter().any(|i| f.get(*i) == Some(&want.as_str()))
             })
-        })
+        }))
     };
-    if in_db("etc/passwd", &[2, 3]) || in_db("etc/group", &[2]) {
-        return true;
+    if in_db("etc/passwd", &[2, 3])? || in_db("etc/group", &[2])? {
+        return Ok(true);
     }
     // Delegated to an account as a subordinate ID (subuid(5), subgid(5):
     // `name:first:count`): it could map one into a user namespace.
-    let delegated = |file: &str| {
-        std::fs::read_to_string(root.join(file)).is_ok_and(|t| {
+    let delegated = |file: &str| -> Result<bool, String> {
+        Ok(read_db(root, file)?.is_some_and(|t| {
             t.lines().any(|l| {
                 let f: Vec<&str> = l.trim().split(':').collect();
                 let (Some(first), Some(count)) = (
@@ -67,21 +87,21 @@ pub fn id_taken(root: &Path, id: u32) -> bool {
                 };
                 (first..first.saturating_add(count)).contains(&u64::from(id))
             })
-        })
+        }))
     };
-    if delegated("etc/subuid") || delegated("etc/subgid") {
-        return true;
+    if delegated("etc/subuid")? || delegated("etc/subgid")? {
+        return Ok(true);
     }
     let Ok(procs) = std::fs::read_dir(root.join("proc")) else {
-        return false;
+        return Ok(false);
     };
-    procs.filter_map(Result::ok).any(|p| {
+    Ok(procs.filter_map(Result::ok).any(|p| {
         std::fs::read_to_string(p.path().join("status")).is_ok_and(|t| {
             t.lines()
                 .filter(|l| l.starts_with("Uid:") || l.starts_with("Gid:"))
                 .any(|l| l.split_whitespace().skip(1).any(|v| v == want))
         })
-    })
+    }))
 }
 
 /// The source other than `files` that `subid:` in nsswitch.conf names,
@@ -137,7 +157,13 @@ pub fn private_id(root: &Path) -> Result<u32, String> {
             .map_err(|e| format!("/dev/urandom: {e}"))?;
         let off = u32::try_from(u64::from_le_bytes(b) % span).unwrap_or(0);
         let id = PRIVATE_IDS.0 + off;
-        if !id_taken(root, id) {
+        let taken = id_taken(root, id).map_err(|e| {
+            format!(
+                "{e}: who has which user ID cannot be read, so no ID to download with can be \
+                 checked; nothing was installed"
+            )
+        })?;
+        if !taken {
             return Ok(id);
         }
     }
