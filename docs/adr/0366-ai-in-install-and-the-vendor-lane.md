@@ -51,22 +51,29 @@ SHA-256 we read from the file on 2026-12-29.
      through the update as before;
    - then, under the update lock (as `apps remove`), in
      `/var/cache/simurvan/vendor/<id>/` (root's, mode 0711), downloads
-     the file **as `nobody`** (`setpriv --no-new-privs`, curl https only,
+     the file **as a user ID of its own** (`setpriv --no-new-privs`; picked
+     at random from the range systemd's user ID ranges leave unused,
+     1879048192–2147483646, and given only when no account, group or
+     process has it, so no other service, as `nobody` would be, can
+     touch the files while they are made; curl https only,
      redirects too, `-q` so no curlrc is read, at most the pinned size
      plus a quarter and 16 MiB), copies it into a file of root's, mode
      0600 until checked (opened with `O_NOFOLLOW`: a link or anything but
      a plain file left there is refused, so root never reads another
-     file; nothing `nobody` holds open can change what is checked) and **refuses it unless its
+     file; nothing that account holds open can change what is checked) and **refuses it unless its
      SHA-256 is the pinned one**, before anything is unpacked: "the file
      … is not the one Simurvan pinned for version …, so it was refused
      and nothing was installed";
-   - unpacks it **as `nobody`**: a binary copied, a tarball and a .deb
+   - unpacks it **as that user ID**, which writes only into the app's
+     own folder (a .deb: the tree its files go to): a binary copied, a tarball and a .deb
      with bsdtar (which refuses absolute and `..` paths), an AppImage
      with `unsquashfs` at the offset where its squashfs starts (read from
      its ELF header, `hsqs` checked). **Nothing from the file ever runs**:
      the AppImage is never started, a .deb's maintainer scripts (Claude
      Desktop's writes an apt source and an AppArmor profile) never run;
-   - takes the files back from `nobody`, takes set-user-ID and
+   - takes the files back once that account's programs have ended,
+     refuses any file outside `/opt/simurvan-vendor/<id>/` (but a .deb's),
+     takes set-user-ID and
      set-group-ID bits off (Electron's sandbox works through user
      namespaces, as Heroic's does, ADR 0365), follows every link as the
      kernel would through the links it meets (40 hops at most) and
@@ -146,7 +153,7 @@ SHA-256 we read from the file on 2026-12-29.
   a file that is not the pinned one is refused with both checksums before
   anything is unpacked, the work folder gone; the pinned file becomes
   `simurvan-vendor-<id>` with its `.PKGINFO`, its `/usr/bin` link, the
-  download and unpacking as nobody and packing and `pacman -U` as root,
+  download and unpacking as a user ID of their own and packing and `pacman -U` as root,
   in that order; an AppImage's offset; set-user-ID bits off, a .deb kept
   to a desktop app's places, links refused that climb out; an AppImage's
   desktop entry.

@@ -8,9 +8,10 @@
 //! so pacman owns every file and `simurvan apps remove` takes them all.
 //!
 //! Only what needs root runs as root: the download and the unpacking (all
-//! that reads the network or parses the vendor's file) run as `nobody`
-//! (setpriv, no new privileges) in a folder made for it; root then takes
-//! the folder back, checks the checksum before anything is unpacked,
+//! that reads the network or parses the vendor's file) run as a user ID
+//! of their own that no account and no other process has ([`private_id`];
+//! setpriv, no new privileges), never `nobody`, whom other services run
+//! as, in a folder made for it; root then takes the folder back, checks the checksum before anything is unpacked,
 //! tidies the files, writes `.PKGINFO`, packs them and runs `pacman -U`. Nothing from the file runs at any step (an
 //! `AppImage` is read with unsquashfs, never started; a .deb's maintainer
 //! scripts are never run). Set-user-ID bits and extended attributes (file
@@ -28,8 +29,59 @@ use std::path::{Component, Path, PathBuf};
 pub const PREFIX: &str = "opt/simurvan-vendor";
 /// Where the work is done, one folder per app, gone when it ends.
 pub const WORK: &str = "var/cache/simurvan/vendor";
-/// The account the download, the unpacking and the packing run as.
-pub const NOBODY: &str = "nobody";
+/// The user IDs the download and the unpacking may run as, one picked at
+/// random each time: the range systemd's user ID ranges leave unused
+/// (above its containers', below 2^31), so no account, service or
+/// container is given one; [`id_taken`] checks the rest.
+pub const PRIVATE_IDS: (u32, u32) = (1_879_048_192, 2_147_483_646);
+
+/// Whether an account or group of the machine at `root` has `id`, or a
+/// process runs with it (any of its real, effective, saved or file IDs).
+pub fn id_taken(root: &Path, id: u32) -> bool {
+    let want = id.to_string();
+    let in_db = |file: &str, fields: &[usize]| {
+        std::fs::read_to_string(root.join(file)).is_ok_and(|t| {
+            t.lines().any(|l| {
+                let f: Vec<&str> = l.split(':').collect();
+                fields.iter().any(|i| f.get(*i) == Some(&want.as_str()))
+            })
+        })
+    };
+    if in_db("etc/passwd", &[2, 3]) || in_db("etc/group", &[2]) {
+        return true;
+    }
+    let Ok(procs) = std::fs::read_dir(root.join("proc")) else {
+        return false;
+    };
+    procs.filter_map(Result::ok).any(|p| {
+        std::fs::read_to_string(p.path().join("status")).is_ok_and(|t| {
+            t.lines()
+                .filter(|l| l.starts_with("Uid:") || l.starts_with("Gid:"))
+                .any(|l| l.split_whitespace().skip(1).any(|v| v == want))
+        })
+    })
+}
+
+/// A user ID of [`PRIVATE_IDS`] nothing on the machine at `root` has.
+///
+/// # Errors
+///
+/// When no random source can be read, or every try was taken.
+pub fn private_id(root: &Path) -> Result<u32, String> {
+    let span = u64::from(PRIVATE_IDS.1 - PRIVATE_IDS.0) + 1;
+    let mut rnd = std::fs::File::open("/dev/urandom").map_err(|e| format!("/dev/urandom: {e}"))?;
+    for _ in 0..16 {
+        let mut b = [0u8; 8];
+        rnd.read_exact(&mut b)
+            .map_err(|e| format!("/dev/urandom: {e}"))?;
+        let off = u32::try_from(u64::from_le_bytes(b) % span).unwrap_or(0);
+        let id = PRIVATE_IDS.0 + off;
+        if !id_taken(root, id) {
+            return Ok(id);
+        }
+    }
+    Err("no free user ID to download and unpack with; nothing was installed".to_owned())
+}
 
 /// How the vendor ships its file.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
@@ -427,6 +479,12 @@ pub fn tidy(tree: &Path, kind: Kind, id: &str) -> Result<(), String> {
     for p in &all {
         let rel = rel_of(tree, p);
         let meta = std::fs::symlink_metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
+        let r = Path::new(&rel);
+        if kind != Kind::Deb && !meta.is_dir() && !r.starts_with(&own) {
+            return Err(format!(
+                "the file brings {rel}, outside the app's folder; nothing was installed"
+            ));
+        }
         if kind == Kind::Deb && !meta.is_dir() && !deb_place_ok(&rel, id) {
             return Err(format!(
                 "the package brings {rel}, outside the places a desktop app may use; nothing was installed"
@@ -516,10 +574,10 @@ fn local_files_signed_only<E: Exec>(m: &Machine<E>) -> bool {
         })
 }
 
-/// The download `from` (in a folder of `nobody`'s) copied into a new file
+/// The download `from` (in a folder of the download's account) copied into a new file
 /// of root's at `to`, readable by root only: opened without following a
 /// link (`O_NOFOLLOW`, `O_NONBLOCK` for a pipe) and refused unless it is a
-/// plain file, so nothing `nobody` left there makes root read another file.
+/// plain file, so nothing left there makes root read another file.
 fn copy_plain(from: &Path, to: &Path) -> Result<(), String> {
     use std::os::unix::fs::OpenOptionsExt as _;
     let refuse = || {
@@ -552,13 +610,15 @@ fn max_bytes(mb: u32) -> u64 {
     (u64::from(mb) + u64::from(mb) / 4 + 16) * 1024 * 1024
 }
 
-/// `args` run as `nobody`, never gaining a privilege.
-fn as_nobody<E: Exec>(m: &Machine<E>, args: &[&str]) -> Result<(), String> {
+/// `args` run as user and group `uid`, no other group, never gaining a
+/// privilege.
+fn as_private<E: Exec>(m: &Machine<E>, uid: u32, args: &[&str]) -> Result<(), String> {
+    let id = uid.to_string();
     let mut all = vec![
         "--reuid",
-        NOBODY,
+        id.as_str(),
         "--regid",
-        NOBODY,
+        id.as_str(),
         "--clear-groups",
         "--no-new-privs",
         "--",
@@ -621,16 +681,19 @@ fn build_and_install<E: Exec>(
     file: &VendorFile,
     work: &Path,
 ) -> Result<(), String> {
-    let (tree, own, unpack, dl) = fetch_checked(m, id, title, v, file, work)?;
-    unpack_as_nobody(m, title, v, &tree, &own, &unpack, &dl)?;
+    let uid = private_id(&m.root)?;
+    let (tree, own, unpack, dl) = fetch_checked(m, uid, id, title, v, file, work)?;
+    unpack_private(m, uid, title, v, &tree, &own, &unpack, &dl)?;
     pack_and_install(m, id, title, v, work, &tree, &own, &unpack)
 }
 
-/// The work folder made, the vendor's file downloaded as `nobody`,
-/// copied into root's and checked against its pin: (tree, the app's
-/// folder in it, the unpack folder, the checked file).
+/// The work folder made, the vendor's file downloaded as `uid`, copied
+/// into root's and checked against its pin: (tree, the app's folder in
+/// it, the unpack folder, the checked file).
+#[allow(clippy::too_many_arguments)]
 fn fetch_checked<E: Exec>(
     m: &Machine<E>,
+    uid: u32,
     id: &str,
     title: &str,
     v: &Vendor,
@@ -645,20 +708,24 @@ fn fetch_checked<E: Exec>(
     for d in [&own, &unpack, &fetch] {
         std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
     }
-    // The work folder is root's; `nobody` gets only the folders it writes.
+    // The work folder is root's; `uid` gets only the folders it writes:
+    // a .deb's files are unpacked where they go in the tree, every other
+    // kind's only into the app's own folder.
     std::fs::set_permissions(work, std::fs::Permissions::from_mode(0o711))
         .map_err(|e| format!("{}: {e}", work.display()))?;
-    let owner = format!("{NOBODY}:{NOBODY}");
+    let owner = format!("{uid}:{uid}");
+    let writes = if v.kind == Kind::Deb { &tree } else { &own };
     run(
         m,
         "chown",
-        &["-R", &owner, &s(&fetch), &s(&tree), &s(&unpack)],
+        &["-R", &owner, &s(&fetch), &s(writes), &s(&unpack)],
     )?;
     let fetched = fetch.join("file");
     say!("Downloading {title} {} from the vendor", v.version);
     let max = max_bytes(file.mb).to_string();
-    as_nobody(
+    as_private(
         m,
+        uid,
         &[
             "curl",
             // First, so no curlrc is read.
@@ -685,8 +752,8 @@ fn fetch_checked<E: Exec>(
             file.url
         )
     })?;
-    // Copied into a file of root's before the check, so nothing `nobody`
-    // still holds open can change what was checked.
+    // Copied into a file of root's before the check, so nothing the
+    // download's account still holds open can change what was checked.
     let dl = work.join("download");
     copy_plain(&fetched, &dl).map_err(|e| format!("{title}: {e}"))?;
     let _ = std::fs::remove_dir_all(&fetch);
@@ -699,15 +766,17 @@ fn fetch_checked<E: Exec>(
             file.url, v.version, file.sha256
         ));
     }
-    // Only the checked file is readable by `nobody`, who unpacks it.
+    // Only the checked file is readable by `uid`, which unpacks it.
     std::fs::set_permissions(&dl, std::fs::Permissions::from_mode(0o644))
         .map_err(|e| format!("{}: {e}", dl.display()))?;
     Ok((tree, own, unpack, dl))
 }
 
-/// The checked file unpacked as `nobody`, nothing from it run.
-fn unpack_as_nobody<E: Exec>(
+/// The checked file unpacked as `uid`, nothing from it run.
+#[allow(clippy::too_many_arguments)]
+fn unpack_private<E: Exec>(
     m: &Machine<E>,
+    uid: u32,
     title: &str,
     v: &Vendor,
     tree: &Path,
@@ -718,11 +787,15 @@ fn unpack_as_nobody<E: Exec>(
     match v.kind {
         Kind::Binary => {
             let target = v.bin.values().next().map_or("", String::as_str);
-            as_nobody(m, &["install", "-m", "0755", &s(dl), &s(&own.join(target))])?;
+            as_private(
+                m,
+                uid,
+                &["install", "-m", "0755", &s(dl), &s(&own.join(target))],
+            )?;
         }
-        Kind::Tar => as_nobody(m, &["bsdtar", "-xf", &s(dl), "-C", &s(own)])?,
+        Kind::Tar => as_private(m, uid, &["bsdtar", "-xf", &s(dl), "-C", &s(own)])?,
         Kind::Deb => {
-            as_nobody(m, &["bsdtar", "-xf", &s(dl), "-C", &s(unpack)])?;
+            as_private(m, uid, &["bsdtar", "-xf", &s(dl), "-C", &s(unpack)])?;
             let data = std::fs::read_dir(unpack)
                 .map_err(|e| format!("{}: {e}", unpack.display()))?
                 .filter_map(Result::ok)
@@ -734,7 +807,7 @@ fn unpack_as_nobody<E: Exec>(
                 .ok_or_else(|| {
                     format!("{title}: the .deb has no data.tar; nothing was installed")
                 })?;
-            as_nobody(m, &["bsdtar", "-xf", &s(&data), "-C", &s(tree)])?;
+            as_private(m, uid, &["bsdtar", "-xf", &s(&data), "-C", &s(tree)])?;
             let _ = std::fs::remove_dir(own);
             let _ = std::fs::remove_dir(tree.join(PREFIX));
             let _ = std::fs::remove_dir(tree.join("opt"));
@@ -747,8 +820,9 @@ fn unpack_as_nobody<E: Exec>(
             head.truncate(n);
             let off = appimage_offset(&head)
                 .map_err(|e| format!("{title}: {e}; nothing was installed"))?;
-            as_nobody(
+            as_private(
                 m,
+                uid,
                 &[
                     "unsquashfs",
                     "-quiet",
@@ -780,8 +854,9 @@ fn pack_and_install<E: Exec>(
     own: &Path,
     unpack: &Path,
 ) -> Result<(), String> {
-    // The unpacked files taken back from `nobody` before root reads them,
-    // so no other process of that account can change them from here on.
+    // The unpacked files taken back before root reads them. Their account
+    // was this install's alone and its programs have ended, so nothing
+    // holds one open or adds one from here on.
     run(m, "chown", &["-R", "root:root", &s(tree), &s(unpack)])?;
     tidy(tree, v.kind, id).map_err(|e| format!("{title}: {e}"))?;
     if !v.bin.is_empty() {

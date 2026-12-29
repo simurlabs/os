@@ -986,20 +986,34 @@ pub fn mine(
     let mut out = Vec::new();
     let mut taken: BTreeSet<&str> = BTreeSet::new();
     for a in &c.apps {
-        if a.packages.iter().all(|p| local.contains_key(p))
-            && a.packages.iter().any(|p| !essentials.contains(p))
+        // Every package the app is, a vendor app's made one included
+        // (ADR 0366), which names the row: its version is the app's.
+        let owned = a.owned();
+        let Some(main) = (if a.vendor.is_some() {
+            owned.last()
+        } else {
+            owned.first()
+        }) else {
+            continue;
+        };
+        if owned.iter().all(|p| local.contains_key(p))
+            && owned.iter().any(|p| !essentials.contains(p))
         {
-            let first = &local[&a.packages[0]];
+            let first = &local[main];
             out.push(Mine {
                 name: first.name.clone(),
                 title: a.title.clone(),
                 version: first.version.clone(),
                 about: a.about.clone(),
-                size: said(a.packages.iter().map(|p| local[p].size).sum()),
+                size: said(owned.iter().map(|p| local[p].size).sum()),
                 app: true,
                 curated: a.id.clone(),
             });
-            taken.extend(a.packages.iter().map(String::as_str));
+            for p in &owned {
+                if let Some((k, _)) = local.get_key_value(p) {
+                    taken.insert(k.as_str());
+                }
+            }
         }
     }
     let mut rest: Vec<&Local> = local
@@ -2296,7 +2310,7 @@ Installed Size  : 2.00 MiB
         let cc = rows
             .iter()
             .find(|r| r.curated == "claude-code")
-            .unwrap_or_else(|| panic!("{rows:?}"));
+            .expect("Claude Code in Installed by you");
         // Removable from the page: its made package named, its version.
         assert_eq!(
             (cc.name.as_str(), cc.version.as_str()),
@@ -2311,7 +2325,9 @@ Installed Size  : 2.00 MiB
         assert_eq!(lms.name, "simurvan-vendor-lm-studio");
         assert_eq!(lms.size, said(2048));
         assert!(
-            !rows.iter().any(|r| r.name == "squashfs-tools" && r.curated.is_empty()),
+            !rows
+                .iter()
+                .any(|r| r.name == "squashfs-tools" && r.curated.is_empty()),
             "{rows:?}"
         );
     }

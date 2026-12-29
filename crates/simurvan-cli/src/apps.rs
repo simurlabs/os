@@ -406,6 +406,28 @@ pub fn plan_add(
     })
 }
 
+/// The vendor apps of `ids` whose made package is installed at another
+/// version than their recipe pins (`installed`: package name to pacman
+/// version): adding one again makes the pinned version over it (ADR 0366).
+pub fn stale_vendor(
+    c: &Catalog,
+    ids: &[String],
+    installed: &BTreeMap<String, String>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for id in ids {
+        let Ok(a) = c.find(id) else { continue };
+        let Some(v) = &a.vendor else { continue };
+        let Some(have) = installed.get(&vendor::package_name(&a.id)) else {
+            continue;
+        };
+        if *have != format!("{}-1", v.version) && !out.contains(&a.id) {
+            out.push(a.id.clone());
+        }
+    }
+    out
+}
+
 /// What `remove` takes out: the installed packages of `ids`, less those an
 /// installed app not being removed also has, and never one of the base
 /// set.
@@ -617,13 +639,24 @@ pub fn add(ids: &[String]) -> ExitCode {
             return ExitCode::from(crate::EXIT_FAILED);
         }
     };
-    let plan = match plan_add(&c, ids, &installed_now(), Arch::HOST) {
+    let mut plan = match plan_add(&c, ids, &installed_now(), Arch::HOST) {
         Ok(p) => p,
         Err(e) => {
             tell!("{e}");
             return ExitCode::from(crate::EXIT_USAGE);
         }
     };
+    // A vendor app added again at an older version is made anew at its pin.
+    let versions: BTreeMap<String, String> = crate::repo::local(Path::new("/"))
+        .into_iter()
+        .map(|(n, l)| (n, l.version))
+        .collect();
+    for id in stale_vendor(&c, ids, &versions) {
+        if !plan.vendor.contains(&id) {
+            say!("{id}: making the version Simurvan pins now over the one installed.");
+            plan.vendor.push(id);
+        }
+    }
     if !plan.install.is_empty() {
         if !plan.remove_first.is_empty() {
             // Under the update lock, as `apps remove` (its `remove_on`);
@@ -1111,7 +1144,14 @@ mod tests {
     #[test]
     fn adding_a_vendor_app_again_makes_the_newer_pin() {
         let c = Catalog::parse(CATALOG).expect("apps.json");
-        let pin = c.find("lm-studio").unwrap().vendor.as_ref().unwrap().version.clone();
+        let pin = c
+            .find("lm-studio")
+            .unwrap()
+            .vendor
+            .as_ref()
+            .unwrap()
+            .version
+            .clone();
         let at = |v: &str| -> BTreeMap<String, String> {
             [("simurvan-vendor-lm-studio".to_owned(), v.to_owned())]
                 .into_iter()

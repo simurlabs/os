@@ -192,7 +192,8 @@ fn a_file_that_is_not_the_pinned_one_is_refused_before_anything_is_unpacked() {
         .find(|l| l.contains(" curl "))
         .expect("a download");
     assert!(
-        curl.starts_with("setpriv --reuid ") && curl.contains(" --clear-groups --no-new-privs -- curl -q --fail"),
+        curl.starts_with("setpriv --reuid ")
+            && curl.contains(" --clear-groups --no-new-privs -- curl -q --fail"),
         "{curl}"
     );
     // A user ID of its own, no account's and no other process's: never
