@@ -96,10 +96,11 @@ jobs:
           gpg --batch --quick-gen-key --passphrase '' 'throwaway <e2e@simurvan.invalid>' ed25519 sign never
           KEY_FPR=$(gpg --with-colons --list-keys e2e@simurvan.invalid | awk -F: '/^fpr/ { print $10; exit }')
           export KEY_FPR
-          bash packaging/aarch64-snapshot.sh all /tmp/a64
-          bash packaging/build-aarch64.sh /tmp/a64 /tmp/pkgs
-          bash packaging/make-repo.sh /tmp/a64/repo/simurvan /tmp/pkgs/*.pkg.tar.zst
-          SIMURVAN_REPO=/tmp/a64/repo/simurvan bash packaging/aarch64-rootfs.sh /tmp/a64 /tmp/rootfs \
+          work=$(mktemp -d /tmp/a64.XXXXXXXX)
+          bash packaging/aarch64-snapshot.sh all "$work"
+          bash packaging/build-aarch64.sh "$work" "$work/pkgs"
+          bash packaging/make-repo.sh "$work/repo/simurvan" "$work"/pkgs/*.pkg.tar.zst
+          SIMURVAN_REPO="$work/repo/simurvan" bash packaging/aarch64-rootfs.sh "$work" /tmp/rootfs \
             base snapper btrfs-progs pacman-contrib fakeroot simurvan simurvan-keyring
       # What an installed aarch64 machine does: trust the repository key
       # (simurvan-keyring), let pacman-repo.sh write pacman.conf, and sync

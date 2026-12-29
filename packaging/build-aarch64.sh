@@ -6,8 +6,9 @@
 #   KEY_FPR=... packaging/build-aarch64.sh WORK OUT_DIR [--quickshell]
 #
 # WORK is the work directory of `aarch64-snapshot.sh all`, signed with
-# KEY_FPR (a throwaway key is enough: it only has to be trusted inside this
-# root). Needs root, an aarch64 host, pacstrap and arch-chroot
+# KEY_FPR, prepared as root in a protected directory (see packaging/README.md).
+# A throwaway key is enough: it only has to be trusted inside this
+# root. Needs root, an aarch64 host, pacstrap and arch-chroot
 # (arch-install-scripts). The checkout must have its whole history:
 # simurvan's version counts commits.
 
@@ -38,7 +39,12 @@ done
 [[ $(uname -m) == aarch64 ]] || die "run on an aarch64 host, not $(uname -m)"
 [[ -n ${KEY_FPR:-} ]] || die "KEY_FPR is not set"
 for t in pacstrap arch-chroot; do command -v "$t" >/dev/null || die "$t (arch-install-scripts) is missing"; done
-W=$(cd -- "$W" && pwd)
+# shellcheck source=aarch64-workspace.sh
+source "$HERE/aarch64-workspace.sh"
+W=$(aarch64_path "$W")
+[[ $W != / ]] || die "WORK cannot be /"
+aarch64_check_dir "$W"
+umask 022
 [[ -f $W/locked ]] || die "$W is not a copy made from the lock (aarch64-snapshot.sh all)"
 [[ $(git -C "$ROOT" rev-parse --is-shallow-repository) == false ]] ||
     die "the checkout is shallow: simurvan's version counts commits (packaging/fetch-history.sh after the checkout)"

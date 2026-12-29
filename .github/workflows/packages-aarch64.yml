@@ -94,7 +94,9 @@ jobs:
           gpg --batch --quick-gen-key --passphrase '' 'throwaway <build@simurvan.invalid>' ed25519 sign never
           KEY_FPR=$(gpg --with-colons --list-keys build@simurvan.invalid | awk -F: '/^fpr/ { print $10; exit }')
           echo "BUILD_KEY_FPR=$KEY_FPR" >>"$GITHUB_ENV"
-          KEY_FPR=$KEY_FPR bash packaging/aarch64-snapshot.sh all /tmp/a64
+          work=$(mktemp -d /tmp/a64.XXXXXXXX)
+          echo "AARCH64_WORK=$work" >>"$GITHUB_ENV"
+          KEY_FPR=$KEY_FPR bash packaging/aarch64-snapshot.sh all "$work"
       # Quickshell takes long to build and a rebuild is never the same
       # bytes: build it only when its version is not in testing-aarch64.
       - name: Build
@@ -108,7 +110,7 @@ jobs:
             echo "quickshell $v is published for aarch64; not rebuilt"
             extra=
           fi
-          GNUPGHOME=/tmp/gnupg-build KEY_FPR=$BUILD_KEY_FPR bash packaging/build-aarch64.sh /tmp/a64 out $extra
+          GNUPGHOME=/tmp/gnupg-build KEY_FPR=$BUILD_KEY_FPR bash packaging/build-aarch64.sh "$AARCH64_WORK" out $extra
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: packages-aarch64

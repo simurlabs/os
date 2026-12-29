@@ -35,6 +35,10 @@ the E2E workflow builds it; the guest installs the desktop from the
 published `[simurvan]`, `[simurvan-core]` and `[simurvan-extra]` (ADR 0018),
 so it needs network.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:9a7875e92e2616fafa58b5cbc17cf5c9e8ebc3b8d6cf658b91875c8aee07714c -->
+
 ```sh
 # apt-based arm64 host, as root (Arch's pacman and makepkg from its
 # pacman-package-manager and makepkg packages):
@@ -43,15 +47,18 @@ apt install qemu-system-arm btrfs-progs dosfstools mtools linux-image-arm64 \
 export GNUPGHOME=$(mktemp -d)   # a throwaway key: pacstrap wants the copy signed
 gpg --batch --quick-gen-key --passphrase '' 'throwaway <shot@simurvan.invalid>' ed25519 sign never
 export KEY_FPR=$(gpg --with-colons --list-keys shot@simurvan.invalid | awk -F: '/^fpr/ { print $10; exit }')
-bash packaging/aarch64-snapshot.sh all /tmp/a64
-bash packaging/build-aarch64.sh /tmp/a64 /tmp/pkgs
-bash packaging/make-repo.sh /tmp/a64/repo/simurvan /tmp/pkgs/*.pkg.tar.zst
-SIMURVAN_REPO=/tmp/a64/repo/simurvan bash packaging/aarch64-rootfs.sh /tmp/a64 "$PWD/rootfs" \
+work=$(mktemp -d /tmp/a64.XXXXXXXX)
+bash packaging/aarch64-snapshot.sh all "$work"
+bash packaging/build-aarch64.sh "$work" "$work/pkgs"
+bash packaging/make-repo.sh "$work/repo/simurvan" "$work"/pkgs/*.pkg.tar.zst
+SIMURVAN_REPO="$work/repo/simurvan" bash packaging/aarch64-rootfs.sh "$work" "$work/rootfs" \
   base snapper btrfs-progs pacman-contrib fakeroot simurvan simurvan-keyring
 cargo build --release -p simurvan-cli
-tests/e2e/run-aarch64.sh "$PWD/rootfs" target/release/simurvan /tmp/e2e
-tests/e2e/screenshot-aarch64.sh "$PWD/rootfs" target/release/simurvan /tmp/shot
+tests/e2e/run-aarch64.sh "$work/rootfs" target/release/simurvan /tmp/e2e
+tests/e2e/screenshot-aarch64.sh "$work/rootfs" target/release/simurvan /tmp/shot
 ```
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Never run the guest scripts on a real machine.
 

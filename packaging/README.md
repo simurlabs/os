@@ -31,6 +31,19 @@
 | `packaging/hardware-coverage.sh [OUT]` | the hardware coverage data (ADR 0044): the snapshot's `linux` and firmware read from the archive into `hardware-coverage/linux.tsv` (PCI ids and firmware packages of the drivers in `hardware-coverage/scope.conf`, NVIDIA's README ids); `hardware-coverage/coverage.toml` decides each driver; the Move snapshot workflow runs it; `tests/hardware_coverage_test.sh` and the `hardware_coverage` unit tests check it |
 | `tests/package_test.sh` | builds, installs, checks and removes the package (CI, Arch container) |
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:0f250ef40198ea4408c49751e41aa365570f4515c8846c144d35eec89f99a0d5 -->
+
+For a local aarch64 build, create a fresh workspace as root (for example,
+`mktemp -d /tmp/a64.XXXXXXXX`) and use it for both `aarch64-snapshot.sh all`
+and `build-aarch64.sh`. The privileged scripts require root ownership and
+reject directories writable by other users. A root-owned sticky parent such
+as `/tmp` is allowed. For `aarch64-rootfs.sh`, give a new destination under a
+protected parent and keep optional `SIMURVAN_REPO` files under root control.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 Installed paths (ADR 0028): everything Simurvan owns is under
 `/usr/share/simurvan/`, by purpose: `bin/` (greeter, session, text-session, firstboot,
 setup-user, console-font, pacman-fetch, pacman-repo, apps-online, open-app; mode 755), `config/`

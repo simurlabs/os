@@ -6,7 +6,8 @@
 #   KEY_FPR=... [SIMURVAN_REPO=DIR] packaging/aarch64-rootfs.sh WORK ROOTFS PACKAGE...
 #
 # WORK is the work directory of packaging/aarch64-snapshot.sh after
-# `repos`; the public key KEY_FPR must be in gpg's keyring (GNUPGHOME).
+# `repos`, prepared as root in a protected directory. ROOTFS must be new.
+# The public key KEY_FPR must be in gpg's keyring (GNUPGHOME).
 # SIMURVAN_REPO is a directory holding a [simurvan] repository built for
 # aarch64 (packaging/build-aarch64.sh, then make-repo.sh), signed with the
 # same key; pacstrap then reads it before the copy (ADR 0018, step 5).
@@ -27,19 +28,32 @@ shift 2
 ((EUID == 0)) || die "run as root"
 [[ -n ${KEY_FPR:-} ]] || die "KEY_FPR is not set"
 command -v pacstrap >/dev/null || die "pacstrap (arch-install-scripts) is missing"
-W=$(cd -- "$W" && pwd)
+HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=aarch64-workspace.sh
+source "$HERE/aarch64-workspace.sh"
+W=$(aarch64_path "$W")
+[[ $W != / ]] || die "WORK cannot be /"
+aarch64_check_dir "$W"
+aarch64_check_repo "$W/repo"
 for r in core extra; do
     [[ -f $W/repo/$r/simurvan-$r.db.tar.gz.sig ]] || die "no signed simurvan-$r in $W (run aarch64-snapshot.sh repos)"
 done
 own=''
 if [[ -n ${SIMURVAN_REPO:-} ]]; then
-    own=$(cd -- "$SIMURVAN_REPO" && pwd) || die "no directory $SIMURVAN_REPO"
+    own=$(aarch64_path "$SIMURVAN_REPO")
+    [[ $own != / ]] || die "SIMURVAN_REPO cannot be /"
+    aarch64_check_repo "$own"
     [[ -f $own/simurvan.db.tar.gz.sig ]] || die "no signed simurvan database in $own (make-repo.sh)"
 fi
 
+ROOTFS=$(aarch64_path "$ROOTFS")
+aarch64_check_dir "${ROOTFS%/*}" parent
+umask 022
+mkdir -- "$ROOTFS" || die "ROOTFS must be a new directory: $ROOTFS"
+
 c=$W/client
 rm -rf -- "$c"
-mkdir -p -- "$c/cache" "$ROOTFS"
+mkdir -p -- "$c/cache"
 # pacman's own keyring for this install: our key and nothing else.
 pacman-key --gpgdir "$c/gnupg" --init >/dev/null 2>&1
 gpg --batch --armor --export "$KEY_FPR" >"$c/key.asc"
