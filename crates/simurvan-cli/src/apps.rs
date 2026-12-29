@@ -1173,6 +1173,25 @@ mod tests {
     }
 
     #[test]
+    fn under_the_lock_each_requested_vendor_app_is_made_unless_its_pin_is_there() {
+        let c = Catalog::parse(CATALOG).expect("apps.json");
+        let pin = c.find("lm-studio").unwrap().vendor.as_ref().unwrap().version.clone();
+        let at = |v: &str| -> BTreeMap<String, String> {
+            [("simurvan-vendor-lm-studio".to_owned(), v.to_owned())]
+                .into_iter()
+                .collect()
+        };
+        let want = ids(&["lm-studio", "codex"]);
+        // Removed since the plan was made: made again.
+        assert_eq!(vendor_to_make(&c, &want, &BTreeMap::new()), ids(&["lm-studio"]));
+        assert_eq!(vendor_to_make(&c, &want, &at("0.1-1")), ids(&["lm-studio"]));
+        assert_eq!(
+            vendor_to_make(&c, &want, &at(&format!("{pin}-1"))),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
     fn remove_keeps_what_another_installed_app_or_the_base_set_has() {
         let c = Catalog::parse(CATALOG).expect("apps.json");
         // Rust and C/C++ both have LLDB: removing Rust keeps it.

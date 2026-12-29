@@ -2330,6 +2330,14 @@ Installed Size  : 2.00 MiB
                 .any(|r| r.name == "squashfs-tools" && r.curated.is_empty()),
             "{rows:?}"
         );
+        // Its unpacking tool removed since: LM Studio is still there.
+        l.remove("squashfs-tools");
+        let rows = mine(&l, &BTreeSet::new(), &c);
+        let lms = rows
+            .iter()
+            .find(|r| r.curated == "lm-studio")
+            .expect("still listed");
+        assert_eq!(lms.size, said(1024));
     }
 
     /// Answers each program line from its table; records them.
