@@ -159,9 +159,11 @@ check "the menu names no Limine version: the branding is set, empty (ADR 0176)" 
 check "the menu is the boot screen's night" grep -qx 'backdrop: 1A1D24' "$c"
 # The ISO E2E adds its options to the Simurvan entry in the ESP
 # (tests/e2e/iso-esp.sh); here on the image itself.
-check "esp_add_options edits the Simurvan entry" esp_add_options "$d/efiboot.img" "script=http://x/live.sh console=ttyS0,115200"
+digest=$(printf 'fixture bytes' | sha256sum)
+digest=${digest%% *}
+check "esp_add_options edits the Simurvan entry" esp_add_options "$d/efiboot.img" "script=http://x/live.sh script_sha256=$digest console=ttyS0,115200"
 mtype -i "$d/efiboot.img" ::/EFI/BOOT/limine.conf >"$tmp/edited"
-check "…its cmdline ends with the test's words" grep -qx '    cmdline: archisobasedir=arch .* vt.default_blu=36 script=http://x/live.sh console=ttyS0,115200' "$tmp/edited"
+check "…its cmdline ends with the test's words" grep -qx "    cmdline: archisobasedir=arch .* vt.default_blu=36 script=http://x/live.sh script_sha256=$digest console=ttyS0,115200" "$tmp/edited"
 check "…and the speech entry is untouched" test "$(grep -c 'script=' "$tmp/edited")" -eq 1
 check "…nothing else changed" bash -c "diff '$c' '$tmp/edited' | grep -c '^[<>]' | grep -qx 2"
 eb2=$(limine_b2 "$tmp/edited")

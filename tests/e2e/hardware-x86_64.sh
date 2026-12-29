@@ -148,7 +148,7 @@ vm install "$TIMEOUT" "$WORK/live.tar" -cdrom "$ISO" \
     -netdev user,id=n0 -device virtio-net-pci,netdev=n0,addr=02.0,romfile= \
     -kernel "$WORK/iso/arch/boot/x86_64/vmlinuz-linux" \
     -initrd "$WORK/iso/arch/boot/x86_64/initramfs-linux.img" \
-    -append "archisobasedir=arch archisolabel=$label script=http://10.0.2.2:8000/live.sh console=ttyS0,115200"
+    -append "archisobasedir=arch archisolabel=$label $E2E_SCRIPT_ARGS console=ttyS0,115200"
 grep -a 'HW-E2E' "$WORK/install.log" || true
 
 # What came back. No facts from the live system means the VM never came up

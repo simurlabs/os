@@ -185,7 +185,7 @@ vm install -device usb-ehci,id=ehci \
     -device usb-storage,bus=ehci.0,drive=stick,removable=on \
     -kernel "$WORK/iso/arch/boot/x86_64/vmlinuz-linux" \
     -initrd "$WORK/iso/arch/boot/x86_64/initramfs-linux.img" \
-    -append "archisobasedir=arch archisolabel=$label script=http://10.0.2.2:8000/live.sh console=ttyS0,115200"
+    -append "archisobasedir=arch archisolabel=$label $E2E_SCRIPT_ARGS console=ttyS0,115200"
 grep -a 'DUAL-E2E' "$WORK/install.log" || true
 grep -aq 'DUAL-E2E: INSTALL-DONE' "$WORK/install.log" || die "the install did not finish"
 ! grep -aq 'DUAL-E2E: FAIL' "$WORK/install.log" || die "a check on the live ISO failed"

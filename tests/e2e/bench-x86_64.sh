@@ -97,7 +97,7 @@ install_side() { # install_side NAME ISO
     vm "$name" "$WORK/$name-install.log" "$INSTALL_TIMEOUT" -cdrom "$iso" \
         -kernel "$WORK/iso/arch/boot/x86_64/vmlinuz-linux" \
         -initrd "$WORK/iso/arch/boot/x86_64/initramfs-linux.img" \
-        -append "archisobasedir=arch archisolabel=$label script=http://10.0.2.2:8000/live.sh console=ttyS0,115200"
+        -append "archisobasedir=arch archisolabel=$label $E2E_SCRIPT_ARGS console=ttyS0,115200"
     rm -rf -- "$WORK/iso"
     grep -a 'BENCH-E2E' "$WORK/$name-install.log" || true
     grep -aq 'BENCH-E2E: INSTALL-DONE' "$WORK/$name-install.log" || die "$name: the install did not finish"

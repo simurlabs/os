@@ -201,7 +201,7 @@ say "installing from the ISO (serial log: $WORK/install.log)"
 # and a serial console in its default entry's options, in the ESP;
 # everything else is the ISO's.
 cp -- "$ISO" "$WORK/under-test.iso"
-esp_add_options "$WORK/under-test.iso" "script=http://10.0.2.2:8000/live.sh console=ttyS0,115200" ||
+esp_add_options "$WORK/under-test.iso" "$E2E_SCRIPT_ARGS console=ttyS0,115200" ||
     die "cannot prepare the ISO's entry"
 # ADR 0027 decision 2: the installer's events come out on a virtio-serial
 # port; the test decides on them (tests/e2e/check_events.py).

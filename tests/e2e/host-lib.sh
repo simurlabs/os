@@ -13,7 +13,8 @@
 #                               before the limit stops the VM (e2e_wait)
 #   e2e_serve DIR LOG           the guest's files over HTTP on port 8000;
 #                               returns once the server answers, so no boot
-#                               starts before it (stopped at exit)
+#                               starts before it (stopped at exit); sets
+#                               E2E_SCRIPT_ARGS with the URL and digest
 #   e2e_time_limit NAME RC LIMIT VAR [LOG]
 #                               after `timeout LIMIT qemu…` ended with RC:
 #                               when the limit stopped the VM, say so on the
@@ -61,7 +62,10 @@ e2e_live_script() {
 }
 
 e2e_serve() {
-    local dir=$1 log=$2 _
+    local dir=$1 log=$2 digest _
+    digest=$(sha256sum <"$dir/live.sh") || return 1
+    # shellcheck disable=SC2034 # Read by the runners that source this library.
+    E2E_SCRIPT_ARGS="script=http://10.0.2.2:8000/live.sh script_sha256=${digest%% *}"
     python3 -m http.server 8000 --bind 127.0.0.1 --directory "$dir" >"$log" 2>&1 &
     E2E_HTTP_PID=$!
     trap 'kill "$E2E_HTTP_PID" 2>/dev/null || true' EXIT

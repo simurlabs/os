@@ -71,7 +71,7 @@ run() {
 }
 asked() { local n=0; [[ -e $work/asked ]] && n=$(wc -l <"$work/asked"); ((n == $1)); }
 
-U=http://10.0.2.2:8000/live.sh
+U=https://10.0.2.2:8000/live.sh
 # Each run starts a new boot (no script fetched yet) unless it says not.
 new_boot() { rm -f -- "$work/startup"; }
 run "quiet splash" 0
@@ -152,6 +152,16 @@ new_boot
 run "script=$work/missing.sh"
 check "a path that is not there: said" has "$work/out" "FAILED: cannot read $work/missing.sh"
 
+for scheme in http ftp tftp; do
+    new_boot
+    run "script=$scheme://10.0.2.2:8000/live.sh" 0
+    check "$scheme without a digest does not make a request" asked 0
+    check "…explains why" has "$work/out" "cleartext startup scripts require script_sha256"
+done
+run "script=$U script_sha256=invalid" 0
+check "a malformed digest is rejected before fetching" asked 0
+check "…explains why" has "$work/out" "invalid script_sha256"
+
 # With real curl and a real server that starts late (the runner's server
 # not up when the guest first asks).
 if command -v curl >/dev/null && command -v python3 >/dev/null; then
@@ -160,13 +170,25 @@ if command -v curl >/dev/null && command -v python3 >/dev/null; then
     printf '#!/usr/bin/env bash\necho REAL-RAN\n' >"$work/www/live.sh"
     (sleep 2; exec python3 -m http.server "$port" --bind 127.0.0.1 --directory "$work/www") >/dev/null 2>&1 &
     http_pid=$!
-    printf 'script=http://127.0.0.1:%s/live.sh\n' "$port" >"$work/cmdline"
-    rm -f -- "$work/startup"
+    url="http://127.0.0.1:$port/live.sh"
+    digest=$(sha256sum <"$work/www/live.sh")
+    printf 'script=%s script_sha256=%s\n' "$url" "${digest%% *}" >"$work/cmdline"
+    new_boot
     WORK=$work PATH=$work/bin-real:$PATH SIMURVAN_CMDLINE=$work/cmdline SIMURVAN_DEV=$work/dev \
         SIMURVAN_SCRIPT_DEST=$work/startup SIMURVAN_SCRIPT_TRIES=20 SIMURVAN_SCRIPT_PAUSE=0.5 \
         SIMURVAN_ONLINE_WAIT=0 bash "$AS" >"$work/out" 2>&1
     check "real curl, a server that starts late: refused tries logged" has "$work/out" "failed: curl 7"
-    check "…then the script ran" has "$work/out" "REAL-RAN"
+    check "…the script with a matching digest ran" has "$work/out" "REAL-RAN"
+
+    printf 'script=%s script_sha256=%064d\n' "$url" 0 >"$work/cmdline"
+    new_boot
+    st=0
+    SIMURVAN_CMDLINE=$work/cmdline SIMURVAN_DEV=$work/dev SIMURVAN_SCRIPT_DEST=$work/startup \
+        SIMURVAN_SCRIPT_TRIES=1 SIMURVAN_ONLINE_WAIT=0 bash "$AS" >"$work/out" 2>&1 || st=$?
+    check "a wrong digest returns failure" test "$st" -ne 0
+    check "…reports verification failure" has "$work/out" "could not verify script_sha256"
+    check "…leaves no script behind" test ! -e "$work/startup"
+    check "…and the script did not run" hasnt "$work/out" "REAL-RAN"
     kill "$http_pid" 2>/dev/null
     wait "$http_pid" 2>/dev/null
     http_pid=''

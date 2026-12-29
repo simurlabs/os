@@ -95,7 +95,7 @@ vm() { # vm NAME FIRMWARE_CODE VARS KERNEL MEDIUM [qemu args...]
         -cdrom "$medium" \
         -kernel "$kernel" \
         -initrd "$WORK/iso/arch/boot/x86_64/initramfs-linux.img" \
-        -append "archisobasedir=arch archisolabel=$label script=http://10.0.2.2:8000/live.sh console=ttyS0,115200" \
+        -append "archisobasedir=arch archisolabel=$label $E2E_SCRIPT_ARGS console=ttyS0,115200" \
         -netdev user,id=n0 -device virtio-net-pci,netdev=n0,romfile= \
         -display none -serial "file:$log" -no-reboot "$@" || rc=$?
     wait "$shooter" 2>/dev/null || true

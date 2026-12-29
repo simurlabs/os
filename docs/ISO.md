@@ -125,6 +125,20 @@ Unattended: `simurvan-install --answers FILE`, where FILE has `DISK=`,
 `DISK` (the typed confirmation). Values are read literally, never run. The
 x86_64 end-to-end test installs this way (tests/e2e/iso-x86_64.sh).
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e8f3b9abfe9951e7d4d55c0d44a415017e08785b0a6aecc22d6a29983565c24c -->
+
+The live ISO can run a startup script as root through the `script=` kernel
+parameter. Use a local path or an HTTPS URL with a certificate trusted by the
+live ISO. HTTPS URLs only follow HTTPS redirects. For HTTP, FTP, or TFTP, also
+set `script_sha256=<64 hex digits>` on the trusted kernel command line. Compute
+the digest with `sha256sum` from a trusted copy of the script. The ISO checks
+that the download matches before it runs. You can also supply a digest for
+HTTPS.
+
+<!-- /coderabbit-ai-generated:v1 -->
+
 ## What to check after install
 
 | Check | Expected |

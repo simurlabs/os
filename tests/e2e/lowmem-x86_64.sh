@@ -55,7 +55,7 @@ e2e_serve "$WORK/www" "$WORK/http.log" || die "no HTTP server for the guest"
 # One copy of the ISO with script= in its Simurvan entry: Limine, the
 # kernel and the initramfs are the ISO's own, loaded by the firmware.
 cp -- "$ISO" "$WORK/lowmem.iso"
-esp_add_options "$WORK/lowmem.iso" "script=http://10.0.2.2:8000/live.sh" ||
+esp_add_options "$WORK/lowmem.iso" "$E2E_SCRIPT_ARGS" ||
     die "cannot prepare the ISO's entry"
 
 # refused EVENTS: the installer's refusal naming the memory, as JSON.

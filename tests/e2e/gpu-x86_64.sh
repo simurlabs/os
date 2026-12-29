@@ -187,7 +187,7 @@ say "installing once for ${CASES[*]} (serial log: $WORK/install.log)"
 vm install "$base" "$WORK/base-vars.fd" "$TIMEOUT" -cdrom "$ISO" \
     -kernel "$WORK/iso/arch/boot/x86_64/vmlinuz-linux" \
     -initrd "$WORK/iso/arch/boot/x86_64/initramfs-linux.img" \
-    -append "archisobasedir=arch archisolabel=$label script=http://10.0.2.2:8000/live.sh console=ttyS0,115200"
+    -append "archisobasedir=arch archisolabel=$label $E2E_SCRIPT_ARGS console=ttyS0,115200"
 grep -a 'GPU-E2E' "$WORK/install.log" || true
 grep -aq 'GPU-E2E: INSTALL-DONE' "$WORK/install.log" || die "the install did not finish"
 ! grep -aq 'GPU-E2E: FAIL' "$WORK/install.log" || die "a step on the live ISO failed"

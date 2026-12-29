@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # The script= boot parameter: fetch that script (a URL or a path) and run
-# it, once, on the first console. Simurvan's own (it replaces the releng
+# it, once, on the first console. A cleartext URL requires script_sha256=
+# with the SHA-256 of the expected file, supplied on the same trusted
+# kernel command line. HTTPS can also be pinned this way. Simurvan's own (it replaces the releng
 # profile's file of this name), for one reason: a download must not fail
 # in silence. releng's version runs curl in a transient unit after
 # network-online.target with -s: a refused connection is retried, but a
@@ -35,14 +37,14 @@ devdir=${SIMURVAN_DEV:-/dev}
 serial_retries=${SIMURVAN_SERIAL_RETRIES:-5}
 serial_pause=${SIMURVAN_SERIAL_PAUSE:-0.2}
 
-# The value of script= on the kernel's command line (the last one wins,
-# as with other parameters).
-script_param() {
-    local word value='' words=()
+# The last occurrence of the parameter wins.
+boot_param() {
+    local key=$1 word value words=()
     read -r -a words 2>/dev/null <"$cmdline"
     for word in "${words[@]}"; do
-        [[ $word == script=* ]] && value=${word#script=}
+        [[ $word == "$key="* ]] && value=${word#*=}
     done
+    [[ -v value ]] || return 1
     printf '%s' "$value"
 }
 
@@ -92,7 +94,8 @@ net_state() {
 }
 
 download() {
-    local url=$1 n rc err
+    local url=$1 protocols=${1%%:*} n rc err
+    [[ $protocols == https ]] || protocols+=,https
     # Nothing else in the live system pulls network-online.target in, so
     # it is started here (as releng's transient unit does with Wants=):
     # that waits for systemd-networkd-wait-online, which ends when a link
@@ -105,7 +108,8 @@ download() {
     fi
     log "downloading $url"
     for ((n = 1; n <= tries; n++)); do
-        err=$(curl -fsS -L --connect-timeout 5 --max-time 120 -o "$dest" "$url" 2>&1) && return 0
+        err=$(curl -q -fgsSL --proto "=$protocols" --proto-redir "=$protocols" \
+            --connect-timeout 5 --max-time 120 -o "$dest" -- "$url" 2>&1) && return 0
         rc=$?
         log "try $n of $tries failed: curl $rc: ${err:-no message} ($(net_state))"
         # The server answered with an error (404, 500): no network
@@ -117,15 +121,30 @@ download() {
 }
 
 main() {
-    local script
-    script=$(script_param)
+    local script digest actual
+    script=$(boot_param script) || return 0
     [[ -n $script ]] || return 0
     # Once per boot: a second login on tty1 does not run it again.
     [[ -e $dest ]] && return 0
     if [[ $script =~ ^(http|https|ftp|tftp):// ]]; then
+        if digest=$(boot_param script_sha256); then
+            if [[ ! $digest =~ ^[0-9a-fA-F]{64}$ ]]; then
+                log "FAILED: invalid script_sha256; nothing was run"
+                return 1
+            fi
+        elif [[ $script != https://* ]]; then
+            log "FAILED: cleartext startup scripts require script_sha256; nothing was run"
+            return 1
+        fi
         if ! download "$script"; then
             rm -f -- "$dest"
             log "FAILED: could not download $script; nothing was run"
+            return 1
+        fi
+        if [[ -n $digest ]] &&
+            { ! actual=$(sha256sum <"$dest") || [[ ${actual%% *} != "${digest,,}" ]]; }; then
+            rm -f -- "$dest"
+            log "FAILED: could not verify script_sha256 for $script; nothing was run"
             return 1
         fi
     elif ! cp -- "$script" "$dest" 2>/dev/null; then
