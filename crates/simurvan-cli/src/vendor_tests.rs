@@ -556,8 +556,8 @@ fn the_private_id_is_no_accounts() {
         let _ = writeln!(passwd, "x{u}:x:{u}:{u}::/:/usr/bin/nologin");
     }
     std::fs::write(tmp.path().join("etc/passwd"), &passwd).unwrap();
-    assert!(!id_taken(tmp.path(), PRIVATE_IDS.0 + 4));
-    assert!(id_taken(tmp.path(), PRIVATE_IDS.0 + 1));
+    assert!(!id_taken(tmp.path(), PRIVATE_IDS.0 + 4).unwrap());
+    assert!(id_taken(tmp.path(), PRIVATE_IDS.0 + 1).unwrap());
     // Nor one delegated to an account as a subordinate ID (subuid(5),
     // subgid(5)), which it could map into a user namespace.
     let first = PRIVATE_IDS.0 + 1000;
@@ -566,16 +566,30 @@ fn the_private_id_is_no_accounts() {
         format!("saman:100000:65536\nbuilder:{first}:65536\n"),
     )
     .unwrap();
-    assert!(id_taken(tmp.path(), first));
-    assert!(id_taken(tmp.path(), first + 65535));
-    assert!(!id_taken(tmp.path(), first + 65536));
-    assert!(!id_taken(tmp.path(), first - 1));
+    assert!(id_taken(tmp.path(), first).unwrap());
+    assert!(id_taken(tmp.path(), first + 65535).unwrap());
+    assert!(!id_taken(tmp.path(), first + 65536).unwrap());
+    assert!(!id_taken(tmp.path(), first - 1).unwrap());
     std::fs::write(
         tmp.path().join("etc/subgid"),
         format!("1000:{}:10\n", first + 70000),
     )
     .unwrap();
-    assert!(id_taken(tmp.path(), first + 70005));
+    assert!(id_taken(tmp.path(), first + 70005).unwrap());
+    // A line that is not UTF-8 does not hide a later range or account.
+    let mut bytes = b"# caf\xe9 \xff\n".to_vec();
+    bytes.extend_from_slice(format!("late:{}:5\n", first + 90000).as_bytes());
+    std::fs::write(tmp.path().join("etc/subuid"), &bytes).unwrap();
+    assert!(id_taken(tmp.path(), first + 90002).unwrap());
+    let mut bytes = b"caf\xe9:x:1:1::/:/bin/false\n".to_vec();
+    bytes.extend_from_slice(format!("late:x:{0}:{0}::/:/bin/false\n", first + 95000).as_bytes());
+    std::fs::write(tmp.path().join("etc/passwd"), &bytes).unwrap();
+    assert!(id_taken(tmp.path(), first + 95000).unwrap());
+    // A database that is there but cannot be read: an error, never "free".
+    std::fs::remove_file(tmp.path().join("etc/subgid")).unwrap();
+    std::fs::create_dir(tmp.path().join("etc/subgid")).unwrap();
+    assert!(id_taken(tmp.path(), first + 99999).unwrap_err().contains("subgid"));
+    assert!(private_id(tmp.path()).unwrap_err().contains("nothing was installed"));
 }
 
 #[test]
