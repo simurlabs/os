@@ -126,8 +126,8 @@ FocusScope {
         if (apps.some(a => (a.needs || []).indexOf("drivers32") >= 0)) {
             if (Installs.multilibOff)
                 out.push({ kind: "note", text: "These need 32-bit packages, which are off here: Packages turns them on" });
-            else if (root.graphics32 !== "")
-                out.push({ kind: "note", text: "The first game also adds 32-bit graphics drivers for your " + root.graphics32 });
+            else if (Installs.drivers32 && Installs.drivers32.packages && Installs.drivers32.packages.length > 0)
+                out.push({ kind: "note", text: "The first game also adds 32-bit graphics drivers" + (root.graphics32 !== "" ? " for your " + root.graphics32 : "") });
         }
         let group = "";
         for (const a of apps) {

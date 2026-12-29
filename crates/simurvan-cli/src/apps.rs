@@ -66,16 +66,46 @@ impl App {
         self.arch.is_empty() || self.arch.iter().any(|a| a == arch.name())
     }
 
-    /// Whether it takes a [multilib] package: drivers32, or a lib32 one.
+    /// Whether it takes a [multilib] package: a need (drivers32, vulkan32),
+    /// or a lib32 package.
     fn runs_32_bit(&self) -> bool {
-        self.needs.iter().any(|n| n == DRIVERS32)
-            || self.packages.iter().any(|p| p.starts_with("lib32-"))
+        !self.needs.is_empty() || self.packages.iter().any(|p| p.starts_with("lib32-"))
     }
 }
 
 /// The one need there is: the 32-bit graphics drivers a 32-bit game, or
 /// a program run through Wine or Proton, draws with.
 pub const DRIVERS32: &str = "drivers32";
+/// The other: the machine's own 32-bit Vulkan driver, for a package that
+/// needs lib32-vulkan-driver (Steam). It is there already or added with
+/// drivers32; where neither, adding is refused, so pacman never picks a
+/// provider of lib32-vulkan-driver (ADR 0365).
+pub const VULKAN32: &str = "vulkan32";
+
+/// The 32-bit Vulkan drivers a machine may have as its own.
+fn is_vulkan32(p: &str) -> bool {
+    p == "lib32-nvidia-utils" || (p.starts_with("lib32-vulkan-") && p != "lib32-vulkan-icd-loader")
+}
+
+/// Why `app`, needing vulkan32, cannot be added where `have` is installed
+/// and `adding` comes with it; None when it can.
+fn vulkan32_refusal(app: &App, have: &BTreeSet<String>, adding: &[String]) -> Option<String> {
+    if !app.needs.iter().any(|n| n == VULKAN32) || have.iter().chain(adding).any(|p| is_vulkan32(p))
+    {
+        return None;
+    }
+    Some(if have.contains("nvidia-580xx-utils") {
+        format!(
+            "{} needs a 32-bit Vulkan driver, and the NVIDIA 580 driver has no 32-bit part in Simurvan yet",
+            app.title
+        )
+    } else {
+        format!(
+            "{} needs a 32-bit Vulkan driver, and this machine has no Vulkan driver of its own with a 32-bit part",
+            app.title
+        )
+    })
+}
 
 /// Each 64-bit driver a machine may have, its 32-bit counterpart, and the
 /// graphics it is for as the page names them ("" for Mesa's OpenGL, which
@@ -183,7 +213,7 @@ impl Catalog {
             if !valid_icon(&a.icon) {
                 return Err(format!("apps.json: {}: \"{}\" is no icon", a.id, a.icon));
             }
-            if let Some(n) = a.needs.iter().find(|n| *n != DRIVERS32) {
+            if let Some(n) = a.needs.iter().find(|n| *n != DRIVERS32 && *n != VULKAN32) {
                 return Err(format!("apps.json: {}: \"{n}\" is no need", a.id));
             }
             if let Some(x) = a
@@ -281,6 +311,11 @@ pub fn plan_add(
         .any(|a| a.needs.iter().any(|n| n == DRIVERS32))
     {
         install.extend(drivers32(have).packages);
+    }
+    for a in &wanted {
+        if let Some(why) = vulkan32_refusal(a, have, &install) {
+            return Err(why);
+        }
     }
     for a in wanted {
         docker |= a.packages.iter().any(|p| p == "docker");

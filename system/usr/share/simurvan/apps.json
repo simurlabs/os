@@ -496,7 +496,8 @@
    "section": "games",
    "about": "Valve's store and launcher, with Proton for games made for other systems",
    "needs": [
-    "drivers32"
+    "drivers32",
+    "vulkan32"
    ],
    "arch": [
     "x86_64"
@@ -547,7 +548,8 @@
    "section": "games",
    "about": "Minecraft: Java Edition, with mods and instances",
    "packages": [
-    "prismlauncher"
+    "prismlauncher",
+    "qt6ct"
    ]
   },
   {
@@ -569,7 +571,8 @@
     "libretro-mupen64plus-next",
     "libretro-flycast",
     "libretro-ppsspp",
-    "libretro-desmume"
+    "libretro-desmume",
+    "qt6ct"
    ]
   },
   {
@@ -580,7 +583,8 @@
    "section": "games",
    "about": "GameCube and Wii",
    "packages": [
-    "dolphin-emu"
+    "dolphin-emu",
+    "qt6ct"
    ]
   },
   {
@@ -694,7 +698,8 @@
    "section": "games",
    "about": "Settings for MangoHud and vkBasalt",
    "packages": [
-    "goverlay"
+    "goverlay",
+    "qt6ct"
    ]
   }
  ]

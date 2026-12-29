@@ -120,6 +120,21 @@ one line.
   8.3.6 and 8.3.7); the test measures such paths against their known
   boxes. No shipped mark changes.
 
+- **Steam takes the machine's own 32-bit Vulkan driver.** Steam needs
+  `lib32-vulkan-driver`, which `lib32-mesa` does not provide. A second
+  need, `vulkan32`, says so: adding Steam needs a 32-bit Vulkan driver
+  there already (`lib32-vulkan-*`, `lib32-nvidia-utils`) or added with
+  drivers32; where there is none (the NVIDIA 580 driver, whose 32-bit
+  part is not built yet, or a machine with no Vulkan driver of its own),
+  `simurvan apps add` refuses with that reason, which the page shows,
+  and pacman never picks a provider. Wine, Lutris and Heroic need no
+  Vulkan driver and are still added there.
+- **The drivers line shows whenever a driver is added**, naming the
+  graphics when there are any (lib32-mesa alone names none).
+- **Games' Qt 6 apps bring qt6ct** (ADR 0237): Prism Launcher, RetroArch,
+  Dolphin, and GOverlay (qt6pas). mGBA is Qt 5, which qt6ct does not
+  theme, so it brings none.
+
 ## Consequences
 
 - Every list row is shorter (48 px, was 60), so a section shows more at

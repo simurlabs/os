@@ -10,6 +10,7 @@ versioning: [SemVer](https://semver.org).
 - Every app in Install now shows its own mark in one colour, and every row is one line: the mark, the name and Install or ✓ Installed. An installed app is removed from Installed by you.
 - Heroic is built by Simurvan from its pinned release and signed into Simurvan's own repository.
 - Steam, Heroic, Lutris, Wine, MangoHud and GameMode are offered on x86_64 machines only, since they need 32-bit packages that ARM machines do not have.
+- Steam installs with your graphics' own 32-bit Vulkan driver; on the older NVIDIA 580 driver, whose 32-bit part is not available yet, Install says so instead of guessing a driver. Prism Launcher, RetroArch, Dolphin and GOverlay follow the theme like the other Qt apps.
 
 ### Added (every package in Install, and yay for the terminal; ADR 0362)
 - The Install page has a new Packages section, after a gap below the app sections: every package of the official repositories, A to Z, each with one package icon, its name and Install or ✓ Installed. The search field says how many there are ("Search 15,849 packages"), and installing still shows what comes with a package first. On a machine with 32-bit packages turned off, a switch at the top turns them on.
