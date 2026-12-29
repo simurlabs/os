@@ -29,18 +29,143 @@ pub struct Section {
     pub id: String,
     pub title: String,
     pub icon: String,
+    /// Shown after a gap below the sections before it (Games, ADR 0365).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub apart: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct App {
     pub id: String,
     pub title: String,
-    /// The letters on its tile when its name's do not say it (C++, JS).
+    /// Its one-colour mark on the page (ADR 0365): "mark:<slug>" (Simple
+    /// Icons), "symbolic:<app>" (the app's own symbolic icon),
+    /// "glyph:<name>" (drawn for Simurvan), each a path in the shell's
+    /// Marks.js, or "letters:<text>" (one to three) as the last resort.
+    pub icon: String,
+    /// The small head it sits under in its section (Launchers), if any.
     #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub mark: String,
+    pub group: String,
     pub section: String,
     pub about: String,
+    /// What it needs beside its packages: "drivers32", the 32-bit
+    /// graphics drivers of the machine's own (see `drivers32`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
+    /// The machines it is offered on, by pacman's arch name; none named,
+    /// every one. An app that runs 32-bit programs is for `x86_64` only:
+    /// aarch64 has no [multilib] (ADR 0240 decision 3, ADR 0365).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arch: Vec<String>,
     pub packages: Vec<String>,
+}
+
+impl App {
+    /// Whether this app installs on a machine of `arch`.
+    pub fn offered_on(&self, arch: Arch) -> bool {
+        self.arch.is_empty() || self.arch.iter().any(|a| a == arch.name())
+    }
+
+    /// Whether it takes a [multilib] package: a need (drivers32, vulkan32),
+    /// or a lib32 package.
+    fn runs_32_bit(&self) -> bool {
+        !self.needs.is_empty() || self.packages.iter().any(|p| p.starts_with("lib32-"))
+    }
+}
+
+/// The one need there is: the 32-bit graphics drivers a 32-bit game, or
+/// a program run through Wine or Proton, draws with.
+pub const DRIVERS32: &str = "drivers32";
+/// The other: the machine's own 32-bit Vulkan driver, for a package that
+/// needs lib32-vulkan-driver (Steam). It is there already or added with
+/// drivers32; where neither, adding is refused, so pacman never picks a
+/// provider of lib32-vulkan-driver (ADR 0365).
+pub const VULKAN32: &str = "vulkan32";
+
+/// The 32-bit Vulkan drivers a machine may have as its own.
+fn is_vulkan32(p: &str) -> bool {
+    p == "lib32-nvidia-utils" || (p.starts_with("lib32-vulkan-") && p != "lib32-vulkan-icd-loader")
+}
+
+/// Why `app`, needing vulkan32, cannot be added where `have` is installed
+/// and `adding` comes with it; None when it can.
+fn vulkan32_refusal(app: &App, have: &BTreeSet<String>, adding: &[String]) -> Option<String> {
+    if !app.needs.iter().any(|n| n == VULKAN32) || have.iter().chain(adding).any(|p| is_vulkan32(p))
+    {
+        return None;
+    }
+    Some(if have.contains("nvidia-580xx-utils") {
+        format!(
+            "{} needs a 32-bit Vulkan driver, and the NVIDIA 580 driver has no 32-bit part in Simurvan yet",
+            app.title
+        )
+    } else {
+        format!(
+            "{} needs a 32-bit Vulkan driver, and this machine has no Vulkan driver of its own with a 32-bit part",
+            app.title
+        )
+    })
+}
+
+/// Each 64-bit driver a machine may have, its 32-bit counterpart, and the
+/// graphics it is for as the page names them ("" for Mesa's OpenGL, which
+/// every one uses). The machine's own drivers decide, set at install by
+/// the hardware table: nothing is probed again, and pacman is never left
+/// to choose a provider of lib32-vulkan-driver.
+const DRIVER_PAIRS: [(&str, &str, &str); 4] = [
+    ("mesa", "lib32-mesa", ""),
+    ("vulkan-radeon", "lib32-vulkan-radeon", "AMD Radeon"),
+    ("vulkan-intel", "lib32-vulkan-intel", "Intel graphics"),
+    ("nvidia-utils", "lib32-nvidia-utils", "NVIDIA"),
+];
+
+/// The 32-bit drivers a game would add on this machine, and the graphics
+/// they are for; both empty when every one is there.
+#[derive(Debug, Default, Serialize, PartialEq, Eq)]
+pub struct Drivers32 {
+    pub packages: Vec<String>,
+    pub graphics: Vec<String>,
+}
+
+/// The 32-bit drivers for the page: those of `drivers32` when one of the
+/// apps offered needs them, else none (an aarch64 machine has no game that
+/// does, ADR 0365).
+pub fn drivers32_for(offered: &[&App], have: &BTreeSet<String>) -> Drivers32 {
+    if offered
+        .iter()
+        .any(|a| a.needs.iter().any(|n| n == DRIVERS32))
+    {
+        drivers32(have)
+    } else {
+        Drivers32::default()
+    }
+}
+
+pub fn drivers32(have: &BTreeSet<String>) -> Drivers32 {
+    let mut d = Drivers32::default();
+    for (own, lib32, name) in DRIVER_PAIRS {
+        if have.contains(own) && !have.contains(lib32) {
+            d.packages.push(lib32.to_owned());
+            if !name.is_empty() {
+                d.graphics.push(name.to_owned());
+            }
+        }
+    }
+    d
+}
+
+/// An apps.json icon the page can draw (ADR 0365).
+fn valid_icon(icon: &str) -> bool {
+    match icon.split_once(':') {
+        Some(("mark" | "symbolic" | "glyph", name)) => {
+            !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        }
+        Some(("letters", text)) => (1..=3).contains(&text.chars().count()),
+        _ => false,
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -85,6 +210,28 @@ impl Catalog {
                     a.id, a.section
                 ));
             }
+            if !valid_icon(&a.icon) {
+                return Err(format!("apps.json: {}: \"{}\" is no icon", a.id, a.icon));
+            }
+            if let Some(n) = a.needs.iter().find(|n| *n != DRIVERS32 && *n != VULKAN32) {
+                return Err(format!("apps.json: {}: \"{n}\" is no need", a.id));
+            }
+            if let Some(x) = a
+                .arch
+                .iter()
+                .find(|x| ![Arch::X86_64, Arch::Aarch64].iter().any(|m| m.name() == *x))
+            {
+                return Err(format!(
+                    "apps.json: {}: \"{x}\" is no arch Simurvan is built for",
+                    a.id
+                ));
+            }
+            if a.runs_32_bit() && a.arch != [Arch::X86_64.name()] {
+                return Err(format!(
+                    "apps.json: {} runs 32-bit programs, so it is for x86_64 only (\"arch\": [\"x86_64\"])",
+                    a.id
+                ));
+            }
             if a.packages.is_empty() {
                 return Err(format!("apps.json: {} has no packages", a.id));
             }
@@ -107,6 +254,11 @@ impl Catalog {
     pub fn load() -> Result<Self, String> {
         let text = std::fs::read_to_string(SHIPPED).unwrap_or_else(|_| CATALOG.to_owned());
         Self::parse(&text)
+    }
+
+    /// The apps a machine of `arch` is offered, in the list's order.
+    pub fn offered(&self, arch: Arch) -> Vec<&App> {
+        self.apps.iter().filter(|a| a.offered_on(arch)).collect()
     }
 
     fn find(&self, id: &str) -> Result<&App, String> {
@@ -132,11 +284,40 @@ pub struct AddPlan {
     pub docker: bool,
 }
 
-pub fn plan_add(c: &Catalog, ids: &[String], have: &BTreeSet<String>) -> Result<AddPlan, String> {
+pub fn plan_add(
+    c: &Catalog,
+    ids: &[String],
+    have: &BTreeSet<String>,
+    arch: Arch,
+) -> Result<AddPlan, String> {
     let mut install = Vec::new();
     let mut docker = false;
+    // The 32-bit drivers first, once, when one of the apps needs them
+    // (ADR 0365): the game's own packages then find them there.
+    let mut wanted = Vec::new();
     for id in ids {
         let a = c.find(id)?;
+        if !a.offered_on(arch) {
+            return Err(format!(
+                "{id} is not offered on {}: it installs on {} only",
+                arch.name(),
+                a.arch.join(", ")
+            ));
+        }
+        wanted.push(a);
+    }
+    if wanted
+        .iter()
+        .any(|a| a.needs.iter().any(|n| n == DRIVERS32))
+    {
+        install.extend(drivers32(have).packages);
+    }
+    for a in &wanted {
+        if let Some(why) = vulkan32_refusal(a, have, &install) {
+            return Err(why);
+        }
+    }
+    for a in wanted {
         docker |= a.packages.iter().any(|p| p == "docker");
         for p in &a.packages {
             if !have.contains(p) && !install.contains(p) {
@@ -239,6 +420,8 @@ struct Row<'a> {
 struct Listing<'a> {
     sections: &'a [Section],
     apps: Vec<Row<'a>>,
+    /// What the first game would add (ADR 0365), for the page's one line.
+    drivers32: Drivers32,
 }
 
 fn installed_now() -> BTreeSet<String> {
@@ -255,8 +438,9 @@ pub fn list(json: bool) -> ExitCode {
         }
     };
     let have = installed_now();
-    let missing: BTreeSet<&str> = c
-        .apps
+    // Only what installs on this machine (ADR 0365).
+    let offered = c.offered(Arch::HOST);
+    let missing: BTreeSet<&str> = offered
         .iter()
         .flat_map(|a| a.packages.iter())
         .filter(|p| !have.contains(*p))
@@ -276,10 +460,9 @@ pub fn list(json: bool) -> ExitCode {
             .unwrap_or_default()
     };
     let mib = sizes(&si);
-    let rows: Vec<Row> = c
-        .apps
+    let rows: Vec<Row> = offered
         .iter()
-        .map(|a| {
+        .map(|&a| {
             let installed = is_installed(a, &have);
             let size = if installed {
                 0.0
@@ -301,6 +484,7 @@ pub fn list(json: bool) -> ExitCode {
         match serde_json::to_string(&Listing {
             sections: &c.sections,
             apps: rows,
+            drivers32: drivers32_for(&offered, &have),
         }) {
             Ok(t) => t + "\n",
             Err(e) => {
@@ -364,7 +548,7 @@ pub fn add(ids: &[String]) -> ExitCode {
             return ExitCode::from(crate::EXIT_FAILED);
         }
     };
-    let plan = match plan_add(&c, ids, &installed_now()) {
+    let plan = match plan_add(&c, ids, &installed_now(), Arch::HOST) {
         Ok(p) => p,
         Err(e) => {
             tell!("{e}");
@@ -503,7 +687,11 @@ mod tests {
     #[test]
     fn the_shipped_list_is_whole() {
         let c = Catalog::parse(CATALOG).expect("apps.json");
-        assert_eq!(c.sections.len(), 7);
+        assert_eq!(c.sections.len(), 8);
+        // Games comes last, after a gap (ADR 0365).
+        let games = c.sections.last().expect("a section");
+        assert!(games.id == "games" && games.apart);
+        assert_eq!(c.sections.iter().filter(|s| s.apart).count(), 1);
         assert!(c.apps.len() >= 40, "{}", c.apps.len());
         for s in &c.sections {
             assert!(
@@ -523,7 +711,8 @@ mod tests {
     fn a_broken_list_is_refused_with_its_reason() {
         let base = r#"{"sections":[{"id":"s","title":"S","icon":"code"}],"apps":[APPS]}"#;
         let with = |apps: &str| base.replace("APPS", apps);
-        let one = r#"{"id":"a","title":"A","section":"s","about":"","packages":["x"]}"#;
+        let one =
+            r#"{"id":"a","title":"A","icon":"glyph:a","section":"s","about":"","packages":["x"]}"#;
         assert!(Catalog::parse(&with(one)).is_ok());
         let twice = format!("{one},{one}");
         assert!(Catalog::parse(&with(&twice)).unwrap_err().contains("twice"));
@@ -551,19 +740,192 @@ mod tests {
                 .unwrap_err()
                 .contains("base set")
         );
+        // ADR 0365: an icon of a known kind, and only the needs there are.
+        for bad in [
+            "",
+            "glyph:",
+            "png:steam",
+            "mark:Steam",
+            "letters:",
+            "letters:toolong",
+        ] {
+            let icon = one.replace("glyph:a", bad);
+            assert!(
+                Catalog::parse(&with(&icon)).unwrap_err().contains("icon"),
+                "{bad:?}"
+            );
+        }
+        let need = one.replace("\"packages\"", "\"needs\":[\"drivers64\"],\"packages\"");
+        assert!(Catalog::parse(&with(&need)).unwrap_err().contains("need"));
+        let good = one.replace(
+            "\"packages\"",
+            "\"needs\":[\"drivers32\"],\"arch\":[\"x86_64\"],\"packages\"",
+        );
+        assert!(Catalog::parse(&with(&good)).is_ok());
+    }
+
+    #[test]
+    fn an_app_that_runs_32_bit_programs_is_for_x86_64_only() {
+        // ADR 0365: aarch64 has no [multilib] (ADR 0240 decision 3), so an
+        // app asking for drivers32 or carrying a lib32 package says it is
+        // for x86_64 only, and an arch is one Simurvan is built for.
+        let base = r#"{"sections":[{"id":"s","title":"S","icon":"code"}],"apps":[APPS]}"#;
+        let with = |apps: &str| base.replace("APPS", apps);
+        let one =
+            r#"{"id":"a","title":"A","icon":"glyph:a","section":"s","about":"","packages":["x"]}"#;
+        let needs = one.replace("\"packages\"", "\"needs\":[\"drivers32\"],\"packages\"");
+        assert!(
+            Catalog::parse(&with(&needs))
+                .unwrap_err()
+                .contains("x86_64 only")
+        );
+        let lib32 = one.replace("[\"x\"]", "[\"x\",\"lib32-x\"]");
+        assert!(
+            Catalog::parse(&with(&lib32))
+                .unwrap_err()
+                .contains("x86_64 only")
+        );
+        let both = lib32.replace(
+            "\"packages\"",
+            "\"arch\":[\"x86_64\",\"aarch64\"],\"packages\"",
+        );
+        assert!(
+            Catalog::parse(&with(&both))
+                .unwrap_err()
+                .contains("x86_64 only")
+        );
+        let fine = needs.replace("\"packages\"", "\"arch\":[\"x86_64\"],\"packages\"");
+        assert!(Catalog::parse(&with(&fine)).is_ok());
+        let odd = one.replace("\"packages\"", "\"arch\":[\"riscv64\"],\"packages\"");
+        assert!(Catalog::parse(&with(&odd)).unwrap_err().contains("riscv64"));
+    }
+
+    #[test]
+    fn aarch64_is_offered_only_what_installs_there() {
+        let c = Catalog::parse(CATALOG).expect("apps.json");
+        // Steam, Wine, Lutris (drivers32), MangoHud and GameMode (lib32)
+        // and Heroic (its recipe is arch=(x86_64)) are x86_64's only.
+        for id in ["steam", "heroic", "lutris", "wine", "mangohud", "gamemode"] {
+            let a = c.find(id).expect(id);
+            assert!(a.offered_on(Arch::X86_64), "{id}");
+            assert!(!a.offered_on(Arch::Aarch64), "{id}");
+        }
+        let arm = c.offered(Arch::Aarch64);
+        assert!(
+            arm.iter()
+                .all(|a| a.needs.is_empty() && !a.packages.iter().any(|p| p.starts_with("lib32-")))
+        );
+        assert!(arm.iter().any(|a| a.id == "retroarch"));
+        assert_eq!(c.offered(Arch::X86_64).len(), c.apps.len());
+        // Asked for anyway, it is refused with the reason, nothing planned.
+        let have = set(&["mesa"]);
+        let e = plan_add(&c, &ids(&["firefox", "steam"]), &have, Arch::Aarch64).unwrap_err();
+        assert!(e.contains("steam") && e.contains("aarch64"), "{e}");
+        assert!(plan_add(&c, &ids(&["firefox"]), &have, Arch::Aarch64).is_ok());
+        // With no game there that needs them, the page is told of no
+        // 32-bit drivers to add.
+        assert_eq!(drivers32_for(&arm, &have), Drivers32::default());
+        let x86 = c.offered(Arch::X86_64);
+        assert_eq!(drivers32_for(&x86, &have).packages, ids(&["lib32-mesa"]));
+    }
+
+    #[test]
+    fn steam_takes_the_machines_own_32_bit_vulkan_driver_never_pacmans_pick() {
+        // Steam needs lib32-vulkan-driver (ADR 0365): the machine's own
+        // 32-bit Vulkan driver, there already or added with drivers32;
+        // where there is none, adding it is refused with the reason and
+        // pacman is never left to choose a provider.
+        let c = Catalog::parse(CATALOG).expect("apps.json");
+        assert!(
+            c.find("steam")
+                .expect("steam")
+                .needs
+                .contains(&VULKAN32.to_owned())
+        );
+        let p = plan_add(
+            &c,
+            &ids(&["steam"]),
+            &set(&["mesa", "vulkan-radeon"]),
+            Arch::X86_64,
+        )
+        .expect("plan");
+        assert!(p.install.contains(&"lib32-vulkan-radeon".to_owned()));
+        let have = set(&["mesa", "lib32-mesa", "vulkan-intel", "lib32-vulkan-intel"]);
+        assert!(plan_add(&c, &ids(&["steam"]), &have, Arch::X86_64).is_ok());
+        // The NVIDIA 580 driver has no 32-bit part yet.
+        let legacy = set(&["mesa", "nvidia-580xx-utils"]);
+        let e = plan_add(&c, &ids(&["steam"]), &legacy, Arch::X86_64).unwrap_err();
+        assert!(e.contains("NVIDIA 580") && e.contains("32-bit"), "{e}");
+        // No Vulkan driver of its own at all: refused, said plainly.
+        let e = plan_add(&c, &ids(&["wine", "steam"]), &set(&["mesa"]), Arch::X86_64).unwrap_err();
+        assert!(e.contains("Steam") && e.contains("Vulkan"), "{e}");
+        // Wine needs no Vulkan driver: still added there.
+        let p = plan_add(&c, &ids(&["wine"]), &legacy, Arch::X86_64).expect("plan");
+        assert_eq!(p.install[0], "lib32-mesa");
+        // A need is only one there is, and vulkan32 runs 32-bit programs.
+        let base = r#"{"sections":[{"id":"s","title":"S","icon":"code"}],"apps":[APPS]}"#;
+        let one = r#"{"id":"a","title":"A","icon":"glyph:a","section":"s","about":"","needs":["drivers32","vulkan32"],"packages":["x"]}"#;
+        assert!(
+            Catalog::parse(&base.replace("APPS", one))
+                .unwrap_err()
+                .contains("x86_64 only")
+        );
+        let fine = one.replace("\"packages\"", "\"arch\":[\"x86_64\"],\"packages\"");
+        assert!(Catalog::parse(&base.replace("APPS", &fine)).is_ok());
+    }
+
+    #[test]
+    fn drivers32_follow_the_machines_own_64_bit_drivers() {
+        let d = drivers32(&set(&["mesa", "vulkan-radeon"]));
+        assert_eq!(d.packages, ids(&["lib32-mesa", "lib32-vulkan-radeon"]));
+        assert_eq!(d.graphics, ids(&["AMD Radeon"]));
+        // What is there already is not asked for again; several graphics
+        // are each named once.
+        let d = drivers32(&set(&[
+            "mesa",
+            "lib32-mesa",
+            "vulkan-intel",
+            "nvidia-utils",
+        ]));
+        assert_eq!(
+            d.packages,
+            ids(&["lib32-vulkan-intel", "lib32-nvidia-utils"])
+        );
+        assert_eq!(d.graphics, ids(&["Intel graphics", "NVIDIA"]));
+        // Nothing to add, nothing named: the page then says nothing.
+        let d = drivers32(&set(&[
+            "mesa",
+            "lib32-mesa",
+            "vulkan-radeon",
+            "lib32-vulkan-radeon",
+        ]));
+        assert!(d.packages.is_empty() && d.graphics.is_empty());
+    }
+
+    #[test]
+    fn a_game_brings_the_32_bit_drivers_first_and_only_once() {
+        let c = Catalog::parse(CATALOG).expect("apps.json");
+        let have = set(&["mesa", "vulkan-radeon"]);
+        let p = plan_add(&c, &ids(&["steam", "wine"]), &have, Arch::X86_64).expect("plan");
+        assert_eq!(p.install[..2], ids(&["lib32-mesa", "lib32-vulkan-radeon"]));
+        assert_eq!(p.install.iter().filter(|x| *x == "lib32-mesa").count(), 1);
+        assert!(p.install.contains(&"steam".to_owned()) && p.install.contains(&"wine".to_owned()));
+        // An app that runs no 32-bit program brings none.
+        let p = plan_add(&c, &ids(&["firefox"]), &have, Arch::X86_64).expect("plan");
+        assert!(!p.install.iter().any(|x| x.starts_with("lib32-")));
     }
 
     #[test]
     fn add_installs_only_what_is_missing_and_replaces_podmans_docker() {
         let c = Catalog::parse(CATALOG).expect("apps.json");
         let have = set(&["lldb", "podman-docker"]);
-        let p = plan_add(&c, &ids(&["rust"]), &have).expect("plan");
+        let p = plan_add(&c, &ids(&["rust"]), &have, Arch::X86_64).expect("plan");
         assert_eq!(p.install, ids(&["rust", "rust-analyzer"]));
         assert!(p.remove_first.is_empty() && !p.docker);
-        let p = plan_add(&c, &ids(&["docker"]), &have).expect("plan");
+        let p = plan_add(&c, &ids(&["docker"]), &have, Arch::X86_64).expect("plan");
         assert_eq!(p.remove_first, ids(&["podman-docker"]));
         assert!(p.docker && p.install.contains(&"docker".to_owned()));
-        assert!(plan_add(&c, &ids(&["nope"]), &have).is_err());
+        assert!(plan_add(&c, &ids(&["nope"]), &have, Arch::X86_64).is_err());
     }
 
     #[test]
@@ -602,7 +964,23 @@ mod tests {
             .filter(|a| a.packages.iter().any(|p| p == "qt6ct"))
             .map(|a| a.id.as_str())
             .collect();
-        assert_eq!(qt, ["qutebrowser", "krita", "obs", "kdenlive", "telegram"]);
+        // Games' Qt 6 apps too (Prism Launcher, RetroArch, Dolphin, and
+        // GOverlay through qt6pas); mGBA is Qt 5, which qt6ct does not
+        // theme (ADR 0365).
+        assert_eq!(
+            qt,
+            [
+                "qutebrowser",
+                "krita",
+                "obs",
+                "kdenlive",
+                "telegram",
+                "prismlauncher",
+                "retroarch",
+                "dolphin",
+                "goverlay"
+            ]
+        );
         let have = set(&["krita", "obs-studio", "qt6ct"]);
         let gone = plan_remove(&c, &ids(&["krita"]), &have, &BTreeSet::new()).expect("plan");
         assert_eq!(gone, ids(&["krita"]));

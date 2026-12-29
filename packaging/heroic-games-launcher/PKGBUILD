@@ -1,0 +1,61 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# Heroic, the Games section's launcher for Epic, GOG and Amazon games
+# (ADR 0365): one upstream release repackaged into one package of the
+# [simurvan] repository, since the pinned snapshot's repositories do not
+# carry it. Heroic is GPL-3.0-only, which allows this; the release is
+# pinned by tag and by the SHA-256 upstream publishes for the asset.
+#
+# Repackaged, not rebuilt: Heroic is an Electron app whose release bundles
+# its Electron and its store tools (legendary, gogdl, nile, comet); a
+# rebuild would fetch the same from npm and PyPI at build time, which is
+# no more checked than the release itself and far heavier in CI.
+#
+# It lives in /opt/heroic with /usr/bin/heroic beside it. Its
+# chrome-sandbox is never setuid: Electron sandboxes through user
+# namespaces, which the snapshot's kernels allow.
+#
+# x86_64 only, like the other own packages that are not the shell's
+# (ADR 0236): an aarch64 recipe would be built by the aarch64 copy (ADR
+# 0017), whose lock does not carry it.
+#
+# Moving the pin: pkgver to the new release tag and the tarball's SHA-256
+# together (upstream lists it beside the asset; check with `sha256sum`);
+# tests/heroic_package_test.sh checks the recipe, and with HEROIC_BUILD=1
+# builds it from the pinned tarball.
+
+pkgname=heroic-games-launcher
+pkgver=2.22.4
+pkgrel=1
+pkgdesc='Launcher for Epic, GOG and Amazon games (Simurvan package of the upstream release)'
+arch=(x86_64)
+url='https://heroicgameslauncher.com'
+license=(GPL-3.0-only)
+depends=(alsa-lib gtk3 nss python)
+options=(!strip !debug)
+source=("Heroic-$pkgver-linux-x64.tar.xz::https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/releases/download/v$pkgver/Heroic-$pkgver-linux-x64.tar.xz"
+        heroic.desktop)
+sha256sums=('81497c4e67d42905da5839a32be053c011eae35fb1fd5ec9441249b238d8f99b'
+            '28ee385725962d425c283f77816779e3dbd484e736a318adf71ca930a04e5ef7')
+
+check() {
+    cd "Heroic-$pkgver-linux-x64" || return
+    local f
+    for f in heroic resources/app.asar.unpacked/build/bin/x64/linux/{legendary,gogdl,nile}; do
+        [[ -x $f ]] || {
+            echo "the release has no $f" >&2
+            return 1
+        }
+    done
+}
+
+package() {
+    cd "Heroic-$pkgver-linux-x64" || return
+    install -d "$pkgdir/opt/heroic" "$pkgdir/usr/bin"
+    cp -a . "$pkgdir/opt/heroic/"
+    chmod 0755 "$pkgdir/opt/heroic/chrome-sandbox"
+    ln -s /opt/heroic/heroic "$pkgdir/usr/bin/heroic"
+    install -Dm644 "$srcdir/heroic.desktop" "$pkgdir/usr/share/applications/heroic.desktop"
+    install -Dm644 resources/app.asar.unpacked/build/icon.png "$pkgdir/usr/share/pixmaps/heroic.png"
+    install -Dm644 LICENSE.electron.txt "$pkgdir/usr/share/licenses/$pkgname/LICENSE.electron.txt"
+    install -Dm644 LICENSES.chromium.html "$pkgdir/usr/share/licenses/$pkgname/LICENSES.chromium.html"
+}

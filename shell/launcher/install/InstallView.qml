@@ -54,9 +54,14 @@ FocusScope {
     readonly property string words: field.text.trim()
     readonly property bool searching: root.words !== ""
     readonly property bool sheetShown: Installs.asking !== ""
-    // The rail: each section, then (after a gap) Packages, then Installed
-    // by you.
+    // The rail: each section (Games after a gap, ADR 0365), then
+    // Packages, then Installed by you.
     readonly property var railIds: Installs.sections.map(s => s.id).concat(["packages", "mine"])
+    // The first section shown apart, after a gap (Games), or "".
+    readonly property string firstApart: {
+        const s = Installs.sections.find(x => x.apart === true);
+        return s ? s.id : "";
+    }
     // A count as the field says it: 15,849.
     function grouped(n) {
         return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
@@ -113,7 +118,32 @@ FocusScope {
                 return [{ kind: "note", text: Installs.mineLoaded ? "Nothing yet: what you install shows here" : "Reading what you installed" }];
             return Installs.mine.map(m => ({ kind: "mine", mine: m }));
         }
-        return Installs.inSection(root.current).map(a => ({ kind: "app", app: a }));
+        // A section's apps, under their small heads (Games: Launchers,
+        // Emulators, Tools); where an app needs the 32-bit graphics
+        // drivers, one line first says what the first one adds (ADR 0365).
+        const apps = Installs.inSection(root.current);
+        const out = [];
+        if (apps.some(a => (a.needs || []).indexOf("drivers32") >= 0)) {
+            if (Installs.multilibOff)
+                out.push({ kind: "note", text: "These need 32-bit packages, which are off here: Packages turns them on" });
+            else if (Installs.drivers32 && Installs.drivers32.packages && Installs.drivers32.packages.length > 0)
+                out.push({ kind: "note", text: "The first game also adds 32-bit graphics drivers" + (root.graphics32 !== "" ? " for your " + root.graphics32 : "") });
+        }
+        let group = "";
+        for (const a of apps) {
+            if (a.group && a.group !== group) {
+                group = a.group;
+                out.push({ kind: "head", text: a.group });
+            }
+            out.push({ kind: "app", app: a });
+        }
+        return out;
+    }
+    // The machine's graphics the 32-bit drivers are for, as one phrase:
+    // "AMD Radeon", "Intel graphics and NVIDIA"; "" when nothing is added.
+    readonly property string graphics32: {
+        const g = Installs.drivers32 && Installs.drivers32.graphics ? Installs.drivers32.graphics : [];
+        return g.length <= 1 ? (g[0] || "") : g.slice(0, -1).join(", ") + " and " + g[g.length - 1];
     }
     property int sel: 0
     // The row chosen by what it is, so new results or a note coming in
@@ -194,9 +224,9 @@ FocusScope {
         if (!r || Installs.job !== null)
             return;
         if (r.kind === "app") {
-            if (r.app.installed)
-                Installs.remove(r.app.id);
-            else
+            // An app's row says Installed once it is (ADR 0365): it is
+            // taken out from Installed by you, never by a press on that.
+            if (!r.app.installed)
                 Installs.add(r.app.id);
         } else if (r.kind === "pkg" || r.kind === "plain") {
             // Through the sheet (ADR 0258): what comes or leaves with it.
@@ -217,7 +247,7 @@ FocusScope {
         if (busy)
             return Installs.job.verb === "add" ? "Installing" : "Removing";
         if (r.kind === "app")
-            return r.app.installed ? "Remove" : "Install";
+            return r.app.installed ? "Installed" : "Install";
         if (r.kind === "pkg")
             return r.pkg.installed ? "Remove" : "Install";
         if (r.kind === "plain")
@@ -227,12 +257,10 @@ FocusScope {
     function rowId(r) {
         return r.kind === "app" ? r.app.id : (r.kind === "pkg" || r.kind === "plain") ? r.pkg.name : r.kind === "switch" ? "multilib" : r.kind === "mine" ? (r.mine.curated || r.mine.name) : "";
     }
-    // A tile's letters: the app's own mark, else its first letters.
-    function mark(app) {
-        if (app.mark)
-            return app.mark;
-        const w = app.title.split(/\s+/).filter(x => x !== "and" && x !== "");
-        return w.length > 1 ? (w[0][0] + w[1][0]).toUpperCase() : app.title.slice(0, 2);
+    // A list app's mark (ADR 0365), for its row in Installed by you.
+    function iconOf(id) {
+        const a = Installs.find(id);
+        return a && a.icon ? a.icon : "";
     }
     // A key that types.
     function types(event) {
@@ -407,7 +435,7 @@ FocusScope {
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 370 // six rows, never one cut in half
+            Layout.preferredHeight: 370 // the rail's ten rows; seven list rows
             spacing: 12
 
             // The sections, each with how many of its apps are installed,
@@ -432,10 +460,14 @@ FocusScope {
                         readonly property bool packagesTab: modelData === "packages"
                         readonly property var info: (mineTab || packagesTab) ? null : Installs.sections.find(s => s.id === modelData)
                         readonly property bool on: modelData === root.current && !root.searching
+                        // A gap above the first section apart (Games, ADR
+                        // 0365), else above Packages: what the list offers
+                        // above, the rest below.
+                        readonly property bool gapAbove: info ? info.apart === true && root.firstApart === modelData : packagesTab && root.firstApart === ""
                         width: 184
-                        // Packages after a gap: what the list offers above,
-                        // the whole repositories below.
-                        height: packagesTab ? 52 : 38
+                        // Ten rows in the page's 370 px: 34 each, 12 more
+                        // for the gap.
+                        height: gapAbove ? 46 : 34
                         Accessible.role: Accessible.PageTab
                         Accessible.name: mineTab ? "Installed by you" : packagesTab ? "Packages" : (info ? info.title : "")
                         Accessible.onPressAction: root.pick(modelData)
@@ -444,7 +476,7 @@ FocusScope {
                             anchors.left: parent.left
                             anchors.right: parent.right
                             anchors.bottom: parent.bottom
-                            height: 38
+                            height: 34
                             radius: Theme.radiusSmall
                             color: tab.on ? Theme.raised : (tabMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
                             Behavior on color {
@@ -543,27 +575,31 @@ FocusScope {
                         readonly property bool chosen: index === root.sel
                         readonly property Item button: body.item ? body.item.button : null
                         width: ListView.view.width
-                        // One height for every row of a kind: a package row
-                        // is one line (ADR 0362), the list's apps two.
-                        readonly property bool oneLine: modelData.kind === "plain" || modelData.kind === "switch"
-                        height: oneLine ? 48 : 60
+                        // One row shape everywhere (ADR 0365): every row is
+                        // one line, 48 px; a section's small head and a note
+                        // are lower.
+                        height: modelData.kind === "head" ? 30 : modelData.kind === "note" ? 36 : 48
                         Loader {
                             id: body
                             anchors.fill: parent
-                            sourceComponent: row.modelData.kind === "head" ? headRow : row.modelData.kind === "note" ? noteRow : row.oneLine ? plainRow : itemRow
+                            sourceComponent: row.modelData.kind === "head" ? headRow : row.modelData.kind === "note" ? noteRow : itemRow
                         }
                         Component {
                             id: headRow
                             Item {
                                 readonly property Item button: null
                                 Label {
+                                    horizontalAlignment: Text.AlignLeft
                                     anchors.left: parent.left
+                                    anchors.right: parent.right
                                     anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
                                     anchors.bottom: parent.bottom
-                                    anchors.bottomMargin: 8
+                                    anchors.bottomMargin: 6
                                     text: row.modelData.text
+                                    small: true
                                     strong: true
-                                    color: Theme.subtext
+                                    color: Theme.muted
                                 }
                             }
                         }
@@ -580,35 +616,40 @@ FocusScope {
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: row.modelData.text
                                     color: Theme.muted
+                                    elide: Text.ElideRight
                                     font.features: {
                                         "tnum": 1
                                     }
                                 }
                             }
                         }
-                        // A package (ADR 0362), or the 32-bit packages
-                        // switch: the one glyph on its neutral tile, the
-                        // name, the state. The row lit is a soft fill.
+                        // Every row (ADR 0362, ADR 0365): its one-colour
+                        // mark (a package's the shared glyph) on a neutral
+                        // tile, the name, the state. No description line:
+                        // what it is, its size and its packages are on the
+                        // sheet and in the search. The row lit is a soft
+                        // fill, nothing else.
                         Component {
-                            id: plainRow
+                            id: itemRow
                             Rectangle {
-                                id: plain
+                                id: entry
                                 readonly property var r: row.modelData
                                 readonly property bool isSwitch: r.kind === "switch"
-                                readonly property bool installed: !isSwitch && r.pkg.installed
+                                readonly property bool installed: r.kind === "app" ? r.app.installed : r.kind === "mine" ? true : !isSwitch && r.pkg.installed
                                 readonly property bool busy: Installs.job !== null && Installs.job.id === root.rowId(r)
-                                readonly property Item button: plainAction
+                                readonly property string icon: r.kind === "app" ? (r.app.icon || "") : r.kind === "mine" && r.mine.curated ? root.iconOf(r.mine.curated) : ""
+                                readonly property Item button: action
                                 radius: Theme.radiusSmall
-                                color: row.chosen ? Theme.raised : (plainMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
+                                color: row.chosen ? Theme.raised : (itemMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
                                 Behavior on color {
                                     ColorAnimation {
                                         duration: Theme.motion / 2
                                     }
                                 }
                                 Accessible.role: Accessible.ListItem
-                                Accessible.name: plainName.text + (plain.installed ? ", installed" : "")
+                                Accessible.name: itemName.text + (entry.installed ? ", installed" : "")
                                 MouseArea {
-                                    id: plainMouse
+                                    id: itemMouse
                                     anchors.fill: parent
                                     hoverEnabled: true
                                     onClicked: {
@@ -617,7 +658,7 @@ FocusScope {
                                     }
                                 }
                                 Rectangle {
-                                    id: plainTile
+                                    id: tile
                                     anchors.left: parent.left
                                     anchors.leftMargin: 10
                                     anchors.verticalCenter: parent.verticalCenter
@@ -625,176 +666,45 @@ FocusScope {
                                     height: 34
                                     radius: Theme.radiusSmall
                                     color: row.chosen ? Theme.glassHover : Theme.raised
+                                    Mark {
+                                        anchors.centerIn: parent
+                                        visible: entry.icon !== ""
+                                        name: entry.icon
+                                        size: 19
+                                        color: Theme.text
+                                        opacity: 0.85
+                                    }
                                     Icon {
                                         anchors.centerIn: parent
-                                        name: plain.isSwitch ? "layers" : "package"
+                                        visible: entry.icon === ""
+                                        name: entry.isSwitch ? "layers" : entry.r.kind === "mine" && !entry.r.mine.app ? "terminal" : "package"
                                         size: 19
                                         color: Theme.text
                                         opacity: 0.85
                                     }
                                 }
                                 Label {
-                                    id: plainName
+                                    id: itemName
                                     horizontalAlignment: Text.AlignLeft
-                                    anchors.left: plainTile.right
-                                    anchors.leftMargin: 12
-                                    anchors.right: plainAction.left
-                                    anchors.rightMargin: 12
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: plain.isSwitch ? "32-bit packages" : plain.r.pkg.name
-                                    font.pixelSize: Math.round(15 * Appearance.textScale)
-                                }
-                                Button {
-                                    id: plainAction
-                                    width: 112
-                                    anchors.right: parent.right
-                                    anchors.rightMargin: 10
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: root.actionText(plain.r)
-                                    icon: plain.installed && !plain.busy ? "check" : ""
-                                    enabled: Installs.job === null
-                                    opacity: enabled || plain.busy ? 1 : 0.5
-                                    readonly property bool isRowAction: true
-                                    readonly property int index: row.index
-                                    onActiveFocusChanged: if (activeFocus) {
-                                        root.sel = row.index;
-                                        root.onRow = true;
-                                    }
-                                    onClicked: {
-                                        root.sel = row.index;
-                                        root.act(plain.r);
-                                    }
-                                }
-                            }
-                        }
-                        Component {
-                            id: itemRow
-                            Rectangle {
-                                id: face
-                                readonly property var r: row.modelData
-                                readonly property bool installed: r.kind === "app" ? r.app.installed : r.kind === "pkg" ? r.pkg.installed : true
-                                readonly property bool busy: Installs.job !== null && Installs.job.id === root.rowId(r)
-                                readonly property Item button: action
-                                readonly property bool graphical: r.kind === "pkg" ? r.pkg.app : r.kind === "mine" ? r.mine.app : true
-                                radius: Theme.radiusSmall
-                                color: row.chosen ? Theme.raised : (faceMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
-                                Behavior on color {
-                                    ColorAnimation {
-                                        duration: Theme.motion / 2
-                                    }
-                                }
-                                Accessible.role: Accessible.ListItem
-                                Accessible.name: face.title.text + ", " + face.about + (face.installed ? ", installed" : "")
-                                readonly property string about: r.kind === "app" ? r.app.about : r.kind === "pkg" ? r.pkg.about : r.mine.about
-                                readonly property alias title: titleText
-
-                                // The keyboard's ring on the row chosen, while
-                                // the page itself has the keys (a button keeps
-                                // its own).
-                                Rectangle {
-                                    anchors.fill: parent
-                                    radius: parent.radius
-                                    color: "transparent"
-                                    border.color: Theme.accent
-                                    border.width: 2
-                                    visible: row.chosen && Ui.keysShown && root.Window.activeFocusItem === root
-                                }
-                                MouseArea {
-                                    id: faceMouse
-                                    anchors.fill: parent
-                                    hoverEnabled: true
-                                    onClicked: {
-                                        root.sel = row.index;
-                                        root.takeKeys();
-                                    }
-                                }
-
-                                // Its tile: the list's apps their letters,
-                                // a package what kind it is.
-                                Rectangle {
-                                    id: tile
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: 10
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: 38
-                                    height: 38
-                                    radius: Theme.radiusSmall
-                                    color: face.installed ? Theme.accentSoft : Theme.raised
-                                    border.color: row.chosen ? Theme.border : "transparent"
-                                    border.width: Theme.borderWidth
-                                    Text {
-                                        anchors.centerIn: parent
-                                        visible: face.r.kind === "app"
-                                        text: face.r.kind === "app" ? root.mark(face.r.app) : ""
-                                        color: face.installed ? Theme.accent : Theme.text
-                                        font.family: Theme.font
-                                        font.pixelSize: text.length > 2 ? 12 : 15
-                                        font.weight: Font.DemiBold
-                                    }
-                                    Icon {
-                                        anchors.centerIn: parent
-                                        visible: face.r.kind !== "app"
-                                        name: face.graphical ? "app-window" : "terminal"
-                                        size: 18
-                                        color: face.installed ? Theme.accent : Theme.subtext
-                                    }
-                                }
-
-                                Column {
                                     anchors.left: tile.right
                                     anchors.leftMargin: 12
                                     anchors.right: action.left
                                     anchors.rightMargin: 12
                                     anchors.verticalCenter: parent.verticalCenter
-                                    spacing: 3
-                                    Label {
-                                        id: titleText
-                                        horizontalAlignment: Text.AlignLeft
-                                        width: parent.width
-                                        text: face.r.kind === "app" ? face.r.app.title : face.r.kind === "pkg" ? face.r.pkg.name : face.r.mine.title
-                                        font.pixelSize: Math.round(15 * Appearance.textScale)
-                                        strong: true
-                                    }
-                                    Label {
-                                        horizontalAlignment: Text.AlignLeft
-                                        width: parent.width
-                                        text: {
-                                            const r = face.r;
-                                            const parts = [];
-                                            if (r.kind === "pkg")
-                                                parts.push(r.pkg.repo);
-                                            if (face.installed)
-                                                parts.push(r.kind === "mine" && r.mine.size !== "" ? r.mine.size : "Installed");
-                                            else {
-                                                const s = r.kind === "app" ? r.app.size : r.pkg.size;
-                                                if (s !== "")
-                                                    parts.push(s);
-                                            }
-                                            parts.push(face.about);
-                                            return parts.join(" \u00b7 ");
-                                        }
-                                        small: true
-                                        color: Theme.muted
-                                        font.features: {
-                                            "tnum": 1
-                                        }
-                                    }
+                                    text: entry.isSwitch ? "32-bit packages" : entry.r.kind === "app" ? entry.r.app.title : entry.r.kind === "mine" ? entry.r.mine.title : entry.r.pkg.name
+                                    elide: Text.ElideRight
+                                    font.pixelSize: Math.round(15 * Appearance.textScale)
                                 }
-
-                                // One button: Install, Remove, or the work going on.
                                 Button {
                                     id: action
-                                    width: 104
+                                    width: 112
                                     anchors.right: parent.right
                                     anchors.rightMargin: 10
                                     anchors.verticalCenter: parent.verticalCenter
-                                    text: root.actionText(face.r)
-                                    // The accent only on the row chosen, so a
-                                    // list of buttons never shouts.
-                                    primary: row.chosen && !face.installed && !face.busy
-                                    icon: face.busy || face.installed ? "" : "plus"
+                                    text: root.actionText(entry.r)
+                                    icon: entry.installed && !entry.busy && entry.r.kind !== "mine" ? "check" : ""
                                     enabled: Installs.job === null
-                                    opacity: enabled || face.busy ? 1 : 0.5
+                                    opacity: enabled || entry.busy ? 1 : 0.5
                                     readonly property bool isRowAction: true
                                     readonly property int index: row.index
                                     onActiveFocusChanged: if (activeFocus) {
@@ -803,7 +713,7 @@ FocusScope {
                                     }
                                     onClicked: {
                                         root.sel = row.index;
-                                        root.act(face.r);
+                                        root.act(entry.r);
                                     }
                                 }
                             }

@@ -709,6 +709,13 @@
    "group": "install"
   },
   {
+   "id": "menu:install:games",
+   "title": "Games",
+   "words": "install games game steam heroic lutris prism minecraft retroarch emulator dolphin ppsspp desmume mgba scummvm wine proton mangohud gamemode gamescope goverlay",
+   "icon": "gamepad-2",
+   "group": "install"
+  },
+  {
    "id": "shell:bartop",
    "title": "Move the bar to the top",
    "words": "bar top move position edge",

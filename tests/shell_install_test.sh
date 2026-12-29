@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # The Simurvan menu's Install section (ADR 0234), read from the files:
-#  - the list (apps.json) is whole: seven sections, each with its apps,
+#  - the list (apps.json) is whole: eight sections (Games last, ADR
+#    0365), each with its apps,
 #    and the menu has an entry for each section in the Install group;
 #  - every package it names is in Arch's repositories on the pinned
-#    snapshot (core.db and extra.db of the Arch Linux Archive; skipped,
-#    saying so, when the archive cannot be reached);
+#    snapshot (core.db, extra.db and multilib.db of the Arch Linux
+#    Archive; skipped, saying so, when the archive cannot be reached) or
+#    a recipe of packaging/ (Heroic, ADR 0365);
 #  - the page reads and changes nothing itself: the list is `simurvan apps
 #    list --json`, the work `pkexec simurvan apps add|remove`, and those
 #    subcommands exist in the CLI;
@@ -46,7 +48,7 @@ try:
 except ValueError:
     actions = {"groups": [], "actions": []}
 secs = [s["id"] for s in cat["sections"]]
-ok("the list has its seven sections", secs == ["languages", "browsers", "development", "office", "media", "messaging", "fonts"])
+ok("the list has its eight sections", secs == ["languages", "browsers", "development", "office", "media", "messaging", "fonts", "games"])
 ok("every section has apps", all(any(a["section"] == s for a in cat["apps"]) for s in secs))
 ok("every app is in a section and has packages", all(a["section"] in secs and a["packages"] for a in cat["apps"]))
 ok("the menu has the Install group", any(g["id"] == "install" for g in actions["groups"]))
@@ -60,7 +62,7 @@ names = set()
 reached = False
 if snap and url:
     try:
-        for repo in ("core", "extra"):
+        for repo in ("core", "extra", "multilib"):
             data = urllib.request.urlopen(f"{url.group(1)}/{snap.group(1)}/{repo}/os/x86_64/{repo}.db", timeout=60).read()
             with tarfile.open(fileobj=io.BytesIO(data)) as t:
                 for m in t.getmembers():
@@ -70,8 +72,13 @@ if snap and url:
     except OSError as e:
         print(f"SKIP the packages on the snapshot: the archive cannot be reached ({e})")
 if reached:
-    missing = [p for p in pkgs if p not in names]
-    ok(f"every package is on the snapshot {snap.group(1)} ({len(pkgs)} names)", not missing)
+    ours = set()
+    for n in os.listdir(os.path.join(root, "packaging")):
+        m = re.search(r"^pkgname=(\S+)", rd(f"packaging/{n}/PKGBUILD"), re.M)
+        if m:
+            ours.add(m.group(1))
+    missing = [p for p in pkgs if p not in names and p not in ours]
+    ok(f"every package is on the snapshot {snap.group(1)} or our own recipe ({len(pkgs)} names)", not missing)
     if missing:
         print("  missing: " + " ".join(missing))
 
