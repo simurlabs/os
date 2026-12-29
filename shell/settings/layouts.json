@@ -1,0 +1,13 @@
+{
+  "//": "Window layouts (system layer, ADR 0370). /etc/simurvan/layouts.json and then ~/.config/simurvan/layouts.json are read on top; a key there wins. The Layouts page (Settings, Look) writes your layer through `simurvan layouts config`.",
+  "// wide, tall, other": "the layout a new workspace takes on a wide screen (2.1:1 or wider), a tall one (portrait) and any other: tile, main, scroll, stack or float",
+  "wide": "scroll",
+  "tall": "main",
+  "other": "tile",
+  "// single": "one window on a wide screen: centred (16:9) or full",
+  "single": "centred",
+  "// dialogs": "dialogs and pickers float, centred, within 90 % of the screen",
+  "dialogs": true,
+  "// bar": "the layout's glyph on the bar: always, changed (only when a workspace is not on its screen's layout) or never",
+  "bar": "always"
+}

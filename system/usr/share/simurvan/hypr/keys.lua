@@ -39,6 +39,11 @@ local hlact = {
     fullscreen = function() return hl.dsp.window.fullscreen({ action = "toggle" }) end,
     float = function() return hl.dsp.window.float({ action = "toggle" }) end,
     last = function() return hl.dsp.focus({ last = true }) end,
+    -- Window layouts (ADR 0370), the module simurvan.lua loads.
+    layouts = function() return simurvan.layout.keys("next") end,
+    layoutsback = function() return simurvan.layout.keys("back") end,
+    narrower = function() return simurvan.layout.keys("narrower") end,
+    wider = function() return simurvan.layout.keys("wider") end,
 }
 -- What one action's `do` does, as a dispatcher.
 local function dispatch(a)

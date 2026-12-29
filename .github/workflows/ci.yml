@@ -173,6 +173,7 @@ jobs:
       - run: bash tests/shell_keyboard_test.sh
       # ADR 0344: the Touchpad page.
       - run: bash tests/shell_pointer_test.sh
+      - run: bash tests/shell_layouts_test.sh
       - run: bash tests/shell_calendar_test.sh
       - run: bash tests/shell_media_test.sh
       - run: bash tests/shell_icons_smooth_test.sh
@@ -495,6 +496,7 @@ jobs:
       # ADR 0160 (audit RX-UI-6): the lid closed with another screen on
       # turns the laptop's panel off, on the desktop and the login screen.
       - run: bash tests/lid_test.sh
+      - run: bash tests/hypr_layouts_test.sh
       # ADR 0338: Hyprland's config read again after a transaction.
       - run: bash tests/desktop_reload_test.sh
       # ADR 0351: no Quickshell or Hyprland error after an update.

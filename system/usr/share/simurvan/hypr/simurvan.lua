@@ -31,6 +31,13 @@ simurvan = { apps = {}, monitors = {}, client = "/usr/share/simurvan/bin/client-
 -- (simurvan.gpu.light = false; your own cursor line).
 require("/usr/share/simurvan/hypr/gpu").apply_desktop(simurvan)
 
+-- Window layouts (ADR 0370): every workspace's pick put back on every
+-- read, the switch (SUPER+Y), narrower and wider (SUPER+[ and SUPER+]).
+-- Before the sections, so the keys section binds the module's keys and a
+-- file of yours can call simurvan.layout.set.
+simurvan.layout = require("/usr/share/simurvan/hypr/layouts")
+simurvan.layout.load()
+
 require("/usr/share/simurvan/hypr/layers").load_all()
 
 -- The lid (ADR 0160): closed with another screen on, the laptop's own

@@ -1,0 +1,7 @@
+{
+  "name": "layouts",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "LayoutsView.qml",
+  "description": "Menu page Layouts: the workspace's window layout, each screen's layout, dialogs and the bar's glyph"
+}

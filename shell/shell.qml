@@ -98,6 +98,11 @@ ShellRoot {
         model: shellRoot.drawNothing || !shellRoot.rest ? [] : Quickshell.screens
         Osd {}
     }
+    // ADR 0370: the layout switch (SUPER+Y), on the screen in use.
+    Variants {
+        model: shellRoot.drawNothing || !shellRoot.rest ? [] : Quickshell.screens
+        LayoutSwitch {}
+    }
     // ADR 0194: notification cards, in the corner on the bar's side.
     Variants {
         model: shellRoot.drawNothing || !shellRoot.rest ? [] : Quickshell.screens

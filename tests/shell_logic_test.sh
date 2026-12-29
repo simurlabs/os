@@ -1363,5 +1363,23 @@ check "0369: keyboard first: Escape closes or hides, Enter presses the default b
 check "0369: the install pass names its own targets and the window lights only one of them (CodeRabbit on #428)" bash -c 'grep -qF "step(&Step::Targets(" "$1" && grep -qF "root.targets = p.packages || [];" "$2" && grep -qF "Fmt.activePackage(win.rows, Updates.installed, Updates.targets)" "$3" && grep -qF "Fmt.installRow(row.modelData, Updates.installed, win.current, Updates.targets)" "$3"' _ "$ROOT/crates/simurvan-system/src/progress.rs" "$US" "$UW"
 check "ADR 0369: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0369-the-update-window-larger-and-clearer.md" ]] && grep -qF "0369-the-update-window-larger-and-clearer.md" "$1/docs/adr/README.md"' _ "$ROOT"
 
+# ---- ADR 0370: the bar glyph's Scroll dots and Stack count
+LL=$ROOT/shell/services/LayoutsLogic.js
+tally < <(js "$LL" '
+const W = (a, x, ws, fl) => ({ address: a, at: [x, 40], workspace: ws, floating: !!fl });
+const wins = [W("0xa", 0, 3), W("0xb", 900, 3), W("0xc", 1800, 3), W("0xd", 900, 3), W("0xe", 50, 3, true), W("0xf", 0, 4)];
+ok("0370: Scroll counts the columns of the workspace tiled windows, the focused one lit", JSON.stringify(tape(wins, 3, "0xb")) === JSON.stringify({ index: 1, count: 3 }));
+ok("0370: a window sharing a column counts once; a floating one and another workspace never", tape(wins, 3, "0xd").count === 3 && tape(wins, 3, "0xd").index === 1);
+ok("0370: no focus on the workspace: no lit dot", tape(wins, 3, "0xf").index === -1 && tape(wins, 3, "").index === -1);
+ok("0370: the dots: none for one column, one each up to five, lit where the focus is", dots(tape(wins, 4, "0xf")).length === 0 && JSON.stringify(dots({ index: 2, count: 3 })) === "[false,false,true]");
+ok("0370: more than five columns keep five dots, the ends lit at the ends", dots({ index: 0, count: 9 }).length === 5 && dots({ index: 0, count: 9 })[0] && dots({ index: 8, count: 9 })[4] && dots({ index: 4, count: 9 })[2]);
+ok("0370: Stack says which window of how many, as 2 / 4", stackText(wins, 3, "0xb") === "2 / 4" && stackText(wins, 3, "0xa") === "1 / 4");
+ok("0370: Stack with one window or no focus there says nothing", stackText(wins, 4, "0xf") === "" && stackText(wins, 3, "0xf") === "");
+ok("0370: a window Hyprland has not described yet is left out, never a crash", tape([{ address: "0x1" }, W("0x2", 0, 3)], 3, "0x2").count === 1 && stackText([null, W("0x2", 0, 3)], 3, "0x2") === "");
+')
+check "0370: the bar glyph shows the Scroll dots and the Stack count from the logic, muted, no numeric radius" bash -c 'grep -qF "LayoutsLogic.dots(" "$1" && grep -qF "LayoutsLogic.stackText(" "$1" && grep -qF "id: tapeDotsRow" "$1" && grep -qF "id: stackCountText" "$1"' _ "$ROOT/shell/bar/Bar.qml"
+check "0370: no id in the glyph shares a property name, so width and the spoken name read the values (an id wins over a property in QML)" bash -c '! grep -qE "id: (tapeDots|stackCount)$" "$1"' _ "$ROOT/shell/bar/Bar.qml"
+check "0370: the service reads the windows again only on window events and only for Scroll or Stack (no polling)" bash -c 'grep -qF "Hyprland.refreshToplevels()" "$1" && grep -qF "root.wantsWindows" "$1" && ! grep -qF "Timer {" "$1"' _ "$ROOT/shell/services/Layouts.qml"
+
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))

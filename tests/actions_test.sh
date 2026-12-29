@@ -59,7 +59,7 @@ ok("no action takes a key keys.lua binds in a loop (" + ", ".join(over) + ")", a
 ok("SUPER+ALT is never bound", acts and not any(b.startswith("ALT") or "+ALT" in b for b in binds))
 
 def shown(a):
-    return " + ".join({"Esc": "Escape", ",": "comma", "/": "slash", ".": "period"}.get(k, k) for k in a["key"][1:])
+    return " + ".join({"Esc": "Escape", ",": "comma", "/": "slash", ".": "period", "[": "bracketleft", "]": "bracketright"}.get(k, k) for k in a["key"][1:])
 mism = [a["id"] for a in acts if "bind" in a and ("key" not in a or a["key"][0] != "SUPER" or shown(a) != a["bind"])]
 ok("every key shown is the chord bound, with SUPER (" + ", ".join(mism) + ")", acts and not mism)
 
@@ -80,7 +80,8 @@ shell = rd("shell/shell.qml")
 ipc = set(re.findall(r'function ([a-z]+)\(', shell[shell.find("IpcHandler"):]))
 apps = set(re.findall(r'^\s+([a-z]+) = "', rd("system/usr/share/simurvan/hypr/apps.lua"), re.M))
 lua = rd("system/usr/share/simurvan/hypr/keys.lua")
-hlact = set(re.findall(r'^\s+([a-z]+) = function\(\) return hl\.', lua, re.M))
+# ADR 0370: the layout keys are the Lua module's (hypr/layouts.lua).
+hlact = set(re.findall(r'^\s+([a-z]+) = function\(\) return (?:hl|simurvan\.layout)\.', lua, re.M))
 bad = []
 for a in acts:
     d = a.get("do")
