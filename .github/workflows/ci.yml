@@ -133,6 +133,8 @@ jobs:
       - run: bash tests/shell_install_test.sh
       # ADR 0362: the Install page's Packages section, its index and hook.
       - run: bash tests/install_packages_test.sh
+      # ADR 0365: one-colour marks on every Install row, and Games.
+      - run: bash tests/install_games_test.sh
       # Default apps (ADR 0259): the page, its CLI and who starts through it.
       - run: bash tests/shell_defaults_test.sh
       - run: bash tests/actions_test.sh
@@ -485,6 +487,9 @@ jobs:
       # build-packages.sh as its own build account from the pinned tarball
       # (Go modules checked against go.sum), and the built yay run.
       - run: YAY_BUILD=1 bash tests/yay_package_test.sh
+      # Heroic, the Games launcher (ADR 0365): its pinned release
+      # repackaged by build-packages.sh as its own build account.
+      - run: HEROIC_BUILD=1 bash tests/heroic_package_test.sh
       # ADR 0160 (audit RX-UI-6): the lid closed with another screen on
       # turns the laptop's panel off, on the desktop and the login screen.
       - run: bash tests/lid_test.sh

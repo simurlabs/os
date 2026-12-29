@@ -503,7 +503,11 @@ mod tests {
     #[test]
     fn the_shipped_list_is_whole() {
         let c = Catalog::parse(CATALOG).expect("apps.json");
-        assert_eq!(c.sections.len(), 7);
+        assert_eq!(c.sections.len(), 8);
+        // Games comes last, after a gap (ADR 0365).
+        let games = c.sections.last().expect("a section");
+        assert!(games.id == "games" && games.apart);
+        assert!(c.sections.iter().filter(|s| s.apart).count() == 1);
         assert!(c.apps.len() >= 40, "{}", c.apps.len());
         for s in &c.sections {
             assert!(
@@ -523,7 +527,7 @@ mod tests {
     fn a_broken_list_is_refused_with_its_reason() {
         let base = r#"{"sections":[{"id":"s","title":"S","icon":"code"}],"apps":[APPS]}"#;
         let with = |apps: &str| base.replace("APPS", apps);
-        let one = r#"{"id":"a","title":"A","section":"s","about":"","packages":["x"]}"#;
+        let one = r#"{"id":"a","title":"A","icon":"glyph:a","section":"s","about":"","packages":["x"]}"#;
         assert!(Catalog::parse(&with(one)).is_ok());
         let twice = format!("{one},{one}");
         assert!(Catalog::parse(&with(&twice)).unwrap_err().contains("twice"));
@@ -551,6 +555,46 @@ mod tests {
                 .unwrap_err()
                 .contains("base set")
         );
+        // ADR 0365: an icon of a known kind, and only the needs there are.
+        for bad in ["", "glyph:", "png:steam", "mark:Steam", "letters:", "letters:toolong"] {
+            let icon = one.replace("glyph:a", bad);
+            assert!(
+                Catalog::parse(&with(&icon)).unwrap_err().contains("icon"),
+                "{bad:?}"
+            );
+        }
+        let need = one.replace("\"packages\"", "\"needs\":[\"drivers64\"],\"packages\"");
+        assert!(Catalog::parse(&with(&need)).unwrap_err().contains("need"));
+        let good = one.replace("\"packages\"", "\"needs\":[\"drivers32\"],\"packages\"");
+        assert!(Catalog::parse(&with(&good)).is_ok());
+    }
+
+    #[test]
+    fn drivers32_follow_the_machines_own_64_bit_drivers() {
+        let d = drivers32(&set(&["mesa", "vulkan-radeon"]));
+        assert_eq!(d.packages, ids(&["lib32-mesa", "lib32-vulkan-radeon"]));
+        assert_eq!(d.graphics, ids(&["AMD Radeon"]));
+        // What is there already is not asked for again; several graphics
+        // are each named once.
+        let d = drivers32(&set(&["mesa", "lib32-mesa", "vulkan-intel", "nvidia-utils"]));
+        assert_eq!(d.packages, ids(&["lib32-vulkan-intel", "lib32-nvidia-utils"]));
+        assert_eq!(d.graphics, ids(&["Intel graphics", "NVIDIA"]));
+        // Nothing to add, nothing named: the page then says nothing.
+        let d = drivers32(&set(&["mesa", "lib32-mesa", "vulkan-radeon", "lib32-vulkan-radeon"]));
+        assert!(d.packages.is_empty() && d.graphics.is_empty());
+    }
+
+    #[test]
+    fn a_game_brings_the_32_bit_drivers_first_and_only_once() {
+        let c = Catalog::parse(CATALOG).expect("apps.json");
+        let have = set(&["mesa", "vulkan-radeon"]);
+        let p = plan_add(&c, &ids(&["steam", "wine"]), &have).expect("plan");
+        assert_eq!(p.install[..2], ids(&["lib32-mesa", "lib32-vulkan-radeon"]));
+        assert_eq!(p.install.iter().filter(|x| *x == "lib32-mesa").count(), 1);
+        assert!(p.install.contains(&"steam".to_owned()) && p.install.contains(&"wine".to_owned()));
+        // An app that runs no 32-bit program brings none.
+        let p = plan_add(&c, &ids(&["firefox"]), &have).expect("plan");
+        assert!(!p.install.iter().any(|x| x.starts_with("lib32-")));
     }
 
     #[test]
