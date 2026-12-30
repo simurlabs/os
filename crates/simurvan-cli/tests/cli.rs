@@ -1715,7 +1715,9 @@ fn simurvan_home(
 }
 
 /// ADR 0380 (audit TH-7): when `theme apply` writes Hyprland's theme file,
-/// the running Hyprland is handed the same text with `hyprctl eval`.
+/// the running Hyprland reads its config again (`hyprctl reload`), so the
+/// person's `user.lua` still comes after the theme; not while an update
+/// holds the desktop paused.
 #[test]
 fn theme_apply_tells_a_running_hyprland() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -1732,10 +1734,9 @@ fn theme_apply_tells_a_running_hyprland() {
     std::fs::set_permissions(&hyprctl, std::fs::Permissions::from_mode(0o755)).expect("mode");
     let o = theme_apply_in(t.path(), &bin, true);
     assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
-    let file = std::fs::read_to_string(t.path().join(".config/hypr/simurvan-theme.lua"))
-        .expect("theme file");
+    assert!(t.path().join(".config/hypr/simurvan-theme.lua").is_file());
     let args = std::fs::read_to_string(&seen).expect("hyprctl was run");
-    assert_eq!(args, format!("eval\n{file}\n"));
+    assert_eq!(args, "reload\n");
 
     // Nothing changed: nothing written, Hyprland not asked again.
     std::fs::remove_file(&seen).expect("rm");
@@ -1772,6 +1773,36 @@ fn theme_apply_without_hyprland_is_quiet() {
         );
         assert!(t.path().join(".config/hypr/simurvan-theme.lua").is_file());
     }
+}
+
+/// ADR 0380: while an update holds the desktop paused (desktop-reload
+/// --pause), the file is written and Hyprland is not asked: the update's
+/// own reload reads it.
+#[test]
+fn theme_apply_leaves_a_paused_desktop_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let t = tempfile::tempdir().expect("tmp");
+    let bin = t.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("bin");
+    let seen = t.path().join("hyprctl-args");
+    let hyprctl = bin.join("hyprctl");
+    std::fs::write(
+        &hyprctl,
+        format!("#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\n", seen.display()),
+    )
+    .expect("hyprctl");
+    std::fs::set_permissions(&hyprctl, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    let paused = t.path().join("run/hypr/test");
+    std::fs::create_dir_all(&paused).expect("instance dir");
+    std::fs::write(paused.join("simurvan-paused"), "").expect("mark");
+    let o = simurvan_home(
+        t.path(),
+        &bin,
+        true,
+        &["theme", "apply", "--theme", "porcelain"],
+    );
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(!seen.exists());
 }
 
 /// ADR 0380 (review on #464): an Appearance change that cannot hold the

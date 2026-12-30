@@ -2713,12 +2713,8 @@ fn theme_apply_named(
     publish_greeter_accent(t.colors.accent);
     // ADR 0380 (audit TH-7): the running Hyprland takes the new border
     // and rounding now, whether or not its watcher sees the file.
-    if written(&dirs, &report, simurvan_theme::render::Target::Hyprland)
-        && let Some((_, text)) = texts
-            .iter()
-            .find(|(t, _)| *t == simurvan_theme::render::Target::Hyprland)
-    {
-        hyprland_live(text);
+    if written(&dirs, &report, simurvan_theme::render::Target::Hyprland) {
+        hyprland_reload();
     }
     // ADR 0235: the Neovim already running draws the new colours.
     let nvim_written = written(&dirs, &report, simurvan_theme::render::Target::Nvim);
@@ -2747,17 +2743,24 @@ fn theme_apply_named(
     }
 }
 
-/// Hand the theme's Hyprland file to the running Hyprland with `hyprctl
-/// eval`, as the Appearance page hands it the gaps and Glass (ADR 0380).
-/// Without a Hyprland (a TTY, a test, before the desktop starts) nothing
-/// is tried, and a Hyprland that does not answer is not an error: the
-/// file is written, and the next start reads it.
-fn hyprland_live(text: &str) {
+/// Ask the running Hyprland to read its config again (ADR 0380), the
+/// theme's file then the person's `user.lua`, in the order a start reads
+/// them, so the person's own settings still win over the theme's. Not
+/// tried without a Hyprland (a TTY, a test, before the desktop starts),
+/// nor while an update holds it paused or replaced its binary: the
+/// update's own reload, or the restart, reads the new file. A Hyprland
+/// that does not answer is not an error: the file is written.
+fn hyprland_reload() {
     use simurvan_system::Exec as _;
-    if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none_or(|s| s.is_empty()) {
+    let run = std::env::var_os("XDG_RUNTIME_DIR");
+    let sig = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").filter(|s| !s.is_empty());
+    if sig.is_none()
+        || system_panel::desktop_marked(run.as_deref(), sig.as_deref(), "simurvan-paused")
+        || system_panel::desktop_replaced(run.as_deref(), sig.as_deref())
+    {
         return;
     }
-    let _ = simurvan_system::Bounded(machine::HYPRCTL_LIMIT).output("hyprctl", &["eval", text]);
+    let _ = simurvan_system::Bounded(machine::HYPRCTL_LIMIT).output("hyprctl", &["reload"]);
 }
 
 /// `simurvan theme greeter-accent` (ADR 0358): the record for `accent`,
