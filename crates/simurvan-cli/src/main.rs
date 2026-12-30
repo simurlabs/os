@@ -2600,7 +2600,15 @@ fn theme_apply_named(
     let name = name.to_owned();
     let t = match load_theme(&name) {
         Ok(t) => match choice {
-            Some(c) => appearance_panel::dress(t, c),
+            Some(c) => {
+                let t = appearance_panel::dress(t, c);
+                // Settled after the choices (ADR 0378); what still does
+                // not read is said, never hidden.
+                for i in t.check() {
+                    eprintln!("warning: with your Appearance choices, {}", i.message);
+                }
+                t
+            }
             None => t,
         },
         Err(code) => return code,

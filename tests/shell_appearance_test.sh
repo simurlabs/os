@@ -54,8 +54,10 @@ ok("nothing on the page opens a file or a terminal", not re.search(r'xdg-open|fo
 rs = rd("crates/simurvan-cli/src/appearance_panel.rs")
 acc = dict((a, (d.upper(), l.upper())) for a, d, l in re.findall(r'\("([a-z]+)", "(#[0-9A-Fa-f]{6})", "(#[0-9A-Fa-f]{6})"\)', rs))
 ok("the backend has six accents", len(acc) == 6)
-qml = dict((a, (d.upper(), l.upper())) for a, d, l in re.findall(r'id: "([a-z]+)", title: "[^"]+", color: "(#[0-9A-Fa-f]{6})", light: "(#[0-9A-Fa-f]{6})"', room))
-ok("the Themes room shows the backend's accents, dark and light (ADR 0251)", acc and qml == acc)
+# ADR 0378: the room keeps no copy; it shows what `appearance get` sends.
+ok("the Themes room shows the backend's accents, dark and light (ADR 0251, 0378)",
+   acc and not re.search(r'#[0-9A-Fa-f]{6}', room) and ").map(a => ({ id: a.id" in room and "Appearance.accents || []" in room and "color: a.dark" in room and "light: a.light" in room
+   and "root.accents = j.accents || []" in ap and "accents: ACCENTS" in rs and "Accent { id, dark, light }" in rs)
 # ADR 0231: the page's theme squares are the backend's themes, by their
 # names now (a square named by an earlier name showed it and previewed the
 # first theme in its place).
@@ -105,7 +107,12 @@ ok("0371: the picture shows both before they are kept", view.count("radius: root
 ok("0371: the shell sends --glass and --rounded as on and off", 'glass: "--glass", rounded: "--rounded"' in ap and 'k === "glass" || k === "rounded"' in ap)
 ok("0371: the picture's radius is the backend's, read with the choice", "root.cornerSize = j.corner" in ap and "pub const ROUNDING: u8 = 12;" in rs and "corner: ROUNDING" in rs)
 ok("0371: Glass shows only where the backend says the desktop blurs", "root.glassHere = j.glass_here !== false" in ap and "readonly property bool glass: choice.glass === true && glassHere" in ap)
-ok("0371: a glass surface stays over the blur's threshold (ignore_alpha 0.4)", re.search(r"Qt\.alpha\(c, Theme\.dark \? 0\.7 : 0\.78\)", ap) is not None and "ignore_alpha = 0.4" in rs)
+# ADR 0378: the opacity is the theme crate's, read from the theme file.
+lib = rd("crates/simurvan-theme/src/lib.rs")
+ok("0371, 0378: a glass surface is the theme file's opacity, over the blur's threshold (ignore_alpha 0.4)",
+   "Qt.alpha(c, Theme.glassOpacity)" in ap and "readonly property real glassOpacity: data.glass_opacity ?? 1" in theme_qml
+   and view.count("Qt.alpha(root.t.surface, Theme.glassOpacity)") == 2 and not re.search(r"0\.7 : 0\.78", ap + view)
+   and "pub const GLASS_SHELL_DARK: f64 = 0.85;" in lib and "pub const GLASS_SHELL_LIGHT: f64 = 0.93;" in lib and "ignore_alpha = 0.4" in rs)
 ok("0371: the menu, the panels, the bar, the notice and the notifications wear both",
    "color: Appearance.glassy(root.fill)" in surf and surf.count("radius: Theme.radiusOuter") == 2
    and "color: Appearance.glassy(Theme.surface)" in bar and "radius: Theme.radiusOuter" in osd and "Appearance.glassy(Theme.surface)" in osd

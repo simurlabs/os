@@ -70,6 +70,28 @@ pub const COLORS_FILE: &str = "colors.toml";
 /// WCAG 2.x AA minimum for normal text.
 pub const MIN_TEXT_CONTRAST: f64 = 4.5;
 
+/// WCAG 2.x 1.4.11 minimum for what is seen but is not text (ADR 0378):
+/// the focused window's border against the base.
+pub const MIN_NON_TEXT_CONTRAST: f64 = 3.0;
+
+/// Glass (ADR 0371, 0378): how opaque the shell's surfaces are (the bar,
+/// the menu, the panels, the notices) on a dark theme...
+pub const GLASS_SHELL_DARK: f64 = 0.85;
+/// ...and on a light one.
+pub const GLASS_SHELL_LIGHT: f64 = 0.93;
+/// Glass: the focused application window...
+pub const GLASS_WINDOW_ACTIVE: f64 = 0.97;
+/// ...and the others.
+pub const GLASS_WINDOW_INACTIVE: f64 = 0.9;
+
+/// How opaque the shell's surfaces are under Glass on a theme of `v`.
+pub fn glass_opacity(v: Variant) -> f64 {
+    match v {
+        Variant::Dark => GLASS_SHELL_DARK,
+        Variant::Light => GLASS_SHELL_LIGHT,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rgb(pub u8, pub u8, pub u8);
 
@@ -107,6 +129,20 @@ impl Serialize for Rgb {
 }
 
 impl Rgb {
+    /// This colour drawn at `alpha` over `back`, as the compositor blends
+    /// it (in sRGB, rounded to a byte).
+    #[must_use]
+    pub fn over(self, back: Self, alpha: f64) -> Self {
+        let m = |x: u8, y: u8| {
+            let v = f64::from(x) * alpha + f64::from(y) * (1.0 - alpha);
+            // In 0..=255 after the clamp; the cast cannot truncate.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let b = v.round().clamp(0.0, 255.0) as u8;
+            b
+        };
+        Self(m(self.0, back.0), m(self.1, back.1), m(self.2, back.2))
+    }
+
     /// `RRGGBB` without the leading `#`, as most config formats want.
     pub fn hex(self) -> String {
         format!("{:02X}{:02X}{:02X}", self.0, self.1, self.2)
@@ -268,6 +304,10 @@ pub struct Theme {
     /// The `theme.json` it was read from, when it was (ADR 0354).
     #[serde(skip)]
     pub manifest: Option<Box<manifest::Manifest>>,
+    /// Worn under Glass (ADR 0378): the surfaces see-through, so every
+    /// word is checked on them over white and over black as well.
+    #[serde(skip)]
+    pub glass: bool,
 }
 
 /// A theme's file as it is written: any role may be missing when `[seed]`
@@ -359,18 +399,60 @@ impl TryFrom<RawTheme> for Theme {
             overrides: Vec::new(),
             source: None,
             manifest: None,
+            glass: false,
         };
         if t.seed.is_some() {
-            settle(&mut t, &r.colors, ansi_given);
+            let given = &r.colors;
+            let fixed = [
+                true,
+                given.surface.is_some(),
+                given.raised.is_some(),
+                given.border.is_some(),
+                given.text.is_some(),
+                given.subtext.is_some(),
+                given.muted.is_some(),
+                given.accent.is_some(),
+                given.accent_soft.is_some(),
+                given.turquoise.is_some(),
+                given.success.is_some(),
+                given.warning.is_some(),
+                given.danger.is_some(),
+            ];
+            settle(&mut t, fixed, !ansi_given, !ansi_given);
         }
         Ok(t)
     }
 }
 
+/// The grounds words are read on, by name: base, surface and raised and,
+/// under Glass (ADR 0378), each of them see-through over white and over
+/// black, the worst a window or a picture behind can be. The opacity is
+/// the lowest anything wears under Glass: the shell's surfaces, or an
+/// unfocused window, whichever is lower; a blur only evens out what is
+/// behind, so it is never worse than this.
+pub fn grounds(t: &Theme) -> Vec<(String, Rgb)> {
+    let c = &t.colors;
+    let opaque = [
+        ("base", c.base),
+        ("surface", c.surface),
+        ("raised", c.raised),
+    ];
+    let mut out: Vec<(String, Rgb)> = opaque.iter().map(|(n, g)| ((*n).to_owned(), *g)).collect();
+    if t.glass {
+        let alpha = glass_opacity(t.variant).min(GLASS_WINDOW_INACTIVE);
+        for (n, g) in opaque {
+            for (bn, back) in [("white", Rgb(255, 255, 255)), ("black", Rgb(0, 0, 0))] {
+                out.push((format!("{n} under Glass over {bn}"), g.over(back, alpha)));
+            }
+        }
+    }
+    out
+}
+
 /// Every pair `simurvan theme check` holds to 4.5:1, as (words, ground).
 fn contrast_pairs(t: &Theme) -> Vec<(Rgb, Rgb)> {
     let c = &t.colors;
-    let grounds = [c.base, c.surface, c.raised];
+    let grounds: Vec<Rgb> = grounds(t).into_iter().map(|(_, g)| g).collect();
     let words = [
         c.text,
         c.subtext,
@@ -422,35 +504,21 @@ fn roles_mut(c: &mut Colors) -> [&mut Rgb; 13] {
     ]
 }
 
-/// A theme grown from seeds, settled (ADR 0283): every pair the check
-/// holds it to that still does not read has the grown colour in it (the
+/// A theme settled (ADR 0283, 0378): every pair the check holds it to
+/// that still does not read has the colour in it that may move (the
 /// words, else the ground) moved a step in lightness, away from the other,
-/// until none is left or nothing more can move. First the roles, with the
-/// terminal grown again from them each step; then the terminal's own.
-/// A colour written in `[colors]` or `[terminal]`, and the base, never move.
-fn settle(t: &mut Theme, given: &seed::PartialColors, ansi_given: bool) {
-    let fixed = [
-        true,
-        given.surface.is_some(),
-        given.raised.is_some(),
-        given.border.is_some(),
-        given.text.is_some(),
-        given.subtext.is_some(),
-        given.muted.is_some(),
-        given.accent.is_some(),
-        given.accent_soft.is_some(),
-        given.turquoise.is_some(),
-        given.success.is_some(),
-        given.warning.is_some(),
-        given.danger.is_some(),
-    ];
+/// until none is left or nothing more can move. First the roles (`fixed`
+/// ones never move), with the terminal grown again from them each step
+/// when `regrow`; then the terminal's own, when `ansi_moves`. The base and
+/// the surfaces never move.
+fn settle(t: &mut Theme, fixed: [bool; 13], ansi_moves: bool, regrow: bool) {
     // Only roles read as words or as a fill under words move: never the
     // surfaces the whole theme is stepped from.
     let role_slots: Vec<Slot> = (4..13).filter(|&i| !fixed[i]).map(Slot::Role).collect();
-    let ansi_slots: Vec<Slot> = if ansi_given {
-        Vec::new()
-    } else {
+    let ansi_slots: Vec<Slot> = if ansi_moves {
         ANSI_TEXT_INDEXES.iter().map(|&i| Slot::Ansi(i)).collect()
+    } else {
+        Vec::new()
     };
     let mode = t.variant;
     for slots in [role_slots, ansi_slots] {
@@ -496,7 +564,7 @@ fn settle(t: &mut Theme, given: &seed::PartialColors, ansi_given: bool) {
                     }
                 }
             }
-            if !ansi_given && matches!(slots.first(), Some(Slot::Role(_))) {
+            if regrow && matches!(slots.first(), Some(Slot::Role(_))) {
                 t.terminal = seed::terminal(&t.colors, mode);
             }
             if !moved {
@@ -543,16 +611,44 @@ impl Theme {
         toml::from_str(s).map_err(|e| ThemeError::Parse(Box::new(e)))
     }
 
+    /// The focused window's border (Hyprland `active_border`).
+    pub fn active_border(&self) -> Rgb {
+        self.colors.accent
+    }
+
+    /// The other windows' border: the theme's hairline.
+    pub fn inactive_border(&self) -> Rgb {
+        self.colors.border
+    }
+
+    /// The theme settled again after the Appearance page put its choices
+    /// on it (ADR 0378), with the same lightness-only steps a theme grown
+    /// from seeds is settled by: a chosen accent (`accent`: it and its
+    /// soft fill may move) and Glass ([`Theme::glass`]: every word and the
+    /// terminal's colours may move, since they are read on see-through
+    /// surfaces). Only what does not read moves; the base, the surfaces,
+    /// the border and every hue stay.
+    pub fn settle_choices(&mut self, accent: bool) {
+        let glass = self.glass;
+        let mut fixed = [true; 13];
+        if accent {
+            fixed[7] = false;
+            fixed[8] = false;
+        }
+        if glass {
+            for f in fixed.iter_mut().skip(4) {
+                *f = false;
+            }
+        }
+        settle(self, fixed, glass, false);
+    }
+
     /// Check contrast and consistency. An empty result means the theme is
     /// shippable.
     pub fn check(&self) -> Vec<Issue> {
         let c = &self.colors;
         let mut out = Vec::new();
-        let backgrounds = [
-            ("base", c.base),
-            ("surface", c.surface),
-            ("raised", c.raised),
-        ];
+        let backgrounds = grounds(self);
         let texts = [
             ("text", c.text),
             ("subtext", c.subtext),
@@ -567,7 +663,8 @@ impl Theme {
             .iter()
             .filter_map(|&i| self.terminal.ansi.get(i).map(|c| (i, *c)));
         for (i, t) in ansi {
-            for (bn, b) in backgrounds {
+            for (bn, b) in &backgrounds {
+                let b = *b;
                 let r = t.contrast(b);
                 if r < MIN_TEXT_CONTRAST {
                     out.push(Issue {
@@ -580,7 +677,8 @@ impl Theme {
             }
         }
         for (tn, t) in texts {
-            for (bn, b) in backgrounds {
+            for (bn, b) in &backgrounds {
+                let b = *b;
                 let r = t.contrast(b);
                 if r < MIN_TEXT_CONTRAST {
                     out.push(Issue {
@@ -597,6 +695,19 @@ impl Theme {
                 message: format!(
                     "{}: text on accent_soft (selection) is unreadable",
                     self.name
+                ),
+            });
+        }
+        // The focused window's border is how it is told from the others
+        // (WCAG 1.4.11, ADR 0378). The others' border is a hairline on
+        // purpose and is not held to it: the focused one is what is found.
+        let active = self.active_border();
+        let r = active.contrast(c.base);
+        if r < MIN_NON_TEXT_CONTRAST {
+            out.push(Issue {
+                message: format!(
+                    "{}: active window border {active} on base {} is {r:.2}:1, needs {MIN_NON_TEXT_CONTRAST}:1",
+                    self.name, c.base
                 ),
             });
         }
@@ -1556,5 +1667,70 @@ mod tests {
         assert!("#1D44C".parse::<Rgb>().is_err());
         assert!("#GGGGGG".parse::<Rgb>().is_err());
         assert_eq!(Rgb(0x1D, 0x44, 0xC2).to_string(), "#1D44C2");
+    }
+
+    #[test]
+    fn under_glass_every_builtin_reads_on_its_see_through_surfaces() {
+        // ADR 0378: at the old opacity (0.70 dark) muted on Night was
+        // 1.9:1 over white; at Glass's opacity now every word reads on
+        // every surface over white and over black once settled, and only
+        // words move, by lightness alone.
+        for (name, _) in BUILTIN {
+            let plain = builtin(name).unwrap().unwrap();
+            let mut glassy = plain.clone();
+            glassy.glass = true;
+            glassy.settle_choices(false);
+            let issues = glassy.check();
+            assert!(issues.is_empty(), "{name} under Glass: {issues:?}");
+            let (before, after) = (&plain.colors, &glassy.colors);
+            assert_eq!(
+                (before.base, before.surface, before.raised, before.border),
+                (after.base, after.surface, after.raised, after.border),
+                "{name}: the grounds stay"
+            );
+            for (was, now) in [
+                (before.text, after.text),
+                (before.subtext, after.subtext),
+                (before.muted, after.muted),
+                (before.accent, after.accent),
+                (before.danger, after.danger),
+            ] {
+                let (old, new) = (seed::to_oklch(was), seed::to_oklch(now));
+                if was != now && old.c > 0.02 {
+                    let dh = ((new.h - old.h + 540.0) % 360.0 - 180.0).abs();
+                    assert!(dh < 6.0, "{name}: {was} -> {now} kept its hue");
+                }
+            }
+            // Off, nothing is checked on glass and nothing moves.
+            let mut off = plain.clone();
+            off.settle_choices(false);
+            assert_eq!(off.colors, plain.colors, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_focused_windows_border_is_held_to_three_to_one() {
+        // WCAG 1.4.11 (ADR 0378): the focused window's border on the base.
+        let mut t = builtin("night").unwrap().unwrap();
+        assert_eq!(t.check(), Vec::<Issue>::new());
+        assert_eq!(t.active_border(), t.colors.accent);
+        assert_eq!(t.inactive_border(), t.colors.border);
+        t.colors.accent = t.colors.border;
+        let issues = t.check();
+        assert!(
+            issues
+                .iter()
+                .any(|i| i.message.contains("active window border")
+                    && i.message.contains("needs 3:1")),
+            "{issues:?}"
+        );
+    }
+
+    #[test]
+    fn a_colour_over_another_is_blended_by_bytes() {
+        let w = Rgb(255, 255, 255);
+        assert_eq!(Rgb(0, 0, 0).over(w, 1.0), Rgb(0, 0, 0));
+        assert_eq!(Rgb(0, 0, 0).over(w, 0.0), w);
+        assert_eq!(Rgb(0, 100, 200).over(w, 0.5), Rgb(128, 178, 228));
     }
 }

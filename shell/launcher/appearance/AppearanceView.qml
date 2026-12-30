@@ -304,7 +304,7 @@ FocusScope {
             x: shot.width - width - 10
             y: shot.height - 20 - height - 6
             radius: root.rounded ? Math.round(Appearance.cornerSize * shot.k) : 0
-            color: root.glass && Appearance.glassHere ? Qt.alpha(root.t.surface, Theme.dark ? 0.7 : 0.78) : root.t.surface
+            color: root.glass && Appearance.glassHere ? Qt.alpha(root.t.surface, Theme.glassOpacity) : root.t.surface
             border.color: likeWindows ? root.ink : root.t.border
             border.width: likeWindows ? root.border : 1
             Column {
@@ -325,7 +325,7 @@ FocusScope {
             x: shot.border.width
             width: shot.width - 2 * shot.border.width
             height: 20
-            color: root.glass && Appearance.glassHere ? Qt.alpha(root.t.surface, Theme.dark ? 0.7 : 0.78) : root.t.surface
+            color: root.glass && Appearance.glassHere ? Qt.alpha(root.t.surface, Theme.glassOpacity) : root.t.surface
             Rectangle { width: parent.width; height: 1; color: root.t.border }
             Rectangle { width: 20; height: 20; color: root.ink }
             Row {

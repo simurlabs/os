@@ -44,52 +44,21 @@ PanelWindow {
     WlrLayershell.layer: open ? WlrLayer.Overlay : WlrLayer.Background
     WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-    // The accents `simurvan appearance` knows (appearance_panel.rs
-    // ACCENTS), dark and light.
+    // The theme's own accent, then the ones `simurvan appearance get`
+    // offers (appearance_panel.rs ACCENTS, ADR 0378), dark and light.
     readonly property var accents: [
         {
             id: "theme",
             title: "The theme's",
             color: "",
             light: ""
-        },
-        {
-            id: "saffron",
-            title: "Saffron",
-            color: "#D9B66C",
-            light: "#8A6414"
-        },
-        {
-            id: "teal",
-            title: "Teal",
-            color: "#5FC4B8",
-            light: "#0A6E6D"
-        },
-        {
-            id: "pomegranate",
-            title: "Pomegranate",
-            color: "#EE7B6E",
-            light: "#B23A2E"
-        },
-        {
-            id: "pistachio",
-            title: "Pistachio",
-            color: "#A3C76F",
-            light: "#4E6E1C"
-        },
-        {
-            id: "rose",
-            title: "Rose",
-            color: "#E595B3",
-            light: "#A33A64"
-        },
-        {
-            id: "lapis",
-            title: "Lapis",
-            color: "#86A8FF",
-            light: "#1D44C2"
         }
-    ]
+    ].concat((Appearance.accents || []).map(a => ({
+                id: a.id,
+                title: a.id.charAt(0).toUpperCase() + a.id.slice(1),
+                color: a.dark,
+                light: a.light
+            })))
     // Where the keys are: the row of themes, or the accents and By hour.
     property string zone: "themes"
     property int accentAt: 0

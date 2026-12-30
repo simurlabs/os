@@ -18,6 +18,10 @@ Singleton {
     readonly property var c: data.colors || ({})
     readonly property bool ready: c.accent !== undefined
     readonly property bool dark: data.variant === "dark"
+    // How opaque a surface is under Glass (ADR 0378): the backend's number
+    // (glass_opacity in the theme crate), the one its check reads words
+    // on; whole where a file predates it.
+    readonly property real glassOpacity: data.glass_opacity ?? 1
     // The theme's own picture, a full path, or "" for its base colour
     // (ADR 0231); the desktop shows it when no picture was chosen.
     readonly property string wallpaper: data.wallpaper || ""

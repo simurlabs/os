@@ -41,7 +41,8 @@ What decided the shape:
      dimmed;
    - the shell's layers (`simurvan-island|menu|panel|shelf|osd|notifications|identify`)
      blurred behind by a named layer rule, `ignore_alpha 0.4`;
-   - their surfaces keep the theme's colour at 70 % (dark) or 78 % (light),
+   - their surfaces keep the theme's colour at 70 % (dark) or 78 % (light)
+     (85 % and 93 % since ADR 0378, so words read over anything behind),
      always over that threshold, and the card's shadow lighter (0.45 at its
      darkest) so it stays under it: only the card is frosted, never a halo;
    - all of it in the page's own block of `look.lua`, with the gaps, so a

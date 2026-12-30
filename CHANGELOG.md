@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (contrast after the Appearance choices; ADR 0378)
+- An accent chosen on the Appearance page always reads on the theme it is worn with, a theme of your own included: where a preset is too light or too dark for that theme, its lightness is moved until it reads, and its colour stays. Saffron on a pale cream theme was 2.93:1; it is now a darker saffron that reads.
+- With Glass on, the bar, the menu, the panels and the notifications are a little less see-through (85 % on a dark theme, 93 % on a light one), so words on them read over a white window or a bright picture. The quietest words (hints, times) and a few colours are a touch lighter on a dark theme, or darker on a light one, only while Glass is on.
+- `simurvan theme check` holds the focused window's border to 3:1 against the background; the other windows keep their quiet hairline.
+- The Themes room shows the accents the system offers, read from it, so a change to one shows there too.
+
 ### Fixed (the lock screen first, before a sleep; ADR 0379)
 - Lock, Sleep and closing the lid bring up the lock screen at once: it no longer waits for the theme's picture to be made again or for the fingerprint reader to answer, so the laptop no longer sleeps before it is locked, and Sleep is no longer cancelled on a slow reader.
 - After closing the lid, the desktop is no longer seen for a moment on waking.
