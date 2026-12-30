@@ -201,7 +201,7 @@ enum Command {
         /// Follow this channel first (stable, rc or edge; ADR 0374), then
         /// update: one password for the menu's Switch and update. Never
         /// installs an older version than the one here.
-        #[arg(long, value_name = "CHANNEL", conflicts_with_all = ["dry_run", "add", "state_only", "retry_pending", "recover"])]
+        #[arg(long, value_name = "CHANNEL", conflicts_with_all = ["dry_run", "add", "state_only", "retry_pending", "recover", "status"])]
         channel: Option<String>,
         /// Say each step as a line the Updates panel reads (`simurvan-progress
         /// {json}`): the download in bytes, each package installed, and at
@@ -1347,6 +1347,12 @@ fn update(c: Command) -> ExitCode {
             ..
         } => {
             if let Some(name) = channel {
+                // The update's own settings first (`--file` there and
+                // valid): a refused update never leaves the channel
+                // switched (review on #460).
+                if let Err(code) = sys_cmds::check_settings(file.clone()) {
+                    return code;
+                }
                 let code = channel::set_cmd(&name);
                 if code != ExitCode::SUCCESS {
                     return code;
