@@ -105,7 +105,16 @@ ok("By hour ends the trying first", "function toggleByHour() { root.putBack(); A
 # the person moved to.
 ok("a list read again keeps the theme the person moved to", "property string tried: \"\"" in room and "Themes.indexOf(win.tried !== \"\" ? win.tried : win.inUse)" in room
    and "win.tried = Themes.list[row.currentIndex].name;" in room)
-ok("a theme is rendered for the shell once and kept", '["simurvan", "theme", "render", "quickshell", "--theme", name]' in svc and "w[renderer.name] = d;" in svc and "const d = root.worn[name];" in svc)
+ok("a theme is rendered for the shell once and kept", '["simurvan", "theme", "render", "quickshell", "--theme", name, "--chosen"]' in svc and "w[renderer.name] = d;" in svc and "const d = root.worn[name];" in svc)
+# Greptile on #465 (ADR 0378): a theme tried on wears the Appearance
+# choices, settled as it will be kept, and its render is made again when
+# the accent, Glass, corners or border change; a render made for choices
+# since changed is not kept.
+ok("a theme is tried on as it will be kept, rendered again when the choices change",
+   "return [c.accent, c.glass, c.rounded, c.border].join(\"|\");" in svc
+   and "if (root.wornLook !== root.look()) { root.worn = ({}); root.wornLook = root.look(); }" in svc
+   and "renderer.look = root.look();" in svc
+   and "if (renderer.look !== root.wornLook) return;" in svc)
 ok("a key held down skips the themes between", "renderer.name === root.wanted" in svc and "root.render(root.wanted)" in svc)
 ok("the window border chosen rides along while trying", "shape.window_border = now.shape.window_border" in svc)
 

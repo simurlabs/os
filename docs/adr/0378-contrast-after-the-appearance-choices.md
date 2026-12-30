@@ -4,7 +4,7 @@
 - Date: 2026-12-30
 - Builds on: ADR 0195 (the Appearance page), ADR 0283 (themes grown from seeds and settled), ADR 0371 (Glass and Rounded corners)
 - Amends: ADR 0371 decision 2 (the shell's surfaces under Glass were at 70 % and 78 %)
-- Changes: `crates/simurvan-theme/src/lib.rs`, `crates/simurvan-theme/src/render.rs`, `crates/simurvan-cli/src/appearance_panel.rs`, `shell/services/Theme.qml`, `shell/services/Appearance.qml`, `shell/launcher/appearance/AppearanceView.qml`, `shell/launcher/appearance/ThemeRoom.qml`, `crates/simurvan-theme/tests/golden.tsv`, `tests/shell_appearance_test.sh`
+- Changes: `crates/simurvan-theme/src/lib.rs`, `crates/simurvan-theme/src/render.rs`, `crates/simurvan-theme/src/nvim.rs`, `crates/simurvan-theme/src/apps.rs`, `crates/simurvan-cli/src/appearance_panel.rs`, `crates/simurvan-cli/src/main.rs`, `shell/services/Theme.qml`, `shell/services/Appearance.qml`, `shell/launcher/appearance/AppearanceView.qml`, `shell/launcher/appearance/ThemeRoom.qml`, `shell/services/Themes.qml`, `crates/simurvan-theme/tests/golden.tsv`, `tests/shell_appearance_test.sh`
 
 ## Context
 
@@ -33,8 +33,12 @@ Themes room kept its own copy of the accent presets (TH-8).
    puts the choices on, then `Theme::settle_choices` runs the same settle
    ADR 0283 uses: every pair the check holds that does not read has the
    colour that may move stepped in OKLCH lightness, away from its ground,
-   until it reads. Hue and chroma stay; the base, the surfaces and the
-   border never move. With a preset, the accent and its soft fill may
+   until it reads. Each step is made from the colour's own hue and
+   chroma before the first one, only its lightness changed, so the hue
+   stays and chroma drops only where sRGB cannot hold it at that
+   lightness (CodeRabbit on #465; a theme grown from seeds steps from
+   where it is, as before). The base, the surfaces and the border never
+   move. With a preset, the accent and its soft fill may
    move; with Glass, every word and the terminal's colours may. Only
    what fails moves, so a built-in with a preset and no Glass is worn
    exactly as before (tested).
@@ -71,12 +75,19 @@ Themes room kept its own copy of the accent presets (TH-8).
   cream theme Saffron is a darker saffron instead of 2.93:1.
 - With Glass on, the shell is less see-through (85 % and 93 %), and a few
   colours are lighter on a dark theme or darker on a light one, only while
-  Glass is on:
+  Glass is on. An application window is see-through words and all, so
+  every pair an app draws (the terminal's and the editor's words on their
+  grounds, the editor's diagnostics on their tints, GTK's, btop's and the
+  rest) is checked with both colours at an unfocused window's 90 % over
+  white and over black (`drawn_contrast`; Greptile on #465), and settled
+  so they read:
   - muted: +0.06 to +0.11 OKLCH lightness on the dark built-ins, -0.03 to
     -0.04 on Porcelain and Dawn;
-  - danger: +0.02 to +0.05 on the dark built-ins; the accent on Valley
-    (+0.02) and Lapis (+0.04), turquoise on Night and Lagoon (+0.01); on
-    the light ones success, warning and turquoise by -0.02 to -0.05;
+  - danger the most, for the editor's diagnostics on their tint (Night
+    #EC9A79 to #FFAE8D), then turquoise, success and warning on the dark
+    built-ins, the accent on Valley, Lapis and Lagoon, and the selection's
+    fill (`accent_soft`) a little further from the text; on the light
+    ones success, warning, turquoise and Dawn's accent darker;
   - the terminal's colours that follow them, and on Dawn the bright ones.
   Every built-in, with every preset, passes the check under Glass (tested).
 - With Glass off and the theme's own accent, every built-in renders as
@@ -86,7 +97,11 @@ Themes room kept its own copy of the accent presets (TH-8).
   unfocused windows are see-through under Glass too.
 - The terminal's blue and magenta grown from a theme's own accent are not
   grown again from a preset; they are checked and read as before.
-- The Themes room shows a preset as it is written, not as settled on the
-  theme in view.
+- The Themes room tries a theme on as it will be kept: it renders it
+  with `simurvan theme render quickshell --chosen`, which puts the
+  Appearance page's choices on it and settles it as `theme apply` does,
+  and renders again when the accent, Glass, corners or border change
+  (Greptile on #465). Its accent swatches still show a preset as it is
+  written, not as settled on the theme in view.
 - Rolling back is reverting this change: the page puts the choices on
   without settling, and Glass goes back to 70 % and 78 %.

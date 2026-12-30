@@ -1465,7 +1465,8 @@ pub fn issues(t: &Theme) -> Vec<Issue> {
     pairs(t)
         .into_iter()
         .filter_map(|(what, f, b)| {
-            let r = f.contrast(b);
+            // As drawn: under Glass the window is see-through (ADR 0378).
+            let r = crate::drawn_contrast(t, f, b);
             (r < MIN_TEXT_CONTRAST).then(|| Issue {
                 message: format!(
                     "{}: {what}: {f} on {b} is {r:.2}:1, needs {MIN_TEXT_CONTRAST}:1",
