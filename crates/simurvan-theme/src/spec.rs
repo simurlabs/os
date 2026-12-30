@@ -870,20 +870,14 @@ fn set_ansi(text: &str, ansi: &[Rgb; 16]) -> String {
         let mut rest = &text[at..];
         let mut done = 0;
         while done < 16 {
-            // Each a "#RRGGBB" or a '#RRGGBB', written back in its own quotes.
-            let Some(q) = rest.find(['"', '\'']) else {
+            // Each colour is written back in its own kind of quotes; what
+            // lies between them (commas, notes) is kept as it is.
+            let Some((a, b, quote)) = next_string(rest) else {
                 break;
             };
-            let quote = &rest[q..=q];
-            if rest.get(q + 1..q + 2) != Some("#")
-                || rest.get(q + 8..q + 9) != Some(quote)
-                || rest[..q].contains(']')
-            {
-                break;
-            }
-            out.push_str(&rest[..q]);
+            out.push_str(&rest[..a]);
             let _ = write!(out, "{quote}{}{quote}", ansi[done]);
-            rest = &rest[q + 9..];
+            rest = &rest[b..];
             done += 1;
         }
         if done == 16 {
@@ -902,6 +896,49 @@ fn set_ansi(text: &str, ansi: &[Rgb; 16]) -> String {
     out.push_str("\n[terminal]\n");
     out.push_str(&ansi_lines(ansi));
     out
+}
+
+/// The next string in an array's text: where it starts, where it ends
+/// (past its closing quote) and its quote. Read as TOML reads it: a `#`
+/// outside a string is a note to the line's end, whatever it says; a basic
+/// string `"…"` may hold escapes (`\"`), a literal one `'…'` may not; both
+/// may be triple-quoted. `None` at the array's `]` or the text's end.
+fn next_string(text: &str) -> Option<(usize, usize, char)> {
+    let b = text.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b']' => return None,
+            b'#' => {
+                i = text[i..].find('\n').map_or(b.len(), |e| i + e);
+            }
+            q @ (b'"' | b'\'') => {
+                let basic = q == b'"';
+                let triple = b.get(i..i + 3) == Some(&[q, q, q][..]);
+                let mut j = i + if triple { 3 } else { 1 };
+                while j < b.len() {
+                    if basic && b[j] == b'\\' {
+                        j += 2;
+                    } else if b[j] == q && (!triple || b.get(j..j + 3) == Some(&[q, q, q][..])) {
+                        j += if triple { 3 } else { 1 };
+                        // A triple-quoted string may end with one or two
+                        // of its own quotes before the closing three.
+                        while triple && b.get(j) == Some(&q) {
+                            j += 1;
+                        }
+                        return Some((i, j, char::from(q)));
+                    } else if !triple && b[j] == b'\n' {
+                        return None;
+                    } else {
+                        j += 1;
+                    }
+                }
+                return None;
+            }
+            _ => i += 1,
+        }
+    }
+    None
 }
 
 /// Where the string `rest` begins with (after spaces) ends: past its

@@ -529,3 +529,70 @@ fn a_fix_keeps_the_note_after_a_literal_string() {
     assert_eq!(t.colors.muted, Rgb(0x87, 0x90, 0x8B));
     assert_eq!(t.terminal.ansi[4], Rgb(4, 5, 6));
 }
+
+/// A theme whose `[terminal] ansi` is `sixteen` (a line each), with a note
+/// above the array and on its first line; --fix sets colour 4 and must
+/// change it in place, every note kept (Greptile on #466).
+fn fix_ansi_4(sixteen: &str) -> String {
+    let text = format!(
+        "{LEVEL_1}\n[terminal]\n# the terminal's own\nansi = [ # it's ours ]\n{sixteen}]\n"
+    );
+    let t = spec::parse(&text).unwrap();
+    let mut ansi = t.terminal.ansi;
+    ansi[4] = Rgb(4, 5, 6);
+    let out = spec::with_values(&text, &[(Slot::Ansi(4), Rgb(4, 5, 6))], &ansi).unwrap();
+    assert!(
+        out.contains("# the terminal's own") && out.contains("ansi = [ # it's ours ]"),
+        "{out}"
+    );
+    let t = spec::parse(&out).unwrap();
+    assert_eq!(t.terminal.ansi[4], Rgb(4, 5, 6), "{out}");
+    assert_eq!(t.terminal.ansi[15], Rgb(15, 15, 15), "{out}");
+    out
+}
+
+fn sixteen(line: impl Fn(usize) -> String) -> String {
+    (0..16).map(|i| line(i) + "\n").collect()
+}
+
+#[test]
+fn a_fix_keeps_every_note_when_an_ansi_note_has_an_apostrophe() {
+    // An apostrophe or a bracket in a note is not a quote or the array's
+    // end: the note runs to its line's end, whatever it says.
+    let out = fix_ansi_4(&sixteen(|i| {
+        format!("  \"#{i:02X}{i:02X}{i:02X}\", # it's n{i} [{i}]")
+    }));
+    assert!(out.contains("\"#040506\", # it's n4 [4]"), "{out}");
+    assert!(out.contains("# it's n15 [15]"), "{out}");
+}
+
+#[test]
+fn a_fix_leaves_a_colour_written_in_a_note_alone() {
+    // A colour named in a note is part of the note, not one of the sixteen;
+    // the `#` that starts a colour inside a string is not a note.
+    let out = fix_ansi_4(&sixteen(|i| {
+        format!("  '#{i:02X}{i:02X}{i:02X}', # not \"#FFFFFF\" or '#000000'")
+    }));
+    assert!(
+        out.contains("'#040506', # not \"#FFFFFF\" or '#000000'"),
+        "{out}"
+    );
+    assert_eq!(
+        out.matches("# not \"#FFFFFF\" or '#000000'").count(),
+        16,
+        "{out}"
+    );
+}
+
+#[test]
+fn a_fix_reads_escapes_in_a_basic_string() {
+    // A basic string may spell a colour with escapes; it is one string,
+    // ended by its own unescaped quote, and is written back plainly.
+    let out = fix_ansi_4(&sixteen(|i| {
+        format!("  \"\\u0023{i:02X}{i:02X}{i:02X}\", # n{i} \"quoted\"")
+    }));
+    assert!(out.contains("\"#040506\", # n4 \"quoted\""), "{out}");
+    assert!(out.contains("\"#030303\", # n3 \"quoted\""), "{out}");
+    assert!(!out.contains("u0023"), "{out}");
+    assert!(out.contains("# n15 \"quoted\""), "{out}");
+}
