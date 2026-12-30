@@ -658,10 +658,13 @@ impl App {
         let v = &self.you[i];
         match i {
             0 => answers::check_fullname(v),
+            // The live system's accounts, from the same root the confirmed
+            // install is checked against (`live`, `/` on the ISO), never
+            // the machine the installer happens to run on.
             1 => answers::check_username_free(
                 v,
-                &std::fs::read_to_string("/etc/passwd").unwrap_or_default(),
-                &std::fs::read_to_string("/etc/group").unwrap_or_default(),
+                &std::fs::read_to_string(self.live.join("etc/passwd")).unwrap_or_default(),
+                &std::fs::read_to_string(self.live.join("etc/group")).unwrap_or_default(),
             ),
             2 => answers::check_password(v),
             3 if *v != self.you[2] => Err("the two passwords differ".into()),
@@ -3070,6 +3073,47 @@ mod tests {
         typ(&mut a, "iran");
         let _ = a.key(key(KeyCode::Enter));
         a
+    }
+
+    /// The user name is checked against the live system's accounts (its
+    /// `live` root), not the machine the check runs on: an account added
+    /// to the test machine (`tests/greeter_shot.sh` adds `saman` beside
+    /// `cargo_arch_test.sh` in CI) changed the flow, and a name the live
+    /// system uses is refused.
+    #[test]
+    fn the_user_name_is_checked_against_the_live_systems_accounts() {
+        let t = tempfile::tempdir().expect("temp dir");
+        assert!(std::fs::create_dir_all(t.path().join("etc")).is_ok());
+        assert!(
+            std::fs::write(
+                t.path().join("etc/passwd"),
+                "root:x:0:0::/root:/bin/bash\nsaman:x:1000:1000:Saman:/home/saman:/bin/bash\n",
+            )
+            .is_ok()
+        );
+        assert!(std::fs::write(t.path().join("etc/group"), "root:x:0:\n").is_ok());
+        let mut a = ready(t.path());
+        a.screen = Screen::You;
+        typ(&mut a, "Saman Shirdel");
+        let _ = a.key(key(KeyCode::Enter));
+        assert_eq!(a.you[1], "saman");
+        let _ = a.key(key(KeyCode::Enter));
+        assert_eq!(a.you_field, 1, "a name the live system uses was taken");
+        assert!(
+            a.error
+                .as_deref()
+                .is_some_and(|e| e.contains("saman is a name the system itself uses")),
+            "{:?}",
+            a.error
+        );
+        // The same name on a live root without it is free.
+        let free = tempfile::tempdir().expect("temp dir");
+        let mut b = ready(free.path());
+        b.screen = Screen::You;
+        typ(&mut b, "Saman Shirdel");
+        let _ = b.key(key(KeyCode::Enter));
+        let _ = b.key(key(KeyCode::Enter));
+        assert_eq!(b.you_field, 2, "{:?}", b.error);
     }
 
     /// ADR 0069: the disk is chosen and the install confirmed with the
