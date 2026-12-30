@@ -388,11 +388,11 @@ FocusScope {
         ScrollList {
             Layout.fillWidth: true
             // ADR 0297, 0372: room each side for a row's light,
-            // which stands rowBleed out from the row; the list's
+            // which stands rowBleed out from the row, and a pixel; the list's
             // clip would cut its edges otherwise. The rows stay put.
-            Layout.leftMargin: -Theme.rowBleed
-            Layout.rightMargin: -Theme.rowBleed
-            bleed: Theme.rowBleed
+            Layout.leftMargin: -Theme.rowRoom
+            Layout.rightMargin: -Theme.rowRoom
+            bleed: Theme.rowRoom
             maxHeight: 200
             visible: root.on && root.found.length > 0
             Repeater {

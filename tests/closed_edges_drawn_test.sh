@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ADR 0372 (note): every light is a closed box, checked on the real parts
 # laid out by Qt (qmltestrunner, offscreen): a ScrollList as the menu's
-# pages use it (bleed: Theme.rowBleed) inside a clipping frame placed on a
+# pages use it (bleed: Theme.rowRoom) inside a clipping frame placed on a
 # fractional pixel, rows wearing the real Feel and the list's one
 # GlideGlass. The pointer comes onto a row; the glass that answers must lie
 # wholly inside the clip, a pixel to spare at each side, and the drawn
@@ -32,12 +32,15 @@ printf 'module qs.services\nsingleton Theme 1.0 Theme.qml\nsingleton Ui 1.0 Ui.q
 # The bleed is read from the shell's own Theme, so a change there is seen.
 bleed=$(sed -n 's/^ *readonly property int rowBleed: \([0-9]*\).*/\1/p' "$ROOT/shell/services/Theme.qml")
 [[ -n $bleed ]] || { echo "closed_edges_drawn_test: Theme.rowBleed not found" >&2; exit 1; }
+grep -qF 'readonly property int rowRoom: rowBleed + 1' "$ROOT/shell/services/Theme.qml" || { echo "closed_edges_drawn_test: Theme.rowRoom is not rowBleed + 1" >&2; exit 1; }
+room=$((bleed + 1))
 cat >"$work/imports/qs/services/Theme.qml" <<THEME
 pragma Singleton
 import QtQuick
 QtObject {
     readonly property int rowBleed: $bleed
     readonly property int rowBleedY: 2
+    readonly property int rowRoom: $room
     readonly property real radiusSmall: 0
     readonly property bool reducedMotion: true
     readonly property int glassIn: 0
@@ -90,7 +93,7 @@ Item {
             id: list
             anchors.fill: parent
             maxHeight: height
-            bleed: Theme.rowBleed
+            bleed: Theme.rowRoom
             spacing: 0
             Repeater {
                 id: rows
@@ -171,7 +174,7 @@ Item {
             verify(!inside(g, 1), "with no room the glass reaches past the clip (the bug this guards)");
             const e = edges(g);
             verify(e.top && e.bottom && !e.left && !e.right, "drawn, its sides are cut by the clip: " + JSON.stringify(e));
-            list.bleed = Theme.rowBleed;
+            list.bleed = Theme.rowRoom;
         }
     }
 }

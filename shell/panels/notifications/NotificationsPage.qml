@@ -285,11 +285,11 @@ FocusScope {
             Layout.fillWidth: true
             Layout.topMargin: 10
             // ADR 0297, 0372: room each side for a row's light,
-            // which stands rowBleed out from the row; the list's
+            // which stands rowBleed out from the row, and a pixel; the list's
             // clip would cut its edges otherwise. The rows stay put.
-            Layout.leftMargin: -Theme.rowBleed
-            Layout.rightMargin: -Theme.rowBleed
-            bleed: Theme.rowBleed
+            Layout.leftMargin: -Theme.rowRoom
+            Layout.rightMargin: -Theme.rowRoom
+            bleed: Theme.rowRoom
             visible: Notifications.rows.length > 0
             maxHeight: 440
             spacing: 14

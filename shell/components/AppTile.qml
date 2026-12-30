@@ -38,7 +38,6 @@ Item {
     readonly property bool lit: root.selected && (Ui.keysShown || hover.hovered)
     Rectangle {
         anchors.fill: parent
-        anchors.margins: 1
         radius: Theme.radiusInner
         color: root.lit ? Theme.cursorFill : "transparent"
         border.width: root.lit ? 1 : 0

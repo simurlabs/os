@@ -23,12 +23,10 @@ Rectangle {
             Qt.callLater(() => root.gliding = root.shown);
     }
 
-    // A pixel inside the row (ADR 0372), so the list's clip never cuts
-    // its edges: a closed box at any scale, as a row's own glass.
-    x: at.x + 1
-    y: at.y + 1
-    width: Math.max(0, at.width - 2)
-    height: Math.max(0, at.height - 2)
+    x: at.x
+    y: at.y
+    width: at.width
+    height: at.height
     radius: Theme.radiusSmall
     color: Theme.glassHover
     border.width: 1
@@ -87,10 +85,8 @@ Rectangle {
                 strength: 0.10
                 drift: 0
                 period: 0
-                // The pointer on the row, less the glass's inset and the
-                // light's own margin (1 px each): centred on the pointer.
-                cx: root.target ? root.target.pointer.x - 2 : 0
-                cy: root.target ? root.target.pointer.y - 2 : 0
+                cx: root.target ? root.target.pointer.x - 1 : 0
+                cy: root.target ? root.target.pointer.y - 1 : 0
             }
         }
     }

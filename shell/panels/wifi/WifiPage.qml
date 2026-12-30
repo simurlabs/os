@@ -825,9 +825,9 @@ FocusScope {
         ScrollList {
             Layout.fillWidth: true
             // ADR 0297: the rows' soft hover edge is not cut at the sides.
-            Layout.leftMargin: -Theme.rowBleed
-            Layout.rightMargin: -Theme.rowBleed
-            bleed: Theme.rowBleed
+            Layout.leftMargin: -Theme.rowRoom
+            Layout.rightMargin: -Theme.rowRoom
+            bleed: Theme.rowRoom
             maxHeight: 6 * 40 + 56
             visible: Status.wifi !== null && Status.wifi.enabled
             spacing: 0

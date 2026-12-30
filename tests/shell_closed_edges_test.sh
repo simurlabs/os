@@ -25,27 +25,33 @@ def ok(name, cond):
 
 feel = rd("shell/components/Feel.qml")
 glide = rd("shell/components/GlideGlass.qml")
-tile = rd("shell/components/AppTile.qml")
+theme = rd("shell/services/Theme.qml")
 la = rd("shell/launcher/Launcher.qml")
 
-ok("a row's glass is drawn a pixel inside the row", re.search(r'objectName: "rowGlass"\n\s+anchors\.fill: parent\n(?:\s*//.*\n)*\s+anchors\.margins: 1\n', feel) is not None)
-ok("its sheen stays just inside the glass's top edge", "anchors.topMargin: 2" in feel)
-ok("the list's one gliding glass is a pixel inside the row on every side",
-   "x: at.x + 1" in glide and "y: at.y + 1" in glide and "width: Math.max(0, at.width - 2)" in glide and "height: Math.max(0, at.height - 2)" in glide)
-ok("a tile's light is a pixel inside the tile", re.search(r"Rectangle \{\n\s+anchors\.fill: parent\n\s+anchors\.margins: 1\n\s+radius: Theme\.radiusInner", tile) is not None)
+ok("a list's room for a row's light is its bleed and a pixel (Theme.rowRoom)", "readonly property int rowRoom: rowBleed + 1" in theme)
+ok("a row's light keeps its exact shape (the slider's fit is measured from it, ADR 0350)",
+   re.search(r'objectName: "rowGlass"\n\s+anchors\.fill: parent\n\s+// Softly', feel) is not None and "x: at.x\n" in glide and "width: at.width\n" in glide)
 ok("the menu's results highlight is a pixel inside its row",
    re.search(r"highlight: Item \{\n(?:\s*//.*\n)*\s+Rectangle \{\n\s+anchors\.fill: parent\n\s+anchors\.margins: 1\n", la) is not None)
 ok("the live tiles fit with a pixel to spare on each side", "MenuText.fit(content.width - 4," in la)
 ok("the live tiles' row sits on a whole pixel", "x: Math.round((parent.width - width) / 2)" in la)
-
-ok("the menu's pages give a row's light its room (bleed: Theme.rowBleed)", re.search(r"id: pageScroll\n\s+anchors\.fill: parent\n(?:\s*//.*\n)*\s+bleed: Theme\.rowBleed\n", la) is not None)
-ok("the list's glass lights the pointer where it is (its inset and the light's margin taken off)",
-   "pointer.x - 2" in glide and "pointer.y - 2" in glide)
+ok("the menu's pages give a row's light its room", re.search(r"id: pageScroll\n\s+anchors\.fill: parent\n(?:\s*//.*\n)*\s+bleed: Theme\.rowRoom\n", la) is not None)
 
 # Every list whose rows wear Feel gives their light its room: the menu's
 # page list by bleed alone (its rows move in), every other by bleed with
 # its sides pulled out as far, so its rows stay where they were.
 import glob
+_all = sorted(glob.glob(os.path.join(root, "shell", "**", "*.qml"), recursive=True))
+lit = set()
+for f in _all:
+    src = open(f, encoding="utf-8").read()
+    if "Feel {" in src and "component " not in src:
+        lit.add(os.path.basename(f)[:-4])
+    for m in re.finditer(r"\bcomponent (\w+):", src):
+        nxt = src.find("component ", m.end())
+        if "Feel {" in src[m.end():nxt if nxt > 0 else len(src)]:
+            lit.add(m.group(1))
+ok("the rows that light are known (Feel, PanelRow, AppRow, WifiRow ...)", {"PanelRow", "AppRow"} <= lit)
 for f in sorted(glob.glob(os.path.join(root, "shell", "**", "*.qml"), recursive=True)):
     rel = os.path.relpath(f, root)
     if rel.endswith("components/ScrollList.qml"):
@@ -56,13 +62,13 @@ for f in sorted(glob.glob(os.path.join(root, "shell", "**", "*.qml"), recursive=
         block = src[m.end():end]
         # Only its own lines, not the rows inside it.
         own = "\n".join(l for l in block.split("\n") if l.startswith(m.group(1) + "    ") and not l.startswith(m.group(1) + "     "))
-        if "Feel {" not in block and not re.search(r"\b(DeviceRow|WifiRow|AppRow|ListRow)\b", block):
+        if "glideTo(" not in block and "Feel {" not in block and not any(re.search(r"\b" + t + r" \{", block) for t in lit):
             continue
         if "id: pageScroll" in own:
-            ok(f"{rel}: the menu's page list gives a row's light its room", "bleed: Theme.rowBleed" in own)
+            ok(f"{rel}: the menu's page list gives a row's light its room", "bleed: Theme.rowRoom" in own)
         else:
             ok(f"{rel}: a list of rows that light gives the light its room, the rows kept in place",
-               "bleed: Theme.rowBleed" in own and "Layout.leftMargin: -Theme.rowBleed" in own and "Layout.rightMargin: -Theme.rowBleed" in own)
+               "bleed: Theme.rowRoom" in own and "Layout.leftMargin: -Theme.rowRoom" in own and "Layout.rightMargin: -Theme.rowRoom" in own)
 
 # The live tiles as the menu lays them out: each its width rounded, 12 px
 # apart, fitted to the room less 4; at every room where they are not held

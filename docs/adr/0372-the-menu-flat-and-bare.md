@@ -54,22 +54,25 @@ pointer lit.
 
 At 125 % the hover's side edges were missing: a row's light (`Feel`,
 `GlideGlass`) stands `Theme.rowBleed` out from the row, and the menu's
-pages gave it no room (their list had no bleed), so the menu's clip cut
-its upright edges; the results highlight sat exactly on its list's clip, and the first live tile, fitted to
-the room's full width and centred on half a pixel, lost its left
-hairline. The menu's pages now give a row's light its room (`bleed: Theme.rowBleed`, as Wi-Fi's list does), each light is drawn a pixel inside its row or tile, the
-live tiles fit with 2 px to spare on each side, and their row sits on a
-whole pixel. `tests/shell_closed_edges_test.sh` holds it in the files and
-runs the tiles' fit over every room; `tests/closed_edges_drawn_test.sh`
-lays the real list, rows and glass out under Qt in a clip on a fractional
-pixel and checks the glass stays inside (and that it would not without
-the room).
+pages (and the lists nested in pages and panels) gave it no room, so the
+clip cut its upright edges; the results highlight sat exactly on its
+list's clip, and the first live tile, fitted to the room's full width and
+centred on half a pixel, lost its left hairline.
 
-The same room is given to every list whose rows light, inside a page or
-a panel (Keyboard's languages, Bluetooth's nearby devices, the
-notifications, Wi-Fi): `bleed: Theme.rowBleed` with its sides pulled out
-as far, so the rows stay where they were; `shell_closed_edges_test.sh`
-checks each such list in the tree. The list's glass, with reduced motion,
-is simply shown (an opacity animator of no length could leave it unseen).
-The drawn test grabs the frame with the glass's edge drawn opaque and
-requires all four edges in it, and the sides missing without the room.
+- Every list whose rows light leaves `Theme.rowRoom` (the bleed and a
+  pixel more) each side: the menu's page list by `bleed` alone, every
+  other list (Keyboard's languages, Bluetooth's nearby devices, the
+  notifications, Wi-Fi) by `bleed` with its sides pulled out as far, so
+  its rows stay where they were. The light keeps its exact shape, so the
+  slider's fit inside it (ADR 0350) is unchanged.
+- The results highlight is drawn a pixel inside its row.
+- The live tiles fit with 2 px to spare each side, on a whole pixel.
+- With reduced motion the list's glass is simply shown (an opacity
+  animator of no length left it unseen).
+
+`tests/shell_closed_edges_test.sh` checks every lit list in the tree and
+runs the tiles' fit over every room from 500 to 1400 px;
+`tests/closed_edges_drawn_test.sh` lays the real list, rows and glass
+out under Qt in a clip on a fractional pixel, grabs the frame with the
+glass's edge drawn opaque and requires all four edges, and both sides
+missing without the room.

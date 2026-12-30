@@ -732,9 +732,9 @@ PanelWindow {
                 id: pageScroll
                 anchors.fill: parent
                 // ADR 0297, 0372: room each side for a row's light, which
-                // stands rowBleed out from the row; the menu's clip would
-                // cut its edges otherwise (an open box).
-                bleed: Theme.rowBleed
+                // stands rowBleed out from the row, and a pixel more; the
+                // menu's clip would cut its edges otherwise (an open box).
+                bleed: Theme.rowRoom
                 anchors.topMargin: Ui.menuAlone ? 70 : 24
                 anchors.bottomMargin: 20
                 visible: Ui.menuPage !== ""

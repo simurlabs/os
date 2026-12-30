@@ -64,10 +64,6 @@ Item {
         id: glass
         objectName: "rowGlass"
         anchors.fill: parent
-        // A pixel inside the row (ADR 0372): a row as wide as its list
-        // would have its edges cut by the list's clip, an open box at a
-        // fractional scale; inside, all four edges are drawn.
-        anchors.margins: 1
         // Softly rounded inside the square panel (ADR 0246).
         radius: Theme.radiusSmall
         color: root.armed ? Theme.dangerSoft : root.keyed ? Theme.cursorFill : root.list && root.hovered && !Ui.keysShown && press.pressed ? Theme.glassHover : root.lit && press.pressed ? Theme.glassPressed : root.lit ? Theme.glassHover : "transparent"
@@ -88,7 +84,7 @@ Item {
     // toward the ends.
     Rectangle {
         anchors.top: parent.top
-        anchors.topMargin: 2
+        anchors.topMargin: 1
         anchors.horizontalCenter: parent.horizontalCenter
         width: parent.width - 2 * Theme.radiusSmall
         height: 1
