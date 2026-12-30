@@ -38,6 +38,38 @@ ok("the menu's results highlight is a pixel inside its row",
 ok("the live tiles fit with a pixel to spare on each side", "MenuText.fit(content.width - 4," in la)
 ok("the live tiles' row sits on a whole pixel", "x: Math.round((parent.width - width) / 2)" in la)
 
+ok("the menu's pages give a row's light its room (bleed: Theme.rowBleed)", re.search(r"id: pageScroll\n\s+anchors\.fill: parent\n(?:\s*//.*\n)*\s+bleed: Theme\.rowBleed\n", la) is not None)
+ok("the list's glass lights the pointer where it is (its inset and the light's margin taken off)",
+   "pointer.x - 2" in glide and "pointer.y - 2" in glide)
+
+# The live tiles as the menu lays them out: each its width rounded, 12 px
+# apart, fitted to the room less 4; at every room where they are not held
+# at their least size they leave at least a pixel each side.
+import subprocess, json
+mt = os.path.join(root, "shell/services/MenuText.js")
+js = """
+const fs = require("fs");
+const M = new Function(fs.readFileSync(process.argv[1], "utf8").replace(/^\\.pragma library\\s*/m, "") + "\\nreturn { fit };")();
+const out = [];
+for (const n of [3, 4]) {
+  const bases = n === 4 ? [172, 260, 172, 172] : [172, 260, 172];
+  for (let room = 500; room <= 1400; room += 0.25) {
+    const f = M.fit(room - 4, (172 * (n - 1) + 260) / n, n, 12, 0.6);
+    if (f <= 0.6) continue;
+    const w = bases.reduce((a, b) => a + Math.round(b * f), 0) + 12 * (n - 1);
+    const x = Math.round((room - w) / 2);
+    if (x < 1 || x + w > room - 1) out.push([n, room, w, x]);
+  }
+}
+console.log(JSON.stringify(out.slice(0, 3)));
+"""
+try:
+    r = subprocess.run(["node", "-e", js, mt], capture_output=True, text=True, timeout=30)
+    bad = json.loads(r.stdout.strip() or "null")
+except (OSError, ValueError, subprocess.SubprocessError) as e:
+    bad, r = None, None
+ok("the live tiles keep a pixel each side at every room from 500 to 1400 px" + ("" if bad == [] else f" (first misses: {bad}; {r.stderr[:200] if r else ''})"), bad == [])
+
 print(f"shell closed edges: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
 PY

@@ -6,7 +6,7 @@ versioning: [SemVer](https://semver.org).
 ## [Unreleased]
 
 ### Fixed (every light a closed box; ADR 0372)
-- A hover or the keys' light is drawn with all four edges at any scale; at 125 % its sides were cut by the list it sits in.
+- A hover or the keys' light is drawn with all four edges at any scale: the menu's pages now leave room for a row's light, which stands 8 px out from the row, and each light sits a pixel inside its row; the menu's clip cut its sides before. `tests/closed_edges_drawn_test.sh` lays the real list out under Qt and checks it.
 - The menu's Wi-Fi tile draws its own edge again; the live tiles fit inside the menu with room to spare.
 
 ### Changed (Install: each app's own mark, bare; ADR 0373)

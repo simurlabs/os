@@ -52,11 +52,16 @@ pointer lit.
 
 ## Note: every light a closed box (2026-12-30, Saman on a real screen)
 
-At 125 % the hover's side edges were missing: a glass as wide as its list
-(a row's `Feel`, `GlideGlass`, the menu's results highlight) had its
-upright edges cut by the list's clip, and the first live tile, fitted to
+At 125 % the hover's side edges were missing: a row's light (`Feel`,
+`GlideGlass`) stands `Theme.rowBleed` out from the row, and the menu's
+pages gave it no room (their list had no bleed), so the menu's clip cut
+its upright edges; the results highlight sat exactly on its list's clip, and the first live tile, fitted to
 the room's full width and centred on half a pixel, lost its left
-hairline. Each light is now drawn a pixel inside its row or tile, the
+hairline. The menu's pages now give a row's light its room (`bleed: Theme.rowBleed`, as Wi-Fi's list does), each light is drawn a pixel inside its row or tile, the
 live tiles fit with 2 px to spare on each side, and their row sits on a
-whole pixel. `tests/shell_closed_edges_test.sh` holds it.
+whole pixel. `tests/shell_closed_edges_test.sh` holds it in the files and
+runs the tiles' fit over every room; `tests/closed_edges_drawn_test.sh`
+lays the real list, rows and glass out under Qt in a clip on a fractional
+pixel and checks the glass stays inside (and that it would not without
+the room).
 

@@ -84,8 +84,10 @@ Rectangle {
                 strength: 0.10
                 drift: 0
                 period: 0
-                cx: root.target ? root.target.pointer.x - 1 : 0
-                cy: root.target ? root.target.pointer.y - 1 : 0
+                // The pointer on the row, less the glass's inset and the
+                // light's own margin (1 px each): centred on the pointer.
+                cx: root.target ? root.target.pointer.x - 2 : 0
+                cy: root.target ? root.target.pointer.y - 2 : 0
             }
         }
     }
