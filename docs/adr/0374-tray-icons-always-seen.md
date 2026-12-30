@@ -27,20 +27,27 @@ shell, once, not per app.
    id, the icon name, then its title; else the theme's icon for any
    program. Never a source that draws the checkerboard.
 2. **A one-colour icon wears the text colour** (`TrayLook.oneColour`):
-   read once per source from a 24 x 24 offscreen canvas, an icon whose
-   opaque pixels are grey and of one tone is drawn as a mask filled with
-   `Theme.text`, crisp at any scale. A coloured icon (a logo, a red
-   alert, a grey icon with a small coloured badge) and a black-and-white
-   drawing keep their colours. The canvas stays paintable (see-through,
-   outside the cell) and lets go of the picture it read before, so an
-   icon that changes often (a counter) holds nothing back.
+   one canvas per icon reads its pixels once per source and, for an icon
+   whose opaque pixels are grey and of one tone, paints its shape in
+   `Theme.text` (`source-in`), again when the theme changes. A canvas
+   draws on every renderer, the software one included (VMware, after a
+   watchdog restart), where a shader effect draws nothing; it is drawn at
+   the screen's own pixels and shown at the icon's size, so the shape is
+   crisp at 125 %. A coloured icon (a logo, a red alert, a grey icon with
+   a small coloured badge) and a black-and-white drawing keep their
+   colours. The canvas lets go of the picture it read before, so an icon
+   that changes often (a counter) holds nothing back.
+3. **The desktop entry is looked up again** once Quickshell has scanned
+   the entries, so an icon that appears at the shell's start finds it.
 
 ## Consequences
 
 - Every tray app is seen on every theme; a new theme needs nothing.
-- Nothing per frame: one small canvas read when an icon changes.
+- Nothing per frame: one small canvas painted when an icon or the theme changes.
 - `tests/tray_icons_test.sh` runs both functions with node (the
   fallbacks, white and black panel icons, a coloured logo, a red alert, a
   black-and-white drawing, a small badge) and checks the tray uses them;
-  `tests/tray_icons_drawn_test.sh` runs the real `TrayIcon` under Qt
-  with white, coloured, badged and missing icons.
+  `tests/tray_icons_drawn_test.sh` runs the real `TrayIcon` under Qt on
+  the software renderer and the default one, grabs the frame and checks
+  the white icon drawn in the text colour, the logo in its own, and a
+  missing name falling to its entry once the entries are scanned.

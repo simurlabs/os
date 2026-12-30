@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Effects
+import QtQuick.Window
 import Quickshell
 import Quickshell.Widgets
 import qs.services
@@ -10,8 +10,13 @@ import "TrayLook.js" as TrayLook
 // app's desktop entry, else as any program's icon. An icon drawn in one
 // colour (a white or black "panel" icon, as Telegram's) is drawn in the
 // theme's text colour, so it is seen on a light bar and a dark one; a
-// coloured icon keeps its colours. The test is made once per icon, on a
-// small offscreen canvas, never per frame.
+// coloured icon keeps its colours.
+//
+// One canvas does both: it reads the icon's pixels once per icon and,
+// for a one-colour icon, paints its shape in the text colour (the
+// canvas's "source-in"). A canvas draws on every renderer, the software
+// one included, where a shader effect draws nothing; it is drawn at the
+// screen's own pixels, so the shape stays crisp at 125 %.
 Item {
     id: root
     // What Quickshell gives for the item: SystemTrayItem.icon.
@@ -24,6 +29,10 @@ Item {
     implicitHeight: size
 
     readonly property string entryIcon: {
+        // Read again once the desktop entries are loaded: an item that
+        // appears at the shell's start finds its entry when they arrive.
+        if (DesktopEntries.applications)
+            DesktopEntries.applications.values.length;
         const name = TrayLook.themeName(root.source);
         for (const key of [root.appId, name, root.title]) {
             if (!key)
@@ -35,12 +44,15 @@ Item {
         return "";
     }
     readonly property string shown: TrayLook.pick(root.source, n => Quickshell.iconPath(n, true) !== "", root.entryIcon, n => Quickshell.iconPath(n))
-    // Set by the probe once the icon is read.
+    // Set by the canvas once the icon is read.
     property bool oneColour: false
+    readonly property color ink: Theme.text
+    readonly property real ratio: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
     onShownChanged: {
         root.oneColour = false;
-        probe.look();
+        tint.look();
     }
+    onInkChanged: tint.requestPaint()
 
     IconImage {
         id: icon
@@ -49,63 +61,56 @@ Item {
         source: root.shown
         visible: !root.oneColour
     }
-    // The one-colour icon as a mask: its shape in the text colour.
-    ShaderEffectSource {
-        id: shape
-        sourceItem: icon
-        hideSource: root.oneColour
-        visible: false
-        live: true
-    }
-    Rectangle {
-        objectName: "trayTint"
-        anchors.fill: icon
-        visible: root.oneColour
-        color: Theme.text
-        layer.enabled: root.oneColour
-        layer.effect: MultiEffect {
-            maskEnabled: true
-            maskSource: shape
-            maskThresholdMin: 0.3
-            maskSpreadAtMin: 0.3
-        }
-    }
 
-    // Reads the icon's pixels once (24 x 24 is enough to tell). It stays
-    // visible, as a hidden canvas is never painted, but draws nothing on
-    // screen: it is see-through and outside the cell.
+    // The icon read, and drawn in the text colour when it is of one colour.
     Canvas {
-        id: probe
-        objectName: "trayProbe"
-        x: -1000
-        width: 24
-        height: 24
-        opacity: 0.001
-        enabled: false
+        id: tint
+        objectName: "trayTint"
+        x: icon.x
+        y: icon.y
+        // At the screen's pixels, shown at the icon's size.
+        width: Math.max(1, Math.ceil(root.size * root.ratio))
+        height: width
+        scale: 1 / root.ratio
+        transformOrigin: Item.TopLeft
+        // Always shown (a hidden canvas may never be painted); clear
+        // unless the icon is of one colour.
         property string reading: ""
         function look() {
             // Let go of the picture read before: a tray icon that changes
             // (a counter, an animation) sends a new one each time.
-            if (probe.reading !== "" && probe.reading !== root.shown)
-                probe.unloadImage(probe.reading);
-            probe.reading = root.shown;
+            if (tint.reading !== "" && tint.reading !== root.shown)
+                tint.unloadImage(tint.reading);
+            tint.reading = root.shown;
             if (root.shown === "")
                 return;
-            if (probe.isImageLoaded(root.shown))
-                probe.requestPaint();
+            if (tint.isImageLoaded(root.shown))
+                tint.requestPaint();
             else
-                probe.loadImage(root.shown);
+                tint.loadImage(root.shown);
         }
-        onImageLoaded: if (probe.isImageLoaded(probe.reading))
-            probe.requestPaint()
+        onImageLoaded: if (tint.isImageLoaded(tint.reading))
+            tint.requestPaint()
+        onWidthChanged: requestPaint()
         onPaint: {
-            const ctx = probe.getContext("2d");
-            ctx.clearRect(0, 0, 24, 24);
-            if (probe.reading !== root.shown || !probe.isImageLoaded(probe.reading))
+            const ctx = tint.getContext("2d");
+            const w = tint.width, h = tint.height;
+            ctx.reset();
+            ctx.clearRect(0, 0, w, h);
+            if (tint.reading !== root.shown || !tint.isImageLoaded(tint.reading))
                 return;
-            ctx.drawImage(probe.reading, 0, 0, 24, 24);
-            root.oneColour = TrayLook.oneColour(ctx.getImageData(0, 0, 24, 24).data);
+            ctx.drawImage(tint.reading, 0, 0, w, h);
+            const one = TrayLook.oneColour(ctx.getImageData(0, 0, w, h).data);
+            if (one) {
+                ctx.globalCompositeOperation = "source-in";
+                ctx.fillStyle = root.ink;
+                ctx.fillRect(0, 0, w, h);
+                ctx.globalCompositeOperation = "source-over";
+            } else {
+                ctx.clearRect(0, 0, w, h);
+            }
+            root.oneColour = one;
         }
     }
-    Component.onCompleted: probe.look()
+    Component.onCompleted: tint.look()
 }

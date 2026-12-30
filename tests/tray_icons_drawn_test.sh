@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # ADR 0374, drawn: the real TrayIcon under Qt's qmltestrunner (offscreen),
-# with small stand-ins for Quickshell. A white one-colour icon (as
-# Telegram's) is read by the probe and drawn in the theme's text colour; a
+# with small stand-ins for Quickshell, on the software renderer and the
+# default one, the frame grabbed. A white one-colour icon (as Telegram's)
+# is drawn in the theme's text colour; a
 # coloured logo and a grey icon with a small red badge keep their colours;
 # a name the theme lacks is drawn from the app's desktop entry, never the
-# checkerboard. Needs Qt 6's qmltestrunner (Arch: qt6-declarative).
+# checkerboard, also when the desktop entries are scanned after the icon
+# appears. Needs Qt 6's qmltestrunner (Arch: qt6-declarative).
 set -uo pipefail
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 RUNNER=${SIMURVAN_QMLTESTRUNNER:-}
@@ -68,7 +70,13 @@ cat >"$work/imports/Quickshell/DesktopEntries.qml" <<'DE'
 pragma Singleton
 import QtQuick
 QtObject {
-    function heuristicLookup(name) { return name === "elisa" ? { icon: "entry-icon" } : null; }
+    property bool loaded: false
+    readonly property QtObject applications: QtObject {
+        property var values: []
+    }
+    // Like Quickshell: nothing found until the entries are scanned.
+    function heuristicLookup(name) { return loaded && name === "elisa" ? { icon: "entry-icon" } : null; }
+    function load() { loaded = true; applications.values = [{ id: "org.kde.elisa" }]; }
 }
 DE
 printf 'module Quickshell.Widgets\nIconImage 1.0 IconImage.qml\n' >"$work/imports/Quickshell/Widgets/qmldir"
@@ -80,11 +88,17 @@ II
 cat >"$work/tst_tray_icons.qml" <<QML
 import QtQuick
 import QtTest
+import Quickshell
 import qs.components
 
 Item {
+    id: top
     width: 200
     height: 60
+    Rectangle {
+        anchors.fill: parent
+        color: "#e8e8e8"
+    }
     Row {
         spacing: 8
         TrayIcon { id: white; source: "file://$work/white.png" }
@@ -96,12 +110,20 @@ Item {
     TestCase {
         name: "TrayIcons"
         when: windowShown
+        // The colour drawn at the middle of an icon, from the window's frame.
+        function middle(item, fx) {
+            wait(50);
+            const img = grabImage(top);
+            const p = item.mapToItem(top, item.width * (fx || 0.5), item.height / 2);
+            return img.pixel(Math.floor(p.x), Math.floor(p.y));
+        }
         function test_a_white_icon_wears_the_text_colour() {
             tryVerify(() => white.oneColour, 3000, "the white icon is read as one colour");
-            const tint = findChild(white, "trayTint");
-            verify(tint !== null && tint.visible, "its shape is drawn in Theme.text");
-            compare(String(tint.color), "#1a1d24");
-            verify(!findChild(logo, "trayTint").visible, "a coloured logo is drawn as it is");
+            const c = middle(white);
+            verify(Math.abs(c.r - 0x1a / 255) < 0.08 && Math.abs(c.g - 0x1d / 255) < 0.08 && Math.abs(c.b - 0x24 / 255) < 0.08,
+                   "drawn in Theme.text on the frame, not white and not gone: " + c);
+            const l = middle(logo, 0.3);
+            verify(l.b > 0.6 && l.r < 0.5, "a coloured logo is drawn in its own colours: " + l);
         }
         function test_b_coloured_icons_keep_their_colours() {
             wait(300);
@@ -109,18 +131,30 @@ Item {
             verify(!badge.oneColour, "a grey icon with a red badge keeps its red");
         }
         function test_c_a_missing_name_is_never_the_checkerboard() {
-            compare(missing.shown, "file://$work/entry.png", "from the desktop entry");
+            compare(missing.shown, "file://$work/any.png", "before the entries are scanned: any program's icon");
+            DesktopEntries.load();
+            tryCompare(missing, "shown", "file://$work/entry.png", 2000, "once they are: the desktop entry's icon");
             compare(nothing.shown, "file://$work/any.png", "any program's icon");
         }
     }
 }
 QML
-QT_QPA_PLATFORM=offscreen "$RUNNER" -import "$work/imports" -input "$work/tst_tray_icons.qml" >"$work/out" 2>&1
-rc=$?
-grep -E '^(PASS|FAIL!|Totals)|Loc:|Actual|Expected|rror' "$work/out"
-if ((rc != 0)); then
-    echo "tray_icons_drawn_test: failed (exit $rc); its whole output:"
-    cat "$work/out"
-    exit 1
-fi
+# On the software renderer (SIMURVAN_CLIENT_SOFTWARE=1: VMware, after a
+# watchdog restart), where a shader effect draws nothing, and on the
+# default one.
+for backend in software default; do
+    if [[ $backend == software ]]; then
+        QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$RUNNER" -import "$work/imports" -input "$work/tst_tray_icons.qml" >"$work/out" 2>&1
+    else
+        QT_QPA_PLATFORM=offscreen "$RUNNER" -import "$work/imports" -input "$work/tst_tray_icons.qml" >"$work/out" 2>&1
+    fi
+    rc=$?
+    echo "renderer: $backend"
+    grep -E '^(PASS|FAIL!|Totals)|Loc:|Actual|Expected|rror' "$work/out"
+    if ((rc != 0)); then
+        echo "tray_icons_drawn_test: failed on the $backend renderer (exit $rc); its whole output:"
+        cat "$work/out"
+        exit 1
+    fi
+done
 echo "tray icons drawn: passed"

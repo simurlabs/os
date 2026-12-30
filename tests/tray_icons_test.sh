@@ -52,10 +52,14 @@ checks = [
     ("the tray draws each icon through TrayIcon, with who sent it", "TrayIcon {" in tray and "appId: cell.modelData.id" in tray and "IconImage" not in tray),
     ("TrayIcon picks a source that is never the checkerboard", "TrayLook.pick(root.source, n => Quickshell.iconPath(n, true) !== \"\"" in icon),
     ("it finds the desktop entry by the item's id, its icon name, its title", "DesktopEntries.heuristicLookup(key)" in icon and "[root.appId, name, root.title]" in icon),
-    ("a one-colour icon is masked into the text colour, crisp (a mask, not a canvas drawing)", "maskEnabled: true" in icon and "color: Theme.text" in icon and "hideSource: root.oneColour" in icon),
+    ("a one-colour icon is painted in the text colour by the canvas, no shader effect (the software renderer draws none)",
+     'ctx.globalCompositeOperation = "source-in"' in icon and "readonly property color ink: Theme.text" in icon and "MultiEffect" not in icon and "ShaderEffect" not in icon and "QtQuick.Effects" not in icon),
+    ("it is drawn at the screen's pixels, crisp at 125 %", "Math.ceil(root.size * root.ratio)" in icon and "scale: 1 / root.ratio" in icon),
+    ("it is painted again when the theme's text colour changes", "onInkChanged: tint.requestPaint()" in icon),
+    ("the desktop entry is looked up again once the entries are scanned", "DesktopEntries.applications.values.length" in icon),
     ("the icon is read once per source, never per frame", "onShownChanged" in icon and "Timer" not in icon and "requestAnimationFrame" not in icon),
-    ("the probe stays paintable (see-through, not hidden)", "opacity: 0.001" in icon and "visible: false\n        property string reading" not in icon),
-    ("the picture read before is let go when the icon changes", "probe.unloadImage(probe.reading)" in icon),
+    ("the canvas stays paintable (never hidden)", "visible: false" not in icon and "visible: root.oneColour\n        property string reading" not in icon),
+    ("the picture read before is let go when the icon changes", "tint.unloadImage(tint.reading)" in icon),
 ]
 p = 0
 for name, cond in checks:
