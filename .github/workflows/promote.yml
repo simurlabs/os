@@ -213,7 +213,7 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
     steps:
-      - run: pacman -Syu --noconfirm --needed git jq pacman-contrib gnupg curl libarchive python python-yaml
+      - run: pacman -Syu --noconfirm --needed git jq pacman-contrib gnupg curl libarchive diffutils python python-yaml
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Trust the repository key
         run: gpg --batch --import packaging/simurvan-keyring/simurvan.asc
@@ -285,7 +285,7 @@ jobs:
       pull-requests: write   # open its pull request
       actions: write         # start its checks (audit SH-13)
     steps:
-      - run: pacman -Syu --noconfirm --needed git jq pacman-contrib gnupg curl libarchive python python-yaml
+      - run: pacman -Syu --noconfirm --needed git jq pacman-contrib gnupg curl libarchive diffutils python python-yaml
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Open the release pull request
         id: push

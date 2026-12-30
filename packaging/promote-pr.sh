@@ -4,7 +4,9 @@
 #
 #   GH_TOKEN=... promote-pr.sh BRANCH LOCK TITLE BODY
 #
-# Commits LOCK (already written in the checkout) on a new BRANCH, pushes it
+# Commits LOCK (already written in the checkout) on a new branch, BRANCH
+# with this run's id and attempt after it (a retried or repeated run never
+# meets the branch an earlier one pushed, whose commit differs), pushes it
 # with the checkout's token, and opens a ready pull request for main;
 # merging it is the decision. The branch is written to GITHUB_OUTPUT as
 # `branch` so the job can start its checks (packaging/dispatch-checks.sh).
@@ -18,6 +20,7 @@ shopt -s inherit_errexit
 branch=${1:?BRANCH} lock=${2:?LOCK} title=${3:?TITLE} body=${4:?BODY}
 die() { printf 'promote-pr: %s\n' "$*" >&2; exit 1; }
 [[ $branch =~ ^promote/[A-Za-z0-9._-]+$ ]] || die "not a promote/ branch: $branch"
+branch=$branch-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:-1}
 [[ $lock == packaging/channels/rc.lock || $lock == packaging/channels/stable.lock ]] || die "not a channel lock: $lock"
 : "${GH_TOKEN:?}" "${GITHUB_REPOSITORY:?}" "${GITHUB_OUTPUT:?}"
 api=${PROMOTE_API:-https://api.github.com}
