@@ -251,10 +251,20 @@ check "ADR 0312: CI counts the programs 50 opens start, in shell_live_test.sh, w
 # and its menu_perf run timed the search against the baseline too, which a
 # busy runner failed (CI test (arch-5), 2026-12-31). Times are gated only
 # here, alone (# simurvan:exclusive), and warned in shell_live_speed_test.sh.
-if [[ -z ${MENU_PERF_INNER:-} ]]; then
+# The check runs this file again, its static parts alone: never the live
+# shell or the traced runs a caller asked of this run (Greptile on #467:
+# inherited MENU_PERF_LIVE/EXEC ran them twice), and only from the static
+# run itself.
+static_run() { MENU_PERF_INNER=1 MENU_PERF_TIMED=0 MENU_PERF_LIVE=0 MENU_PERF_EXEC=0 bash "$ROOT/tests/menu_perf_test.sh" 2>&1; }
+if [[ -z ${MENU_PERF_INNER:-} && ${MENU_PERF_LIVE:-0} != 1 && ${MENU_PERF_EXEC:-0} != 1 ]]; then
     check "MENU_PERF_TIMED=0 times nothing: no search p95, no baseline" bash -c '
-out=$(MENU_PERF_INNER=1 MENU_PERF_TIMED=0 bash "$1" 2>&1)
-! grep -qE "search p95|search: \{" <<<"$out" && grep -q "the timed search is left out" <<<"$out"' _ "$ROOT/tests/menu_perf_test.sh"
+! grep -qE "search p95|search: \{" <<<"$1" && grep -q "the timed search is left out" <<<"$1"' _ "$(static_run)"
+    stub=$(mktemp -d)
+    printf '#!/bin/sh\ntouch "%s/ran"\nexit 1\n' "$stub" >"$stub/simurvan" && chmod +x "$stub/simurvan"
+    inner=$(MENU_PERF_LIVE=1 MENU_PERF_EXEC=1 SIMURVAN_BIN=$stub/simurvan static_run)
+    check "... and starts no shell, even when its caller asked this run for the live ones" bash -c '
+[[ ! -e $1/ran ]] && ! grep -qE "^missing: |theme render failed|sway did not start" <<<"$2"' _ "$stub" "$inner"
+    rm -rf -- "$stub"
 fi
 check "ADR 0312: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0312-the-menu-starts-no-program-on-open.md" ]] && grep -qF "0312-the-menu-starts-no-program-on-open.md" "$1/docs/adr/README.md"' _ "$ROOT"
 # The speed step (ADR 0265; the bar's start beside it since ADR 0333):
