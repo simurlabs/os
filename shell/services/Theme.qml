@@ -65,6 +65,10 @@ Singleton {
     // the sides and rowBleedY above and below (ADR 0200).
     readonly property int rowBleed: 8
     readonly property int rowBleedY: 2
+    // The room a list leaves each side for that light (ADR 0372): its
+    // bleed and a pixel more, so the light's edge never falls on the
+    // list's clip, where a fractional scale would cut it.
+    readonly property int rowRoom: rowBleed + 1
     // A panel slider's knob (ADR 0350): at rest, chosen, the halo round
     // it, and the even gap kept between the lit knob and the row's light.
     readonly property int sliderKnob: 16

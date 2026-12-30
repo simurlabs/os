@@ -84,7 +84,8 @@ theme_qml = rd("shell/services/Theme.qml")
 guarded = "id: reveal" not in la \
     and "readonly property int motionFast: reducedMotion ? 0 :" in theme_qml and "readonly property int motionSlow: reducedMotion ? 0 :" in theme_qml
 ok("every animation in the menu stops with reduced motion", guarded and durs and all(d.strip() in ("Theme.motionFast", "Theme.motionSlow") for d in durs))
-ok("rows glide one light, no accent edge", "highlight: Rectangle" in la and not re.search(r'width: [23]\s*;?\s*color: Theme\.accent', la))
+_hl = re.search(r"highlight: (?:Rectangle|Item) \{(.*?)\n                    \}", la, re.S)
+ok("rows glide one light, no accent edge", _hl is not None and "color: Theme.cursorFill" in _hl.group(1) and "border.color: Theme.cursorEdge" in _hl.group(1) and not re.search(r'width: [23]\s*;?\s*color: Theme\.accent', la))
 ok("the wallpaper picture is decoded at the screen's size", "sourceSize.width: width" in rd("shell/bar/Wallpaper.qml"))
 
 # ---- ADR 0371: Glass and Rounded corners, two switches

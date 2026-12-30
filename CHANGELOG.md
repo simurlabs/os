@@ -9,6 +9,12 @@ versioning: [SemVer](https://semver.org).
 - A tray app whose icon the theme or its own folder lacks (Elisa) shows its desktop entry's icon instead of a checkerboard.
 - A one-colour tray icon (Telegram's white one) is drawn in the theme's text colour, so it is seen on light themes too.
 
+### Fixed (every light a closed box; ADR 0372)
+- A hover or the keys' light is drawn with all four edges at any scale: the menu's pages now leave room for a row's light, which stands 8 px out from the row, and a pixel more; the menu's clip cut its sides before. `tests/closed_edges_drawn_test.sh` lays the real list out under Qt and checks the drawn frame.
+- The menu's Wi-Fi tile draws its own edge again; the live tiles fit inside the menu with room to spare.
+- Keyboard's language list, Bluetooth's nearby devices and the notifications list give a row's light the same room, so its sides are drawn there too.
+- With reduced motion, a list's hover glass is shown at once; before, it could stay unseen.
+
 ### Changed (Install: each app's own mark, bare; ADR 0373)
 - Rust, Zig, Ruby, PHP, Vivaldi, GIMP, Inkscape and Copilot CLI show their own marks instead of stand-ins; each mark's licence is listed in the marks' NOTICE.
 - Marks stand bare and larger on Install's rows, with no tile behind them; the row the pointer lights is the one Enter installs and the arrows go on from.
