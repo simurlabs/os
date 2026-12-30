@@ -34,50 +34,11 @@ trap 'rm -rf -- "$W"' EXIT
 git -c safe.directory="$ROOT" -C "$ROOT" ls-files >"$W/files" ||
     { echo "not a git checkout: the list of scripts is git's"; exit 1; }
 
-check "every test in tests/ runs in a workflow: in a part of ci.yml that tests/run's lanes and shards give it, or by name" python3 - "$ROOT" <<'PY'
-import glob, os, re, shlex, subprocess, sys, yaml
-os.chdir(sys.argv[1])
-runs, chosen, parts = "", set(), 0
-for f in glob.glob(".github/workflows/*.yml"):
-    for j in (yaml.safe_load(open(f)).get("jobs") or {}).values():
-        inc = (j.get("strategy") or {}).get("matrix") or {}
-        rows = inc.get("include") or [{"shard": k} for k in inc.get("shard", [])] or [{}]
-        for s in j.get("steps") or []:
-            run = s.get("run") or ""
-            runs += run + "\n"
-            for line in run.split("\n"):
-                m = re.search(r"(?:^|[;&|]\s*|sudo\s+)(tests/run(?:\s.*)?)$", line.strip())
-                if not m:
-                    continue
-                # The arguments come through the step's env (audit SH-14):
-                # "${a[@]}" read from $TESTS_RUN_ARGS, or $SHARD.
-                line = line.replace('"${a[@]}"', "$TESTS_RUN_ARGS")
-                env = s.get("env") or {}
-                used = re.findall(r"\$\{?(\w+)\}?", line[line.index("tests/run"):])
-                for row in rows:
-                    l = line
-                    vals = {}
-                    for v in used:
-                        expr = str(env.get(v, ""))
-                        keys = re.findall(r"\$\{\{ *matrix\.(\w+) *\}\}", expr)
-                        vals[v] = re.sub(r"\$\{\{ *matrix\.(\w+) *\}\}", lambda m: str(row.get(m.group(1), "")), expr)
-                        # A part with no value for the key does not run the line.
-                        if any(k not in row for k in keys) or v not in env:
-                            vals = None
-                            break
-                    if vals is None:
-                        continue
-                    l = re.sub(r"\$\{?(\w+)\}?", lambda m: vals.get(m.group(1), m.group(0)), l)
-                    argv = shlex.split(re.search(r"tests/run(?:\s.*)?$", l.strip()).group(0))
-                    out = subprocess.run(["bash", *argv, "--list"], capture_output=True, text=True, check=True).stdout
-                    chosen.update(out.split())
-                    parts += 1
-tests = sorted(glob.glob("tests/*_test.sh") + glob.glob("tests/*_test.py"))
-assert len(tests) > 50, len(tests)
-assert parts >= 5, parts
-missing = [t for t in tests if t not in chosen and t not in runs]
-assert not missing, "no workflow runs: " + " ".join(missing)
-PY
+# Each part's files are what tests/run --list gives for it, with the job's
+# and the step's if: evaluated for each matrix row; a condition it cannot
+# read fails (Greptile on #467: a part turned off counted as running).
+check "every test in tests/ runs in a workflow: once in each of its lanes, by a part that runs (tests/ci/coverage.py)" python3 "$ROOT/tests/ci/coverage.py" "$ROOT"
+check "and a part turned off by its if: is seen as running nothing" python3 "$ROOT/tests/ci/coverage.py" "$ROOT" --self-test
 
 # shellcheck disable=SC2016 # the child's own $1 and $f
 check "a lane tests/run is given is one some file names, and every file names a known lane" bash -c '

@@ -90,10 +90,14 @@ file's time changes a lot.
 
 ## Nothing falls out
 
-`tests/ci_lint_test.sh` expands every `tests/run` line in the workflows for
-each of its matrix's parts, asks `tests/run --list` which files that part
-runs, and fails when a `tests/*_test.sh` is in no part and no workflow
-step names it. It also fails on a lane no runner knows.
+`tests/ci/coverage.py` (run by `tests/ci_lint_test.sh`) expands every
+`tests/run` step of the workflows for each matrix row that runs it: the
+job's and the step's `if:` are evaluated for the row, and the arguments
+are read from the step's `env:` (never pasted into the shell text). It asks
+`tests/run --list` which files each part runs and fails when a
+`tests/*_test.sh` is in no part for one of its lanes, or in two parts of the
+same lane. A condition it cannot read is a failure, not a guess; its
+`--self-test` turns a part off by its `if:` and must then see files missing.
 
 ## Writing a test
 
