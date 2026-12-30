@@ -140,17 +140,24 @@ fn every_error_names_its_field() {
     }
 }
 
+// ADR 0381: a manifest that reads is no longer refused for how it reads;
+// the check says it, with the pair and its fix, and the theme is worn
+// with a notice (or refused when system.toml's theme.strict is on).
 #[test]
-fn unreadable_colours_are_refused_with_their_contrast() {
-    // Text the colour of its ground cannot be settled into reading at 7:1.
+fn unreadable_colours_are_said_by_the_check_not_refused_at_load() {
     let text = with("seed.text", "\"#16244F\"");
     let text = with_in(&text, "colors.text", "\"#1A2852\"");
-    let got = errors(&text);
+    assert!(errors(&text).is_empty(), "{:?}", errors(&text));
+    let t = manifest::parse(&text).unwrap().to_theme().unwrap();
+    assert!(!t.check().is_empty());
+    let failing = simurvan_theme::readability::failing(&t);
     assert!(
-        got.iter()
-            .any(|e| e.starts_with("colors.text: ") && e.contains(":1")),
-        "{got:?}"
+        failing
+            .iter()
+            .any(|f| f.role_pair().starts_with("text on ") && f.ratio < 4.5),
+        "{failing:?}"
     );
+    assert!(!simurvan_theme::readability::high_readability(&t));
 }
 
 fn with_in(src: &str, field: &str, value: &str) -> String {

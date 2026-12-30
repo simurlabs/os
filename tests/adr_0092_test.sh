@@ -39,10 +39,18 @@ no() { local n=$1; shift; if "$@" >/dev/null 2>&1; then FAIL=$((FAIL + 1)); prin
 skip() { SKIP=$((SKIP + 1)); printf 'SKIP %s\n' "$*"; }
 tmp=$(mktemp -d)
 loops=() mounts=()
+# A loop device let go with losetup -d is only marked to be cleared later,
+# and udev is still reading it (losetup(8)); the next one set up may be
+# that very device. udevadm settle waits until both are done, so the
+# search never mounts a loop device the system is still busy with. Every
+# loop device here is set up with attach and let go with detach.
+settle() { if command -v udevadm >/dev/null; then udevadm settle; fi; return 0; }
+attach() { local l; l=$(losetup -f --show "$1") || return 1; settle; printf '%s\n' "$l"; }
+detach() { losetup -d "$1"; settle; }
 cleanup() {
     local i
     for ((i = ${#mounts[@]} - 1; i >= 0; i--)); do umount "${mounts[i]}" 2>/dev/null; done
-    for i in "${loops[@]}"; do blockdev --setrw "$i" 2>/dev/null; losetup -d "$i" 2>/dev/null; done
+    for i in "${loops[@]}"; do blockdev --setrw "$i" 2>/dev/null; detach "$i" 2>/dev/null; done
     rm -rf -- "$tmp"
 }
 trap cleanup EXIT
@@ -247,10 +255,10 @@ dirty() {
         btrfs) mkfs.btrfs -q -f "$img.live" ;;
         xfs) mkfs.xfs -q -f "$img.live" ;;
     esac >/dev/null 2>&1 || return 1
-    l=$(losetup -f --show "$img.live") || return 1
+    l=$(attach "$img.live") || return 1
     mkdir -p "$m"
     if ! mount -t "$fs" -o "$([[ $fs == ext4 ]] && echo commit=60 || echo defaults)" "$l" "$m" 2>/dev/null; then
-        losetup -d "$l"
+        detach "$l"
         return 1
     fi
     # hello.txt in place (a freeze writes everything home); late.txt only
@@ -263,7 +271,7 @@ dirty() {
     python3 -c 'import os,sys; f=os.open(sys.argv[1], os.O_RDWR); os.fsync(f)' "$m/late.txt"
     cp --sparse=always "$img.live" "$img"
     umount "$m"
-    losetup -d "$l"
+    detach "$l"
     rm -f "$img.live"
 }
 # the search's own mount of IMG's file system as FS, sourced from the hook
@@ -298,7 +306,7 @@ else
         cp --sparse=always "$img" "$img.old"
         # Before: archiso's and the old search's plain mount -r.
         before=$(sumof "$img.old")
-        l=$(losetup -f --show "$img.old") && loops+=("$l")
+        l=$(attach "$img.old") && loops+=("$l")
         mkdir -p "$tmp/old"
         if mount -r "$l" "$tmp/old" 2>/dev/null; then
             umount "$tmp/old"
@@ -308,14 +316,14 @@ else
                 printf 'NOTE %s: a plain mount -r left this copy as it was (nothing pending to replay)\n' "$fs"
             fi
         fi
-        losetup -d "$l"
+        detach "$l"
         [[ $fs == ext4 ]] && ok "ext4: a plain mount -r writes to it (the bug)" test "$(sumof "$img.old")" != "$before"
         # After: the search's own mount, in each shell.
         for sh in dash busybox; do
             command -v "$sh" >/dev/null || continue
             cp --sparse=always "$img" "$img.$sh"
             before=$(sumof "$img.$sh")
-            l=$(losetup -f --show "$img.$sh") && loops+=("$l")
+            l=$(attach "$img.$sh") && loops+=("$l")
             if [[ $sh == busybox ]]; then
                 printf '#!/bin/sh\nexec busybox ash "$@"\n' >"$tmp/bbwrap"
                 chmod +x "$tmp/bbwrap"
@@ -324,9 +332,11 @@ else
                 out=$(search_mount dash "$l" "$fs" 2>&1)
             fi
             ok "$fs [$sh]: the search's mount reads its files" grep -qx hello <<<"$out"
+            # When it does not, say what the search and the kernel said.
+            grep -qx hello <<<"$out" || printf 'NOTE %s [%s]: the search said: %s; the kernel: %s\n' "$fs" "$sh" "$(tr '\n' ' ' <<<"$out")" "$(dmesg 2>/dev/null | tail -n 3 | tr '\n' ' ')"
             grep -q '^late.txt' <<<"$out" && printf 'NOTE %s [%s]: %s\n' "$fs" "$sh" "$(grep '^late.txt' <<<"$out")"
             ok "$fs [$sh]: the device is writable again after" grep -qx 'rw after: 0' <<<"$out"
-            losetup -d "$l"
+            detach "$l"
             ok "$fs [$sh]: not one byte of it changed" test "$(sumof "$img.$sh")" = "$before"
             printf 'NOTE %s [%s]: sha256 %s before and %s after the search mounted it\n' "$fs" "$sh" "$before" "$(sumof "$img.$sh")"
         done
@@ -338,6 +348,7 @@ I=$ROOT/iso/profile/airootfs/etc/initcpio/install/simurvan-medium
 ok "the live initramfs has blockdev" grep -qx '    add_binary blockdev' "$I"
 ok "build.sh checks it is there" grep -qE '^for c in .* blockdev .*; do$' "$ROOT/iso/build.sh"
 no "the hook mounts nothing with a plain mount -r" grep -nE '^[^#]*(^|[[:space:]])mount -r ' "$HOOK"
+ok "every loop device here is set up and let go through attach and detach, which settle udev" test "$(grep -cE '^[^#]*losetup -(f|d) ' "${BASH_SOURCE[0]}")" = 2
 ok "CI runs this test as root (a root file of tests/run)" bash -c '[[ $(bash "$1/tests/run" --lanes-of tests/adr_0092_test.sh) == *root* ]]' _ "$ROOT"
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"

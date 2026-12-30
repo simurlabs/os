@@ -15,7 +15,7 @@
 //! at most [`MAX_FILM`] bytes.
 
 use crate::manifest::{self, Background, MANIFEST_FILE, VIDEO_EXTENSIONS};
-use crate::{COLORS_FILE, OVERRIDABLE, safe};
+use crate::{COLORS_FILE, OVERRIDABLE, THEME_FILE, safe};
 use std::path::{Path, PathBuf};
 
 /// The most any one file may weigh; a picture may weigh more.
@@ -87,19 +87,29 @@ fn found_film(rel: &Path) -> bool {
     }
 }
 
-/// The films a manifest in `src` names, as it names them; none when it has
-/// no manifest, names none, or does not read (the whole theme is checked
-/// later, and a manifest that does not read fails there).
+/// The films the theme's file in `src` names, as it names them: its
+/// `theme.toml`'s `[background]` (ADR 0381), else its manifest's; none
+/// when it has neither, names none, or does not read (the whole theme is
+/// checked later, and a file that does not read fails there).
 fn named_films(src: &Path) -> Vec<PathBuf> {
+    let small =
+        |f: &Path| std::fs::symlink_metadata(f).is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE);
+    let spec_file = src.join(THEME_FILE);
     let file = src.join(MANIFEST_FILE);
-    if !std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE) {
-        return Vec::new();
-    }
-    let Ok(text) = std::fs::read_to_string(&file) else {
-        return Vec::new();
+    let background = if small(&spec_file) {
+        std::fs::read_to_string(&spec_file)
+            .ok()
+            .and_then(|text| crate::spec::background_of(&text))
+    } else if small(&file) {
+        std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|text| manifest::parse(&text).ok())
+            .map(|m| m.background)
+    } else {
+        None
     };
-    match manifest::parse(&text).map(|m| m.background) {
-        Ok(Background::Video { intro, looped, .. }) => intro
+    match background {
+        Some(Background::Video { intro, looped, .. }) => intro
             .into_iter()
             .chain(looped)
             .filter(|p| manifest::video_path_ok(p))
@@ -128,6 +138,7 @@ fn allowed(rel: &Path, named: &[PathBuf]) -> bool {
     };
     match parts.as_slice() {
         [f] => [
+            THEME_FILE,
             MANIFEST_FILE,
             COLORS_FILE,
             "preview.png",
@@ -151,12 +162,11 @@ pub fn check_tree(src: &Path) -> Result<Vec<PathBuf>, String> {
     let named = named_films(src);
     walk(src, src, &named, &mut out)?;
     out.sort();
-    if !out
-        .iter()
-        .any(|p| p == Path::new(MANIFEST_FILE) || p == Path::new(COLORS_FILE))
-    {
+    if !out.iter().any(|p| {
+        p == Path::new(THEME_FILE) || p == Path::new(MANIFEST_FILE) || p == Path::new(COLORS_FILE)
+    }) {
         return Err(format!(
-            "{}: holds neither {MANIFEST_FILE} nor {COLORS_FILE}",
+            "{}: holds no {THEME_FILE} (nor {MANIFEST_FILE} or {COLORS_FILE} from before)",
             src.display()
         ));
     }
@@ -209,7 +219,7 @@ fn walk(root: &Path, dir: &Path, named: &[PathBuf], out: &mut Vec<PathBuf>) -> R
         }
         if !allowed(&rel, named) {
             return Err(format!(
-                "{shown}: refused: not a file a theme is made of ({MANIFEST_FILE}, {COLORS_FILE}, preview.png, README.md, LICENSE, wallpapers/<n>-<name>.jpg, override/<app file>, intro and loop films (.mp4, .webm, .mkv), backgrounds/intros|loops/<stem> films, a film the manifest names)"
+                "{shown}: refused: not a file a theme is made of ({THEME_FILE}, {MANIFEST_FILE}, {COLORS_FILE}, preview.png, README.md, LICENSE, wallpapers/<n>-<name>.jpg, override/<app file>, intro and loop films (.mp4, .webm, .mkv), backgrounds/intros|loops/<stem> films, a film the manifest names)"
             ));
         }
         let cap = cap_for(&rel, named);

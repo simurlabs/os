@@ -17,6 +17,8 @@ pub struct SystemConfig {
     #[serde(default)]
     pub appearance: Appearance,
     #[serde(default)]
+    pub theme: ThemeSettings,
+    #[serde(default)]
     pub keybindings: Keybindings,
     #[serde(default)]
     pub apps: Apps,
@@ -69,6 +71,17 @@ impl Default for Appearance {
             reduced_motion: false,
         }
     }
+}
+
+/// How a theme of one's own that does not read is worn (ADR 0381).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ThemeSettings {
+    /// `false` (the default): a theme of one's own that fails `simurvan
+    /// theme check` is worn as its author wrote it, with a notice naming
+    /// its worst pair. `true`: it is not worn; the built-in theme of its
+    /// name is, or system.toml's theme when it has none.
+    pub strict: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,6 +197,7 @@ mod tests {
                 ..System::default()
             },
             appearance: Appearance::default(),
+            theme: ThemeSettings::default(),
             keybindings: Keybindings::default(),
             apps: Apps::default(),
             update: Update::default(),
@@ -245,5 +259,23 @@ mod tests {
         )
         .map(|c| c.appearance.reduced_motion);
         assert_eq!(on.ok(), Some(true));
+    }
+
+    #[test]
+    fn a_theme_is_worn_with_a_notice_unless_strict() {
+        // ADR 0381: off by default and in the example, which names it.
+        assert!(!ThemeSettings::default().strict);
+        assert!(!example().theme.strict);
+        assert!(
+            crate::EXAMPLE
+                .lines()
+                .any(|l| l.starts_with("strict = false"))
+        );
+        let on = SystemConfig::from_toml_str("schema_version = 1\n[theme]\nstrict = true\n")
+            .map(|c| c.theme.strict);
+        assert_eq!(on.ok(), Some(true));
+        assert!(
+            SystemConfig::from_toml_str("schema_version = 1\n[theme]\nstrictly = true\n").is_err()
+        );
     }
 }
