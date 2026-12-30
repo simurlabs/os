@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Promotion to stable (ADR 0013), offline, with a throwaway key: the lock
+# The rc and stable channels (ADR 0013, 0374), offline, with a throwaway key: the lock
 # file (packaging/channel-lock.sh) and the exact repository it publishes
 # (packaging/make-repo.sh with KEEP_SIGS). Needs Arch's pacman tools
 # (repo-add, vercmp), bsdtar and gpg; touches nothing outside a temporary
@@ -45,8 +45,9 @@ mkpkg "$c" simurvan 0.0.1.r70.gabc-1
 mkpkg "$c" simurvan-keyring 20261128-1
 mkpkg "$c" simurvan-snapshot 2026.11.28-3
 now=$(date -u -d 2026-11-29T07:00:00Z +%s)
-"$LOCK" cut "$c" 7 "$now" >"$work/stable.lock"
-expect 0 "cut writes the soak end, 7 days on" grep -qx 'soak_until=2026-12-06T07:00:00Z' "$work/stable.lock"
+"$LOCK" cut "$c" "$now" rc 0.0.1 >"$work/stable.lock"
+expect 0 "a candidate may be served from its cut, no soak" grep -qx 'soak_until=2026-11-29T07:00:00Z' "$work/stable.lock"
+expect 0 "it names its channel and version" bash -c "grep -qx channel=rc '$work/stable.lock' && [[ \$('$LOCK' version '$work/stable.lock') == 0.0.1 ]]"
 expect 0 "one checksum line per package" test "$(grep -cE '^[0-9a-f]{64}  ' "$work/stable.lock")" = 3
 expect 0 "in sha256sum's format" bash -c "cd '$c' && grep -E '^[0-9a-f]{64}  ' '$work/stable.lock' | sha256sum --quiet -c"
 expect 0 "files lists the three" test "$("$LOCK" files "$work/stable.lock" | wc -l)" = 3
@@ -68,7 +69,7 @@ cp "$work/stable.lock" "$work/hand.lock"
 echo 'Server = https://example.invalid' >>"$work/hand.lock"
 expect 1 "a line that is not an entry is refused" "$LOCK" verify "$work/hand.lock" "$c"
 mkpkg "$c" simurvan 0.0.1.r71.gdef-1
-"$LOCK" cut "$c" 7 "$now" >"$work/twice.lock"
+"$LOCK" cut "$c" "$now" rc 0.0.1 >"$work/twice.lock"
 expect 1 "one package locked twice is refused" "$LOCK" verify "$work/twice.lock" "$c"
 rm "$c"/simurvan-0.0.1.r71.gdef-1-any.pkg.tar.zst*
 
@@ -78,7 +79,7 @@ mkdir -p "$o"
 mkpkg "$o" simurvan 0.0.1.r60.g111-1
 mkpkg "$o" simurvan-keyring 20261128-1
 mkpkg "$o" simurvan-snapshot 2026.11.20-1
-"$LOCK" cut "$o" 7 "$now" >"$work/older.lock"
+"$LOCK" cut "$o" "$now" rc 0.0.1 >"$work/older.lock"
 expect 0 "newer versions than stable pass" "$LOCK" verify "$work/stable.lock" "$c" "$work/older.lock"
 expect 1 "going back is refused" "$LOCK" verify "$work/older.lock" "$o" "$work/stable.lock"
 # A vercmp that cannot run (not installed, or failing) stops the check; it
@@ -91,9 +92,30 @@ expect 0 "unless the lock says rollback=yes" "$LOCK" verify "$work/revert.lock" 
 grep -v simurvan-snapshot "$work/stable.lock" >"$work/fewer.lock"
 expect 1 "dropping a package stable has is refused" "$LOCK" verify "$work/fewer.lock" "$c" "$work/stable.lock"
 
-# The time gate.
-expect 1 "not due during the soak" "$LOCK" due "$work/stable.lock" $((now + 6 * 86400))
-expect 0 "due once it has passed" "$LOCK" due "$work/stable.lock" $((now + 7 * 86400))
+# The time gate: a candidate is due at its cut, a release at its release.
+expect 1 "not due before its cut" "$LOCK" due "$work/stable.lock" $((now - 1))
+expect 0 "due from its cut" "$LOCK" due "$work/stable.lock" "$now"
+
+# The version it names holds the simurvan package to it (ADR 0374).
+"$LOCK" cut "$c" "$now" rc 0.2.0-rc.1 >"$work/wrongver.lock"
+expect 1 "a candidate whose simurvan is another version is refused" "$LOCK" verify "$work/wrongver.lock" "$c"
+v=$work/v020
+mkdir -p "$v"
+mkpkg "$v" simurvan 0.2.0rc1.r90.gabc-1
+mkpkg "$v" simurvan-keyring 20261128-1
+"$LOCK" cut "$v" "$now" rc 0.2.0-rc.1 >"$work/rc1.lock"
+expect 0 "0.2.0-rc.1 is simurvan 0.2.0rc1.rN" "$LOCK" verify "$work/rc1.lock" "$v"
+expect 1 "a cut is never stable's" "$LOCK" cut "$v" "$now" stable 0.2.0
+expect 1 "a cut names a version" "$LOCK" cut "$v" "$now" rc banana
+expect 1 "0.2 is not a version" "$LOCK" cut "$v" "$now" rc 0.2
+
+# Release: the stable lock is the candidate's files, unchanged.
+"$LOCK" release "$work/rc1.lock" $((now + 3600)) >"$work/rel.lock"
+expect 0 "the release names stable and the candidate's version" bash -c "grep -qx channel=stable '$work/rel.lock' && grep -qx version=0.2.0-rc.1 '$work/rel.lock'"
+expect 0 "the release locks the same files" bash -c "diff <(grep -E '^[0-9a-f]{64}  ' '$work/rc1.lock') <(grep -E '^[0-9a-f]{64}  ' '$work/rel.lock')"
+expect 0 "the release keeps the cut and is due when released" bash -c "[[ \$(sed -n 's/^cut=//p' '$work/rel.lock') == \$(sed -n 's/^cut=//p' '$work/rc1.lock') ]] && '$LOCK' due '$work/rel.lock' $((now + 3600)) && ! '$LOCK' due '$work/rel.lock' $((now + 3599))"
+expect 0 "the release verifies against the candidate's files" "$LOCK" verify "$work/rel.lock" "$v"
+expect 1 "a stable lock is not released again" "$LOCK" release "$work/rel.lock" "$now"
 
 # The repository promotion publishes: exactly the locked files, with the
 # signatures testing served.

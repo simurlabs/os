@@ -504,7 +504,8 @@ PY
 # actions/checkout writes the job's GITHUB_TOKEN into .git/config unless
 # told not to, and every later step (the E2E harness, build scripts, what
 # they download) can read it there and push with it. Only a job that
-# pushes with git keeps it (Move snapshot's move, Promote's cut); the
+# pushes with git keeps it (Move snapshot's move, Promote's candidate and
+# release, which push through packaging/promote-pr.sh, ADR 0375); the
 # others, in every workflow, fetch this public repository without it
 # (audit SH-7).
 check "a checkout keeps no token unless its job pushes with git (audit SH-7)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
@@ -515,7 +516,8 @@ for f in sys.argv[1:]:
     w = yaml.safe_load(open(f))
     for jn, j in (w.get("jobs") or {}).items():
         steps = j.get("steps") or []
-        pushes = any("git push" in (s.get("run") or "") for s in steps)
+        # packaging/promote-pr.sh is Promote's git push (ADR 0375).
+        pushes = any("git push" in (s.get("run") or "") or "packaging/promote-pr.sh " in (s.get("run") or "") for s in steps)
         for i, s in enumerate(steps):
             if not str(s.get("uses", "")).startswith("actions/checkout@"):
                 continue
@@ -525,7 +527,7 @@ for f in sys.argv[1:]:
             elif persist is not False:
                 bad.append(f"{name} job {jn} step {i + 1}: persist-credentials {persist}")
 assert not bad, "\n".join(bad)
-assert kept == {"move-snapshot.yml move", "promote.yml cut"}, kept
+assert kept == {"move-snapshot.yml move", "promote.yml candidate", "promote.yml release"}, kept
 PY
 
 
@@ -620,15 +622,17 @@ PY
 # of upstream sources, cargo, mkarchiso, and what each downloads) push to
 # this repository or rewrite its releases. Write is granted per job, to
 # exactly the jobs that write, each with why: ISO's publish job on a v*
-# tag (it builds nothing), Move snapshot's move and Promote's cut (their
-# branches, draft pull requests and the checks they start, audit SH-13).
+# tag (it builds nothing), Move snapshot's move and Promote's candidate
+# and release (their branches, pull requests and the checks they start,
+# audit SH-13, ADR 0375).
 # Every other job reads at most (audit SH-7).
 check "only the jobs that publish hold a write token; ISO's build reads, its publish job writes on a tag (audit SH-7)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
 import sys, yaml
 WRITERS = {
     ("iso.yml", "publish"): {"contents"},
     ("move-snapshot.yml", "move"): {"contents", "pull-requests", "actions"},
-    ("promote.yml", "cut"): {"contents", "pull-requests", "actions"},
+    ("promote.yml", "candidate"): {"contents", "pull-requests", "actions"},
+    ("promote.yml", "release"): {"contents", "pull-requests", "actions"},
 }
 def scopes(p):
     if p is None:

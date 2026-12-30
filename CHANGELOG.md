@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (release candidates by name; ADR 0375)
+- A release candidate is cut by hand under the version it carries (Actions → Promote → candidate) and is on the rc channel as soon as its pull request is merged; releasing it makes the same files stable.
+- Stable is no longer cut every Monday and held for seven days.
+
 ### Added (update channels: Stable, Release candidate, Edge; ADR 0374)
 - Settings → Updates → Channel: Stable, Release candidate or Edge, each with its own icon; Enter opens a box with the version it brings and what switching does, before anything changes.
 - `simurvan channel` (show, `peek`, `set`) and `simurvan update --channel`: switch and update under one password; a channel behind the machine never installs older versions, it waits until that channel catches up.

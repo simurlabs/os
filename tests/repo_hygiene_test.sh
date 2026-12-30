@@ -47,7 +47,7 @@ for f in out/simurvan-x86_64.iso out/simurvan-1-1-x86_64.pkg.tar.zst \
     git check-ignore -q --no-index -- "$f" || { echo "FAIL: .gitignore does not ignore the build output $f"; fail=1; }
 done
 # ... and no source the build reads is ignored by those rules.
-for f in packaging/channels/stable.lock packaging/aarch64.lock Cargo.lock \
+for f in packaging/channels/stable.lock packaging/channels/rc.lock packaging/aarch64.lock Cargo.lock \
     iso/build.sh packaging/simurvan/PKGBUILD; do
     git check-ignore -q --no-index -- "$f" && { echo "FAIL: .gitignore ignores the source $f"; fail=1; }
 done

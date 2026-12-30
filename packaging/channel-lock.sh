@@ -1,25 +1,33 @@
 #!/usr/bin/env bash
-# The stable channel's lock file (ADR 0013): which exact package files
-# stable serves, and from when.
+# The channel locks (ADR 0013, 0374): which exact package files the rc and
+# stable channels serve. A release candidate is cut from testing under a
+# version Saman names; stable is released from a candidate's lock, the
+# same files.
 #
-#   channel-lock.sh cut DIR SOAK_DAYS NOW        write a lock for the packages in DIR
-#   channel-lock.sh verify LOCK DIR [BASE_LOCK]  files, checksums, signatures, versions
-#   channel-lock.sh due LOCK NOW                 exit 0 once soak_until has passed
-#   channel-lock.sh files LOCK                   the locked file names
-#   channel-lock.sh same LOCK DB                 exit 0 if the database serves exactly the lock
-#   channel-lock.sh contents PACKAGE             what it installs, without build time and packager
+#   channel-lock.sh cut DIR NOW CHANNEL VERSION   a lock for the packages in DIR
+#   channel-lock.sh release RC_LOCK NOW            the stable lock of a candidate's
+#   channel-lock.sh verify LOCK DIR [BASE_LOCK]    files, checksums, signatures, versions
+#   channel-lock.sh due LOCK NOW                   exit 0 once soak_until has passed
+#   channel-lock.sh files LOCK                     the locked file names
+#   channel-lock.sh version LOCK                   the version it names
+#   channel-lock.sh same LOCK DB                   exit 0 if the database serves exactly the lock
+#   channel-lock.sh contents PACKAGE               what it installs, without build time and packager
 #
 # NOW is seconds since 1970 (date +%s). The lock is plain text:
 #
-#   cut=2026-11-29T07:00:00Z
-#   soak_until=2026-12-06T07:00:00Z
+#   cut=<when the candidate was cut, UTC>
+#   soak_until=<from when it may be served: the cut, or the release>
+#   channel=rc|stable
+#   version=0.2.0-rc.1
 #   <sha256>  <package file>          (one per package; sha256sum -c format)
 #
 # and optionally `rollback=yes`, which lets versions go back (a revert).
-# verify needs the signing key in gpg's keyring and pacman's vercmp; each
-# signature is held to packaging/signature.sh's rule (one good signature,
-# not by an expired or revoked key) and must be by a key of
-# REPO_TRUSTED_FPRS (SIG_TRUSTED_FPRS in tests).
+# A lock naming a version holds the simurvan package to it (0.2.0-rc.1 is
+# pkgver 0.2.0rc1.rN.gHASH, packaging/simurvan/PKGBUILD). verify needs the
+# signing key in gpg's keyring and pacman's vercmp; each signature is held
+# to packaging/signature.sh's rule (one good signature, not by an expired
+# or revoked key) and must be by a key of REPO_TRUSTED_FPRS
+# (SIG_TRUSTED_FPRS in tests).
 
 set -Eeuo pipefail
 shopt -s inherit_errexit
@@ -37,7 +45,7 @@ key() { # key LOCK NAME: the value of NAME=
 }
 entries() { # entries LOCK: "sha256 file" lines; fails on any other line
     local bad
-    bad=$(grep -vE '^([0-9a-f]{64}  [^ /]+\.pkg\.tar\.[a-z0-9]+|#.*|(cut|soak_until|rollback)=.*|)$' "$1" || true)
+    bad=$(grep -vE '^([0-9a-f]{64}  [^ /]+\.pkg\.tar\.[a-z0-9]+|#.*|(cut|soak_until|rollback|channel|version)=.*|)$' "$1" || true)
     [[ -z $bad ]] || { printf 'bad line: %s\n' "$bad" >&2; return 1; }
     grep -E '^[0-9a-f]{64}  ' "$1" || true
 }
@@ -45,20 +53,45 @@ pkginfo() { # pkginfo FILE FIELD
     bsdtar -xOf "$1" .PKGINFO | sed -nE "s/^$2 = (.*)$/\\1/p" | head -n1
 }
 epoch() { date -u -d "$1" +%s 2>/dev/null || die "not a time: $1"; }
+good_version() { [[ $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]]; }
+pkgver_of() { # pkgver_of VERSION: 0.2.0-rc.1 -> 0.2.0rc1, as the PKGBUILD maps it
+    local v=$1 pre
+    [[ $v == *-* ]] || { printf '%s' "$v"; return; }
+    pre=${v#*-}
+    printf '%s%s' "${v%%-*}" "${pre//./}"
+}
 
 cmd=${1:-}
 shift || true
 case $cmd in
 cut)
-    dir=${1:?DIR} days=${2:?SOAK_DAYS} now=${3:?NOW}
-    [[ $days =~ ^[0-9]+$ && $now =~ ^[0-9]+$ ]] || die "SOAK_DAYS and NOW are whole numbers"
+    dir=${1:?DIR} now=${2:?NOW} channel=${3:?CHANNEL} version=${4:?VERSION}
+    [[ $now =~ ^[0-9]+$ ]] || die "NOW is a whole number"
+    [[ $channel == rc ]] || die "a cut is a release candidate (rc); stable is released from one"
+    good_version "$version" || die "not a version: $version (0.2.0-rc.1, or 0.2.0 for the last candidate)"
     mapfile -t pkgs < <(cd "$dir" && compgen -G '*.pkg.tar.*' | grep -v '\.sig$' | sort)
     ((${#pkgs[@]})) || die "no packages in $dir"
-    printf '# simurvan stable channel (ADR 0013). Written by the Promote workflow:\n'
-    printf '# review it in its pull request; stable serves exactly these files.\n'
+    printf '# simurvan rc channel (ADR 0374). Written by the Promote workflow:\n'
+    printf '# review it in its pull request; rc serves exactly these files.\n'
     printf 'cut=%s\n' "$(iso "$now")"
-    printf 'soak_until=%s\n' "$(iso $((now + days * 86400)))"
+    printf 'soak_until=%s\n' "$(iso "$now")"
+    printf 'channel=rc\nversion=%s\n' "$version"
     (cd "$dir" && sha256sum -- "${pkgs[@]}")
+    ;;
+release)
+    rc=${1:?RC_LOCK} now=${2:?NOW}
+    [[ $now =~ ^[0-9]+$ ]] || die "NOW is a whole number"
+    [[ $(key "$rc" channel) == rc ]] || die "$rc is not a release candidate's lock"
+    version=$(key "$rc" version)
+    good_version "$version" || die "$rc names no version"
+    lines=$(entries "$rc") || die "$rc has lines that are not entries"
+    [[ -n $lines ]] || die "$rc names no packages"
+    printf '# simurvan stable channel (ADR 0374): the release of candidate %s,\n' "$version"
+    printf '# the same files. Written by the Promote workflow; merging releases it.\n'
+    printf 'cut=%s\n' "$(key "$rc" cut)"
+    printf 'soak_until=%s\n' "$(iso "$now")"
+    printf 'channel=stable\nversion=%s\n' "$version"
+    printf '%s\n' "$lines"
     ;;
 verify)
     lock=${1:?LOCK} dir=${2:?DIR} base=${3:-}
@@ -75,6 +108,15 @@ verify)
         [[ -z ${ver[$n]:-} ]] || die "$n is locked twice"
         ver[$n]=$v
     done <<<"$lines"
+    version=$(key "$lock" version)
+    if [[ -n $version ]]; then
+        good_version "$version" || die "$lock names no good version: $version"
+        want=$(pkgver_of "$version")
+        [[ -n ${ver[simurvan]:-} ]] || die "$lock names version $version but no simurvan package"
+        # pkgver alone (pkgver-pkgrel in .PKGINFO): 0.2.0rc1.r12.gabc-1.
+        [[ ${ver[simurvan]%-*} == "$want" || ${ver[simurvan]%-*} == "$want".r* ]] ||
+            die "simurvan ${ver[simurvan]} is not version $version (its Cargo.toml version must be $version first)"
+    fi
     if [[ -n $base && -f $base ]]; then
         rollback=$(key "$lock" rollback)
         while read -r _ f; do
@@ -105,6 +147,9 @@ due)
 files)
     entries "${1:?LOCK}" | awk '{ print $2 }'
     ;;
+version)
+    key "${1:?LOCK}" version
+    ;;
 same)
     lock=${1:?LOCK} db=${2:?DB}
     want=$(entries "$lock" | sort)
@@ -129,5 +174,5 @@ contents)
     )
     rm -rf -- "$d"
     ;;
-*) die "usage: channel-lock.sh cut|verify|due|files|same|contents ..." ;;
+*) die "usage: channel-lock.sh cut|release|verify|due|files|version|same|contents ..." ;;
 esac
