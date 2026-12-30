@@ -747,8 +747,13 @@ FocusScope {
                                     target: Ui
                                     enabled: itemMouse.containsMouse
                                     function onRealMove() {
-                                        if (!Ui.keysShown)
-                                            root.sel = row.index;
+                                        if (Ui.keysShown || root.sel === row.index)
+                                            return;
+                                        root.sel = row.index;
+                                        // A row's button had the keys: they
+                                        // go to the chosen row's, so Enter
+                                        // acts on the row that is lit.
+                                        root.backToRow();
                                     }
                                 }
                                 // The mark stands bare (ADR 0373): no tile

@@ -6,7 +6,7 @@ versioning: [SemVer](https://semver.org).
 ## [Unreleased]
 
 ### Changed (Install: each app's own mark, bare; ADR 0373)
-- Rust, Java, Zig, Ruby, PHP, Vivaldi, GIMP, Inkscape and Copilot CLI show their own marks instead of stand-ins; each mark's licence is listed in the marks' NOTICE.
+- Rust, Zig, Ruby, PHP, Vivaldi, GIMP, Inkscape and Copilot CLI show their own marks instead of stand-ins; each mark's licence is listed in the marks' NOTICE.
 - Marks stand bare and larger on Install's rows, with no tile behind them; the row the pointer lights is the one Enter installs and the arrows go on from.
 
 ### Changed (the menu flat and bare; ADR 0372)

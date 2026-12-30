@@ -49,19 +49,46 @@ From simple-icons 16.42.0 (npm `simple-icons-16.42.0.tgz`, SHA-256 `8f67a6ef3e79
 
 ## Simple Icons marks under their own licences (`simple-icons/`, ADR 0373)
 
-From the same simple-icons 16.42.0 release, unchanged; Simple Icons records a licence for each of these logos, and each file is redistributed under that licence (the `<title>` in each file names the mark; the path is carried into `shell/components/Marks.js` unchanged but for number spacing). The trademarks belong to their owners; showing one names the software it stands for and implies no endorsement.
+From the same simple-icons 16.42.0 release; Simple Icons records a licence for each of these logos, and each file is redistributed under that licence. Each is © its owner, as published at the source named; Simple Icons drew it as one single-colour path, and `shell/components/Marks.js` carries that path with its numbers respaced and nothing else changed. The trademarks belong to their owners; showing one names the software it stands for and implies no endorsement. The licences: CC BY-SA 4.0 https://creativecommons.org/licenses/by-sa/4.0/legalcode, CC BY-SA 3.0 https://creativecommons.org/licenses/by-sa/3.0/legalcode, CC BY-SA 2.5 https://creativecommons.org/licenses/by-sa/2.5/legalcode, CC BY 4.0 https://creativecommons.org/licenses/by/4.0/legalcode, and MIT as reproduced in full below the table.
 
 | file | mark of | licence (as Simple Icons records it) | Simple Icons' source for it |
 |---|---|---|---|
 | `simple-icons/gimp.svg` | GIMP | CC-BY-SA-4.0 | https://gitlab.gnome.org/GNOME/gimp-data/-/blob/e62f1905dcef7ec831ea6c052bb035eb37eaa69e/images/logo/gimp-logo-unicolor.svg |
 | `simple-icons/githubcopilot.svg` | GitHub Copilot | MIT (GitHub's Primer Octicons) | https://primer.style/foundations/icons/copilot-24 |
 | `simple-icons/inkscape.svg` | Inkscape | CC-BY-SA-3.0 | https://inkscape.org/gallery/=inkscape-branding/inkscape-brand-assets/ |
-| `simple-icons/openjdk.svg` | OpenJDK (Java's Duke) | BSD-3-Clause | https://hg.openjdk.java.net/duke/duke/file/ca00f100dafc/vector/Agent.svg |
 | `simple-icons/php.svg` | PHP | CC-BY-SA-4.0 | https://php.net/download-logos.php |
 | `simple-icons/ruby.svg` | Ruby | CC-BY-SA-2.5 | https://www.ruby-lang.org/en/about/logo/ |
 | `simple-icons/rust.svg` | Rust | CC-BY-SA-4.0 | https://www.rust-lang.org |
 | `simple-icons/vivaldi.svg` | Vivaldi | CC-BY-4.0 | https://vivaldi.com/press |
 | `simple-icons/zig.svg` | Zig | CC-BY-SA-4.0 | https://github.com/ziglang/logo/blob/6446ba8e37a0651da720d8869e1ce9264fa0c0b9/zig-mark.svg |
+
+GitHub Copilot's mark (`simple-icons/githubcopilot.svg`), from GitHub's Primer Octicons (https://github.com/primer/octicons), is used under this licence:
+
+```
+MIT License
+
+Copyright (c) 2026 GitHub Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+Java keeps a drawn glyph: Simple Icons' OpenJDK mark (Duke) is BSD-3-Clause, and its copyright notice could not be read from its source, so it is not shipped without it.
 
 ## The app's own symbolic icon (`symbolic/`)
 
@@ -77,6 +104,7 @@ Glyphs drawn for Simurvan from plain geometry (circles, rectangles, polygons and
 |---|---|---|
 | `glyph/brackets.svg` | angle brackets and a slash | Code |
 | `glyph/cube.svg` | an isometric cube | Prism Launcher |
+| `glyph/cup.svg` | a steaming cup | Java |
 | `glyph/display.svg` | a display with a frame inside | Gamescope |
 | `glyph/dualscreen.svg` | a two-screen handheld | DeSmuME |
 | `glyph/gamepad.svg` | a gamepad | GameMode |

@@ -120,7 +120,7 @@
   {
    "id": "java",
    "title": "Java",
-   "icon": "mark:openjdk",
+   "icon": "glyph:cup",
    "section": "languages",
    "about": "OpenJDK with Maven and Gradle",
    "packages": [
