@@ -79,14 +79,17 @@ guard_done() {
         pgrep -f -- "$GUARD_ARGS" >/dev/null || return 0
         sleep 0.05
     done
+    return 1
 }
-guard() { # guard [env...]: one run of `lock --guard`; its time in $took (s)
+guard() { # guard [env...]: one run of `lock --guard`; its time in $took (s);
+    # bg_done=0 when its background work outlived the wait (Greptile on #463)
     local t0=$SECONDS
     env SIMURVAN_LOCK_AFTER_TENTHS=20 "$@" PATH="$bin:$PATH" XDG_RUNTIME_DIR="$run" SIMURVAN_HYPRLOCK=hyprlock \
         SIMURVAN_LOCK_FINGERPRINT_BIN=/nonexistent SIMURVAN_MACHINE_TXT=/nonexistent \
         SIMURVAN_HYPRLOCK_CONF=/nonexistent bash "$LOCK" --guard
     took=$((SECONDS - t0))
-    guard_done
+    bg_done=1
+    guard_done || bg_done=0
 }
 # guard_bg: one run of `lock --guard` in the background; $! is the guard
 # itself (env execs bash), so it is ended by its own PID, never by a name
@@ -112,14 +115,24 @@ check "the lock screen starts first, the slow still after" \
 cat >"$bin/stubborn" <<'S'
 #!/usr/bin/env bash
 trap '' TERM
+echo "$$" >"$WORK/stubborn.pid"
 sleep 15 &
 echo "$!" >"$WORK/stubborn-sleep.pid"
 wait "$!"
 S
 chmod +x "$bin/stubborn"
-rm -f "$TMP/calls"
+rm -f "$TMP/calls" "$TMP/stubborn.pid"
 guard SIMURVAN_LOCK_STILL_CMD=stubborn SIMURVAN_LOCK_STILL_WAIT=0.2
-check "a still that ignores TERM is killed (took ${took}s)" test "$took" -le 3
+check "a stubborn still never holds the guard (took ${took}s)" test "$took" -le 3
+# The still runs in the background since ADR 0379, so the guard's own time
+# says nothing about the kill (Greptile on #463): the stubborn still itself
+# must be gone, and the guard's background work ended, within its wait.
+check "the stubborn still ran" test -s "$TMP/stubborn.pid"
+check "the guard's background work ended within the wait" test "$bg_done" = 1
+check "a still that ignores TERM is killed within its wait" bash -c '
+    p=$(cat "$1") || exit 1
+    for ((i = 0; i < 20; i++)); do kill -0 "$p" 2>/dev/null || exit 0; sleep 0.1; done
+    exit 1' _ "$TMP/stubborn.pid"
 check "and the lock screen starts" grep -q '^hyprlock' "$TMP/calls"
 # review on #416: the cleanup is set before locked is said.
 check "the EXIT trap is set before lock-state says locked" bash -c '

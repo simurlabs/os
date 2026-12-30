@@ -303,6 +303,13 @@ ok("0194: its history lives in the state directory", "/simurvan/notifications.js
 # ADR 0379 (review UI-25): the folder that keeps message bodies is this
 # person's alone (0700), made as the Clipboard's is; no plain mkdir left.
 ok("0379: the history's folder is made 0700", 'mkdir -p \\"$1\\" && chmod 700 \\"$1\\"' in svc and 'execDetached(["mkdir", "-p"' not in svc)
+# Greptile on #463: the history is written only after the folder is made
+# private, by the privatize process's successful exit, never beside it.
+i_priv = svc.find("id: privatize")
+ok("0379: the folder is made private by a waited process, not detached", i_priv > 0 and 'execDetached(["sh", "-c", "mkdir -p' not in svc)
+ok("0379: the history file itself is made 0600", 'chmod 600 \\"$2\\"' in svc)
+ok("0379: the history is written only when privatize exits 0", re.search(r"id: privatize[\s\S]*?onExited: code => \{\s*if \(code === 0\) root\.writeHistory\(\);", svc) is not None)
+ok("0379: the save timer starts privatize and writes nothing itself", re.search(r"id: save[\s\S]*?privatize\.running = true;\s*\}\s*\}", svc) is not None and svc.count("store.setText(") == 1 and svc.find("store.setText(") > svc.find("function writeHistory()"))
 ok("0194: do not disturb is read from Status (one switch for the shell and mako)", "Status.dnd" in svc)
 auto = read("system/usr/share/simurvan/hypr/autostart.lua")
 ok("0194: the desktop no longer starts mako itself (D-Bus starts it when the shell is not there)",

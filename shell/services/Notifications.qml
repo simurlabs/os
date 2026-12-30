@@ -414,16 +414,30 @@ Singleton {
         interval: 800
         onTriggered: {
             if (!root.loaded) { restart(); return; }
-            // The folder for this person alone (0700), as the Clipboard's
-            // is (ADR 0379): the bodies of the last 100 messages are kept
-            // in it, and a home that others may enter shows them nothing.
-            Quickshell.execDetached(["sh", "-c", "mkdir -p \"$1\" && chmod 700 \"$1\"", "sh", root.stateFile.replace(/\/[^\/]*$/, "")]);
-            store.setText(JSON.stringify({
-                schedule: { on: root.scheduleOn, from: root.scheduleFrom, to: root.scheduleTo },
-                dnd: { until: root.dndUntil, choice: root.dndChoice },
-                muted: root.muted,
-                history: Notify.keep(root.rows, root.max)
-            }) + "\n");
+            // The folder is made private first, and the history written
+            // only once that has succeeded (Greptile on #463).
+            if (privatize.running) { restart(); return; }
+            privatize.running = true;
         }
+    }
+    // The folder for this person alone (0700) and the history file 0600,
+    // as the Clipboard's are (ADR 0379): the bodies of the last 100
+    // messages are kept in it, and a home that others may enter shows them
+    // nothing. A folder that cannot be made private is never written to.
+    Process {
+        id: privatize
+        command: ["sh", "-c", "mkdir -p \"$1\" && chmod 700 \"$1\" && { [ ! -e \"$2\" ] || chmod 600 \"$2\"; }",
+            "sh", root.stateFile.replace(/\/[^\/]*$/, ""), root.stateFile]
+        onExited: code => {
+            if (code === 0) root.writeHistory();
+        }
+    }
+    function writeHistory() {
+        store.setText(JSON.stringify({
+            schedule: { on: root.scheduleOn, from: root.scheduleFrom, to: root.scheduleTo },
+            dnd: { until: root.dndUntil, choice: root.dndChoice },
+            muted: root.muted,
+            history: Notify.keep(root.rows, root.max)
+        }) + "\n");
     }
 }
