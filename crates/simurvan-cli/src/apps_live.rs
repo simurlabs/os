@@ -71,12 +71,15 @@ pub(crate) struct Told {
 /// own, `gtk-theme` to `Simurvan`, through `run` (`gsettings` with these
 /// arguments, its output). `gtk3_changed`: the GTK 3 theme's file was
 /// written, so GTK 3 apps already in Simurvan's theme are made to read it
-/// again (via `plain`, adw-gtk3 for the theme's variant).
+/// again (via `plain`, adw-gtk3 for the theme's variant). The way back
+/// from `plain` goes through `back`, never refused for time spent before
+/// it (review on #464): once `plain` is set, GTK 3 apps would stay in it.
 pub(crate) fn gsettings(
     scheme: &str,
     plain: &str,
     gtk3_changed: bool,
     run: &dyn Fn(&[&str]) -> Result<String, Failed>,
+    back: &dyn Fn(&[&str]) -> Result<String, Failed>,
 ) -> Told {
     let mut told = Told::default();
     match run(&["set", INTERFACE, "color-scheme", scheme]) {
@@ -115,7 +118,7 @@ pub(crate) fn gsettings(
     } else if current == theme {
         if gtk3_changed {
             // The same name loads nothing again: away and back.
-            match set(plain).and_then(|_| set(theme)) {
+            match set(plain).and_then(|_| back(&["set", INTERFACE, "gtk-theme", theme])) {
                 Ok(_) => told
                     .said
                     .push(format!("gtk-theme {theme} (the GTK 3 apps read it again)")),
@@ -152,7 +155,15 @@ pub(crate) fn run_gsettings() -> impl Fn(&[&str]) -> Result<String, Failed> {
     })
 }
 
-/// How long `GSettings` may take in one apply, every call together.
+/// `gsettings ARGS` with a limit of its own, [`GSETTINGS_LIMIT`]: the
+/// switch back from the plain GTK 3 theme, which must run even when the
+/// apply's other calls used their time.
+pub(crate) fn finish_gsettings(args: &[&str]) -> Result<String, Failed> {
+    run_limited("gsettings", args, GSETTINGS_LIMIT)
+}
+
+/// How long `GSettings` may take in one apply, every call together; the
+/// switch back ([`finish_gsettings`]) may take as long again.
 pub(crate) const GSETTINGS_LIMIT: Duration = Duration::from_secs(5);
 
 /// `run` with one deadline, `limit` from now by `now`, for every call:
@@ -314,7 +325,7 @@ mod tests {
                     }
                 },
             );
-            let told = gsettings("prefer-light", "adw-gtk3", true, &run);
+            let told = gsettings("prefer-light", "adw-gtk3", true, &run, &run);
             if hangs {
                 assert_eq!(*given.borrow(), [limit]);
                 assert_eq!(clock.get() - start, limit);
@@ -328,6 +339,40 @@ mod tests {
                 assert!(told.warnings.is_empty(), "{told:?}");
             }
         }
+    }
+
+    /// Review on #464 (Greptile): when the switch to the plain GTK 3
+    /// theme uses the last of the deadline, the switch back to Simurvan's
+    /// still runs, so GTK 3 apps are never left in the plain theme.
+    #[test]
+    fn the_switch_back_runs_after_the_deadline() {
+        use std::cell::{Cell, RefCell};
+        let limit = Duration::from_secs(5);
+        let start = Instant::now();
+        let clock = Cell::new(start);
+        let asked = RefCell::new(Vec::<String>::new());
+        let run = sharing(
+            limit,
+            || clock.get(),
+            |a: &[&str], left: Duration| {
+                asked.borrow_mut().push(a.join(" "));
+                // Setting the plain theme uses all the time left.
+                if a.last() == Some(&"adw-gtk3") {
+                    clock.set(clock.get() + left);
+                }
+                Ok("'Simurvan'\n".to_owned())
+            },
+        );
+        let back = |a: &[&str]| {
+            asked.borrow_mut().push(format!("back: {}", a.join(" ")));
+            Ok(String::new())
+        };
+        let told = gsettings("prefer-dark", "adw-gtk3", true, &run, &back);
+        assert!(told.warnings.is_empty(), "{told:?}");
+        assert_eq!(
+            asked.borrow().last().map(String::as_str),
+            Some("back: set org.gnome.desktop.interface gtk-theme Simurvan")
+        );
     }
 
     #[test]
@@ -393,7 +438,9 @@ mod tests {
     #[test]
     fn a_plain_gtk_theme_becomes_simurvans_and_the_scheme_is_set() {
         let f = Fake::new("Adwaita");
-        let t = gsettings("prefer-dark", "adw-gtk3-dark", true, &|a| f.run(a));
+        let t = gsettings("prefer-dark", "adw-gtk3-dark", true, &|a| f.run(a), &|a| {
+            f.run(a)
+        });
         assert_eq!(
             f.calls(),
             vec![
@@ -409,7 +456,9 @@ mod tests {
     #[test]
     fn simurvans_theme_is_set_away_and_back_when_its_file_changed() {
         let f = Fake::new("Simurvan");
-        gsettings("prefer-light", "adw-gtk3", true, &|a| f.run(a));
+        gsettings("prefer-light", "adw-gtk3", true, &|a| f.run(a), &|a| {
+            f.run(a)
+        });
         assert_eq!(
             f.calls()[2..],
             [
@@ -419,14 +468,18 @@ mod tests {
         );
         // Its file unchanged: nothing to read again.
         let f = Fake::new("Simurvan");
-        gsettings("prefer-light", "adw-gtk3", false, &|a| f.run(a));
+        gsettings("prefer-light", "adw-gtk3", false, &|a| f.run(a), &|a| {
+            f.run(a)
+        });
         assert_eq!(f.calls().len(), 2);
     }
 
     #[test]
     fn a_gtk_theme_the_person_chose_is_kept_and_said() {
         let f = Fake::new("HighContrast");
-        let t = gsettings("prefer-dark", "adw-gtk3-dark", true, &|a| f.run(a));
+        let t = gsettings("prefer-dark", "adw-gtk3-dark", true, &|a| f.run(a), &|a| {
+            f.run(a)
+        });
         assert_eq!(f.calls().len(), 2);
         assert_eq!(*f.theme.borrow(), "HighContrast");
         assert!(
@@ -440,7 +493,9 @@ mod tests {
     fn an_older_schema_takes_default_for_light() {
         let mut f = Fake::new("Adwaita");
         f.no_prefer_light = true;
-        let t = gsettings("prefer-light", "adw-gtk3", false, &|a| f.run(a));
+        let t = gsettings("prefer-light", "adw-gtk3", false, &|a| f.run(a), &|a| {
+            f.run(a)
+        });
         assert_eq!(f.calls()[1], format!("set {I} color-scheme default"));
         assert!(t.warnings.is_empty(), "{t:?}");
     }
@@ -450,7 +505,8 @@ mod tests {
         let mut f = Fake::new("Adwaita");
         f.missing = true;
         assert_eq!(
-            gsettings("prefer-dark", "adw-gtk3-dark", true, &|a| f.run(a)),
+            gsettings("prefer-dark", "adw-gtk3-dark", true, &|a| f.run(a), &|a| f
+                .run(a)),
             Told::default()
         );
     }

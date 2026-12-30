@@ -51,7 +51,7 @@ pub(crate) const LOCK: &str = "theme-apply.lock";
 
 /// How long an apply waits for one already running before it gives up
 /// (review on #464): longer than all an apply holds the lock waiting on,
-/// every `GSettings` call together, Hyprland's reload and a screen change
+/// every `GSettings` call together and the GTK 3 switch back, Hyprland's reload and a screen change
 /// being tried put back on top, each stopped at most 2 s after its
 /// limit. A Neovim that does not answer adds its 2 s. An apply stuck
 /// past that makes the next one fail rather than wait for ever.
@@ -60,7 +60,8 @@ pub(crate) const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs
 /// The bound [`LOCK_WAIT`] states, checked when it is built.
 const _: () = {
     let stopped = 2;
-    let gsettings = crate::apps_live::GSETTINGS_LIMIT.as_secs() + stopped;
+    // The calls under one deadline, then the switch back on its own.
+    let gsettings = 2 * (crate::apps_live::GSETTINGS_LIMIT.as_secs() + stopped);
     let hyprctl = crate::machine::HYPRCTL_LIMIT.as_secs() + stopped;
     assert!(LOCK_WAIT.as_secs() > gsettings + 2 * hyprctl);
 };
