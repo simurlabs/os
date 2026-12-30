@@ -65,3 +65,11 @@ lays the real list, rows and glass out under Qt in a clip on a fractional
 pixel and checks the glass stays inside (and that it would not without
 the room).
 
+The same room is given to every list whose rows light, inside a page or
+a panel (Keyboard's languages, Bluetooth's nearby devices, the
+notifications, Wi-Fi): `bleed: Theme.rowBleed` with its sides pulled out
+as far, so the rows stay where they were; `shell_closed_edges_test.sh`
+checks each such list in the tree. The list's glass, with reduced motion,
+is simply shown (an opacity animator of no length could leave it unseen).
+The drawn test grabs the frame with the glass's edge drawn opaque and
+requires all four edges in it, and the sides missing without the room.

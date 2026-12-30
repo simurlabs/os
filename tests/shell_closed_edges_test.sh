@@ -42,6 +42,28 @@ ok("the menu's pages give a row's light its room (bleed: Theme.rowBleed)", re.se
 ok("the list's glass lights the pointer where it is (its inset and the light's margin taken off)",
    "pointer.x - 2" in glide and "pointer.y - 2" in glide)
 
+# Every list whose rows wear Feel gives their light its room: the menu's
+# page list by bleed alone (its rows move in), every other by bleed with
+# its sides pulled out as far, so its rows stay where they were.
+import glob
+for f in sorted(glob.glob(os.path.join(root, "shell", "**", "*.qml"), recursive=True)):
+    rel = os.path.relpath(f, root)
+    if rel.endswith("components/ScrollList.qml"):
+        continue
+    src = open(f, encoding="utf-8").read()
+    for m in re.finditer(r"\n([ \t]*)ScrollList \{\n", src):
+        end = src.find("\n" + m.group(1) + "}", m.end())
+        block = src[m.end():end]
+        # Only its own lines, not the rows inside it.
+        own = "\n".join(l for l in block.split("\n") if l.startswith(m.group(1) + "    ") and not l.startswith(m.group(1) + "     "))
+        if "Feel {" not in block and not re.search(r"\b(DeviceRow|WifiRow|AppRow|ListRow)\b", block):
+            continue
+        if "id: pageScroll" in own:
+            ok(f"{rel}: the menu's page list gives a row's light its room", "bleed: Theme.rowBleed" in own)
+        else:
+            ok(f"{rel}: a list of rows that light gives the light its room, the rows kept in place",
+               "bleed: Theme.rowBleed" in own and "Layout.leftMargin: -Theme.rowBleed" in own and "Layout.rightMargin: -Theme.rowBleed" in own)
+
 # The live tiles as the menu lays them out: each its width rounded, 12 px
 # apart, fitted to the room less 4; at every room where they are not held
 # at their least size they leave at least a pixel each side.

@@ -4,9 +4,11 @@
 # pages use it (bleed: Theme.rowBleed) inside a clipping frame placed on a
 # fractional pixel, rows wearing the real Feel and the list's one
 # GlideGlass. The pointer comes onto a row; the glass that answers must lie
-# wholly inside the clip, a pixel to spare at each side, so none of its
-# edges can be cut. With no bleed (as before the fix) the same check fails,
-# which the test also proves, so it cannot pass by accident.
+# wholly inside the clip, a pixel to spare at each side, and the drawn
+# frame (grabbed, its edge drawn opaque red) must show all four of its
+# edges. With no bleed (as before the fix) the left and right edges are
+# missing from the frame, which the test also proves, so it cannot pass by
+# accident.
 #
 # Needs Qt 6's qmltestrunner (Arch: qt6-declarative).
 set -uo pipefail
@@ -43,10 +45,12 @@ QtObject {
     readonly property int glide: 0
     readonly property color text: "#ffffff"
     readonly property color accent: "#4a90d9"
-    readonly property color glassHover: "#12ffffff"
+    readonly property color glassHover: "transparent"
     readonly property color glassPressed: "#1effffff"
-    readonly property color glassEdge: "#33ffffff"
-    readonly property color glassSheen: "#1effffff"
+    // The edge alone, opaque red, so the drawn frame shows exactly
+    // where it is; no fill, no sheen.
+    readonly property color glassEdge: "#ff0000"
+    readonly property color glassSheen: "transparent"
     readonly property color cursorFill: "#12ffffff"
     readonly property color cursorEdge: "#33ffffff"
     readonly property color dangerSoft: "#33ff0000"
@@ -70,6 +74,10 @@ Item {
     id: top
     width: 640
     height: 360
+    Rectangle {
+        anchors.fill: parent
+        color: "black"
+    }
     // The menu's page area: clipped, on a fractional pixel (as at 125 %).
     Item {
         id: frame
@@ -111,6 +119,32 @@ Item {
             const p = g.mapToItem(frame, 0, 0);
             return p.x >= margin && p.x + g.width <= frame.width - margin;
         }
+        // Whether the frame shows red near (x, y), within a pixel.
+        function red(img, x, y) {
+            for (let dx = -1; dx <= 1; dx++)
+                for (let dy = -1; dy <= 1; dy++) {
+                    const c = img.pixel(Math.round(x) + dx, Math.round(y) + dy);
+                    if (c.r > 0.5 && c.g < 0.3 && c.b < 0.3)
+                        return true;
+                }
+            return false;
+        }
+        // The four edges of the glass as drawn, checked at their middles.
+        function edges(g) {
+            for (let i = 0; i < 40 && g.opacity < 1; i++)
+                wait(50);
+            verify(g.opacity === 1 && g.visible, "the glass is shown: opacity " + g.opacity + " visible " + g.visible);
+            wait(50);
+            const img = grabImage(top);
+            const p = g.mapToItem(top, 0, 0);
+            const midX = p.x + g.width / 2, midY = p.y + g.height / 2;
+            return {
+                left: red(img, p.x + 0.5, midY),
+                right: red(img, p.x + g.width - 0.5, midY),
+                top: red(img, midX, p.y + 0.5),
+                bottom: red(img, midX, p.y + g.height - 0.5)
+            };
+        }
         function hoverRow(i) {
             const row = rows.itemAt(i);
             verify(row !== null, "row " + i);
@@ -124,6 +158,8 @@ Item {
             verify(g !== null, "the list's glass");
             verify(g.width > 0 && g.height > 0, "the glass is drawn");
             verify(inside(g, 1), "all edges inside the clip, a pixel to spare: x " + g.mapToItem(frame, 0, 0).x + " w " + g.width + " of " + frame.width);
+            const e = edges(g);
+            verify(e.left && e.right && e.top && e.bottom, "all four edges drawn: " + JSON.stringify(e));
         }
         function test_b_without_bleed_the_edges_are_cut() {
             mouseMove(top, 600, 350);
@@ -133,6 +169,8 @@ Item {
             hoverRow(2);
             const g = glassOf(list);
             verify(!inside(g, 1), "with no room the glass reaches past the clip (the bug this guards)");
+            const e = edges(g);
+            verify(e.top && e.bottom && !e.left && !e.right, "drawn, its sides are cut by the clip: " + JSON.stringify(e));
             list.bleed = Theme.rowBleed;
         }
     }

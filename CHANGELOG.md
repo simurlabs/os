@@ -8,6 +8,8 @@ versioning: [SemVer](https://semver.org).
 ### Fixed (every light a closed box; ADR 0372)
 - A hover or the keys' light is drawn with all four edges at any scale: the menu's pages now leave room for a row's light, which stands 8 px out from the row, and each light sits a pixel inside its row; the menu's clip cut its sides before. `tests/closed_edges_drawn_test.sh` lays the real list out under Qt and checks it.
 - The menu's Wi-Fi tile draws its own edge again; the live tiles fit inside the menu with room to spare.
+- Keyboard's language list, Bluetooth's nearby devices and the notifications list give a row's light the same room, so its sides are drawn there too.
+- With reduced motion, a list's hover glass is shown at once; before, it could stay unseen.
 
 ### Changed (Install: each app's own mark, bare; ADR 0373)
 - Rust, Zig, Ruby, PHP, Vivaldi, GIMP, Inkscape and Copilot CLI show their own marks instead of stand-ins; each mark's licence is listed in the marks' NOTICE.

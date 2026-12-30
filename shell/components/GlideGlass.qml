@@ -43,6 +43,9 @@ Rectangle {
         }
     }
     Behavior on opacity {
+        // With reduced motion it is simply there: an animator of no
+        // length can leave the glass unseen.
+        enabled: !Theme.reducedMotion
         OpacityAnimator {
             duration: root.shown ? Theme.glassIn : Theme.glassOut
         }
