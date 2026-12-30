@@ -63,25 +63,29 @@ function checkerboard(data, w, h) {
         else if (kind[p] === 2)
             black++;
     }
-    if (n < 16 || magenta < n * 0.25 || black < n * 0.25 || magenta + black < n * 0.9)
+    if (n < 16 || magenta < n * 0.2 || black < n * 0.2 || magenta + black < n * 0.6)
         return false;
-    // A change from magenta to black (or back) between neighbours.
-    const flips = (a, b) => (kind[a] === 1 && kind[b] === 2) || (kind[a] === 2 && kind[b] === 1);
+    // Whether a line changes from magenta to black (or back), passing
+    // over the blended pixels a scaled picture has where squares meet.
+    const flips = (at, n, step) => {
+        let last = 0;
+        for (let k = 0; k < n; k++) {
+            const c = kind[at + k * step];
+            if (c !== 1 && c !== 2)
+                continue;
+            if (last !== 0 && c !== last)
+                return true;
+            last = c;
+        }
+        return false;
+    };
     let rows = 0, cols = 0;
-    for (let y = 0; y < h; y++) {
-        for (let x = 1; x < w; x++)
-            if (flips(y * w + x - 1, y * w + x)) {
-                rows++;
-                break;
-            }
-    }
-    for (let x = 0; x < w; x++) {
-        for (let y = 1; y < h; y++)
-            if (flips((y - 1) * w + x, y * w + x)) {
-                cols++;
-                break;
-            }
-    }
+    for (let y = 0; y < h; y++)
+        if (flips(y * w, w, 1))
+            rows++;
+    for (let x = 0; x < w; x++)
+        if (flips(x, h, w))
+            cols++;
     return rows >= h * 0.5 && cols >= w * 0.5;
 }
 

@@ -46,6 +46,8 @@ ok("a black icon is not the checkerboard, nor a magenta logo", !T.checkerboard(p
 function bands(n, vertical) { const d = []; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) d.push(((vertical ? x : y) < n / 2) ? [208, 32, 208, 255] : [16, 16, 16, 255]); return px(d); }
 ok("magenta and black bands keep the icon (CodeRabbit on #459)", !T.checkerboard(bands(22, true), 22, 22) && !T.checkerboard(bands(22, false), 22, 22));
 ok("with no size given nothing is called a checkerboard", !T.checkerboard(checker(16)));
+function blended(n) { const d = []; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const edge = x % 8 === 0 || y % 8 === 0; d.push(edge ? [110, 25, 110, 255] : ((x >> 3) + (y >> 3)) % 2 ? [208, 32, 208, 255] : [16, 16, 16, 255]); } return px(d); }
+ok("a scaled checkerboard, blended where squares meet, is still known", T.checkerboard(blended(32), 32, 32));
 ok("a picture is fitted to its shape, centred", JSON.stringify(T.fitIn(22, 11, 20, 20)) === JSON.stringify([0, 5, 20, 10]) && JSON.stringify(T.fitIn(10, 10, 20, 20)) === JSON.stringify([0, 0, 20, 20]));
 console.log(`tray look: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
@@ -61,7 +63,7 @@ checks = [
     ("it finds the desktop entry by the item's id, its icon name, its title", "DesktopEntries.heuristicLookup(key)" in icon and "[root.appId, name, root.title]" in icon),
     ("a one-colour icon is painted in the text colour by the canvas, no shader effect (the software renderer draws none)",
      'ctx.globalCompositeOperation = "source-in"' in icon and "readonly property color ink: Theme.text" in icon and "MultiEffect" not in icon and "ShaderEffect" not in icon and "QtQuick.Effects" not in icon),
-    ("it is drawn at the screen's pixels, crisp at 125 %", "Math.ceil(root.size * root.ratio)" in icon and "scale: 1 / root.ratio" in icon),
+    ("its pixels are read whole at the window's scale (at 200 % a w x h read saw a quarter)", "ctx.getImageData(0, 0, Math.max(1, Math.round(w * d)), Math.max(1, Math.round(h * d)))" in icon and "root.QsWindow.window" in icon and "TrayLook.checkerboard(px, read.width, read.height)" in icon),
     ("it is painted again when the theme's text colour changes", "onInkChanged: tint.requestPaint()" in icon),
     ("the desktop entry is looked up again once the entries are scanned", "DesktopEntries.applications.values.length" in icon),
     ("the icon is read once per source, never per frame", "onShownChanged" in icon and "Timer" not in icon and "requestAnimationFrame" not in icon),
@@ -69,7 +71,7 @@ checks = [
     ("the picture read before is let go when the icon changes", "tint.unloadImage(tint.reading)" in icon),
     ("what was drawn for the icon before is cleared at once", "tint.reading = root.shown;\n            // Clear what was drawn for the icon before at once.\n            tint.requestPaint();" in icon),
     ("the shape is painted kept to its proportions", "TrayLook.fitIn(" in icon and "ctx.drawImage(tint.reading, r[0], r[1], r[2], r[3])" in icon),
-    ("a source that drew the checkerboard after all falls to the fallbacks, painted again after this paint", "TrayLook.checkerboard(px, w, h)" in icon and "Qt.callLater(tint.requestPaint)" in icon and "root.sourceMissing ? \"\" : root.source" in icon),
+    ("a source that drew the checkerboard after all falls to the fallbacks, painted again after this paint", "TrayLook.checkerboard(px, read.width, read.height)" in icon and "Qt.callLater(tint.requestPaint)" in icon and "root.sourceMissing ? \"\" : root.source" in icon),
 ]
 p = 0
 for name, cond in checks:

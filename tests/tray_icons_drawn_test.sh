@@ -98,19 +98,22 @@ II
 
 cat >"$work/tst_tray_icons.qml" <<QML
 import QtQuick
+import QtQuick.Window
 import QtTest
 import Quickshell
 import qs.components
 
 Item {
     id: top
-    width: 200
-    height: 60
+    width: 240
+    height: 140
     Rectangle {
         anchors.fill: parent
         color: "#e8e8e8"
     }
-    Row {
+    // Four to a row, so at 200 % every icon is in the frame's corner.
+    Grid {
+        columns: 4
         spacing: 8
         TrayIcon { id: white; source: "file://$work/white.png" }
         TrayIcon { id: logo; source: "file://$work/logo.png" }
@@ -128,7 +131,10 @@ Item {
             wait(50);
             const img = grabImage(top);
             const p = item.mapToItem(top, item.width * (fx || 0.5), item.height * (fy || 0.5));
-            return img.pixel(Math.floor(p.x), Math.floor(p.y));
+            // The frame is in the window's pixels (twice as many at 200 %),
+            // from its top-left corner.
+            const k = Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1;
+            return img.pixel(Math.floor(p.x * k), Math.floor(p.y * k));
         }
         function test_a_white_icon_wears_the_text_colour() {
             tryVerify(() => white.oneColour, 3000, "the white icon is read as one colour");
@@ -171,17 +177,21 @@ QML
 # On the software renderer (SIMURVAN_CLIENT_SOFTWARE=1: VMware, after a
 # watchdog restart), where a shader effect draws nothing, and on the
 # default one.
-for backend in software default; do
+# At 100 % and at 200 %, where the canvas's backing store is twice as
+# wide and tall as the canvas and a badge outside its top-left quarter
+# must still keep the icon's colours.
+for run in software:1 default:1 software:2 default:2; do
+    backend=${run%%:*} scale=${run##*:}
     if [[ $backend == software ]]; then
-        QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$RUNNER" -import "$work/imports" -input "$work/tst_tray_icons.qml" >"$work/out" 2>&1
+        QT_SCALE_FACTOR=$scale QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$RUNNER" -import "$work/imports" -input "$work/tst_tray_icons.qml" >"$work/out" 2>&1
     else
-        QT_QPA_PLATFORM=offscreen "$RUNNER" -import "$work/imports" -input "$work/tst_tray_icons.qml" >"$work/out" 2>&1
+        QT_SCALE_FACTOR=$scale QT_QPA_PLATFORM=offscreen "$RUNNER" -import "$work/imports" -input "$work/tst_tray_icons.qml" >"$work/out" 2>&1
     fi
     rc=$?
-    echo "renderer: $backend"
+    echo "renderer: $backend, scale $scale"
     grep -E '^(PASS|FAIL!|Totals)|Loc:|Actual|Expected|rror' "$work/out"
     if ((rc != 0)); then
-        echo "tray_icons_drawn_test: failed on the $backend renderer (exit $rc); its whole output:"
+        echo "tray_icons_drawn_test: failed on the $backend renderer at scale $scale (exit $rc); its whole output:"
         cat "$work/out"
         exit 1
     fi

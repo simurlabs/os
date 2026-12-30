@@ -31,9 +31,10 @@ shell, once, not per app.
    whose opaque pixels are grey and of one tone, paints its shape in
    `Theme.text` (`source-in`), again when the theme changes. A canvas
    draws on every renderer, the software one included (VMware, after a
-   watchdog restart), where a shader effect draws nothing; it is drawn at
-   the screen's own pixels and shown at the icon's size, so the shape is
-   crisp at 125 %. A coloured icon (a logo, a red alert, a grey icon with
+   watchdog restart), where a shader effect draws nothing; its backing
+   store is the window's own pixels, so the shape is crisp at 125 %, and
+   its pixels are read whole at that size (the window's pixel ratio
+   times the canvas), never only its top-left part. A coloured icon (a logo, a red alert, a grey icon with
    a small coloured badge) and a black-and-white drawing keep their
    colours. The canvas lets go of the picture it read before, so an icon
    that changes often (a counter) holds nothing back.
@@ -55,7 +56,7 @@ shell, once, not per app.
   fallbacks, white and black panel icons, a coloured logo, a red alert, a
   black-and-white drawing, a small badge) and checks the tray uses them;
   `tests/tray_icons_drawn_test.sh` runs the real `TrayIcon` under Qt on
-  the software renderer and the default one, grabs the frame and checks
+  the software renderer and the default one, at 100 % and 200 %, grabs the frame and checks
   the white icon drawn in the text colour, the logo in its own, a wide
   icon kept to its shape, a drawn checkerboard replaced, and a missing
   name falling to its entry once the entries are scanned.

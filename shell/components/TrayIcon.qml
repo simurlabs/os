@@ -15,8 +15,9 @@ import "TrayLook.js" as TrayLook
 // One canvas does both: it reads the icon's pixels once per icon and,
 // for a one-colour icon, paints its shape in the text colour (the
 // canvas's "source-in"). A canvas draws on every renderer, the software
-// one included, where a shader effect draws nothing; it is drawn at the
-// screen's own pixels, so the shape stays crisp at 125 %.
+// one included, where a shader effect draws nothing; its backing store is
+// the window's own pixels, so the shape stays crisp at 125 %, and its
+// pixels are read whole at that size.
 Item {
     id: root
     // What Quickshell gives for the item: SystemTrayItem.icon.
@@ -51,7 +52,6 @@ Item {
     // Set by the canvas once the icon is read.
     property bool oneColour: false
     readonly property color ink: Theme.text
-    readonly property real ratio: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
     onShownChanged: {
         root.oneColour = false;
         tint.look();
@@ -72,11 +72,18 @@ Item {
         objectName: "trayTint"
         x: icon.x
         y: icon.y
-        // At the screen's pixels, shown at the icon's size.
-        width: Math.max(1, Math.ceil(root.size * root.ratio))
-        height: width
-        scale: 1 / root.ratio
-        transformOrigin: Item.TopLeft
+        width: root.size
+        height: root.size
+        // The window's pixels to one of the canvas's: its backing store is
+        // that much larger, and the pixels are read at that size.
+        function ratio() {
+            try {
+                const win = root.QsWindow.window;
+                if (win && win.devicePixelRatio > 0)
+                    return win.devicePixelRatio;
+            } catch (e) {}
+            return Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1;
+        }
         // Always shown (a hidden canvas may never be painted); clear
         // unless the icon is of one colour.
         property string reading: ""
@@ -109,9 +116,13 @@ Item {
             const size = ctx.createImageData(tint.reading);
             const r = TrayLook.fitIn(size ? size.width : 0, size ? size.height : 0, w, h);
             ctx.drawImage(tint.reading, r[0], r[1], r[2], r[3]);
-            const px = ctx.getImageData(0, 0, w, h).data;
+            // Read the whole backing store: at 200 % it is twice as wide
+            // and tall as the canvas, and a read of w x h saw a quarter.
+            const d = tint.ratio();
+            const read = ctx.getImageData(0, 0, Math.max(1, Math.round(w * d)), Math.max(1, Math.round(h * d)));
+            const px = read.data;
             // The checkerboard after all: draw the fallbacks instead.
-            if (!root.sourceMissing && root.source !== "" && TrayLook.checkerboard(px, w, h)) {
+            if (!root.sourceMissing && root.source !== "" && TrayLook.checkerboard(px, read.width, read.height)) {
                 ctx.clearRect(0, 0, w, h);
                 root.sourceMissing = true;
                 // A paint asked for during this one is dropped: ask again
