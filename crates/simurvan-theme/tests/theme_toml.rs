@@ -491,3 +491,41 @@ fn the_pairs_said_are_the_pairs_checked_under_glass_too() {
     }
     assert!(failing_under_glass > 0, "no theme exercised Glass's pairs");
 }
+
+#[test]
+fn a_fix_keeps_the_note_after_a_literal_string() {
+    // TOML's literal strings, 'like this', are colours too: the note after
+    // one stays when --fix writes the colour (Greptile on #466).
+    use std::fmt::Write as _;
+    let mut sixteen = String::new();
+    for i in 0..16 {
+        let _ = writeln!(sixteen, "  '#{i:02X}{i:02X}{i:02X}', # n{i}");
+    }
+    let text = format!(
+        "{LEVEL_1}\n[colors]\nmuted = '#4A524D' # keep this note\n\n[terminal]\nansi = [ # the sixteen\n{sixteen}]\n"
+    );
+    let t = spec::parse(&text).unwrap();
+    let mut ansi = t.terminal.ansi;
+    ansi[4] = Rgb(4, 5, 6);
+    let out = spec::with_values(
+        &text,
+        &[
+            (Slot::Role("muted"), Rgb(0x87, 0x90, 0x8B)),
+            (Slot::Ansi(4), Rgb(4, 5, 6)),
+        ],
+        &ansi,
+    )
+    .unwrap();
+    assert!(
+        out.contains("muted = \"#87908B\" # keep this note"),
+        "{out}"
+    );
+    assert!(out.contains("'#040506', # n4"), "{out}");
+    assert!(
+        out.contains("# the sixteen") && out.contains("# n15"),
+        "{out}"
+    );
+    let t = spec::parse(&out).unwrap();
+    assert_eq!(t.colors.muted, Rgb(0x87, 0x90, 0x8B));
+    assert_eq!(t.terminal.ansi[4], Rgb(4, 5, 6));
+}

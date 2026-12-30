@@ -825,11 +825,9 @@ fn set_line(text: &str, table: &str, key: &str, value: &str) -> String {
         if k.trim() != key {
             continue;
         }
-        // The value is a string; its comment, if any, after it.
-        let after = rest
-            .find('"')
-            .and_then(|a| rest[a + 1..].find('"').map(|b| &rest[a + b + 2..]))
-            .unwrap_or("");
+        // The value is a string, basic or literal; its comment, if any,
+        // after it.
+        let after = string_end(rest).map_or("", |e| &rest[e..]);
         let mut out: Vec<String> = lines.iter().map(|l| (*l).to_owned()).collect();
         out[i] = format!("{k}= {value}{after}");
         return join(&out, text);
@@ -872,15 +870,19 @@ fn set_ansi(text: &str, ansi: &[Rgb; 16]) -> String {
         let mut rest = &text[at..];
         let mut done = 0;
         while done < 16 {
-            let Some(q) = rest.find("\"#") else { break };
-            let Some(close) = rest.get(q + 8..q + 9) else {
+            // Each a "#RRGGBB" or a '#RRGGBB', written back in its own quotes.
+            let Some(q) = rest.find(['"', '\'']) else {
                 break;
             };
-            if close != "\"" || rest[..q].contains(']') {
+            let quote = &rest[q..=q];
+            if rest.get(q + 1..q + 2) != Some("#")
+                || rest.get(q + 8..q + 9) != Some(quote)
+                || rest[..q].contains(']')
+            {
                 break;
             }
             out.push_str(&rest[..q]);
-            let _ = write!(out, "\"{}\"", ansi[done]);
+            let _ = write!(out, "{quote}{}{quote}", ansi[done]);
             rest = &rest[q + 9..];
             done += 1;
         }
@@ -900,6 +902,19 @@ fn set_ansi(text: &str, ansi: &[Rgb; 16]) -> String {
     out.push_str("\n[terminal]\n");
     out.push_str(&ansi_lines(ansi));
     out
+}
+
+/// Where the string `rest` begins with (after spaces) ends: past its
+/// closing quote, a basic `"…"` or a literal `'…'` string alike, so what
+/// follows it (a comment) is kept. A colour holds no escapes.
+fn string_end(rest: &str) -> Option<usize> {
+    let start = rest.len() - rest.trim_start().len();
+    let quote = rest[start..]
+        .chars()
+        .next()
+        .filter(|c| *c == '"' || *c == '\'')?;
+    let close = rest[start + 1..].find(quote)?;
+    Some(start + 1 + close + 1)
 }
 
 fn join(lines: &[String], like: &str) -> String {
