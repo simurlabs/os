@@ -138,26 +138,46 @@ fn reason(e: &Failed) -> String {
     }
 }
 
-/// `gsettings ARGS`: its output, or why there is none.
+/// `gsettings ARGS`: its output, or why there is none. Bounded (ADR 0380,
+/// review on #464): `theme apply` runs it holding the theme lock, so a
+/// `GSettings` that never answers (a dconf service that hangs) must not
+/// hold every later theme change.
 pub(crate) fn run_gsettings(args: &[&str]) -> Result<String, Failed> {
-    let out = std::process::Command::new("gsettings")
+    run_limited("gsettings", args, GSETTINGS_LIMIT)
+}
+
+/// How long one `gsettings` call may take.
+const GSETTINGS_LIMIT: u64 = 5;
+
+/// `program ARGS` under `timeout`, stopped after `secs` seconds: its
+/// output, or why there is none. A program that is not there is
+/// [`Failed::Missing`].
+fn run_limited(program: &str, args: &[&str], secs: u64) -> Result<String, Failed> {
+    let secs = secs.max(1).to_string();
+    let out = std::process::Command::new("/usr/bin/timeout")
+        .args(["--kill-after=2", "--", secs.as_str(), program])
         .args(args)
         .stdin(std::process::Stdio::null())
         .output()
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                Failed::Missing
-            } else {
-                Failed::Said(e.to_string())
-            }
-        })?;
+        .map_err(|e| Failed::Said(format!("timeout: {e}")))?;
     let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+    match out.status.code() {
+        // `timeout`'s own codes: 127 the program is not there, 124 and
+        // 137 the limit.
+        Some(127) => return Err(Failed::Missing),
+        Some(124 | 137) => {
+            return Err(Failed::Said(format!(
+                "{program} did not finish within {secs} s and was stopped"
+            )));
+        }
+        _ => {}
+    }
     // dconf that cannot reach its service warns and keeps the value in
     // memory only: not set.
     if out.status.success() && err.is_empty() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else if err.is_empty() {
-        Err(Failed::Said(format!("gsettings ended with {}", out.status)))
+        Err(Failed::Said(format!("{program} ended with {}", out.status)))
     } else {
         Err(Failed::Said(
             err.lines().next().unwrap_or_default().to_owned(),
@@ -223,6 +243,22 @@ mod tests {
     use std::cell::RefCell;
 
     const PASSWD: &str = "root:x:0:0::/root:/bin/bash\nsaman:x:1000:1000:Saman:/home/saman:/bin/bash\nsvc:x:990:990::/:/usr/bin/nologin\n";
+
+    /// ADR 0380 (review on #464): a gsettings that hangs is stopped, so
+    /// it never holds the theme lock; one that is not there is Missing.
+    #[test]
+    fn a_program_that_hangs_is_stopped() {
+        assert!(matches!(
+            // Never ends by itself, and needs nothing but coreutils.
+            run_limited("tail", &["-f", "/dev/null"], 1),
+            Err(Failed::Said(why)) if why.contains("was stopped")
+        ));
+        assert!(matches!(
+            run_limited("simurvan-no-such-program", &[], 1),
+            Err(Failed::Missing)
+        ));
+        assert!(matches!(run_limited("echo", &["hi"], 5), Ok(s) if s == "hi\n"));
+    }
 
     #[test]
     fn only_the_accounts_own_home_has_its_gsettings_set() {

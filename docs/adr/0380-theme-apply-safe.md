@@ -3,7 +3,7 @@
 - Status: proposed
 - Date: 2026-12-30
 - Builds on: ADR 0080 (`theme apply` and its record), ADR 0148 (links that are followed), ADR 0195 (the Appearance page), ADR 0235 (Neovim told)
-- Changes: `crates/simurvan-cli/src/theme_apply.rs`, `crates/simurvan-cli/src/main.rs`, `crates/simurvan-cli/src/{appearance_panel,defaults,font_panel,keyboard_panel,layouts,monitor_panel,pointer_panel,system_panel}.rs`, `docs/CLI.md`
+- Changes: `crates/simurvan-cli/src/theme_apply.rs`, `crates/simurvan-cli/src/main.rs`, `crates/simurvan-cli/src/{appearance_panel,apps_live,defaults,font_panel,keyboard_panel,layouts,monitor_panel,pointer_panel,system_panel}.rs`, `docs/CLI.md`
 
 ## Context
 
@@ -71,8 +71,11 @@ of `theme apply`:
   the layouts), so it comes back with the reload.
 - An apply that is stuck for ten seconds makes the next one fail with a
   message; none is stuck in use, since every step it waits on is bounded.
+  GSettings was the one that was not: each `gsettings` call now runs
+  under `timeout` (5 s), so a dconf that hangs cannot hold the lock.
 - Tests: `two_applies_at_once_never_mix_their_files` and
   `an_apply_that_cannot_hold_the_lock_fails` (`theme_apply.rs`);
+  `a_program_that_hangs_is_stopped` (`apps_live.rs`);
   `an_appearance_change_that_cannot_hold_the_lock_changes_nothing`
   (`tests/cli.rs`);
   `write_text_writes_through_a_dotfile_link` and
