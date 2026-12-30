@@ -25,7 +25,7 @@ part() { # part <name> <cmd...>
     if "$@"; then echo "ok   $name"; else echo "FAIL $name"; fails=$((fails + 1)); fi
 }
 part "the login screen draws (greeter_shot.sh)" bash "$ROOT/tests/greeter_shot.sh" "$BIN" "$out/greeter.png"
-part "the menu starts no program on open (ADR 0312)" env MENU_PERF_EXEC=1 bash "$ROOT/tests/menu_perf_test.sh" "$BIN"
+part "the menu starts no program on open (ADR 0312)" env MENU_PERF_EXEC=1 MENU_PERF_TIMED=0 bash "$ROOT/tests/menu_perf_test.sh" "$BIN"
 part "the shell left alone starts nothing (ADR 0332)" env SHELL_IDLE_LIVE=1 bash "$ROOT/tests/shell_idle_test.sh" "$BIN"
 part "the bar first, on every start (ADR 0333)" env BAR_START_LIVE=1 BAR_START_ORDER_ONLY=1 bash "$ROOT/tests/bar_start_test.sh" "$BIN"
 part "every panel page finds its own widgets (ADR 0359)" env SECTION_TYPES_LIVE=1 bash "$ROOT/tests/shell_section_types_test.sh"
