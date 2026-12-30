@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (release candidates by name; ADR 0375)
+- A release candidate is cut by hand under the version it carries (Actions → Promote → candidate) and is on the rc channel as soon as its pull request is merged; releasing it makes the same files stable.
+- Stable is no longer cut every Monday and held for seven days.
+
 ### Changed (Install: each app's own mark, bare; ADR 0373)
 - Rust, Zig, Ruby, PHP, Vivaldi, GIMP, Inkscape and Copilot CLI show their own marks instead of stand-ins; each mark's licence is listed in the marks' NOTICE.
 - Marks stand bare and larger on Install's rows, with no tile behind them; the row the pointer lights is the one Enter installs and the arrows go on from.

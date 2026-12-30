@@ -1,6 +1,6 @@
 # 0013. The stable channel: a lock file, promoted bytes, a time gate
 
-- Status: accepted
+- Status: accepted; the weekly cut and the time gate give way to named release candidates in [0375](0375-release-candidates-by-name.md)
 - Date: 2026-11-29
 - Refines: [0004](0004-own-package-repo.md) (channels),
   [0012](0012-dated-arch-snapshots.md) (one snapshot date, not one per channel)

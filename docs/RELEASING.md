@@ -1,8 +1,9 @@
 # Releasing
 
 - Versioning: [SemVer](https://semver.org). Pre-1.0, minor bumps may break.
-- Channels: `nightly` (every merge) → `testing` (tagged pre-release) →
-  `stable` (after ≥ 7 days in testing with no open critical bugs).
+- Channels (ADR 0374): Edge (`testing`, every merge) → Release candidate
+  (`rc`, a version named and cut from testing) → Stable (that candidate's
+  files, released by merging its lock).
 
 ## Checklist
 1. CI and ISO E2E (release compression) green on `main`.
@@ -95,21 +96,30 @@ A package version, once published, never changes: Packages refuses to
 publish a rebuild of a published version that installs anything different.
 Changing what a package installs means bumping its `pkgrel` (or `pkgver`).
 
-## Promoting to stable (ADR 0013)
+## Release candidates and releases (ADR 0013, 0375)
 
-stable serves exactly the files `packaging/channels/stable.lock` names,
-from its `soak_until` on. Nothing is built for stable.
+Three channels (ADR 0374): Edge is the `testing` release, which every merge
+to main reaches; Release candidate (`rc`) serves exactly the files
+`packaging/channels/rc.lock` names; Stable those `packaging/channels/stable.lock`
+names. Nothing is built for rc or stable, nothing is cut on a schedule, and
+nothing waits out a soak.
 
-1. **Cut.** Mondays the Promote workflow (or Actions → Promote → Run, with
-   *cut*) copies testing's current packages and signatures into the
-   `candidates` release and opens a draft pull request with the new lock:
-   one SHA-256 per file, `soak_until` = now + 7 days.
-2. **Review and merge.** The pull request shows the files and the checks:
-   present in candidates, unchanged, signed, no version older than
-   stable's. Merging is the decision; merging early is safe.
-3. **Reconcile.** Daily, and when the lock changes on main, Promote
-   publishes the lock to stable once `soak_until` has passed: a database of
-   only those packages, then the clean-up. Re-running it changes nothing.
+1. **Name the version.** Set `Cargo.toml`'s version to the candidate's
+   (`0.2.0-rc.1`; the last candidate of a release is `0.2.0`) in a pull
+   request, and let it reach testing (the Packages workflow).
+2. **Cut the candidate.** Actions → Promote → Run, action *candidate*,
+   version `0.2.0-rc.1`. It copies testing's packages and signatures into
+   the `candidates` release and opens a pull request with the new
+   `rc.lock`. Its checks hold the files to candidates, unchanged and signed,
+   the simurvan package to the version, and no version older than the
+   candidate before.
+3. **Merge it.** rc serves the candidate at once: the reconcile job, after
+   the stable environment's reviewer approves the run (ADR 0144), publishes
+   exactly the locked files to `rc`, then the mirror.
+4. **Release.** Actions → Promote → Run, action *release*: a pull request
+   whose `stable.lock` is the current candidate's files, unchanged. Merging
+   it is the release; stable serves those files once the run is approved.
 
-Rolling stable back: revert the lock commit and add `rollback=yes` to the
+The daily run only reconciles (a missed publish heals) and mirrors.
+Rolling a channel back: revert its lock commit and add `rollback=yes` to the
 lock in the revert pull request; the reconciler publishes the previous set.
