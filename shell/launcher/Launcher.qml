@@ -8,6 +8,7 @@ import qs.services
 import qs.components
 import qs.launcher.appearance
 import qs.launcher.bar
+import qs.launcher.channel
 import qs.launcher.clipboard
 import qs.launcher.defaults
 import qs.launcher.emoji
@@ -277,7 +278,7 @@ PanelWindow {
     }
     // The page open inside the card, if any.
     function pageItem() {
-        return Ui.menuPage === "clipboard" ? clipboardView.item : Ui.menuPage === "emoji" ? emojiView.item : Ui.menuPage === "symbols" ? symbolsView.item : Ui.menuPage === "settings" ? systemView.item : Ui.menuPage === "bar" ? barView.item : Ui.menuPage === "fonts" ? fontsView.item : Ui.menuPage.startsWith("syslist:") ? sysListView.item : Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "pointer" ? pointerView.item : Ui.menuPage === "layouts" ? layoutsView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
+        return Ui.menuPage === "clipboard" ? clipboardView.item : Ui.menuPage === "emoji" ? emojiView.item : Ui.menuPage === "symbols" ? symbolsView.item : Ui.menuPage === "settings" ? systemView.item : Ui.menuPage === "bar" ? barView.item : Ui.menuPage === "fonts" ? fontsView.item : Ui.menuPage.startsWith("syslist:") ? sysListView.item : Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "pointer" ? pointerView.item : Ui.menuPage === "channel" ? channelView.item : Ui.menuPage === "layouts" ? layoutsView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
     }
     // The keys go to a place of the menu (ADR 0255).
     function goZone(z) {
@@ -329,7 +330,8 @@ PanelWindow {
         // Back from a page System opened (Appearance, Keyboard, Default
         // apps, Bar, its lists): System again (review on #400).
         if (Ui.menuFrom === "settings" && Ui.menuPage !== "settings") {
-            Ui.menuPage = "settings";
+            // Channel lives in the Updates list (ADR 0374): back is there.
+            Ui.menuPage = Ui.menuPage === "channel" ? "syslist:updates" : "settings";
             return;
         }
         Ui.menuPage = "";
@@ -486,6 +488,8 @@ PanelWindow {
             return MenuText.themeName(Theme.data.name);
         case "menu:keyboard":
             return Keyboard.currentShort;
+        case "menu:channel":
+            return MenuText.channelName(Channel.channel);
         default:
             return "";
         }
@@ -765,6 +769,16 @@ PanelWindow {
                     active: Ui.menuPage === "pointer" && win.onThisScreen
                     visible: active
                     sourceComponent: PointerView {
+                        focus: true
+                        onBack: win.closePage()
+                    }
+                }
+                Loader {
+                    id: channelView
+                    width: parent.width
+                    active: Ui.menuPage === "channel" && win.onThisScreen
+                    visible: active
+                    sourceComponent: ChannelView {
                         focus: true
                         onBack: win.closePage()
                     }

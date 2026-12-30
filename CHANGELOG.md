@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (update channels: Stable, Release candidate, Edge; ADR 0374)
+- Settings → Updates → Channel: Stable, Release candidate or Edge, each with its own icon; Enter opens a box with the version it brings and what switching does, before anything changes.
+- `simurvan channel` (show, `peek`, `set`) and `simurvan update --channel`: switch and update under one password; a channel behind the machine never installs older versions, it waits until that channel catches up.
+- `update.channel` in system.toml is no longer read, and nightly is gone; Edge is today's testing.
+
 ### Changed (Install: each app's own mark, bare; ADR 0373)
 - Rust, Zig, Ruby, PHP, Vivaldi, GIMP, Inkscape and Copilot CLI show their own marks instead of stand-ins; each mark's licence is listed in the marks' NOTICE.
 - Marks stand bare and larger on Install's rows, with no tile behind them; the row the pointer lights is the one Enter installs and the arrows go on from.

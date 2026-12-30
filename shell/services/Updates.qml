@@ -149,9 +149,12 @@ Singleton {
             checker.running = true;
         }
     }
-    function update() {
+    // ADR 0374: `channel` set, the machine follows that channel first, in
+    // the same run (one password): the menu's Switch and update.
+    function update(channel) {
         if (updating || checking)
             return;
+        updater.command = ["pkexec", "simurvan", "update", "-y", "--progress"].concat(channel ? ["--channel", channel] : []);
         root.error = "";
         root.progress = "";
         root.step = "";
@@ -296,7 +299,6 @@ Singleton {
     }
     Process {
         id: updater
-        command: ["pkexec", "simurvan", "update", "-y", "--progress"]
         stdout: SplitParser {
             onRead: line => {
                 if (!root.readProgress(line) && line.trim() !== "")
@@ -308,6 +310,7 @@ Singleton {
         }
         onExited: code => {
             root.updating = false;
+            Channel.refresh();
             // pkexec: 126 the password was not given, 127 not allowed.
             if (code === 126 || code === 127) {
                 root.error = "Not allowed: the password was not given";

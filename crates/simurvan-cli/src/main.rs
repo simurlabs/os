@@ -39,6 +39,7 @@ mod appearance_panel;
 mod apps;
 mod apps_live;
 mod bt_agent;
+mod channel;
 mod clip;
 mod defaults;
 mod drives;
@@ -197,6 +198,11 @@ enum Command {
         /// (ADR 0210), each with its download size (ADR 0338).
         #[arg(long, requires = "dry_run")]
         json: bool,
+        /// Follow this channel first (stable, rc or edge; ADR 0374), then
+        /// update: one password for the menu's Switch and update. Never
+        /// installs an older version than the one here.
+        #[arg(long, value_name = "CHANNEL", conflicts_with_all = ["dry_run", "add", "state_only", "retry_pending", "recover"])]
+        channel: Option<String>,
         /// Say each step as a line the Updates panel reads (`simurvan-progress
         /// {json}`): the download in bytes, each package installed, and at
         /// the end whether a restart is needed (ADR 0338).
@@ -270,6 +276,15 @@ enum Command {
     /// Touchpad and mouse, for the Keyboard panel (ADR 0205).
     #[command(subcommand)]
     Pointer(PointerCmd),
+    /// The update channel (ADR 0374): Stable, Release candidate or Edge.
+    /// With no command, the channel followed and the version here.
+    Channel {
+        #[command(subcommand)]
+        cmd: Option<ChannelCmd>,
+        /// As JSON, for the shell.
+        #[arg(long)]
+        json: bool,
+    },
     /// Window layouts, each workspace its own (ADR 0370): Tile, Main,
     /// Scroll, Stack or Float.
     #[command(subcommand)]
@@ -572,6 +587,24 @@ enum FontCmd {
         /// The code (monospace) font.
         #[arg(long, value_name = "FAMILY")]
         mono: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, Subcommand)]
+enum ChannelCmd {
+    /// What choosing a channel would mean here: the version it serves,
+    /// and whether that is newer than this machine (nothing is changed).
+    Peek {
+        /// stable, rc or edge.
+        name: String,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Follow a channel from now on (root): the next update moves to it,
+    /// and never to an older version than the one installed.
+    Set {
+        /// stable, rc or edge.
+        name: String,
     },
 }
 
@@ -1310,8 +1343,17 @@ fn update(c: Command) -> ExitCode {
             file,
             add,
             state_only,
+            channel,
             ..
-        } => sys_cmds::update(dry_run, yes, file, add, state_only),
+        } => {
+            if let Some(name) = channel {
+                let code = channel::set_cmd(&name);
+                if code != ExitCode::SUCCESS {
+                    return code;
+                }
+            }
+            sys_cmds::update(dry_run, yes, file, add, state_only)
+        }
         _ => ExitCode::from(EXIT_USAGE),
     }
 }
@@ -1421,6 +1463,11 @@ fn main() -> ExitCode {
             DefaultsCmd::Launch { app, args } => defaults::launch_cmd(&app, &args),
         },
         Command::Pointer(c) => pointer(c),
+        Command::Channel { cmd, json } => match cmd {
+            None => channel::get_cmd(json),
+            Some(ChannelCmd::Peek { name, json }) => channel::peek_cmd(&name, json),
+            Some(ChannelCmd::Set { name }) => channel::set_cmd(&name),
+        },
         Command::Layouts(c) => layouts_cmd(c),
         Command::Font(c) => match c {
             FontCmd::List { json } => font_panel::list(json),

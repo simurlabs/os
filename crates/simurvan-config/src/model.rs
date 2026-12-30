@@ -115,12 +115,16 @@ impl Default for Apps {
     }
 }
 
+/// The update channel (ADR 0374). Chosen in the menu's Channel page or
+/// with `simurvan channel set`; `testing` and the old `nightly` read as
+/// Edge, the release every merge reaches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Channel {
     Stable,
-    Testing,
-    Nightly,
+    Rc,
+    #[serde(alias = "testing", alias = "nightly")]
+    Edge,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -22,7 +22,12 @@ FocusScope {
     // The actions as the menu knows them; one it does not know is left out.
     readonly property var rows: Lists.rows(root.list, Menu.items)
     property int at: 0
-    onListChanged: root.at = 0
+    // Updates names the channel followed on its Channel row (ADR 0374).
+    onListChanged: {
+        root.at = 0;
+        if (root.list === "updates")
+            Channel.refresh();
+    }
     // The row the keys are on, in sight on a short screen (review on #400).
     onAtChanged: Qt.callLater(root.reveal)
     function reveal() {
