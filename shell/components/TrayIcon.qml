@@ -57,6 +57,18 @@ Item {
         tint.look();
     }
     onInkChanged: tint.requestPaint()
+    // The window's pixels to one of the canvas's (its backing store is that
+    // much larger), as a binding: when the window moves to another scale
+    // (100 % to 200 %) the icon is painted and read again at the new one.
+    readonly property real windowRatio: {
+        try {
+            const win = root.QsWindow.window;
+            if (win && win.devicePixelRatio > 0)
+                return win.devicePixelRatio;
+        } catch (e) {}
+        return Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1;
+    }
+    onWindowRatioChanged: tint.requestPaint()
 
     IconImage {
         id: icon
@@ -74,16 +86,6 @@ Item {
         y: icon.y
         width: root.size
         height: root.size
-        // The window's pixels to one of the canvas's: its backing store is
-        // that much larger, and the pixels are read at that size.
-        function ratio() {
-            try {
-                const win = root.QsWindow.window;
-                if (win && win.devicePixelRatio > 0)
-                    return win.devicePixelRatio;
-            } catch (e) {}
-            return Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1;
-        }
         // Always shown (a hidden canvas may never be painted); clear
         // unless the icon is of one colour.
         property string reading: ""
@@ -118,7 +120,7 @@ Item {
             ctx.drawImage(tint.reading, r[0], r[1], r[2], r[3]);
             // Read the whole backing store: at 200 % it is twice as wide
             // and tall as the canvas, and a read of w x h saw a quarter.
-            const d = tint.ratio();
+            const d = root.windowRatio;
             const read = ctx.getImageData(0, 0, Math.max(1, Math.round(w * d)), Math.max(1, Math.round(h * d)));
             const px = read.data;
             // The checkerboard after all: draw the fallbacks instead.

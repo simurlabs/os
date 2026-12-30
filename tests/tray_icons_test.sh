@@ -64,6 +64,7 @@ checks = [
     ("a one-colour icon is painted in the text colour by the canvas, no shader effect (the software renderer draws none)",
      'ctx.globalCompositeOperation = "source-in"' in icon and "readonly property color ink: Theme.text" in icon and "MultiEffect" not in icon and "ShaderEffect" not in icon and "QtQuick.Effects" not in icon),
     ("its pixels are read whole at the window's scale (at 200 % a w x h read saw a quarter)", "ctx.getImageData(0, 0, Math.max(1, Math.round(w * d)), Math.max(1, Math.round(h * d)))" in icon and "root.QsWindow.window" in icon and "TrayLook.checkerboard(px, read.width, read.height)" in icon),
+    ("a change of the window's scale paints and reads the icon again (CodeRabbit on #459)", "readonly property real windowRatio:" in icon and "onWindowRatioChanged: tint.requestPaint()" in icon and "const d = root.windowRatio;" in icon),
     ("it is painted again when the theme's text colour changes", "onInkChanged: tint.requestPaint()" in icon),
     ("the desktop entry is looked up again once the entries are scanned", "DesktopEntries.applications.values.length" in icon),
     ("the icon is read once per source, never per frame", "onShownChanged" in icon and "Timer" not in icon and "requestAnimationFrame" not in icon),
