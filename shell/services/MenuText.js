@@ -854,6 +854,10 @@ function found(rows) {
     if (rows) for (const r of rows) if (r.kind !== "Header" && r.kind !== "Calc" && r.kind !== "Command") n++;
     return n;
 }
+// The channel followed, as the Updates list shows it (ADR 0374).
+function channelName(id) {
+    return id === "stable" ? "Stable" : id === "rc" ? "Release candidate" : id === "edge" ? "Edge" : "";
+}
 // A theme's name as the menu writes it: sunset → Sunset.
 function themeName(name) {
     if (!name) return "";

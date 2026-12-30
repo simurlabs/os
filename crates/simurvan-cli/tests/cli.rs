@@ -1658,3 +1658,27 @@ fn update_status_is_one_json_line_without_root() {
     assert_eq!(code(&simurvan(&["update", "--status", "--recover"])), 2);
     assert_eq!(code(&simurvan(&["update", "--status", "--dry-run"])), 2);
 }
+
+#[test]
+fn update_with_a_channel_checks_its_settings_before_it_switches() {
+    // A --file that is not there stops the update before the channel is
+    // touched: exit 3, as the update itself says it, and no root asked
+    // for (the switch would need it) (ADR 0374, review on #460).
+    let o = simurvan(&[
+        "update",
+        "--channel",
+        "edge",
+        "--file",
+        "/nonexistent/simurvan-test/system.toml",
+    ]);
+    assert_eq!(code(&o), 3, "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(
+        !String::from_utf8_lossy(&o.stderr).contains("needs root"),
+        "settings are checked first"
+    );
+    // --status with --channel is a usage error, never a silent success.
+    assert_eq!(
+        code(&simurvan(&["update", "--status", "--channel", "edge"])),
+        2
+    );
+}

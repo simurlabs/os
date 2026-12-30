@@ -504,6 +504,13 @@
    "keys": "system"
   },
   {
+   "id": "menu:channel",
+   "title": "Channel",
+   "words": "channel stable release candidate rc edge testing updates version",
+   "icon": "shield-check",
+   "group": "update"
+  },
+  {
    "id": "shell:earlier",
    "title": "Earlier systems",
    "words": "earlier systems rollback roll back snapshot undo update",

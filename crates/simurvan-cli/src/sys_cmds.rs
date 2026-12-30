@@ -105,6 +105,17 @@ fn source(
 }
 
 /// Update settings from system.toml, or the defaults when there is none.
+/// Whether `simurvan update --file F` would get its settings, said as
+/// the update itself says it; nothing runs (`update --channel` checks this
+/// before it switches, ADR 0374).
+///
+/// # Errors
+///
+/// The exit code the update would stop with.
+pub fn check_settings(file: Option<PathBuf>) -> Result<(), ExitCode> {
+    settings(file).map(|_| ())
+}
+
 fn settings(file: Option<PathBuf>) -> Result<Settings, ExitCode> {
     let sudo_user = std::env::var("SUDO_USER").ok();
     let passwd = simurvan_config::passwd_for(sudo_user.as_deref());

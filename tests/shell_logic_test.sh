@@ -1381,5 +1381,27 @@ check "0370: the bar glyph shows the Scroll dots and the Stack count from the lo
 check "0370: no id in the glyph shares a property name, so width and the spoken name read the values (an id wins over a property in QML)" bash -c '! grep -qE "id: (tapeDots|stackCount)$" "$1"' _ "$ROOT/shell/bar/Bar.qml"
 check "0370: the service reads the windows again only on window events and only for Scroll or Stack (no polling)" bash -c 'grep -qF "Hyprland.refreshToplevels()" "$1" && grep -qF "root.wantsWindows" "$1" && ! grep -qF "Timer {" "$1"' _ "$ROOT/shell/services/Layouts.qml"
 
+# ---- ADR 0374: the update channel's box
+CL=$ROOT/shell/services/ChannelLogic.js
+tally < <(js "$CL" '
+const P = (then, v, have) => ({ published: true, version: v, have: have, then: then });
+ok("0374 review: a failed read ends, said, no button", box("stable", false, { failed: true }, false).head === "Could not read Stable" && box("stable", false, { failed: true }, false).go === "");
+ok("0374: reading says so, no button", box("rc", false, {}, true).go === "" && box("rc", false, {}, true).head === "Reading Release candidate");
+ok("0374: no candidate published: said, no button", box("rc", false, { published: false }, false).head === "No release candidate now" && box("rc", false, { published: false }, false).go === "");
+ok("0374: newer: the version first, a snapshot kept, Switch and update", box("rc", false, P("newer", "0.2.0-rc.1", "0.1.0"), false).head === "Simurvan 0.2.0-rc.1" && box("rc", false, P("newer", "0.2.0-rc.1", "0.1.0"), false).go === "Switch and update" && box("rc", false, P("newer", "0.2.0-rc.1", "0.1.0"), false).lines.indexOf("A snapshot of this system is kept first") >= 0);
+ok("0374: behind this machine: nothing taken back, Switch only", box("stable", false, P("older", "0.1.0", "0.2.0-rc.2"), false).lines[0] === "Nothing is taken back" && box("stable", false, P("older", "0.1.0", "0.2.0-rc.2"), false).go === "Switch" && box("stable", false, P("older", "0.1.0", "0.2.0-rc.2"), false).head.indexOf("you have 0.2.0-rc.2") > 0);
+ok("0374: the channel followed: its version, no button", box("edge", true, P("same", "0.2.0", "0.2.0"), false).go === "" && box("edge", true, P("same", "0.2.0", "0.2.0"), false).head === "Simurvan 0.2.0");
+')
+check "0374: the rows are icon and name only, the box under the row, and the page runs nothing itself" bash -c 'grep -qF "icon: rowBox.modelData.icon" "$1" && ! grep -qE "^ +detail:" "$1" && grep -qF "Logic.box(" "$1" && ! grep -qF "Process {" "$1"' _ "$ROOT/shell/launcher/channel/ChannelView.qml"
+check "0374: Switch and update is one password: simurvan update --channel" bash -c 'grep -qF "[\"--channel\", channel]" "$1" && grep -qF "Updates.update(id)" "$2"' _ "$ROOT/shell/services/Updates.qml" "$ROOT/shell/launcher/channel/ChannelView.qml"
+check "0374: Channel sits in the Updates list and its icons are drawn here" bash -c 'grep -qF "\"menu:channel\"" "$1" && grep -qF "\"menu:channel\"" "$2" && grep -qF "\"shield-check\":" "$3" && grep -qF "\"flask\":" "$3"' _ "$ROOT/shell/launcher/system/SystemLists.js" "$ROOT/system/usr/share/simurvan/actions.json" "$ROOT/shell/components/Icons.js"
+check "0374: the channel is read when Updates or Channel opens, never at the shell start" bash -c '! grep -qF "Component.onCompleted" "$1" && grep -qF "Channel.refresh()" "$2"' _ "$ROOT/shell/services/Channel.qml" "$ROOT/shell/launcher/system/SysListView.qml"
+check "0374 review: an old peek never stands for a newer box: the last ask is read next and an answer must name its channel" bash -c 'grep -qF "root.nextPeek = id;" "$1" && grep -qF "if (peeker.reading !== root.peekId)" "$1" && grep -qF "j.channel !== peeker.reading" "$1"' _ "$ROOT/shell/services/Channel.qml"
+check "0374 review: a failed switch keeps its error and box: error set before setting, the box closes on followed only" bash -c 'awk "/id: setter/,0" "$1" | grep -n "root.error\\|root.setting = false" | tail -n 1 | grep -qF "root.setting = false" && grep -qF "signal followed(string id)" "$1" && grep -qF "function onFollowed(id)" "$2" && ! grep -qF "onSettingChanged" "$2"' _ "$ROOT/shell/services/Channel.qml" "$ROOT/shell/launcher/channel/ChannelView.qml"
+check "0374 review: a refresh asked during a read runs after it" bash -c 'grep -qF "root.refreshAgain = true;" "$1" && grep -qF "if (root.refreshAgain) {" "$1"' _ "$ROOT/shell/services/Channel.qml"
+check "0374 review: Switch and update asked during a check waits for it, and starts before the panel opens" bash -c 'grep -qF "root.queued = true;" "$1" && grep -qF "if (root.queued) {" "$1" && grep -A1 -F "Updates.update(id);" "$2" | grep -qF "Ui.launcherOpen = false;"' _ "$ROOT/shell/services/Updates.qml" "$ROOT/shell/launcher/channel/ChannelView.qml"
+check "0374 review: Channel opens inside the card from the Updates list, so back is the list, and the row names the channel" bash -c 'grep -qF "function openRow(it)" "$1" && ! grep -qF "Menu.open(row.modelData)" "$1" && grep -qF "MenuText.channelName(Channel.channel)" "$1"' _ "$ROOT/shell/launcher/system/SysListView.qml"
+check "ADR 0374: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0374-update-channels-stable-rc-edge.md" ]] && grep -qF "0374-update-channels-stable-rc-edge.md" "$1/docs/adr/README.md"' _ "$ROOT"
+
 echo "shell logic: $PASS passed, $FAIL failed"
 ((FAIL == 0))

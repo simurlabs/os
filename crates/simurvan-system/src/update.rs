@@ -1170,6 +1170,16 @@ fn incoming<E: Exec>(
 
 const SNAPSHOT_PKG: &str = "simurvan-snapshot";
 
+/// The `Version` line of `pacman -Si` output.
+fn si_version(info: &str) -> Option<&str> {
+    info.lines().find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        (k.trim() == "Version")
+            .then(|| v.trim())
+            .filter(|v| !v.is_empty())
+    })
+}
+
 fn snapshot_version<E: Exec>(m: &Machine<E>) -> Option<String> {
     m.exec
         .output("pacman", &["-Q", SNAPSHOT_PKG])
@@ -1240,11 +1250,39 @@ fn sync_databases<E: Exec>(m: &Machine<E>, snapshot: bool) -> Result<(), Error> 
     };
     // A repository that does not offer the package (an older publish) is
     // not a reason to stop: the machine stays on its snapshot.
-    if m.exec.output("pacman", &["-Si", SNAPSHOT_PKG]).is_err() {
+    let Ok(info) = m.exec.output("pacman", &["-Si", SNAPSHOT_PKG]) else {
         crate::warn(&format!(
             "simurvan: the repository offers no {SNAPSHOT_PKG}; staying on {before}"
         ));
         return Ok(());
+    };
+    // Never back (ADR 0374): a channel behind this machine (back to Stable
+    // from Edge) offers an older snapshot, and `-S` would install it, moving
+    // Arch's server lists back under newer packages. The machine keeps its
+    // own until the channel reaches it. A version vercmp cannot order is
+    // not installed either.
+    if let Some(offered) = si_version(&info) {
+        let have = before.split_whitespace().nth(1).unwrap_or_default();
+        let newer = m
+            .exec
+            .output("vercmp", &[offered, have])
+            .ok()
+            .and_then(|o| o.trim().parse::<i32>().ok());
+        match newer {
+            Some(n) if n >= 0 => {}
+            Some(_) => {
+                crate::warn(&format!(
+                    "simurvan: this channel's {SNAPSHOT_PKG} {offered} is older than {have}; staying on {have} until it catches up"
+                ));
+                return Ok(());
+            }
+            None => {
+                crate::warn(&format!(
+                    "simurvan: could not order {SNAPSHOT_PKG} {offered} against {have}; staying on {have}"
+                ));
+                return Ok(());
+            }
+        }
     }
     let install = ["-S", "--needed", "--noconfirm", SNAPSHOT_PKG];
     if snapshot {
@@ -5384,6 +5422,48 @@ mod tests {
             .out(SYNC, "")
             .out(QSNAP, "simurvan-snapshot 2026.11.28-1\n")
             .out(SNAP_SI, "Name : simurvan-snapshot\n")
+            .out(SNAP_S, "")
+            .out(QSNAP, "simurvan-snapshot 2026.12.05-1\n")
+            .out(SYNC, "");
+        let tmp = setup().expect("test fixture");
+        let m = machine(tmp.path(), script);
+        assert!(sync_databases(&m, false).is_ok(), "{:?}", m.exec.seen());
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+    }
+
+    #[test]
+    fn an_older_snapshot_from_a_channel_behind_is_never_installed() {
+        // Back to Stable from Edge (ADR 0374): the channel's snapshot is
+        // older than the machine's; nothing is installed, no second sync.
+        let script = Script::default()
+            .out(SYNC, "")
+            .out(QSNAP, "simurvan-snapshot 2026.12.05-1\n")
+            .out(
+                SNAP_SI,
+                "Name            : simurvan-snapshot\nVersion         : 2026.11.28-1\n",
+            )
+            .out("vercmp 2026.11.28-1 2026.12.05-1", "-1\n");
+        let tmp = setup().expect("test fixture");
+        let m = machine(tmp.path(), script);
+        assert!(sync_databases(&m, false).is_ok(), "{:?}", m.exec.seen());
+        assert!(m.exec.done(), "{:?}", m.exec.seen());
+        assert!(
+            !m.exec.seen().iter().any(|c| c == SNAP_S),
+            "{:?}",
+            m.exec.seen()
+        );
+    }
+
+    #[test]
+    fn a_newer_snapshot_with_its_version_is_still_installed() {
+        let script = Script::default()
+            .out(SYNC, "")
+            .out(QSNAP, "simurvan-snapshot 2026.11.28-1\n")
+            .out(
+                SNAP_SI,
+                "Name            : simurvan-snapshot\nVersion         : 2026.12.05-1\n",
+            )
+            .out("vercmp 2026.12.05-1 2026.11.28-1", "1\n")
             .out(SNAP_S, "")
             .out(QSNAP, "simurvan-snapshot 2026.12.05-1\n")
             .out(SYNC, "");

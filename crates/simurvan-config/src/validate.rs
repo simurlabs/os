@@ -372,9 +372,8 @@ const NOT_APPLIED: [(&str, &str); 11] = [
 /// `open_editor` and `browser_profile` are not read.
 const PROJECT_READ: &str = "the Project Rail reads a project's `name`, `path` and `icon` only, and opens one terminal in its folder";
 
-/// Where `update.channel` lives today: the `[simurvan]` repository in
-/// pacman's configuration, which the installer writes for stable.
-const CHANNEL_LIVES: &str = "the channel is the `[simurvan]` repository in `/etc/pacman.conf` (`packaging/pacman-repo.sh --channel`)";
+/// Where the channel is chosen (ADR 0374): this key is not read.
+const CHANNEL_LIVES: &str = "the channel is chosen in the menu's Channel page or with `simurvan channel set stable|rc|edge`";
 
 impl SystemConfig {
     /// Audit RC-5: a key that is validated but applied by nothing said
@@ -643,7 +642,7 @@ path = "~/os"
         };
         assert!(said("system.timezone").contains("timedatectl set-timezone"));
         assert!(said("apps.browser").contains("simurvan defaults set browser"));
-        assert!(said("update.channel").contains("/etc/pacman.conf"));
+        assert!(said("update.channel").contains("simurvan channel set"));
         let defaults = SystemConfig::from_toml_str("schema_version = 1\n").expect("parse");
         assert_eq!(not_applied_fields(&defaults), Vec::<String>::new());
         let applied = SystemConfig::from_toml_str(
@@ -712,9 +711,8 @@ browser_profile = "work"
         assert_eq!(d[0].field, "system.keyboard_layouts[1]");
     }
 
-    /// RC-5: nightly was warned as "may break" although no key reads the
-    /// channel; the warning is now that it is not applied, like every
-    /// other channel off stable.
+    /// RC-5, ADR 0374: the old `nightly` reads as Edge, and like every
+    /// channel off stable it says where the channel is really chosen.
     #[test]
     #[allow(
         clippy::expect_used,
@@ -729,6 +727,7 @@ browser_profile = "work"
         assert_eq!(d[0].field, "update.channel");
         assert!(d[0].message.starts_with("not applied yet: "), "{}", d[0]);
         assert!(!d[0].message.contains("may break"), "{}", d[0]);
+        assert_eq!(c.update.channel, crate::model::Channel::Edge);
     }
 
     #[test]
