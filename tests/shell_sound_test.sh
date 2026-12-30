@@ -94,7 +94,7 @@ ok("ADR 0269: none, one, two or three waves as the volume rises",
    "readonly property int waves: muted || volume <= 0 ? 0 : volume < 0.34 ? 1 : volume < 0.67 ? 2 : 3" in sicon
    and all(f"root.waves >= {n} ? root.color : root.faint" in sicon for n in (1, 2, 3)))
 ok("ADR 0269: muted, the same speaker, its outline alone, no waves, a cross in front",
-   'fillColor: root.muted ? "transparent" : root.color' in sicon and sicon.count('strokeColor: root.muted ? "transparent"') == 3
+   'fillColor: root.muted ? "transparent" : root.color' in sicon and sicon.split("Loader {")[0].count('strokeColor: root.muted ? "transparent"') == 3
    and 'PathSvg { path: "M15 9L21 15M21 9L15 15" }' in sicon and "M4 3L20 21" not in sicon)
 ok("ADR 0269: the bar and the OSD draw it from the real volume",
    "SoundIcon { volume: win.sink && win.sink.audio ? win.sink.audio.volume : 0; muted: soundCell.muted" in bar

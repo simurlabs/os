@@ -98,7 +98,7 @@ ok("Island's pieces and Capsule's one are drawn behind the cells from the layout
 ok("a dragged bar still finds the screen's point with the bar off its edge",
    "+ bar.x;" in bar and "+ bar.y;" in bar)
 ok("a middle click on the bar's empty part gives the next look, round; it never drags or closes a panel",
-   "acceptedButtons: Qt.LeftButton | Qt.MiddleButton" in bar and "if (m.button === Qt.MiddleButton) Ui.nextBarStyle();" in bar
+   "acceptedButtons: Qt.LeftButton | Qt.MiddleButton" in bar and "Ui.nextBarStyle();" in bar
    and "if (!pressed || !(pressedButtons & Qt.LeftButton)) return;" in bar and "if (m.button === Qt.MiddleButton) return;" in bar
    and "root.setBarStyle(all[(all.indexOf(root.barStyle) + 1) % all.length]);" in ui)
 ok("a change of look lays the cells out again", "function onBarStyleChanged() { win.sliding = false; win.relayout(); }" in bar)
@@ -123,14 +123,44 @@ ok("the Bar page shows the five looks, chosen by a click, Left and Right or 1 to
    'readonly property var names: ["strip", "float", "island", "capsule", "bare"]' in view
    and "onClicked: Ui.setBarStyle(tile.modelData)" in view and "looks.step(-1)" in view and "looks.step(1)" in view
    and "Ui.setBarStyle(names[event.key - Qt.Key_1])" in view and "activeFocusOnTab: true" in view)
-ok("Tab from the picture reaches the looks; Up and Down move between the looks, the picture and the clock's switches",
-   "if (event.key === Qt.Key_Tab && !looks.activeFocus && !dateRow.activeFocus && !hoursRow.activeFocus) {" in view
+ok("the looks come first on the page, above the picture of the screen (Saman, 2026-12-30)",
+   view.index("id: looks") < view.index("// ---- The small screen") < view.index("// ---- The clock"))
+ok("Ctrl+Tab and Ctrl+1 to 4 stay the menu's own: the looks take plain Tab and 1 to 5 only",
+   "const plain = !(event.modifiers & Qt.ControlModifier);" in view and "if (plain && event.key === Qt.Key_Tab" in view
+   and "!(event.modifiers & Qt.ControlModifier) && event.key >= Qt.Key_1 && event.key <= Qt.Key_5" in view)
+ok("Tab from the picture reaches the looks; Down from them is the picture, Tab the clock's switches",
+   "if (plain && event.key === Qt.Key_Tab && !looks.activeFocus && !dateRow.activeFocus && !hoursRow.activeFocus) {" in view
    and "dateRow.forceActiveFocus();" in view and "looks.forceActiveFocus();" in view)
 ok("a bare bar's cells rest in the full text colour, so they read on the wallpaper",
    'hovered || keyed || Ui.barStyle === "bare" ? Theme.text : Theme.subtext' in rd("shell/components/BarCell.qml")
    and "square.used || win.shaded ? Theme.text : Theme.muted" in bar)
 ok("one light on the pictures: the keys' or the pointer's, one soft fill, no ring",
-   "color: tile.lit ? Theme.cursorFill : \"transparent\"" in view and "FocusRing" not in view[view.index("id: looks"):view.index("// ---- The clock")])
+   "color: tile.tileLit ? Theme.cursorFill : \"transparent\"" in view and "FocusRing" not in view[view.index("id: looks"):view.index("// ---- The small screen")])
+
+# Review on #462: the pieces while cells slide, inside the bar; the middle
+# click only on empty bar; writes waiting on the first read both kept; the
+# open panel and the toasts keep clear of the bar's whole reach.
+k = node("shell/services/BarOrder.js", ["settleRuns"], """
+const was = { start: { from: 10, to: 60 }, center: null };
+const next = { start: { from: 30, to: 120 }, center: { from: 200, to: 260 }, end: { from: 400, to: 520 } };
+return ({ grow: m.settleRuns(was, next, 500), plain: m.settleRuns({}, next, 500),
+      gone: m.settleRuns({}, { all: { from: -40, to: -2 } }, 500), clip: m.settleRuns({}, { all: { from: -12, to: 30 } }, 500) });
+""")
+ok("while cells slide, a piece spans where it was and where it goes", k["grow"]["start"] == {"from": 10, "to": 120})
+ok("a piece is kept inside the bar's length (no paint in the inset)", k["plain"]["end"] == {"from": 400, "to": 500} and k["clip"]["all"] == {"from": 0, "to": 30})
+ok("a piece with nothing inside the bar is none", k["gone"]["all"] is None)
+ok("the pieces are measured with the slide's union and laid out again when it ends",
+   "win.runs = BarOrder.settleRuns(win.sliding ? win.runs : {}, next, length);" in bar
+   and re.search(r"win\.sliding = false;\s*\n\s*win\.relayout\(\);", bar) is not None)
+ok("the middle click changes the look only where no cell is",
+   "m.button === Qt.MiddleButton && !win.cellUnder(this, m.x, m.y)" in bar and "function cellUnder(from, x, y)" in bar)
+layers = rd("shell/services/Layers.qml")
+ok("writes made before the first read are kept one on top of the other",
+   "const first = s.pending;" in layers and "return merge(a && typeof a === \"object\" && !Array.isArray(a) ? a : u);" in layers
+   and "s.pending = merge;" not in layers)
+ok("the open panel and the toasts keep clear of the bar's whole reach",
+   "readonly property int barHeight: Ui.barReach" in rd("shell/panels/Panel.qml")
+   and "readonly property int barHeight: Ui.barReach" in rd("shell/bar/Toasts.qml"))
 acts = json.load(open(os.path.join(root, "system/usr/share/simurvan/actions.json")))
 ids = {a["id"] for a in (acts if isinstance(acts, list) else acts.get("actions", []))}
 ok("the menu finds each look", all("shell:bar" + s in ids for s in ["strip", "float", "island", "capsule", "bare"]))

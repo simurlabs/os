@@ -223,3 +223,22 @@ function span(places) {
     }
     return from < to ? { from: from, to: to } : null;
 }
+// The pieces to draw: each run kept inside the bar's length, and, with
+// `was` (the pieces drawn now, while cells slide), as long as both, so a
+// piece never lets go of a cell still on its way. A run with nothing left
+// inside the bar is none.
+function settleRuns(was, next, length) {
+    const out = {};
+    for (const k in next) {
+        let r = next[k];
+        const w = was ? was[k] : null;
+        if (r && w) r = { from: Math.min(r.from, w.from), to: Math.max(r.to, w.to) };
+        else if (!r && w) r = w;
+        if (r) {
+            const from = Math.max(0, r.from), to = Math.min(length, r.to);
+            r = from < to ? { from: from, to: to } : null;
+        }
+        out[k] = r;
+    }
+    return out;
+}

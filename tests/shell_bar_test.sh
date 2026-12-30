@@ -183,7 +183,11 @@ for base, _, files in os.walk(shell):
             if n in ("BarCell.qml", "Tray.qml"):
                 falls += [(n, v) for v in re.findall(r"parent \? parent\.height : (\d+)", t)]
 ok("0239, 0347: every fallback for the bar's height is 32 (" + ", ".join(f"{n} {v}" for n, v in falls if v != "32") + ")",
-   len(falls) >= 6 and all(v == "32" for _, v in falls))
+   len(falls) >= 4 and all(v == "32" for _, v in falls))
+# The open panel and the toasts read the bar's reach (thickness and inset,
+# ADR 0377), whose thickness falls back to 32 in Ui.qml.
+ok("0377: the panel and the toasts keep clear of Ui.barReach, which counts from the 32 px fallback",
+   all("readonly property int barHeight: Ui.barReach" in open(os.path.join(shell, f)).read() for f in ("panels/Panel.qml", "bar/Toasts.qml")))
 ok("0239: the OSD keeps 16 px clear of the bar, whatever its height and however far it stands off the edge (ADR 0377)", "Ui.barReach + 16" in open(os.path.join(shell, "bar/Osd.qml")).read())
 
 # The OSD (ADR 0193): sound, microphone, brightness, layout; on the

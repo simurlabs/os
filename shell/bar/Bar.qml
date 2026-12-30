@@ -419,7 +419,12 @@ PanelWindow {
             cursorShape: barDrag.active ? Qt.ClosedHandCursor : Qt.ArrowCursor
             property point start: Qt.point(0, 0)
             onPressed: m => { start = win.screenPoint(m.x, m.y); }
-            onClicked: m => { if (m.button === Qt.MiddleButton) Ui.nextBarStyle(); }
+            // Only where no cell is: the launcher, the workspaces and the
+            // layout glyph take the left button alone, so their middle
+            // click falls through to here (review on #462).
+            onClicked: m => {
+                if (m.button === Qt.MiddleButton && !win.cellUnder(this, m.x, m.y)) Ui.nextBarStyle();
+            }
             onPositionChanged: m => {
                 if (!pressed || !(pressedButtons & Qt.LeftButton)) return;
                 const p = win.screenPoint(m.x, m.y);
@@ -582,16 +587,37 @@ PanelWindow {
     property real scroll: 0
     // The cells by id (filled as they are made).
     property var slots: ({})
+    // Whether a shown cell is under the point (`from`'s coordinates).
+    function cellUnder(from, x, y) {
+        for (const k in win.slots) {
+            const c = win.slots[k];
+            if (!c || !c.shown) continue;
+            const p = from.mapToItem(c, x, y);
+            if (p.x >= 0 && p.y >= 0 && p.x < c.width && p.y < c.height) return true;
+        }
+        return false;
+    }
     // Where Island's pieces and Capsule's one run along the bar (ADR 0377).
     property var runs: ({})
+    // Kept inside the bar (a scrolled run never paints into the inset),
+    // and, while cells slide to new places, the union of where a piece was
+    // and where it goes, so no cell is ever outside its piece; the slide's
+    // end lays it out again at its own size (review on #462).
     function measure(order, at) {
-        if (win.look === "capsule") win.runs = { all: BarOrder.span(at) };
-        else if (win.look === "island") win.runs = BarOrder.pieces(order, at);
-        else win.runs = {};
+        const length = win.vertical ? bar.height : bar.width;
+        const next = win.look === "capsule" ? { all: BarOrder.span(at) } : win.look === "island" ? BarOrder.pieces(order, at) : {};
+        win.runs = BarOrder.settleRuns(win.sliding ? win.runs : {}, next, length);
     }
     // Cells slide to their places while one is moved and just after.
     property bool sliding: false
-    Timer { id: settle; interval: Theme.motion + 60; onTriggered: win.sliding = false }
+    Timer {
+        id: settle
+        interval: Theme.motion + 60
+        onTriggered: {
+            win.sliding = false;
+            win.relayout();
+        }
+    }
 
     // The cell being dragged, the order it would make, and its gap.
     property QtObject cellDrag: QtObject {
@@ -744,7 +770,7 @@ PanelWindow {
                 press: launchMark
             }
             HoverHandler { id: launchHover; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: Qt.PointingHandCursor; onPointChanged: if (hovered) Ui.pointerMoved(launchHover.point.scenePosition) }
-            SimurghMark { id: launchMark; shade: win.shade; anchors.centerIn: parent; size: Math.round(win.thickness * 0.65); color: Theme.accent }
+            SimurghMark { id: launchMark; anchors.centerIn: parent; size: Math.round(win.thickness * 0.65); color: Theme.accent; shade: win.shade }
             MouseArea { id: launchMouse; anchors.fill: parent; onClicked: Ui.launcher() }
         }
     }
@@ -1016,7 +1042,7 @@ PanelWindow {
                     color: Theme.accent
                 }
             }
-            Label { style: win.textStyle; styleColor: win.shade; visible: !win.vertical; text: Focus.label; font.family: Theme.font; font.features: { "tnum": 1 }; font.pixelSize: 12; color: Theme.text }
+            Label { visible: !win.vertical; text: Focus.label; font.family: Theme.font; font.features: { "tnum": 1 }; font.pixelSize: 12; color: Theme.text; style: win.textStyle; styleColor: win.shade }
         }
     }
 
@@ -1083,7 +1109,7 @@ PanelWindow {
             tip: Media.title + (Media.artist !== "" ? " · " + Media.artist : "") + " · middle click: play or pause"
             // A middle click plays or pauses without the panel.
             onMiddleClicked: Media.toggle()
-            Icon { shade: win.shade; name: Media.playing ? "pause" : "play"; size: Theme.barIcon; color: mediaCell.ink }
+            Icon { name: Media.playing ? "pause" : "play"; size: Theme.barIcon; color: mediaCell.ink; shade: win.shade }
             Label {
                 style: win.textStyle
                 styleColor: win.shade
@@ -1108,7 +1134,7 @@ PanelWindow {
             screenName: win.screenName
             label: "Notifications" + (Notifications.unread > 0 ? ", " + Notifications.unread + " unread" : "")
             tip: Notifications.unread > 0 ? Notifications.unread + " unread · SUPER+CTRL+I" : "Notifications · SUPER+CTRL+I"
-            Icon { shade: win.shade; name: Notifications.unread > 0 ? "bell-ring" : "bell"; size: Theme.barIcon; color: Notifications.unread > 0 && !notifCell.lit ? Theme.accent : notifCell.ink }
+            Icon { name: Notifications.unread > 0 ? "bell-ring" : "bell"; size: Theme.barIcon; color: Notifications.unread > 0 && !notifCell.lit ? Theme.accent : notifCell.ink; shade: win.shade }
             Label {
                 style: win.textStyle
                 styleColor: win.shade
@@ -1148,7 +1174,7 @@ PanelWindow {
                 if (win.shelfHere) Ui.closeShelf();
                 else Ui.openShelf(win.screenName, true);
             }
-            Icon { shade: win.shade; name: "sliders"; size: Theme.barIcon; color: shelfCell.ink }
+            Icon { name: "sliders"; size: Theme.barIcon; color: shelfCell.ink; shade: win.shade }
         }
     }
 
@@ -1165,7 +1191,7 @@ PanelWindow {
             label: "Do not disturb" + (Status.dnd ? ", on" : ", off")
             tip: Status.dnd ? "Do not disturb is on: notifications wait" : "Do not disturb"
             onClicked: Status.setDnd(!Status.dnd)
-            Icon { shade: win.shade; name: Status.dnd ? "bell-off" : "bell"; size: Theme.barIcon; color: dndCell.ink }
+            Icon { name: Status.dnd ? "bell-off" : "bell"; size: Theme.barIcon; color: dndCell.ink; shade: win.shade }
         }
     }
     Component {
@@ -1179,7 +1205,7 @@ PanelWindow {
             label: "Night light" + (Status.nightLight ? ", on" : ", off")
             tip: Status.nightLight ? "Night light is on: warm, 4500 K" : "Night light"
             onClicked: Status.setNightLight(!Status.nightLight)
-            Icon { shade: win.shade; name: "moon"; size: Theme.barIcon; color: nightCell.ink }
+            Icon { name: "moon"; size: Theme.barIcon; color: nightCell.ink; shade: win.shade }
         }
     }
     Component {
@@ -1193,7 +1219,7 @@ PanelWindow {
             label: "Keep awake" + (Toggles.keepAwake ? ", on" : ", off")
             tip: Toggles.keepAwake ? "Kept awake: no dim, no lock, no sleep" : "Keep the screen awake"
             onClicked: Toggles.toggleKeepAwake()
-            Icon { shade: win.shade; name: "coffee"; size: Theme.barIcon; color: awakeCell.ink }
+            Icon { name: "coffee"; size: Theme.barIcon; color: awakeCell.ink; shade: win.shade }
         }
     }
     Component {
@@ -1208,7 +1234,7 @@ PanelWindow {
             label: "Microphone" + (Toggles.micMuted ? ", muted" : (Toggles.micInUse ? ", an app is listening" : ""))
             tip: Toggles.micMuted ? "Microphone muted" : (Toggles.micInUse ? "An app is listening to the microphone" : "Microphone")
             onClicked: Toggles.toggleMic()
-            Icon { shade: win.shade; name: Toggles.micMuted ? "mic-off" : "mic"; size: Theme.barIcon; color: micCell.ink }
+            Icon { name: Toggles.micMuted ? "mic-off" : "mic"; size: Theme.barIcon; color: micCell.ink; shade: win.shade }
         }
     }
 
@@ -1222,7 +1248,7 @@ PanelWindow {
             label: "Screenshot of an area"
             tip: "Screenshot: pick an area; saved and copied"
             onClicked: Toggles.screenshot(false)
-            Icon { shade: win.shade; name: "camera"; size: Theme.barIcon; color: shotCell.ink }
+            Icon { name: "camera"; size: Theme.barIcon; color: shotCell.ink; shade: win.shade }
         }
     }
     Component {
@@ -1248,7 +1274,7 @@ PanelWindow {
                     OpacityAnimator { target: recDot; to: 1; duration: 600 }
                 }
             }
-            Icon { shade: win.shade; visible: !Toggles.recording; name: "video"; size: Theme.barIcon; color: recCell.ink }
+            Icon { visible: !Toggles.recording; name: "video"; size: Theme.barIcon; color: recCell.ink; shade: win.shade }
             Label {
                 style: win.textStyle
                 styleColor: win.shade
@@ -1315,7 +1341,7 @@ PanelWindow {
             screenName: win.screenName
             label: "Display" + (Status.brightness !== null ? ", brightness " + (Status.brightness || 0) + " percent" : "")
             tip: Status.brightness !== null ? "Display: brightness " + Math.round(Status.brightness || 0) + "%, scroll to change" : "Display"
-            Icon { shade: win.shade; name: "monitor"; size: Theme.barIcon; color: light.ink }
+            Icon { name: "monitor"; size: Theme.barIcon; color: light.ink; shade: win.shade }
             WheelHandler {
                 enabled: Status.brightness !== null
                 onWheel: event => Status.setBrightness(Math.max(1, Math.min(100, (Status.brightness || 0) + (event.angleDelta.y > 0 ? 5 : -5))))
@@ -1334,7 +1360,7 @@ PanelWindow {
             page: "sound"
             screenName: win.screenName
             label: "Sound, " + (muted ? "muted" : Math.round((win.sink && win.sink.audio ? win.sink.audio.volume : 0) * 100) + " percent")
-            SoundIcon { shade: win.shade; volume: win.sink && win.sink.audio ? win.sink.audio.volume : 0; muted: soundCell.muted; size: Theme.barIcon; fit: true; color: soundCell.ink }
+            SoundIcon { volume: win.sink && win.sink.audio ? win.sink.audio.volume : 0; muted: soundCell.muted; size: Theme.barIcon; fit: true; color: soundCell.ink; shade: win.shade }
             Label {
                 style: win.textStyle
                 styleColor: win.shade
@@ -1447,7 +1473,7 @@ PanelWindow {
             page: "updates"
             screenName: win.screenName
             label: Updates.packages.length === 1 ? "1 update" : Updates.packages.length + " updates"
-            Icon { shade: win.shade; name: "download"; size: Theme.barIcon; color: cellU.lit ? cellU.ink : Theme.accent }
+            Icon { name: "download"; size: Theme.barIcon; color: cellU.lit ? cellU.ink : Theme.accent; shade: win.shade }
         }
     }
 }

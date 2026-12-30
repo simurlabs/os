@@ -29,20 +29,28 @@ FocusScope {
         // On the clock's switches Up and Down move between them; above
         // the first, the keys go back to the picture.
         // From the picture, Tab goes to the looks first (ADR 0377).
-        if (event.key === Qt.Key_Tab && !looks.activeFocus && !dateRow.activeFocus && !hoursRow.activeFocus) {
+        // Ctrl+Tab and Ctrl+1 to 4 stay the menu's own (review on #462).
+        const plain = !(event.modifiers & Qt.ControlModifier);
+        if (plain && event.key === Qt.Key_Tab && !looks.activeFocus && !dateRow.activeFocus && !hoursRow.activeFocus) {
             looks.forceActiveFocus();
             event.accepted = true;
             return;
         }
         if (looks.activeFocus) {
+            // The looks sit above the picture: Down goes to it, Tab on to
+            // the clock's switches, Up stays.
             if (event.key === Qt.Key_Down || event.key === Qt.Key_J) {
+                looks.focus = false;
+                root.forceActiveFocus();
+                event.accepted = true;
+                return;
+            }
+            if (plain && event.key === Qt.Key_Tab) {
                 dateRow.forceActiveFocus();
                 event.accepted = true;
                 return;
             }
             if (event.key === Qt.Key_Up || event.key === Qt.Key_K) {
-                looks.focus = false;
-                root.forceActiveFocus();
                 event.accepted = true;
                 return;
             }
@@ -56,10 +64,12 @@ FocusScope {
             if (event.key === Qt.Key_Up || event.key === Qt.Key_K) {
                 // A FocusScope gives focus back to its focused child, so
                 // the row lets go of it first (as InstallView.takeKeys).
-                if (hoursRow.activeFocus)
+                if (hoursRow.activeFocus) {
                     dateRow.forceActiveFocus();
-                else
-                    looks.forceActiveFocus();
+                } else {
+                    dateRow.focus = false;
+                    root.forceActiveFocus();
+                }
                 event.accepted = true;
                 return;
             }
@@ -104,6 +114,143 @@ FocusScope {
                 text: "Bar"
                 font.pixelSize: 16
                 strong: true
+            }
+        }
+
+        // ---- The bar's look (ADR 0377), first on the page (Saman,
+        // 2026-12-30: the bars shown at the top).
+        FocusScope {
+            id: looks
+            Layout.alignment: Qt.AlignHCenter
+            implicitWidth: lookRow.implicitWidth
+            implicitHeight: lookRow.implicitHeight
+            activeFocusOnTab: true
+            readonly property var names: ["strip", "float", "island", "capsule", "bare"]
+            readonly property int at: Math.max(0, names.indexOf(Ui.barStyle))
+            property string pointed: ""
+            Accessible.role: Accessible.List
+            Accessible.name: "Bar style"
+            function step(by) {
+                Ui.setBarStyle(names[(at + by + names.length) % names.length]);
+            }
+            Keys.onPressed: event => {
+                Ui.key(event, true);
+                Ui.keysShown = true;
+                if (event.key === Qt.Key_Left || event.key === Qt.Key_H)
+                    looks.step(-1);
+                else if (event.key === Qt.Key_Right || event.key === Qt.Key_L)
+                    looks.step(1);
+                else if (event.key === Qt.Key_Home)
+                    Ui.setBarStyle(names[0]);
+                else if (event.key === Qt.Key_End)
+                    Ui.setBarStyle(names[names.length - 1]);
+                else if (!(event.modifiers & Qt.ControlModifier) && event.key >= Qt.Key_1 && event.key <= Qt.Key_5)
+                    Ui.setBarStyle(names[event.key - Qt.Key_1]);
+                else
+                    return;
+                event.accepted = true;
+            }
+            Row {
+                id: lookRow
+                spacing: 6
+                Repeater {
+                    model: looks.names
+                    Item {
+                        id: tile
+                        required property string modelData
+                        readonly property bool on: Ui.barStyle === modelData
+                        // One light (ADR 0367): the keys' choice, or the
+                        // pointer's, drawn as one soft fill.
+                        readonly property bool tileLit: Ui.keysShown ? (looks.activeFocus && on) : looks.pointed === modelData
+                        width: 88
+                        height: 76
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: tileName.text + (on ? ", chosen" : "")
+                        Accessible.selected: on
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: Theme.radiusInner
+                            color: tile.tileLit ? Theme.cursorFill : "transparent"
+                        }
+                        // A small screen with the bar on its foot, drawn as
+                        // the style draws it.
+                        Rectangle {
+                            id: mini
+                            x: 8
+                            y: 6
+                            width: 72
+                            height: 42
+                            radius: Theme.radiusSmall
+                            color: Qt.alpha(Theme.base, 0.7)
+                            border.width: 1
+                            border.color: tile.on ? Theme.accent : Theme.border
+                            clip: true
+                            readonly property real band: 7
+                            readonly property real off: tile.modelData === "strip" || tile.modelData === "bare" ? 0 : 3
+                            // Strip and Float: one surface along the foot.
+                            Rectangle {
+                                visible: tile.modelData === "strip" || tile.modelData === "float"
+                                x: mini.off
+                                y: mini.height - mini.band - mini.off
+                                width: mini.width - 2 * mini.off
+                                height: mini.band
+                                radius: tile.modelData === "float" ? 3 : 0
+                                color: tile.on ? Theme.accent : Qt.alpha(Theme.text, 0.45)
+                            }
+                            // Island: three pieces; Capsule: one, round.
+                            Repeater {
+                                model: tile.modelData === "island" ? [[3, 20], [27, 18], [50, 19]] : tile.modelData === "capsule" ? [[18, 36]] : []
+                                Rectangle {
+                                    required property var modelData
+                                    x: modelData[0]
+                                    y: mini.height - mini.band - mini.off
+                                    width: modelData[1]
+                                    height: mini.band
+                                    radius: tile.modelData === "capsule" ? mini.band / 2 : 3
+                                    color: tile.on ? Theme.accent : Qt.alpha(Theme.text, 0.45)
+                                }
+                            }
+                            // Bare: the bar's marks alone on the picture.
+                            Repeater {
+                                model: tile.modelData === "bare" ? [[4, 12], [30, 12], [56, 12]] : []
+                                Rectangle {
+                                    required property var modelData
+                                    x: modelData[0]
+                                    y: mini.height - 5
+                                    width: modelData[1]
+                                    height: 2
+                                    color: tile.on ? Theme.accent : Qt.alpha(Theme.text, 0.6)
+                                }
+                            }
+                        }
+                        Label {
+                            id: tileName
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: 6
+                            text: tile.modelData.charAt(0).toUpperCase() + tile.modelData.slice(1)
+                            small: true
+                            strong: tile.on
+                            color: tile.on ? Theme.accent : tile.tileLit ? Theme.text : Theme.subtext
+                        }
+                        HoverHandler {
+                            id: tileHover
+                            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                            cursorShape: Qt.PointingHandCursor
+                            onPointChanged: if (hovered) Ui.pointerMoved(tileHover.point.scenePosition)
+                            onHoveredChanged: {
+                                if (hovered)
+                                    looks.pointed = tile.modelData;
+                                else if (looks.pointed === tile.modelData)
+                                    looks.pointed = "";
+                            }
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            onClicked: Ui.setBarStyle(tile.modelData)
+                        }
+                    }
+                }
             }
         }
 
@@ -213,142 +360,6 @@ FocusScope {
             text: "The bar is at the " + Ui.barEdge
             small: true
             color: Theme.subtext
-        }
-
-        // ---- The bar's look (ADR 0377).
-        FocusScope {
-            id: looks
-            Layout.alignment: Qt.AlignHCenter
-            implicitWidth: lookRow.implicitWidth
-            implicitHeight: lookRow.implicitHeight
-            activeFocusOnTab: true
-            readonly property var names: ["strip", "float", "island", "capsule", "bare"]
-            readonly property int at: Math.max(0, names.indexOf(Ui.barStyle))
-            property string pointed: ""
-            Accessible.role: Accessible.List
-            Accessible.name: "Bar style"
-            function step(by) {
-                Ui.setBarStyle(names[(at + by + names.length) % names.length]);
-            }
-            Keys.onPressed: event => {
-                Ui.key(event, true);
-                Ui.keysShown = true;
-                if (event.key === Qt.Key_Left || event.key === Qt.Key_H)
-                    looks.step(-1);
-                else if (event.key === Qt.Key_Right || event.key === Qt.Key_L)
-                    looks.step(1);
-                else if (event.key === Qt.Key_Home)
-                    Ui.setBarStyle(names[0]);
-                else if (event.key === Qt.Key_End)
-                    Ui.setBarStyle(names[names.length - 1]);
-                else if (event.key >= Qt.Key_1 && event.key <= Qt.Key_5)
-                    Ui.setBarStyle(names[event.key - Qt.Key_1]);
-                else
-                    return;
-                event.accepted = true;
-            }
-            Row {
-                id: lookRow
-                spacing: 6
-                Repeater {
-                    model: looks.names
-                    Item {
-                        id: tile
-                        required property string modelData
-                        readonly property bool on: Ui.barStyle === modelData
-                        // One light (ADR 0367): the keys' choice, or the
-                        // pointer's, drawn as one soft fill.
-                        readonly property bool lit: Ui.keysShown ? (looks.activeFocus && on) : looks.pointed === modelData
-                        width: 88
-                        height: 76
-                        Accessible.role: Accessible.ListItem
-                        Accessible.name: tileName.text + (on ? ", chosen" : "")
-                        Accessible.selected: on
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: Theme.radiusInner
-                            color: tile.lit ? Theme.cursorFill : "transparent"
-                        }
-                        // A small screen with the bar on its foot, drawn as
-                        // the style draws it.
-                        Rectangle {
-                            id: mini
-                            x: 8
-                            y: 6
-                            width: 72
-                            height: 42
-                            radius: Theme.radiusSmall
-                            color: Qt.alpha(Theme.base, 0.7)
-                            border.width: 1
-                            border.color: tile.on ? Theme.accent : Theme.border
-                            clip: true
-                            readonly property real band: 7
-                            readonly property real off: tile.modelData === "strip" || tile.modelData === "bare" ? 0 : 3
-                            // Strip and Float: one surface along the foot.
-                            Rectangle {
-                                visible: tile.modelData === "strip" || tile.modelData === "float"
-                                x: mini.off
-                                y: mini.height - mini.band - mini.off
-                                width: mini.width - 2 * mini.off
-                                height: mini.band
-                                radius: tile.modelData === "float" ? 3 : 0
-                                color: tile.on ? Theme.accent : Qt.alpha(Theme.text, 0.45)
-                            }
-                            // Island: three pieces; Capsule: one, round.
-                            Repeater {
-                                model: tile.modelData === "island" ? [[3, 20], [27, 18], [50, 19]] : tile.modelData === "capsule" ? [[18, 36]] : []
-                                Rectangle {
-                                    required property var modelData
-                                    x: modelData[0]
-                                    y: mini.height - mini.band - mini.off
-                                    width: modelData[1]
-                                    height: mini.band
-                                    radius: tile.modelData === "capsule" ? mini.band / 2 : 3
-                                    color: tile.on ? Theme.accent : Qt.alpha(Theme.text, 0.45)
-                                }
-                            }
-                            // Bare: the bar's marks alone on the picture.
-                            Repeater {
-                                model: tile.modelData === "bare" ? [[4, 12], [30, 12], [56, 12]] : []
-                                Rectangle {
-                                    required property var modelData
-                                    x: modelData[0]
-                                    y: mini.height - 5
-                                    width: modelData[1]
-                                    height: 2
-                                    color: tile.on ? Theme.accent : Qt.alpha(Theme.text, 0.6)
-                                }
-                            }
-                        }
-                        Label {
-                            id: tileName
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            anchors.bottom: parent.bottom
-                            anchors.bottomMargin: 6
-                            text: tile.modelData.charAt(0).toUpperCase() + tile.modelData.slice(1)
-                            small: true
-                            strong: tile.on
-                            color: tile.on ? Theme.accent : tile.lit ? Theme.text : Theme.subtext
-                        }
-                        HoverHandler {
-                            id: tileHover
-                            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
-                            cursorShape: Qt.PointingHandCursor
-                            onPointChanged: if (hovered) Ui.pointerMoved(tileHover.point.scenePosition)
-                            onHoveredChanged: {
-                                if (hovered)
-                                    looks.pointed = tile.modelData;
-                                else if (looks.pointed === tile.modelData)
-                                    looks.pointed = "";
-                            }
-                        }
-                        MouseArea {
-                            anchors.fill: parent
-                            onClicked: Ui.setBarStyle(tile.modelData)
-                        }
-                    }
-                }
-            }
         }
 
         // ---- The clock (ADR 0353): also a middle click on the clock.
