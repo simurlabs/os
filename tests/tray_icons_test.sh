@@ -41,8 +41,11 @@ ok("a small red badge on a grey icon keeps the icon's colours (CodeRabbit on #45
 ok("a few stray coloured pixels in a big icon do not stop the tint", T.oneColour(px(Array(400).fill([240, 240, 240, 255]).concat([[230, 200, 200, 255]]))));
 ok("an empty or blank image is left alone", !T.oneColour([]) && !T.oneColour(px(Array(10).fill([0, 0, 0, 0]))));
 function checker(n) { const d = []; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) d.push(((x >> 2) + (y >> 2)) % 2 ? [208, 32, 208, 255] : [16, 16, 16, 255]); return px(d); }
-ok("Quickshell's checkerboard is known by its pixels", T.checkerboard(checker(16)));
-ok("a black icon is not the checkerboard, nor a magenta logo", !T.checkerboard(black) && !T.checkerboard(px(Array(40).fill([220, 40, 220, 255]))));
+ok("Quickshell's checkerboard is known by its pixels", T.checkerboard(checker(16), 16, 16) && T.checkerboard(checker(22), 22, 22));
+ok("a black icon is not the checkerboard, nor a magenta logo", !T.checkerboard(px(Array(256).fill([10, 10, 12, 255])), 16, 16) && !T.checkerboard(px(Array(256).fill([220, 40, 220, 255])), 16, 16));
+function bands(n, vertical) { const d = []; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) d.push(((vertical ? x : y) < n / 2) ? [208, 32, 208, 255] : [16, 16, 16, 255]); return px(d); }
+ok("magenta and black bands keep the icon (CodeRabbit on #459)", !T.checkerboard(bands(22, true), 22, 22) && !T.checkerboard(bands(22, false), 22, 22));
+ok("with no size given nothing is called a checkerboard", !T.checkerboard(checker(16)));
 ok("a picture is fitted to its shape, centred", JSON.stringify(T.fitIn(22, 11, 20, 20)) === JSON.stringify([0, 5, 20, 10]) && JSON.stringify(T.fitIn(10, 10, 20, 20)) === JSON.stringify([0, 0, 20, 20]));
 console.log(`tray look: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
@@ -66,7 +69,7 @@ checks = [
     ("the picture read before is let go when the icon changes", "tint.unloadImage(tint.reading)" in icon),
     ("what was drawn for the icon before is cleared at once", "tint.reading = root.shown;\n            // Clear what was drawn for the icon before at once.\n            tint.requestPaint();" in icon),
     ("the shape is painted kept to its proportions", "TrayLook.fitIn(" in icon and "ctx.drawImage(tint.reading, r[0], r[1], r[2], r[3])" in icon),
-    ("a source that drew the checkerboard after all falls to the fallbacks", "TrayLook.checkerboard(px)" in icon and "root.sourceMissing ? \"\" : root.source" in icon),
+    ("a source that drew the checkerboard after all falls to the fallbacks, painted again after this paint", "TrayLook.checkerboard(px, w, h)" in icon and "Qt.callLater(tint.requestPaint)" in icon and "root.sourceMissing ? \"\" : root.source" in icon),
 ]
 p = 0
 for name, cond in checks:

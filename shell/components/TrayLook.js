@@ -43,20 +43,46 @@ function pick(src, has, entryIcon, path) {
 // Whether the pixels read are Quickshell's missing-icon checkerboard
 // (magenta and black squares): what its icon provider gives when neither
 // the theme nor the app's own folder has the name. The picture loads like
-// any other, so only its pixels tell.
-function checkerboard(data) {
+// any other, so only its pixels tell: magenta and black in about equal
+// parts, laid as squares, so the colour changes along most rows AND most
+// columns (bands of the two colours change along one way only). `w` and
+// `h` are the picture's width and height in pixels.
+function checkerboard(data, w, h) {
+    if (!(w > 0 && h > 0) || data.length < w * h * 4)
+        return false;
+    const kind = new Array(w * h);
     let n = 0, magenta = 0, black = 0;
-    for (let i = 0; i + 3 < data.length; i += 4) {
-        if (data[i + 3] < 200)
-            continue;
+    for (let p = 0; p < w * h; p++) {
+        const i = p * 4;
         const r = data[i], g = data[i + 1], b = data[i + 2];
-        n++;
-        if (r > 150 && b > 150 && g < 100)
+        kind[p] = data[i + 3] < 200 ? 0 : r > 150 && b > 150 && g < 100 ? 1 : r < 50 && g < 50 && b < 50 ? 2 : 3;
+        if (kind[p] !== 0)
+            n++;
+        if (kind[p] === 1)
             magenta++;
-        else if (r < 50 && g < 50 && b < 50)
+        else if (kind[p] === 2)
             black++;
     }
-    return n >= 16 && magenta >= n * 0.25 && black >= n * 0.25 && magenta + black >= n * 0.9;
+    if (n < 16 || magenta < n * 0.25 || black < n * 0.25 || magenta + black < n * 0.9)
+        return false;
+    // A change from magenta to black (or back) between neighbours.
+    const flips = (a, b) => (kind[a] === 1 && kind[b] === 2) || (kind[a] === 2 && kind[b] === 1);
+    let rows = 0, cols = 0;
+    for (let y = 0; y < h; y++) {
+        for (let x = 1; x < w; x++)
+            if (flips(y * w + x - 1, y * w + x)) {
+                rows++;
+                break;
+            }
+    }
+    for (let x = 0; x < w; x++) {
+        for (let y = 1; y < h; y++)
+            if (flips((y - 1) * w + x, y * w + x)) {
+                cols++;
+                break;
+            }
+    }
+    return rows >= h * 0.5 && cols >= w * 0.5;
 }
 
 // Where a picture of iw x ih goes in a box of w x h, kept to its shape

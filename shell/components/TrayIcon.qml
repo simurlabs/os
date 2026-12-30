@@ -111,9 +111,12 @@ Item {
             ctx.drawImage(tint.reading, r[0], r[1], r[2], r[3]);
             const px = ctx.getImageData(0, 0, w, h).data;
             // The checkerboard after all: draw the fallbacks instead.
-            if (!root.sourceMissing && root.source !== "" && TrayLook.checkerboard(px)) {
+            if (!root.sourceMissing && root.source !== "" && TrayLook.checkerboard(px, w, h)) {
                 ctx.clearRect(0, 0, w, h);
                 root.sourceMissing = true;
+                // A paint asked for during this one is dropped: ask again
+                // once it is over, for a fallback already loaded.
+                Qt.callLater(tint.requestPaint);
                 return;
             }
             const one = TrayLook.oneColour(px);

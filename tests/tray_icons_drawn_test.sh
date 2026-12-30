@@ -151,7 +151,13 @@ Item {
         }
         function test_e_a_drawn_checkerboard_falls_back() {
             tryCompare(checker, "sourceMissing", true, 3000, "the checkerboard is seen in its pixels");
-            compare(checker.shown, "file://$work/any.png", "and any program's icon is drawn instead");
+            compare(checker.shown, "file://$work/any.png", "and any program's icon is chosen instead");
+            // Drawn: the fallback's own blue-grey at the middle, not a blank
+            // cell and not the checkerboard.
+            tryVerify(() => {
+                const c = middle(checker);
+                return Math.abs(c.r - 120 / 255) < 0.08 && Math.abs(c.g - 120 / 255) < 0.08 && Math.abs(c.b - 200 / 255) < 0.08;
+            }, 3000, "the fallback is drawn in its colours: " + middle(checker));
         }
         function test_c_a_missing_name_is_never_the_checkerboard() {
             compare(missing.shown, "file://$work/any.png", "before the entries are scanned: any program's icon");
