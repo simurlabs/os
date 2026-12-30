@@ -322,10 +322,13 @@ pub fn block(c: &Choice) -> String {
 }
 
 /// What `appearance set` tells the running desktop: the new block and,
-/// when Glass was on and is turned off now, Glass's values taken back
-/// once (the file no longer holds them, so a reload agrees).
-pub fn live(old: &Choice, new: &Choice) -> String {
-    if old.glass && !new.glass {
+/// when Glass was on and is turned off now, or `--glass off` is asked
+/// outright (a retry after a write that failed: the saved choice already
+/// says off while the desktop still wears it), Glass's values taken back
+/// (the file no longer holds them, so a reload agrees). A change of the
+/// gaps alone never speaks for blur or opacity.
+pub fn live(old: &Choice, new: &Choice, glass_off_asked: bool) -> String {
+    if (old.glass || glass_off_asked) && !new.glass {
         format!("{}\n{}", rule(new), glass_rule(new))
     } else {
         block(new)
@@ -541,6 +544,7 @@ pub fn set(ch: Change, apply_theme: &dyn Fn(&str, &Choice) -> ExitCode) -> ExitC
     let old = read_choice(&path).unwrap_or_default();
     // The gaps and Glass live in the page's block of look.lua.
     let block_changed = ch.gaps.is_some() || ch.glass.is_some();
+    let glass_off_asked = ch.glass == Some(false);
     // A theme chosen now must be wearable; a kept one is left as it is.
     let theme_chosen = ch.theme.is_some();
     let new = changed(old.clone(), ch);
@@ -573,7 +577,7 @@ pub fn set(ch: Change, apply_theme: &dyn Fn(&str, &Choice) -> ExitCode) -> ExitC
             }
         }
         // Now, too; without a desktop (a test, a TTY) the file is enough.
-        let _ = hyprctl(&["eval", &live(&old, &new)]);
+        let _ = hyprctl(&["eval", &live(&old, &new, glass_off_asked)]);
     }
     apply_theme(theme_at(&new, now_minutes()), &new)
 }
@@ -923,17 +927,33 @@ mod tests {
             ..Choice::default()
         };
         assert_eq!(block(&gaps), rule(&gaps));
-        assert_eq!(live(&Choice::default(), &gaps), rule(&gaps));
-        assert_eq!(live(&gaps, &gaps), rule(&gaps));
+        assert_eq!(live(&Choice::default(), &gaps, false), rule(&gaps));
+        assert_eq!(live(&gaps, &gaps, false), rule(&gaps));
         // Only Glass turned off takes its values back, once and live.
         let on = Choice {
             glass: true,
             ..gaps.clone()
         };
-        let back = live(&on, &gaps);
+        let back = live(&on, &gaps, false);
         assert!(back.contains("blur = { enabled = false }"));
         assert!(back.contains("opaque = true, enabled = false"));
         assert!(!block(&gaps).contains("opacity"));
+    }
+
+    #[test]
+    fn glass_off_asked_again_takes_it_back_even_when_the_file_says_off() {
+        // Regression: a retry of `--glass off` after a failed look.lua
+        // write found the saved choice already off and sent nothing.
+        let off = Choice::default();
+        let back = live(&off, &off, true);
+        assert!(back.contains("blur = { enabled = false }"));
+        assert!(back.contains("opaque = true, enabled = false"));
+        // Turning it on is never a take-back.
+        let on = Choice {
+            glass: true,
+            ..Choice::default()
+        };
+        assert!(live(&off, &on, false).contains("blur = { enabled = true"));
     }
 
     #[test]

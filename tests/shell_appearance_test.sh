@@ -120,6 +120,8 @@ ok("0371: a field, a chip and a tab are capsules only with Rounded corners", la.
 ok("0371: a glass surface's shadow stays under the blur's threshold, so no halo is frosted", "Theme.dark ? (Appearance.glass ? 0.45 : 0.8) : 0.24" in surf)
 ok("0371: a read begun before a change never shows its old choice, and a read asked for meanwhile is made again", "onRunningChanged: if (running) root.readAt = root.changes" in ap
    and "root.readAt === root.changes) root.choice" in ap and "if (getter.running) root.readAgain = true;" in ap and "root.changes++;" in ap)
+ok("0371: a theme tried on keeps Rounded corners' radii from the applied file, only while Rounded corners is on",
+   'if (Appearance.choice.rounded === true && now.shape)' in rd("shell/services/Themes.qml") and '["radius_window", "radius_control", "window_rounding"]' in rd("shell/services/Themes.qml"))
 ok("0371: the menu's strip of tabs follows the card's corners on either side", "topLeftRadius: Ui.rightToLeft ? 0 : Theme.radiusOuter" in la and "topRightRadius: Ui.rightToLeft ? Theme.radiusOuter : 0" in la)
 layers = re.search(r'GLASS_LAYERS: &str = "\^simurvan-\(([a-z|]+)\)\$"', rs)
 spaces = set(re.findall(r'WlrLayershell\.namespace: "simurvan-([a-z-]+)"', "".join(open(os.path.join(dp, f), encoding="utf-8").read() for d in ("bar", "launcher", "panels") for dp, _, fs in os.walk(os.path.join(S, d)) for f in fs if f.endswith(".qml"))))
