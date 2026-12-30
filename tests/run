@@ -268,10 +268,16 @@ for f in ${pool[@]+"${pool[@]}"} ${alone[@]+"${alone[@]}"}; do
     rows+=("$(cat "$WORK/$n.ms" 2>/dev/null || echo 0) $f")
 done
 
+# A failed file's log is printed whole, with GitHub's workflow commands off
+# around it, so its ::warning lines are not counted twice (they are replayed
+# below) and nothing in it can act as a command.
+stop=simurvan-tests-$RANDOM$RANDOM
 for f in ${failed[@]+"${failed[@]}"}; do
     n=$(basename "$f" .sh)
     printf '\n==> %s (exit %s) <==\n' "$f" "$(cat "$WORK/$n.rc")"
+    printf '::stop-commands::%s\n' "$stop"
     cat "$WORK/$n.log"
+    printf '::%s::\n' "$stop"
 done
 
 if ((${#skipped[@]})); then
@@ -281,9 +287,22 @@ fi
 printf '\nSlowest files:\n'
 printf '%s\n' "${rows[@]}" | sort -rn | awk 'NR <= 10 { printf "  %7.1fs  %s\n", $1 / 1000, $2 }'
 
+# GitHub's annotations (::warning, ::notice, ::error) from every file's log,
+# passing or not, so a file that passes with a warning still shows it on the
+# pull request (Greptile on #467: shell_live_speed_test.sh's speed warning).
+replay_annotations() {
+    local f n
+    for f in ${pool[@]+"${pool[@]}"} ${alone[@]+"${alone[@]}"}; do
+        n=$(basename "$f" .sh)
+        grep -E '^::(warning|notice|error)( [^:]*)?::' "$WORK/$n.log" 2>/dev/null || true
+    done
+}
+
 if ((${#failed[@]})); then
     printf '\n%d of %d files failed in %ss (%s):\n' "${#failed[@]}" "$total" "$wall" "$desc" >&2
     for f in "${failed[@]}"; do printf '  %s  (log: %s/%s.log)\n' "$f" "$WORK" "$(basename "$f" .sh)" >&2; done
+    replay_annotations
     exit 1
 fi
 printf '\nAll %d files passed in %ss (%s); logs in %s\n' "$total" "$wall" "$desc" "$WORK"
+replay_annotations

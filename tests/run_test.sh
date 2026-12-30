@@ -2,7 +2,8 @@
 # shellcheck disable=SC2016  # the inner bash -c lines read their own $1
 # tests/run itself (ADR 0382), on a scratch tree of stand-in test files:
 # a file that hangs is stopped at the per-file limit, reported with its log,
-# and the others still finish; failing logs printed, passing ones not;
+# and the others still finish; failing logs printed, passing ones not,
+# GitHub annotations from every file replayed after the summary;
 # shards that split every file once; skips listed but not failures; wrong
 # arguments refused.
 set -uo pipefail
@@ -19,11 +20,13 @@ mkdir -p "$W/t/tests"
 cp "$ROOT/tests/run" "$W/t/tests/run"
 printf '#!/usr/bin/env bash\necho fine\n' >"$W/t/tests/a_ok_test.sh"
 printf '#!/usr/bin/env bash\necho SKIP no widget here\n' >"$W/t/tests/b_skip_test.sh"
-printf '#!/usr/bin/env bash\necho "FAIL the thing broke"\nexit 1\n' >"$W/t/tests/c_bad_test.sh"
+printf '#!/usr/bin/env bash\necho "FAIL the thing broke"\necho "::error title=bad::the thing broke"\nexit 1\n' >"$W/t/tests/c_bad_test.sh"
 # Hangs on purpose: what the per-file limit is for.
 printf '#!/usr/bin/env bash\necho started\nexec sleep 600\n' >"$W/t/tests/d_hang_test.sh"
 printf '#!/usr/bin/env bash\n# simurvan:lane arch\necho arch\n' >"$W/t/tests/e_arch_test.sh"
 printf '#!/usr/bin/env bash\n# simurvan:exclusive\necho alone\n' >"$W/t/tests/f_alone_test.sh"
+# Passes with a GitHub warning, as shell_live_speed_test.sh does when slow.
+printf '#!/usr/bin/env bash\necho "::warning title=speed::the bar took 900 ms"\necho done\n' >"$W/t/tests/g_warn_test.sh"
 run_all() { (cd "$W/t" && SIMURVAN_TEST_JOBS=4 timeout 45 bash tests/run); }
 
 # The per-file limit (Greptile on #467: the job's own limit came first, so
@@ -36,6 +39,18 @@ check "a file that hangs is stopped at SIMURVAN_TEST_FILE_TIMEOUT, not at the jo
 check "... and is reported failed with its log and why" bash -c 'grep -q "FAIL  tests/d_hang_test.sh" <<<"$1" && grep -q "==> tests/d_hang_test.sh" <<<"$1" && grep -q "stopped after 3s" <<<"$1"' _ "$out"
 check "the other files still ran: the failing one's log is printed" bash -c 'grep -q "==> tests/c_bad_test.sh" <<<"$1" && grep -q "FAIL the thing broke" <<<"$1"' _ "$out"
 check "a passing file's log is not printed" bash -c '! grep -q "==> tests/a_ok_test.sh" <<<"$1" && grep -q "ok    tests/a_ok_test.sh" <<<"$1"' _ "$out"
+# Annotations from every file reach the runner's stdout after the summary
+# (Greptile on #467: a passing file's ::warning was swallowed), once each:
+# a failed file's log is printed with GitHub's commands stopped.
+outonly=$(SIMURVAN_TEST_FILE_TIMEOUT=3 run_all 2>/dev/null)
+check "a passing file's ::warning reaches the runner's stdout, after the summary" bash -c '
+grep -qx "::warning title=speed::the bar took 900 ms" <<<"$1" &&
+    [[ $(grep -n "^::warning title=speed" <<<"$1" | cut -d: -f1) -gt $(grep -n "^Slowest files" <<<"$1" | cut -d: -f1) ]] &&
+    ! grep -q "==> tests/g_warn_test.sh" <<<"$1"' _ "$outonly"
+check "a failed file's ::error is replayed once, its printed log has commands stopped" bash -c '
+[[ $(grep -cx "::error title=bad::the thing broke" <<<"$1") == 2 ]] &&
+    t=$(sed -n "s/^::stop-commands:://p" <<<"$1" | head -n1) && [[ -n $t ]] &&
+    awk -v t="::$t::" "/^::stop-commands::/{on=1} \$0==t{on=0} !on && /^::error title=bad/{n++} END{exit n!=1}" <<<"$1"' _ "$outonly"
 check "a skip is listed, not failed" bash -c 'grep -A3 "^Skipped checks" <<<"$1" | grep -q b_skip_test && grep -q "ok    tests/b_skip_test.sh" <<<"$1"' _ "$out"
 check "the slowest files are listed" bash -c 'grep -A2 "^Slowest files" <<<"$1" | grep -q d_hang_test' _ "$out"
 check "a host run leaves out the arch file" bash -c '! grep -q e_arch_test <<<"$1"' _ "$out"
