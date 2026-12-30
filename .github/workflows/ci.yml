@@ -170,6 +170,8 @@ jobs:
       - run: bash tests/shell_one_light_test.sh
       # ADR 0372: the menu flat and bare, the pointer moves the one cursor.
       - run: bash tests/shell_menu_bare_test.sh
+      # ADR 0372: every light a closed box, never cut by its list's clip.
+      - run: bash tests/shell_closed_edges_test.sh
       # ADR 0300: digits that roll.
       - run: bash tests/shell_rolling_test.sh
       # ADR 0301: a page arrives in layers.

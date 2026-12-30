@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (every light a closed box; ADR 0372)
+- A hover or the keys' light is drawn with all four edges at any scale; at 125 % its sides were cut by the list it sits in.
+- The menu's Wi-Fi tile draws its own edge again; the live tiles fit inside the menu with room to spare.
+
 ### Changed (Install: each app's own mark, bare; ADR 0373)
 - Rust, Zig, Ruby, PHP, Vivaldi, GIMP, Inkscape and Copilot CLI show their own marks instead of stand-ins; each mark's licence is listed in the marks' NOTICE.
 - Marks stand bare and larger on Install's rows, with no tile behind them; the row the pointer lights is the one Enter installs and the arrows go on from.

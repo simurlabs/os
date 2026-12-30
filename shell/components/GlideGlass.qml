@@ -23,10 +23,12 @@ Rectangle {
             Qt.callLater(() => root.gliding = root.shown);
     }
 
-    x: at.x
-    y: at.y
-    width: at.width
-    height: at.height
+    // A pixel inside the row (ADR 0372), so the list's clip never cuts
+    // its edges: a closed box at any scale, as a row's own glass.
+    x: at.x + 1
+    y: at.y + 1
+    width: Math.max(0, at.width - 2)
+    height: Math.max(0, at.height - 2)
     radius: Theme.radiusSmall
     color: Theme.glassHover
     border.width: 1

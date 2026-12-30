@@ -49,3 +49,14 @@ pointer lit.
 - Nothing per frame was added: two property writes on a hover change.
 - `tests/shell_menu_bare_test.sh` holds the head, the bare icons, the one
   light and the pointer's cursor.
+
+## Note: every light a closed box (2026-12-30, Saman on a real screen)
+
+At 125 % the hover's side edges were missing: a glass as wide as its list
+(a row's `Feel`, `GlideGlass`, the menu's results highlight) had its
+upright edges cut by the list's clip, and the first live tile, fitted to
+the room's full width and centred on half a pixel, lost its left
+hairline. Each light is now drawn a pixel inside its row or tile, the
+live tiles fit with 2 px to spare on each side, and their row sits on a
+whole pixel. `tests/shell_closed_edges_test.sh` holds it.
+
