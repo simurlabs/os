@@ -59,8 +59,13 @@ refresh() {
     # #463): an older answer can never land over a newer one. The lock is
     # given up after a while, so a hung refresh never stops the others.
     # `ready` takes no lock.
+    # WAIT may be a fraction (0.2): the lock's wait takes its whole seconds,
+    # rounded up (CodeRabbit on #463).
+    local whole=${WAIT%%.*}
+    [[ $whole =~ ^[0-9]+$ ]] || whole=0
+    [[ $WAIT == "$whole" ]] || whole=$((whole + 1))
     exec 7>>"$RUN/fingerprint.lock" || return 0
-    flock -w $((WAIT * 3 + 1)) 7 || return 0
+    flock -w $((whole * 3 + 1)) 7 || return 0
     asked && word=yes
     if ! { printf '%s\n' "$word" >"$KEPT.tmp.$$" && mv -f -- "$KEPT.tmp.$$" "$KEPT"; } 2>/dev/null; then
         rm -f -- "$KEPT.tmp.$$"

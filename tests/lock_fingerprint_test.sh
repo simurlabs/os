@@ -146,21 +146,30 @@ mkdir -p "$bin2"
 cat >"$bin2/fprintd-list" <<EOF
 #!/usr/bin/env bash
 listed=\$(cat "$work/list.txt" 2>/dev/null)
-if [[ -e $work/slow-once ]]; then rm -f -- "$work/slow-once"; sleep 0.8; fi
+if [[ -e $work/slow-once ]]; then rm -f -- "$work/slow-once"; : >"$work/older-read"; sleep 0.8; fi
 printf '%s\\n' "\$listed"
 EOF
 chmod +x "$bin2/fprintd-list"
 reset
 set_list "Fingerprints for user saman on Goodix MOC Fingerprint Sensor (press):" "User saman has no fingers enrolled for Goodix MOC Fingerprint Sensor (press)."
+rm -f -- "$work/older-read"
 touch "$work/slow-once"
 env PATH="$bin2:$bin:$PATH" USER=saman SIMURVAN_FPRINT_WAIT=1 XDG_RUNTIME_DIR="$work/xdg" bash "$PROG" refresh &
 older=$!
-sleep 0.2
+# The finger is set only once the older reader has read "no finger"
+# (CodeRabbit on #463): a fixed delay let a late reader read the new list.
+for ((i = 0; i < 100; i++)); do [[ -e $work/older-read ]] && break; sleep 0.05; done
+check "refresh: the older reader read the list before the finger was set" test -e "$work/older-read"
 set_list "${ENROLLED[@]}"
 env PATH="$bin2:$bin:$PATH" USER=saman SIMURVAN_FPRINT_WAIT=1 XDG_RUNTIME_DIR="$work/xdg" bash "$PROG" refresh
 wait "$older"
 check "refresh: a newer answer is never overwritten by an older, slower one" grep -qx yes "$KEPT"
 check "refresh: the lock is a file of its own beside the answer" test -e "$work/xdg/simurvan/fingerprint.lock"
+# CodeRabbit on #463: a wait in fractions of a second still refreshes.
+reset
+set_list "${ENROLLED[@]}"
+env PATH="$bin:$PATH" USER=saman SIMURVAN_FPRINT_WAIT=0.2 XDG_RUNTIME_DIR="$work/xdg" bash "$PROG" refresh
+check "refresh: SIMURVAN_FPRINT_WAIT=0.2 still keeps the answer" grep -qx yes "$KEPT"
 
 # glyph: only on a lock screen that reads a finger, and with its font.
 reset
