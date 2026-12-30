@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (Install: each app's own mark, bare; ADR 0373)
+- Rust, Zig, Ruby, PHP, Vivaldi, GIMP, Inkscape and Copilot CLI show their own marks instead of stand-ins; each mark's licence is listed in the marks' NOTICE.
+- Marks stand bare and larger on Install's rows, with no tile behind them; the row the pointer lights is the one Enter installs and the arrows go on from.
+
 ### Changed (the menu flat and bare; ADR 0372)
 - The menu opens on its search field: no greeting and no date over it, and 80 px more room for what is under it.
 - Apps are their own icons, larger and sharp, with no tile behind them; live tiles are drawn by a hairline with their icons bare.

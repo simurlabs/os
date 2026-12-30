@@ -55,7 +55,19 @@ ok("no app keeps the old letters field", not any("mark" in a for a in apps))
 drawn = [a["icon"] for a in apps if not a.get("icon", "letters:").startswith("letters:")]
 ok("every drawn icon is in Marks.js", bool(drawn) and all(i in keys for i in drawn))
 letters = sorted(a["id"] for a in apps if a.get("icon", "").startswith("letters:"))
-ok("letters only where no free mark or glyph is drawn (fonts, PHP, Vivaldi)", letters == ["cascadia", "cjk", "firacode", "liberation", "php", "vivaldi"])
+ok("letters only for the fonts; every app with a mark of its own wears it", letters == ["cascadia", "cjk", "firacode", "liberation"])
+real = {a["id"]: a["icon"] for a in apps}
+ok("ADR 0373: the language and app marks are their own (Rust, Zig, Ruby, PHP, Vivaldi, GIMP, Inkscape, Copilot CLI)",
+   all(real.get(i) == f"mark:{m}" for i, m in [("rust", "rust"), ("zig", "zig"), ("ruby", "ruby"), ("php", "php"),
+       ("vivaldi", "vivaldi"), ("gimp", "gimp"), ("inkscape", "inkscape"), ("copilot-cli", "githubcopilot")]))
+ok("ADR 0373: a mark with a licence of its own is listed with it", all(f"| `simple-icons/{f}.svg` |" in notice and lic in notice
+   for f, lic in [("rust", "CC-BY-SA-4.0"), ("ruby", "CC-BY-SA-2.5"), ("inkscape", "CC-BY-SA-3.0"), ("vivaldi", "CC-BY-4.0"), ("githubcopilot", "MIT")]))
+ok("ADR 0373: each licence's terms ship with the marks: the CC legal code linked, MIT in full with its copyright",
+   all(u in notice for u in ("creativecommons.org/licenses/by-sa/4.0/legalcode", "creativecommons.org/licenses/by-sa/3.0/legalcode",
+       "creativecommons.org/licenses/by-sa/2.5/legalcode", "creativecommons.org/licenses/by/4.0/legalcode"))
+   and "Copyright (c) 2026 GitHub Inc." in notice and "THE SOFTWARE IS PROVIDED \"AS IS\"" in notice)
+ok("ADR 0373: no mark ships whose notice could not be read (Java keeps its glyph)", real.get("java") == "glyph:cup" and "openjdk" not in notice)
+ok("ADR 0373: no glyph is left that no app wears", all(any(a.get("icon") == "glyph:" + g[:-4] for a in apps) for g in os.listdir(os.path.join(root, "shell/assets/marks/glyph"))))
 ok("Marks.js is what tools/marks.py makes of the SVGs", subprocess.run([sys.executable, os.path.join(root, "tools/marks.py"), "--check"]).returncode == 0)
 def arcs_spelt_out(js):
     # Every arc's seven numbers apart, its two flags each a lone 0 or 1:
@@ -72,7 +84,9 @@ ok("every mark is one plain path, no colour of its own", bool(svgs) and all(
 ok("NOTICE.md names every SVG", bool(svgs) and all(f"`{s}`" in notice for s in svgs))
 ok("Simple Icons marks are from one pinned release, CC0", "simple-icons 16.42.0" in notice and "CC0-1.0" in notice)
 si_used = sorted(s for s in svgs if s.startswith("simple-icons/"))
-ok("no Simple Icons mark that carries a licence of its own (CC BY, CC BY-SA, BSD)", not any(s.split("/")[1][:-4] in ("vivaldi", "gimp", "inkscape", "rust", "zig", "ruby", "php", "openjdk") for s in si_used))
+_licensed = [s for s in si_used if f"| `{s}` |" in notice.split("under their own licences")[-1]]
+ok("ADR 0373: every Simple Icons mark with a licence of its own is listed apart with that licence, the rest are CC0",
+   set(s.split("/")[1][:-4] for s in _licensed) == {"vivaldi", "gimp", "inkscape", "rust", "zig", "ruby", "php", "githubcopilot"})
 ok("the drawn glyphs are Simurvan's own, nothing copied", all(not re.search(r"phosphor|fontawesome|material", rd(f"shell/assets/marks/{s}"), re.I) for s in svgs) and "drawn for Simurvan" in notice)
 ok("every mark in the folder is used by an app", sorted(i for i in keys) == sorted(set(drawn)))
 sys.path.insert(0, os.path.join(root, "tools"))
@@ -96,7 +110,17 @@ ok("tools/marks.py reflects a control point only after a curve of the same kind 
 view = rd("shell/launcher/install/InstallView.qml")
 mark = rd("shell/components/Mark.qml")
 ok("Mark.qml fills the path with one colour, fitted to its own box", "Marks.get(root.name)" in mark and "fillColor: root.color" in mark and "ShapePath.WindingFill" in mark and "ShapePath.OddEvenFill" in mark)
-ok("an app's row shows its mark at 19 px on the 34 px tile, text colour at 85 %", re.search(r"Mark \{[^}]*name: [^}]*\.icon[^}]*size: 19[^}]*color: Theme\.text[^}]*opacity: 0\.85", view, re.S) is not None and "width: 34" in view and "height: 34" in view)
+ok("ADR 0373: an app's row shows its mark bare at 24 px, no tile behind it, in the text's colour when lit",
+   re.search(r"Mark \{[^}]*name: [^}]*\.icon[^}]*size: 24[^}]*color: entry\.lit \? Theme\.text : Theme\.subtext", view, re.S) is not None
+   and "color: row.chosen ? Theme.glassHover : Theme.raised" not in view)
+ok("ADR 0373: one light on the rows, and the row the pointer comes onto is the chosen one",
+   "readonly property bool lit: row.chosen && (Ui.keysShown || itemMouse.containsMouse)" in view
+   and "enabled: itemMouse.containsMouse\n                                    function onRealMove() {\n                                        if (Ui.keysShown || root.sel === row.index)\n                                            return;" in view
+   and "onContainsMouseChanged" not in view)
+ok("ADR 0373: when a row's button has the keys, the pointer's choice takes them along, so Enter acts on the lit row",
+   "const onButton = root.Window.activeFocusItem?.isRowAction === true;\n                                        root.sel = row.index;" in view
+   and "const it = onButton ? list.itemAtIndex(row.index) : null;\n                                        if (it && it.button)\n                                            it.button.forceActiveFocus();" in view
+   and "root.backToRow();\n                                    }" not in view)
 # A wide mark is drawn boost times larger than a square one; its item is
 # as wide as that drawing, so the layer it is smoothed in never cuts it.
 boost = re.search(r"readonly property real boost: root\.boxW > root\.boxH \* 1\.25 \? ([0-9.]+) : 1", mark)

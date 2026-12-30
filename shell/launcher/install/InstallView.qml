@@ -502,7 +502,7 @@ FocusScope {
                             anchors.bottom: parent.bottom
                             height: 34
                             radius: Theme.radiusSmall
-                            color: tab.on ? Theme.raised : (tabMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
+                            color: tab.on ? Theme.cursorFill : (tabMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
                             Behavior on color {
                                 ColorAnimation {
                                     duration: Theme.motion / 2
@@ -591,7 +591,7 @@ FocusScope {
                             width: pillRow.implicitWidth + 28
                             height: 32
                             radius: Math.min(height / 2, Theme.radiusPill)
-                            color: on ? Theme.raised : (pillMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
+                            color: on ? Theme.cursorFill : (pillMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
                             Accessible.role: Accessible.PageTab
                             Accessible.name: modelData.title
                             Accessible.onPressAction: root.tab = modelData.id
@@ -702,12 +702,14 @@ FocusScope {
                                 }
                             }
                         }
-                        // Every row (ADR 0362, ADR 0365): its one-colour
-                        // mark (a package's the shared glyph) on a neutral
-                        // tile, the name, the state. No description line:
+                        // Every row (ADR 0362, ADR 0365, ADR 0373): its
+                        // one-colour mark (a package's the shared glyph),
+                        // bare, the name, the state. No description line:
                         // what it is, its size and its packages are on the
-                        // sheet and in the search. The row lit is a soft
-                        // fill, nothing else.
+                        // sheet and in the search. One light (ADR 0346):
+                        // the keys' on the chosen row, the pointer's under
+                        // it; the row the pointer comes onto is the chosen
+                        // one, so Enter and the arrows go on from it.
                         Component {
                             id: itemRow
                             Rectangle {
@@ -718,8 +720,9 @@ FocusScope {
                                 readonly property bool busy: Installs.job !== null && Installs.job.id === root.rowId(r)
                                 readonly property string icon: r.kind === "app" ? (r.app.icon || "") : r.kind === "mine" && r.mine.curated ? root.iconOf(r.mine.curated) : ""
                                 readonly property Item button: action
+                                readonly property bool lit: row.chosen && (Ui.keysShown || itemMouse.containsMouse)
                                 radius: Theme.radiusSmall
-                                color: row.chosen ? Theme.raised : (itemMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
+                                color: entry.lit ? Theme.cursorFill : "transparent"
                                 Behavior on color {
                                     ColorAnimation {
                                         duration: Theme.motion / 2
@@ -736,30 +739,52 @@ FocusScope {
                                         root.takeKeys();
                                     }
                                 }
-                                Rectangle {
+                                // ADR 0372: a real pointer move over the row
+                                // makes it the chosen one, also a move
+                                // inside it after the keys chose another; a
+                                // row sliding under a still pointer is not.
+                                Connections {
+                                    target: Ui
+                                    enabled: itemMouse.containsMouse
+                                    function onRealMove() {
+                                        if (Ui.keysShown || root.sel === row.index)
+                                            return;
+                                        // Only when a row's button has the
+                                        // keys now do they go to the chosen
+                                        // row's, so Enter acts on the row
+                                        // that is lit; the field or the
+                                        // menu's tabs keep them.
+                                        const onButton = root.Window.activeFocusItem?.isRowAction === true;
+                                        root.sel = row.index;
+                                        const it = onButton ? list.itemAtIndex(row.index) : null;
+                                        if (it && it.button)
+                                            it.button.forceActiveFocus();
+                                    }
+                                }
+                                // The mark stands bare (ADR 0373): no tile
+                                // behind it, larger, its own colour the
+                                // text's.
+                                Item {
                                     id: tile
                                     anchors.left: parent.left
-                                    anchors.leftMargin: 10
+                                    anchors.leftMargin: 12
                                     anchors.verticalCenter: parent.verticalCenter
-                                    width: 34
-                                    height: 34
-                                    radius: Theme.radiusSmall
-                                    color: row.chosen ? Theme.glassHover : Theme.raised
+                                    width: 30
+                                    height: 30
                                     Mark {
                                         anchors.centerIn: parent
                                         visible: entry.icon !== ""
                                         name: entry.icon
-                                        size: 19
-                                        color: Theme.text
-                                        opacity: 0.85
+                                        size: 24
+                                        color: entry.lit ? Theme.text : Theme.subtext
                                     }
                                     Icon {
                                         anchors.centerIn: parent
                                         visible: entry.icon === ""
                                         name: entry.isSwitch ? "layers" : entry.r.kind === "mine" && !entry.r.mine.app ? "terminal" : "package"
-                                        size: 19
-                                        color: Theme.text
-                                        opacity: 0.85
+                                        size: 22
+                                        weight: 2
+                                        color: entry.lit ? Theme.text : Theme.subtext
                                     }
                                 }
                                 Label {
