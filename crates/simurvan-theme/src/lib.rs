@@ -1,7 +1,9 @@
 //! Theme model and accessibility checks.
 //!
-//! A theme is a folder (ADR 0283): `colors.toml` of semantic color tokens
-//! and shape values, its pictures in `wallpapers/`, and nothing that runs.
+//! A theme is a folder (ADR 0283): `theme.toml` (ADR 0381, the contract
+//! in docs/THEME-SPEC.md; `colors.toml` and `theme.json` from before still
+//! read) of semantic color tokens and shape values, its pictures in
+//! `wallpapers/`, and nothing that runs.
 //! Components never use raw colors; they use tokens (`text`, `accent`, ...),
 //! so every theme works everywhere. A theme may give only a few seeds and
 //! have the rest grown from them ([`seed`]). [`Theme::check`] enforces that
@@ -20,9 +22,11 @@ pub mod install;
 pub mod manifest;
 pub mod motion;
 pub mod nvim;
+pub mod readability;
 pub mod render;
 pub mod safe;
 pub mod seed;
+pub mod spec;
 
 use render::Target;
 
@@ -64,8 +68,12 @@ pub const BUILTIN_PICTURES: [(&str, &[&str]); 10] = [
     ("lagoon", &["1-lagoon.jpg"]),
 ];
 
-/// The file every theme folder holds (ADR 0283).
+/// The file a theme folder held before `theme.toml` (ADR 0283); still
+/// read as it always was (ADR 0381).
 pub const COLORS_FILE: &str = "colors.toml";
+
+/// The one file a theme is written in (ADR 0381), docs/THEME-SPEC.md.
+pub use spec::THEME_FILE;
 
 /// WCAG 2.x AA minimum for normal text.
 pub const MIN_TEXT_CONTRAST: f64 = 4.5;
@@ -301,13 +309,18 @@ pub struct Theme {
     /// `colors.toml`, or its single `<name>.toml`.
     #[serde(skip)]
     pub source: Option<PathBuf>,
-    /// The `theme.json` it was read from, when it was (ADR 0354).
+    /// The `theme.json` it was read from, when it was (ADR 0354); for a
+    /// `theme.toml` with `[background]` or `[motion]`, those tables.
     #[serde(skip)]
     pub manifest: Option<Box<manifest::Manifest>>,
     /// Worn under Glass (ADR 0378): the surfaces see-through, so every
     /// word is checked on them over white and over black as well.
     #[serde(skip)]
     pub glass: bool,
+    /// What a `theme.toml` wrote (ADR 0381): which colours are the
+    /// author's, kept exactly, and which were grown.
+    #[serde(skip)]
+    pub spec: Option<Box<spec::Spec>>,
 }
 
 /// A theme's file as it is written: any role may be missing when `[seed]`
@@ -400,25 +413,10 @@ impl TryFrom<RawTheme> for Theme {
             source: None,
             manifest: None,
             glass: false,
+            spec: None,
         };
         if t.seed.is_some() {
-            let given = &r.colors;
-            let fixed = [
-                true,
-                given.surface.is_some(),
-                given.raised.is_some(),
-                given.border.is_some(),
-                given.text.is_some(),
-                given.subtext.is_some(),
-                given.muted.is_some(),
-                given.accent.is_some(),
-                given.accent_soft.is_some(),
-                given.turquoise.is_some(),
-                given.success.is_some(),
-                given.warning.is_some(),
-                given.danger.is_some(),
-            ];
-            settle(&mut t, fixed, !ansi_given, !ansi_given, false);
+            settle(&mut t, fixed_of(&r.colors), !ansi_given, !ansi_given, false);
         }
         Ok(t)
     }
@@ -476,41 +474,13 @@ pub fn drawn_contrast(t: &Theme, words: Rgb, ground: Rgb) -> f64 {
 }
 
 /// Every pair `simurvan theme check` holds to 4.5:1, as (words, ground,
-/// whether it is also drawn in a window, see [`drawn_contrast`]).
+/// whether it is also drawn in a window, see [`drawn_contrast`]), in
+/// [`readability::pairs`]' order (ADR 0381).
 fn contrast_pairs(t: &Theme) -> Vec<(Rgb, Rgb, bool)> {
-    let c = &t.colors;
-    let words = [
-        c.text,
-        c.subtext,
-        c.muted,
-        c.accent,
-        c.turquoise,
-        c.success,
-        c.warning,
-        c.danger,
-    ];
-    let mut out: Vec<(Rgb, Rgb, bool)> = Vec::new();
-    for (_, g, window) in grounds(t) {
-        out.extend(words.iter().map(|w| (*w, g, window)));
-        out.extend(
-            ANSI_TEXT_INDEXES
-                .iter()
-                .filter_map(|&i| t.terminal.ansi.get(i))
-                .map(|a| (*a, g, window)),
-        );
-    }
-    out.push((c.text, c.accent_soft, true));
-    out.extend(
-        crate::nvim::pairs(t)
-            .into_iter()
-            .map(|(_, f, b)| (f, b, true)),
-    );
-    out.extend(
-        crate::apps::pairs(t)
-            .into_iter()
-            .map(|(_, f, b)| (f, b, true)),
-    );
-    out
+    readability::pairs(t)
+        .into_iter()
+        .map(|p| (p.fg, p.bg, p.window))
+        .collect()
 }
 
 /// A pair's contrast as it is drawn: in a window, or whole on a ground
@@ -521,6 +491,26 @@ fn pair_contrast(t: &Theme, f: Rgb, b: Rgb, window: bool) -> f64 {
     } else {
         f.contrast(b)
     }
+}
+
+/// Which roles a theme's file wrote, in [`roles_mut`]' order, the base
+/// always: those never move when it is settled (ADR 0283, 0381).
+pub(crate) fn fixed_of(given: &seed::PartialColors) -> [bool; 13] {
+    [
+        true,
+        given.surface.is_some(),
+        given.raised.is_some(),
+        given.border.is_some(),
+        given.text.is_some(),
+        given.subtext.is_some(),
+        given.muted.is_some(),
+        given.accent.is_some(),
+        given.accent_soft.is_some(),
+        given.turquoise.is_some(),
+        given.success.is_some(),
+        given.warning.is_some(),
+        given.danger.is_some(),
+    ]
 }
 
 /// One colour a theme grown from seeds may still move (ADR 0283).
@@ -562,7 +552,13 @@ fn roles_mut(c: &mut Colors) -> [&mut Rgb; 13] {
 /// step never carry into the next and its hue stays; chroma drops only
 /// where sRGB cannot hold it at that lightness (review on #465). A
 /// theme grown from seeds steps from where it is, as before.
-fn settle(t: &mut Theme, fixed: [bool; 13], ansi_moves: bool, regrow: bool, anchored: bool) {
+pub(crate) fn settle(
+    t: &mut Theme,
+    fixed: [bool; 13],
+    ansi_moves: bool,
+    regrow: bool,
+    anchored: bool,
+) {
     // Only roles read as words or as a fill under words move: never the
     // surfaces the whole theme is stepped from.
     let role_slots: Vec<Slot> = (4..13).filter(|&i| !fixed[i]).map(Slot::Role).collect();
@@ -779,6 +775,21 @@ impl Theme {
                 ),
             });
         }
+        // The editor's own pairs (ADR 0235): every highlight group that
+        // draws text, on the background it is drawn on.
+        out.extend(crate::nvim::issues(self));
+        // Every other app's (ADR 0237): GTK, btop, bat, fzf, LazyGit, mpv.
+        out.extend(crate::apps::issues(self));
+        out.extend(self.rule_issues());
+        out
+    }
+
+    /// The rules other than the words' contrast (ADR 0378, 0381): the
+    /// focused border is seen, the variant matches the colours, the
+    /// picture's path can be written, the corners nest.
+    pub fn rule_issues(&self) -> Vec<Issue> {
+        let c = &self.colors;
+        let mut out = Vec::new();
         // The focused window's border is how it is told from the others
         // (WCAG 1.4.11, ADR 0378). The others' border is a hairline on
         // purpose and is not held to it: the focused one is what is found.
@@ -811,11 +822,6 @@ impl Theme {
                 ),
             });
         }
-        // The editor's own pairs (ADR 0235): every highlight group that
-        // draws text, on the background it is drawn on.
-        out.extend(crate::nvim::issues(self));
-        // Every other app's (ADR 0237): GTK, btop, bat, fzf, LazyGit, mpv.
-        out.extend(crate::apps::issues(self));
         if self.shape.radius_control > self.shape.radius_window {
             out.push(Issue {
                 message: format!("{}: radius_control is larger than radius_window", self.name),
@@ -929,9 +935,11 @@ pub fn is_builtin(name: &str) -> bool {
     BUILTIN.iter().any(|(n, _)| *n == name)
 }
 
-/// A theme folder: one holding `theme.json` or `colors.toml`.
+/// A theme folder: one holding `theme.toml`, `theme.json` or `colors.toml`.
 pub fn is_theme_folder(p: &Path) -> bool {
-    p.join(manifest::MANIFEST_FILE).is_file() || p.join(COLORS_FILE).is_file()
+    p.join(THEME_FILE).is_file()
+        || p.join(manifest::MANIFEST_FILE).is_file()
+        || p.join(COLORS_FILE).is_file()
 }
 
 /// The names of a person's own themes in `dir`, sorted (ADR 0252, 0283):
@@ -964,7 +972,12 @@ pub fn own_names_in(dir: &Path) -> Vec<String> {
 /// The most a theme's `colors.toml` or an override file may weigh.
 const MAX_FILE: u64 = 512 * 1024;
 
-fn read_small(path: &Path) -> Result<String, ThemeError> {
+/// A theme's own file, checked as every file of a theme is: a regular
+/// file, small, text.
+///
+/// # Errors
+/// It is not one, saying why.
+pub fn read_small(path: &Path) -> Result<String, ThemeError> {
     let shown = || path.display().to_string();
     let meta = std::fs::symlink_metadata(path).map_err(|e| ThemeError::Read {
         path: shown(),
@@ -1111,9 +1124,10 @@ pub fn read_pictures(folder: &Path) -> Result<Vec<String>, ThemeError> {
 }
 
 impl Theme {
-    /// A theme folder (ADR 0283): `colors.toml`, its pictures, its
-    /// `preview.png` and its `override/`. The folder's name is the
-    /// theme's: the `name` in `colors.toml` must be it.
+    /// A theme folder (ADR 0283): `theme.toml` (ADR 0381), else
+    /// `theme.json`, else `colors.toml`; its pictures, its `preview.png`
+    /// and its `override/`. The folder's name is the theme's: the `name`
+    /// in its file must be it.
     ///
     /// # Errors
     /// The folder cannot be read, or anything in it is not as it must be.
@@ -1125,7 +1139,15 @@ impl Theme {
             .unwrap_or_default()
             .to_owned();
         let json = folder.join(manifest::MANIFEST_FILE);
-        let (file, mut t) = if std::fs::symlink_metadata(&json).is_ok_and(|m| m.is_file()) {
+        let spec_file = folder.join(THEME_FILE);
+        let (file, mut t) = if std::fs::symlink_metadata(&spec_file).is_ok_and(|m| m.is_file()) {
+            let text = read_small(&spec_file)?;
+            let t = spec::parse(&text).map_err(|why| ThemeError::Read {
+                path: spec_file.display().to_string(),
+                why,
+            })?;
+            (spec_file, t)
+        } else if std::fs::symlink_metadata(&json).is_ok_and(|m| m.is_file()) {
             let text = read_small(&json)?;
             let errors = |e: Vec<manifest::FieldError>| ThemeError::Manifest {
                 path: json.display().to_string(),
@@ -1196,7 +1218,7 @@ impl Theme {
 /// Where a person's own theme is kept (ADR 0252, 0283, 0354).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OwnSource {
-    /// `<dir>/<name>/`, holding `theme.json` or `colors.toml`.
+    /// `<dir>/<name>/`, holding `theme.toml`, `theme.json` or `colors.toml`.
     Folder(PathBuf),
     /// `<dir>/<name>.toml`, a single file from before.
     File(PathBuf),
@@ -1257,18 +1279,40 @@ pub struct Resolved {
     /// Why the person's theme of a built-in's name was not used, when it
     /// was not: the built-in one is, never a broken desktop.
     pub own_error: Option<String>,
+    /// The person's theme is worn although it fails the check (ADR 0381):
+    /// its worst pair, to be shown ("Forest Night: muted on raised is
+    /// 3.9:1 in the terminal, needs 4.5:1").
+    pub notice: Option<String>,
 }
 
-/// A theme by name, in `$XDG_CONFIG_HOME/simurvan/themes` first.
+/// A theme by name, in `$XDG_CONFIG_HOME/simurvan/themes` first, worn even
+/// when it fails the check ([`resolve_in`]).
 pub fn resolve(name: &str) -> Option<Result<Resolved, ThemeError>> {
-    resolve_in(own_dir().as_deref(), name)
+    resolve_with(name, false)
 }
 
-/// A theme by name (ADR 0354): the person's own in `own` first, when it
-/// reads and passes every check; else the built-in one of that name (an
-/// earlier name too), with the reason the person's was not used. A broken
-/// theme of one's own that no built-in stands behind is an error.
+/// [`resolve`], strictly when `strict` (system.toml `theme.strict`,
+/// ADR 0381): a theme of one's own that fails the check is not worn.
+pub fn resolve_with(name: &str, strict: bool) -> Option<Result<Resolved, ThemeError>> {
+    resolve_in_with(own_dir().as_deref(), name, strict)
+}
+
+/// A theme by name (ADR 0354, 0381): the person's own in `own` first when
+/// it reads, worn even when it fails the check, with a notice naming its
+/// worst pair; else the built-in one of that name (an earlier name too).
 pub fn resolve_in(own: Option<&Path>, name: &str) -> Option<Result<Resolved, ThemeError>> {
+    resolve_in_with(own, name, false)
+}
+
+/// [`resolve_in`]; when `strict`, a theme of one's own that fails the
+/// check is not worn either: the built-in one of its name is, with the
+/// reason the person's was not used. A broken theme of one's own that no
+/// built-in stands behind is an error.
+pub fn resolve_in_with(
+    own: Option<&Path>,
+    name: &str,
+    strict: bool,
+) -> Option<Result<Resolved, ThemeError>> {
     let name = canonical(name);
     let mine = own.and_then(|d| own_in(d, name));
     let builtin_too = is_builtin(name);
@@ -1276,11 +1320,21 @@ pub fn resolve_in(own: Option<&Path>, name: &str) -> Option<Result<Resolved, The
         None => None,
         Some(Ok(t)) => {
             let issues = t.check();
-            if issues.is_empty() {
+            if issues.is_empty() || !strict {
+                let notice = (!issues.is_empty()).then(|| {
+                    readability::notice(&t).unwrap_or_else(|| {
+                        issues
+                            .iter()
+                            .map(|i| i.message.clone())
+                            .next()
+                            .unwrap_or_default()
+                    })
+                });
                 return Some(Ok(Resolved {
                     theme: t,
                     over_builtin: builtin_too,
                     own_error: None,
+                    notice,
                 }));
             }
             let text = issues
@@ -1310,6 +1364,7 @@ pub fn resolve_in(own: Option<&Path>, name: &str) -> Option<Result<Resolved, The
             theme,
             over_builtin: false,
             own_error: why,
+            notice: None,
         })
     })
 }
@@ -1324,10 +1379,13 @@ impl Theme {
         // the folder's pictures stay the theme's (a copy keeps them, the
         // Appearance page can still choose one), but none is its own.
         // A video's still is chosen the same way (ADR 0355).
+        // A theme.toml without [background] keeps its pictures (ADR 0381).
+        let background_written = self.spec.as_ref().is_none_or(|s| s.background_written);
         if let Some(
             manifest::Background::Still { path: None }
             | manifest::Background::Video { path: None, .. },
         ) = self.manifest.as_ref().map(|m| &m.background)
+            && background_written
         {
             return None;
         }

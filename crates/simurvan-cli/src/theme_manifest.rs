@@ -4,7 +4,7 @@
 use crate::appearance_panel::{self, Change, Choice};
 use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE, emit, write_atomic};
 use simurvan_theme::manifest::{self, MANIFEST_FILE};
-use simurvan_theme::{COLORS_FILE, Rgb, Theme, Variant, generate, install as data};
+use simurvan_theme::{COLORS_FILE, Rgb, THEME_FILE, Theme, Variant, generate, install as data};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -23,48 +23,80 @@ pub fn state_file() -> Option<PathBuf> {
     Some(state.join("simurvan").join("theme-error.json"))
 }
 
-/// Say, and keep for the shell, why one's own `name` gave way to the
-/// built-in one; with no reason, clear a note about `name`. The note is
-/// about the theme, so an earlier name is kept and cleared as its name
-/// now (review on #414). The warning is always said; only keeping it
-/// needs a state location.
-pub fn note_fallback(name: &str, why: Option<&str>) {
+/// Say, and keep for the shell, what is true of one's own `name` now: it
+/// gave way to the built-in one (`fallback`, ADR 0354), or it is worn
+/// although it fails the check (`notice`, ADR 0381); with neither, clear a
+/// note about `name`. The note is about the theme, so an earlier name is
+/// kept and cleared as its name now (review on #414). The warning is
+/// always said; only keeping it needs a state location. A note that is
+/// new is also shown on the desktop, once, as a notification.
+pub fn note(name: &str, fallback: Option<&str>, notice: Option<&str>) {
     let name = simurvan_theme::canonical(name);
-    if let Some(why) = why {
+    if let Some(why) = fallback {
         eprintln!("warning: your theme {name} is not used, the built-in {name} is:\n{why}");
+    } else if let Some(n) = notice {
+        eprintln!(
+            "warning: {n}; your theme is worn as you wrote it (`simurvan theme check {name}` says every pair, `--fix` mends them)"
+        );
     }
     let Some(path) = state_file() else {
         return;
     };
-    let Some(why) = why else {
-        let about_it = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-            .is_some_and(|v| v["theme"] == name);
-        if about_it {
-            let _ = std::fs::remove_file(&path);
+    let before = std::fs::read_to_string(&path).ok();
+    let (text, title, body) = match (fallback, notice) {
+        (Some(why), _) => (
+            serde_json::json!({
+                "theme": name,
+                "using": "built-in",
+                "error": why,
+                "check": format!("simurvan theme check {name}"),
+            }),
+            format!("Your theme {name} is not worn"),
+            format!("The built-in {name} is. simurvan theme check {name} says why."),
+        ),
+        (None, Some(n)) => (
+            serde_json::json!({
+                "theme": name,
+                "using": "yours",
+                "notice": n,
+                "check": format!("simurvan theme check {name}"),
+            }),
+            "Theme hard to read in places".to_owned(),
+            format!("{n}. simurvan theme check --fix {name} mends it."),
+        ),
+        (None, None) => {
+            let about_it = before
+                .as_deref()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok())
+                .is_some_and(|v| v["theme"] == name);
+            if about_it {
+                let _ = std::fs::remove_file(&path);
+            }
+            return;
         }
-        return;
     };
-    let text = serde_json::json!({
-        "theme": name,
-        "using": "built-in",
-        "error": why,
-        "check": format!("simurvan theme check {name}"),
-    })
-    .to_string()
-        + "\n";
+    let text = text.to_string() + "\n";
+    if before.as_deref() == Some(text.as_str()) {
+        return;
+    }
     if let Some(dir) = path.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
     if let Err(e) = write_atomic(&path, text.as_bytes(), false) {
         eprintln!("warning: {}: {e}", path.display());
     }
+    // Shown once, on the desktop the person is at; the shell is the
+    // notification service. Never waited on: a login is not held up.
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        let _ = Command::new("notify-send")
+            .args(["-a", "Simurvan", &title, &body])
+            .spawn();
+    }
 }
 
 /// `simurvan theme set <name>`: kept as the Appearance choice and worn now.
 pub fn set(name: &str, apply: &dyn Fn(&str, &Choice) -> ExitCode) -> ExitCode {
-    match simurvan_theme::resolve(name) {
+    match simurvan_theme::resolve_with(name, crate::theme_spec::strict()) {
         Some(Ok(_)) => {}
         Some(Err(e)) => {
             eprintln!("error: theme {name} is broken: {e}");
@@ -157,8 +189,16 @@ pub fn new_grown(
         }
         t.clone_into(&mut m.display_name);
     }
-    if let Err(e) = m.to_theme() {
-        return fail(EXIT_FAILED, manifest::joined(&e));
+    // Grown and checked: a theme made here always reads (ADR 0381).
+    match m.to_theme() {
+        Err(e) => return fail(EXIT_FAILED, manifest::joined(&e)),
+        Ok(t) => {
+            let issues = t.check();
+            if !issues.is_empty() {
+                let text: Vec<String> = issues.into_iter().map(|i| i.message).collect();
+                return fail(EXIT_FAILED, text.join("\n"));
+            }
+        }
     }
     let dir = match own_dir() {
         Ok(d) => d,
@@ -184,6 +224,14 @@ pub fn new_grown(
 
 /// The name a theme folder gives itself, read before anything is copied.
 fn name_in(src: &Path) -> Result<String, String> {
+    let spec_file = src.join(THEME_FILE);
+    if spec_file.is_file() {
+        let text = std::fs::read_to_string(&spec_file)
+            .map_err(|e| format!("{}: {e}", spec_file.display()))?;
+        return simurvan_theme::spec::parse(&text)
+            .map(|t| t.name)
+            .map_err(|e| format!("{}: {e}", spec_file.display()));
+    }
     let json = src.join(MANIFEST_FILE);
     if json.is_file() {
         let text =
@@ -335,11 +383,20 @@ pub fn install(source: &str) -> ExitCode {
         if t.name != name {
             return Err(format!("the copy names itself {}, not {name}", t.name));
         }
+        // One that does not read everywhere is installed and said, and
+        // worn with its notice (ADR 0381); refused when system.toml's
+        // `theme.strict` is on.
         let issues: Vec<String> = t.check().into_iter().map(|i| i.message).collect();
         if issues.is_empty() {
             Ok(())
-        } else {
+        } else if crate::theme_spec::strict() {
             Err(issues.join("\n"))
+        } else {
+            eprintln!(
+                "warning: {}; `simurvan theme check {name}` says every pair",
+                simurvan_theme::readability::notice(&t).unwrap_or_else(|| issues.join("\n"))
+            );
+            Ok(())
         }
     });
     let target = match copied {

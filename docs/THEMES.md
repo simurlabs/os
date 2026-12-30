@@ -1,9 +1,28 @@
 # Themes: make your own, and share it
 
 A Simurvan theme is a folder. One small file of colours in it,
-`colors.toml`, colours the shell, the windows' frames, the lock screen,
+`theme.toml`, colours the shell, the windows' frames, the lock screen,
 the terminal, the editor and the other apps. Its pictures sit beside it.
-Nothing in a theme runs: it is data. (ADR 0252, ADR 0283.)
+Nothing in a theme runs: it is data. (ADR 0252, ADR 0283, ADR 0381.)
+
+Every key `theme.toml` takes, and the promise that a theme written today
+keeps reading the same, are in [THEME-SPEC.md](THEME-SPEC.md). A name and
+three colours are a whole theme:
+
+```toml
+name = "forest-night"
+
+[seed]
+base   = "#141A17"
+text   = "#E6EEE8"
+accent = "#7FD1A0"
+```
+
+`colors.toml` and `theme.json` from before still read as they did;
+`simurvan theme migrate <name>` writes either as `theme.toml`, proven to
+colour every app the same. The rest of this page shows `colors.toml`,
+whose `[seed]`, `[colors]`, `[shape]` and `[terminal]` are the same in
+`theme.toml`.
 
 ## A theme in five minutes
 
@@ -79,10 +98,15 @@ A theme with no `[seed]` names every role in `[colors]`, `variant` and
 simurvan theme check forest
 ```
 
-`ok` means it can be kept. Anything else names the colour pair that is too
-hard to read and by how much, or the line that is not right. The Themes
-room leaves out a theme that does not pass, so a theme you can pick always
-reads well. `simurvan theme check ~/.config/simurvan/themes/forest` checks
+`ok` means it reads everywhere (`ok, high readability` when your text
+reads at 7:1). Anything else names each colour pair that is too hard to
+read, the app it is drawn in, by how much, and the nearest colour, in
+lightness only, that reads (`fix: colors.muted #4A524D -> #87908B`).
+`simurvan theme check --fix forest` writes those colours into your
+`theme.toml`, keeping your comments. A theme of yours that does not pass
+is still worn as you wrote it, with a notice naming its worst pair;
+`strict = true` under `[theme]` in system.toml wears the built-in theme
+of its name instead (ADR 0381). `simurvan theme check ~/.config/simurvan/themes/forest` checks
 a folder wherever it is.
 
 ## The folder
@@ -210,8 +234,9 @@ A theme folder may hold `theme.json` beside, or instead of, `colors.toml`
 - `schema` is 1; `version` is `MAJOR.MINOR.PATCH`; `display_name` and
   `author` are plain words.
 - `seed` grows every role (as `[seed]` does); `colors` writes any of the
-  thirteen roles by hand, kept exactly. Text must read at 7:1 and the
-  accent at 4.5:1 on every ground, besides every check below.
+  thirteen roles by hand, kept exactly. Text grown from its seed is lifted
+  toward 7:1; every word must read at 4.5:1, as in every theme, and text
+  at 7:1 earns the high-readability badge (ADR 0381).
 - `background.kind` is `still` (an optional `path`,
   `wallpapers/<n>-<name>.jpg` in the folder; without it, the base colour)
   or `shader`: one of Simurvan's own, `lajvard-night` (params `speed`
@@ -310,9 +335,9 @@ change, and every login); with several people, the last one wins.
 
 A folder of yours with a built-in's name (`~/.config/simurvan/themes/night/`)
 is worn in its place; `simurvan theme list` shows it as "yours, over
-Night". If it does not read or fails a check, the built-in Night is worn,
-and the reason is said and kept in
-`~/.local/state/simurvan/theme-error.json`. `simurvan theme check night`
+Night". If it does not read, the built-in Night is worn, and the reason is
+said and kept in `~/.local/state/simurvan/theme-error.json`; if it reads
+but fails the check, yours is worn with a notice (ADR 0381). `simurvan theme check night`
 checks yours as it is.
 
 ### Grow, install, remove
@@ -321,7 +346,7 @@ checks yours as it is.
   picture.jpg`, `--variant light`) writes a checked `theme.json`.
 - `simurvan theme install <folder>` or `simurvan theme install
   https://example.org/you/forest.git` copies a theme after checking every
-  file: only `theme.json`, `colors.toml`, `preview.png`, `README.md`,
+  file: only `theme.toml`, `theme.json`, `colors.toml`, `preview.png`, `README.md`,
   `LICENSE`, `wallpapers/<n>-<name>.jpg`, `override/` data files and its
   films (`intro.*`, `loop.*`, `backgrounds/intros|loops/<stem>.*`, any the
   manifest names: `.mp4`, `.webm` or `.mkv`, really that kind of file, at

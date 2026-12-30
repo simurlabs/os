@@ -99,11 +99,18 @@ boot with internet; until then `MOD+B` shows a notification.
 
 ## Themes and motion (ADR 0354)
 
-- Your themes: `~/.config/simurvan/themes/<name>/` (`theme.json` or
-  `colors.toml`, see docs/THEMES.md). A folder with a built-in theme's
-  name is worn in its place; when it is broken the built-in one is worn
-  and the reason is kept in `~/.local/state/simurvan/theme-error.json`
-  (`theme`, `using`, `error`, `check`).
+- Your themes: `~/.config/simurvan/themes/<name>/` (`theme.toml`, the
+  contract in docs/THEME-SPEC.md; `theme.json` or `colors.toml` from
+  before still read). A folder with a built-in theme's name is worn in its
+  place; when it does not read the built-in one is worn and the reason is
+  kept in `~/.local/state/simurvan/theme-error.json` (`theme`, `using`,
+  `error`, `check`).
+- `[theme] strict` (ADR 0381, default `false`): a theme of your own that
+  reads but fails `simurvan theme check` is worn as you wrote it, and its
+  worst pair is said and kept in `theme-error.json` (`"using": "yours"`,
+  `notice`) and shown once as a notification. `strict = true` wears the
+  built-in theme of its name instead (or refuses one with no built-in
+  behind it), as before.
 - Reserved: `~/.config/simurvan/plugins/<id>/` (ADR 0355, not read yet).
 - A theme's `motion` block sets the moving wallpaper's defaults: `fps`
   (15), `scale` (0.5), `battery_fps` (5), `battery_scale` (⅓),

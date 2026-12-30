@@ -1294,14 +1294,20 @@ fn theme_new_starts_an_own_theme_the_room_lists() {
 
     let o = simurvan_in(config, &["theme", "check", "forest-night"]);
     assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stdout));
-    assert_eq!(String::from_utf8_lossy(&o.stdout), "forest-night: ok\n");
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout),
+        "forest-night: ok, high readability\n"
+    );
     let o = simurvan_in(config, &["theme", "check", file.to_str().unwrap()]);
     assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
     // ADR 0283: the folder checks too, as a pull request's would.
     let folder = file.parent().unwrap().to_str().unwrap().to_owned();
     let o = simurvan_in(config, &["theme", "check", &folder]);
     assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
-    assert_eq!(String::from_utf8_lossy(&o.stdout), "forest-night: ok\n");
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout),
+        "forest-night: ok, high readability\n"
+    );
     let o = simurvan_in(
         config,
         &["theme", "render", "quickshell", "--theme", "forest-night"],
@@ -1312,7 +1318,8 @@ fn theme_new_starts_an_own_theme_the_room_lists() {
 
 /// ADR 0252: never over a file that is there, never a built-in's earlier
 /// name (ADR 0354: its own name is allowed and wears over it), and a theme
-/// that fails its checks is left out of the room's list.
+/// that fails its checks is offered with its notice (ADR 0381), or left out
+/// of the room's list when system.toml's theme.strict is on.
 #[test]
 fn theme_new_refuses_a_taken_name_and_the_room_leaves_out_a_failing_theme() {
     let home = tempfile::tempdir().unwrap();
@@ -1358,6 +1365,24 @@ fn theme_new_refuses_a_taken_name_and_the_room_leaves_out_a_failing_theme() {
     let o = simurvan_in(config, &["theme", "list", "--json"]);
     assert_eq!(code(&o), 0);
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    let mine = v
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["name"] == "mine")
+        .expect("offered with its notice");
+    assert!(
+        mine["notice"].as_str().unwrap().contains("muted on"),
+        "{mine}"
+    );
+    std::fs::write(
+        config.join("simurvan/system.toml"),
+        "schema_version = 1\n[theme]\nstrict = true\n",
+    )
+    .unwrap();
+    let o = simurvan_in(config, &["theme", "list", "--json"]);
+    assert_eq!(code(&o), 0);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
     assert!(v.as_array().unwrap().iter().all(|t| t["name"] != "mine"));
     assert!(String::from_utf8_lossy(&o.stderr).contains("warning: mine"));
 }
@@ -1381,7 +1406,10 @@ fn theme_new_copies_a_theme_with_words_over_several_lines() {
     let o = simurvan_in(config, &["theme", "new", "second", "--from", "first"]);
     assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
     let o = simurvan_in(config, &["theme", "check", "second"]);
-    assert_eq!(String::from_utf8_lossy(&o.stdout), "second: ok\n");
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout),
+        "second: ok, high readability\n"
+    );
     let o = simurvan_in(config, &["theme", "list", "--json"]);
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
     let second = v
@@ -1476,7 +1504,10 @@ fn theme_new_keeps_the_picture_and_a_theme_of_seeds_works() {
         )
         .unwrap();
     let o = simurvan_in(config, &["theme", "check", "grove"]);
-    assert_eq!(String::from_utf8_lossy(&o.stdout), "grove: ok\n");
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout),
+        "grove: ok, high readability\n"
+    );
     // ADR 0357: before a still is made, the lock screen shows the picture;
     // once it is, the person's still, and the still made for this theme is
     // its picture.

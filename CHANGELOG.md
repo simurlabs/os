@@ -5,6 +5,13 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (themes: one file, theme.toml, and one readability bar; ADR 0381)
+- A theme is one file, `theme.toml`, and a name and three colours are a whole theme; every key and what it colours is in docs/THEME-SPEC.md, which promises a theme written today keeps reading the same.
+- `simurvan theme check` says, for each colour pair that is hard to read, where it is drawn, its contrast and the nearest colour that reads; `--fix` writes those colours into your `theme.toml`, keeping your comments.
+- A theme of your own that is hard to read in places is worn as you wrote it, with a notice naming the worst pair, instead of being swapped for a built-in; `strict = true` under `[theme]` in system.toml keeps the old behaviour.
+- One bar for every theme: words at 4.5:1. Text at 7:1 earns "high readability" and is no longer required of `theme.json` themes.
+- `colors.toml` and `theme.json` still work; `simurvan theme migrate <name>` writes either as `theme.toml`, and only once every app's colours are proven the same.
+
 ### Fixed (contrast after the Appearance choices; ADR 0378)
 - An accent chosen on the Appearance page always reads on the theme it is worn with, a theme of your own included: where a preset is too light or too dark for that theme, its lightness is moved until it reads, and its colour stays. Saffron on a pale cream theme was 2.93:1; it is now a darker saffron that reads.
 - With Glass on, the bar, the menu, the panels and the notifications are a little less see-through (85 % on a dark theme, 93 % on a light one), so words on them read over a white window or a bright picture. The quietest words (hints, times) and a few colours are a touch lighter on a dark theme, or darker on a light one, only while Glass is on, so the editor's warnings and errors and every app's words read too through a see-through window.
