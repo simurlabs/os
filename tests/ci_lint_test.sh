@@ -87,6 +87,26 @@ cd "$1" && for f in tests/*_test.sh; do
     done
 done' _ "$ROOT"
 
+# A file that changes the machine itself (installs with pacman -U, edits
+# /etc) would change it under every file beside it in the pool, and under
+# those after it: it must run alone, last (Graphite on #467).
+# shellcheck disable=SC2016 # the child's own $1 and $f
+check "every test that installs into the system or edits /etc is exclusive" bash -c '
+cd "$1" || exit 1
+bad=0
+for f in $(grep -lE "^\s*((check|ok|expect) \"[^\"]*\"\s+)?(sudo\s+)?pacman\s+-U\b|^\s*sed -i\S*( -E)? .* /etc/" tests/*_test.sh); do
+    head -n 40 "$f" | grep -qx "# simurvan:exclusive" || { echo "$f changes the system but is not # simurvan:exclusive"; bad=1; }
+done
+exit "$bad"' _ "$ROOT"
+
+# package_test.sh installs the package into the container: it runs alone,
+# after every other file of its shard (Graphite on #467).
+# shellcheck disable=SC2016 # the child's own $1 and $k
+check "package_test.sh is exclusive, so it runs last in its Arch shard" bash -c '
+cd "$1" && grep -qx "# simurvan:exclusive" tests/package_test.sh &&
+for k in 1 2 3 4; do bash tests/run --list --lane arch --shard "$k/4"; echo; done |
+    awk -v RS= "/tests\/package_test.sh/ { n = split(\$0, f, \"\\n\"); exit f[n] != \"tests/package_test.sh\" }"' _ "$ROOT"
+
 check "every job that runs steps sets timeout-minutes (RX-CI-12)" python3 - "$ROOT" <<'PY'
 import glob, os, sys, yaml
 os.chdir(sys.argv[1])
