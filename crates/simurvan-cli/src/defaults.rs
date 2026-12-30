@@ -17,11 +17,11 @@
 //! MIME type of the kind (not just one), keeps every other line of the
 //! file, and replaces the file in one rename.
 
+use crate::write_text;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
 use std::fmt::Write as _;
-use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -1113,39 +1113,6 @@ fn terminal_first(ini: &Ini, id: &str) -> String {
     Ini { lines }.text()
 }
 
-/// Replaces `path` with `text` in one rename: the new file is written
-/// beside it (beside the file its links end at, however many, so links
-/// kept in someone's dotfiles stay links), flushed, given the old file's
-/// mode, and renamed over it.
-pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
-    let target = crate::follow_symlinks(path)?;
-    let dir = target.parent().unwrap_or(Path::new("/"));
-    std::fs::create_dir_all(dir)?;
-    let mode = std::fs::metadata(&target).map_or(0o644, |m| m.permissions().mode() & 0o7777);
-    let name = target
-        .file_name()
-        .map_or_else(|| "defaults".into(), |n| n.to_string_lossy().into_owned());
-    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
-    let written = (|| {
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&tmp)?;
-        f.write_all(text.as_bytes())?;
-        f.set_permissions(std::fs::Permissions::from_mode(mode))?;
-        f.sync_all()?;
-        std::fs::rename(&tmp, &target)?;
-        if let Ok(d) = std::fs::File::open(dir) {
-            let _ = d.sync_all();
-        }
-        Ok(())
-    })();
-    if written.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    written
-}
-
 /// The words of an Exec line, its quoting read (XDG desktop entry spec):
 /// a double-quoted word keeps its spaces, and `\"`, `` \` ``, `\$` and
 /// `\\` inside it are those characters.
@@ -1493,7 +1460,7 @@ pub fn set_cmd(kind_id: &str, id: &str) -> ExitCode {
         }
     };
     for (path, text) in &plan {
-        if let Err(e) = write_atomic(path, text) {
+        if let Err(e) = write_text(path, text) {
             crate::tell(&format!("error: could not write {}: {e}\n", path.display()));
             return ExitCode::from(crate::EXIT_IO);
         }
@@ -1571,7 +1538,7 @@ mod tests {
         }
         fn set(&self, kind: &str, id: &str) {
             for (p, t) in plan_set(&self.env, kind, id).unwrap() {
-                write_atomic(&p, &t).unwrap();
+                write_text(&p, &t).unwrap();
             }
         }
     }

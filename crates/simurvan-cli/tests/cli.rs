@@ -1682,3 +1682,83 @@ fn update_with_a_channel_checks_its_settings_before_it_switches() {
         2
     );
 }
+
+/// `theme apply` in a home of its own under `t`, with only `path` to find
+/// programs in and no greeter helper.
+fn theme_apply_in(t: &std::path::Path, path: &std::path::Path, hyprland: bool) -> Output {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_simurvan"));
+    c.args(["theme", "apply", "--theme", "lapis"])
+        .env("HOME", t)
+        .env("XDG_CONFIG_HOME", t.join(".config"))
+        .env("XDG_DATA_HOME", t.join(".local/share"))
+        .env("XDG_STATE_HOME", t.join(".local/state"))
+        .env("XDG_RUNTIME_DIR", t.join("run"))
+        .env("SIMURVAN_PKEXEC", t.join("no-pkexec"))
+        .env("PATH", path)
+        .env_remove("SUDO_USER")
+        .env_remove("HYPRLAND_INSTANCE_SIGNATURE");
+    if hyprland {
+        c.env("HYPRLAND_INSTANCE_SIGNATURE", "test");
+    }
+    c.output().expect("run")
+}
+
+/// ADR 0380 (audit TH-7): when `theme apply` writes Hyprland's theme file,
+/// the running Hyprland is handed the same text with `hyprctl eval`.
+#[test]
+fn theme_apply_tells_a_running_hyprland() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let t = tempfile::tempdir().expect("tmp");
+    let bin = t.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("bin");
+    let seen = t.path().join("hyprctl-args");
+    let hyprctl = bin.join("hyprctl");
+    std::fs::write(
+        &hyprctl,
+        format!("#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\n", seen.display()),
+    )
+    .expect("hyprctl");
+    std::fs::set_permissions(&hyprctl, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    let o = theme_apply_in(t.path(), &bin, true);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let file = std::fs::read_to_string(t.path().join(".config/hypr/simurvan-theme.lua"))
+        .expect("theme file");
+    let args = std::fs::read_to_string(&seen).expect("hyprctl was run");
+    assert_eq!(args, format!("eval\n{file}\n"));
+
+    // Nothing changed: nothing written, Hyprland not asked again.
+    std::fs::remove_file(&seen).expect("rm");
+    assert_eq!(code(&theme_apply_in(t.path(), &bin, true)), 0);
+    assert!(!seen.exists());
+}
+
+/// Without a Hyprland (a TTY, before the desktop) or with one that does
+/// not answer, the theme is applied and nothing is said about it.
+#[test]
+fn theme_apply_without_hyprland_is_quiet() {
+    use std::os::unix::fs::PermissionsExt as _;
+    for hyprland in [false, true] {
+        let t = tempfile::tempdir().expect("tmp");
+        let bin = t.path().join("bin");
+        std::fs::create_dir_all(&bin).expect("bin");
+        if hyprland {
+            // A Hyprland that is gone: hyprctl fails.
+            let hyprctl = bin.join("hyprctl");
+            std::fs::write(
+                &hyprctl,
+                "#!/bin/sh\necho 'HYPRLAND_INSTANCE_SIGNATURE invalid' >&2\nexit 1\n",
+            )
+            .expect("hyprctl");
+            std::fs::set_permissions(&hyprctl, std::fs::Permissions::from_mode(0o755))
+                .expect("mode");
+        }
+        let o = theme_apply_in(t.path(), &bin, hyprland);
+        assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+        assert!(
+            !String::from_utf8_lossy(&o.stderr).contains("hyprctl"),
+            "{}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        assert!(t.path().join(".config/hypr/simurvan-theme.lua").is_file());
+    }
+}

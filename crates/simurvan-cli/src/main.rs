@@ -2550,8 +2550,20 @@ fn theme_still_cmd(theme: Option<&str>, quiet: bool) -> ExitCode {
 }
 
 fn theme_apply_cmd(theme: Option<&str>, force: bool) -> ExitCode {
+    // A theme that cannot be worn writes nothing, not even the lock
+    // (audit RX-CL-5): `load_theme` says why below.
+    let wearable = theme.is_none_or(|n| matches!(simurvan_theme::resolve(n), Some(Ok(_))));
+    let _held = if wearable {
+        match hold_theme_apply() {
+            Ok(f) => Some(f),
+            Err(code) => return code,
+        }
+    } else {
+        None
+    };
     // The Appearance page's choice (ADR 0195) dresses any theme; with no
     // theme given, the page's theme wins over system.toml's once it is used.
+    // Read under the lock, so the newest choice is the one applied.
     let page = appearance_panel::configured();
     let name = match theme {
         Some(name) => name.to_owned(),
@@ -2586,12 +2598,45 @@ fn worn_theme(wanted: Option<&str>, say: bool) -> Result<String, ExitCode> {
 /// Apply an Appearance choice whose theme for now is `wanted`, on the
 /// theme [`worn_theme`] chooses.
 fn apply_choice(wanted: &str, choice: &appearance_panel::Choice) -> ExitCode {
+    let _held = match hold_theme_apply() {
+        Ok(f) => f,
+        Err(code) => return code,
+    };
+    // Under the lock the newest request wins (ADR 0380): a choice kept
+    // while this waited for another apply (Settings and By hour at the
+    // same minute) is the one applied, never the one read before.
+    let newest = appearance_panel::configured();
+    let (wanted, choice) = newest
+        .as_ref()
+        .map_or((wanted, choice), |(n, c)| (n.as_str(), c));
     match worn_theme(Some(wanted), true) {
         Ok(name) => theme_apply_named(&name, Some(choice), false),
         Err(code) => code,
     }
 }
 
+/// Hold the theme apply lock (ADR 0380, audit TH-3) until the file is
+/// dropped: every apply holds it for all it writes, so two never mix
+/// their files or their record.
+fn hold_theme_apply() -> Result<std::fs::File, ExitCode> {
+    let env = |k| std::env::var_os(k).map(PathBuf::from);
+    let Some(dirs) = theme_apply::dirs(
+        env("XDG_CONFIG_HOME"),
+        env("XDG_DATA_HOME"),
+        env("XDG_STATE_HOME"),
+        env("HOME"),
+    ) else {
+        eprintln!("error: cannot find the config and state locations; set $HOME");
+        return Err(ExitCode::from(EXIT_IO));
+    };
+    theme_apply::hold(&dirs.state, theme_apply::LOCK_WAIT).map_err(|e| {
+        eprintln!("error: the theme was not applied: {e}");
+        ExitCode::from(EXIT_IO)
+    })
+}
+
+/// Apply `name`, dressed with `choice`. The caller holds the lock
+/// ([`hold_theme_apply`]).
 fn theme_apply_named(
     name: &str,
     choice: Option<&appearance_panel::Choice>,
@@ -2662,6 +2707,15 @@ fn theme_apply_named(
     apps_follow(&t, &dirs, &report, &name);
     // ADR 0358: the login screen wears this accent from the next start.
     publish_greeter_accent(t.colors.accent);
+    // ADR 0380 (audit TH-7): the running Hyprland takes the new border
+    // and rounding now, whether or not its watcher sees the file.
+    if written(&dirs, &report, simurvan_theme::render::Target::Hyprland)
+        && let Some((_, text)) = texts
+            .iter()
+            .find(|(t, _)| *t == simurvan_theme::render::Target::Hyprland)
+    {
+        hyprland_live(text);
+    }
     // ADR 0235: the Neovim already running draws the new colours.
     let nvim_written = written(&dirs, &report, simurvan_theme::render::Target::Nvim);
     if nvim_written
@@ -2687,6 +2741,19 @@ fn theme_apply_named(
     } else {
         ExitCode::from(EXIT_IO)
     }
+}
+
+/// Hand the theme's Hyprland file to the running Hyprland with `hyprctl
+/// eval`, as the Appearance page hands it the gaps and Glass (ADR 0380).
+/// Without a Hyprland (a TTY, a test, before the desktop starts) nothing
+/// is tried, and a Hyprland that does not answer is not an error: the
+/// file is written, and the next start reads it.
+fn hyprland_live(text: &str) {
+    use simurvan_system::Exec as _;
+    if std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE").is_none_or(|s| s.is_empty()) {
+        return;
+    }
+    let _ = simurvan_system::Bounded(machine::HYPRCTL_LIMIT).output("hyprctl", &["eval", text]);
 }
 
 /// `simurvan theme greeter-accent` (ADR 0358): the record for `accent`,
@@ -3384,7 +3451,7 @@ fn menu(c: MenuCmd) -> ExitCode {
         return emit(&text).map_or_else(|c| c, |()| ExitCode::SUCCESS);
     }
     // Written whole or not at all (the menu reads it while it is written).
-    match keyboard_panel::write_atomic(&path, &text) {
+    match write_text(&path, &text) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("simurvan menu keys: {}: {e}", path.display());
@@ -3689,6 +3756,12 @@ fn write_atomic(path: &Path, bytes: &[u8], backup: bool) -> std::io::Result<Opti
         );
     }
     Ok(backup)
+}
+
+/// [`write_atomic`] for text, without a backup: the one way every panel
+/// writes its file (audit TH-4).
+pub(crate) fn write_text(path: &Path, text: &str) -> std::io::Result<()> {
+    write_atomic(path, text.as_bytes(), false).map(|_| ())
 }
 
 /// Removes temp files an earlier write of `path` left behind when it was
@@ -4092,6 +4165,57 @@ mod write_atomic_tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(names, ["a.conf"]);
+    }
+
+    /// ADR 0380 (audit TH-4): every panel's file goes through the one
+    /// write. A dotfile manager's link stays a link; its target is written.
+    #[test]
+    fn write_text_writes_through_a_dotfile_link() {
+        let d = tempfile::tempdir().unwrap();
+        let repo = d.path().join("dotfiles/look.lua");
+        std::fs::create_dir_all(repo.parent().unwrap()).unwrap();
+        std::fs::write(&repo, "old\n").unwrap();
+        let link = d.path().join("look.lua");
+        std::os::unix::fs::symlink(&repo, &link).unwrap();
+        super::write_text(&link, "new\n").unwrap();
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(std::fs::read_to_string(&repo).unwrap(), "new\n");
+    }
+
+    /// The panels' old copies wrote a fixed `<name>.tmp` beside the file:
+    /// a file of that name was lost, and two writers shared one temp file.
+    /// Now each write has its own hidden temp name and leaves nothing.
+    #[test]
+    fn write_text_never_uses_a_fixed_temp_name() {
+        let d = tempfile::tempdir().unwrap();
+        let f = d.path().join("look.lua");
+        let theirs = d.path().join("look.tmp");
+        std::fs::write(&theirs, "someone's\n").unwrap();
+        let writers: Vec<_> = (0..8)
+            .map(|n| {
+                let f = f.clone();
+                std::thread::spawn(move || super::write_text(&f, &format!("{n}\n").repeat(4096)))
+            })
+            .collect();
+        for w in writers {
+            w.join().unwrap().unwrap();
+        }
+        // One writer's whole text, never a mix.
+        let text = std::fs::read_to_string(&f).unwrap();
+        let first = text.lines().next().unwrap();
+        assert!(text.lines().all(|l| l == first) && text.lines().count() == 4096);
+        assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "someone's\n");
+        let mut names: Vec<_> = std::fs::read_dir(d.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["look.lua", "look.tmp"]);
     }
 }
 

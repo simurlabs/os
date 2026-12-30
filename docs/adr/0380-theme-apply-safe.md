@@ -1,0 +1,71 @@
+# ADR 0380: A theme apply is one at a time, every file is written one way, and Hyprland is told
+
+- Status: proposed
+- Date: 2026-12-30
+- Builds on: ADR 0080 (`theme apply` and its record), ADR 0148 (links that are followed), ADR 0195 (the Appearance page), ADR 0235 (Neovim told)
+- Changes: `crates/simurvan-cli/src/theme_apply.rs`, `crates/simurvan-cli/src/main.rs`, `crates/simurvan-cli/src/{appearance_panel,defaults,font_panel,keyboard_panel,layouts,monitor_panel,pointer_panel}.rs`, `docs/CLI.md`
+
+## Context
+
+The themes review (audit TH-3, TH-4, TH-7) found three gaps at the edges
+of `theme apply`:
+
+- **Two applies at once mix two themes.** Each file is written whole, but
+  nothing kept a second apply out while the first was writing. Settings
+  and By hour at the same minute could leave the terminals in one theme
+  and the rest in another; the record, written last, then said every
+  file was the newer theme, so the mixed file was never read again.
+- **Four weaker copies of the atomic write.** The keyboard, monitor, font
+  and defaults panels (and through them Appearance, the pointer and the
+  layouts) each had their own: a fixed `<name>.tmp` beside the file, no
+  fsync, and a dotfile manager's link replaced by a plain file. Only one
+  of them followed links.
+- **Hyprland was not told.** The border colour and rounding reached the
+  running desktop only if Hyprland's watcher noticed the theme file,
+  which is pulled in with `require`, not the main config.
+
+## Decision
+
+1. **One apply at a time.** Every apply (`theme apply`, an Appearance
+   change, By hour's minute, `theme set`, `theme remove`) holds an
+   `flock` on `$XDG_STATE_HOME/simurvan/theme-apply.lock` for all it
+   writes: the files, the record, GSettings, the greeter's accent and the
+   running programs it tells. One that finds it held waits, up to ten
+   seconds, then fails without writing anything. The kernel lets go when
+   the process ends, so the login's `timeout` cannot leave it held.
+2. **The newest request wins.** An Appearance-driven apply reads the
+   page's choice again once it holds the lock, so a choice kept while it
+   waited is the one worn, never the one read before. An explicit
+   `--theme` is applied as asked.
+3. **One atomic write.** Every panel writes through `write_text`, the
+   text form of the write `theme apply` already used: a hidden temp name
+   of its own beside the file (`O_EXCL`), the file and the directory
+   synced, the old file's mode kept, and a link written through to its
+   target, so the link stays (ADR 0148's rule for links in shared
+   directories still holds). The four copies are gone.
+4. **Hyprland is told.** When an apply writes Hyprland's theme file, the
+   same text is handed to the running Hyprland with `hyprctl eval`, as
+   the Appearance page does for the gaps and Glass. With no Hyprland (no
+   `HYPRLAND_INSTANCE_SIGNATURE`: a TTY, a test, before the desktop) it
+   is not tried, and a Hyprland that does not answer is not an error.
+
+## Consequences
+
+- The files and the record are always one theme's; the record can no
+  longer pin a file from another apply.
+- A dotfile repo's `look.lua`, `input.lua` or `monitors.lua` stays a link
+  after a change in Settings; a file named `<name>.tmp` beside one is no
+  longer touched.
+- Border colour and rounding change at once on a theme switch, even while
+  `desktop-reload` holds the watcher off.
+- An apply that is stuck for ten seconds makes the next one fail with a
+  message; none is stuck in use, since every step it waits on is bounded.
+- Tests: `two_applies_at_once_never_mix_their_files` and
+  `an_apply_that_cannot_hold_the_lock_fails` (`theme_apply.rs`);
+  `write_text_writes_through_a_dotfile_link` and
+  `write_text_never_uses_a_fixed_temp_name` (`main.rs`); the CLI tests
+  `theme_apply_tells_a_running_hyprland` and
+  `theme_apply_without_hyprland_is_quiet`. Hyprland's own reaction to the
+  eval is not tested here: it needs a running desktop.
+- Rolling back is reverting this change; the lock file left in the state
+  directory is harmless and can be removed.

@@ -14,7 +14,7 @@
 //! `monitors apply` leaves it alone (audit UI-2).
 
 use crate::machine::{HYPRCTL_LIMIT, HyprMonitor, STEPS, show, valid};
-use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE};
+use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE, write_text};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -574,15 +574,6 @@ fn user_file() -> Option<PathBuf> {
     Some(base.join("simurvan").join("monitors.lua"))
 }
 
-fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
-}
-
 fn hyprctl(args: &[&str]) -> Result<String, ExitCode> {
     use simurvan_system::Exec as _;
     match simurvan_system::Bounded(HYPRCTL_LIMIT).output("hyprctl", args) {
@@ -1047,7 +1038,7 @@ fn start_trial(plan: Plan, seconds: u64) -> ExitCode {
             return ExitCode::from(EXIT_FAILED);
         }
     };
-    if let Err(e) = write_atomic(&trial_path(), &text) {
+    if let Err(e) = write_text(&trial_path(), &text) {
         eprintln!("error: {}: {e}", trial_path().display());
         return ExitCode::from(EXIT_IO);
     }
@@ -1265,7 +1256,7 @@ fn save_block(block: &[(String, Option<String>)]) -> Result<(), ExitCode> {
         return Err(ExitCode::from(EXIT_IO));
     };
     let old = std::fs::read_to_string(&path).unwrap_or_default();
-    write_atomic(&path, &with_block(&old, block)).map_err(|e| {
+    write_text(&path, &with_block(&old, block)).map_err(|e| {
         eprintln!("error: {}: {e}", path.display());
         ExitCode::from(EXIT_IO)
     })
@@ -1294,7 +1285,7 @@ fn save_trial(t: &Trial) -> Result<(), ExitCode> {
         Some(line) => merge(&old, &t.output, line),
         None => old,
     };
-    write_atomic(&path, &new).map_err(|e| {
+    write_text(&path, &new).map_err(|e| {
         eprintln!("error: {}: {e}", path.display());
         ExitCode::from(EXIT_IO)
     })
@@ -1630,7 +1621,7 @@ mod tests {
             block: Vec::new(),
             until: 0,
         };
-        write_atomic(&path, &serde_json::to_string(&t).unwrap()).unwrap();
+        write_text(&path, &serde_json::to_string(&t).unwrap()).unwrap();
         let never = |_: &str| -> Result<(), ExitCode> { Err(ExitCode::from(99)) };
         // A revert left by an earlier trial finds another id: nothing done.
         assert!(matches!(put_back_at(&path, Some("old"), never), Ok(false)));
@@ -1649,7 +1640,7 @@ mod tests {
         // Kept (no file): a revert does nothing.
         assert!(matches!(put_back_at(&path, Some("new"), never), Ok(false)));
         // A put back that fails keeps the trial for the next try.
-        write_atomic(&path, &serde_json::to_string(&t).unwrap()).unwrap();
+        write_text(&path, &serde_json::to_string(&t).unwrap()).unwrap();
         assert!(put_back_at(&path, Some("new"), never).is_err());
         assert_eq!(read_trial_at(&path).unwrap(), t);
         let _ = std::fs::remove_dir_all(&dir);
@@ -1673,7 +1664,7 @@ mod tests {
             block: vec![("k".into(), Some("after".into()))],
             until: 0,
         };
-        write_atomic(&path, &serde_json::to_string(&t).unwrap()).unwrap();
+        write_text(&path, &serde_json::to_string(&t).unwrap()).unwrap();
         // While one holds the lock, no other can take it.
         let held = with_lock_at(&lock, || {
             let other = std::fs::OpenOptions::new().write(true).open(&lock).unwrap();
@@ -1715,7 +1706,7 @@ mod tests {
         assert_eq!(*order.lock().unwrap(), vec!["keep", "revert"]);
         assert!(read_trial_at(&path).is_none());
         // A keep that saves leaves no trial: the revert after it does nothing.
-        write_atomic(&path, &serde_json::to_string(&t).unwrap()).unwrap();
+        write_text(&path, &serde_json::to_string(&t).unwrap()).unwrap();
         assert!(
             keep_at(&path, |k| {
                 assert_eq!(k.after, vec!["after".to_string()]);

@@ -53,7 +53,7 @@ ok("0339: a choice that could not be kept goes back, with the reason", "root.san
 ok("0339: the backend is a subcommand", "mod font_panel;" in main and "Font(FontCmd)" in main)
 ok("0339: Persian falls back to Vazirmatn; code font JetBrains Mono by default",
    'PERSIAN: &str = "Vazirmatn"' in rs and 'DEFAULT_MONO: &str = "JetBrains Mono"' in rs and 'DEFAULT_INTERFACE: &str = "Inter"' in rs)
-ok("0339: the one fontconfig file, written atomically", "60-simurvan-fonts.conf" in rs and "std::fs::rename(&tmp, path)" in rs)
+ok("0339: the one fontconfig file, written atomically", "60-simurvan-fonts.conf" in rs and "write_text(" in rs and "fn write_atomic(" not in rs)
 ok("0339: only fonts that can write the whole interface: Latin, proportional, no colour/symbol, upright Regular and Bold",
    '":lang=en"' in rs and "f.spacing >= 100" in rs and "f.color" in rs and "is_symbol_name" in rs and "upright(faces, 80.0)" in rs and "upright(faces, 200.0)" in rs)
 ok("0339: the font in use stays, marked", "fits: false" in rs)

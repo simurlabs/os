@@ -44,6 +44,16 @@ use std::path::{Path, PathBuf};
 /// The record's file name, in `$XDG_STATE_HOME/simurvan`.
 pub(crate) const RECORD: &str = "theme-applied";
 
+/// The lock file every apply holds, in `$XDG_STATE_HOME/simurvan` (ADR
+/// 0380, audit TH-3). It stays: removing a lock file someone may hold
+/// would let a second apply in beside the first.
+pub(crate) const LOCK: &str = "theme-apply.lock";
+
+/// How long an apply waits for one already running before it gives up.
+/// Every apply is bounded (its helpers are), so this is never reached in
+/// use; a stuck apply makes the next one fail rather than wait forever.
+pub(crate) const LOCK_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// The lock screen's config, under the config home: the person's (ADR 0137).
 pub(crate) const HYPRLOCK_CONF: &str = "hypr/hyprlock.conf";
 
@@ -585,6 +595,41 @@ fn placed_conf(
     }
     let text = String::from_utf8_lossy(&std::fs::read(path)?).into_owned();
     Ok((!(p.follows)(&text)).then_some(PlacedConf::LeftOwn))
+}
+
+/// Hold `<state>/`[`LOCK`] until the file is dropped, waiting up to `wait`
+/// for an apply that holds it (ADR 0380, audit TH-3): two applies never
+/// write at once, so the files and the record are always one theme's. The
+/// kernel lets go of it when the process ends, however it ends (the
+/// login's `timeout` included).
+pub(crate) fn hold(state: &Path, wait: std::time::Duration) -> io::Result<std::fs::File> {
+    std::fs::create_dir_all(state)?;
+    let path = state.join(LOCK);
+    let f = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)?;
+    let end = std::time::Instant::now() + wait;
+    loop {
+        match f.try_lock() {
+            Ok(()) => return Ok(f),
+            Err(std::fs::TryLockError::WouldBlock) if std::time::Instant::now() < end => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(std::fs::TryLockError::WouldBlock) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    format!(
+                        "{}: another theme apply has held it for {} s",
+                        path.display(),
+                        wait.as_secs()
+                    ),
+                ));
+            }
+            Err(std::fs::TryLockError::Error(e)) => return Err(e),
+        }
+    }
 }
 
 /// The homes [`apply`] writes under and the record's directory.
@@ -1324,5 +1369,81 @@ mod tests {
             "{ \"editor.fontSize\": 14 }\n"
         );
         assert!(fs.run("lapis", true).placed.is_empty());
+    }
+
+    /// ADR 0380 (audit TH-3): an apply that starts while another is
+    /// writing waits for it, then writes all of its own; the files and the
+    /// record are one theme's, never a mix the record would pin.
+    #[test]
+    fn two_applies_at_once_never_mix_their_files() {
+        use std::sync::{Arc, Mutex, mpsc};
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let config = root.join("config");
+        let data = root.join("data");
+        let state = root.join("state/simurvan");
+        let record = state.join(RECORD);
+        let order: Arc<Mutex<Vec<&'static str>>> = Arc::new(Mutex::new(Vec::new()));
+        let run = |theme: &'static str, held: Option<mpsc::Sender<()>>| {
+            let (config, data, state, record, order) = (
+                config.clone(),
+                data.clone(),
+                state.clone(),
+                record.clone(),
+                Arc::clone(&order),
+            );
+            std::thread::spawn(move || {
+                let _lock = hold(&state, LOCK_WAIT).unwrap();
+                if let Some(tx) = held {
+                    tx.send(()).unwrap();
+                }
+                apply(
+                    &texts(theme),
+                    &config,
+                    &data,
+                    &record,
+                    false,
+                    &|p, b, keep| {
+                        order.lock().unwrap().push(theme);
+                        // Slow enough that, unheld, the other would write
+                        // between these files.
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                        crate::write_atomic(p, b, keep)
+                    },
+                )
+            })
+        };
+        let (tx, rx) = mpsc::channel();
+        let night = run("night", Some(tx));
+        rx.recv().unwrap();
+        let lapis = run("lapis", None);
+        assert!(night.join().unwrap().errors.is_empty());
+        assert!(lapis.join().unwrap().errors.is_empty());
+
+        // One whole apply, then the other: never interleaved.
+        let order = order.lock().unwrap();
+        let first_lapis = order.iter().position(|t| *t == "lapis").unwrap();
+        assert!(order[..first_lapis].iter().all(|t| *t == "night"));
+        assert!(order[first_lapis..].iter().all(|t| *t == "lapis"));
+        // The later request is what every file and the record hold.
+        let rec = read_record(&record);
+        for t in Target::ALL {
+            let text = std::fs::read_to_string(user_path(t, &config, &data)).unwrap();
+            assert_eq!(text, format!("{} for lapis\n", t.name()));
+            assert_eq!(rec[record_key(t)], sha256(text.as_bytes()));
+        }
+    }
+
+    /// An apply that cannot hold the lock writes nothing and says why.
+    #[test]
+    fn an_apply_that_cannot_hold_the_lock_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = dir.path().join("state");
+        let first = hold(&state, LOCK_WAIT).unwrap();
+        let e = hold(&state, std::time::Duration::from_millis(100)).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::WouldBlock);
+        // The first holder lets go: the next one holds it at once.
+        drop(first);
+        assert!(hold(&state, std::time::Duration::ZERO).is_ok());
     }
 }

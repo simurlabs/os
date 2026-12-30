@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (theme changes one at a time; ADR 0380)
+- Changing the theme in Settings while By hour switches it at the same minute no longer leaves the terminals in one theme and the rest in another: one change waits for the other, and the newest choice is the one worn.
+- A `look.lua`, `input.lua` or `monitors.lua` kept as a link by a dotfile manager stays a link when Settings changes it; the new text goes to the file the link points at. Settings' files are written whole and synced, so a power cut never leaves one empty.
+- Window borders and rounded corners change at once on a theme switch, without waiting for Hyprland to notice the file.
+
 ### Fixed (the lock screen first, before a sleep; ADR 0379)
 - Lock, Sleep and closing the lid bring up the lock screen at once: it no longer waits for the theme's picture to be made again or for the fingerprint reader to answer, so the laptop no longer sleeps before it is locked, and Sleep is no longer cancelled on a slow reader.
 - After closing the lid, the desktop is no longer seen for a moment on waking.
