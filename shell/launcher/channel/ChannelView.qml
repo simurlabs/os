@@ -65,20 +65,21 @@ FocusScope {
         function onPeekedChanged() {
             soon.call(root.refind);
         }
-        function onSettingChanged() {
-            if (!Channel.setting && Channel.error === "") {
-                root.box = "";
-                soon.call(root.refind);
-            }
+        function onFollowed(id) {
+            root.box = "";
+            soon.call(root.refind);
         }
     }
     function choose(id, then) {
         if (then === "newer") {
             // One password for both: the channel, then the update,
             // watched on the Updates panel (ADR 0338).
+            // Started before the panel opens, so the panel's own check
+            // never gets there first; asked during a check it waits for
+            // it and starts after (Updates.queued).
+            Updates.update(id);
             Ui.launcherOpen = false;
             Ui.open("updates");
-            Updates.update(id);
         } else
             Channel.follow(id);
     }

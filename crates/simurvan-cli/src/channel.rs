@@ -15,7 +15,7 @@
 use crate::about_panel;
 use crate::syncdb;
 use serde::Serialize;
-use simurvan_system::{Arch, Exec, Machine};
+use simurvan_system::{Arch, Exec, Machine, update};
 use std::cmp::Ordering;
 use std::path::Path;
 use std::process::ExitCode;
@@ -26,6 +26,7 @@ pub const LOCAL_CONF: &str = "etc/simurvan/repo.conf";
 /// Simurvan's config/ on an installed system).
 pub const PACKAGED_CONF: &str = "usr/share/simurvan/config/repo.conf";
 const PACMAN_CONF: &str = "/etc/pacman.conf";
+const PACMAN_REPO: &str = "/usr/share/simurvan/bin/pacman-repo";
 const PACMAN_LOCK: &str = "var/lib/pacman/db.lck";
 
 /// One of the three channels, in the order the menu shows them.
@@ -182,29 +183,87 @@ pub struct Peek {
     pub then: String,
 }
 
-/// The repository's database URL for `ch` on `m`.
-fn db_url<E: Exec>(m: &Machine<E>, ch: Channel) -> Option<String> {
+/// The servers of `ch` on `m`, in pacman's order (`pacman-repo`): the
+/// main host, each mirror, then the hosts that carry the channels only.
+fn db_urls<E: Exec>(m: &Machine<E>, ch: Channel) -> Option<Vec<String>> {
     let base = setting(&m.root, "REPO_URL")?;
     let name = setting(&m.root, "REPO_NAME").unwrap_or_else(|| "simurvan".to_owned());
     let release = match m.arch {
         Arch::Aarch64 => format!("{}-aarch64", ch.release()),
         Arch::X86_64 => ch.release().to_owned(),
     };
-    Some(format!(
-        "{}/{release}/{name}.db",
-        base.trim_end_matches('/')
-    ))
+    let mut hosts = vec![base];
+    for key in ["REPO_MIRRORS", "CHANNEL_MIRRORS"] {
+        if let Some(v) = setting(&m.root, key) {
+            hosts.extend(v.split_whitespace().map(str::to_owned));
+        }
+    }
+    Some(
+        hosts
+            .iter()
+            .map(|h| format!("{}/{release}/{name}.db", h.trim_end_matches('/')))
+            .collect(),
+    )
+}
+
+/// One server's answer for a channel's database.
+enum Fetched {
+    /// Written to the scratch file.
+    Got,
+    /// This server has no such database (HTTP 404, or no such file).
+    Missing,
+    /// It could not be read (offline, a timeout, a server error): said.
+    Failed(String),
+}
+
+fn fetch<E: Exec>(exec: &E, url: &str, at: &Path) -> Fetched {
+    if let Some(path) = url.strip_prefix("file://") {
+        return match std::fs::copy(path, at) {
+            Ok(_) => Fetched::Got,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Fetched::Missing,
+            Err(e) => Fetched::Failed(format!("{path}: {e}")),
+        };
+    }
+    let out = at.to_string_lossy();
+    // No -f: the status says a missing database (404) apart from a server
+    // that failed; curl's own failure (no network, DNS, a timeout) is an
+    // error of its own.
+    match exec.output(
+        "curl",
+        &[
+            "-sSL",
+            "--max-time",
+            "20",
+            "--retry",
+            "2",
+            "-o",
+            &out,
+            "-w",
+            "%{http_code}",
+            url,
+        ],
+    ) {
+        Ok(code) => match code.trim() {
+            "200" => Fetched::Got,
+            "404" | "410" => Fetched::Missing,
+            other => Fetched::Failed(format!("{url}: HTTP {other}")),
+        },
+        Err(e) => Fetched::Failed(format!("{url}: {e}")),
+    }
 }
 
 /// Reads the channel's database (downloaded to `scratch`) for the
-/// `simurvan` it serves, and says what choosing it would do here.
+/// `simurvan` it serves, and says what choosing it would do here. Each
+/// server is tried in pacman's order until one answers.
 ///
 /// # Errors
 ///
-/// No repository URL, or a database that is there but cannot be read. A
-/// channel with no database (none published) is not an error.
+/// No repository URL; no server could be read (offline, a timeout, a
+/// server error: never said as "nothing published"); a database that is
+/// there but cannot be read. A channel every reachable server says has no
+/// database (none published) is not an error.
 pub fn peek<E: Exec>(m: &Machine<E>, ch: Channel, scratch: &Path) -> Result<Peek, String> {
-    let url = db_url(m, ch).ok_or("repo.conf names no REPO_URL")?;
+    let urls = db_urls(m, ch).ok_or("repo.conf names no REPO_URL")?;
     let have_raw = installed(&m.root);
     let mut p = Peek {
         channel: ch.id().to_owned(),
@@ -214,16 +273,33 @@ pub fn peek<E: Exec>(m: &Machine<E>, ch: Channel, scratch: &Path) -> Result<Peek
         have: shown(&have_raw),
         then: String::new(),
     };
-    let at = scratch.to_string_lossy().into_owned();
-    if m.exec
-        .output(
-            "curl",
-            &["-fsSL", "--max-time", "20", "--retry", "2", "-o", &at, &url],
-        )
-        .is_err()
-    {
-        return Ok(p);
+    let mut failures = Vec::new();
+    let mut got = false;
+    for url in &urls {
+        let _ = std::fs::remove_file(scratch);
+        match fetch(&m.exec, url, scratch) {
+            Fetched::Got => {
+                got = true;
+                break;
+            }
+            Fetched::Missing => {}
+            Fetched::Failed(why) => failures.push(why),
+        }
     }
+    if !got {
+        // Missing on every server that answered is "nothing published";
+        // a server that could not be read leaves that unknown.
+        return if failures.is_empty() {
+            Ok(p)
+        } else {
+            Err(format!(
+                "could not read {}: {}",
+                ch.title(),
+                failures.join("; ")
+            ))
+        };
+    }
+    let at = scratch.display();
     let raw = std::fs::read(scratch).map_err(|e| format!("{at}: {e}"))?;
     let pkgs = syncdb::read_db(ch.release(), &raw)?;
     let Some(pkg) = pkgs.into_iter().find(|x| x.name == "simurvan") else {
@@ -246,16 +322,33 @@ pub fn peek<E: Exec>(m: &Machine<E>, ch: Channel, scratch: &Path) -> Result<Peek
 /// `[simurvan]` follows (`pacman-repo`), the databases are synced. The
 /// update itself is `simurvan update`, as for any update.
 ///
+/// Under the update lock (`lock_for_change`), so no update, recovery or
+/// rollback runs beside it and two switches never interleave. The channel
+/// must serve a Simurvan before anything is written (a channel with
+/// nothing published, or one that cannot be read, is refused with the
+/// machine untouched). A failed step puts everything back: the machine's
+/// repo.conf as it was, `[simurvan]` written for it again and the
+/// databases synced from it.
+///
 /// # Errors
 ///
-/// A pacman running, or a step failing (said); a failed `pacman-repo`
-/// puts the machine's repo.conf back as it was.
-pub fn set<E: Exec>(m: &Machine<E>, ch: Channel) -> Result<(), String> {
+/// The lock held (an update, a rollback, a pacman running), the channel
+/// unpublished or unreadable, or a step failing (said, and undone).
+pub fn set<E: Exec>(m: &Machine<E>, ch: Channel, scratch: &Path) -> Result<(), String> {
     if m.root.join(PACMAN_LOCK).exists() {
         return Err(
             "another install or update is running (pacman holds its lock); try again when it is done"
                 .into(),
         );
+    }
+    let _lock = update::lock_for_change(m).map_err(|e| e.to_string())?;
+    let probe = peek(m, ch, scratch);
+    let _ = std::fs::remove_file(scratch);
+    if !probe?.published {
+        return Err(format!(
+            "{} has nothing published yet; the channel is unchanged",
+            ch.title()
+        ));
     }
     let at = m.root.join(LOCAL_CONF);
     let was = std::fs::read_to_string(&at).unwrap_or_default();
@@ -267,14 +360,32 @@ pub fn set<E: Exec>(m: &Machine<E>, ch: Channel) -> Result<(), String> {
             Err(e) => Err(format!("{program}: {e}")),
         }
     };
-    if let Err(e) = step("/usr/share/simurvan/bin/pacman-repo", &[PACMAN_CONF]) {
-        // pacman.conf unchanged: the machine's choice put back as it was.
+    let undo = |e: String, sync_back: bool| -> String {
         let _ = write_conf(&at, &was);
-        return Err(e);
+        let back = step(PACMAN_REPO, &[PACMAN_CONF]).and_then(|()| {
+            if sync_back {
+                step("pacman", &["-Syy", "--noconfirm"])
+            } else {
+                Ok(())
+            }
+        });
+        match back {
+            Ok(()) => format!("{e}; the channel is unchanged"),
+            Err(b) => format!(
+                "{e}; putting the channel back also failed ({b}): run `sudo simurvan channel set` with the old channel"
+            ),
+        }
+    };
+    if let Err(e) = step(PACMAN_REPO, &[PACMAN_CONF]) {
+        // pacman.conf was not written: the old choice and section again.
+        return Err(undo(e, false));
     }
     // -yy: the new channel's database can be older than the one held
     // (back to Stable from Edge), and a plain -y would keep the old one.
-    step("pacman", &["-Syy", "--noconfirm"])
+    if let Err(e) = step("pacman", &["-Syy", "--noconfirm"]) {
+        return Err(undo(e, true));
+    }
+    Ok(())
 }
 
 /// The whole file written at once (a temporary beside it, then renamed),
@@ -385,7 +496,11 @@ pub fn set_cmd(name: &str) -> ExitCode {
         tell!("error: changing the channel needs root: run it with sudo");
         return ExitCode::from(crate::EXIT_USAGE);
     }
-    match set(&m, ch) {
+    let scratch =
+        std::env::temp_dir().join(format!("simurvan-channel-set-{}.db", std::process::id()));
+    let r = set(&m, ch, &scratch);
+    let _ = std::fs::remove_file(&scratch);
+    match r {
         Ok(()) => {
             say!("{}: simurvan update moves to it", ch.title());
             ExitCode::SUCCESS
@@ -407,7 +522,9 @@ mod tests {
     struct Script {
         answers: Vec<(String, String)>,
         db: Option<Vec<u8>>,
+        codes: Vec<(String, String)>,
         live: i32,
+        live_fail: Vec<String>,
         ran: RefCell<Vec<String>>,
     }
     impl Script {
@@ -418,9 +535,20 @@ mod tests {
                     .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
                     .collect(),
                 db,
+                codes: Vec::new(),
                 live,
+                live_fail: Vec::new(),
                 ran: RefCell::new(Vec::new()),
             }
+        }
+        fn code(mut self, url: &str, code: &str) -> Self {
+            self.codes.push((url.to_owned(), code.to_owned()));
+            self
+        }
+        /// `live` lines (program and arguments) that exit 1.
+        fn live_fails(mut self, line: &str) -> Self {
+            self.live_fail.push(line.to_owned());
+            self
         }
         fn ran(&self) -> Vec<String> {
             self.ran.borrow().clone()
@@ -438,12 +566,32 @@ mod tests {
             let line = format!("{program} {}", args.join(" "));
             self.ran.borrow_mut().push(line.clone());
             if program == "curl" {
-                // `-o FILE URL`: the database written where it was asked.
-                let (Some(db), Some(at)) = (&self.db, args.iter().position(|a| *a == "-o")) else {
+                // `-o FILE ... URL`: per URL its answer ("200", "404",
+                // "503", or "fail" for curl's own failure), else the
+                // database when there is one and 404 when not.
+                let url = args.last().copied().unwrap_or_default();
+                let code = self
+                    .codes
+                    .iter()
+                    .find(|(u, _)| url.contains(u.as_str()))
+                    .map_or_else(
+                        || {
+                            if self.db.is_some() {
+                                "200".to_owned()
+                            } else {
+                                "404".to_owned()
+                            }
+                        },
+                        |(_, c)| c.clone(),
+                    );
+                if code == "fail" {
                     return Err(failed(program));
-                };
-                std::fs::write(args[at + 1], db).unwrap();
-                return Ok(String::new());
+                }
+                if code == "200" {
+                    let at = args.iter().position(|a| *a == "-o").unwrap();
+                    std::fs::write(args[at + 1], self.db.as_ref().unwrap()).unwrap();
+                }
+                return Ok(code);
             }
             self.answers
                 .iter()
@@ -452,9 +600,11 @@ mod tests {
                 .ok_or_else(|| failed(program))
         }
         fn live(&self, program: &str, args: &[&str]) -> Result<i32, simurvan_system::Error> {
-            self.ran
-                .borrow_mut()
-                .push(format!("{program} {}", args.join(" ")));
+            let line = format!("{program} {}", args.join(" "));
+            self.ran.borrow_mut().push(line.clone());
+            if self.live_fail.contains(&line) {
+                return Ok(1);
+            }
             Ok(if program == "pacman" { 0 } else { self.live })
         }
     }
@@ -535,20 +685,49 @@ mod tests {
         assert_eq!(shown(""), "");
     }
 
+    /// A machine whose repo.conf points at `https://h/r` and has `local`.
+    fn switchable(root: &Path, local: &str) {
+        packaged(
+            root,
+            "REPO_NAME=simurvan\nREPO_URL=https://h/r\nREPO_CHANNEL=stable\n",
+        );
+        std::fs::create_dir_all(root.join("etc/simurvan")).unwrap();
+        std::fs::write(root.join(LOCAL_CONF), local).unwrap();
+        installed_pkg(root, "0.1.0-1");
+    }
+    fn published() -> Script {
+        Script::new(
+            &[("vercmp 0.2.0rc1.r1.gabc-1 0.1.0-1", "1\n")],
+            Some(db_with("0.2.0rc1.r1.gabc-1")),
+            0,
+        )
+    }
+    fn live_lines(m: &Machine<Script>) -> Vec<String> {
+        m.exec
+            .ran()
+            .into_iter()
+            .filter(|l| !l.starts_with("curl ") && !l.starts_with("vercmp "))
+            .collect()
+    }
+
     #[test]
     fn setting_a_channel_writes_it_then_the_section_then_syncs() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
-        std::fs::create_dir_all(root.join("etc/simurvan")).unwrap();
-        std::fs::write(root.join(LOCAL_CONF), "MULTILIB=on\n").unwrap();
-        let m = machine(root, Script::new(&[], None, 0), Arch::X86_64);
-        set(&m, Channel::Rc).unwrap();
+        switchable(root, "MULTILIB=on\n");
+        let m = machine(root, published(), Arch::X86_64);
+        set(&m, Channel::Rc, &root.join("probe.db")).unwrap();
         assert_eq!(
             std::fs::read_to_string(root.join(LOCAL_CONF)).unwrap(),
             "MULTILIB=on\nREPO_CHANNEL=rc\n"
         );
+        assert!(
+            m.exec.ran()[0].starts_with("curl "),
+            "read first: {:?}",
+            m.exec.ran()
+        );
         assert_eq!(
-            m.exec.ran(),
+            live_lines(&m),
             [
                 "/usr/share/simurvan/bin/pacman-repo /etc/pacman.conf",
                 "pacman -Syy --noconfirm"
@@ -557,27 +736,111 @@ mod tests {
     }
 
     #[test]
+    fn a_channel_with_nothing_published_or_unreadable_is_refused_untouched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        switchable(root, "REPO_CHANNEL=stable\n");
+        // Nothing published (404): refused, nothing written or run.
+        let m = machine(root, Script::new(&[], None, 0), Arch::X86_64);
+        let e = set(&m, Channel::Rc, &root.join("probe.db")).unwrap_err();
+        assert!(e.contains("nothing published"), "{e}");
+        // Offline: refused too, and said as a failure to read.
+        let m = machine(root, published().code("https://h/r", "fail"), Arch::X86_64);
+        let e = set(&m, Channel::Rc, &root.join("probe.db")).unwrap_err();
+        assert!(e.contains("could not read"), "{e}");
+        assert_eq!(
+            std::fs::read_to_string(root.join(LOCAL_CONF)).unwrap(),
+            "REPO_CHANNEL=stable\n"
+        );
+        assert!(live_lines(&m).is_empty(), "{:?}", m.exec.ran());
+    }
+
+    #[test]
     fn a_refused_section_puts_the_choice_back_and_a_running_pacman_stops_it() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
-        std::fs::create_dir_all(root.join("etc/simurvan")).unwrap();
-        std::fs::write(root.join(LOCAL_CONF), "REPO_CHANNEL=stable\n").unwrap();
+        switchable(root, "REPO_CHANNEL=stable\n");
         // pacman-repo refuses (a -nonfree package this channel lacks).
-        let m = machine(root, Script::new(&[], None, 1), Arch::X86_64);
-        assert!(set(&m, Channel::Rc).unwrap_err().contains("pacman-repo"));
+        let m = machine(
+            root,
+            published().live_fails("/usr/share/simurvan/bin/pacman-repo /etc/pacman.conf"),
+            Arch::X86_64,
+        );
+        assert!(
+            set(&m, Channel::Rc, &root.join("p.db"))
+                .unwrap_err()
+                .contains("pacman-repo")
+        );
         assert_eq!(
             std::fs::read_to_string(root.join(LOCAL_CONF)).unwrap(),
             "REPO_CHANNEL=stable\n"
         );
         assert!(
-            !m.exec.ran().iter().any(|l| l.starts_with("pacman ")),
+            !live_lines(&m).iter().any(|l| l.starts_with("pacman ")),
             "no sync"
         );
         std::fs::create_dir_all(root.join("var/lib/pacman")).unwrap();
         std::fs::write(root.join(PACMAN_LOCK), "").unwrap();
-        let m = machine(root, Script::new(&[], None, 0), Arch::X86_64);
-        assert!(set(&m, Channel::Edge).unwrap_err().contains("lock"));
+        let m = machine(root, published(), Arch::X86_64);
+        assert!(
+            set(&m, Channel::Edge, &root.join("p.db"))
+                .unwrap_err()
+                .contains("lock")
+        );
         assert!(m.exec.ran().is_empty(), "nothing ran");
+    }
+
+    #[test]
+    fn a_failed_sync_puts_the_old_channel_back_whole() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        switchable(root, "REPO_CHANNEL=stable\n");
+        let m = machine(
+            root,
+            Script::new(
+                &[("vercmp 0.2.0rc1.r1.gabc-1 0.1.0-1", "1\n")],
+                Some(db_with("0.2.0rc1.r1.gabc-1")),
+                0,
+            )
+            .live_fails("pacman -Syy --noconfirm"),
+            Arch::X86_64,
+        );
+        let e = set(&m, Channel::Rc, &root.join("p.db")).unwrap_err();
+        assert!(e.contains("pacman -Syy"), "{e}");
+        assert_eq!(
+            std::fs::read_to_string(root.join(LOCAL_CONF)).unwrap(),
+            "REPO_CHANNEL=stable\n"
+        );
+        // The section written again for the old choice, and synced again.
+        assert_eq!(
+            live_lines(&m),
+            [
+                "/usr/share/simurvan/bin/pacman-repo /etc/pacman.conf",
+                "pacman -Syy --noconfirm",
+                "/usr/share/simurvan/bin/pacman-repo /etc/pacman.conf",
+                "pacman -Syy --noconfirm"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_switch_waits_for_no_update_it_refuses_while_one_holds_the_lock() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        switchable(root, "REPO_CHANNEL=stable\n");
+        let holder = machine(root, Script::new(&[], None, 0), Arch::X86_64);
+        let _held = update::lock_for_change(&holder).unwrap();
+        let m = machine(root, published(), Arch::X86_64);
+        assert!(set(&m, Channel::Rc, &root.join("p.db")).is_err());
+        assert!(
+            m.exec.ran().is_empty(),
+            "nothing read or run: {:?}",
+            m.exec.ran()
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.join(LOCAL_CONF)).unwrap(),
+            "REPO_CHANNEL=stable\n"
+        );
     }
 
     #[test]
@@ -638,11 +901,58 @@ mod tests {
         let m = machine(root, Script::new(&[], None, 0), Arch::X86_64);
         let p = peek(&m, Channel::Rc, &root.join("x.db")).unwrap();
         assert!(!p.published && p.version.is_empty() && p.then.is_empty());
+        // Offline, or a server error: an error, never "nothing published".
+        for code in ["fail", "503"] {
+            let m = machine(
+                root,
+                Script::new(&[], None, 0).code("https://h/r", code),
+                Arch::X86_64,
+            );
+            let e = peek(&m, Channel::Rc, &root.join("x.db")).unwrap_err();
+            assert!(e.contains("could not read Release candidate"), "{e}");
+        }
         let none = tempfile::tempdir().unwrap();
         let m = machine(none.path(), Script::new(&[], None, 0), Arch::X86_64);
         assert!(
             peek(&m, Channel::Rc, &none.path().join("x.db")).is_err(),
             "no REPO_URL"
+        );
+    }
+
+    #[test]
+    fn a_mirror_answers_when_the_main_host_cannot() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        packaged(
+            root,
+            "REPO_URL=https://main/r\nREPO_MIRRORS=\"\"\nCHANNEL_MIRRORS=\"https://mirror/r\"\n",
+        );
+        installed_pkg(root, "0.1.0-1");
+        let m = machine(
+            root,
+            Script::new(
+                &[("vercmp 0.1.1-1 0.1.0-1", "1\n")],
+                Some(db_with("0.1.1-1")),
+                0,
+            )
+            .code("https://main/", "fail"),
+            Arch::X86_64,
+        );
+        let p = peek(&m, Channel::Stable, &root.join("x.db")).unwrap();
+        assert!(p.published && p.then == "newer", "{p:?}");
+        let urls: Vec<String> = m
+            .exec
+            .ran()
+            .into_iter()
+            .filter(|l| l.starts_with("curl "))
+            .collect();
+        assert!(
+            urls[0].ends_with("https://main/r/stable/simurvan.db"),
+            "{urls:?}"
+        );
+        assert!(
+            urls[1].ends_with("https://mirror/r/stable/simurvan.db"),
+            "{urls:?}"
         );
     }
 

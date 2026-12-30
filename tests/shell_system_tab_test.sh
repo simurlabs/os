@@ -64,7 +64,7 @@ ok("0340: a chevron on a setting that opens a page of the menu, and on the secti
 ok("0340: a tile's word is the shell's own or none (no made-up value)", "1920" not in sv and '"Speakers"' not in sv and '"Up to date"' not in sv)
 ok("0342: Esc closes, Backspace goes back, on System, Bar and the lists",
    all("Ui.launcherOpen = false" in f and "Qt.Key_Backspace" in f and "root.back()" in f for f in (sv, bv, lv)))
-ok("0340: every row is a choice a screen reader names, selects and presses", "Accessible.role: Accessible.Button" in sr and "Accessible.selected: row.chosen" in sr and "Accessible.onPressAction: row.clicked()" in sr and "Accessible.onPressAction: Menu.open(row.modelData)" in lv)
+ok("0340: every row is a choice a screen reader names, selects and presses", "Accessible.role: Accessible.Button" in sr and "Accessible.selected: row.chosen" in sr and "Accessible.onPressAction: row.clicked()" in sr and "Accessible.onPressAction: root.openRow(row.modelData)" in lv)
 ok("0340 review: Bar's arrows are the screen's edges in any language", "rtl" not in bv and 'root.place("left")' in bv)
 ok("0340 review: the Themes word is the theme on the screen", "Appearance.choice.by_hour ? Appearance.showing : Appearance.choice.theme" in sv)
 ok("0340 review: the row the keys are on is scrolled into sight", "function reveal()" in sv and "onAtChanged: Qt.callLater(root.reveal)" in sv)

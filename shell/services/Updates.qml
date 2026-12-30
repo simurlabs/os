@@ -17,6 +17,10 @@ Singleton {
     property var also: []              // [{ name, size }]: what comes along (ADR 0338)
     property real download: 0          // bytes the update downloads, 0 when unknown
     property bool checking: false
+    // A channel update asked for while a check runs (ADR 0374): started
+    // the moment the check ends, never dropped. "" when none waits.
+    property string queuedChannel: ""
+    property bool queued: false
     property bool checked: false
     property date checkedAt: new Date(0)
     property string error: ""
@@ -152,8 +156,15 @@ Singleton {
     // ADR 0374: `channel` set, the machine follows that channel first, in
     // the same run (one password): the menu's Switch and update.
     function update(channel) {
-        if (updating || checking)
+        if (updating)
             return;
+        if (checking) {
+            root.queuedChannel = channel || "";
+            root.queued = true;
+            return;
+        }
+        root.queued = false;
+        root.queuedChannel = "";
         updater.command = ["pkexec", "simurvan", "update", "-y", "--progress"].concat(channel ? ["--channel", channel] : []);
         root.error = "";
         root.progress = "";
@@ -272,6 +283,12 @@ Singleton {
         }
         onExited: code => {
             root.checking = false;
+            if (root.queued) {
+                // The update asked for during the check goes first; it
+                // reads the databases afresh itself.
+                root.update(root.queuedChannel);
+                return;
+            }
             if (code !== 0) {
                 if (!root.quiet) {
                     root.checkedAt = new Date();

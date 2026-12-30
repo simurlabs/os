@@ -23,9 +23,18 @@ Singleton {
     property bool peeking: false
     property bool setting: false
     property string error: ""
+    // Said once a switch went through, for the page to close its box; a
+    // failed one leaves `error` set and the box open.
+    signal followed(string id)
+    // A read asked for while one runs: started when it ends, so the last
+    // ask always wins and an old answer never stands for a new one.
+    property string nextPeek: ""
+    property bool refreshAgain: false
 
     function refresh() {
-        if (!getter.running)
+        if (getter.running)
+            root.refreshAgain = true;
+        else
             getter.running = true;
     }
     function peek(id) {
@@ -33,13 +42,25 @@ Singleton {
         root.peeked = ({});
         root.error = "";
         root.peeking = true;
+        if (peeker.running) {
+            root.nextPeek = id;
+            return;
+        }
+        root.startPeek(id);
+    }
+    function startPeek(id) {
+        root.nextPeek = "";
+        peeker.reading = id;
         peeker.command = ["simurvan", "channel", "peek", id, "--json"];
         peeker.running = true;
     }
     // A choice behind this machine, or the same version: the channel only.
     function follow(id) {
+        if (root.setting)
+            return;
         root.error = "";
         root.setting = true;
+        setter.target = id;
         setter.command = ["pkexec", "simurvan", "channel", "set", id];
         setter.running = true;
     }
@@ -57,9 +78,16 @@ Singleton {
                 } catch (e) {}
             }
         }
+        onExited: {
+            if (root.refreshAgain) {
+                root.refreshAgain = false;
+                getter.running = true;
+            }
+        }
     }
     Process {
         id: peeker
+        property string reading: ""
         stdout: StdioCollector {
             id: peekOut
         }
@@ -67,30 +95,52 @@ Singleton {
             id: peekErr
         }
         onExited: code => {
-            root.peeking = false;
-            if (code !== 0) {
-                root.error = (peekErr.text.trim().split("\n").pop()) || "Could not read the channel";
+            // Another box opened meanwhile: this answer is not its.
+            if (root.nextPeek !== "") {
+                root.startPeek(root.nextPeek);
                 return;
             }
-            try {
-                root.peeked = JSON.parse(peekOut.text);
-            } catch (e) {
-                root.error = "Could not read the channel";
+            if (peeker.reading !== root.peekId)
+                return;
+            let j = null;
+            let why = "";
+            if (code !== 0)
+                why = (peekErr.text.trim().split("\n").pop()) || "Could not read the channel";
+            else {
+                try {
+                    j = JSON.parse(peekOut.text);
+                } catch (e) {
+                    why = "Could not read the channel";
+                }
+                if (j && j.channel !== peeker.reading) {
+                    j = null;
+                    why = "Could not read the channel";
+                }
             }
+            root.error = why;
+            root.peeked = j || ({});
+            root.peeking = false;
         }
     }
     Process {
         id: setter
+        property string target: ""
         stderr: StdioCollector {
             id: setErr
         }
         onExited: code => {
-            root.setting = false;
+            // The error first, then `setting`: whoever watches `setting`
+            // sees the outcome already decided.
             if (code === 126 || code === 127)
                 root.error = "Not allowed: the password was not given";
             else if (code !== 0)
                 root.error = (setErr.text.trim().split("\n").pop()) || "The channel was not changed";
+            else
+                root.error = "";
+            root.setting = false;
             root.refresh();
+            if (code === 0)
+                root.followed(setter.target);
         }
     }
 }
