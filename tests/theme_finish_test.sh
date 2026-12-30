@@ -131,7 +131,13 @@ check "the stubborn still ran" test -s "$TMP/stubborn.pid"
 check "the guard's background work ended within the wait" test "$bg_done" = 1
 check "a still that ignores TERM is killed within its wait" bash -c '
     p=$(cat "$1") || exit 1
-    for ((i = 0; i < 20; i++)); do kill -0 "$p" 2>/dev/null || exit 0; sleep 0.1; done
+    # Gone, or a zombie: a CI container whose PID 1 reaps nothing keeps the
+    # killed still as a zombie, which kill -0 still finds (CI on #463).
+    for ((i = 0; i < 20; i++)); do
+        st=$(sed "s/.*) //" "/proc/$p/stat" 2>/dev/null | cut -d" " -f1) || exit 0
+        [[ -z $st || $st == Z ]] && exit 0
+        sleep 0.1
+    done
     exit 1' _ "$TMP/stubborn.pid"
 check "and the lock screen starts" grep -q '^hyprlock' "$TMP/calls"
 # review on #416: the cleanup is set before locked is said.

@@ -309,7 +309,14 @@ i_priv = svc.find("id: privatize")
 ok("0379: the folder is made private by a waited process, not detached", i_priv > 0 and 'execDetached(["sh", "-c", "mkdir -p' not in svc)
 ok("0379: the history file itself is made 0600", 'chmod 600 \\"$2\\"' in svc)
 ok("0379: the history is written only when privatize exits 0", re.search(r"id: privatize[\s\S]*?onExited: code => \{\s*if \(code === 0\) root\.writeHistory\(\);", svc) is not None)
-ok("0379: the save timer starts privatize and writes nothing itself", re.search(r"id: save[\s\S]*?privatize\.running = true;\s*\}\s*\}", svc) is not None and svc.count("store.setText(") == 1 and svc.find("store.setText(") > svc.find("function writeHistory()"))
+# CodeRabbit on #463: writeHistory() has exactly one caller, privatize's
+# guarded exit, and the save timer's body calls neither it nor setText.
+save_body = re.search(r"id: save[\s\S]*?onTriggered: \{([\s\S]*?)\n        \}\n    \}", svc)
+ok("0379: the save timer starts privatize and writes nothing itself", save_body is not None
+   and "privatize.running = true;" in save_body.group(1)
+   and "writeHistory" not in save_body.group(1) and "setText" not in save_body.group(1))
+ok("0379: writeHistory is called only from privatize's exit 0", len(re.findall(r"writeHistory\(\)", svc)) == 2
+   and svc.count("store.setText(") == 1 and svc.find("store.setText(") > svc.find("function writeHistory()"))
 ok("0194: do not disturb is read from Status (one switch for the shell and mako)", "Status.dnd" in svc)
 auto = read("system/usr/share/simurvan/hypr/autostart.lua")
 ok("0194: the desktop no longer starts mako itself (D-Bus starts it when the shell is not there)",

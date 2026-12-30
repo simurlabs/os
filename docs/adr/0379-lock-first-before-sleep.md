@@ -57,8 +57,11 @@ each theme change), and whether a finger is set rarely changes.
    `/usr/lib/systemd/logind.conf.d/simurvan.conf`), so a slow lock screen
    start (a retry the other way, a busy GPU) still covers the screen
    before a lid's suspend. 10 s, not more: a hung lock screen never keeps
-   a closed laptop awake for long. A file of the person's in
-   `/etc/systemd/logind.conf.d` wins.
+   a closed laptop awake for long. To change it, a file of the person's
+   at `/etc/systemd/logind.conf.d/simurvan.conf` replaces this one, or a
+   drop-in whose name sorts after `simurvan.conf` (`zz-local.conf`) wins:
+   logind reads the drop-ins in name order and the last value wins, so
+   `90-local.conf` would be overridden.
 5. **Sleep's own wait is unchanged**: `lock --suspend` still suspends only
    once Hyprland holds the session locked, else it says "Sleep cancelled".
 

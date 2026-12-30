@@ -54,8 +54,14 @@ asked() {
 
 refresh() {
     local word=no
-    asked && word=yes
     [[ -d $RUN ]] || mkdir -m 700 -- "$RUN" 2>/dev/null || return 0
+    # One refresh at a time, from the question to the rename (CodeRabbit on
+    # #463): an older answer can never land over a newer one. The lock is
+    # given up after a while, so a hung refresh never stops the others.
+    # `ready` takes no lock.
+    exec 7>>"$RUN/fingerprint.lock" || return 0
+    flock -w $((WAIT * 3 + 1)) 7 || return 0
+    asked && word=yes
     if ! { printf '%s\n' "$word" >"$KEPT.tmp.$$" && mv -f -- "$KEPT.tmp.$$" "$KEPT"; } 2>/dev/null; then
         rm -f -- "$KEPT.tmp.$$"
     fi

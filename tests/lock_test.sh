@@ -185,7 +185,11 @@ run_lock() {
     rc=$?
     took=$((($(date +%s%N) - t0) / 100000000))
     wait_guard
-    wait_after
+    # A worker that outlives the wait fails the run (CodeRabbit on #463).
+    if ! wait_after; then
+        printf 'FAIL %s\n' "the guard's background work ended within the wait"
+        FAIL=$((FAIL + 1))
+    fi
     calls=$(cat -- "$work/calls" 2>/dev/null)
 }
 has() { grep -qxF -- "$1" <<<"$calls"; }

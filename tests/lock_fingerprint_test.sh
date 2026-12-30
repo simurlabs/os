@@ -133,8 +133,34 @@ rm -f -- "$work/list.sleep"
 set_list "User saman has no fingers enrolled for Goodix MOC Fingerprint Sensor."
 run -- refresh
 check "refresh keeps no once the finger is taken away" grep -qx no "$KEPT"
+
 run -- ready
 check "... and ready says so" test "$rc" -ne 0
+
+# CodeRabbit on #463: refreshes are one at a time, so an older answer
+# never lands over a newer one. The older refresh reads "no finger", then
+# its reader is slow; a newer one starts meanwhile, after the finger is
+# set. Without the lock the older "no" was renamed in last.
+bin2=$work/bin2
+mkdir -p "$bin2"
+cat >"$bin2/fprintd-list" <<EOF
+#!/usr/bin/env bash
+listed=\$(cat "$work/list.txt" 2>/dev/null)
+if [[ -e $work/slow-once ]]; then rm -f -- "$work/slow-once"; sleep 0.8; fi
+printf '%s\\n' "\$listed"
+EOF
+chmod +x "$bin2/fprintd-list"
+reset
+set_list "Fingerprints for user saman on Goodix MOC Fingerprint Sensor (press):" "User saman has no fingers enrolled for Goodix MOC Fingerprint Sensor (press)."
+touch "$work/slow-once"
+env PATH="$bin2:$bin:$PATH" USER=saman SIMURVAN_FPRINT_WAIT=1 XDG_RUNTIME_DIR="$work/xdg" bash "$PROG" refresh &
+older=$!
+sleep 0.2
+set_list "${ENROLLED[@]}"
+env PATH="$bin2:$bin:$PATH" USER=saman SIMURVAN_FPRINT_WAIT=1 XDG_RUNTIME_DIR="$work/xdg" bash "$PROG" refresh
+wait "$older"
+check "refresh: a newer answer is never overwritten by an older, slower one" grep -qx yes "$KEPT"
+check "refresh: the lock is a file of its own beside the answer" test -e "$work/xdg/simurvan/fingerprint.lock"
 
 # glyph: only on a lock screen that reads a finger, and with its font.
 reset
