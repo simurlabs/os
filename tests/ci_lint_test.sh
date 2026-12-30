@@ -87,6 +87,13 @@ cd "$1" && for f in tests/*_test.sh; do
     done
 done' _ "$ROOT"
 
+# tests/run starts every file with no arguments: a file that needs a value
+# (the binary) reads it from the environment (SIMURVAN_BIN), never only from
+# $1 (Greptile on #467: nvim_test.sh lost its binary).
+# shellcheck disable=SC2016 # the child's own $1
+check "no test file needs an argument: tests/run gives none" bash -c '
+cd "$1" && ! grep -nE "(^|[^-])\\\$\{1:\?" tests/*_test.sh' _ "$ROOT"
+
 # A file that changes the machine itself (installs with pacman -U, edits
 # /etc) would change it under every file beside it in the pool, and under
 # those after it: it must run alone, last (Graphite on #467).

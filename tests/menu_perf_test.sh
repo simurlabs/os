@@ -330,7 +330,7 @@ check "the live p95 of 20 opens is the 19th, not the slowest" bash -c 'grep "^p9
 
 # ---- 3. The menu itself, in a headless compositor
 if [[ ${MENU_PERF_LIVE:-0} == 1 || ${MENU_PERF_EXEC:-0} == 1 ]]; then
-    BIN=${1:?MENU_PERF_LIVE and MENU_PERF_EXEC need the simurvan binary}
+    BIN=${SIMURVAN_BIN:-${1:?MENU_PERF_LIVE and MENU_PERF_EXEC need the simurvan binary (SIMURVAN_BIN)}}
     for t in sway grim qs; do command -v "$t" >/dev/null || { echo "missing: $t"; exit 1; }; done
     work=$(mktemp -d)
     export XDG_RUNTIME_DIR=$work/run HOME=$work/home XDG_STATE_HOME=$work/state

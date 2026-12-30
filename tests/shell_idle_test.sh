@@ -89,7 +89,7 @@ check "run by CI, the live part in its own step" bash -c 'grep -qF -- "--lane ho
 
 # ---- 3. Live
 if [[ ${SHELL_IDLE_LIVE:-0} == 1 ]]; then
-    BIN=$(realpath "${1:?SHELL_IDLE_LIVE needs the simurvan binary}")
+    BIN=$(realpath "${SIMURVAN_BIN:-${1:?SHELL_IDLE_LIVE needs the simurvan binary (SIMURVAN_BIN)}}")
     for t in sway qs strace dbus-daemon git; do command -v "$t" >/dev/null || { echo "missing: $t"; exit 1; }; done
     work=$(mktemp -d)
     qs=

@@ -61,7 +61,7 @@ check "run by CI: the order in a step of its own, the time in the speed step tha
 
 # ---- 2. Live
 if [[ ${BAR_START_LIVE:-0} == 1 ]]; then
-    BIN=$(realpath "${1:?BAR_START_LIVE needs the simurvan binary}")
+    BIN=$(realpath "${SIMURVAN_BIN:-${1:?BAR_START_LIVE needs the simurvan binary (SIMURVAN_BIN)}}")
     for t in sway qs; do command -v "$t" >/dev/null || { echo "missing: $t"; exit 1; }; done
     runs=${BAR_START_RUNS:-8}
     budget=${BAR_START_BUDGET:-1500}
