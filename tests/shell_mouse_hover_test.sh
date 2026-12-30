@@ -88,8 +88,8 @@ def block(name):
         if depth == 0:
             return src[i:j + 1]
     raise SystemExit("no " + name)
-open(sys.argv[2], "w").write("pragma Singleton\nimport QtQuick\nQtObject {\n    id: root\n    property bool keysShown: false\n    property point lastPointer: Qt.point(-1, -1)\n    "
-    + block("pointerMoved") + "\n    " + block("key") + "\n}\n")
+open(sys.argv[2], "w").write("pragma Singleton\nimport QtQuick\nQtObject {\n    id: root\n    property bool keysShown: false\n    property point lastPointer: Qt.point(-1, -1)\n    signal realMove\n    "
+    + block("announceMove") + "\n    " + block("pointerMoved") + "\n    " + block("key") + "\n}\n")
 PY
 
 cat >"$work/tst_mouse_hover.qml" <<'QML'

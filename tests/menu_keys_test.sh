@@ -387,9 +387,10 @@ Item {
         function rings() {
             const on = [];
             // ADR 0346: where the keys are, read from the tile; no ring is
-            // drawn, the keys' light is the pointer's glass.
-            if (filesTile.ring && filesTile.children[0].border.width === 0) on.push("Files");
-            if (soundTile.ring && soundTile.border.width === 0) on.push("Sound");
+            // drawn, the keys' light is the pointer's glass (ADR 0372: with
+            // its 1 px glass edge, or a live tile's hairline, never more).
+            if (filesTile.ring && filesTile.children[0].border.width <= 1) on.push("Files");
+            if (soundTile.ring && soundTile.border.width <= 1) on.push("Sound");
             for (let i = 0; i < 2; i++)
                 if (host.ring(menuTabs.itemAt(i)) !== null) on.push(menuTabs.itemAt(i).title);
             return on.join();
