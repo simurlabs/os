@@ -2298,6 +2298,12 @@ fn toml_quote(v: &str) -> String {
     format!("\"{inner}\"")
 }
 
+/// Whether a theme's text has a line setting `key`.
+fn has_key(src: &str, key: &str) -> bool {
+    src.lines()
+        .any(|l| l.split('=').next().unwrap_or("").trim() == key)
+}
+
 /// The text of a new theme of one's own: the base theme's own file with
 /// the new name, its name as shown and a line of words for it; the rest,
 /// colours and comments, as the base has them.
@@ -2347,13 +2353,19 @@ fn own_theme_text(
         match key {
             "name" => {
                 let _ = writeln!(out, "name = {}", quote(name));
+                // A theme.toml may leave display_name out (ADR 0381): the
+                // copy's own name, the title asked for, is written here.
+                if !has_key(&src, "display_name") {
+                    let _ = writeln!(out, "display_name = {}", quote(&shown));
+                    if !has_key(&src, "description") {
+                        let _ = writeln!(out, "description = {words}");
+                        described = true;
+                    }
+                }
             }
             "display_name" => {
                 let _ = writeln!(out, "display_name = {}", quote(&shown));
-                if !src
-                    .lines()
-                    .any(|l| l.trim_start().starts_with("description"))
-                {
+                if !has_key(&src, "description") {
                     let _ = writeln!(out, "description = {words}");
                     described = true;
                 }

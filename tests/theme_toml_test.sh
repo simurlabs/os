@@ -49,6 +49,18 @@ n=$(grep -c '^wrote ' "$TMP/apply")
 check "all nineteen app files written ($n)" test "$n" -ge 19
 check "the shell's file is the theme's" grep -qF '"name": "forest"' "$XDG_CONFIG_HOME/simurvan/theme.json"
 
+# A copy of a theme.toml without display_name takes the title asked for
+# (Greptile on #466).
+"$BIN" theme new moss --from forest --title "Moss Light" >"$TMP/new" 2>&1
+check "theme new --from a theme.toml writes one: $(cat "$TMP/new")" test -f "$OWN/moss/theme.toml"
+check "the copy wears the title asked for" grep -qxF 'display_name = "Moss Light"' "$OWN/moss/theme.toml"
+json=$("$BIN" theme list --json 2>/dev/null)
+check "and is listed by it" python3 -c '
+import json,sys
+n=[t for t in json.loads(sys.argv[1]) if t["name"]=="moss"][0]
+assert n["display_name"]=="Moss Light", n' "$json"
+rm -rf "$OWN/moss"
+
 # A pair that does not read: said, then fixed in the author's own file.
 mkdir -p "$OWN/faint"
 { level1 faint; printf '\n[colors]\n# quiet, as I like it\nmuted = "#4A524D"\n'; } >"$OWN/faint/theme.toml"
