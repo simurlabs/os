@@ -111,15 +111,25 @@ fi
 printf '[{"id": 0, "name": "eDP-1", "description": "LOCK panel", "solitaryBlockedBy": %s, "tearingBlockedBy": null}]\n' "$blocked"
 S
 # fprintd-list: a finger set for this person while finger-set exists;
-# ADR 0326. (fc-list is not asked here: only the glyph asks.)
+# ADR 0326. (fc-list is not asked here: only the glyph asks.) It answers
+# after LIST_SLEEP seconds (a reader fprintd wakes for).
 cat >"$bin/fprintd-list" <<'S'
 #!/usr/bin/env bash
 echo "fprintd-list $*" >>"$WORK/calls"
+sleep "${LIST_SLEEP:-0}"
 if [[ -e $WORK/finger-set ]]; then
     printf 'Fingerprints for user %s on Goodix MOC Fingerprint Sensor (press):\n - #0: right-index-finger\n' "$1"
 else
     printf 'User %s has no fingers enrolled for Goodix MOC Fingerprint Sensor.\n' "$1"
 fi
+S
+# simurvan: `theme still` (ADR 0357) taking STILL_SLEEP seconds; it says
+# when it starts and when it is done.
+cat >"$bin/simurvan" <<'S'
+#!/usr/bin/env bash
+echo "simurvan $*" >>"$WORK/calls"
+sleep "${STILL_SLEEP:-0}"
+echo "simurvan done" >>"$WORK/calls"
 S
 # logger: logs what the guard says.
 cat >"$bin/logger" <<'S'
@@ -145,18 +155,41 @@ wait_guard() {
     return 1
 }
 
+# What the guard does once the lock screen is up runs on in the
+# background (ADR 0379): wait until it has ended too, so its calls are
+# this run's and never land in the next one's.
+GUARD_ARGS="${REAL_LOCK//./\\.} --guard"
+wait_after() {
+    local i
+    for ((i = 0; i < 200; i++)); do
+        pgrep -f -- "$GUARD_ARGS" >/dev/null || return 0
+        sleep 0.05
+    done
+    echo "the guard's background work did not end" >&2
+    return 1
+}
+
 # lock [ARGS]: run it with the stand-ins first on PATH; its exit in $rc,
-# its calls in $calls (one per line).
+# its calls in $calls (one per line), how long lock took in $took (tenths).
 run_lock() {
     rm -f -- "$work/calls" "$work/hyprlock-up"
     [[ ${UP_BEFORE:-} == yes ]] && id -u >"$work/hyprlock-up"
     [[ ${OTHER_UP:-} == yes ]] && echo 4242 >"$work/hyprlock-up"
     [[ ${KEEP_MODE:-} == yes ]] || rm -f -- "$MODE_FILE"
     rm -f -- "$work/hypr-gone" "$work/tries"
+    local t0
+    t0=$(date +%s%N)
     PATH=$bin:$PATH SIMURVAN_LOCK_WAIT_TENTHS=${WAIT:-5} SIMURVAN_LOCK_SETTLE=0 SIMURVAN_LOCK_PAUSE=0 \
+        SIMURVAN_LOCK_AFTER_TENTHS=${AFTER:-10} \
         SIMURVAN_MACHINE_TXT=${MACHINE:-$work/no-machine.txt} bash "$LOCK" "$@" >/dev/null 2>"$work/err"
     rc=$?
+    took=$((($(date +%s%N) - t0) / 100000000))
     wait_guard
+    # A worker that outlives the wait fails the run (CodeRabbit on #463).
+    if ! wait_after; then
+        printf 'FAIL %s\n' "the guard's background work ended within the wait"
+        FAIL=$((FAIL + 1))
+    fi
     calls=$(cat -- "$work/calls" 2>/dev/null)
 }
 has() { grep -qxF -- "$1" <<<"$calls"; }
@@ -190,6 +223,28 @@ check "another account's lock screen does not count as this desktop locked" has 
 check "... and lock exits 0 once its own is up" test "$rc" -eq 0
 OTHER_UP=yes run_lock --suspend
 check "... nor lets Sleep suspend before its own is up" order "hyprlock " "systemctl suspend"
+
+# ADR 0379 (review UI-20): nothing slow before the lock screen. A still
+# that takes a second and a reader fprintd takes 1.5 s to answer
+# both run only once the lock screen is up, so Sleep suspends at once, and
+# well within hypridle's hold of a lid's suspend.
+rm -f -- "$XDG_RUNTIME_DIR/simurvan/fingerprint"
+touch "$work/finger-set"
+STILL_SLEEP=1 LIST_SLEEP=1.5 AFTER=30 WAIT=30 run_lock --suspend
+check "ADR 0379: a slow still and a slow reader: Sleep still suspends" has "systemctl suspend"
+check "... and exits 0" test "$rc" -eq 0
+check "... in well under a second (took ${took} tenths)" test "$took" -lt 10
+check "... hyprlock started before the still is made" order "hyprlock " "simurvan theme still --quiet"
+check "... and before fprintd is asked" order "hyprlock " "fprintd-list saman"
+check "... the suspend not waiting on the still" order "systemctl suspend" "simurvan done"
+check "... nor on fprintd" order "systemctl suspend" "fprintd-list saman"
+check "... whose answer is kept for the next lock" grep -qx yes "$XDG_RUNTIME_DIR/simurvan/fingerprint"
+rm -f -- "$work/finger-set" "$XDG_RUNTIME_DIR/simurvan/fingerprint"
+# A lock screen that never comes up gets none of it: nothing is made or
+# asked while the lock is failing.
+HYPRLOCK_STARTS=no AFTER=3 run_lock
+check "ADR 0379: no lock screen up: no still made, fprintd not asked" \
+    bash -c '! grep -q "^simurvan\|^fprintd-list" <<<"$1"' _ "$calls"
 
 # Sleep: locked first, then suspended.
 run_lock --suspend
@@ -396,19 +451,26 @@ SIMURVAN_HYPRLOCK_CONF=$hl_conf MACHINE=$work/machine-soft.txt flaky
 check "Simurvan's own lock screen: in software, a copy" test "$(starts)" = "software -c $copy;"
 check "... with no blur" bash -c '! grep -qE "^[[:space:]]*blur_passes[[:space:]]*=[[:space:]]*0*[1-9]" "$1" && grep -qx "    blur_passes = 0" "$1"' _ "$copy"
 
-# ADR 0326: with a finger set (fprintd answers, asked once by the guard),
-# the lock screen reads it: a copy of the person's file with the
-# fingerprint before it (their own settings, later, win), sources still
-# read from where theirs is, and the glyph and the line told so; without
-# one, their file as it is and nothing told.
+# ADR 0326: with a finger set (fprintd answers), the lock screen reads it:
+# a copy of the person's file with the fingerprint before it (their own
+# settings, later, win), sources still read from where theirs is, and the
+# glyph and the line told so; without one, their file as it is and nothing
+# told. ADR 0379: the guard reads the answer kept (lock-fingerprint ready)
+# and asks fprintd again only once the lock screen is up, for the next lock.
 fingers() { grep -c '^fprintd-list saman$' <<<"$calls"; }
 printf 'source = simurvan-hyprlock-theme.conf\nauth {\n    fingerprint:enabled = false\n}\n' >"$hl_conf"
 cp -- "$hl_conf" "$work/hyprlock.conf.orig"
 fcopy=$XDG_RUNTIME_DIR/simurvan/hyprlock-gpu.conf
+rm -f -- "$XDG_RUNTIME_DIR/simurvan/fingerprint"
 SIMURVAN_HYPRLOCK_CONF=$hl_conf MACHINE=$work/machine-gpu.txt flaky
 check "ADR 0326: no finger set: their file as it is, nothing told" bash -c '[[ $1 == "gpu;" ]] && grep -qx "finger no" <<<"$2"' _ "$(starts)" "$calls"
 check "... fprintd asked once, for this person" test "$(fingers)" -eq 1
+check "ADR 0379: ... and only after the lock screen started" bash -c 'grep -n . <<<"$1" | grep -m1 -E ":(start |fprintd-list)" | grep -q ":start "' _ "$calls"
 touch "$work/finger-set"
+SIMURVAN_HYPRLOCK_CONF=$hl_conf MACHINE=$work/machine-gpu.txt flaky
+check "ADR 0379: a finger set since the last lock: this lock does not wait to ask (the answer kept says none)" \
+    bash -c '[[ $1 == "gpu;" ]] && grep -qx "finger no" <<<"$2"' _ "$(starts)" "$calls"
+check "... and asks after it is up, so the next lock reads it" grep -qx yes "$XDG_RUNTIME_DIR/simurvan/fingerprint"
 SIMURVAN_HYPRLOCK_CONF=$hl_conf MACHINE=$work/machine-gpu.txt flaky
 check "a finger set: a copy of their lock screen" test "$(starts)" = "gpu -c $fcopy;"
 check "... the fingerprint first, then their file, whose own auth wins" \
@@ -515,6 +577,20 @@ check "lock look: the wallpaper under the veil" bash -c 'grep -qx "    path = \\
 check "lock look: what is typed is one joined line in the accent" bash -c 'grep -qx "    dots_text_format = —" "$1" && grep -qx "    dots_spacing = 0" "$1" && grep -qx "    font_color = \\\$simurvan_accent" "$1"' _ "$SKEL"
 check "lock look: the keyboard layout is the card's foot" grep -qx '    text = \$LAYOUT' "$SKEL"
 check "lock look: the wallpaper blurred whole (the software path's copy drops it, ADR 0243)" grep -qx '    blur_passes = 4' "$SKEL"
+
+# ADR 0379 (review UI-20): the answer the lock reads is kept fresh at
+# login (after the cover, with the other helpers) and when the
+# Fingerprint room's list changes; logind holds a lid's suspend for
+# hypridle up to 10 s, not its own 5.
+LOGIND=$ROOT/system/usr/lib/systemd/logind.conf.d/simurvan.conf
+check "ADR 0379: the desktop asks fprintd once at login, off the lock's path" \
+    bash -c 'sed -n "/^local function helpers()/,/^end/p" "$1" | grep -qF "hl.exec_cmd(\"/usr/share/simurvan/bin/lock-fingerprint refresh\")"' _ "$AUTOSTART"
+check "... and again when a finger is set or taken away" \
+    grep -qF 'onEnrolledChanged: Quickshell.execDetached(["/usr/share/simurvan/bin/lock-fingerprint", "refresh"])' "$ROOT/shell/services/Fingerprint.qml"
+check "... logind waits up to 10 s for the lock before a sleep (a drop-in, [Login])" \
+    bash -c 'grep -qx "\[Login\]" "$1" && grep -qx "InhibitDelayMaxSec=10" "$1" && [[ $(grep -c "^[A-Za-z]" "$1") == 1 ]]' _ "$LOGIND"
+check "... and the guard asks fprintd only through ready (a file) before hyprlock" \
+    bash -c 'sed -n "/^if \$guard; then/,/for ((try = 1/p" "$1" | grep -vE "^[[:space:]]*#" | grep -qE "still$|fprintd-list|FPRINT_BIN\" refresh" && exit 1; exit 0' _ "$LOCK"
 
 printf '%d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

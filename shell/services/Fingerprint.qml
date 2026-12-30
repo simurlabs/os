@@ -22,6 +22,10 @@ Singleton {
     readonly property int steps: stages > 0 ? stages : 10
     // The fingers set for this person, fprintd's names.
     property var enrolled: []
+    // The lock screen reads whether a finger is set from a file kept by
+    // lock-fingerprint (ADR 0379): asked again whenever this list changes,
+    // so a finger set or taken away here counts at the next lock.
+    onEnrolledChanged: Quickshell.execDetached(["/usr/share/simurvan/bin/lock-fingerprint", "refresh"])
     readonly property string user: Quickshell.env("USER") || ""
 
     // The room (Fingerprint.js's step() keeps it: one state, and only the

@@ -548,18 +548,24 @@ check "  ... a run whose screens change mid-half (no report written) prints INVA
             m=$(grep -o "\"motion\":\"[a-z]*\"" "$1/icfg/simurvan/wallpaper.json" 2>/dev/null | cut -d\" -f4)
             if [[ -n $m && $m != "$was" ]]; then
                 if [[ $m == moving ]]; then t=true; else t=false; fi
+                # Armed before the report, so it is armed when the half starts.
+                [[ $m == moving ]] && : >"$1/drop-armed"
                 printf "{\"screen\":\"eDP-1\",\"kind\":\"shader\",\"mode\":\"%s\",\"ticking\":%s}\n" "$m" "$t" >"$s/eDP-1.json"
-                # The screen goes a second into the moving half, counted
-                # from the report that starts it, not from when the run began
-                # (a slow runner reached the half after a fixed 1 s and saw
-                # one screen from the start: flaky on main fbf31c2d).
-                [[ $m == moving ]] && ( sleep 1; printf "eDP-1\n" >"$1/scr" ) &
+                # The screen goes once the moving half has begun to
+                # measure: a stand-in pgrep drops it at the measure'"'"'s
+                # first look at the shell (qs_ticks), after the half'"'"'s
+                # screens were read. Any fixed delay raced a slow runner
+                # (flaky on main fbf31c2d, and again on CI for #463).
                 was=$m
             fi
             sleep 0.05
         done; }
+    real=$(command -v pgrep); mkdir -p "$1/pbin"
+    printf "#!/bin/sh\nif [ \"\$*\" = \"-x qs\" ] && [ -e \"%s\" ]; then rm -f \"%s\"; printf \"eDP-1\\\\n\" >\"%s\"; fi\nexec %s \"\$@\"\n" "$1/drop-armed" "$1/drop-armed" "$1/scr" "$real" >"$1/pbin/pgrep"
+    chmod 0755 "$1/pbin/pgrep"
+    rm -f "$1/drop-armed"
     shell "$1" & sh=$!
-    HYPR_SCREENS=$1/scr XDG_CONFIG_HOME=$1/icfg MOTION_STATE=$s MOTION_BENCH_SINCE=0 MOTION_BENCH_WAIT=2 MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=3 MOTION_BENCH_SETTLE=0 "$2" >"$1/sout" 2>&1
+    PATH=$1/pbin:$PATH HYPR_SCREENS=$1/scr XDG_CONFIG_HOME=$1/icfg MOTION_STATE=$s MOTION_BENCH_SINCE=0 MOTION_BENCH_WAIT=2 MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=3 MOTION_BENCH_SETTLE=0 "$2" >"$1/sout" 2>&1
     r=$?; kill "$sh"; wait
     ((r == 3)) && grep -q "INVALID: the moving half" "$1/sout" && grep -q "screens changed" "$1/sout" && grep -qx "{\"motion\":\"still\"}" "$1/icfg/simurvan/wallpaper.json"' _ "$bh" "$BENCH"
 # A whole run against a report that says frozen: stopped, non-zero, no

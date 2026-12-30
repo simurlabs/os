@@ -5,6 +5,13 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (the lock screen first, before a sleep; ADR 0379)
+- Lock, Sleep and closing the lid bring up the lock screen at once: it no longer waits for the theme's picture to be made again or for the fingerprint reader to answer, so the laptop no longer sleeps before it is locked, and Sleep is no longer cancelled on a slow reader.
+- After closing the lid, the desktop is no longer seen for a moment on waking.
+- A finger set or taken away in the Fingerprint room counts at the next lock.
+- A code copied from a notification is no longer visible to other accounts on the computer while it is on the clipboard.
+- The notification history is kept in a folder only you can open.
+
 ### Added (five looks for the bar; ADR 0377)
 - The bar has five looks, chosen on the menu's Bar page: Strip (as before), Float (lifted off the edge, curved ends), Island (three curved pieces), Capsule (one round piece in the middle) and Bare (no strip, the cells on the wallpaper with a shade so they read).
 

@@ -133,8 +133,11 @@ ok("a folder's name is shown, never run", not os.path.exists(os.path.join(home, 
    and not os.path.exists(os.path.join(bad, "PWNED")) and "$(touch PWNED)" in plain(out))
 # Wait for the next prompt (up to 30 s), not a fixed 5.6 s: on a busy
 # runner the prompt came back late and the line was not drawn yet.
-out = session([("sleep 5\r", 30, r"~  5s ›")])
-ok("how long a command took shows past five seconds", re.search(r"~  5s ›", plain(out)) is not None, plain(out)[-120:])
+# A busy runner may take 6 s or more for `sleep 5` (CI on #463 drew "6s"):
+# any whole number of seconds from five up is the right line.
+took_line = r"~  (?:[5-9]|[1-9]\d+)s ›"
+out = session([("sleep 5\r", 30, took_line)])
+ok("how long a command took shows past five seconds", re.search(took_line, plain(out)) is not None, plain(out)[-120:])
 out = session(["echo a\r", "echo b\r"])
 ok("no time shown for quick commands", not re.search(r"\d+s ›", plain(out)))
 ok("each prompt reads the other terminals' new commands", "history -n" in rd("system/usr/share/simurvan/bash/bashrc"))
