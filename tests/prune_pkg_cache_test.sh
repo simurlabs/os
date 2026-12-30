@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # packaging/prune-pkg-cache.sh keeps the newest version of each package
 # (by pacman's vercmp), per architecture, with its signature, and drops
 # orphaned signatures. Needs vercmp (pacman).

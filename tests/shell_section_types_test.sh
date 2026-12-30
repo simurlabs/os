@@ -85,7 +85,7 @@ gate = re.search(r"      - name: The menu and the panels ran without QML errors[
 ok("the speed step writes the QML errors it saw for the next step", "MENU_PERF_QML_ERRORS" in speed_step)
 ok("a step of its own holds the QML errors, on pull requests too",
    gate is not None and "continue-on-error" not in gate.group(1) and "MENU_PERF_QML_ERRORS" in gate.group(1))
-ok("CI runs this test's files part", "bash tests/shell_section_types_test.sh" in ci)
+ok("CI runs this test's files part (a host file of tests/run)", "--lane host" in ci and "\n# simurvan:lane " not in open(os.path.join(root, "tests", "shell_section_types_test.sh"), encoding="utf-8").read())
 ok("CI runs this test live, under Quickshell", "SECTION_TYPES_LIVE=1 bash tests/shell_section_types_test.sh" in ci)
 print("files: %d passed, %d failed" % (passed, len(fails)))
 sys.exit(1 if fails else 0)

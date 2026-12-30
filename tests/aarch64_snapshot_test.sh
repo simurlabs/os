@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane repo
 # The aarch64 base copy (ADR 0016, 0017, packaging/aarch64-snapshot.sh)
 # against a local stand-in for upstream and for our releases, with
 # throwaway keys: `lock` resolves with pacman, checks every file against

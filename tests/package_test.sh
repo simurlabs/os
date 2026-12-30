@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # shellcheck disable=SC2016  # literal $ in the stand-ins and the inner bash -c lines
 # Build the simurvan package with makepkg, install it, and check it. Runs as
 # root on Arch Linux (CI: the archlinux container). Changes the machine:

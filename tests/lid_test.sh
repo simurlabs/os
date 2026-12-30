@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # shellcheck disable=SC2016  # literal $ in the stand-ins and the Lua
 # ADR 0160 (audit RX-UI-6): a laptop with its lid closed and another screen
 # on. hypr/lid.lua under Lua 5.4 with a stand-in for Hyprland's hl (its

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # Simurvan's Neovim (ADR 0235), as the packages install it, in a headless
 # Neovim with no network:
 #  - every source of packaging/simurvan-nvim/PKGBUILD is fetched (or read

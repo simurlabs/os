@@ -332,7 +332,7 @@ check "the programs it runs come on the medium (ADR 0324)" \
     bash -c 'for p in fc-list fprintd-list timeout grep; do grep -qP "^$p\t" "$1" || exit 1; done' _ "$ROOT/packaging/programs.tsv"
 check "the record is written and indexed" \
     bash -c 'test -f "$1/docs/adr/0326-the-lock-screen-reads-a-finger.md" && grep -qF "0326-the-lock-screen-reads-a-finger.md" "$1/docs/adr/README.md"' _ "$ROOT"
-check "CI runs this test" grep -qF 'bash tests/lock_fingerprint_test.sh' "$ROOT/.github/workflows/ci.yml"
+check "CI runs this test (a host file of tests/run)" bash -c '[[ $(bash "$1/tests/run" --lanes-of tests/lock_fingerprint_test.sh) == *host* ]]' _ "$ROOT"
 
 printf 'lock fingerprint: %d passed, %d failed\n' "$PASS" "$FAIL"
 ((FAIL == 0))

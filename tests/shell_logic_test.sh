@@ -1020,8 +1020,8 @@ check "ADR 0255: the strip answers its keys, and a tab reached by Tab from a pag
 check "ADR 0255: the search pill, the rows and the tiles show where the keys are" bash -c 'grep -qF "border.width: win.zone === \"search\" && (win.searching || Ui.keysShown)" "$1" && grep -qF "selected: win.homeAt === index && win.zone !== \"rail\"" "$1" && grep -qF "selected: app.index === win.current && win.zone !== \"rail\"" "$1"' _ "$LA"
 check "ADR 0255: Ctrl+Tab moves between the tabs from a page inside the card too (ADR 0342: alone, Tab goes between the pickers)" bash -c 'grep -qF "if (!ctrl || !tab)" "$1" && grep -qF "PickerKeys {" "$1"' _ "$LA"
 check "ADR 0255: the pages Back is a Tab stop, Enter or Space presses it" bash -c 'grep -qF "activeFocusOnTab: root.tabStop" "$1" && grep -qF "FocusRing {}" "$1" && grep -qF "event.key === Qt.Key_Space" "$1" && [[ $(grep -c "label: \"Back to the menu\"; tabStop: true" "$2" "$3" | grep -c ":1") -eq 2 ]]' _ "$ROOT/shell/components/IconButton.qml" "$ROOT/shell/launcher/appearance/AppearanceView.qml" "$ROOT/shell/launcher/install/InstallView.qml"
-check "ADR 0255: the menu's keys are pressed in CI (menu_keys_test.sh)" grep -qF 'bash tests/menu_keys_test.sh' "$ROOT/.github/workflows/ci.yml"
-check "ADR 0256: the bar's cells are pointed at in CI (bar_cell_test.sh)" grep -qF 'bash tests/bar_cell_test.sh' "$ROOT/.github/workflows/ci.yml"
+check "ADR 0255: the menu's keys are pressed in CI (menu_keys_test.sh)" bash -c '[[ $(bash "$1/tests/run" --lanes-of tests/menu_keys_test.sh) == *arch* ]]' _ "$ROOT"
+check "ADR 0256: the bar's cells are pointed at in CI (bar_cell_test.sh)" bash -c '[[ $(bash "$1/tests/run" --lanes-of tests/bar_cell_test.sh) == *arch* ]]' _ "$ROOT"
 check "ADR 0255: Segmented and the keyboard chips move the way they are drawn right to left" bash -c 'grep -qF "root.LayoutMirroring.enabled ? Qt.Key_Right : Qt.Key_Left" "$1" && grep -qF "(k === Qt.Key_Right) !== root.LayoutMirroring.enabled" "$2"' _ "$ROOT/shell/components/Segmented.qml" "$ROOT/shell/launcher/keyboard/KeyboardView.qml"
 
 # ---- ADR 0218: what the About and Time zone panels say

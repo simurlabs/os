@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # shellcheck disable=SC2016  # bash -c and grep read their text as written
 # yay, the terminal's AUR helper (ADR 0362):
 #  - packaging/yay/PKGBUILD pins one release tag and its SHA-256, names

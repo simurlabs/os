@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # Window layouts (ADR 0370), hypr/layouts.lua under Lua 5.4 with a stand-in
 # for Hyprland's hl:
 #  - every saved pick is put back on every read of the config (a

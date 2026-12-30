@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # ADR 0090 (S1e of ADR 0086): the block image is written single, its data
 # compressed (zstd 6 fast, 15 release), measured on every build and
 # guarded; step 7 makes the installed metadata DUP again.
@@ -280,7 +281,7 @@ ok "it prints the chunks by type and the DUP count" grep -q 'its chunks: data' "
 ok "it prints the medium with and without the archives" grep -q 'without root.tar.zst and shared.list (S1d)' "$mi"
 no "no measurement inside \$(( )) with a command in it" grep -qE '\$\(\([^)]*\$\((du|stat|btrfs)' "$mi"
 ci=$ROOT/.github/workflows/ci.yml
-ok "CI's Arch job runs this test with btrfs-progs 7.3" grep -q 'bash tests/adr_0090_test.sh' "$ci"
+ok "CI's Arch jobs run this test with btrfs-progs 7.3" bash -c '[[ $(bash "$1/tests/run" --lanes-of tests/adr_0090_test.sh) == *arch* ]] && grep -qw btrfs-progs "$1/tests/ci/arch-packages.txt"' _ "$ROOT"
 ok "CI's Rust job runs its loop part as root" grep -q 'sudo INSTALLER="$PWD/target/debug/simurvan-installer" bash tests/adr_0090_test.sh' "$ci"
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"

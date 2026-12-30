@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # One width for every panel (ADR 0274): each page opened from the bar is
 # drawn in a card of the same width, its height following the page up to
 # one shared limit, so moving from cell to cell never jumps sideways. A page longer than the card

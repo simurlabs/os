@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (one test runner, CI in parallel parts; ADR 0382)
+- `tests/run` runs every shell test side by side, with one command: `tests/run` for the host tests, `tests/run --changed` for only those that a change touches, `--shard 2/4` for one part. A failing test no longer stops the others; only the failing tests' output is printed, with the ten slowest.
+- A pull request's checks run in parallel parts and finish in about a third of the time they took.
+- A test that is in no part of CI fails the lint check, so nothing is left out unnoticed.
+
 ### Fixed (contrast after the Appearance choices; ADR 0378)
 - An accent chosen on the Appearance page always reads on the theme it is worn with, a theme of your own included: where a preset is too light or too dark for that theme, its lightness is moved until it reads, and its colour stays. Saffron on a pale cream theme was 2.93:1; it is now a darker saffron that reads.
 - With Glass on, the bar, the menu, the panels and the notifications are a little less see-through (85 % on a dark theme, 93 % on a light one), so words on them read over a white window or a bright picture. The quietest words (hints, times) and a few colours are a touch lighter on a dark theme, or darker on a light one, only while Glass is on, so the editor's warnings and errors and every app's words read too through a see-through window.

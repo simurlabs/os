@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# simurvan:lane host arch
+# simurvan:exclusive
 # shellcheck disable=SC2016  # literal $ in the node script
 # ADR 0355: moving backgrounds.
 #   1. The decision, under node: shell/services/MotionLogic.js decide()

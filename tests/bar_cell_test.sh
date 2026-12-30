@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # shellcheck disable=SC2016  # the QML below is written with literal $
 # How a bar cell answers (ADR 0256), driven by a real pointer: Qt's own
 # qmltestrunner on the offscreen platform with the software scene graph

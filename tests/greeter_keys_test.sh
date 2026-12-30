@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # The login screen's password field (shell/greeter/Hairline.qml, ADR 0072)
 # driven by real key presses: Qt's own qmltestrunner on the offscreen
 # platform (no compositor, no screen) loads the field as the login screen

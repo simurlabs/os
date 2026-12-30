@@ -1,4 +1,5 @@
 #!/bin/bash
+# simurvan:lane arch
 # ADR 0280: sharp text at fractional scales. X11 apps draw at the
 # screen's pixels (xwayland force_zero_scaling) and every font is set to
 # grayscale smoothing with light hinting (system/etc/fonts/local.conf).

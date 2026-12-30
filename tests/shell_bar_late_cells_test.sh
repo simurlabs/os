@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane host qml
 # The bar's late cells show (ADR 0263). Bluetooth and the system tray are
 # loaded a moment after the bar (ADR 0036, 0187), each in a Loader sized by
 # what the cell has to show. Sizing it by the cell's own `visible` never

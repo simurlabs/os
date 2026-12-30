@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # Simurvan's Hyprland (ADR 0038), short of building it (the ISO build and
 # the Packages workflow do that, and the ISO E2E runs it):
 #

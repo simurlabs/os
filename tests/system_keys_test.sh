@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # System's grid by the keys (ADR 0340), real key presses in the real
 # SystemView, BarView and SysListView:
 #  - two columns: Up and Down choose a section and its settings show at

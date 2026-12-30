@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:exclusive
 # shellcheck disable=SC2016  # literal $ in the bash -c checks, node and python
 # The Simurvan menu's speed budget (ADR 0245), in three parts.
 #
@@ -242,19 +243,18 @@ check "ADR 0313 (Greptile): the menu and Wi-Fi use the same rule" bash -c 'grep 
 check "ADR 0313 (Greptile): every panel says its tail" grep -qF 'read -r n p50 p95 < <(opens_stats "$work/opens-page-$page")' "$ROOT/tests/menu_perf_test.sh"
 check "ADR 0313: the live check reads the panels from the shell's own list (Ui.pages, one line)" bash -c '[[ $(sed -n "s/.*readonly property var pages: \\[\\(.*\\)\\]\$/\\1/p" "$1" | tr "," "\\n" | tr -d "\" " | grep -c .) -ge 16 ]]' _ "$ROOT/shell/services/Ui.qml"
 check "ADR 0313: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0313-every-panel-opens-within-the-budget.md" ]] && grep -qF "0313-every-panel-opens-within-the-budget.md" "$1/docs/adr/README.md"' _ "$ROOT"
-check "ADR 0312: CI counts the programs 50 opens start, in a step that fails on a pull request too" bash -c 'grep -B1 -F "pacman -S --noconfirm --needed strace && MENU_PERF_EXEC=1 bash tests/menu_perf_test.sh target/debug/simurvan" "$1" | grep -qF "name: The menu starts no program on open"' _ "$ROOT/.github/workflows/ci.yml"
+check "ADR 0312: CI counts the programs 50 opens start, in a step that fails on a pull request too" bash -c 'grep -B1 -F "MENU_PERF_EXEC=1 bash tests/menu_perf_test.sh target/debug/simurvan" "$1" | grep -qF "name: The menu starts no program on open"' _ "$ROOT/.github/workflows/ci.yml"
 check "ADR 0312: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0312-the-menu-starts-no-program-on-open.md" ]] && grep -qF "0312-the-menu-starts-no-program-on-open.md" "$1/docs/adr/README.md"' _ "$ROOT"
 # The speed step (ADR 0265; the bar's start beside it since ADR 0333):
-# node is installed before the timed search runs, in the same step.
-check "CI's live run has node for the timed search" python3 - "$ROOT/.github/workflows/ci.yml" <<'PY'
-import re, sys
-ci = open(sys.argv[1]).read()
-step = [st for st in re.split(r"\n      - ", ci) if "id: speed" in st]
-assert len(step) == 1, len(step)
-st = step[0]
-node = st.find("pacman -S --noconfirm --needed nodejs")
-menu = st.find("MENU_PERF_LIVE=1 bash tests/menu_perf_test.sh target/debug/simurvan")
-assert 0 <= node < menu, (node, menu)
+# node is installed (tests/ci/arch-packages.txt) by the job of the timed search.
+check "CI's live run has node for the timed search" python3 - "$ROOT/.github/workflows/ci.yml" "$ROOT/tests/ci/arch-packages.txt" <<'PY'
+import sys, yaml
+job = yaml.safe_load(open(sys.argv[1]))["jobs"]["arch-live"]
+runs = [s.get("run") or "" for s in job["steps"]]
+pkgs = runs.index(next(r for r in runs if "tests/ci/arch-packages.txt" in r))
+speed = next(i for i, s in enumerate(job["steps"]) if s.get("id") == "speed")
+assert pkgs < speed and "MENU_PERF_LIVE=1 bash tests/menu_perf_test.sh target/debug/simurvan" in runs[speed]
+assert "nodejs" in open(sys.argv[2]).read().split()
 PY
 
 # ---- 2. The search, timed

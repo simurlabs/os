@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # shellcheck disable=SC2016  # the QML below is written with literal $
 # Every part of the Simurvan menu by keyboard (ADR 0255), driven by real
 # key presses: Qt's own qmltestrunner on the offscreen platform (no

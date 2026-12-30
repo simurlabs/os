@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # The medium check (ADR 0025) on a real ISO, made by xorriso with the boot
 # options mkarchiso uses (bios.syslinux, an appended EFI partition) and read
 # back with bsdtar, as iso/build.sh does. xorriso writes a boot information

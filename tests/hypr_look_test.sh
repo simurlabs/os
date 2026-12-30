@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # The compositor's look and behaviour (ADR 0273), read from the files: no
 # window casts a shadow (look.lua and every theme's Hyprland file, whose
 # Rust test renders each built-in theme), and the settings that keep the

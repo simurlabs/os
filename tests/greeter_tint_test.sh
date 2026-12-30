@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # shellcheck disable=SC2016  # literal $ in the bash -c checks and the node script
 # ADR 0358: the login screen follows the chosen theme's accent.
 #   - a tiny, root-owned record (/var/lib/simurvan/greeter-accent/accent.json,
@@ -227,7 +228,7 @@ EOF
 check "Zafaran.js tint/recolour (node)" test $? -eq 0
 
 # --- wired into CI ------------------------------------------------------------
-check "ci.yml runs this test with the binary" grep -qF 'bash tests/greeter_tint_test.sh' "$ROOT/.github/workflows/ci.yml"
+check "CI runs this test with the binary (an Arch file of tests/run)" bash -c '[[ $(bash "$1/tests/run" --lanes-of tests/greeter_tint_test.sh) == *arch* ]]' _ "$ROOT"
 
 echo "greeter_tint: $PASS passed, $FAIL failed"
 ((FAIL == 0))

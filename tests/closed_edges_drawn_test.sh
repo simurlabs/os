@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # ADR 0372 (note): every light is a closed box, checked on the real parts
 # laid out by Qt (qmltestrunner, offscreen): a ScrollList as the menu's
 # pages use it (bleed: Theme.rowRoom) inside a clipping frame placed on a

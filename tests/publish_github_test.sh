@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane repo
 # packaging/publish-github.sh against a local stand-in for GitHub's release
 # API (tests/fixtures/github_releases_mock.py): a channel release it creates
 # is never marked "latest" (GitHub would make every new channel the latest

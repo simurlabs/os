@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # The login screen's light of the hour (ADR 0082, shell/greeter/Simurgh.qml
 # `light`, Zafaran.js `hours`) drawn by Qt itself: qmltestrunner on the
 # offscreen platform with Qt Quick's software renderer (no compositor, no

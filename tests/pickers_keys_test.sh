@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # The pickers by the keys (ADR 0342), driven by real key presses in the
 # real Clipboard, Emoji and Symbols pages:
 #  - with the search field of a picker holding the keys, Tab goes to the

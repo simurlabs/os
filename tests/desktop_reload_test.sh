@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # ADR 0338: after a transaction that changed Simurvan's Hyprland files,
 # every running Hyprland reads its config again, as its own user, and
 # nothing stops the transaction.

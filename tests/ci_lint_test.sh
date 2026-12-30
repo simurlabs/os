@@ -34,18 +34,43 @@ trap 'rm -rf -- "$W"' EXIT
 git -c safe.directory="$ROOT" -C "$ROOT" ls-files >"$W/files" ||
     { echo "not a git checkout: the list of scripts is git's"; exit 1; }
 
-check "every test in tests/ runs in a workflow" python3 - "$ROOT" <<'PY'
-import glob, os, sys, yaml
+check "every test in tests/ runs in a workflow: in a part of ci.yml that tests/run's lanes and shards give it, or by name" python3 - "$ROOT" <<'PY'
+import glob, os, re, shlex, subprocess, sys, yaml
 os.chdir(sys.argv[1])
-runs = ""
+runs, chosen, parts = "", set(), 0
 for f in glob.glob(".github/workflows/*.yml"):
     for j in (yaml.safe_load(open(f)).get("jobs") or {}).values():
-        runs += "\n".join(s.get("run") or "" for s in j.get("steps") or []) + "\n"
+        inc = (j.get("strategy") or {}).get("matrix") or {}
+        rows = inc.get("include") or [{"shard": k} for k in inc.get("shard", [])] or [{}]
+        for s in j.get("steps") or []:
+            run = s.get("run") or ""
+            runs += run + "\n"
+            for line in run.split("\n"):
+                if "tests/run" not in line:
+                    continue
+                for row in rows:
+                    # A part with no value for the line's key does not run it.
+                    if any(k not in row for k in re.findall(r"\$\{\{ *matrix\.(\w+) *\}\}", line)):
+                        continue
+                    l = re.sub(r"\$\{\{ *matrix\.(\w+) *\}\}", lambda m: str(row.get(m.group(1), "")), line)
+                    argv = shlex.split(l[l.index("tests/run"):])
+                    out = subprocess.run(["bash", *argv, "--list"], capture_output=True, text=True, check=True).stdout
+                    chosen.update(out.split())
+                    parts += 1
 tests = sorted(glob.glob("tests/*_test.sh") + glob.glob("tests/*_test.py"))
 assert len(tests) > 50, len(tests)
-missing = [t for t in tests if t not in runs]
+assert parts >= 5, parts
+missing = [t for t in tests if t not in chosen and t not in runs]
 assert not missing, "no workflow runs: " + " ".join(missing)
 PY
+
+# shellcheck disable=SC2016 # the child's own $1 and $f
+check "a lane tests/run is given is one some file names, and every file names a known lane" bash -c '
+cd "$1" && for f in tests/*_test.sh; do
+    for l in $(bash tests/run --lanes-of "$f" | cut -d: -f2); do
+        case " host root arch repo qml workflow " in *" $l "*) ;; *) echo "$f: lane $l"; exit 1 ;; esac
+    done
+done' _ "$ROOT"
 
 check "every job that runs steps sets timeout-minutes (RX-CI-12)" python3 - "$ROOT" <<'PY'
 import glob, os, sys, yaml
@@ -104,7 +129,7 @@ pin = next(i for i, r in enumerate(runs) if "tests/ci/lint-tools.sh" in r)
 assert 'echo "$RUNNER_TEMP/lint-tools" >>"$GITHUB_PATH"' in runs[pin], runs[pin]
 first = next(i for i, r in enumerate(runs) if r.lstrip().startswith("shellcheck"))
 assert pin < first, (pin, first)
-assert any("bash tests/ci_lint_test.sh" in r for r in runs), "this test is not in the Shell job"
+assert any("tests/run" in r for r in runs), "the Shell job does not run tests/run, which runs this test"
 PY
 
 check "the Workflows job runs actionlint with the pinned ShellCheck" python3 - "$ROOT/.github/workflows/ci.yml" <<'PY'

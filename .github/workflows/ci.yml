@@ -72,15 +72,39 @@ jobs:
       - run: cargo check --all --locked
 
   shell:
-    name: Shell (shellcheck, installer tests)
+    # One job per part, side by side. The tests are not listed here:
+    # tests/run finds every tests/*_test.sh, and its lane, group and shard
+    # say which part runs it (ADR 0382; tests/ci_lint_test.sh fails when a
+    # file is in no part).
+    name: Shell (${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: lint
+          - part: tests 1/3
+            args: --lane host --group fast --shard 1/3
+          - part: tests 2/3
+            args: --lane host --group fast --shard 2/3
+          - part: tests 3/3
+            args: --lane host --group fast --shard 3/3
+          # The files that time something, or want the machine to
+          # themselves, one at a time.
+          - part: exclusive
+            args: --lane host --group exclusive
+          # As root on the runner's loop devices (ext4, btrfs, XFS,
+          # squashfs, overlayfs), one at a time.
+          - part: root
+            args: --lane root --jobs 1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # ShellCheck at a pinned release (tests/ci/lint-tools.sh), not the
       # runner image's, which changes with the hosted runner label (audit SH-23).
+      # The tests that run ShellCheck themselves use it too.
       - run: |
           bash tests/ci/lint-tools.sh "$RUNNER_TEMP/lint-tools"
           echo "$RUNNER_TEMP/lint-tools" >>"$GITHUB_PATH"
@@ -90,320 +114,37 @@ jobs:
       # tests' and the PKGBUILDs' are written from tests/ and from the top.
       # Here too: the live ISO's handover from the Simurgh to the installer
       # (boot-screen, ADR 0070) and the live and installed initramfs hooks.
-      - run: shellcheck -x -P SCRIPTDIR installer/install.sh installer/lib/*.sh
-      - run: shellcheck -x -P tests tests/*.sh tests/e2e/*.sh tests/e2e/hardware/*.sh tests/limine/*.sh tests/ci/*.sh
-      - run: shellcheck -x -P SCRIPTDIR iso/*.sh iso/profile/profiledef.sh iso/profile/airootfs/usr/local/bin/simurvan-install iso/profile/airootfs/usr/local/lib/simurvan/netcheck iso/profile/airootfs/usr/local/lib/simurvan/live-identity iso/profile/airootfs/usr/local/lib/simurvan/boot-screen iso/profile/airootfs/root/.automated_script.sh iso/profile/airootfs/etc/initcpio/hooks/* iso/profile/airootfs/etc/initcpio/install/* system/usr/share/simurvan/bin/* system/etc/initcpio/install/*
-      - run: shellcheck -x -P SCRIPTDIR packaging/*.sh packaging/*/*.install packaging/hardware-kernels/*.sh packaging/simurvan-nvim/*.sh && shellcheck -x -P . packaging/*/PKGBUILD
-      - run: shellcheck -x -P SCRIPTDIR tools/*.sh
-      # No script is left off the lines above, the linters are the pinned
-      # ones, and actionlint refuses to pass with its ShellCheck rule off.
-      - run: bash tests/ci_lint_test.sh
-      # ADR 0178: the E2E reads boot variables in either layout.
-      - run: bash tests/e2e_boot_entry_ids_test.sh
-      - run: bash tests/iso_test.sh
-      - run: bash tests/installer_test.sh
-      - run: bash tests/greeter_test.sh
-      # The shell's plain JavaScript (the login screen's PAM conversation,
-      # the Wi-Fi panel's simurvan arguments), run with the runner's node.
-      - run: bash tests/shell_logic_test.sh
-      # ADR 0352: the shell's files, one folder per section, every path resolves.
-      - run: bash tests/shell_layout_test.sh
-      # ADR 0359: every panel section folder ships its qmldir, so a page
-      # built from a URL finds the widgets beside it; the live half runs
-      # under Quickshell below.
-      - run: bash tests/shell_section_types_test.sh
-      # ADR 0329: the clipboard's history, its tab and SUPER+V.
-      - run: bash tests/shell_clipboard_test.sh
-      # ADR 0330: the Emoji tab, its search and SUPER+.
-      - run: bash tests/shell_emoji_test.sh
-      # ADR 0185-0188: the bar, its panels, their keys and the menu agree.
-      - run: bash tests/shell_bar_test.sh
-      - run: bash tests/shell_bar_sizes_test.sh
-      - run: bash tests/shell_bar_styles_test.sh
-      # ADR 0353: the bar clock's formats, kept choice and exact middle.
-      - run: bash tests/shell_bar_clock_test.sh
-      - run: bash tests/shell_shelf_test.sh
-      # ADR 0342: the pickers and the menu's Esc and Backspace.
-      - run: bash tests/shell_pickers_test.sh
-      # ADR 0340: the System tab, its grid and its pages.
-      - run: bash tests/shell_system_tab_test.sh
-      - run: bash tests/shell_fonts_test.sh
-      - run: bash tests/shell_appearance_test.sh
-      - run: bash tests/shell_themes_test.sh
-      # ADR 0355: the moving wallpaper's decision (one table with Rust),
-      # its wiring and packaging, under node; the binary part runs on Arch.
-      - run: bash tests/theme_motion_test.sh
-      # ADR 0357: the lock's guard says when the session is locked, the
-      # wallpaper stops on it; the binary and ffmpeg parts run on Arch.
-      - run: bash tests/theme_finish_test.sh
-      # ADR 0245: the menu's speed budget (the code rules, the timed search).
-      - run: bash tests/menu_perf_test.sh
-      # ADR 0234: the Install section, its list and the packages on the snapshot.
-      - run: bash tests/shell_install_test.sh
-      # ADR 0362: the Install page's Packages section, its index and hook.
-      - run: bash tests/install_packages_test.sh
-      # ADR 0365: one-colour marks on every Install row, and Games.
-      - run: bash tests/install_games_test.sh
-      # ADR 0366: AI in Install, and the vendor lane.
-      - run: bash tests/install_ai_test.sh
-      # Default apps (ADR 0259): the page, its CLI and who starts through it.
-      - run: bash tests/shell_defaults_test.sh
-      - run: bash tests/actions_test.sh
-      # ADR 0197: the Wi-Fi panel and `simurvan net`.
-      - run: bash tests/shell_wifi_test.sh
-      # ADR 0331: sign-in pages and the Wi-Fi band.
-      - run: bash tests/shell_portal_test.sh
-      - run: bash tests/shell_idle_test.sh
-      - run: bash tests/bar_start_test.sh
-      # ADR 0198: the Sound panel as a mixer.
-      - run: bash tests/shell_sound_test.sh
-      # ADR 0199: the Bluetooth panel.
-      - run: bash tests/shell_bluetooth_test.sh
-      - run: bash tests/shell_bt_search_test.sh
-      # ADR 0200: how panels answer a person.
-      - run: bash tests/shell_hci_test.sh
-      # ADR 0295: every panel opens on its own icon.
-      - run: bash tests/shell_panel_icons_test.sh
-      # ADR 0298: the shell answers in glass.
-      - run: bash tests/shell_glass_test.sh
-      # ADR 0299: one glass that glides.
-      - run: bash tests/shell_glide_test.sh
-      - run: bash tests/shell_one_light_test.sh
-      # ADR 0372: the menu flat and bare, the pointer moves the one cursor.
-      - run: bash tests/shell_menu_bare_test.sh
-      # ADR 0372: every light a closed box, never cut by its list's clip.
-      - run: bash tests/shell_closed_edges_test.sh
-      # ADR 0376: tray icons always seen, never the checkerboard.
-      - run: bash tests/tray_icons_test.sh
-      # ADR 0300: digits that roll.
-      - run: bash tests/shell_rolling_test.sh
-      # ADR 0301: a page arrives in layers.
-      - run: bash tests/shell_arrival_test.sh
-      # ADR 0302: glass sliders.
-      - run: bash tests/shell_sliders_test.sh
-      # ADR 0201: the Battery panel.
-      - run: bash tests/shell_battery_test.sh
-      # ADR 0203: the Display panel.
-      - run: bash tests/shell_display_test.sh
-      - run: bash tests/shell_keyboard_test.sh
-      # ADR 0344: the Touchpad page.
-      - run: bash tests/shell_pointer_test.sh
-      - run: bash tests/shell_layouts_test.sh
-      - run: bash tests/shell_calendar_test.sh
-      - run: bash tests/shell_media_test.sh
-      - run: bash tests/shell_icons_smooth_test.sh
-      # ADR 0263: the bar's late cells (Bluetooth, the tray) show.
-      - run: bash tests/shell_bar_late_cells_test.sh
-      # ADR 0265: the live speed check blocks main, warns on a pull request.
-      - run: bash tests/ci_live_speed_gate_test.sh
-      # ADR 0229: the Keys panel, learnt at a glance.
-      - run: bash tests/shell_keys_test.sh
-      # ADR 0230: New project, a folder becomes a project in one key.
-      - run: bash tests/shell_project_test.sh
-      - run: bash tests/shell_updates_test.sh
-      # ADR 0218: the Update and System groups, About, Time zone, power, the bar.
-      - run: bash tests/shell_system_test.sh
-      # ADR 0219: the terminal: history search on Up and Down, the prompt,
-      # its look, and starting in the folder in front.
-      - run: bash tests/terminal_test.sh
-      # ADR 0221: firmware updates, silent on the network until asked.
-      - run: bash tests/firmware_test.sh
-      - run: bash tests/ddc_test.sh
-      # ADR 0316: drives plugged in are mounted, encrypted ones asked about.
-      - run: bash tests/drives_test.sh
-      # ADR 0222-0223: every machine gets the same base set, and what leaves
-      # the base leaves every machine.
-      - run: bash tests/baseline_test.sh
-      # ADR 0194: notifications in the shell (what a card draws, codes,
-      # quiet hours, the centre, the key, mako only as the fallback).
-      - run: bash tests/shell_notifications_test.sh
-      - run: bash tests/client_env_test.sh
-      # ADR 0324: every program the system runs is installed from the medium.
-      - run: bash tests/offline_programs_test.sh
-      - run: bash tests/fetch_fonts_retry_test.sh
-      # ADR 0325: the Fingerprint room (its logic, its print, its wiring).
-      - run: bash tests/shell_fingerprint_test.sh
-      - run: bash tests/lock_fingerprint_test.sh
-      - run: bash tests/polkit_fingerprint_test.sh
-      - run: bash tests/quickshell_side_by_side_test.sh
-      # ADR 0364: the Hyprland IPC patch, carried and applied to v0.3.2 with
-      # no update group left where the toplevel and the monitor are set.
-      - run: bash tests/quickshell_hyprland_ipc_test.sh
-      - run: bash tests/rollback_pending_hook_test.sh
-      # ADR 0050: the login's safety net (the text login, the login watch).
-      - run: bash tests/login_fallback_test.sh
-      # ADR 0132 (audit UI-3): Lock and Sleep start hyprlock themselves; Sleep
-      # suspends only once it is up; hypridle a user service from the start.
-      - run: bash tests/lock_test.sh
-      # ADR 0133 (audit UI-4): the greeter's software verdict and cover pictures
-      # reach a session only checked; its caches emptied after every transaction.
-      - run: bash tests/greeter_trust_test.sh
-      - run: bash tests/netcheck_test.sh
-      # The live ISO's script= (every try logged, bounded) and the E2E's
-      # own serial-log and server helpers.
-      - run: bash tests/live_script_test.sh
-      - run: bash tests/repo_hygiene_test.sh
-      # No other operating system or distribution is named in the tree; only
-      # identifiers something reads verbatim are allowed, each with its reason.
-      - run: bash tests/no_foreign_os_names_test.sh
-      # The one-byte change the signed repository test makes before pacman
-      # must refuse it really changes the file (tests/tamper.sh).
-      - run: bash tests/tamper_test.sh
-      # ADR 0070: only the Simurgh from power-on to the installer, nothing of
-      # Arch, one night; the files that make it, before any ISO is built.
-      - run: bash tests/boot_screen_test.sh
-      # NVIDIA's 580 legacy driver recipes (ADR 0042 H2b), short of makepkg.
-      - run: bash tests/nvidia_580xx_test.sh
-      # Simurvan's broadcom-wl-dkms (ADR 0071): Arch's recipe and one patch
-      # for Linux 7.4, short of DKMS (the Broadcom wl workflow builds it).
-      - run: bash tests/broadcom_wl_test.sh
-      # The drivers that wait for the first boot with a network (ADR 0045):
-      # hardware-later and the desktop's notice, every failure injected.
-      - run: bash tests/hardware_later_test.sh
-      # The ISO E2E's check of a row's settings through the later path
-      # (tests/e2e/hw-settings-guest.sh) against a fake root, before a VM.
-      - run: bash tests/hardware_settings_e2e_test.sh
-      # Every boot of the ISO E2E's installed system keeps its journal
-      # (tests/e2e/journal-lib.sh) against stand-ins, before a VM.
-      - run: bash tests/e2e_journal_test.sh
-      # The login bench's arithmetic on fixtures with known answers, and
-      # its scripts' shape (tests/e2e/bench_*.py, bench-*.sh), before any
-      # of its numbers is believed.
-      - run: bash tests/bench_test.sh
-      # The hardware harness's parts (ADR 0068 decision 7) without a VM:
-      # its machine files, the fake PCI server against a vfio-user client,
-      # facts.sh and check.py, its runner with a stand-in QEMU. iasl
-      # (acpica-tools) compiles the machines' extra ACPI table, installed
-      # only if the runner image lacks it.
-      - run: |
-          if ! command -v iasl >/dev/null; then
-            bash tests/ci/apt-install.sh acpica-tools
-          fi
-      - run: bash tests/hardware_harness_test.sh
-      # The ISO's driver cache build and the release size margin (ADR 0045)
-      # against stand-ins; the real cache is checked by the ISO build.
-      - run: bash tests/driver_cache_test.sh
-      # [simurvan-nonfree] (ADR 0043): GitHub only, never mirrored, the
-      # set only for the snapshot's linux; the Packages workflow builds it
-      # on main only, so this is its check on pull requests.
-      # Its tools (PyYAML, zstd, bsdtar), installed only if the runner image lacks
-      # them, so a runner image change can't turn this red.
-      - run: |
-          if ! python3 -c 'import yaml' 2>/dev/null || ! command -v zstd >/dev/null || ! command -v bsdtar >/dev/null; then
-            bash tests/ci/apt-install.sh python3-yaml zstd libarchive-tools
-          fi
-      - run: bash tests/nonfree_test.sh
-      # The audit of what the published channels serve (R1,
-      # packaging/repo-audit.sh; Packages runs it on main) against signed
-      # stand-in repositories: every way a channel can be wrong fails.
-      - run: bash tests/repo_audit_test.sh
-      # The signing keys never reach build code (audit SH-3, ADR 0144):
-      # which jobs hold a signing secret, in which environment, and the
-      # import of a signing-subkey-only export, with throwaway keys.
-      - run: bash tests/signing_isolation_test.sh
-      # What the keyring package records of its key's expiry for simurvan
-      # doctor: seconds or `never`, never an empty file (audit RC-8).
-      - run: bash tests/keyring_expires_test.sh
-      # Moving to a new repository key (audit SH-5, ADR 0145): repo.conf
-      # and the committed keys agree, the keyring ships the trusted and
-      # revoked lists, the transition job's keyring check, and a whole
-      # rotation through pacman's signature rule, with throwaway keys.
-      - run: bash tests/key_rotation_test.sh
-      # The one signature check (packaging/signature.sh's sig_verify, audit
-      # RV-CI-6): a signature by an expired or revoked key, for which gpg
-      # exits 0, is refused by every script that takes one, with
-      # throwaway keys.
-      - run: bash tests/signature_test.sh
-      # The snapshot and promote pull requests get their checks started by
-      # hand on their branch, the ones a pull request of theirs would get
-      # (packaging/dispatch-checks.sh, audit SH-13).
-      - run: bash tests/dispatch_checks_test.sh
-      # Simurvan's hardware kernels (ADR 0068 decision 4), short of the
-      # build (hours, the Packages workflow's): pins, sums, the bump, the
-      # plan, the check of what a build made, against stand-ins.
-      - run: bash tests/hardware_kernels_test.sh
-      # The ISO E2E's check of the NVIDIA paths on the installed system
-      # (tests/e2e/nonfree-lib.sh) against a stand-in pacman, before a VM.
-      - run: bash tests/nonfree_e2e_test.sh
-      # The ISO E2E's copy of the simurvan channels frozen for its run
-      # (tests/e2e/freeze-repo.sh, repo-frozen-lib.sh) against stand-in
-      # channels signed with throwaway keys, before a VM; and that it can
-      # reach no real ISO, package or installed system.
-      - run: bash tests/repo_frozen_test.sh
-      # The hardware coverage data's maker (ADR 0044) on a made-up kernel
-      # built here; its tools (gcc, zstd, kmod), installed only if the
-      # runner image lacks them. The real data is checked by cargo test.
-      - run: |
-          if ! command -v gcc >/dev/null || ! command -v zstd >/dev/null || ! PATH=$PATH:/usr/sbin:/sbin command -v depmod >/dev/null; then
-            bash tests/ci/apt-install.sh gcc zstd kmod
-          fi
-      - run: bash tests/hardware_coverage_test.sh
-      - run: bash tests/console_font_test.sh
-      - run: bash tests/qmp_shots_test.sh
-      # ADR 0184: a live ISO that never came up from a stick is asked why.
-      - run: bash tests/qmp_diag_test.sh
-      # The E2E's pixel judges (ADR 0036) against real screens of earlier
-      # runs: the login screen and the desktop drawn, and broken ones.
-      - run: bash tests/pixel_checks_test.sh
-      # ADR 0041, ADR 0048: the proof that the boot screen's frame is
-      # handed on to the desktop: each hop's probe on fake roots, the
-      # verdict (measured until every hop is built), the E2E's wiring.
-      - run: bash tests/handoff_test.sh
-      # CI's own tools (ADR 0037): retries only on network flakes; the
-      # speed summary of the ISO E2E run.
-      - run: bash tests/net_retry_test.sh
-      # tests/pinned-fetch.sh: a pinned download tried again on a network
-      # failure only (gitlab.archlinux.org's TLS handshake, its 403s).
-      - run: bash tests/pinned_fetch_test.sh
-      # tests/ci/apt-install.sh (audit FLAKE-5): host tools installed only
-      # once the runner's package index has every one of them; else the
-      # update again, bounded, its sources printed, the missing ones named.
-      - run: bash tests/apt_install_test.sh
-      # tests/e2e/live-lib.sh's e2e_wait: no wait in a live E2E script
-      # outlives its VM, so a step that never came is a FAIL with its screen.
-      - run: bash tests/e2e_wait_test.sh
-      # ADR 0228: the installed system's test of every panel (ISO E2E, boot
-      # 1) covers every page of the shell and calls what each service calls.
-      - run: bash tests/panels_e2e_test.sh
-      # The ISO E2E's download of its ISO (tests/ci/fetch-artifact.sh):
-      # stalls resumed, the digest checked, against a stand-in curl.
-      - run: bash tests/fetch_artifact_test.sh
-      - run: bash tests/speed_summary_test.sh
-      # The ISO E2E install job's kernel cache (every check still made on
-      # a hit) and its runner's CPU row in timings.tsv.
-      - run: bash tests/iso_e2e_speed_test.sh
-      # ISO E2E keeps its logs and screens as artifacts with a retention,
-      # never in a branch of this repository, and writes no contents
-      # (audit SH-1).
-      - run: bash tests/e2e_logs_test.sh
-      - run: bash tests/install_timeline_test.sh
-      - run: bash tests/adr_0086_test.sh
-      - run: bash tests/adr_0087_test.sh
-      # ADR 0139: the block image's shared identity, written down (audit IC-16).
-      - run: bash tests/adr_0139_test.sh
-      # The system's programs, with ShellCheck's masked-return and default-case
-      # checks on (audit UI-19).
-      - run: bash tests/system_scripts_strict_test.sh
-      # ADR 0089: the live root standing on the block image, short of a VM:
-      # the layer's lists, the layer as the build makes it (squashfs-tools),
-      # stacked over the image tree as the initramfs stacks it (root, a
-      # loop device, overlayfs: this runner has them), the initramfs's
-      # handler in dash and busybox ash against stand-ins.
-      - run: bash tests/ci/apt-install.sh squashfs-tools btrfs-progs busybox xfsprogs
-      - run: sudo bash tests/adr_0089_test.sh
-      # ADR 0092: the medium search never writes to a disk: in dash and
-      # busybox ash against stand-ins, and as root on loop devices (an ext4,
-      # btrfs and XFS copied while mounted, byte for byte the same after).
-      - run: sudo bash tests/adr_0092_test.sh
-      # ADR 0175: an ISO kept as a file is recorded with its file, so the
-      # live system attaches it again after copytoram (dash and busybox
-      # ash against stand-ins; root for mknod).
-      - run: sudo bash tests/adr_0175_test.sh
-      # The key a run by hand reuses an earlier ISO by (ISO E2E, job "ISO inputs").
-      - run: bash tests/iso_inputs_test.sh
-      # ADR 0244: ISO E2E and E2E on main, by hand, and on a pull request
-      # with the full-ci label; this workflow on every pull request.
-      - run: bash tests/full_ci_label_test.sh
+      - if: matrix.part == 'lint'
+        run: shellcheck -x -P SCRIPTDIR installer/install.sh installer/lib/*.sh
+      - if: matrix.part == 'lint'
+        run: shellcheck -x -P tests tests/run tests/*.sh tests/e2e/*.sh tests/e2e/hardware/*.sh tests/limine/*.sh tests/ci/*.sh
+      - if: matrix.part == 'lint'
+        run: shellcheck -x -P SCRIPTDIR iso/*.sh iso/profile/profiledef.sh iso/profile/airootfs/usr/local/bin/simurvan-install iso/profile/airootfs/usr/local/lib/simurvan/netcheck iso/profile/airootfs/usr/local/lib/simurvan/live-identity iso/profile/airootfs/usr/local/lib/simurvan/boot-screen iso/profile/airootfs/root/.automated_script.sh iso/profile/airootfs/etc/initcpio/hooks/* iso/profile/airootfs/etc/initcpio/install/* system/usr/share/simurvan/bin/* system/etc/initcpio/install/*
+      - if: matrix.part == 'lint'
+        run: shellcheck -x -P SCRIPTDIR packaging/*.sh packaging/*/*.install packaging/hardware-kernels/*.sh packaging/simurvan-nvim/*.sh && shellcheck -x -P . packaging/*/PKGBUILD
+      - if: matrix.part == 'lint'
+        run: shellcheck -x -P SCRIPTDIR tools/*.sh
+      # The host tests' tools the runner image may lack, installed only if
+      # it lacks them, so a runner image change can't turn this red: iasl
+      # (acpica-tools) for the hardware harness's ACPI table, PyYAML, zstd
+      # and bsdtar for [simurvan-nonfree], gcc and kmod for the hardware
+      # coverage data's made-up kernel.
+      - if: startsWith(matrix.part, 'tests') || matrix.part == 'exclusive'
+        run: |
+          need=()
+          command -v iasl >/dev/null || need+=(acpica-tools)
+          python3 -c 'import yaml' 2>/dev/null || need+=(python3-yaml)
+          command -v zstd >/dev/null || need+=(zstd)
+          command -v bsdtar >/dev/null || need+=(libarchive-tools)
+          command -v gcc >/dev/null || need+=(gcc)
+          PATH=$PATH:/usr/sbin:/sbin command -v depmod >/dev/null || need+=(kmod)
+          if ((${#need[@]})); then bash tests/ci/apt-install.sh "${need[@]}"; fi
+      - if: matrix.part == 'root'
+        run: bash tests/ci/apt-install.sh squashfs-tools btrfs-progs busybox xfsprogs
+      - if: matrix.part != 'lint' && matrix.part != 'root'
+        run: tests/run ${{ matrix.args }}
+      - if: matrix.part == 'root'
+        run: sudo tests/run ${{ matrix.args }}
 
   workflows:
     name: Workflows (actionlint)
@@ -422,7 +163,7 @@ jobs:
   arch:
     name: Build and test on Arch Linux
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
     steps:
       # jq: the hardware harness's cargo test runs the desktop's notice
@@ -432,105 +173,114 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo test --all --locked
-      - run: cargo build --locked -p simurvan-cli -p simurvan-installer
-      # ADR 0087: the block image of the new system, built the same twice
-      # from trees made in different orders, read back whole
-      # (btrfs-progs 7.3 or later; gcc for its mkfs-seed).
-      - run: pacman -S --noconfirm --needed btrfs-progs && bash tests/root_image_test.sh
-      # ADR 0090: the image single and compressed, measured and guarded,
-      # built with the real flags (btrfs-progs 7.3).
-      - run: bash tests/adr_0090_test.sh
-      # ADR 0088 with Arch's btrfs-progs (7.3, the live system's): the
-      # image written and tuned; its loop part runs in the Rust job (this
-      # container has no loop device and says so).
-      - run: bash tests/adr_0088_test.sh
-      # The medium check (ADR 0025) on a real ISO made by xorriso as
-      # mkarchiso makes it, read back as iso/build.sh does.
-      - run: bash tests/medium_iso_test.sh
-      # The ISO's UEFI loader: Limine in place of systemd-boot (ADR 0021,
-      # amendment of 2026-12-01), in a stand-in tree and ESP image.
-      - run: bash tests/iso_limine_test.sh
-      # The CI package cache keeps the newest version of each package.
-      - run: bash tests/prune_pkg_cache_test.sh
-      # Simurvan's Hyprland (ADR 0038): the vmwgfx handle release against
-      # stand-ins for libdrm, and the patch on the exact source it builds.
-      # The build itself runs in the ISO build; the ISO E2E runs it.
-      - run: pacman -S --noconfirm --needed libdrm pkgconf aquamarine hyprutils pixman mesa && bash tests/hyprland_patch_test.sh
+      - run: cargo build --locked -p simurvan-cli
+      # The Hyprland config against the 0.57.2 Lua API stubs, with every
+      # theme rendered by the binary just built.
+      - run: python3 tests/hypr_lua_check.py target/debug/simurvan
+
+  # Every Arch test file (lane arch), four ways at once, balanced by the
+  # time each file takes (ADR 0382). One at a time within a job: several
+  # draw in Xvfb or a headless compositor, and package_test.sh installs
+  # the package (it is exclusive, so it runs last in its job).
+  arch-tests:
+    name: Arch tests (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
       # Arch's packaging files and the sources at their pinned tags, kept
-      # between runs by the exact pins (the two PKGBUILDs): a run downloads
-      # only when a pin moved, and every file is still checked by its sha256.
+      # between runs by the exact pins: a run downloads only when a pin
+      # moved, and every file is still checked by its sha256.
+      HANDOFF_SOURCE_CACHE: /var/cache/simurvan-handoff
+      HANDOFF_GREETD_TARGET: /tmp/greetd-target
+      NVIM_SOURCE_CACHE: /var/cache/simurvan-nvim-sources
+      YARU_SOURCE_CACHE: /var/cache/simurvan-yaru-sources
+      # yay and Heroic built by build-packages.sh as their own build account.
+      YAY_BUILD: "1"
+      HEROIC_BUILD: "1"
+      # fontconfig is installed: a missing fc-match is a failure.
+      FONTS_SHARP_NEED_FC: "1"
+    steps:
+      # Every package any Arch test needs, in one transaction
+      # (tests/ci/arch-packages.txt); qutebrowser without its dependencies:
+      # only its Python package is read (its option list and types).
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sed 's/#.*//' tests/ci/arch-packages.txt | xargs pacman -S --noconfirm --needed
+          pacman -Sdd --noconfirm --needed qutebrowser
+      # The login screen's fonts, as the ISO has them.
+      - run: bash iso/fetch-fonts.sh /usr/local/share/fonts && fc-cache -f
+      # The binary the tests run, built here (cached between runs, so a
+      # pull request that changes no crate builds nothing).
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: arch-bin
+      - run: cargo build --locked -p simurvan-cli -p simurvan-installer
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /var/cache/simurvan-handoff
           key: handoff-sources-${{ hashFiles('packaging/plymouth/PKGBUILD', 'packaging/greetd/PKGBUILD') }}
-      # Simurvan's Plymouth and greetd (ADR 0049, two hops of ADR 0041's
-      # handoff): each patch on the exact source it builds, greetd's tests
-      # on the patched source, what the E2E's probes read, the wiring.
-      - run: pacman -S --noconfirm --needed patch curl pam && bash tests/handoff_patches_test.sh
-        env:
-          HANDOFF_SOURCE_CACHE: /var/cache/simurvan-handoff
-          HANDOFF_GREETD_TARGET: /tmp/greetd-target
-      # The Hyprland config against the 0.57.2 Lua API stubs, with every
-      # theme rendered by the binary just built.
-      - run: python3 tests/hypr_lua_check.py target/debug/simurvan
-      # ADR 0303: the menu finds it in every language: the keys the binary
-      # just built writes from the fixture apps and xkeyboard-config, read
-      # by the menu's own search.
-      - run: pacman -S --noconfirm --needed nodejs xkeyboard-config && bash tests/menu_search_test.sh target/debug/simurvan
-      # Simurvan's Neovim (ADR 0235): the package's pinned sources, kept
-      # between runs by the exact pins (its PKGBUILD's SHA-256 sums: a run
-      # downloads only when a pin moved, and every file is still checked),
-      # laid out by its own script, then the config in a headless Neovim
-      # with no network: every plugin and parser, each theme at AA, the
-      # live recolour, a language server attaching, the Persian keys.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /var/cache/simurvan-nvim-sources
           key: nvim-sources-${{ hashFiles('packaging/simurvan-nvim/PKGBUILD') }}
-      - run: pacman -S --noconfirm --needed neovim neovim-lspconfig tree-sitter-bash tree-sitter-javascript tree-sitter-python tree-sitter-rust lua-language-server fzf ripgrep fd git gcc curl util-linux && bash tests/nvim_test.sh target/debug/simurvan
-        env:
-          NVIM_SOURCE_CACHE: /var/cache/simurvan-nvim-sources
-      # The Yaru icon theme (ADR 0236): its pinned tarball, kept between runs
-      # by the PKGBUILD (every run still checks its SHA-256), built by the
-      # PKGBUILD's own functions; the icons alone, Adwaita behind them, and
-      # the defaults that name it (GTK, GSettings read back, the shell).
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /var/cache/simurvan-yaru-sources
           key: yaru-sources-${{ hashFiles('packaging/yaru-icon-theme/PKGBUILD') }}
-      - run: pacman -S --noconfirm --needed meson sassc glib2-devel adwaita-icon-theme gsettings-desktop-schemas curl python && bash tests/icon_theme_test.sh
-        env:
-          YARU_SOURCE_CACHE: /var/cache/simurvan-yaru-sources
-      # yay, the terminal's AUR helper (ADR 0362): its recipe built by
-      # build-packages.sh as its own build account from the pinned tarball
-      # (Go modules checked against go.sum), and the built yay run.
-      - run: YAY_BUILD=1 bash tests/yay_package_test.sh
-      # Heroic, the Games launcher (ADR 0365): its pinned release
-      # repackaged by build-packages.sh as its own build account.
-      - run: HEROIC_BUILD=1 bash tests/heroic_package_test.sh
-      # ADR 0160 (audit RX-UI-6): the lid closed with another screen on
-      # turns the laptop's panel off, on the desktop and the login screen.
-      - run: bash tests/lid_test.sh
-      - run: bash tests/hypr_layouts_test.sh
-      # ADR 0338: Hyprland's config read again after a transaction.
-      - run: bash tests/desktop_reload_test.sh
-      # ADR 0351: no Quickshell or Hyprland error after an update.
-      - run: bash tests/update_restart_test.sh
-      # ADR 0242: what the GPU asks of the desktop (the cursor on VMware's
-      # and VirtualBox's GPUs; no effects where Hyprland draws on the CPU).
-      - run: bash tests/gpu_lua_test.sh
-      # ADR 0273: no window shadow; the compositor's calm, quick settings.
-      - run: bash tests/hypr_look_test.sh
-      # ADR 0280: sharp text at fractional scales (X11 apps, fonts). With
-      # fontconfig and a font installed, the settings are read by fc-match
-      # itself; FONTS_SHARP_NEED_FC makes a missing fc-match a failure.
-      - run: pacman -S --noconfirm --needed fontconfig ttf-dejavu && FONTS_SHARP_NEED_FC=1 bash tests/fonts_sharp_test.sh
+      # The binary just built for the files that take it (SIMURVAN_BIN); the
+      # boot screen's pictures (plymouthd in Xvfb) kept as an artifact.
+      - run: |
+          export SIMURVAN_BIN=$PWD/target/debug/simurvan
+          export BOOT_DOTS_OUT=$PWD/boot-dots BOOT_CAPS_OUT=$PWD/boot-caps BOOT_PASSPHRASE_OUT=$PWD/boot-passphrase
+          tests/run --lane arch --shard ${{ matrix.shard }}/4 --jobs 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: boot-screen-${{ matrix.shard }}
+          path: |
+            boot-dots/*.png
+            boot-caps/*.png
+            boot-passphrase/*.png
+          if-no-files-found: ignore
+
+  # The checks that start the real shell in a headless compositor and
+  # watch it, each in its own mode of a test file the host lane also runs.
+  arch-live:
+    name: Arch live shell checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+    steps:
+      # Every package any Arch test needs, in one transaction
+      # (tests/ci/arch-packages.txt); qutebrowser without its dependencies:
+      # only its Python package is read (its option list and types).
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          sed 's/#.*//' tests/ci/arch-packages.txt | xargs pacman -S --noconfirm --needed
+          pacman -Sdd --noconfirm --needed qutebrowser
+      # The login screen's fonts, as the ISO has them.
+      - run: bash iso/fetch-fonts.sh /usr/local/share/fonts && fc-cache -f
+      # The binary the tests run, built here (cached between runs, so a
+      # pull request that changes no crate builds nothing).
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: arch-bin
+      - run: cargo build --locked -p simurvan-cli -p simurvan-installer
       # The login screen (ADR 0014) in headless sway: loads without QML
       # errors and draws; the picture is kept as an artifact.
       - name: Login screen in a headless compositor
         run: |
-          pacman -S --noconfirm --needed sway grim quickshell qt6-svg qt6-wayland inter-font ttf-jetbrains-mono libarchive curl
-          bash iso/fetch-fonts.sh /usr/local/share/fonts && fc-cache -f
           bash tests/greeter_shot.sh target/debug/simurvan greeter.png
       # ADR 0079: the desktop's cover's first frame, the login screen's
       # picture of it, is the cover drawn, pixel for pixel (Qt's qml in
@@ -546,7 +296,6 @@ jobs:
         id: speed
         continue-on-error: ${{ github.event_name == 'pull_request' }}
         run: |
-          pacman -S --noconfirm --needed nodejs
           rc=0
           MENU_PERF_QML_ERRORS="$RUNNER_TEMP/menu-qml-errors.txt" MENU_PERF_LIVE=1 bash tests/menu_perf_test.sh target/debug/simurvan || rc=1
           BAR_START_LIVE=1 BAR_START_TIME_ONLY=1 bash tests/bar_start_test.sh target/debug/simurvan || rc=1
@@ -568,12 +317,12 @@ jobs:
       # strace against the idle shell. A count, not a time: it fails on a
       # pull request too.
       - name: The menu starts no program on open
-        run: pacman -S --noconfirm --needed strace && MENU_PERF_EXEC=1 bash tests/menu_perf_test.sh target/debug/simurvan
+        run: MENU_PERF_EXEC=1 bash tests/menu_perf_test.sh target/debug/simurvan
       # ADR 0332: the shell left alone starts no program, 35 s under
       # strace on a bus of its own with a project open. A count, not a
       # time: it fails on a pull request too.
       - name: The shell left alone starts nothing
-        run: pacman -S --noconfirm --needed strace git dbus && SHELL_IDLE_LIVE=1 bash tests/shell_idle_test.sh target/debug/simurvan
+        run: SHELL_IDLE_LIVE=1 bash tests/shell_idle_test.sh target/debug/simurvan
       # ADR 0333: on every start the bar draws first. An order, not a time:
       # it fails on a pull request too. Its time is in the speed step.
       - name: The bar first, on every start
@@ -581,193 +330,39 @@ jobs:
       - name: The menu's speed, said on the pull request
         if: steps.speed.outcome == 'failure' && github.event_name == 'pull_request'
         run: echo "::warning title=Menu, panel and bar speed::The live speed check is over its limit on this pull request (see the step above). It does not block a merge (ADR 0265); on main it fails the run."
-      - name: The cover's first frame is the cover drawn (tolerance 0)
-        run: bash tests/cover_test.sh
-      # The login screen's password field under real key presses (Qt's
-      # qmltestrunner, offscreen): Tab shows the password for one attempt
-      # only; Return, a wrong password and another person hide it again
-      # (audit LOGIN-TAB).
-      - name: The password field's keys (qmltestrunner)
-        run: pacman -S --noconfirm --needed qt6-declarative && bash tests/greeter_keys_test.sh
-      # ADR 0358: the login screen's tint drawn by Qt at scale 1 and 2: the
-      # Simurgh recoloured as a vector at the screen's own pixels, smooth
-      # edges, the field in the accent, the cover waiting for its halo.
-      - name: The login screen's tint (qmltestrunner)
-        run: pacman -S --noconfirm --needed qt6-declarative qt6-svg && bash tests/greeter_tint_qml_test.sh
-      # ADR 0255: every part of the menu by keyboard: its tabs reached by
-      # Tab with the accent ring, a page's Back by Tab, Enter and Space,
-      # choices that move as drawn right to left, the Install page
-      # (qmltestrunner, offscreen, real key presses).
-      - name: The menu's keys (qmltestrunner)
-        run: pacman -S --noconfirm --needed qt6-declarative && bash tests/menu_keys_test.sh && bash tests/closed_edges_drawn_test.sh && bash tests/tray_icons_drawn_test.sh && bash tests/slider_fit_test.sh && bash tests/pickers_keys_test.sh && bash tests/system_keys_test.sh && bash tests/fonts_keys_test.sh
-      # ADR 0348: the mouse lights rows under the menu's, a panel's and the
-      # Shelf's PointerWatch; a key takes the light back (qmltestrunner,
-      # offscreen, real pointer).
-      - name: The mouse lights rows again (qmltestrunner)
-        run: pacman -S --noconfirm --needed qt6-declarative && bash tests/shell_mouse_hover_test.sh
-      # ADR 0256: the bar's cells under a real pointer: a hover answers at
-      # once, nothing resizes, one open cell at a time, one click hands a
-      # panel over, warm tips (qmltestrunner, offscreen, software renderer).
-      - name: The bar's cells (qmltestrunner)
-        run: pacman -S --noconfirm --needed qt6-declarative && bash tests/bar_cell_test.sh
-      # ADR 0274: one width for every panel; the card scrolls the least to
-      # the focused row (qmltestrunner, offscreen, software renderer).
-      - name: One panel width and its scrolling (qmltestrunner)
-        run: pacman -S --noconfirm --needed qt6-declarative && bash tests/shell_panel_size_test.sh
-      # ADR 0315: the Keys sheet builds the rows near the view and keeps
-      # them; the chosen key is scrolled to and built (qmltestrunner).
-      - name: The Keys sheet builds the rows in view (qmltestrunner)
-        run: pacman -S --noconfirm --needed qt6-declarative && bash tests/keys_sheet_scroll_test.sh
-      # ADR 0304: a Wi-Fi row stays armed when the live signal makes the
-      # rows again; the second Delete forgets (qmltestrunner, offscreen).
-      - name: A Wi-Fi row stays armed (qmltestrunner)
-        run: pacman -S --noconfirm --needed qt6-declarative && bash tests/shell_wifi_forget_test.sh
-      # ADR 0306: a control in the menu's results works the control only
-      # and leaves the keys in the search field (qmltestrunner, offscreen).
-      - name: A setting found works itself only (qmltestrunner)
-        run: pacman -S --noconfirm --needed qt6-declarative && bash tests/shell_result_control_test.sh
-      # ADR 0308: Wi-Fi power save off unless a connection asks, read by
-      # NetworkManager's own parser; iwd's on the live system.
-      - name: Wi-Fi power save off (NetworkManager --print-config)
-        run: pacman -S --noconfirm --needed networkmanager && bash tests/wifi_power_save_test.sh
-      # ADR 0257: the About room: the logo drawn at the screen's pixels and
-      # as sharp as the vector allows at 1x, 1.5x and 2x, every row from
-      # the machine, missing rows hidden, copy, keys, right to left
-      # (qmltestrunner, offscreen, software renderer).
-      - name: The About room (qmltestrunner, three scales)
-        run: pacman -S --noconfirm --needed qt6-declarative qt6-svg && bash tests/shell_about_test.sh
-      # ADR 0179: the field's row of dots as Qt draws it (qmltestrunner,
-      # offscreen, software renderer) at 1024x768, 1920x1080 and 2560x1600:
-      # a dot a character, centred, well clear of the bird, a key makes
-      # nothing new, no light across the bird, a wrong password quiet,
-      # Tab's gilt, the Caps Lock and layout hint.
-      - name: The password field's dots (qmltestrunner, three sizes)
-        run: bash tests/login_dots_test.sh
-      # ADR 0082: the login screen's light of the hour as Qt draws it
-      # (qmltestrunner, offscreen, software renderer) at 1024x768, 1920x1080
-      # and 2560x1600: no light is the boot screen's bird, each hour's
-      # colours, a mix of two, held the same picture at every hour, the
-      # slow change and none with motion reduced.
-      - name: The login screen's light of the hour (qmltestrunner, three sizes)
-        run: bash tests/login_light_test.sh
-      # ADR 0074, audit UI-14: the desktop's cover counts the island and
-      # the rail once their windows have swapped a frame, not when made
-      # (shell/components/FirstFrame.qml under qmltestrunner, offscreen).
-      - name: The island and the rail are counted once drawn (qmltestrunner)
-        run: bash tests/first_frame_test.sh
-      # ADR 0083, 0179: the boot screen's passphrase field as Plymouth
-      # itself draws it (the real script in plymouthd, its X11 renderer in
-      # Xvfb) at nine sizes: the login screen's dots to the pixel, a dot a
-      # character up to the line's room, the line one length, a wrong
-      # passphrase in ember.
-      - name: The boot screen's passphrase dots (plymouthd in Xvfb, nine sizes)
-        run: |
-          pacman -S --noconfirm --needed plymouth gtk3 xorg-server-xvfb xdotool imagemagick python-pillow
-          BOOT_DOTS_OUT=$PWD/boot-dots bash tests/boot_dots_test.sh
-      # ADR 0091: the boot screen's Caps Lock hint as Plymouth draws it (the
-      # real script in plymouthd in Xvfb, Caps Lock answered from the X
-      # server's by tests/plymouth/caps_x11.c) at nine sizes: the login
-      # screen's words in its place, only while asked and Caps Lock is on.
-      - name: The boot screen's Caps Lock hint (plymouthd in Xvfb, nine sizes)
-        run: BOOT_CAPS_OUT=$PWD/boot-caps bash tests/boot_caps_test.sh
-      # ADR 0328: the boot screen's passphrase ask as Plymouth draws it: the
-      # ask's words and the keymap's letters (the initramfs hook run on a
-      # copy), a wrong passphrase, the disk opening until the root is
-      # mounted, another disk named.
-      - name: The boot screen's passphrase ask (plymouthd in Xvfb, five sizes)
-        run: BOOT_PASSPHRASE_OUT=$PWD/boot-passphrase bash tests/boot_passphrase_test.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: login-screen
-          path: |
-            greeter.png
-            boot-dots/*.png
-            boot-caps/*.png
-            boot-passphrase/*.png
+          path: greeter.png
           if-no-files-found: ignore
-      # setup-user (theme files, includes, migration) needs the binary too.
-      - run: SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/iso_test.sh
-      # ADR 0080: a changed theme reaches the files at the next login, through
-      # the session, before Hyprland; edits kept until then, then set aside.
-      - run: SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/theme_login_test.sh
-      # ADR 0354: theme.json v1, a theme of one's own over a built-in, the
-      # generator, install and remove, through the binary just built.
-      - run: SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/theme_manifest_test.sh
-      # ADR 0358: the login screen follows the theme's accent through a tiny
-      # root-owned record (helper, polkit, tmpfiles, the binary's guard) and
-      # its Simurgh stays a vector.
-      - run: pacman -S --noconfirm --needed nodejs && SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/greeter_tint_test.sh
-      # ADR 0355: moving backgrounds through the binary: films found in a
-      # theme folder, built-in shaders, the package staged with its .qsb
-      # (qt6-shadertools builds every .frag).
-      - run: pacman -S --noconfirm --needed nodejs qt6-shadertools && SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/theme_motion_test.sh
-      # ADR 0357: themes finished: the lock screen's still, films carried by
-      # install and new, and the gapless proof with ffmpeg (films made here).
-      - run: pacman -S --noconfirm --needed ffmpeg nodejs && SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/theme_finish_test.sh
-      # ADR 0237: all supported apps follow the theme, checked with the apps
-      # themselves: GTK's CSS parsers, libadwaita under a display through
-      # the settings portal, btop, fzf, LazyGit and LazyDocker in a
-      # terminal, bat, mpv, imv under a display, a Qt app through qt6ct,
-      # Zed's theme schema, qutebrowser's own option list, the bashrc and
-      # the package's files. qutebrowser without its dependencies: only its
-      # Python package is read (its option list and types), with PyQt6.
-      - run: |
-          pacman -S --noconfirm --needed gtk3 gtk4 python-gobject adw-gtk-theme libadwaita xdg-desktop-portal xdg-desktop-portal-gtk gsettings-desktop-schemas dbus xorg-server-xvfb xorg-xauth bat btop fzf lazygit mpv git util-linux \
-            imv lazydocker qt6ct python-pyqt6 qt6-declarative python-jsonschema python-jinja python-yaml imagemagick curl
-          pacman -Sdd --noconfirm --needed qutebrowser
-          SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/theme_apps_test.sh
-      # The package: build it with makepkg, install it, and check that
-      # pacman owns every file and the recovery service is enabled.
-      - run: bash tests/package_test.sh
 
   repo:
-    name: Signed package repository (throwaway key)
+    # The signed repository's tests (lane repo), two ways at once,
+    # balanced by the time each file takes (ADR 0382).
+    name: Signed package repository (throwaway key, ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 20
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - run: pacman -Syu --noconfirm --needed base-devel rust git python pacman-contrib jq libisoburn libarchive
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Install from a signed repository; refuse a changed package, a changed
-      # database, an unsigned package and an untrusted key.
-      - run: bash tests/repo_test.sh
-      # Promotion to stable (ADR 0013): the lock file and the exact repository.
-      - run: bash tests/promote_test.sh
-      # The aarch64 base copy (ADR 0016, 0017): the lock, pacman resolves,
-      # upstream checks, our signature, the asset limit, the version gate
-      # and the closure.
-      - run: bash tests/aarch64_snapshot_test.sh
-      # Publishing it (ADR 0017) against a stand-in for GitHub's API.
-      - run: bash tests/aarch64_publish_test.sh
-      # The aarch64 build keeps its disk: the package cache goes, the build says what is left.
-      - run: bash tests/aarch64_disk_test.sh
-      # Builds fetch their commit's history, not every branch (the e2e/* ones hold gigabytes).
-      - run: bash tests/fetch_history_test.sh
-      # Channel releases are never created as "latest".
-      - run: bash tests/publish_github_test.sh
-      # A commit is built and published once (ADR 0307).
-      - run: bash tests/commit_published_test.sh
-      # Signed ISO releases (ADR 0025): sign, verify, publish, never replace.
-      - run: bash tests/release_iso_test.sh
-      # Copying the channels to the Codeberg mirror (ADR 0020), against a
-      # stand-in for Forgejo's API.
-      - run: bash tests/mirror_sync_test.sh
-      # The weekly snapshot move's file edits (ADR 0012).
-      - run: bash tests/move_snapshot_test.sh
-      # A live mirror with a package but not its .sig (ADR 0019): the
-      # download falls back to the archive; trust is unchanged.
-      - run: bash tests/pacman_fetch_test.sh
-      # The same fallback for a list reached through a glob or a nested
-      # Include, against a stand-in for pacman.
-      - run: bash tests/pacman_fetch_conf_test.sh
+      # Install from a signed repository and refuse a changed one,
+      # promotion, the aarch64 copy, publishing and the mirror: one at a
+      # time, as they share pacman's and gpg's state in the container.
+      - run: tests/run --lane repo --shard ${{ matrix.shard }}/2 --jobs 1
       # A pull request that changes a channel lock (rc or stable, ADR
       # 0374): the files it names are in candidates, unchanged, signed by
       # the repository key, the simurvan package is the version the lock
       # names, and no version goes back from that lock on main.
       - name: Check a changed channel lock
+        if: matrix.shard == 1
         shell: bash
         run: |
           set -eu
@@ -809,23 +404,9 @@ jobs:
             /usr/lib/qt6/bin/qmlformat "$f" >/dev/null || { echo "parse error: $f"; fail=1; }
           done < <(find shell -name '*.qml' -print0)
           exit $fail
-      # The real icon components drawn and grabbed on their first frame, on
-      # Mesa's GL and on the software scene graph: none blank, all smooth
-      # (ADR 0262).
-      - name: Icons draw, smooth, on the GPU and in software
-        run: bash tests/shell_icons_draw_test.sh
-      # Every icon at the bar's end one size and one ink box, read from
-      # the files and measured drawn (ADR 0284).
-      - name: The bar's icons, one size
-        run: bash tests/shell_bar_icons_test.sh
-      # The bar's late cells (Bluetooth, the tray) get their width, run
-      # under Qt (ADR 0263).
-      - name: The bar's late cells show
-        run: bash tests/shell_bar_late_cells_test.sh
-      # The Bluetooth search service run against a fake adapter: one
-      # search, stopped on close, retried when refused (ADR 0349).
-      - name: The Bluetooth search runs as it should
-        run: bash tests/shell_bt_search_test.sh
+      # The icons drawn and measured, the bar's late cells and the
+      # Bluetooth search under Qt (lane qml; ADR 0262, 0284, 0263, 0349).
+      - run: tests/run --lane qml --jobs 1
       # ADR 0359: every panel page built as the panel builds it (a URL from
       # panels/), in a headless sway, three starts: each Ready, no "is not
       # a type".

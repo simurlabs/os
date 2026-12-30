@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # The boot screen's passphrase field (ADR 0179) drawn by Plymouth itself:
 # the real simurvan.script and its images in plymouthd, on its X11 renderer
 # in an X server of each size (Xvfb), the passphrase asked as systemd asks

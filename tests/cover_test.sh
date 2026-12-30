@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # ADR 0079: the desktop's cover's first frame is a picture the login
 # screen made of it, and it is the same picture, pixel for pixel. Drawn
 # for real: Qt's own `qml` runtime in sway's headless backend (no screen),

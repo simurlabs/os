@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # shellcheck disable=SC2016  # the greps look for the files' literal text
 # The desktop's handoff steps "island" and "rail" (ADR 0074) are counted
 # when their windows have drawn, not when they are made (audit UI-14).

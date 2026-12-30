@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # The boot screen's Caps Lock hint (ADR 0091) drawn by Plymouth itself: the
 # real simurvan.script and its images in plymouthd, on its X11 renderer in
 # an X server of each size (Xvfb), as tests/boot_dots_test.sh runs them, the
