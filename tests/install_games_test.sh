@@ -119,6 +119,7 @@ ok("ADR 0373: one light on the rows, and the row the pointer comes onto is the c
    and "onContainsMouseChanged" not in view)
 ok("ADR 0373: when a row's button has the keys, the pointer's choice takes them along, so Enter acts on the lit row",
    "const onButton = root.Window.activeFocusItem?.isRowAction === true;\n                                        root.sel = row.index;" in view
+   and "const it = onButton ? list.itemAtIndex(row.index) : null;\n                                        if (it && it.button)\n                                            it.button.forceActiveFocus();" in view
    and "root.backToRow();\n                                    }" not in view)
 # A wide mark is drawn boost times larger than a square one; its item is
 # as wide as that drawing, so the layer it is smoothed in never cuts it.
