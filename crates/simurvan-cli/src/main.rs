@@ -1238,7 +1238,7 @@ fn theme(t: ThemeCmd) -> ExitCode {
                 title.as_deref(),
             ),
         },
-        ThemeCmd::Set { name } => theme_manifest::set(&name, &apply_choice),
+        ThemeCmd::Set { name } => with_theme_lock(|| theme_manifest::set(&name, &apply_choice)),
         ThemeCmd::Install { source } => theme_manifest::install(&source),
         ThemeCmd::Remove { name } => {
             // The theme worn now, by the same choice `theme apply` makes,
@@ -2417,7 +2417,7 @@ fn theme_render(target: &str, theme: Option<&str>, output: Option<&Path>) -> Exi
 fn appearance(c: AppearanceCmd) -> ExitCode {
     match c {
         AppearanceCmd::Get => appearance_panel::get(),
-        AppearanceCmd::Tick => appearance_panel::tick(&apply_choice),
+        AppearanceCmd::Tick => with_theme_lock(|| appearance_panel::tick(&apply_choice)),
         AppearanceCmd::Set {
             theme,
             by_hour,
@@ -2431,23 +2431,25 @@ fn appearance(c: AppearanceCmd) -> ExitCode {
             wallpaper,
             glass,
             rounded,
-        } => appearance_panel::set(
-            appearance_panel::Change {
-                theme,
-                by_hour: by_hour.map(|v| v == "on"),
-                day_from,
-                night_from,
-                accent,
-                border,
-                gaps,
-                text,
-                edge,
-                wallpaper,
-                glass,
-                rounded,
-            },
-            &apply_choice,
-        ),
+        } => with_theme_lock(|| {
+            appearance_panel::set(
+                appearance_panel::Change {
+                    theme,
+                    by_hour: by_hour.map(|v| v == "on"),
+                    day_from,
+                    night_from,
+                    accent,
+                    border,
+                    gaps,
+                    text,
+                    edge,
+                    wallpaper,
+                    glass,
+                    rounded,
+                },
+                &apply_choice,
+            )
+        }),
     }
 }
 
@@ -2596,19 +2598,9 @@ fn worn_theme(wanted: Option<&str>, say: bool) -> Result<String, ExitCode> {
 }
 
 /// Apply an Appearance choice whose theme for now is `wanted`, on the
-/// theme [`worn_theme`] chooses.
+/// theme [`worn_theme`] chooses. The caller holds the lock
+/// ([`with_theme_lock`]) from before it read the choice.
 fn apply_choice(wanted: &str, choice: &appearance_panel::Choice) -> ExitCode {
-    let _held = match hold_theme_apply() {
-        Ok(f) => f,
-        Err(code) => return code,
-    };
-    // Under the lock the newest request wins (ADR 0380): a choice kept
-    // while this waited for another apply (Settings and By hour at the
-    // same minute) is the one applied, never the one read before.
-    let newest = appearance_panel::configured();
-    let (wanted, choice) = newest
-        .as_ref()
-        .map_or((wanted, choice), |(n, c)| (n.as_str(), c));
     match worn_theme(Some(wanted), true) {
         Ok(name) => theme_apply_named(&name, Some(choice), false),
         Err(code) => code,
@@ -2633,6 +2625,18 @@ fn hold_theme_apply() -> Result<std::fs::File, ExitCode> {
         eprintln!("error: the theme was not applied: {e}");
         ExitCode::from(EXIT_IO)
     })
+}
+
+/// `f`, holding the theme apply lock (ADR 0380) from before it reads or
+/// keeps the Appearance choice until its apply is done: a change that
+/// cannot hold it changes nothing, and one that waited reads the choice
+/// the apply before it kept, so the newest request wins.
+fn with_theme_lock(f: impl FnOnce() -> ExitCode) -> ExitCode {
+    let _held = match hold_theme_apply() {
+        Ok(held) => held,
+        Err(code) => return code,
+    };
+    f()
 }
 
 /// Apply `name`, dressed with `choice`. The caller holds the lock

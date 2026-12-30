@@ -1686,8 +1686,19 @@ fn update_with_a_channel_checks_its_settings_before_it_switches() {
 /// `theme apply` in a home of its own under `t`, with only `path` to find
 /// programs in and no greeter helper.
 fn theme_apply_in(t: &std::path::Path, path: &std::path::Path, hyprland: bool) -> Output {
+    simurvan_home(t, path, hyprland, &["theme", "apply", "--theme", "lapis"])
+}
+
+/// `simurvan args` in a home of its own under `t`, with only `path` to
+/// find programs in and no greeter helper.
+fn simurvan_home(
+    t: &std::path::Path,
+    path: &std::path::Path,
+    hyprland: bool,
+    args: &[&str],
+) -> Output {
     let mut c = Command::new(env!("CARGO_BIN_EXE_simurvan"));
-    c.args(["theme", "apply", "--theme", "lapis"])
+    c.args(args)
         .env("HOME", t)
         .env("XDG_CONFIG_HOME", t.join(".config"))
         .env("XDG_DATA_HOME", t.join(".local/share"))
@@ -1761,4 +1772,35 @@ fn theme_apply_without_hyprland_is_quiet() {
         );
         assert!(t.path().join(".config/hypr/simurvan-theme.lua").is_file());
     }
+}
+
+/// ADR 0380 (review on #464): an Appearance change that cannot hold the
+/// theme lock changes nothing: not appearance.json, not look.lua.
+#[test]
+fn an_appearance_change_that_cannot_hold_the_lock_changes_nothing() {
+    let t = tempfile::tempdir().expect("tmp");
+    let bin = t.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("bin");
+    let state = t.path().join(".local/state/simurvan");
+    std::fs::create_dir_all(&state).expect("state");
+    let lock = std::fs::File::create(state.join("theme-apply.lock")).expect("lock");
+    lock.lock().expect("held");
+    let o = simurvan_home(
+        t.path(),
+        &bin,
+        false,
+        &["appearance", "set", "--glass", "on"],
+    );
+    assert_eq!(code(&o), 3, "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(!t.path().join(".config/simurvan/appearance.json").exists());
+    assert!(!t.path().join(".config/simurvan/look.lua").exists());
+    drop(lock);
+    let o = simurvan_home(
+        t.path(),
+        &bin,
+        false,
+        &["appearance", "set", "--glass", "on"],
+    );
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(t.path().join(".config/simurvan/appearance.json").is_file());
 }

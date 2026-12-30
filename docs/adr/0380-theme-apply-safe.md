@@ -33,10 +33,13 @@ of `theme apply`:
    running programs it tells. One that finds it held waits, up to ten
    seconds, then fails without writing anything. The kernel lets go when
    the process ends, so the login's `timeout` cannot leave it held.
-2. **The newest request wins.** An Appearance-driven apply reads the
-   page's choice again once it holds the lock, so a choice kept while it
-   waited is the one worn, never the one read before. An explicit
-   `--theme` is applied as asked.
+2. **The newest request wins.** An Appearance change, `theme set` and By
+   hour's minute take the lock before they read or keep the page's
+   choice (`appearance.json`, the page's block of `look.lua`, the gaps
+   and Glass told to Hyprland) and hold it through the apply. One that
+   cannot hold it changes nothing; one that waited reads the choice the
+   apply before it kept, so the newest request is the one worn. An
+   explicit `--theme` is applied as asked.
 3. **One atomic write.** Every panel writes through `write_text`, the
    text form of the write `theme apply` already used: a hidden temp name
    of its own beside the file (`O_EXCL`), the file and the directory
@@ -62,6 +65,8 @@ of `theme apply`:
   message; none is stuck in use, since every step it waits on is bounded.
 - Tests: `two_applies_at_once_never_mix_their_files` and
   `an_apply_that_cannot_hold_the_lock_fails` (`theme_apply.rs`);
+  `an_appearance_change_that_cannot_hold_the_lock_changes_nothing`
+  (`tests/cli.rs`);
   `write_text_writes_through_a_dotfile_link` and
   `write_text_never_uses_a_fixed_temp_name` (`main.rs`); the CLI tests
   `theme_apply_tells_a_running_hyprland` and
