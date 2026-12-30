@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# ADR 0374, drawn: the real TrayIcon under Qt's qmltestrunner (offscreen),
+# with small stand-ins for Quickshell. A white one-colour icon (as
+# Telegram's) is read by the probe and drawn in the theme's text colour; a
+# coloured logo and a grey icon with a small red badge keep their colours;
+# a name the theme lacks is drawn from the app's desktop entry, never the
+# checkerboard. Needs Qt 6's qmltestrunner (Arch: qt6-declarative).
+set -uo pipefail
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+RUNNER=${SIMURVAN_QMLTESTRUNNER:-}
+if [[ -z $RUNNER ]]; then
+    for c in /usr/lib/qt6/bin/qmltestrunner /usr/lib/*/qt6/bin/qmltestrunner qmltestrunner6 qmltestrunner; do
+        if command -v "$c" >/dev/null 2>&1; then RUNNER=$c; break; fi
+    done
+fi
+[[ -n $RUNNER ]] || { echo "tray_icons_drawn_test: missing: qmltestrunner (Qt 6)" >&2; exit 1; }
+
+work=$(mktemp -d "${TMPDIR:-/tmp}/tray-icons.XXXXXX")
+trap 'rm -rf -- "$work"' EXIT
+
+# Test icons, 22 x 22 RGBA PNGs written with the standard library.
+python3 - "$work" <<'PY'
+import struct, sys, zlib
+out = sys.argv[1]
+def png(name, pixel):
+    w = h = 22
+    raw = b"".join(b"\0" + b"".join(bytes(pixel(x, y)) for x in range(w)) for y in range(h))
+    def chunk(k, d):
+        return struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d) & 0xffffffff)
+    data = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) \
+        + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b"")
+    open(f"{out}/{name}.png", "wb").write(data)
+plane = lambda x, y: 4 <= x <= 17 and 6 <= y <= 15
+png("white", lambda x, y: (250, 250, 250, 255) if plane(x, y) else (0, 0, 0, 0))
+png("logo", lambda x, y: ((42, 171, 238, 255) if x < 11 else (255, 255, 255, 255)) if plane(x, y) else (0, 0, 0, 0))
+png("badge", lambda x, y: (220, 30, 30, 255) if 15 <= x <= 18 and 2 <= y <= 5 else ((20, 20, 20, 255) if plane(x, y) else (0, 0, 0, 0)))
+png("entry", lambda x, y: (200, 80, 160, 255) if plane(x, y) else (0, 0, 0, 0))
+png("any", lambda x, y: (120, 120, 200, 255) if plane(x, y) else (0, 0, 0, 0))
+PY
+
+mkdir -p "$work/imports/qs/services" "$work/imports/qs/components" "$work/imports/Quickshell/Widgets"
+cp "$ROOT/shell/components/TrayIcon.qml" "$ROOT/shell/components/TrayLook.js" "$work/imports/qs/components/"
+printf 'module qs.components\nTrayIcon 1.0 TrayIcon.qml\n' >"$work/imports/qs/components/qmldir"
+printf 'module qs.services\nsingleton Theme 1.0 Theme.qml\n' >"$work/imports/qs/services/qmldir"
+cat >"$work/imports/qs/services/Theme.qml" <<'THEME'
+pragma Singleton
+import QtQuick
+QtObject {
+    readonly property int barIcon: 16
+    readonly property color text: "#1a1d24"
+}
+THEME
+printf 'module Quickshell\nsingleton Quickshell 1.0 Quickshell.qml\nsingleton DesktopEntries 1.0 DesktopEntries.qml\n' >"$work/imports/Quickshell/qmldir"
+# The theme has "entry-icon" and "application-x-executable"; the desktop
+# entry of the app "elisa" names "entry-icon".
+cat >"$work/imports/Quickshell/Quickshell.qml" <<QS
+pragma Singleton
+import QtQuick
+QtObject {
+    function iconPath(name, check) {
+        const known = { "entry-icon": "file://$work/entry.png", "application-x-executable": "file://$work/any.png" };
+        const p = known[name] || "";
+        return check === true ? p : (p || known["application-x-executable"]);
+    }
+}
+QS
+cat >"$work/imports/Quickshell/DesktopEntries.qml" <<'DE'
+pragma Singleton
+import QtQuick
+QtObject {
+    function heuristicLookup(name) { return name === "elisa" ? { icon: "entry-icon" } : null; }
+}
+DE
+printf 'module Quickshell.Widgets\nIconImage 1.0 IconImage.qml\n' >"$work/imports/Quickshell/Widgets/qmldir"
+cat >"$work/imports/Quickshell/Widgets/IconImage.qml" <<'II'
+import QtQuick
+Image { property real implicitSize: 0; width: implicitSize; height: implicitSize; sourceSize.width: implicitSize; sourceSize.height: implicitSize }
+II
+
+cat >"$work/tst_tray_icons.qml" <<QML
+import QtQuick
+import QtTest
+import qs.components
+
+Item {
+    width: 200
+    height: 60
+    Row {
+        spacing: 8
+        TrayIcon { id: white; source: "file://$work/white.png" }
+        TrayIcon { id: logo; source: "file://$work/logo.png" }
+        TrayIcon { id: badge; source: "file://$work/badge.png" }
+        TrayIcon { id: missing; source: "image://icon/elisa"; appId: "elisa" }
+        TrayIcon { id: nothing; source: "image://icon/nowhere"; appId: "nobody" }
+    }
+    TestCase {
+        name: "TrayIcons"
+        when: windowShown
+        function test_a_white_icon_wears_the_text_colour() {
+            tryVerify(() => white.oneColour, 3000, "the white icon is read as one colour");
+            const tint = findChild(white, "trayTint");
+            verify(tint !== null && tint.visible, "its shape is drawn in Theme.text");
+            compare(String(tint.color), "#1a1d24");
+            verify(!findChild(logo, "trayTint").visible, "a coloured logo is drawn as it is");
+        }
+        function test_b_coloured_icons_keep_their_colours() {
+            wait(300);
+            verify(!logo.oneColour, "a coloured logo keeps its colours");
+            verify(!badge.oneColour, "a grey icon with a red badge keeps its red");
+        }
+        function test_c_a_missing_name_is_never_the_checkerboard() {
+            compare(missing.shown, "file://$work/entry.png", "from the desktop entry");
+            compare(nothing.shown, "file://$work/any.png", "any program's icon");
+        }
+    }
+}
+QML
+QT_QPA_PLATFORM=offscreen "$RUNNER" -import "$work/imports" -input "$work/tst_tray_icons.qml" >"$work/out" 2>&1
+rc=$?
+grep -E '^(PASS|FAIL!|Totals)|Loc:|Actual|Expected|rror' "$work/out"
+if ((rc != 0)); then
+    echo "tray_icons_drawn_test: failed (exit $rc); its whole output:"
+    cat "$work/out"
+    exit 1
+fi
+echo "tray icons drawn: passed"

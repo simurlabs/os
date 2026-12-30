@@ -30,7 +30,10 @@ shell, once, not per app.
    read once per source from a 24 x 24 offscreen canvas, an icon whose
    opaque pixels are grey and of one tone is drawn as a mask filled with
    `Theme.text`, crisp at any scale. A coloured icon (a logo, a red
-   alert) and a black-and-white drawing keep their colours.
+   alert, a grey icon with a small coloured badge) and a black-and-white
+   drawing keep their colours. The canvas stays paintable (see-through,
+   outside the cell) and lets go of the picture it read before, so an
+   icon that changes often (a counter) holds nothing back.
 
 ## Consequences
 
@@ -38,4 +41,6 @@ shell, once, not per app.
 - Nothing per frame: one small canvas read when an icon changes.
 - `tests/tray_icons_test.sh` runs both functions with node (the
   fallbacks, white and black panel icons, a coloured logo, a red alert, a
-  black-and-white drawing) and checks the tray uses them.
+  black-and-white drawing, a small badge) and checks the tray uses them;
+  `tests/tray_icons_drawn_test.sh` runs the real `TrayIcon` under Qt
+  with white, coloured, badged and missing icons.

@@ -58,6 +58,7 @@ Item {
         live: true
     }
     Rectangle {
+        objectName: "trayTint"
         anchors.fill: icon
         visible: root.oneColour
         color: Theme.text
@@ -70,17 +71,26 @@ Item {
         }
     }
 
-    // Reads the icon's pixels once (24 x 24 is enough to tell).
+    // Reads the icon's pixels once (24 x 24 is enough to tell). It stays
+    // visible, as a hidden canvas is never painted, but draws nothing on
+    // screen: it is see-through and outside the cell.
     Canvas {
         id: probe
+        objectName: "trayProbe"
+        x: -1000
         width: 24
         height: 24
-        visible: false
+        opacity: 0.001
+        enabled: false
         property string reading: ""
         function look() {
+            // Let go of the picture read before: a tray icon that changes
+            // (a counter, an animation) sends a new one each time.
+            if (probe.reading !== "" && probe.reading !== root.shown)
+                probe.unloadImage(probe.reading);
+            probe.reading = root.shown;
             if (root.shown === "")
                 return;
-            probe.reading = root.shown;
             if (probe.isImageLoaded(root.shown))
                 probe.requestPaint();
             else

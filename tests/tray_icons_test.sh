@@ -36,6 +36,9 @@ ok("its soft edges do not make it two", T.oneColour(soft));
 ok("a coloured logo keeps its colours", !T.oneColour(logo));
 ok("a red alert keeps its red", !T.oneColour(red));
 ok("black on white keeps its drawing", !T.oneColour(bw));
+const badge = px(Array(200).fill([10, 10, 10, 255]).concat(Array(8).fill([220, 30, 30, 255])));
+ok("a small red badge on a grey icon keeps the icon's colours (CodeRabbit on #459)", !T.oneColour(badge));
+ok("a few stray coloured pixels in a big icon do not stop the tint", T.oneColour(px(Array(400).fill([240, 240, 240, 255]).concat([[230, 200, 200, 255]]))));
 ok("an empty or blank image is left alone", !T.oneColour([]) && !T.oneColour(px(Array(10).fill([0, 0, 0, 0]))));
 console.log(`tray look: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
@@ -51,6 +54,8 @@ checks = [
     ("it finds the desktop entry by the item's id, its icon name, its title", "DesktopEntries.heuristicLookup(key)" in icon and "[root.appId, name, root.title]" in icon),
     ("a one-colour icon is masked into the text colour, crisp (a mask, not a canvas drawing)", "maskEnabled: true" in icon and "color: Theme.text" in icon and "hideSource: root.oneColour" in icon),
     ("the icon is read once per source, never per frame", "onShownChanged" in icon and "Timer" not in icon and "requestAnimationFrame" not in icon),
+    ("the probe stays paintable (see-through, not hidden)", "opacity: 0.001" in icon and "visible: false\n        property string reading" not in icon),
+    ("the picture read before is let go when the icon changes", "probe.unloadImage(probe.reading)" in icon),
 ]
 p = 0
 for name, cond in checks:
