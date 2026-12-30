@@ -120,7 +120,11 @@ Item {
         TrayIcon { id: badge; source: "file://$work/badge.png" }
         TrayIcon { id: missing; source: "image://icon/elisa"; appId: "elisa" }
         TrayIcon { id: nothing; source: "image://icon/nowhere"; appId: "nobody" }
-        TrayIcon { id: checker; source: "file://$work/checker.png"; appId: "nobody" }
+        // As an icon name that came back as the checkerboard (a file stands
+        // in for Quickshell's provider here).
+        TrayIcon { id: checker; source: "file://$work/checker.png"; appId: "nobody"; mayBePlaceholder: true }
+        // The same picture sent by the app itself is drawn as sent.
+        TrayIcon { id: sent; source: "file://$work/checker.png"; appId: "nobody" }
         TrayIcon { id: wide; source: "file://$work/wide.png" }
     }
     TestCase {
@@ -164,6 +168,11 @@ Item {
                 const c = middle(checker);
                 return Math.abs(c.r - 120 / 255) < 0.08 && Math.abs(c.g - 120 / 255) < 0.08 && Math.abs(c.b - 200 / 255) < 0.08;
             }, 3000, "the fallback is drawn in its colours: " + middle(checker));
+        }
+        function test_f_a_picture_the_app_sent_is_never_replaced() {
+            wait(300);
+            verify(!sent.sourceMissing, "a picture sent by the app keeps its colours, whatever they are");
+            compare(sent.shown, "file://$work/checker.png");
         }
         function test_c_a_missing_name_is_never_the_checkerboard() {
             compare(missing.shown, "file://$work/any.png", "before the entries are scanned: any program's icon");

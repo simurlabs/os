@@ -72,6 +72,7 @@ checks = [
     ("the picture read before is let go when the icon changes", "tint.unloadImage(tint.reading)" in icon),
     ("what was drawn for the icon before is cleared at once", "tint.reading = root.shown;\n            // Clear what was drawn for the icon before at once.\n            tint.requestPaint();" in icon),
     ("the shape is painted kept to its proportions", "TrayLook.fitIn(" in icon and "ctx.drawImage(tint.reading, r[0], r[1], r[2], r[3])" in icon),
+    ("only an icon name can be taken for the checkerboard; a picture the app sent is drawn as sent (Greptile on #459)", "property bool mayBePlaceholder: TrayLook.themeName(root.source) !== \"\"" in icon and "root.mayBePlaceholder && TrayLook.checkerboard(" in icon),
     ("a source that drew the checkerboard after all falls to the fallbacks, painted again after this paint", "TrayLook.checkerboard(px, read.width, read.height)" in icon and "Qt.callLater(tint.requestPaint)" in icon and "root.sourceMissing ? \"\" : root.source" in icon),
 ]
 p = 0

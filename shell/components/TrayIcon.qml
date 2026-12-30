@@ -47,6 +47,10 @@ Item {
     // Set when the source drew Quickshell's checkerboard after all (a name
     // in the app's own folder that is not there): the fallbacks are used.
     property bool sourceMissing: false
+    // Only an icon name (image://icon/...) can come back as Quickshell's
+    // checkerboard; a picture the app sent, or a file, is drawn as sent,
+    // however its colours fall.
+    property bool mayBePlaceholder: TrayLook.themeName(root.source) !== ""
     onSourceChanged: root.sourceMissing = false
     readonly property string shown: TrayLook.pick(root.sourceMissing ? "" : root.source, n => Quickshell.iconPath(n, true) !== "", root.entryIcon, n => Quickshell.iconPath(n))
     // Set by the canvas once the icon is read.
@@ -124,7 +128,7 @@ Item {
             const read = ctx.getImageData(0, 0, Math.max(1, Math.round(w * d)), Math.max(1, Math.round(h * d)));
             const px = read.data;
             // The checkerboard after all: draw the fallbacks instead.
-            if (!root.sourceMissing && root.source !== "" && TrayLook.checkerboard(px, read.width, read.height)) {
+            if (!root.sourceMissing && root.mayBePlaceholder && TrayLook.checkerboard(px, read.width, read.height)) {
                 ctx.clearRect(0, 0, w, h);
                 root.sourceMissing = true;
                 // A paint asked for during this one is dropped: ask again
