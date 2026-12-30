@@ -39,6 +39,13 @@ check "a file that hangs is stopped at SIMURVAN_TEST_FILE_TIMEOUT, not at the jo
 check "... and is reported failed with its log and why" bash -c 'grep -q "FAIL  tests/d_hang_test.sh" <<<"$1" && grep -q "==> tests/d_hang_test.sh" <<<"$1" && grep -q "stopped after 3s" <<<"$1"' _ "$out"
 check "the other files still ran: the failing one's log is printed" bash -c 'grep -q "==> tests/c_bad_test.sh" <<<"$1" && grep -q "FAIL the thing broke" <<<"$1"' _ "$out"
 check "a passing file's log is not printed" bash -c '! grep -q "==> tests/a_ok_test.sh" <<<"$1" && grep -q "ok    tests/a_ok_test.sh" <<<"$1"' _ "$out"
+# Every file's line carries its time, passing or failing, so
+# tests/durations.tsv is refreshed from any run's log with every file in it,
+# not only the ten slowest.
+check "each file's line carries its time" bash -c '
+grep -qE "^  ok    tests/a_ok_test\.sh  [0-9]+\.[0-9]s$" <<<"$1" &&
+    grep -qE "^  FAIL  tests/c_bad_test\.sh \(exit [0-9]+\)  [0-9]+\.[0-9]s$" <<<"$1" &&
+    [[ $(grep -cE "^  (ok|FAIL) .*  [0-9]+\.[0-9]s$" <<<"$1") == $(grep -cE "^  (ok|FAIL) " <<<"$1") ]]' _ "$out"
 # Annotations from every file reach the runner's stdout after the summary
 # (Greptile on #467: a passing file's ::warning was swallowed), once each:
 # a failed file's log is printed with GitHub's commands stopped.
