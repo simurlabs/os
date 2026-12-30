@@ -64,7 +64,7 @@ download() {
         missing "$all" >"$left"
         [[ -s $left ]] || break
         if ((pass > 1)); then
-            sed -n 'p;n' "$left" | grep -qv '^file:' || break
+            sed -n 'p;n' "$left" | grep -v '^file:' >/dev/null || break
             say "$(($(wc -l <"$left") / 2)) file(s) still missing; pass $pass of $passes after ${DOWNLOAD_PAUSE:-30}s"
             sleep "${DOWNLOAD_PAUSE:-30}"
         fi

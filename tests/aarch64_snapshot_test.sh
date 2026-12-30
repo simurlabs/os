@@ -262,6 +262,19 @@ PATH=$stub:$PATH refuse "a file missing over http (logged)" 'download failed' \
 check "a file missing over http: curl retries" grep -q '^curl .*--retry-all-errors.*http://simurvan.invalid/core/os/aarch64/' "$work/calls"
 check "a file missing over http: three more passes after a pause" bash -c "[[ \$(grep -c '^sleep 30\$' '$work/calls') == 3 ]]"
 mv "$work/a.moved" "$a"
+# A large batch missing over the network still gets every pass. The pass
+# check reads the whole list: one that stops at the first network URL closes
+# the pipe on the rest, and under pipefail that ended the passes early
+# (Greptile on #469). 300 pairs of 4 KB URLs are far more than a pipe holds.
+big=$work/big
+mkdir -p "$big"
+pad=$(printf '%04000d' 0)
+for ((i = 0; i < 300; i++)); do printf 'http://simurvan.invalid/%s/%d\n%s/f%d\n' "$pad" "$i" "$big" "$i"; done >"$work/big.pairs"
+dl_fns=$(sed -n '/^say()/p; /^download() {/,/^}/p; /^missing()/p' "$ROOT/packaging/aarch64-snapshot.sh")
+: >"$work/calls"
+PATH=$stub:$PATH refuse "a large batch missing over http" 'missing: http' bash -c "set -Eeuo pipefail; $dl_fns
+DOWNLOAD_PASSES=4 download <'$work/big.pairs'"
+check "a large batch missing over http: three more passes after a pause" bash -c "[[ \$(grep -c '^sleep 30\$' '$work/calls') == 3 ]]"
 
 conf "$work/small.conf" AARCH64_ASSET_LIMIT=5
 refuse "a repository over the asset limit" 'over 5' run "$work/small.conf" "$work/w6" all
