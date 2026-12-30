@@ -7,9 +7,13 @@
 //! in the folder, or a built-in shader with parameters inside their
 //! declared ranges) and its motion defaults. It is checked strictly: every
 //! problem is given with the path of its field (`background.params.speed:
-//! must be 0.25–2`), every string goes through [`crate::safe`], and the
-//! grown palette must read (text 7:1, every other word 4.5:1). A manifest
-//! that fails is never half used: the caller falls back (ADR 0354).
+//! must be 0.25–2`) and every string goes through [`crate::safe`]. A
+//! manifest that does not read is never half used: the caller falls back
+//! (ADR 0354). Readability is the check's, as for every theme (ADR 0381):
+//! 4.5:1 for every word, and text at 7:1 a badge, not a rule.
+//!
+//! `theme.json` is read as it always was, and is deprecated (ADR 0381):
+//! `simurvan theme migrate` writes the same theme as `theme.toml`.
 
 use crate::motion::MotionPrefs;
 use crate::{Rgb, Theme, Variant, safe};
@@ -23,7 +27,8 @@ pub const MANIFEST_FILE: &str = "theme.json";
 pub const SCHEMA: u64 = 1;
 /// The most an author's name may hold, in characters.
 pub const MAX_AUTHOR: usize = 48;
-/// WCAG 2.x AAA: the body text a theme is read in, on every ground.
+/// WCAG 2.x AAA: the body text a theme is read in, on every ground; the
+/// "high readability" badge (ADR 0381), no longer a rule.
 pub const MIN_BODY_CONTRAST: f64 = 7.0;
 
 /// One problem with a manifest: the path of its field and what is wrong.
@@ -476,6 +481,26 @@ fn read_colors(r: &mut Reader, v: Option<&Value>) -> BTreeMap<String, Rgb> {
     out
 }
 
+/// A theme's `background` and `motion` (ADR 0354), as `theme.json` and
+/// `theme.toml` (ADR 0381) both write them: the same keys, ranges and
+/// defaults, every problem with its field's path.
+///
+/// # Errors
+/// Every problem found.
+pub fn read_look(
+    background: Option<&Value>,
+    motion: Option<&Value>,
+) -> Result<(Background, MotionPrefs), Vec<FieldError>> {
+    let mut r = Reader { errors: Vec::new() };
+    let b = read_background(&mut r, background);
+    let m = read_motion(&mut r, motion);
+    if r.errors.is_empty() {
+        Ok((b, m))
+    } else {
+        Err(r.errors)
+    }
+}
+
 fn read_background(r: &mut Reader, v: Option<&Value>) -> Background {
     let still = Background::Still { path: None };
     let Some(v) = v else {
@@ -759,12 +784,13 @@ impl Manifest {
     }
 
     /// The theme the manifest describes: its palette grown from the seeds
-    /// (ADR 0283), the hand-written roles kept, then held to the contrast
-    /// rules: text 7:1 and every other word 4.5:1 on every ground, and
-    /// everything `simurvan theme check` holds a theme to.
+    /// (ADR 0283), the hand-written roles kept, text grown from its seed
+    /// lifted toward 7:1. Whether it reads is `simurvan theme check`'s
+    /// to say, as for every theme (ADR 0381): a theme that does not is no
+    /// longer refused here.
     ///
     /// # Errors
-    /// Each rule broken, with the field to change.
+    /// The seeds cannot make a theme, with the field to change.
     pub fn to_theme(&self) -> Result<Theme, Vec<FieldError>> {
         let mode = match self.variant {
             Variant::Dark => "dark",
@@ -792,62 +818,11 @@ impl Manifest {
                 why: format!("{e}"),
             }]
         })?;
-        let text_given = self.colors.contains_key("text");
-        if !text_given {
+        if !self.colors.contains_key("text") {
             lift_text(&mut t);
         }
-        let c = t.colors.clone();
-        let mut out = Vec::new();
-        let grounds = [
-            ("base", c.base),
-            ("surface", c.surface),
-            ("raised", c.raised),
-        ];
-        let text_path = if text_given {
-            "colors.text"
-        } else {
-            "seed.text"
-        };
-        let accent_path = if self.colors.contains_key("accent") {
-            "colors.accent"
-        } else {
-            "seed.accent"
-        };
-        for (gn, g) in grounds {
-            let r = c.text.contrast(g);
-            if r < MIN_BODY_CONTRAST {
-                out.push(FieldError {
-                    path: text_path.into(),
-                    why: format!(
-                        "text {} on {gn} {g} is {r:.2}:1, needs {MIN_BODY_CONTRAST}:1",
-                        c.text
-                    ),
-                });
-            }
-            let r = c.accent.contrast(g);
-            if r < crate::MIN_TEXT_CONTRAST {
-                out.push(FieldError {
-                    path: accent_path.into(),
-                    why: format!(
-                        "accent {} on {gn} {g} is {r:.2}:1, needs {}:1",
-                        c.accent,
-                        crate::MIN_TEXT_CONTRAST
-                    ),
-                });
-            }
-        }
-        for i in t.check() {
-            out.push(FieldError {
-                path: "colors".into(),
-                why: i.message,
-            });
-        }
-        if out.is_empty() {
-            t.manifest = Some(Box::new(self.clone()));
-            Ok(t)
-        } else {
-            Err(out)
-        }
+        t.manifest = Some(Box::new(self.clone()));
+        Ok(t)
     }
 }
 

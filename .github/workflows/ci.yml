@@ -694,6 +694,9 @@ jobs:
       # ADR 0354: theme.json v1, a theme of one's own over a built-in, the
       # generator, install and remove, through the binary just built.
       - run: SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/theme_manifest_test.sh
+      # ADR 0381: theme.toml (three seeds are a whole theme), check's pairs
+      # and --fix, worn with a notice unless strict, migrate byte for byte.
+      - run: SIMURVAN_BIN=$PWD/target/debug/simurvan bash tests/theme_toml_test.sh
       # ADR 0358: the login screen follows the theme's accent through a tiny
       # root-owned record (helper, polkit, tmpfiles, the binary's guard) and
       # its Simurgh stays a vector.

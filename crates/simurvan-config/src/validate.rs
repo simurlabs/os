@@ -88,12 +88,14 @@ impl OwnThemes<'_> {
                             std::fs::symlink_metadata(p)
                                 .is_ok_and(|m| m.is_file() && m.uid() == uid)
                         };
-                        // A theme folder holding theme.json (ADR 0354) or
-                        // colors.toml (ADR 0283), or a single file from
-                        // before (ADR 0252), the owner's either way; the
-                        // files the lookup itself takes, none of them read.
+                        // A theme folder holding theme.toml (ADR 0381),
+                        // theme.json (ADR 0354) or colors.toml (ADR 0283),
+                        // or a single file from before (ADR 0252), the
+                        // owner's either way; the files the lookup itself
+                        // takes, none of them read.
                         let folder = dir.join(name);
                         let theme_file = [
+                            simurvan_theme::THEME_FILE,
                             simurvan_theme::manifest::MANIFEST_FILE,
                             simurvan_theme::COLORS_FILE,
                         ]
@@ -315,7 +317,7 @@ fn validate_update(u: &Update, out: &mut Vec<Diagnostic>) {
 
 /// Keys `system.toml` validates that nothing applies yet (ROADMAP phase 2,
 /// audit RC-5), each with where that setting lives today. Only
-/// `appearance.theme`, `appearance.reduced_motion`,
+/// `appearance.theme`, `appearance.reduced_motion`, `theme.strict`,
 /// `update.snapshot_before_update`, `update.keep_snapshots` and a
 /// project's `name`, `path` and `icon` ([`PROJECT_READ`]) are read outside
 /// this crate.
@@ -794,6 +796,7 @@ browser_profile = "work"
                     ..Default::default()
                 },
                 appearance: crate::model::Appearance::default(),
+                theme: crate::model::ThemeSettings::default(),
                 keybindings: crate::model::Keybindings::default(),
                 apps: crate::model::Apps::default(),
                 update: Update::default(),
