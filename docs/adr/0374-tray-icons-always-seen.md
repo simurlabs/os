@@ -39,6 +39,13 @@ shell, once, not per app.
    that changes often (a counter) holds nothing back.
 3. **The desktop entry is looked up again** once Quickshell has scanned
    the entries, so an icon that appears at the shell's start finds it.
+4. **A checkerboard is caught by its pixels.** A name in the app's own
+   folder can still be missing, and Quickshell's provider then draws its
+   checkerboard as a picture that loads like any other; the canvas that
+   reads the icon knows it (magenta and black squares) and the icon falls
+   to the desktop entry's, else any program's. The shape is painted kept
+   to the picture's proportions, centred, as the icon itself is drawn, and
+   what was drawn for the icon before is cleared as soon as it changes.
 
 ## Consequences
 
@@ -49,5 +56,6 @@ shell, once, not per app.
   black-and-white drawing, a small badge) and checks the tray uses them;
   `tests/tray_icons_drawn_test.sh` runs the real `TrayIcon` under Qt on
   the software renderer and the default one, grabs the frame and checks
-  the white icon drawn in the text colour, the logo in its own, and a
-  missing name falling to its entry once the entries are scanned.
+  the white icon drawn in the text colour, the logo in its own, a wide
+  icon kept to its shape, a drawn checkerboard replaced, and a missing
+  name falling to its entry once the entries are scanned.

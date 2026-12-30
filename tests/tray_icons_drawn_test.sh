@@ -38,6 +38,17 @@ png("logo", lambda x, y: ((42, 171, 238, 255) if x < 11 else (255, 255, 255, 255
 png("badge", lambda x, y: (220, 30, 30, 255) if 15 <= x <= 18 and 2 <= y <= 5 else ((20, 20, 20, 255) if plane(x, y) else (0, 0, 0, 0)))
 png("entry", lambda x, y: (200, 80, 160, 255) if plane(x, y) else (0, 0, 0, 0))
 png("any", lambda x, y: (120, 120, 200, 255) if plane(x, y) else (0, 0, 0, 0))
+# Quickshell's missing-icon checkerboard, as its provider draws it.
+png("checker", lambda x, y: (208, 32, 208, 255) if ((x // 11) + (y // 11)) % 2 else (16, 16, 16, 255))
+# A white bar twice as wide as tall, filling its whole picture.
+def wide(name):
+    import struct as s2
+    w, h = 22, 11
+    raw = b"".join(b"\0" + bytes([250, 250, 250, 255]) * w for _ in range(h))
+    def chunk(k, d):
+        return s2.pack(">I", len(d)) + k + d + s2.pack(">I", zlib.crc32(k + d) & 0xffffffff)
+    open(f"{out}/{name}.png", "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", s2.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+wide("wide")
 PY
 
 mkdir -p "$work/imports/qs/services" "$work/imports/qs/components" "$work/imports/Quickshell/Widgets"
@@ -106,15 +117,17 @@ Item {
         TrayIcon { id: badge; source: "file://$work/badge.png" }
         TrayIcon { id: missing; source: "image://icon/elisa"; appId: "elisa" }
         TrayIcon { id: nothing; source: "image://icon/nowhere"; appId: "nobody" }
+        TrayIcon { id: checker; source: "file://$work/checker.png"; appId: "nobody" }
+        TrayIcon { id: wide; source: "file://$work/wide.png" }
     }
     TestCase {
         name: "TrayIcons"
         when: windowShown
         // The colour drawn at the middle of an icon, from the window's frame.
-        function middle(item, fx) {
+        function middle(item, fx, fy) {
             wait(50);
             const img = grabImage(top);
-            const p = item.mapToItem(top, item.width * (fx || 0.5), item.height / 2);
+            const p = item.mapToItem(top, item.width * (fx || 0.5), item.height * (fy || 0.5));
             return img.pixel(Math.floor(p.x), Math.floor(p.y));
         }
         function test_a_white_icon_wears_the_text_colour() {
@@ -129,6 +142,16 @@ Item {
             wait(300);
             verify(!logo.oneColour, "a coloured logo keeps its colours");
             verify(!badge.oneColour, "a grey icon with a red badge keeps its red");
+        }
+        function test_d_a_wide_icon_keeps_its_shape() {
+            tryVerify(() => wide.oneColour, 3000, "the wide white bar is one colour");
+            const top_ = middle(wide, 0.5, 0.1), mid = middle(wide, 0.5, 0.5);
+            verify(mid.r < 0.3, "its middle is drawn in Theme.text: " + mid);
+            verify(top_.r > 0.8, "above it the bar's own shape leaves the bar's grey, not stretched: " + top_);
+        }
+        function test_e_a_drawn_checkerboard_falls_back() {
+            tryCompare(checker, "sourceMissing", true, 3000, "the checkerboard is seen in its pixels");
+            compare(checker.shown, "file://$work/any.png", "and any program's icon is drawn instead");
         }
         function test_c_a_missing_name_is_never_the_checkerboard() {
             compare(missing.shown, "file://$work/any.png", "before the entries are scanned: any program's icon");

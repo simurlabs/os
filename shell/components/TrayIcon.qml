@@ -43,7 +43,11 @@ Item {
         }
         return "";
     }
-    readonly property string shown: TrayLook.pick(root.source, n => Quickshell.iconPath(n, true) !== "", root.entryIcon, n => Quickshell.iconPath(n))
+    // Set when the source drew Quickshell's checkerboard after all (a name
+    // in the app's own folder that is not there): the fallbacks are used.
+    property bool sourceMissing: false
+    onSourceChanged: root.sourceMissing = false
+    readonly property string shown: TrayLook.pick(root.sourceMissing ? "" : root.source, n => Quickshell.iconPath(n, true) !== "", root.entryIcon, n => Quickshell.iconPath(n))
     // Set by the canvas once the icon is read.
     property bool oneColour: false
     readonly property color ink: Theme.text
@@ -82,6 +86,8 @@ Item {
             if (tint.reading !== "" && tint.reading !== root.shown)
                 tint.unloadImage(tint.reading);
             tint.reading = root.shown;
+            // Clear what was drawn for the icon before at once.
+            tint.requestPaint();
             if (root.shown === "")
                 return;
             if (tint.isImageLoaded(root.shown))
@@ -99,8 +105,18 @@ Item {
             ctx.clearRect(0, 0, w, h);
             if (tint.reading !== root.shown || !tint.isImageLoaded(tint.reading))
                 return;
-            ctx.drawImage(tint.reading, 0, 0, w, h);
-            const one = TrayLook.oneColour(ctx.getImageData(0, 0, w, h).data);
+            // Kept to its shape and centred, as the icon itself is drawn.
+            const size = ctx.createImageData(tint.reading);
+            const r = TrayLook.fitIn(size ? size.width : 0, size ? size.height : 0, w, h);
+            ctx.drawImage(tint.reading, r[0], r[1], r[2], r[3]);
+            const px = ctx.getImageData(0, 0, w, h).data;
+            // The checkerboard after all: draw the fallbacks instead.
+            if (!root.sourceMissing && root.source !== "" && TrayLook.checkerboard(px)) {
+                ctx.clearRect(0, 0, w, h);
+                root.sourceMissing = true;
+                return;
+            }
+            const one = TrayLook.oneColour(px);
             if (one) {
                 ctx.globalCompositeOperation = "source-in";
                 ctx.fillStyle = root.ink;

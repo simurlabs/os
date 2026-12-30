@@ -40,6 +40,35 @@ function pick(src, has, entryIcon, path) {
     return path("application-x-executable");
 }
 
+// Whether the pixels read are Quickshell's missing-icon checkerboard
+// (magenta and black squares): what its icon provider gives when neither
+// the theme nor the app's own folder has the name. The picture loads like
+// any other, so only its pixels tell.
+function checkerboard(data) {
+    let n = 0, magenta = 0, black = 0;
+    for (let i = 0; i + 3 < data.length; i += 4) {
+        if (data[i + 3] < 200)
+            continue;
+        const r = data[i], g = data[i + 1], b = data[i + 2];
+        n++;
+        if (r > 150 && b > 150 && g < 100)
+            magenta++;
+        else if (r < 50 && g < 50 && b < 50)
+            black++;
+    }
+    return n >= 16 && magenta >= n * 0.25 && black >= n * 0.25 && magenta + black >= n * 0.9;
+}
+
+// Where a picture of iw x ih goes in a box of w x h, kept to its shape
+// and centred (as the icon itself is drawn): [x, y, width, height].
+function fitIn(iw, ih, w, h) {
+    if (!(iw > 0 && ih > 0))
+        return [0, 0, w, h];
+    const k = Math.min(w / iw, h / ih);
+    const dw = iw * k, dh = ih * k;
+    return [(w - dw) / 2, (h - dh) / 2, dw, dh];
+}
+
 // Whether an icon is drawn in one colour (a "panel" or symbolic icon:
 // white or black lines meant for a bar of one shade), from its RGBA
 // pixels (0..255, as a canvas gives them). Such an icon is drawn in the
