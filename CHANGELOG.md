@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (the menu flat and bare; ADR 0372)
+- The menu opens on its search field: no greeting and no date over it, and 80 px more room for what is under it.
+- Apps are their own icons, larger and sharp, with no tile behind them; live tiles are drawn by a hairline with their icons bare.
+- The pointer moves the menu's one cursor: Enter opens the tile or row the pointer lit and the arrows go on from it; a live tile chosen by the keys no longer stays lit beside the pointer's.
+
 ### Added (Glass and Rounded corners; ADR 0371)
 - Two switches on the Appearance page, right under its picture: Glass and Rounded corners. Tab reaches each, Space or Enter flips it, and the picture shows it at once. The menu finds both as switches, "glass on" or "rounded corners off" sets them, and Settings, Look lists them.
 - Glass: a frosted look: a thick blur with a little grain and the colours kept alive. The desktop is blurred behind the bar, the menu, the panels, the notices and the notifications, which keep the theme's colour a little see-through; the window in front stays nearly whole, the others a little see-through; a fullscreen window, pictures and films stay whole. Only where the graphics card draws: in software rendering the switch says "Needs a GPU". `simurvan appearance set --glass on|off`.

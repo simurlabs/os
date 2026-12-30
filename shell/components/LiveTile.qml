@@ -1,12 +1,14 @@
 import QtQuick
 import qs.services
 
-// A live tile (ADR 0245): something of the system you can read at a glance
-// and change in one step: an icon in a round well, a name, and under them
-// a large value (Connected, 62%, Sunset) or a control (`content`). The
-// last known value shows at once; it changes when the system answers.
-// The chosen tile wears a thin accent ring; a press dips it in the same
-// frame. Wide tiles hold a slider.
+// A live tile (ADR 0245, flat since ADR 0372): something of the system
+// you can read at a glance and change in one step: its icon bare (accent
+// while on), a name, and under them a large value (Connected, 62%,
+// Sunset) or a control (`content`). At rest only a hairline draws it;
+// lit, the one glass of ADR 0346 (the keys' on the chosen tile, the
+// pointer's under it, never both). The last known value shows at once;
+// it changes when the system answers. A press dips it in the same frame.
+// Wide tiles hold a slider.
 Rectangle {
     id: root
     property string icon: ""
@@ -20,14 +22,16 @@ Rectangle {
     property bool ring: selected
     default property alias content: slot.data
     signal picked
+    signal pointed
+    readonly property bool lit: root.selected && (Ui.keysShown || hover.hovered)
 
     implicitWidth: 172
     implicitHeight: 112
-    radius: Theme.rounded ? Theme.radiusInner + 4 : 0
+    radius: Theme.radiusInner
     // ADR 0346: the keys' light is the pointer's glass, no ring drawn.
-    color: (hover.hovered && !Ui.keysShown) || root.selected ? Qt.tint(Theme.raised, Theme.glassHover) : Theme.raised
-    border.width: 0
-    border.color: Theme.accent
+    color: root.lit ? Theme.cursorFill : "transparent"
+    border.width: 1
+    border.color: root.lit ? Theme.cursorEdge : Theme.border
     scale: press.pressed ? 0.97 : 1
     Behavior on color {
         ColorAnimation {
@@ -42,27 +46,32 @@ Rectangle {
         id: hover
         cursorShape: Qt.PointingHandCursor
     }
+    // ADR 0372: a real pointer move over it makes it the chosen one, also
+    // a move inside it after the keys chose another; a tile sliding under
+    // a still pointer is not chosen.
+    Connections {
+        target: Ui
+        enabled: hover.hovered
+        function onRealMove() {
+            if (!Ui.keysShown)
+                root.pointed();
+        }
+    }
     TapHandler {
         id: press
         onTapped: root.picked()
     }
 
-    Rectangle {
+    Icon {
         id: dot
         anchors.left: parent.left
         anchors.top: parent.top
-        anchors.margins: 14
-        width: 34
-        height: 34
-        radius: height / 2
-        color: root.on ? Theme.accentSoft : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06)
-        Icon {
-            anchors.centerIn: parent
-            name: root.icon
-            size: 18
-            weight: 2
-            color: root.on ? Theme.accent : Theme.muted
-        }
+        anchors.leftMargin: 16
+        anchors.topMargin: 18
+        name: root.icon
+        size: 22
+        weight: 2
+        color: root.on ? Theme.accent : Theme.muted
     }
     Label {
         anchors.left: dot.right

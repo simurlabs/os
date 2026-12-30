@@ -948,7 +948,7 @@ ok("0245: letters in order still find (ff, Firefox)", rank(ix, "ff", {}, 1e9, 5)
 ok("0245: use lifts an entry among equals", rank(ix, "f", { "app:fx": [9, 1e9 - 60] }, 1e9, 5)[0].id === "app:fx" && rank(ix, "f", {}, 1e9, 5)[0].id === "app:f");
 ok("0245: Persian typed either way finds it", rank(ix, "کیب", {}, 1e9, 5)[0].id === "app:k" && rank(ix, "كيب", {}, 1e9, 5)[0].id === "app:k");
 ok("0245: nothing typed or nothing found, nothing back; never more than asked", rank(ix, "", {}, 1e9, 5).length === 0 && rank(ix, "zzzz", {}, 1e9, 5).length === 0 && rank(ix, "e", {}, 1e9, 2).length === 2);
-ok("0245: the greeting by the hour", greeting(6) === "Good morning" && greeting(12) === "Good afternoon" && greeting(19) === "Good evening" && greeting(23) === "Good night" && greeting(3) === "Good night");
+ok("0372: the menu has no greeting", typeof greeting === "undefined");
 const homed = groups.map(g => tabs.filter(t => t.groups.indexOf(g) >= 0).length);
 // ADR 0341: the switches and the tools live in the Shelf, in no tab.
 const shelved = ["switches", "tools"];

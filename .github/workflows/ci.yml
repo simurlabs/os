@@ -168,6 +168,8 @@ jobs:
       # ADR 0299: one glass that glides.
       - run: bash tests/shell_glide_test.sh
       - run: bash tests/shell_one_light_test.sh
+      # ADR 0372: the menu flat and bare, the pointer moves the one cursor.
+      - run: bash tests/shell_menu_bare_test.sh
       # ADR 0300: digits that roll.
       - run: bash tests/shell_rolling_test.sh
       # ADR 0301: a page arrives in layers.

@@ -27,8 +27,8 @@ import "../services/MenuText.js" as MenuText
 //
 // On its starting edge a slim strip of tabs: Apps, Settings, Switches,
 // Install, Power (Ctrl+Tab and Ctrl+Shift+Tab move between them). Apps is
-// the home: a greeting, the search field, the apps you use most as large
-// tiles (Alt+1 to Alt+6 opens one) and live tiles under them: Wi-Fi, Sound
+// the home: the search field at the top (nothing to read before it: ADR 0372),
+// the apps you use most as large bare icons (Alt+1 to Alt+6 opens one) and live tiles under them: Wi-Fi, Sound
 // with its slider, the theme, the battery where there is one. The arrows
 // move over the tiles, Enter opens one, Left and Right move a chosen
 // slider. All apps opens the app grid. Each other tab lists its groups.
@@ -105,6 +105,30 @@ PanelWindow {
     }
     // The home's cursor: the apps used most, then the live tiles.
     property int homeAt: 0
+    // ADR 0372: the pointer moves the one cursor. A tile or a row the
+    // pointer comes onto (after a real move: Ui.keysShown is false) becomes
+    // the chosen one, so Enter opens what is lit and the arrows go on from
+    // there; the keys' zone follows it into the body.
+    function pointHome(i) {
+        if (Ui.keysShown || i < 0 || i >= win.rowA + win.tiles.length)
+            return;
+        win.homeAt = i;
+        win.leaveRail();
+    }
+    function pointAt(i) {
+        if (Ui.keysShown || i < 0 || i >= win.results.length || win.results[i].kind === "Header")
+            return;
+        win.current = i;
+        win.leaveRail();
+    }
+    // The pointer took the cursor off the strip of tabs: the keys follow
+    // it, so Enter opens what is lit, not the tab that had the focus.
+    function leaveRail() {
+        if (win.zone !== "rail")
+            return;
+        win.zone = "body";
+        field.input.forceActiveFocus();
+    }
     // Where the keys are (ADR 0255): "search", "body" or "rail", and the
     // tab chosen in the strip while it has them.
     property string zone: "search"
@@ -122,8 +146,6 @@ PanelWindow {
         const t = Menu.tabs.find(x => x.id === win.tab);
         return t ? t.title : "";
     }
-    // The greeting, by the hour (Clock ticks once a minute).
-    readonly property string greeting: MenuText.greeting(Clock.now.getHours())
 
     readonly property var sink: Pipewire.defaultAudioSink
     PwObjectTracker {
@@ -880,41 +902,22 @@ PanelWindow {
                 }
             }
 
-            // The head: the greeting at home, the tab's name elsewhere,
-            // then the search field. The same height on every tab, so
-            // nothing under it moves when the tab changes.
+            // The head (ADR 0372): the search field alone, nothing to read
+            // before it (the strip already says which tab this is). The
+            // same height on every tab, so nothing under it moves when the
+            // tab changes.
             Item {
                 id: head
                 visible: Ui.menuPage === ""
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.top: parent.top
-                height: 176
-                Label {
-                    id: title
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    y: 30
-                    text: win.tab === "apps" && !win.allApps ? win.greeting : win.allApps ? "All apps" : win.tabTitle
-                    font.pixelSize: Math.round(34 * Appearance.textScale)
-                    font.weight: Font.Light
-                    font.letterSpacing: -0.3
-                    color: Theme.text
-                }
-                // Under the greeting, the day; under a tab's name, nothing.
-                Label {
-                    id: today
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.top: title.bottom
-                    anchors.topMargin: 2
-                    text: win.tab === "apps" && !win.allApps ? Clock.dayEn : " "
-                    font.pixelSize: Math.round(14 * Appearance.textScale)
-                    color: Theme.muted
-                }
+                height: 96
                 Rectangle {
                     id: pill
                     anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.top: today.bottom
-                    anchors.topMargin: 20
+                    anchors.top: parent.top
+                    anchors.topMargin: 28
                     width: Math.min(480, parent.width)
                     height: 46
                     radius: Math.min(height / 2, Theme.radiusPill)
@@ -1190,6 +1193,7 @@ PanelWindow {
                                     ring: selected && win.zone === "body"
                                     shortcut: String(index + 1)
                                     onPicked: win.enter(modelData)
+                                    onPointed: win.pointHome(index)
                                 }
                             }
                             // Every app, A to Z; also where a first start,
@@ -1201,6 +1205,7 @@ PanelWindow {
                                 selected: win.homeAt === win.frequent.length && win.zone !== "rail"
                                 ring: selected && win.zone === "body"
                                 onPicked: win.showTab("apps", true)
+                                onPointed: win.pointHome(win.frequent.length)
                             }
                         }
                         Rectangle {
@@ -1262,6 +1267,7 @@ PanelWindow {
                             selected: app.index === win.current && win.zone !== "rail"
                             ring: selected && win.zone === "body"
                             onPicked: win.enter(app.modelData)
+                            onPointed: win.pointAt(app.index)
                         }
                     }
                 }
@@ -1289,10 +1295,10 @@ PanelWindow {
                     // ADR 0346: it glides only once it stands on a row, so a
                     // fresh list never draws it sliding down from the top.
                     property bool glideOn: false
-                    // The row under the pointer: while it lights another
-                    // row, the keys' light steps aside (one light).
+                    // The row under the pointer. ADR 0372: a real move over
+                    // it makes it the chosen row, so the one light is the
+                    // highlight on the chosen row, always.
                     property Item hoverRow: null
-                    readonly property bool pointerOn: hoverRow !== null && !hoverRow.sel
                     onCountChanged: {
                         glideOn = false;
                         Qt.callLater(() => list.glideOn = true);
@@ -1304,13 +1310,12 @@ PanelWindow {
                     highlightFollowsCurrentItem: true
                     highlight: Rectangle {
                         // ADR 0346: the keys' light is the pointer's glass,
-                        // no raised fill and no ring; gone while the
-                        // pointer has the light.
+                        // no raised fill and no ring; ADR 0372: the pointer
+                        // moves the chosen row, so this is the one light.
                         color: Theme.cursorFill
                         radius: Theme.radiusSmall
                         border.width: 1
                         border.color: Theme.cursorEdge
-                        opacity: Ui.keysShown || !list.pointerOn ? 1 : 0
                     }
                     delegate: Item {
                         id: row
@@ -1327,14 +1332,6 @@ PanelWindow {
                         Accessible.role: header ? Accessible.Heading : Accessible.ListItem
                         Accessible.name: header ? modelData.title : isSum ? "Answer " + modelData.title : isCommand ? modelData.title + ", Enter does it" : modelData.title + ", " + modelData.kind
 
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: Theme.radiusSmall
-                            visible: !row.sel && !row.header && rowHover.hovered && !Ui.keysShown
-                            color: Theme.glassHover
-                            border.width: 1
-                            border.color: Theme.glassEdge
-                        }
                         // A section's name over its rows, in sentence case,
                         // its count beside it in tabular figures.
                         Row {
@@ -1359,9 +1356,9 @@ PanelWindow {
                                 color: Theme.muted
                             }
                         }
-                        // An app's own icon; the shell's line icon on a soft
-                        // well for the rest.
-                        Rectangle {
+                        // An app's own icon, the shell's line icon for the
+                        // rest, bare (ADR 0372): nothing drawn behind either.
+                        Item {
                             id: mark
                             visible: !row.header
                             anchors.left: parent.left
@@ -1369,12 +1366,10 @@ PanelWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             width: row.isSum ? 40 : 34
                             height: width
-                            radius: Theme.rounded ? Theme.radiusSmall + 2 : 0
-                            color: row.isApp ? "transparent" : row.sel && (Ui.keysShown || !list.pointerOn) ? Theme.accentSoft : Qt.rgba(Theme.text.r, Theme.text.g, Theme.text.b, 0.06)
                             IconImage {
                                 anchors.centerIn: parent
                                 visible: row.isApp
-                                implicitSize: 30
+                                implicitSize: 32
                                 asynchronous: true
                                 source: row.isApp ? Quickshell.iconPath(row.modelData.icon, "application-x-executable") : ""
                             }
@@ -1382,9 +1377,9 @@ PanelWindow {
                                 anchors.centerIn: parent
                                 visible: !row.isApp
                                 name: row.modelData.icon || ""
-                                size: row.isSum ? 22 : 19
+                                size: row.isSum ? 24 : 21
                                 weight: 2
-                                color: row.sel ? Theme.accent : Theme.text
+                                color: row.sel ? Theme.accent : Theme.subtext
                             }
                         }
                         Label {
@@ -1452,6 +1447,19 @@ PanelWindow {
                             else if (list.hoverRow === row)
                                 list.hoverRow = null
                         }
+                        // ADR 0372: a real pointer move over the row makes
+                        // it the chosen one (one light: the list's
+                        // highlight), also a move inside it after the keys
+                        // chose another; a row sliding under a still
+                        // pointer is not chosen.
+                        Connections {
+                            target: Ui
+                            enabled: rowHover.hovered
+                            function onRealMove() {
+                                if (!Ui.keysShown)
+                                    win.pointAt(row.index);
+                            }
+                        }
                         TapHandler {
                             id: rowTap
                             enabled: !row.header
@@ -1505,6 +1513,8 @@ PanelWindow {
             value: !w || !w.enabled ? "Off" : w.ssid ? w.ssid : "Not connected"
             selected: parent && parent.chosen
             ring: parent && parent.ringed
+            onPointed: if (parent)
+                win.pointHome(win.rowA + parent.index)
             onPicked: win.openTile("wifi")
         }
     }
@@ -1519,6 +1529,8 @@ PanelWindow {
             on: !!(audio && !audio.muted)
             selected: parent && parent.chosen
             ring: parent && parent.ringed
+            onPointed: if (parent)
+                win.pointHome(win.rowA + parent.index)
             onPicked: win.openTile("sound")
             LineSlider {
                 anchors.fill: parent
@@ -1539,6 +1551,8 @@ PanelWindow {
             value: MenuText.themeName(Theme.data.name)
             selected: parent && parent.chosen
             ring: parent && parent.ringed
+            onPointed: if (parent)
+                win.pointHome(win.rowA + parent.index)
             onPicked: win.openTile("theme")
         }
     }
@@ -1553,6 +1567,8 @@ PanelWindow {
             value: b ? b.percent + "%" : ""
             selected: parent && parent.chosen
             ring: parent && parent.ringed
+            onPointed: if (parent)
+                win.pointHome(win.rowA + parent.index)
             onPicked: win.openTile("battery")
         }
     }
