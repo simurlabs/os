@@ -4,8 +4,8 @@ import qs.services
 import "Marks.js" as Marks
 
 // One mark of the Install page (ADR 0365): an app's own sign in one
-// colour. `name` is an apps.json "icon": "mark:<slug>" (Simple Icons,
-// CC0), "symbolic:<app>" (the app's own symbolic icon), "glyph:<name>"
+// colour. `name` is an apps.json "icon": "mark:<slug>" (Simple Icons:
+// CC0, or the logo's own licence, ADR 0373), "symbolic:<app>" (the app's own symbolic icon), "glyph:<name>"
 // (drawn for Simurvan), each a path in Marks.js, or "letters:<text>" set
 // in the theme's font. The drawing is fitted to its own box at `size`,
 // a wide one a little larger so it reads as heavy as a square one.

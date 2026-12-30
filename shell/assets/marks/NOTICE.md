@@ -4,7 +4,7 @@ Every row of the menu's Install page shows its app's mark in one colour (the the
 
 ## Simple Icons (`simple-icons/`)
 
-From simple-icons 16.42.0 (npm `simple-icons-16.42.0.tgz`, SHA-256 `8f67a6ef3e7917bdc9cc72e8552eec07ffb5aeb3403e54e27134d17167301171`), licensed CC0-1.0 (https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md). Only marks that carry no licence of their own are used: where Simple Icons records a separate licence for a logo (CC BY, CC BY-SA, BSD, MIT: GitHub Copilot's), the row takes a glyph drawn here or letters instead. OpenAI's mark is not in this version, so Codex takes a drawn glyph (ADR 0366). Files are as published, unchanged.
+From simple-icons 16.42.0 (npm `simple-icons-16.42.0.tgz`, SHA-256 `8f67a6ef3e7917bdc9cc72e8552eec07ffb5aeb3403e54e27134d17167301171`), licensed CC0-1.0 (https://github.com/simple-icons/simple-icons/blob/develop/LICENSE.md). Most marks carry no licence of their own; those that do (ADR 0373) are listed apart below, each with its licence and owner. OpenAI's mark is not in this version, so Codex takes a drawn glyph (ADR 0366). Files are as published, unchanged.
 
 | file | mark of | Simple Icons' source for it |
 |---|---|---|
@@ -47,6 +47,22 @@ From simple-icons 16.42.0 (npm `simple-icons-16.42.0.tgz`, SHA-256 `8f67a6ef3e79
 | `simple-icons/wine.svg` | Wine | https://gitlab.winehq.org/wine/wine/-/blob/658df7f2121d4dc7c6e6044b9527e07391843250/programs/winecfg/logo.svg |
 | `simple-icons/zedindustries.svg` | Zed Industries | https://github.com/zed-industries/zed/blob/ccc939124fa2f366b3029926447fd0a0c46a85c7/assets/icons/logo_96.svg |
 
+## Simple Icons marks under their own licences (`simple-icons/`, ADR 0373)
+
+From the same simple-icons 16.42.0 release, unchanged; Simple Icons records a licence for each of these logos, and each file is redistributed under that licence (the `<title>` in each file names the mark; the path is carried into `shell/components/Marks.js` unchanged but for number spacing). The trademarks belong to their owners; showing one names the software it stands for and implies no endorsement.
+
+| file | mark of | licence (as Simple Icons records it) | Simple Icons' source for it |
+|---|---|---|---|
+| `simple-icons/gimp.svg` | GIMP | CC-BY-SA-4.0 | https://gitlab.gnome.org/GNOME/gimp-data/-/blob/e62f1905dcef7ec831ea6c052bb035eb37eaa69e/images/logo/gimp-logo-unicolor.svg |
+| `simple-icons/githubcopilot.svg` | GitHub Copilot | MIT (GitHub's Primer Octicons) | https://primer.style/foundations/icons/copilot-24 |
+| `simple-icons/inkscape.svg` | Inkscape | CC-BY-SA-3.0 | https://inkscape.org/gallery/=inkscape-branding/inkscape-brand-assets/ |
+| `simple-icons/openjdk.svg` | OpenJDK (Java's Duke) | BSD-3-Clause | https://hg.openjdk.java.net/duke/duke/file/ca00f100dafc/vector/Agent.svg |
+| `simple-icons/php.svg` | PHP | CC-BY-SA-4.0 | https://php.net/download-logos.php |
+| `simple-icons/ruby.svg` | Ruby | CC-BY-SA-2.5 | https://www.ruby-lang.org/en/about/logo/ |
+| `simple-icons/rust.svg` | Rust | CC-BY-SA-4.0 | https://www.rust-lang.org |
+| `simple-icons/vivaldi.svg` | Vivaldi | CC-BY-4.0 | https://vivaldi.com/press |
+| `simple-icons/zig.svg` | Zig | CC-BY-SA-4.0 | https://github.com/ziglang/logo/blob/6446ba8e37a0651da720d8869e1ce9264fa0c0b9/zig-mark.svg |
+
 ## The app's own symbolic icon (`symbolic/`)
 
 | file | from | licence |
@@ -59,22 +75,15 @@ Glyphs drawn for Simurvan from plain geometry (circles, rectangles, polygons and
 
 | file | drawn as | used for |
 |---|---|---|
-| `glyph/bolt.svg` | a lightning bolt | Zig |
 | `glyph/brackets.svg` | angle brackets and a slash | Code |
-| `glyph/brush.svg` | a paintbrush | GIMP |
 | `glyph/cube.svg` | an isometric cube | Prism Launcher |
-| `glyph/cup.svg` | a steaming cup | Java |
 | `glyph/display.svg` | a display with a frame inside | Gamescope |
 | `glyph/dualscreen.svg` | a two-screen handheld | DeSmuME |
 | `glyph/gamepad.svg` | a gamepad | GameMode |
 | `glyph/gauge.svg` | a gauge | MangoHud |
-| `glyph/gear.svg` | a gear | Rust |
-| `glyph/gem.svg` | a cut gem | Ruby |
-| `glyph/goggles.svg` | two rounded lenses on one bridge | Copilot CLI |
 | `glyph/handheld.svg` | a wide handheld | PPSSPP |
 | `glyph/key.svg` | a key | Valkey |
 | `glyph/keyboard.svg` | a keyboard | qutebrowser |
-| `glyph/nib.svg` | a pen nib | Inkscape |
 | `glyph/pencil.svg` | a pencil | Xournal++ |
 | `glyph/pocket.svg` | an upright handheld | mGBA |
 | `glyph/pointer.svg` | a pointer | ScummVM |

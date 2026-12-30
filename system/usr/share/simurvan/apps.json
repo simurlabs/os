@@ -64,7 +64,7 @@
   {
    "id": "rust",
    "title": "Rust",
-   "icon": "glyph:gear",
+   "icon": "mark:rust",
    "section": "languages",
    "about": "Cargo and the compiler, with rust-analyzer and LLDB",
    "packages": [
@@ -120,7 +120,7 @@
   {
    "id": "java",
    "title": "Java",
-   "icon": "glyph:cup",
+   "icon": "mark:openjdk",
    "section": "languages",
    "about": "OpenJDK with Maven and Gradle",
    "packages": [
@@ -144,7 +144,7 @@
   {
    "id": "zig",
    "title": "Zig",
-   "icon": "glyph:bolt",
+   "icon": "mark:zig",
    "section": "languages",
    "about": "The Zig compiler, with zls",
    "packages": [
@@ -155,7 +155,7 @@
   {
    "id": "ruby",
    "title": "Ruby",
-   "icon": "glyph:gem",
+   "icon": "mark:ruby",
    "section": "languages",
    "about": "Ruby, with Ruby LSP and RuboCop",
    "packages": [
@@ -167,7 +167,7 @@
   {
    "id": "php",
    "title": "PHP",
-   "icon": "letters:php",
+   "icon": "mark:php",
    "section": "languages",
    "about": "PHP and Composer",
    "packages": [
@@ -219,7 +219,7 @@
   {
    "id": "vivaldi",
    "title": "Vivaldi",
-   "icon": "letters:V",
+   "icon": "mark:vivaldi",
    "section": "browsers",
    "about": "A browser built around tabs and panels",
    "packages": [
@@ -364,7 +364,7 @@
   {
    "id": "gimp",
    "title": "GIMP",
-   "icon": "glyph:brush",
+   "icon": "mark:gimp",
    "section": "media",
    "about": "Photo editing",
    "packages": [
@@ -374,7 +374,7 @@
   {
    "id": "inkscape",
    "title": "Inkscape",
-   "icon": "glyph:nib",
+   "icon": "mark:inkscape",
    "section": "media",
    "about": "Vector drawing",
    "packages": [
@@ -796,7 +796,7 @@
   {
    "id": "copilot-cli",
    "title": "Copilot CLI",
-   "icon": "glyph:goggles",
+   "icon": "mark:githubcopilot",
    "section": "ai",
    "tab": "terminal",
    "about": "GitHub Copilot's agent, downloaded from GitHub",
