@@ -49,8 +49,8 @@ editor = "nvim"
 browser = "chromium"
 
 [update]
-# stable | testing | nightly
-channel = "stable"  # not applied yet: /etc/pacman.conf's [simurvan]
+# stable | rc | edge: chosen in the menu (Channel) or `simurvan channel set`
+channel = "stable"
 # Keep this on: it is what makes every update reversible.
 snapshot_before_update = true
 # How many updates keep their snapshots (a pre and a post each).

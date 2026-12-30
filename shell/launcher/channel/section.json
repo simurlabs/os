@@ -1,0 +1,7 @@
+{
+  "name": "channel",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "ChannelView.qml",
+  "description": "Menu page Channel: Stable, Release candidate or Edge, a box with what each would do"
+}

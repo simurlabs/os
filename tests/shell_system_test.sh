@@ -38,8 +38,8 @@ def group(g):
     return [a["id"] for a in acts if a.get("group") == g]
 
 ok("Update and System are groups; Session is not", [g["id"] for g in doc.get("groups", [])][-2:] == ["update", "system"] and "session" not in [g["id"] for g in doc.get("groups", [])])
-ok("Update holds the update, earlier systems, firmware, time, password and the restarts, in that order",
-   group("update") == ["panel:updates", "shell:earlier", "panel:firmware", "sys:time-sync", "panel:time", "sys:password",
+ok("Update holds the update, the channel (ADR 0374), earlier systems, firmware, time, password and the restarts, in that order",
+   group("update") == ["panel:updates", "menu:channel", "shell:earlier", "panel:firmware", "sys:time-sync", "panel:time", "sys:password",
                        "sys:wifi-restart", "sys:bluetooth-restart", "sys:sound-restart", "sys:shell-restart"])
 # ADR 0325: Fingerprint after the health check, shown only with a reader.
 ok("System holds About, the health check, Fingerprint and the session, Shut down last",

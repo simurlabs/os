@@ -42,7 +42,7 @@ name where that setting lives today (audit RC-5, audit RX-CL-3).
 | `keybindings.modifier` | `super`/`alt` | `super` | **not applied yet**: the `keys` section below |
 | `keybindings.overrides` | table | `{}` | `"action.id" = "MOD+Key"`; one key, ≥1 modifier, no chord used twice; **not applied yet**: the `keys` section below |
 | `apps.terminal` / `editor` / `browser` | string | `foot` / `nvim` / `chromium` | non-empty; **not applied yet**: the desktop's keys read the `apps` section (ADR 0028, below) |
-| `update.channel` | `stable`/`testing`/`nightly` | `stable` | **not applied yet**: the channel is the `[simurvan]` repository in `/etc/pacman.conf`; any channel but `stable` warns so |
+| `update.channel` | `stable`/`rc`/`edge` | `stable` | **not read**: the channel is chosen in the menu's Channel page or with `simurvan channel set` (ADR 0374); `testing` and `nightly` read as `edge`; any channel but `stable` warns so |
 | `update.snapshot_before_update` | bool | `true` | `false` warns |
 | `update.keep_snapshots` | int | `10` | 1–100; how many updates keep their snapshots (each update is a pre and a post snapshot); snapper's own limits are not changed (ADR 0103) |
 | `[[project]].name` | string | required | `a-z0-9-`, 1–32, unique |

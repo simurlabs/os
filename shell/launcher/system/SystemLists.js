@@ -6,7 +6,7 @@
 
 var lists = {
     security: { title: "Security", ids: ["sys:password", "shell:fingerprint"] },
-    updates: { title: "Updates", ids: ["panel:updates", "shell:earlier", "panel:firmware", "sys:time-sync"] },
+    updates: { title: "Updates", ids: ["panel:updates", "menu:channel", "shell:earlier", "panel:firmware", "sys:time-sync"] },
     fix: { title: "Fix a problem", ids: ["sys:wifi-restart", "sys:bluetooth-restart", "sys:sound-restart", "sys:shell-restart", "sys:doctor"] }
 };
 

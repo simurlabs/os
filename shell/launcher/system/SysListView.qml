@@ -3,6 +3,7 @@ import QtQuick.Layouts
 import qs.services
 import qs.components
 import "SystemLists.js" as Lists
+import "../../services/MenuText.js" as MenuText
 
 // A short list inside System (ADR 0340): Security, Updates and Fix a
 // problem, each a few of the menu's own actions in one place. Up and
@@ -13,6 +14,19 @@ FocusScope {
     signal back
     // "security", "updates" or "fix".
     property string list: ""
+
+    // A page of the menu (Channel, ADR 0374) opens inside the card, so
+    // back from it is this list; Menu.open would close the card first and
+    // lose where it came from (review on #460). Anything else is the
+    // menu's action.
+    function openRow(it) {
+        if (it && it.id.startsWith("menu:")) {
+            Ui.menuFrom = "settings";
+            Ui.menuPage = it.id.slice(5);
+            return;
+        }
+        Menu.open(it);
+    }
     implicitHeight: col.implicitHeight
 
     readonly property var spec: Lists.lists[root.list] || {
@@ -22,7 +36,12 @@ FocusScope {
     // The actions as the menu knows them; one it does not know is left out.
     readonly property var rows: Lists.rows(root.list, Menu.items)
     property int at: 0
-    onListChanged: root.at = 0
+    // Updates names the channel followed on its Channel row (ADR 0374).
+    onListChanged: {
+        root.at = 0;
+        if (root.list === "updates")
+            Channel.refresh();
+    }
     // The row the keys are on, in sight on a short screen (review on #400).
     onAtChanged: Qt.callLater(root.reveal)
     function reveal() {
@@ -49,7 +68,7 @@ FocusScope {
         else if ((k === Qt.Key_Up || k === Qt.Key_K) && n > 0)
             root.at = (root.at - 1 + n) % n;
         else if ((k === Qt.Key_Return || k === Qt.Key_Enter || k === Qt.Key_Space) && n > 0)
-            Menu.open(root.rows[root.at]);
+            root.openRow(root.rows[root.at]);
         else if (k === Qt.Key_Escape)
             Ui.launcherOpen = false;
         else if (k === Qt.Key_Backspace)
@@ -100,7 +119,7 @@ FocusScope {
                         color: row.chosen ? Theme.cursorFill : (rowMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
                         Accessible.role: Accessible.Button
                         Accessible.name: row.modelData.title
-                        Accessible.onPressAction: Menu.open(row.modelData)
+                        Accessible.onPressAction: root.openRow(row.modelData)
                         Icon {
                             id: rowIcon
                             anchors.left: parent.left
@@ -113,12 +132,23 @@ FocusScope {
                         Label {
                             anchors.left: rowIcon.right
                             anchors.leftMargin: 12
-                            anchors.right: parent.right
+                            anchors.right: rowNote.visible ? rowNote.left : parent.right
                             anchors.rightMargin: 16
                             anchors.verticalCenter: parent.verticalCenter
                             text: row.modelData.title
                             strong: row.chosen
                             elide: Text.ElideRight
+                        }
+                        // The Channel row names the channel followed (ADR 0374).
+                        Label {
+                            id: rowNote
+                            anchors.right: parent.right
+                            anchors.rightMargin: 16
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: text !== ""
+                            text: row.modelData.id === "menu:channel" ? MenuText.channelName(Channel.channel) : ""
+                            color: Theme.subtext
+                            font.pixelSize: 13
                         }
                         MouseArea {
                             id: rowMouse
@@ -127,7 +157,7 @@ FocusScope {
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
                                 root.at = row.index;
-                                Menu.open(row.modelData);
+                                root.openRow(row.modelData);
                             }
                         }
                     }

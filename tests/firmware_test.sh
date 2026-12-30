@@ -116,8 +116,8 @@ except ValueError:
     acts = []
 by = {a["id"]: a for a in acts}
 fwa = by.get("panel:firmware", {})
-ok("Firmware is in the Update group, after Earlier systems",
-   fwa.get("group") == "update" and [a["id"] for a in acts if a.get("group") == "update"][:3] == ["panel:updates", "shell:earlier", "panel:firmware"])
+ok("Firmware is in the Update group, after the channel (ADR 0374) and Earlier systems",
+   fwa.get("group") == "update" and [a["id"] for a in acts if a.get("group") == "update"][:4] == ["panel:updates", "menu:channel", "shell:earlier", "panel:firmware"])
 ok("Firmware has its key", fwa.get("bind") == "CTRL + F" and fwa.get("do") == "shell:toggle firmware")
 ui = rd("shell/services/Ui.qml")
 ok("Firmware is a panel", '"firmware"' in re.search(r"readonly property var pages: \[([^\]]*)\]", ui).group(1) if ui else False)

@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (update channels: Stable, Release candidate, Edge; ADR 0374)
+- Settings → Updates → Channel: Stable, Release candidate or Edge, each with its own icon; Enter opens a box with the version it brings and what switching does, before anything changes.
+- `simurvan channel` (show, `peek`, `set`) and `simurvan update --channel`: switch and update under one password; a channel behind the machine never installs older versions, it waits until that channel catches up.
+- `update.channel` in system.toml is no longer read, and nightly is gone; Edge is today's testing.
+
 ### Fixed (every light a closed box; ADR 0372)
 - A hover or the keys' light is drawn with all four edges at any scale: the menu's pages now leave room for a row's light, which stands 8 px out from the row, and a pixel more; the menu's clip cut its sides before. `tests/closed_edges_drawn_test.sh` lays the real list out under Qt and checks the drawn frame.
 - The menu's Wi-Fi tile draws its own edge again; the live tiles fit inside the menu with room to spare.
