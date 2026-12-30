@@ -133,7 +133,7 @@ ok("0190: no layout switch on SUPER+Space", "win_space_toggle" not in kp)
 
 # The bar on the top or the bottom (ADR 0191): dragged, by key or the
 # menu, kept across restarts; what opens from it opens on its side.
-ok("0191, 0282: the bar follows its edge, any of the four", 'anchors.top: Ui.barEdge !== "bottom"' in bar and 'anchors.left: Ui.barEdge !== "right"' in bar and "implicitWidth: vertical ? thickness : 0" in bar)
+ok("0191, 0282: the bar follows its edge, any of the four", 'anchors.top: Ui.barEdge !== "bottom"' in bar and 'anchors.left: Ui.barEdge !== "right"' in bar and "implicitWidth: vertical ? thickness + inset : 0" in bar)
 ok("0191, 0282: a drag of the bar moves it, with a ghost on the edge nearest the pointer",
    "Ui.setBarEdge(target)" in bar and 'namespace: "simurvan-bar-ghost"' in bar and "BarOrder.edgeAt(" in bar)
 # ADR 0282: some compositors stop sending the pointer to the bar once it
@@ -184,7 +184,7 @@ for base, _, files in os.walk(shell):
                 falls += [(n, v) for v in re.findall(r"parent \? parent\.height : (\d+)", t)]
 ok("0239, 0347: every fallback for the bar's height is 32 (" + ", ".join(f"{n} {v}" for n, v in falls if v != "32") + ")",
    len(falls) >= 6 and all(v == "32" for _, v in falls))
-ok("0239: the OSD keeps 16 px clear of the bar, whatever its height", "Ui.barThickness + 16" in open(os.path.join(shell, "bar/Osd.qml")).read())
+ok("0239: the OSD keeps 16 px clear of the bar, whatever its height and however far it stands off the edge (ADR 0377)", "Ui.barReach + 16" in open(os.path.join(shell, "bar/Osd.qml")).read())
 
 # The OSD (ADR 0193): sound, microphone, brightness, layout; on the
 # screen in use, on the bar's side, taking no input, quiet at start.

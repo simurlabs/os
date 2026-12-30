@@ -10,6 +10,9 @@ Item {
     property int level: 3
     property bool off: false
     property color color: "transparent"
+    // ADR 0377: a shade under the strokes (transparent: none).
+    property color shade: "transparent"
+    readonly property color shadeFaint: Qt.rgba(shade.r, shade.g, shade.b, shade.a * 0.5)
     property real size: 20
     // In the bar (ADR 0284): drawn as large as fits one box, stroke
     // included: as wide as a line icon (2 to 22 on the 24 grid with its
@@ -69,6 +72,51 @@ Item {
             capStyle: ShapePath.RoundCap
             fillColor: "transparent"
             PathSvg { path: "M4 3L20 21" }
+        }
+    }
+    // In a bar with no strip (ADR 0377): the same shape again one pixel
+    // lower in `shade`, under the strokes, so it reads on any wallpaper.
+    // Made only when asked for; no layer or effect of its own (ADR 0256).
+    Loader {
+        active: root.shade.a > 0
+        z: -1
+        y: 1
+        width: root.width
+        height: root.height
+        sourceComponent: Component {
+            Shape {
+                width: 24
+                height: 24
+                scale: root.size / 24 * root.k
+                transformOrigin: Item.TopLeft
+                x: root.fit ? (root.size - root.ink.width * scale) / 2 - root.ink.x * scale : 0
+                y: root.fit ? (root.size - root.ink.height * scale) / 2 - root.ink.y * scale : 0
+                preferredRendererType: Shape.GeometryRenderer
+                // The whole fan: faint and filled, or, off, its outline alone.
+                ShapePath {
+                    strokeColor: root.off ? root.shade : root.shadeFaint
+                    strokeWidth: 1.5 / root.k
+                    joinStyle: ShapePath.RoundJoin
+                    fillColor: root.off ? "transparent" : root.shadeFaint
+                    PathSvg { path: root.fan(root.radii[3]) }
+                }
+                // As far as the signal reaches, lit.
+                ShapePath {
+                    strokeColor: !root.off && root.level > 0 ? root.shade : "transparent"
+                    strokeWidth: 1.5 / root.k
+                    joinStyle: ShapePath.RoundJoin
+                    fillColor: !root.off && root.level > 0 ? root.shade : "transparent"
+                    PathSvg { path: root.fan(root.radii[Math.max(1, Math.min(3, root.level))]) }
+                }
+                // Off: one line across it.
+                ShapePath {
+                    strokeColor: root.off ? root.shade : "transparent"
+                    strokeWidth: 1.75 / root.k
+                    capStyle: ShapePath.RoundCap
+                    fillColor: "transparent"
+                    PathSvg { path: "M4 3L20 21" }
+                }
+            }
         }
     }
 }

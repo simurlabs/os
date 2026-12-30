@@ -167,6 +167,36 @@ Singleton {
     // How thick the bar is: its height along the top or the bottom, its
     // width on a side.
     readonly property int barThickness: Layers.bar.height || 32
+    // The bar's look (ADR 0377): Strip, Float, Island, Capsule or Bare,
+    // kept in the user's layer of the bar section ("style"), chosen on the
+    // menu's Bar page. A choice shows at once and is let go once the
+    // layers show it (or refuse it), as the clock's is.
+    property string barStyleWanted: ""
+    readonly property string barStyle: BarOrder.style(barStyleWanted !== "" ? barStyleWanted : Layers.bar.style)
+    readonly property string barStyleKept: BarOrder.style(Layers.bar.style)
+    onBarStyleKeptChanged: if (root.barStyleWanted === root.barStyleKept) root.barStyleWanted = ""
+    function setBarStyle(name) {
+        if (BarOrder.styles.indexOf(name) < 0) return;
+        // The kept one again: nothing to wait for.
+        root.barStyleWanted = name === root.barStyleKept ? "" : name;
+        Layers.write("bar", u => Object.assign({}, u, { style: name }));
+    }
+    // A middle click on the bar's empty part: the next look, round.
+    function nextBarStyle() {
+        const all = BarOrder.styles;
+        root.setBarStyle(all[(all.indexOf(root.barStyle) + 1) % all.length]);
+    }
+    Connections {
+        target: Layers
+        function onRefused(name) {
+            if (name === "bar")
+                root.barStyleWanted = "";
+        }
+    }
+    // How far the bar stands off its edge, and how far it reaches into the
+    // screen: what a popup by the bar keeps clear of.
+    readonly property int barInset: BarOrder.inset(barStyle)
+    readonly property int barReach: barThickness + barInset
     // A popup from a bar cell (a tip, a tray menu) opens toward the
     // desktop: this edge of the cell, and that way.
     readonly property int barInward: barEdge === "top" ? Edges.Bottom : barEdge === "left" ? Edges.Right : barEdge === "right" ? Edges.Left : Edges.Top

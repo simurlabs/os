@@ -827,6 +827,41 @@
    "group": "style"
   },
   {
+   "id": "shell:barstrip",
+   "title": "Strip bar",
+   "words": "bar style look shape strip square edge full classic",
+   "icon": "bar-style",
+   "group": "style"
+  },
+  {
+   "id": "shell:barfloat",
+   "title": "Float bar",
+   "words": "bar style look shape float floating lifted rounded curved",
+   "icon": "bar-style",
+   "group": "style"
+  },
+  {
+   "id": "shell:barisland",
+   "title": "Island bar",
+   "words": "bar style look shape island islands pieces three rounded curved",
+   "icon": "bar-style",
+   "group": "style"
+  },
+  {
+   "id": "shell:barcapsule",
+   "title": "Capsule bar",
+   "words": "bar style look shape capsule pill centre center compact round",
+   "icon": "bar-style",
+   "group": "style"
+  },
+  {
+   "id": "shell:barbare",
+   "title": "Bare bar",
+   "words": "bar style look shape bare transparent no background minimal clear wallpaper",
+   "icon": "bar-style",
+   "group": "style"
+  },
+  {
    "id": "shell:barorder",
    "title": "Put the bar's icons back in order",
    "words": "bar icons order reset arrange default cells",

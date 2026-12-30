@@ -11,6 +11,9 @@ import "SimurghMark.js" as Mark
 Item {
     id: root
     property color color: "transparent"
+    // ADR 0377: a shade under it (transparent: none).
+    property color shade: "transparent"
+    readonly property color shadeFaint: Qt.rgba(shade.r, shade.g, shade.b, shade.a * 0.5)
     property real size: 22
 
     implicitWidth: size
@@ -35,6 +38,32 @@ Item {
             fillColor: root.color
             fillRule: ShapePath.OddEvenFill
             PathSvg { path: Mark.path }
+        }
+    }
+    // In a bar with no strip (ADR 0377): the same shape again one pixel
+    // lower in `shade`, under it, so it reads on any wallpaper. Made only
+    // when asked for; no layer or effect of its own (ADR 0256).
+    Loader {
+        active: root.shade.a > 0
+        z: -1
+        y: 1
+        width: root.width
+        height: root.height
+        sourceComponent: Component {
+            Shape {
+                width: 100
+                height: 100
+                scale: root.size / 100
+                transformOrigin: Item.TopLeft
+                // The geometry renderer, the one that drew everywhere (ADR 0267).
+                preferredRendererType: Shape.GeometryRenderer
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: root.shade
+                    fillRule: ShapePath.OddEvenFill
+                    PathSvg { path: Mark.path }
+                }
+            }
         }
     }
 }

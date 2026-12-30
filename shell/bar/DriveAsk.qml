@@ -23,7 +23,7 @@ PanelWindow {
     readonly property bool onThisScreen: !Hyprland.focusedMonitor || Hyprland.focusedMonitor.name === modelData.name
     readonly property var ask: onThisScreen && Drives.asks.length > 0 ? Drives.asks[0] : null
     // Beside the bar on every edge (Greptile on #377).
-    readonly property var at: DriveAsk.place(Ui.barEdge, Ui.barThickness, 12)
+    readonly property var at: DriveAsk.place(Ui.barEdge, Ui.barReach, 12)
 
     WlrLayershell.namespace: "simurvan-drive-ask"
     WlrLayershell.layer: WlrLayer.Overlay

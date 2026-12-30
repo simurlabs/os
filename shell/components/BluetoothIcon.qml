@@ -15,6 +15,9 @@ Item {
     property bool connected: false
     property bool searching: false
     property color color: "transparent"
+    // ADR 0377: a shade under it (transparent: none).
+    property color shade: "transparent"
+    readonly property color shadeFaint: Qt.rgba(shade.r, shade.g, shade.b, shade.a * 0.5)
     property real size: 20
     // In the bar (ADR 0284, 0347): fitted, centred in a square of `size`,
     // its height set by eye (see `k`); the strokes keep their width on
@@ -98,6 +101,58 @@ Item {
             capStyle: ShapePath.RoundCap
             fillColor: "transparent"
             PathSvg { path: "M4 3L20 21" }
+        }
+    }
+    // In a bar with no strip (ADR 0377): the same shape again one pixel
+    // lower in `shade`, under it, so it reads on any wallpaper. Made only
+    // when asked for; no layer or effect of its own (ADR 0256).
+    Loader {
+        active: root.shade.a > 0
+        z: -1
+        y: 1
+        width: root.width
+        height: root.height
+        sourceComponent: Component {
+            Shape {
+                width: 24
+                height: 24
+                scale: root.size / 24 * root.k
+                transformOrigin: Item.TopLeft
+                x: root.fit ? (root.size - root.ink.width * scale) / 2 - root.ink.x * scale + root.snap : 0
+                y: root.fit ? (root.size - root.ink.height * scale) / 2 - root.ink.y * scale : 0
+                preferredRendererType: Shape.GeometryRenderer
+                // The rune.
+                ShapePath {
+                    strokeColor: root.mode === "off" ? root.shadeFaint : root.shade
+                    strokeWidth: 1.75 / root.k
+                    capStyle: ShapePath.RoundCap
+                    joinStyle: ShapePath.RoundJoin
+                    fillColor: "transparent"
+                    PathSvg { path: "M7 7L17 17L12 22V2L17 7L7 17" }
+                }
+                // Connected: a dot on each side.
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: root.mode === "connected" ? root.shade : "transparent"
+                    PathSvg { path: "M2.4 12A1.5 1.5 0 1 0 5.4 12A1.5 1.5 0 1 0 2.4 12ZM18.6 12A1.5 1.5 0 1 0 21.6 12A1.5 1.5 0 1 0 18.6 12Z" }
+                }
+                // Searching: waves going out on the right.
+                ShapePath {
+                    strokeColor: root.mode === "searching" ? root.shade : "transparent"
+                    strokeWidth: 1.75 / root.k
+                    capStyle: ShapePath.RoundCap
+                    fillColor: "transparent"
+                    PathSvg { path: "M19.2 9.6A3.4 3.4 0 0 1 19.2 14.4M21.4 7.4A6.5 6.5 0 0 1 21.4 16.6" }
+                }
+                // Off: one line across it.
+                ShapePath {
+                    strokeColor: root.mode === "off" ? root.shade : "transparent"
+                    strokeWidth: 1.75 / root.k
+                    capStyle: ShapePath.RoundCap
+                    fillColor: "transparent"
+                    PathSvg { path: "M4 3L20 21" }
+                }
+            }
         }
     }
 }

@@ -36,14 +36,24 @@ PanelWindow {
     // Kept for what reads the bar's size by this name.
     readonly property int barHeight: thickness
     readonly property bool vertical: Ui.barVertical
+    // Its look (ADR 0377): Strip, Float, Island, Capsule or Bare. Float,
+    // Island and Capsule stand `inset` off the edge and its corners, their
+    // ends curved by `curve`; Bare draws no strip and puts a shade under
+    // its text and icons, so they read on any wallpaper.
+    readonly property string look: Ui.barStyle
+    readonly property int inset: Ui.barInset
+    readonly property real curve: BarOrder.curve(look, thickness)
+    readonly property bool shaded: look === "bare"
+    readonly property color shade: shaded ? (Theme.dark ? Qt.rgba(0, 0, 0, 0.7) : Qt.rgba(1, 1, 1, 0.75)) : "transparent"
+    readonly property int textStyle: shaded ? Text.Raised : Text.Normal
 
     anchors.top: Ui.barEdge !== "bottom"
     anchors.bottom: Ui.barEdge !== "top"
     anchors.left: Ui.barEdge !== "right"
     anchors.right: Ui.barEdge !== "left"
-    implicitHeight: vertical ? 0 : thickness
-    implicitWidth: vertical ? thickness : 0
-    exclusiveZone: thickness
+    implicitHeight: vertical ? 0 : thickness + inset
+    implicitWidth: vertical ? thickness + inset : 0
+    exclusiveZone: thickness + inset
     color: "transparent"
     WlrLayershell.namespace: "simurvan-island"
     WlrLayershell.layer: WlrLayer.Top
@@ -304,8 +314,9 @@ PanelWindow {
     // The bar's own corner on the screen, for a point on the bar to say
     // where it is on the screen.
     function screenPoint(x, y) {
-        const ox = Ui.barEdge === "right" ? win.screenWidth - win.thickness : 0;
-        const oy = Ui.barEdge === "bottom" ? win.screenHeight - win.thickness : 0;
+        // The window's corner, then the bar's own place in it (ADR 0377).
+        const ox = (Ui.barEdge === "right" ? win.screenWidth - win.thickness - win.inset : 0) + bar.x;
+        const oy = (Ui.barEdge === "bottom" ? win.screenHeight - win.thickness - win.inset : 0) + bar.y;
         return Qt.point(ox + x, oy + y);
     }
 
@@ -383,26 +394,42 @@ PanelWindow {
     Rectangle {
         id: bar
         anchors.fill: parent
+        // Off the edge and the corners by `inset`, never on the desktop's
+        // side (ADR 0377).
+        anchors.topMargin: Ui.barEdge === "bottom" ? 0 : win.inset
+        anchors.bottomMargin: Ui.barEdge === "top" ? 0 : win.inset
+        anchors.leftMargin: Ui.barEdge === "right" ? 0 : win.inset
+        anchors.rightMargin: Ui.barEdge === "left" ? 0 : win.inset
         // Glass (ADR 0371): a little see-through, the desktop blurred
-        // behind it by the compositor (the island's layer rule).
-        color: Appearance.glassy(Theme.surface)
+        // behind it by the compositor (the island's layer rule). Strip and
+        // Float are one surface; Island and Capsule draw their pieces
+        // (below); Bare none.
+        color: win.look === "strip" || win.look === "float" ? Appearance.glassy(Theme.surface) : "transparent"
+        radius: win.look === "float" ? win.curve : 0
+        border.width: win.look === "float" ? 1 : 0
+        border.color: Theme.border
 
         MouseArea {
             id: drag
             anchors.fill: parent
+            // A middle click on the bar's empty part: its next look
+            // (ADR 0377); a cell's own middle click stays the cell's.
+            acceptedButtons: Qt.LeftButton | Qt.MiddleButton
             preventStealing: true
             cursorShape: barDrag.active ? Qt.ClosedHandCursor : Qt.ArrowCursor
             property point start: Qt.point(0, 0)
             onPressed: m => { start = win.screenPoint(m.x, m.y); }
+            onClicked: m => { if (m.button === Qt.MiddleButton) Ui.nextBarStyle(); }
             onPositionChanged: m => {
-                if (!pressed) return;
+                if (!pressed || !(pressedButtons & Qt.LeftButton)) return;
                 const p = win.screenPoint(m.x, m.y);
                 if (!barDrag.active && Math.hypot(p.x - start.x, p.y - start.y) > 10) barDrag.begin();
                 if (barDrag.active) barDrag.target = BarOrder.edgeAt(p.x, p.y, win.screenWidth, win.screenHeight);
             }
             // A click on the bar's empty part closes the open panel (its
             // window lets the bar's clicks through, ADR 0256).
-            onReleased: {
+            onReleased: m => {
+                if (m.button === Qt.MiddleButton) return;
                 if (barDrag.active) barDrag.commit();
                 else if (Ui.page !== "") Ui.close();
             }
@@ -418,13 +445,33 @@ PanelWindow {
             }
         }
 
-        // The hairline on the desktop's side: the bar's one edge.
+        // The hairline on the desktop's side: the strip's one edge.
         Rectangle {
+            visible: win.look === "strip"
             x: Ui.barEdge === "left" ? parent.width - width : 0
             y: Ui.barEdge === "top" ? parent.height - height : 0
             width: win.vertical ? Theme.borderWidth : parent.width
             height: win.vertical ? parent.height : Theme.borderWidth
             color: Theme.border
+        }
+
+        // Island's three pieces and Capsule's one (ADR 0377): behind the
+        // cells, each as long as the cells it holds, its ends curved.
+        Repeater {
+            model: win.look === "island" ? BarOrder.zones : win.look === "capsule" ? ["all"] : []
+            Rectangle {
+                required property string modelData
+                readonly property var run: win.runs[modelData] || null
+                visible: run !== null
+                x: win.vertical ? 0 : (run ? run.from : 0)
+                y: win.vertical ? (run ? run.from : 0) : 0
+                width: win.vertical ? bar.width : (run ? run.to - run.from : 0)
+                height: win.vertical ? (run ? run.to - run.from : 0) : bar.height
+                radius: win.curve
+                color: Appearance.glassy(Theme.surface)
+                border.width: 1
+                border.color: Theme.border
+            }
         }
 
         // ------------------------------------------- the cells (ADR 0282)
@@ -535,6 +582,13 @@ PanelWindow {
     property real scroll: 0
     // The cells by id (filled as they are made).
     property var slots: ({})
+    // Where Island's pieces and Capsule's one run along the bar (ADR 0377).
+    property var runs: ({})
+    function measure(order, at) {
+        if (win.look === "capsule") win.runs = { all: BarOrder.span(at) };
+        else if (win.look === "island") win.runs = BarOrder.pieces(order, at);
+        else win.runs = {};
+    }
     // Cells slide to their places while one is moved and just after.
     property bool sliding: false
     Timer { id: settle; interval: Theme.motion + 60; onTriggered: win.sliding = false }
@@ -582,6 +636,7 @@ PanelWindow {
         const at = places(next);
         if (at[id]) { cellDrag.gapStart = at[id].start; cellDrag.gapLength = at[id].size; }
         apply(at, id);
+        measure(next, at);
     }
     function drop() {
         const id = cellDrag.cell;
@@ -608,8 +663,10 @@ PanelWindow {
             const s = slots[id];
             if (s && s.shown) sizes[id] = win.vertical ? s.height : s.width;
         }
-        // The clock's middle is the bar's middle (ADR 0353).
-        const r = BarOrder.layout(order, sizes, win.vertical ? bar.height : bar.width, win.scroll, "clock");
+        // The clock's middle is the bar's middle (ADR 0353); Capsule packs
+        // every cell together in the middle (ADR 0377).
+        const length = win.vertical ? bar.height : bar.width;
+        const r = win.look === "capsule" ? BarOrder.packed(order, sizes, length, win.scroll) : BarOrder.layout(order, sizes, length, win.scroll, "clock");
         if (real) {
             win.overflow = r.overflow;
             if (win.scroll > r.overflow) win.scroll = r.overflow;
@@ -625,12 +682,15 @@ PanelWindow {
     function relayout() { Qt.callLater(win.layoutNow); }
     function layoutNow() {
         if (cellDrag.cell !== "") return;
-        apply(places(Ui.barOrder, true), "");
+        const at = places(Ui.barOrder, true);
+        apply(at, "");
+        measure(Ui.barOrder, at);
     }
     Connections {
         target: Ui
         function onBarOrderChanged() { win.relayout(); }
         function onBarEdgeChanged() { win.sliding = false; win.relayout(); }
+        function onBarStyleChanged() { win.sliding = false; win.relayout(); }
     }
     Connections {
         target: bar
@@ -684,7 +744,7 @@ PanelWindow {
                 press: launchMark
             }
             HoverHandler { id: launchHover; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: Qt.PointingHandCursor; onPointChanged: if (hovered) Ui.pointerMoved(launchHover.point.scenePosition) }
-            SimurghMark { id: launchMark; anchors.centerIn: parent; size: Math.round(win.thickness * 0.65); color: Theme.accent }
+            SimurghMark { id: launchMark; shade: win.shade; anchors.centerIn: parent; size: Math.round(win.thickness * 0.65); color: Theme.accent }
             MouseArea { id: launchMouse; anchors.fill: parent; onClicked: Ui.launcher() }
         }
     }
@@ -746,13 +806,15 @@ PanelWindow {
                             anchors.centerIn: parent
                             spacing: 5
                             Text {
+                                style: win.textStyle
+                                styleColor: win.shade
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: square.modelData
                                 font.family: Theme.font
                                 font.features: { "tnum": 1 }
                                 font.pixelSize: 11
                                 font.weight: square.active ? Font.Bold : Font.Medium
-                                color: square.active ? Theme.accentInk : (square.used ? Theme.text : Theme.muted)
+                                color: square.active ? Theme.accentInk : (square.used || win.shaded ? Theme.text : Theme.muted)
                             }
                             Repeater {
                                 model: square.apps
@@ -802,10 +864,11 @@ PanelWindow {
                             width: 22
                             height: 22
                             Icon {
+                                shade: win.shade
                                 anchors.centerIn: parent
                                 name: Layouts.glyph(layoutGlyph.layout)
                                 size: 14
-                                color: Theme.muted
+                                color: win.shaded ? Theme.subtext : Theme.muted
                             }
                         }
                         Row {
@@ -820,12 +883,14 @@ PanelWindow {
                                     width: 4
                                     height: 4
                                     radius: width / 2
-                                    color: Theme.muted
+                                    color: win.shaded ? Theme.subtext : Theme.muted
                                     opacity: modelData ? 1 : 0.4
                                 }
                             }
                         }
                         Text {
+                            style: win.textStyle
+                            styleColor: win.shade
                             id: stackCountText
                             visible: layoutGlyph.stackCount !== ""
                             height: 22
@@ -835,7 +900,7 @@ PanelWindow {
                             font.features: { "tnum": 1 }
                             font.pixelSize: 11
                             font.weight: Font.Medium
-                            color: Theme.muted
+                            color: win.shaded ? Theme.subtext : Theme.muted
                         }
                     }
                     HoverHandler { id: glyphHover; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: Qt.PointingHandCursor; onPointChanged: if (hovered) Ui.pointerMoved(glyphHover.point.scenePosition) }
@@ -866,6 +931,8 @@ PanelWindow {
                 color: Theme.accent
             }
             Label {
+                style: win.textStyle
+                styleColor: win.shade
                 visible: !win.vertical
                 text: Projects.current ? Projects.current.name : "~"
                 strong: true
@@ -873,19 +940,24 @@ PanelWindow {
                 color: Theme.text
             }
             Icon {
+                shade: win.shade
                 visible: Projects.branch !== "" && !win.vertical
-                name: "git-branch"; size: 14; color: Theme.muted
+                name: "git-branch"; size: 14; color: win.shaded ? Theme.subtext : Theme.muted
             }
             Label {
+                style: win.textStyle
+                styleColor: win.shade
                 visible: Projects.branch !== "" && !win.vertical
                 text: Projects.branch
                 font.family: Theme.font
                 font.features: { "tnum": 1 }
                 font.pixelSize: 12
-                color: Theme.subtext
+                color: win.shaded ? Theme.text : Theme.subtext
                 width: Math.min(implicitWidth, 160)
             }
             Label {
+                style: win.textStyle
+                styleColor: win.shade
                 visible: Projects.changes > 0
                 text: "+" + Projects.changes
                 font.family: Theme.font
@@ -914,6 +986,8 @@ PanelWindow {
                 source: Quickshell.iconPath(active.entry && active.entry.icon ? active.entry.icon : (active.toplevel ? active.toplevel.appId : ""), "application-x-executable")
             }
             Label {
+                style: win.textStyle
+                styleColor: win.shade
                 visible: !win.vertical
                 text: active.toplevel ? active.toplevel.title : ""
                 font.pixelSize: 12
@@ -942,7 +1016,7 @@ PanelWindow {
                     color: Theme.accent
                 }
             }
-            Label { visible: !win.vertical; text: Focus.label; font.family: Theme.font; font.features: { "tnum": 1 }; font.pixelSize: 12; color: Theme.text }
+            Label { style: win.textStyle; styleColor: win.shade; visible: !win.vertical; text: Focus.label; font.family: Theme.font; font.features: { "tnum": 1 }; font.pixelSize: 12; color: Theme.text }
         }
     }
 
@@ -964,6 +1038,8 @@ PanelWindow {
             readonly property bool persian: Layers.bar.date === "jalali"
             onMiddleClicked: Clock.cycle()
             Label {
+                style: win.textStyle
+                styleColor: win.shade
                 id: timeText
                 text: win.vertical ? Clock.time.replace(":", "\n").replace(" ", "\n") : Clock.time
                 horizontalAlignment: Text.AlignHCenter
@@ -978,6 +1054,8 @@ PanelWindow {
                 TextMetrics { id: wideB; font: timeText.font; text: Clock.widest[Clock.widest.length - 1] }
             }
             Label {
+                style: win.textStyle
+                styleColor: win.shade
                 // The calendar is the bar section's "date": "gregorian"
                 // (the default) or "jalali" (the machine layer's in
                 // Asia/Tehran, ADR 0138); whether it shows is Clock's
@@ -986,7 +1064,7 @@ PanelWindow {
                 text: clock.persian ? Clock.dateFa : Clock.dateEn
                 font.family: clock.persian ? Theme.fontFa : Theme.font
                 font.pixelSize: 12
-                color: Theme.muted
+                color: win.shaded ? Theme.subtext : Theme.muted
                 LayoutMirroring.enabled: clock.persian
             }
         }
@@ -1005,8 +1083,10 @@ PanelWindow {
             tip: Media.title + (Media.artist !== "" ? " · " + Media.artist : "") + " · middle click: play or pause"
             // A middle click plays or pauses without the panel.
             onMiddleClicked: Media.toggle()
-            Icon { name: Media.playing ? "pause" : "play"; size: Theme.barIcon; color: mediaCell.ink }
+            Icon { shade: win.shade; name: Media.playing ? "pause" : "play"; size: Theme.barIcon; color: mediaCell.ink }
             Label {
+                style: win.textStyle
+                styleColor: win.shade
                 visible: !win.vertical
                 text: Media.title
                 font.pixelSize: 12
@@ -1028,8 +1108,10 @@ PanelWindow {
             screenName: win.screenName
             label: "Notifications" + (Notifications.unread > 0 ? ", " + Notifications.unread + " unread" : "")
             tip: Notifications.unread > 0 ? Notifications.unread + " unread · SUPER+CTRL+I" : "Notifications · SUPER+CTRL+I"
-            Icon { name: Notifications.unread > 0 ? "bell-ring" : "bell"; size: Theme.barIcon; color: Notifications.unread > 0 && !notifCell.lit ? Theme.accent : notifCell.ink }
+            Icon { shade: win.shade; name: Notifications.unread > 0 ? "bell-ring" : "bell"; size: Theme.barIcon; color: Notifications.unread > 0 && !notifCell.lit ? Theme.accent : notifCell.ink }
             Label {
+                style: win.textStyle
+                styleColor: win.shade
                 visible: Notifications.unread > 0
                 text: Notify.countLabel(Notifications.unread)
                 font.family: Theme.font
@@ -1066,7 +1148,7 @@ PanelWindow {
                 if (win.shelfHere) Ui.closeShelf();
                 else Ui.openShelf(win.screenName, true);
             }
-            Icon { name: "sliders"; size: Theme.barIcon; color: shelfCell.ink }
+            Icon { shade: win.shade; name: "sliders"; size: Theme.barIcon; color: shelfCell.ink }
         }
     }
 
@@ -1083,7 +1165,7 @@ PanelWindow {
             label: "Do not disturb" + (Status.dnd ? ", on" : ", off")
             tip: Status.dnd ? "Do not disturb is on: notifications wait" : "Do not disturb"
             onClicked: Status.setDnd(!Status.dnd)
-            Icon { name: Status.dnd ? "bell-off" : "bell"; size: Theme.barIcon; color: dndCell.ink }
+            Icon { shade: win.shade; name: Status.dnd ? "bell-off" : "bell"; size: Theme.barIcon; color: dndCell.ink }
         }
     }
     Component {
@@ -1097,7 +1179,7 @@ PanelWindow {
             label: "Night light" + (Status.nightLight ? ", on" : ", off")
             tip: Status.nightLight ? "Night light is on: warm, 4500 K" : "Night light"
             onClicked: Status.setNightLight(!Status.nightLight)
-            Icon { name: "moon"; size: Theme.barIcon; color: nightCell.ink }
+            Icon { shade: win.shade; name: "moon"; size: Theme.barIcon; color: nightCell.ink }
         }
     }
     Component {
@@ -1111,7 +1193,7 @@ PanelWindow {
             label: "Keep awake" + (Toggles.keepAwake ? ", on" : ", off")
             tip: Toggles.keepAwake ? "Kept awake: no dim, no lock, no sleep" : "Keep the screen awake"
             onClicked: Toggles.toggleKeepAwake()
-            Icon { name: "coffee"; size: Theme.barIcon; color: awakeCell.ink }
+            Icon { shade: win.shade; name: "coffee"; size: Theme.barIcon; color: awakeCell.ink }
         }
     }
     Component {
@@ -1126,7 +1208,7 @@ PanelWindow {
             label: "Microphone" + (Toggles.micMuted ? ", muted" : (Toggles.micInUse ? ", an app is listening" : ""))
             tip: Toggles.micMuted ? "Microphone muted" : (Toggles.micInUse ? "An app is listening to the microphone" : "Microphone")
             onClicked: Toggles.toggleMic()
-            Icon { name: Toggles.micMuted ? "mic-off" : "mic"; size: Theme.barIcon; color: micCell.ink }
+            Icon { shade: win.shade; name: Toggles.micMuted ? "mic-off" : "mic"; size: Theme.barIcon; color: micCell.ink }
         }
     }
 
@@ -1140,7 +1222,7 @@ PanelWindow {
             label: "Screenshot of an area"
             tip: "Screenshot: pick an area; saved and copied"
             onClicked: Toggles.screenshot(false)
-            Icon { name: "camera"; size: Theme.barIcon; color: shotCell.ink }
+            Icon { shade: win.shade; name: "camera"; size: Theme.barIcon; color: shotCell.ink }
         }
     }
     Component {
@@ -1166,8 +1248,10 @@ PanelWindow {
                     OpacityAnimator { target: recDot; to: 1; duration: 600 }
                 }
             }
-            Icon { visible: !Toggles.recording; name: "video"; size: Theme.barIcon; color: recCell.ink }
+            Icon { shade: win.shade; visible: !Toggles.recording; name: "video"; size: Theme.barIcon; color: recCell.ink }
             Label {
+                style: win.textStyle
+                styleColor: win.shade
                 visible: Toggles.recording && !win.vertical
                 text: Toggles.recordTime
                 font.family: Theme.font
@@ -1208,6 +1292,8 @@ PanelWindow {
             tip: (Keyboard.current ? Keyboard.titleOf(Keyboard.current) : "Keyboard") + " · click: next · right click: panel"
             onClicked: Keyboard.next()
             Text {
+                style: win.textStyle
+                styleColor: win.shade
                 text: Keyboard.currentShort
                 font.family: Theme.font
                 font.features: { "tnum": 1 }
@@ -1229,7 +1315,7 @@ PanelWindow {
             screenName: win.screenName
             label: "Display" + (Status.brightness !== null ? ", brightness " + (Status.brightness || 0) + " percent" : "")
             tip: Status.brightness !== null ? "Display: brightness " + Math.round(Status.brightness || 0) + "%, scroll to change" : "Display"
-            Icon { name: "monitor"; size: Theme.barIcon; color: light.ink }
+            Icon { shade: win.shade; name: "monitor"; size: Theme.barIcon; color: light.ink }
             WheelHandler {
                 enabled: Status.brightness !== null
                 onWheel: event => Status.setBrightness(Math.max(1, Math.min(100, (Status.brightness || 0) + (event.angleDelta.y > 0 ? 5 : -5))))
@@ -1248,8 +1334,10 @@ PanelWindow {
             page: "sound"
             screenName: win.screenName
             label: "Sound, " + (muted ? "muted" : Math.round((win.sink && win.sink.audio ? win.sink.audio.volume : 0) * 100) + " percent")
-            SoundIcon { volume: win.sink && win.sink.audio ? win.sink.audio.volume : 0; muted: soundCell.muted; size: Theme.barIcon; fit: true; color: soundCell.ink }
+            SoundIcon { shade: win.shade; volume: win.sink && win.sink.audio ? win.sink.audio.volume : 0; muted: soundCell.muted; size: Theme.barIcon; fit: true; color: soundCell.ink }
             Label {
+                style: win.textStyle
+                styleColor: win.shade
                 visible: win.full && !soundCell.muted
                 text: Math.round((win.sink && win.sink.audio ? win.sink.audio.volume : 0) * 100)
                 font.family: Theme.font
@@ -1272,7 +1360,10 @@ PanelWindow {
             active: bluetoothLater.done
             asynchronous: true
             source: "BluetoothCell.qml"
-            onLoaded: item.screenName = Qt.binding(() => win.screenName)
+            onLoaded: {
+                item.screenName = Qt.binding(() => win.screenName);
+                item.shade = Qt.binding(() => win.shade);
+            }
         }
     }
 
@@ -1288,6 +1379,7 @@ PanelWindow {
             screenName: win.screenName
             label: "Wi-Fi, " + (off || !Status.wifi ? "not connected" : Status.wifi.ssid)
             WifiIcon {
+                shade: win.shade
                 size: Theme.barIcon
                 fit: true
                 off: wifiCell.off
@@ -1295,6 +1387,8 @@ PanelWindow {
                 color: wifiCell.ink
             }
             Label {
+                style: win.textStyle
+                styleColor: win.shade
                 visible: win.full && !wifiCell.off && !win.vertical
                 text: Status.wifi && Status.wifi.ssid ? Status.wifi.ssid : ""
                 font.pixelSize: 12
@@ -1318,6 +1412,7 @@ PanelWindow {
             alert: Status.battery !== null && Status.battery.low && !charging
             label: "Battery, " + (Status.battery ? Status.battery.percent : 0) + " percent" + (charging ? ", charging" : "")
             BatteryIcon {
+                shade: win.shade
                 size: Theme.barIcon
                 fit: true
                 percent: Status.battery ? Status.battery.percent : 0
@@ -1327,6 +1422,8 @@ PanelWindow {
                 boltColor: batteryCell.alert ? Theme.danger : Theme.success
             }
             Label {
+                style: win.textStyle
+                styleColor: win.shade
                 // At rest only when low or charging; always when unfolded.
                 visible: win.full || batteryCell.alert || batteryCell.charging
                 text: Status.battery ? Status.battery.percent : ""
@@ -1350,7 +1447,7 @@ PanelWindow {
             page: "updates"
             screenName: win.screenName
             label: Updates.packages.length === 1 ? "1 update" : Updates.packages.length + " updates"
-            Icon { name: "download"; size: Theme.barIcon; color: cellU.lit ? cellU.ink : Theme.accent }
+            Icon { shade: win.shade; name: "download"; size: Theme.barIcon; color: cellU.lit ? cellU.ink : Theme.accent }
         }
     }
 }

@@ -200,8 +200,9 @@ ok("no detached mkdir races the write: FileView makes the folder itself, and a f
 ok("the menu's Bar page has the two switches, flipped by Enter, Space or a click, no side arrows",
    'title: "Show the date"' in view and 'title: "24-hour clock"' in view
    and "component ToggleRow: PanelRow" in view and "steps: true" not in view)
-ok("Up from the first switch gives the keys back to the picture: the row lets go of focus first",
-   re.search(r"dateRow\.focus = false;\s*\n\s*root\.forceActiveFocus\(\)", view) is not None)
+ok("Up from the first switch goes to the bar's looks, and Up from there gives the keys back to the picture: the row lets go of focus first (ADR 0377)",
+   "looks.forceActiveFocus();" in view
+   and re.search(r"looks\.focus = false;\s*\n\s*root\.forceActiveFocus\(\)", view) is not None)
 ok("the switches read and write Clock's choice",
    "Clock.choice.date" in view and "Clock.choice.hours === 24" in view and "Clock.setChoice(" in view)
 ok("no radius number in the clock's QML", not re.search(r"radius:\s*\d", view) and not re.search(r"radius:\s*\d", clock))

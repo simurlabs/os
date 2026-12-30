@@ -208,6 +208,11 @@ Singleton {
         else if (kind === "shell" && name === "barleft") Ui.setBarEdge("left");
         else if (kind === "shell" && name === "barright") Ui.setBarEdge("right");
         else if (kind === "shell" && name === "barorder") Ui.resetBarOrder();
+        else if (kind === "shell" && name === "barstrip") Ui.setBarStyle("strip");
+        else if (kind === "shell" && name === "barfloat") Ui.setBarStyle("float");
+        else if (kind === "shell" && name === "barisland") Ui.setBarStyle("island");
+        else if (kind === "shell" && name === "barcapsule") Ui.setBarStyle("capsule");
+        else if (kind === "shell" && name === "barbare") Ui.setBarStyle("bare");
         // ADR 0306: the power mode lives on the Battery panel.
         else if (kind === "shell" && name === "powermode") Ui.open("battery");
         else if (kind === "shell" && name === "earlier") { Ui.open("updates"); Updates.loadSnapshots(); }

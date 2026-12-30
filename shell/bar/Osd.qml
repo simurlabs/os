@@ -71,8 +71,8 @@ PanelWindow {
     anchors.top: Ui.barOnTop
     // 16 px clear of the bar (ADR 0239: 34 px tall unless the bar section
     // says); with the bar on a side, 32 px over the bottom (ADR 0282).
-    margins.bottom: Ui.barEdge === "bottom" ? Ui.barThickness + 16 : (Ui.barOnTop ? 0 : 32)
-    margins.top: Ui.barOnTop ? Ui.barThickness + 16 : 0
+    margins.bottom: Ui.barEdge === "bottom" ? Ui.barReach + 16 : (Ui.barOnTop ? 0 : 32)
+    margins.top: Ui.barOnTop ? Ui.barReach + 16 : 0
     implicitWidth: 320
     implicitHeight: 64
     color: "transparent"
