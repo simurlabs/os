@@ -1683,6 +1683,44 @@ fn update_with_a_channel_checks_its_settings_before_it_switches() {
     );
 }
 
+/// Greptile on #465 (ADR 0378): the Themes room tries a theme on with
+/// `theme render quickshell --chosen`, so it shows the colours the theme
+/// will be worn in once kept: with Glass chosen, settled as `theme apply`
+/// settles it; without `--chosen`, the bare theme as before.
+#[test]
+fn theme_render_chosen_wears_the_appearance_choices() {
+    let t = tempfile::tempdir().expect("tmp");
+    let dir = t.path().join("simurvan");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(dir.join("appearance.json"), "{\"glass\": true}\n").expect("write");
+    let render = |chosen: bool| {
+        let mut args = vec!["theme", "render", "quickshell", "--theme", "night"];
+        if chosen {
+            args.push("--chosen");
+        }
+        let o = Command::new(env!("CARGO_BIN_EXE_simurvan"))
+            .args(&args)
+            .env("XDG_CONFIG_HOME", t.path())
+            .output()
+            .expect("run simurvan");
+        assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+        let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("JSON");
+        v["colors"]["muted"].as_str().expect("muted").to_owned()
+    };
+    let bare = simurvan_theme::builtin("night")
+        .expect("night")
+        .expect("parses");
+    let mut glassy = bare.clone();
+    glassy.glass = true;
+    glassy.settle_choices(false);
+    assert_ne!(
+        glassy.colors.muted, bare.colors.muted,
+        "Glass moves Night's muted"
+    );
+    assert_eq!(render(true), glassy.colors.muted.to_string());
+    assert_eq!(render(false), bare.colors.muted.to_string());
+}
+
 /// `theme apply` in a home of its own under `t`, with only `path` to find
 /// programs in and no greeter helper.
 fn theme_apply_in(t: &std::path::Path, path: &std::path::Path, hyprland: bool) -> Output {

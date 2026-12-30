@@ -1147,6 +1147,11 @@ enum ThemeCmd {
         /// Write atomically to this file instead of stdout.
         #[arg(long)]
         output: Option<PathBuf>,
+        /// With the Appearance page's choices on it (accent, Glass,
+        /// corners, border), settled as `theme apply` wears it: how the
+        /// Themes room shows a theme tried on (ADR 0378).
+        #[arg(long)]
+        chosen: bool,
     },
     /// Write the nineteen theme files in ~/.config (GTK 3's in
     /// ~/.local/share) where the theme's text for them changed since
@@ -1251,7 +1256,8 @@ fn theme(t: ThemeCmd) -> ExitCode {
             target,
             theme,
             output,
-        } => theme_render(&target, theme.as_deref(), output.as_deref()),
+            chosen,
+        } => theme_render(&target, theme.as_deref(), output.as_deref(), chosen),
         ThemeCmd::Apply { theme, force } => theme_apply_cmd(theme.as_deref(), force),
         ThemeCmd::GreeterAccent { accent, dir } => greeter_accent_write(&accent, &dir),
         ThemeCmd::GreeterAccentPublish => {
@@ -2367,7 +2373,12 @@ fn reduced_motion() -> bool {
             .is_some_and(|l| l.config.appearance.reduced_motion)
 }
 
-fn theme_render(target: &str, theme: Option<&str>, output: Option<&Path>) -> ExitCode {
+fn theme_render(
+    target: &str,
+    theme: Option<&str>,
+    output: Option<&Path>,
+    chosen: bool,
+) -> ExitCode {
     let Some(target) = simurvan_theme::render::Target::from_name(target) else {
         let names: Vec<&str> = simurvan_theme::render::Target::ALL
             .iter()
@@ -2389,6 +2400,12 @@ fn theme_render(target: &str, theme: Option<&str>, output: Option<&Path>) -> Exi
     let t = match load_theme(&theme) {
         Ok(t) => t,
         Err(code) => return code,
+    };
+    // Tried on in the Themes room: the colours it will be worn in once
+    // kept, the page's choices on it and settled (Greptile on #465).
+    let t = match appearance_panel::configured() {
+        Some((_, c)) if chosen => appearance_panel::dress(t, &c),
+        _ => t,
     };
     // The text `theme apply` writes for this person (audit RX-UI-12), the
     // lock screen naming this person's still (ADR 0357).
@@ -2649,7 +2666,15 @@ fn theme_apply_named(
     let name = name.to_owned();
     let t = match load_theme(&name) {
         Ok(t) => match choice {
-            Some(c) => appearance_panel::dress(t, c),
+            Some(c) => {
+                let t = appearance_panel::dress(t, c);
+                // Settled after the choices (ADR 0378); what still does
+                // not read is said, never hidden.
+                for i in t.check() {
+                    eprintln!("warning: with your Appearance choices, {}", i.message);
+                }
+                t
+            }
             None => t,
         },
         Err(code) => return code,

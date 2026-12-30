@@ -19,7 +19,7 @@ use crate::keyboard_panel::{hyprctl, merge_block};
 use crate::write_text;
 use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE};
 use serde::{Deserialize, Serialize};
-use simurvan_theme::{Rgb, Theme, Variant};
+use simurvan_theme::{GLASS_WINDOW_ACTIVE, GLASS_WINDOW_INACTIVE, Rgb, Theme, Variant};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -233,9 +233,13 @@ fn rgb(hex: &str) -> Option<Rgb> {
 /// (`window_rounding`), the shell's surfaces and what reads them (the
 /// shell, the launcher, notifications: `radius_window`) and the controls
 /// inside (`radius_control`). Off, the theme's own: square on every
-/// built-in.
+/// built-in. Then the colours are settled again (ADR 0378): a chosen
+/// accent that does not read on this theme's grounds, and with Glass on
+/// a word that does not read on its see-through surfaces, has its
+/// lightness moved until it does, as a theme grown from seeds is settled.
 pub fn dress(mut t: Theme, c: &Choice) -> Theme {
-    if let Some(a) = ACCENTS.iter().find(|a| a.0 == c.accent) {
+    let preset = ACCENTS.iter().find(|a| a.0 == c.accent);
+    if let Some(a) = preset {
         let hex = if t.variant == Variant::Light {
             a.2
         } else {
@@ -256,6 +260,10 @@ pub fn dress(mut t: Theme, c: &Choice) -> Theme {
         t.shape.window_rounding = ROUNDING;
         t.shape.radius_window = ROUNDING;
         t.shape.radius_control = ROUNDING_CONTROL;
+    }
+    t.glass = c.glass;
+    if preset.is_some() || c.glass {
+        t.settle_choices(preset.is_some());
     }
     t
 }
@@ -292,11 +300,16 @@ pub fn glass_rule(c: &Choice) -> String {
     if on {
         s.push_str(
             "local gpu = rawget(_G, \"simurvan\") and simurvan.gpu\n\
-             if not (gpu and gpu.light ~= false and gpu.software_cards()) then\n\
-             \x20   hl.config({ decoration = { active_opacity = 0.97, inactive_opacity = 0.9, \
-             blur = { enabled = true, size = 10, passes = 3, noise = 0.02, contrast = 1.0, \
-             brightness = 1.0, vibrancy = 0.25, vibrancy_darkness = 0.2, popups = true, xray = false } } })\n\
-             end\n",
+             if not (gpu and gpu.light ~= false and gpu.software_cards()) then\n",
+        );
+        // The opacities are the theme crate's, the ones its check reads
+        // words on (ADR 0378).
+        let _ = writeln!(
+            s,
+            "    hl.config({{ decoration = {{ active_opacity = {GLASS_WINDOW_ACTIVE}, inactive_opacity = {GLASS_WINDOW_INACTIVE}, \
+             blur = {{ enabled = true, size = 10, passes = 3, noise = 0.02, contrast = 1.0, \
+             brightness = 1.0, vibrancy = 0.25, vibrancy_darkness = 0.2, popups = true, xray = false }} }} }})\n\
+             end"
         );
     } else {
         s.push_str(
@@ -428,6 +441,15 @@ struct Got {
     glass_here: bool,
     /// Rounded corners' radius, so the shell draws the windows' own.
     corner: u8,
+    /// The accents, from [`ACCENTS`], so the shell keeps no copy (ADR 0378).
+    accents: Vec<Accent>,
+}
+
+#[derive(Serialize)]
+struct Accent {
+    id: &'static str,
+    dark: &'static str,
+    light: &'static str,
 }
 
 /// Whether the desktop can blur (ADR 0371): false where every DRM card
@@ -463,6 +485,10 @@ pub fn get() -> ExitCode {
         pictures: pictures(),
         glass_here: glass_here(&sys_root()),
         corner: ROUNDING,
+        accents: ACCENTS
+            .iter()
+            .map(|&(id, dark, light)| Accent { id, dark, light })
+            .collect(),
     };
     match serde_json::to_string(&got) {
         Ok(s) => match crate::emit(&format!("{s}\n")) {
@@ -611,6 +637,76 @@ mod tests {
                 };
                 let issues = dress(t.clone(), &c).check();
                 assert!(issues.is_empty(), "{name} + {id}: {issues:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_preset_accent_reads_on_a_light_theme_of_ones_own() {
+        // Regression (TH-1, ADR 0378): a pale cream light theme that passes
+        // the check, worn with Saffron, had the accent at 2.93:1 on raised.
+        let own = Theme::from_toml_str(
+            "name = \"cream\"\ndisplay_name = \"Cream\"\n[seed]\nbase = \"#D8D2C4\"\ntext = \"#202020\"\naccent = \"#7A3A00\"\nmode = \"light\"\n",
+        )
+        .unwrap();
+        assert!(own.check().is_empty(), "{:?}", own.check());
+        let c = Choice {
+            accent: "saffron".into(),
+            ..Choice::default()
+        };
+        let d = dress(own.clone(), &c);
+        assert!(d.check().is_empty(), "{:?}", d.check());
+        for g in [d.colors.base, d.colors.surface, d.colors.raised] {
+            assert!(d.colors.accent.contrast(g) >= simurvan_theme::MIN_TEXT_CONTRAST);
+        }
+        // Lightness alone moved: the preset's hue is kept, darker.
+        let (was, now) = (
+            simurvan_theme::seed::to_oklch(rgb("#8A6414").unwrap()),
+            simurvan_theme::seed::to_oklch(d.colors.accent),
+        );
+        assert!(
+            now.l < was.l && (now.h - was.h).abs() < 6.0,
+            "{was:?} {now:?}"
+        );
+        assert_eq!(d.colors.base, own.colors.base);
+    }
+
+    #[test]
+    fn every_accent_reads_on_every_builtin_theme_under_glass() {
+        for name in THEMES {
+            let t = simurvan_theme::builtin(name).unwrap().unwrap();
+            for id in std::iter::once("theme").chain(ACCENTS.iter().map(|a| a.0)) {
+                let c = Choice {
+                    accent: id.into(),
+                    glass: true,
+                    ..Choice::default()
+                };
+                let d = dress(t.clone(), &c);
+                assert!(d.glass);
+                let issues = d.check();
+                assert!(issues.is_empty(), "{name} + {id} + Glass: {issues:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_builtin_with_a_preset_and_no_glass_is_worn_as_it_was() {
+        // The presets were chosen to read on every built-in: settling
+        // moves none of them.
+        for name in THEMES {
+            let t = simurvan_theme::builtin(name).unwrap().unwrap();
+            for (id, dark, light) in ACCENTS {
+                let c = Choice {
+                    accent: id.into(),
+                    ..Choice::default()
+                };
+                let want = rgb(if t.variant == Variant::Light {
+                    light
+                } else {
+                    dark
+                })
+                .unwrap();
+                assert_eq!(dress(t.clone(), &c).colors.accent, want, "{name} + {id}");
             }
         }
     }
@@ -882,6 +978,10 @@ mod tests {
             ..Choice::default()
         });
         assert!(on.contains("blur = { enabled = true"));
+        assert!(
+            on.contains("active_opacity = 0.97, inactive_opacity = 0.9,"),
+            "the theme crate's opacities: {on}"
+        );
         assert!(on.contains("gpu.light ~= false and gpu.software_cards()"));
         assert!(
             on.contains("enabled = true })"),

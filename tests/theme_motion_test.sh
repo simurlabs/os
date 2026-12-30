@@ -536,6 +536,7 @@ check "  ... a run whose report is rewritten mid-half prints INVALID, exit 3, se
 # screen goes from Hyprland's list during the moving half and no report
 # says so (a shell that did not mark it gone): still INVALID.
 own
+fail_before=$FAIL
 check "  ... a run whose screens change mid-half (no report written) prints INVALID, exit 3, settings back" "${AS[@]}" bash -c '
     unset MOTION_BENCH_SCREENS
     s=$1/sstate; mkdir -p "$s"
@@ -564,10 +565,16 @@ check "  ... a run whose screens change mid-half (no report written) prints INVA
     printf "#!/bin/sh\nif [ \"\$*\" = \"-x qs\" ] && [ -e \"%s\" ]; then rm -f \"%s\"; printf \"eDP-1\\\\n\" >\"%s\"; fi\nexec %s \"\$@\"\n" "$1/drop-armed" "$1/drop-armed" "$1/scr" "$real" >"$1/pbin/pgrep"
     chmod 0755 "$1/pbin/pgrep"
     rm -f "$1/drop-armed"
+    # The bench waits up to MOTION_BENCH_WAIT for the stand-in to report
+    # the moving half; on a slow runner 2 s was not always enough, and the
+    # run then stopped as "not moving" before any screen changed. The wait
+    # only bounds the run: a prompt stand-in ends it as soon as it reports.
     shell "$1" & sh=$!
-    PATH=$1/pbin:$PATH HYPR_SCREENS=$1/scr XDG_CONFIG_HOME=$1/icfg MOTION_STATE=$s MOTION_BENCH_SINCE=0 MOTION_BENCH_WAIT=2 MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=3 MOTION_BENCH_SETTLE=0 "$2" >"$1/sout" 2>&1
+    PATH=$1/pbin:$PATH HYPR_SCREENS=$1/scr XDG_CONFIG_HOME=$1/icfg MOTION_STATE=$s MOTION_BENCH_SINCE=0 MOTION_BENCH_WAIT=10 MOTION_BENCH_SYS=$1/sys MOTION_BENCH_SECONDS=3 MOTION_BENCH_SETTLE=0 "$2" >"$1/sout" 2>&1
     r=$?; kill "$sh"; wait
-    ((r == 3)) && grep -q "INVALID: the moving half" "$1/sout" && grep -q "screens changed" "$1/sout" && grep -qx "{\"motion\":\"still\"}" "$1/icfg/simurvan/wallpaper.json"' _ "$bh" "$BENCH"
+    if ((r == 3)) && grep -q "INVALID: the moving half" "$1/sout" && grep -q "screens changed" "$1/sout" && grep -qx "{\"motion\":\"still\"}" "$1/icfg/simurvan/wallpaper.json"; then exit 0; fi
+    echo "exit $r" >>"$1/sout"; exit 1' _ "$bh" "$BENCH"
+((FAIL == fail_before)) || { echo "  the bench said:"; sed "s/^/    /" "$bh/sout"; }
 # A whole run against a report that says frozen: stopped, non-zero, no
 # rows, settings put back.
 mkdir -p "$bh/vcfg/simurvan"

@@ -402,6 +402,13 @@ fn quickshell(t: &Theme) -> String {
     let (background, motion) = crate::background::plan(t).to_json();
     let _ = writeln!(s, "  \"background\": {background},");
     let _ = writeln!(s, "  \"motion\": {motion},");
+    // How opaque the shell's surfaces are under Glass (ADR 0378); the
+    // shell reads it here, so the number lives in one place.
+    let _ = writeln!(
+        s,
+        "  \"glass_opacity\": {},",
+        crate::glass_opacity(t.variant)
+    );
     let _ = writeln!(s, "  \"colors\": {{");
     for (i, (k, v)) in pairs.iter().enumerate() {
         let comma = if i + 1 < pairs.len() { "," } else { "" };
@@ -429,7 +436,6 @@ fn quickshell(t: &Theme) -> String {
 pub const COMPOSITOR_NIGHT: &str = "1A1D24";
 
 fn hyprland(t: &Theme) -> String {
-    let c = &t.colors;
     let mut s = header(t, Target::Hyprland);
     let _ = write!(
         s,
@@ -457,8 +463,8 @@ hl.config({{
 }})
 ",
         border = t.shape.window_border,
-        accent = c.accent.hex(),
-        inactive = c.border.hex(),
+        accent = t.active_border().hex(),
+        inactive = t.inactive_border().hex(),
         radius = t.shape.window_rounding,
         night = COMPOSITOR_NIGHT,
     );

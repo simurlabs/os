@@ -5,6 +5,13 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (contrast after the Appearance choices; ADR 0378)
+- An accent chosen on the Appearance page always reads on the theme it is worn with, a theme of your own included: where a preset is too light or too dark for that theme, its lightness is moved until it reads, and its colour stays. Saffron on a pale cream theme was 2.93:1; it is now a darker saffron that reads.
+- With Glass on, the bar, the menu, the panels and the notifications are a little less see-through (85 % on a dark theme, 93 % on a light one), so words on them read over a white window or a bright picture. The quietest words (hints, times) and a few colours are a touch lighter on a dark theme, or darker on a light one, only while Glass is on, so the editor's warnings and errors and every app's words read too through a see-through window.
+- `simurvan theme check` holds the focused window's border to 3:1 against the background; the other windows keep their quiet hairline.
+- The Themes room shows the accents the system offers, read from it, so a change to one shows there too.
+- A theme tried on in the Themes room shows the colours it will be kept in, with your accent and Glass on it; it no longer changes when you press Enter.
+
 ### Fixed (theme changes one at a time; ADR 0380)
 - Changing the theme in Settings while By hour switches it at the same minute no longer leaves the terminals in one theme and the rest in another: one change waits for the other, and the newest choice is the one worn.
 - A `look.lua`, `input.lua` or `monitors.lua` kept as a link by a dotfile manager stays a link when Settings changes it; the new text goes to the file the link points at. Settings' files are written whole and synced, so a power cut never leaves one empty.

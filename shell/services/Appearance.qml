@@ -37,10 +37,16 @@ Singleton {
     // from the theme file (Theme.radiusOuter), so this is for the page's
     // picture, which shows a choice before it is kept.
     property int cornerSize: 12
+    // The accents the backend offers (appearance_panel.rs ACCENTS, ADR
+    // 0378): id, dark and light, read with the choice; the shell keeps no
+    // copy.
+    property var accents: []
     // A surface's colour as Glass wears it: always over the compositor's
-    // threshold (its layer rule's ignore_alpha, 0.4), so it is blurred.
+    // threshold (its layer rule's ignore_alpha, 0.4), so it is blurred,
+    // at the theme file's opacity, the one every word is checked on
+    // (ADR 0378).
     function glassy(c) {
-        return root.glass ? Qt.alpha(c, Theme.dark ? 0.7 : 0.78) : c;
+        return root.glass ? Qt.alpha(c, Theme.glassOpacity) : c;
     }
 
     // A change shows at once (the page draws from `choice`) and is then kept;
@@ -102,6 +108,7 @@ Singleton {
                     root.pictures = j.pictures || [];
                     root.glassHere = j.glass_here !== false;
                     if (j.corner > 0) root.cornerSize = j.corner;
+                    root.accents = j.accents || [];
                 } catch (e) {}
             }
         }

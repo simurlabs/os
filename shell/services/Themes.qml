@@ -6,16 +6,24 @@ import Quickshell.Io
 
 // The Themes room's themes (ADR 0251): the list `simurvan theme list
 // --json` gives, in the room's order, and trying one on. A theme is tried
-// on by rendering its shell colours (`simurvan theme render quickshell`)
-// once, kept for the room's next visit, and handed to Theme, which the
-// whole shell draws from; Esc puts the theme in use back, Enter keeps the
+// on by rendering its shell colours with the Appearance choices on it
+// (`simurvan theme render quickshell --chosen`) once, kept for the room's
+// next visit, and handed to Theme, which the whole shell draws from; Esc puts the theme in use back, Enter keeps the
 // one tried through `simurvan appearance`, like every other choice.
 Singleton {
     id: root
 
     property var list: []
-    // Each theme's shell colours, rendered once, by name.
+    // Each theme's shell colours, rendered once, by name, with the
+    // Appearance choices they were rendered with (`look`): a change of
+    // accent, Glass, corners or border renders them again (Greptile on
+    // #465), so a theme tried on shows the colours it will be kept in.
     property var worn: ({})
+    property string wornLook: ""
+    function look() {
+        const c = Appearance.choice;
+        return [c.accent, c.glass, c.rounded, c.border].join("|");
+    }
     // The theme to show next: a key held down skips the ones between.
     property string wanted: ""
 
@@ -32,6 +40,10 @@ Singleton {
 
     function tryOn(name) {
         root.wanted = name;
+        if (root.wornLook !== root.look()) {
+            root.worn = ({});
+            root.wornLook = root.look();
+        }
         const d = root.worn[name];
         if (d) {
             root.wear(d);
@@ -60,7 +72,8 @@ Singleton {
     }
     function render(name) {
         renderer.name = name;
-        renderer.command = ["simurvan", "theme", "render", "quickshell", "--theme", name];
+        renderer.look = root.look();
+        renderer.command = ["simurvan", "theme", "render", "quickshell", "--theme", name, "--chosen"];
         renderer.running = true;
     }
     function putBack() {
@@ -156,8 +169,13 @@ Singleton {
     Process {
         id: renderer
         property string name: ""
+        property string look: ""
         stdout: StdioCollector {
             onStreamFinished: {
+                // Rendered for choices since changed: not kept, rendered
+                // again when tried next.
+                if (renderer.look !== root.wornLook)
+                    return;
                 try {
                     const d = JSON.parse(text);
                     const w = Object.assign({}, root.worn);
