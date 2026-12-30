@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # shellcheck disable=SC2016  # bash -c and grep read their text as written
 # Heroic, the Games section's launcher for Epic, GOG and Amazon (ADR 0365):
 #  - packaging/heroic-games-launcher/PKGBUILD repackages one upstream

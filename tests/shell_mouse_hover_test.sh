@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # shellcheck disable=SC2016  # the QML below is written with literal $
 # ADR 0348: the mouse lights rows again. ADR 0346 laid PointerWatch over
 # the menu card, the panel card and the Shelf as a sibling on top

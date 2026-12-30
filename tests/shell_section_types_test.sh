@@ -78,15 +78,14 @@ for d in sections:
        got == want)
 stage = open(os.path.join(root, "packaging", "stage.sh"), encoding="utf-8").read()
 ok("the package installs shell/ whole, its qmldir files with it", 'cp -r -- "$ROOT/shell" "$share/shell"' in stage)
-ci = open(os.path.join(root, ".github", "workflows", "ci.yml"), encoding="utf-8").read()
-speed = ci[ci.index("name: The menu's and the bar's speed"):]
-speed_step = speed[:speed.index("      - name:", 10)]
-gate = re.search(r"      - name: The menu and the panels ran without QML errors[^\n]*\n(.*?)(?=\n      - |\n  \w)", ci, re.S)
-ok("the speed step writes the QML errors it saw for the next step", "MENU_PERF_QML_ERRORS" in speed_step)
-ok("a step of its own holds the QML errors, on pull requests too",
-   gate is not None and "continue-on-error" not in gate.group(1) and "MENU_PERF_QML_ERRORS" in gate.group(1))
-ok("CI runs this test's files part", "bash tests/shell_section_types_test.sh" in ci)
-ok("CI runs this test live, under Quickshell", "SECTION_TYPES_LIVE=1 bash tests/shell_section_types_test.sh" in ci)
+speed = open(os.path.join(root, "tests", "shell_live_speed_test.sh"), encoding="utf-8").read()
+live = open(os.path.join(root, "tests", "shell_live_test.sh"), encoding="utf-8").read()
+ok("the speed run writes the QML errors it saw, and its file fails on them, on pull requests too",
+   "MENU_PERF_QML_ERRORS=$errors MENU_PERF_LIVE=1" in speed
+   and 'echo "FAIL QML errors while the menu and the panels opened"; fails=1' in speed
+   and 'echo "FAIL the menu\'s live run never reached its QML error check"; fails=1' in speed)
+ok("CI runs this test's files part (a host file of tests/run)", "\n# simurvan:lane " not in open(os.path.join(root, "tests", "shell_section_types_test.sh"), encoding="utf-8").read())
+ok("CI runs this test live, under Quickshell (shell_live_test.sh)", 'env SECTION_TYPES_LIVE=1 bash "$ROOT/tests/shell_section_types_test.sh"' in live)
 print("files: %d passed, %d failed" % (passed, len(fails)))
 sys.exit(1 if fails else 0)
 PY

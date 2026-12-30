@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane root
 # ADR 0092 (audit SH-4): the live initramfs's medium search never writes to
 # a disk. hooks/simurvan-medium looked for the medium on every partition
 # with a plain `mount -r`, fixed disks included and on the first pass:
@@ -348,7 +349,7 @@ ok "the live initramfs has blockdev" grep -qx '    add_binary blockdev' "$I"
 ok "build.sh checks it is there" grep -qE '^for c in .* blockdev .*; do$' "$ROOT/iso/build.sh"
 no "the hook mounts nothing with a plain mount -r" grep -nE '^[^#]*(^|[[:space:]])mount -r ' "$HOOK"
 ok "every loop device here is set up and let go through attach and detach, which settle udev" test "$(grep -cE '^[^#]*losetup -(f|d) ' "${BASH_SOURCE[0]}")" = 2
-ok "CI runs this test as root" grep -q 'sudo bash tests/adr_0092_test.sh' "$ROOT/.github/workflows/ci.yml"
+ok "CI runs this test as root (a root file of tests/run)" bash -c '[[ $(bash "$1/tests/run" --lanes-of tests/adr_0092_test.sh) == *root* ]]' _ "$ROOT"
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [[ $FAIL -eq 0 ]]

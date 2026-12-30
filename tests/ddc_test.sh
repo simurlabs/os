@@ -66,7 +66,7 @@ adr = rd("docs/adr/0314-an-external-screens-brightness-over-ddc.md")
 ok("ADR 0314 is there, proposed", "Status: proposed" in adr)
 ok("the ADR index has it", "0314-an-external-screens-brightness-over-ddc.md" in rd("docs/adr/README.md"))
 ok("the changelog has it", "ADR 0314)" in rd("CHANGELOG.md"))
-ok("CI runs this test", "bash tests/ddc_test.sh" in rd(".github/workflows/ci.yml"))
+ok("CI runs this test (a host file of tests/run)", "\n# simurvan:lane " not in rd("tests/ddc_test.sh"))
 
 print(f"ddc: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)

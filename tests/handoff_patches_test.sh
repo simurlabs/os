@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # shellcheck disable=SC2016  # the greps below look for the files' literal text
 # Simurvan's Plymouth and greetd (ADR 0049: two hops of ADR 0041's handoff),
 # short of building them (the ISO build and the Packages workflow do that,

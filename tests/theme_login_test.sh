@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # ADR 0080: the theme is applied again at each login (bin/session), before
 # the desktop starts, only to the generated files whose theme output
 # changed. With the real simurvan binary (SIMURVAN_BIN) and stand-ins for

@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# The live speed check's gate (ADR 0265), read from the workflow: on a pull
-# request it warns and never blocks; on main (push) it fails the run, so a
-# slower main still holds back packages; every other step is unchanged.
+# The live speed check's gate (ADR 0265), read from the file that runs it
+# (tests/shell_live_speed_test.sh) and from the workflow: on a pull request
+# a time over its limit warns and never blocks; anywhere else (main, a push)
+# it fails the run, so a slower main still holds back packages. The QML
+# errors it saw fail every run. No step of the workflow fails quietly.
 set -uo pipefail
 ROOT=${SHELL_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 python3 - "$ROOT" <<'PY'
-import os, re, sys
+import os, sys
 root = sys.argv[1]
 ci = open(os.path.join(root, ".github/workflows/ci.yml")).read()
+st = open(os.path.join(root, "tests/shell_live_speed_test.sh")).read()
 fails = []
 passed = [0]
 def ok(name, cond):
@@ -16,18 +19,15 @@ def ok(name, cond):
         passed[0] += 1
     else:
         fails.append(name)
-steps = re.split(r"\n      - ", ci)
-speed = [st for st in steps if "MENU_PERF_LIVE=1" in st]
-ok("one live speed step", len(speed) == 1)
-st = speed[0] if speed else ""
-ok("it may fail only on a pull request", "continue-on-error: ${{ github.event_name == 'pull_request' }}" in st)
-ok("it has an id the warning reads", "id: speed" in st)
-warn = [x for x in steps if "steps.speed.outcome == 'failure'" in x]
-ok("a failure on a pull request is said as a warning",
-   len(warn) == 1 and "github.event_name == 'pull_request'" in warn[0] and "::warning" in warn[0])
-ok("no other step fails quietly on a condition", ci.count("continue-on-error: ${{") == 1)
-others = [x for x in steps if "continue-on-error: true" in x]
-ok("the only plain continue-on-error is the informational offscreen start", all("informational" in x for x in others))
+ok("the speed is timed alone, on Arch", "# simurvan:lane arch\n# simurvan:exclusive\n" in st)
+ok("both live runs always run, a slow one recorded", st.count("|| slow=1") == 2)
+ok("a slow run only warns on a pull request",
+   '[[ ${GITHUB_EVENT_NAME:-} == pull_request ]]' in st and "::warning title=Menu, panel and bar speed::" in st)
+ok("anywhere else a slow run fails",
+   'echo "FAIL the menu\'s or the bar\'s speed is over its limit (ADR 0245, 0333)"; fails=1' in st)
+ok("the QML errors fail every run", 'echo "FAIL QML errors while the menu and the panels opened"; fails=1' in st)
+ok("the file's verdict is its exit status", st.rstrip().endswith('exit "$fails"'))
+ok("no step of the workflow fails quietly", "continue-on-error" not in ci)
 ok("the record is written and indexed",
    os.path.exists(os.path.join(root, "docs/adr/0265-the-live-speed-check-warns-on-pull-requests.md"))
    and "0265-the-live-speed-check-warns-on-pull-requests.md" in open(os.path.join(root, "docs/adr/README.md")).read())

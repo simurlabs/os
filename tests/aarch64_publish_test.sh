@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # Publishing the aarch64 copy (ADR 0017, packaging/publish-aarch64.sh)
 # against a local stand-in for GitHub's release API
 # (tests/fixtures/github_releases_mock.py): a new date is uploaded as a

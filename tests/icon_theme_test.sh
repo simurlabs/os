@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # shellcheck disable=SC2016  # bash -c and grep read their text as written
 # The Yaru icon theme, the desktop's default icon theme (ADR 0236):
 #  - packaging/yaru-icon-theme/PKGBUILD pins one release tag and its

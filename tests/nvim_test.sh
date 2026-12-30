@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # Simurvan's Neovim (ADR 0235), as the packages install it, in a headless
 # Neovim with no network:
 #  - every source of packaging/simurvan-nvim/PKGBUILD is fetched (or read
@@ -23,6 +24,7 @@
 #    `simurvan project list` gives;
 #  - the startup time is said (--startuptime).
 #
+#   SIMURVAN_BIN=target/debug/simurvan tests/nvim_test.sh   (as tests/run starts it)
 #   tests/nvim_test.sh SIMURVAN
 #
 # Needs nvim, curl, sha256sum, tar and a C compiler (CC, default cc).
@@ -31,7 +33,10 @@
 # by default.
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-SIMURVAN=$(realpath -- "${1:?usage: tests/nvim_test.sh SIMURVAN}")
+# The binary from SIMURVAN_BIN, as tests/run's Arch jobs set it, else $1.
+bin=${SIMURVAN_BIN:-${1:-}}
+[[ -n $bin ]] || { echo "FAIL no simurvan binary: set SIMURVAN_BIN (or give it as the first argument)"; exit 1; }
+SIMURVAN=$(realpath -- "$bin") || { echo "FAIL no simurvan binary at $bin"; exit 1; }
 PKG=$ROOT/packaging/simurvan-nvim
 CACHE=${NVIM_SOURCE_CACHE:-${TMPDIR:-/tmp}/simurvan-nvim-sources}
 work=$(mktemp -d)

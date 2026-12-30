@@ -253,7 +253,7 @@ watch() { # watch SEQ [ARGS...]: the helper with the handoff watch; then check_h
     : >"$work/boot.log"
     python3 "$work/screens.py" "$work/qmp.sock" "$seq" "$work/boot.log" &
     monitor_pid=$!
-    QMP_WATCH=$work/handoff.tsv QMP_WATCH_EVERY=0.02 timeout 30 python3 "$SHOTS" "$work/qmp.sock" "$work/shots" boot1 "${SHOT_EVERY:-0.5}" "$work/boot.log" "$@"
+    QMP_CLOCK=virtual QMP_WATCH=$work/handoff.tsv QMP_WATCH_EVERY=0.02 timeout 30 python3 "$SHOTS" "$work/qmp.sock" "$work/shots" boot1 "${SHOT_EVERY:-0.5}" "$work/boot.log" "$@"
     kill "$monitor_pid" 2>/dev/null
     wait "$monitor_pid" 2>/dev/null
     monitor_pid=
@@ -350,6 +350,21 @@ watch black,splash,splash,rising,light,light,@E2E-GREETER-READY,light,light,ligh
 held
 check "the boot screen handed on to the login screen and the desktop: held" test $? -eq 0
 check "and says both spans" grep -q '^held: boot screen .* to login screen .*; password .* to desktop ' "$work/held"
+# The watches here run on the helper's virtual clock (QMP_CLOCK=virtual):
+# a screen's time is what the helper's loop waited, not how long a runner
+# busy with other test files took (CI's test (fast-2), 2026-12-31: this
+# verdict failed on a 0.75 s gap the runner made). The same watch again,
+# with the machine kept busy beside it, writes the very same times.
+cut -f1 "$work/handoff.tsv" | sed 's/^# .* at /# /' >"$work/times-1"
+hog=$(python3 -c 'import os; print(max(2, os.cpu_count() or 2))')
+hogs=()
+for ((i = 0; i < hog; i++)); do timeout 20 sh -c 'while :; do :; done' & hogs+=($!); done
+watch black,splash,splash,rising,light,light,@E2E-GREETER-READY,light,light,light,@E2E-DESKTOP-SHOWN,light E2E-GREETER-READY secret
+kill "${hogs[@]}" 2>/dev/null; wait "${hogs[@]}" 2>/dev/null
+held
+check "... also with every CPU busy beside it: held" test $? -eq 0
+cut -f1 "$work/handoff.tsv" | sed 's/^# .* at /# /' >"$work/times-2"
+check "... with the very same times: the busy machine moves no screen" cmp -s "$work/times-1" "$work/times-2"
 
 watch black,splash,splash,light,light,@E2E-GREETER-READY,light,light E2E-GREETER-READY secret
 held
@@ -454,7 +469,7 @@ bootwatch() { # bootwatch SEQ [FIRST_LIGHT [HANDOVER]]: the boot watch as bootfr
     rm -rf -- "$work/shots" "$work/qmp.sock" "$work/boot.tsv"
     python3 "$work/screens.py" "$work/qmp.sock" "$seq,@QUIT" /dev/null &
     monitor_pid=$!
-    QMP_WATCH=$work/boot.tsv QMP_WATCH_EVERY=0.02 timeout 30 python3 "$SHOTS" "$work/qmp.sock" "$work/shots" boot 86400 /dev/null
+    QMP_CLOCK=virtual QMP_WATCH=$work/boot.tsv QMP_WATCH_EVERY=0.02 timeout 30 python3 "$SHOTS" "$work/qmp.sock" "$work/shots" boot 86400 /dev/null
     kill "$monitor_pid" 2>/dev/null
     wait "$monitor_pid" 2>/dev/null
     monitor_pid=

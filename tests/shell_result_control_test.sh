@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # ADR 0306 (Greptile on #363): a control in the menu's search results works
 # the control only, and leaves the keys in the search field. Under Qt itself
 # (qmltestrunner, offscreen): the real Toggle and Segmented, set as

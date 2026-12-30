@@ -598,7 +598,7 @@ check "the field never shows the password but when asked" grep -qF 'echoMode: fi
 check "LOGIN-TAB: Return hides a password shown with Tab (before anything else)" bash -c 'sed -n "/onAccepted: {/,/^        }/p" "$1" | grep -v "^ *//" | sed -n 2p | grep -qxF "            field.revealed = false;"' _ "$HL"
 check "LOGIN-TAB: a wrong password hides it" bash -c 'grep -qxF "    onWrongChanged: if (wrong) revealed = false" "$1" && grep -A3 "function onRejected() {" "$2" | grep -qF "field.wrong = true;"' _ "$HL" "$GQ"
 check "LOGIN-TAB: another person chosen hides it" bash -c 'grep -qxF "    onPersonChanged: revealed = false" "$1" && grep -qxF "                    person: root.user ? root.user.name : \"\"" "$2"' _ "$HL" "$GQ"
-check "LOGIN-TAB: the field's keys are pressed in CI (greeter_keys_test.sh)" grep -qF 'bash tests/greeter_keys_test.sh' "$ROOT/.github/workflows/ci.yml"
+check "LOGIN-TAB: the field's keys are pressed in CI (greeter_keys_test.sh)" bash -c '[[ $(bash "$1/tests/run" --lanes-of tests/greeter_keys_test.sh) == *arch* ]]' _ "$ROOT"
 check "UI-9: a password shown with Tab is hidden after 15 s without a key, each key counting again" bash -c 'grep -qxF "    property int revealIdle: 15000" "$1" && grep -A3 "id: revealWatch" "$1" | grep -qF "onTriggered: field.revealed = false" && grep -A3 "Keys.onPressed: event => {" "$1" | grep -qF "revealWatch.restart();" && sed -n "/onRevealedChanged: {/,/^    }/p" "$1" | grep -qF "revealWatch.restart();"' _ "$HL"
 # Audit UI-8: what the login screen shows that it did not write (PAM's
 # words, a full name from /etc/passwd, a layout's name) is plain text, never
@@ -617,7 +617,7 @@ check "0179: the hairline is still, one length, at Z.lineAlpha" bash -c 'grep -q
 check "0179: a key sends no light across the bird and leaves its opening trace running (only Return ends it); a wrong password shakes nothing" bash -c '! grep -qE "glint|shiver" "$1" && grep -qF "onTyped: root.message = \"\"" "$2" && ! grep -qE "bird\.(glint|shiver)" "$2"' _ "$ROOT/shell/greeter/Simurgh.qml" "$GQ"
 check "0081: Tab: in over Z.revealMs, out at once" bash -c 'grep -qF "duration: Z.revealMs" "$1" && sed -n "/onRevealedChanged: {/,/^    }/p" "$1" | grep -qF "if (revealed && !still)"' _ "$HL"
 check "0081: the hint: Caps Lock and another layout, from the keys and from Hyprland after the first frame" bash -c 'grep -qF "readonly property string says: Z.hint(field.capsLock, field.keymap)" "$1" && grep -qF "Z.capsFrom(event.text" "$1" && grep -A8 "function sayDrawn() {" "$2" | grep -qF "askKeyboard();" && grep -qF "command: [\"hyprctl\", \"devices\", \"-j\"]" "$2" && grep -qF "if (event.name === \"activelayout\")" "$2" && grep -qxF "                    keymap: root.keymap" "$2"' _ "$HL" "$GQ"
-check "0179: the dots are drawn in CI at three sizes (login_dots_test.sh)" grep -qF 'bash tests/login_dots_test.sh' "$ROOT/.github/workflows/ci.yml"
+check "0179: the dots are drawn in CI at three sizes (login_dots_test.sh)" bash -c '[[ $(bash "$1/tests/run" --lanes-of tests/login_dots_test.sh) == *arch* ]]' _ "$ROOT"
 # ADR 0082: the light of the hour. A change of the bird's light only, by
 # the local clock, after the first frame; tests/login_light_test.sh draws
 # it, here the wiring.
@@ -634,7 +634,7 @@ check "0082: held lets the hour go: gilt and the same cover picture at every hou
 check "0082: the cover's bird has no light" bash -c '! grep -qE "light:|hourLight" "$1" "$2" "$3"' _ "$ROOT/shell/greeter/CoverScene.qml" "$ROOT/shell/greeter/CoverFace.qml" "$ROOT/shell/greeter/HandoffCover.qml"
 check "0082: an hour's images load only while it has a weight (and the bird is untinted, ADR 0358), off the first frame's way" bash -c '[ "$(grep -c "source: !bird.tint.tinted && bird.hourWeights\[index\] > 0 ?" "$1")" -eq 2 ] && [ "$(grep -c "asynchronous: true" "$1")" -ge 3 ]' _ "$SQ"
 check "0082: nothing but light: still with motion reduced" bash -c '[ "$(grep -c "Behavior on w[A-Z][a-z]* { enabled: !bird.still;" "$1")" -eq 4 ] && grep -qF "Behavior on glow { enabled: !bird.still;" "$1"' _ "$SQ"
-check "0082: the light is drawn in CI at three sizes (login_light_test.sh)" grep -qF 'bash tests/login_light_test.sh' "$ROOT/.github/workflows/ci.yml"
+check "0082: the light is drawn in CI at three sizes (login_light_test.sh)" bash -c '[[ $(bash "$1/tests/run" --lanes-of tests/login_light_test.sh) == *arch* ]]' _ "$ROOT"
 # ADR 0079: the login screen makes the desktop's cover's first frame while
 # the password is typed; tests/cover_test.sh draws both and compares them.
 CG=$ROOT/shell/greeter/CoverGrab.qml

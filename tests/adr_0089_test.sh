@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane root
 # ADR 0089 (S1c of ADR 0086): the live system boots from the same block
 # image the install writes, so the medium carries the root once. What a VM
 # shows (the ISO E2E: the live root is the image, step 7 takes the block
@@ -322,13 +323,13 @@ ok "and fails when the medium carries the image but the live root is not on it" 
 ok "and that step 7 took the block path then" grep -q 'PASS step 7 took the block path (ADR 0088) with the image the live root stands on' "$E"
 ok "and fails when it copied files then" grep -q 'FAIL step 7 copied files although the live root stands on the block image' "$E"
 ok "and measures the medium check" grep -q 'NOTE medium check (ADR 0025)' "$E"
-ok "CI runs this test" grep -q 'tests/adr_0089_test.sh' "$ROOT/.github/workflows/ci.yml"
+ok "CI runs this test (as root, a root file of tests/run)" bash -c '[[ $(bash "$1/tests/run" --lanes-of tests/adr_0089_test.sh) == *root* ]]' _ "$ROOT"
 # CI's shellcheck lines name files by glob (audit SH-23), so the check asks
 # what the lines cover, expanded in the checkout, not how they spell it.
 ci_shellchecks() {
     local want=$1 line arg f
     while IFS= read -r line; do
-        line=${line#*- run: }
+        line=${line#*\" }
         set -f
         # shellcheck disable=SC2086  # split into the line's words; globs stay unexpanded
         set -- $line
@@ -337,7 +338,7 @@ ci_shellchecks() {
             [[ $arg == -* || $arg == shellcheck || $arg == '&&' || $arg == SCRIPTDIR || $arg == tests || $arg == . ]] && continue
             for f in "$ROOT"/$arg; do [[ $f == "$ROOT/$want" ]] && return 0; done
         done
-    done < <(grep -E '^ +- run: shellcheck ' "$ROOT/.github/workflows/ci.yml")
+    done < <(grep -E '^check "[^"]*" shellcheck ' "$ROOT/tests/lint_test.sh")
     return 1
 }
 ok "CI shellchecks live-root.sh" ci_shellchecks iso/live-root.sh

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # ADR 0308: Wi-Fi power save is off unless a connection asks for it.
 #  1. The installed system: NetworkManager's own parser (--print-config,
 #     with only our vendor file) gives wifi.powersave=2 (off), the global

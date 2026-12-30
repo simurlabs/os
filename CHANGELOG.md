@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (one test runner, CI in parallel parts; ADR 0382)
+- `tests/run` runs every shell test side by side, with one command: `tests/run` for the host tests, `tests/run --changed` for only those that a change touches, `--shard 2/4` for one part. A failing test no longer stops the others; only the failing tests' output is printed, with the ten slowest.
+- A pull request's checks are one job, `test`, in eight parts side by side, and finish in about a third of the time they took. Linting, the Rust checks and the live shell checks are test files like the others.
+- A test that is in no part of CI fails the lint check, so nothing is left out unnoticed.
+
 ### Changed (themes: one file, theme.toml, and one readability bar; ADR 0381)
 - A theme is one file, `theme.toml`, and a name and three colours are a whole theme; every key and what it colours is in docs/THEME-SPEC.md, which promises a theme written today keeps reading the same.
 - `simurvan theme check` says, for each colour pair that is hard to read, where it is drawn, its contrast and the nearest colour that reads; `--fix` writes those colours into your `theme.toml`, keeping your comments.

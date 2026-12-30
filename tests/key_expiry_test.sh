@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane workflow
 # The signing keys must stay valid: after the repository's signing key
 # expires pacman refuses the simurvan repository and no system can update;
 # after the release key's, no release can be signed. Fails when

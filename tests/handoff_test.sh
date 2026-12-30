@@ -474,7 +474,7 @@ check "0074: the mark the tests wait for is the one the cover leaves" bash -c 'g
 check "0074: iso-x86_64.sh gates the login on its runner's CPU class" grep -q 'e2e_login_verdict "$WORK/handoff.tsv" "$WORK/boot1.log" "$WORK/timings.tsv"' "$X"
 check "0074: iso-x86_64.sh writes the cpu row first, into the timings the gate reads" grep -q 'bash "$HERE/../ci/host-cpu.sh" >"$WORK/timings.tsv"' "$X"
 check "0074: the speed line the guests read is the one the cover writes" bash -c 'grep -qF "\"SIMURVAN-HANDOFF enter-to-desktop=\"" "$1" && grep -qF "simurvan-handoff" "$2"' _ "$ROOT/shell/greeter/HandoffCover.qml" "$E2E/handoff-lib.sh"
-check "qmp_shots.py writes the typed mark after the keys" grep -q 'typed = True .* watcher.note("typed", time.time() - t0)' <<<"$(flat "$E2E/qmp_shots.py")"
+check "qmp_shots.py writes the typed mark after the keys" grep -q 'typed = True .* watcher.note("typed", clock() - t0)' <<<"$(flat "$E2E/qmp_shots.py")"
 
 # --- the judge's colours -----------------------------------------------------
 night=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); import check_handoff as c; print("%02x%02x%02x" % c.NIGHT, " ".join(c.NOT_HELD))' "$E2E")

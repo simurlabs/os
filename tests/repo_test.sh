@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
+# simurvan:exclusive
 # The signed repository, end to end, with a throwaway key: build the
 # packages, publish them into a local repository (packaging/make-repo.sh),
 # trust the key the way the keyring package does, and check that pacman

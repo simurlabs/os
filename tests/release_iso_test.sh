@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # Signed ISO releases (ADR 0025 decision 2, packaging/release-iso.sh) with a
 # test key standing in for the repository key and a local stand-in for
 # GitHub's release API (tests/fixtures/github_releases_mock.py). A signed

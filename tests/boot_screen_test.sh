@@ -160,7 +160,7 @@ refuse "nothing is turned at boot (Plymouth's rotation is bilinear and clips)" g
 check "the installed system lays the boot screen out in its own pixels too (DeviceScale=1)" \
     grep -qF 'pub const PLYMOUTHD_CONF: &str = "[Daemon]\nTheme=simurvan\nShowDelay=30\nDeviceScale=1\n";' "$ROOT/crates/simurvan-install-core/src/steps.rs"
 check "the real script in real Plymouth: tests/boot_dots_test.sh (its own job)" bash -c "
-    test -x '$ROOT/tests/boot_dots_test.sh' && grep -qF 'bash tests/boot_dots_test.sh' '$ROOT/.github/workflows/ci.yml'"
+    test -x '$ROOT/tests/boot_dots_test.sh' && grep -qx '# simurvan:lane arch' '$ROOT/tests/boot_dots_test.sh'"
 refuse "the theme draws no name, bar or text" \
     grep -nE 'wordmark|SetBootProgress.*bar|Image\("(light|thread)\.png"\)' "$PLY/simurvan.script"
 # ADR 0328: Plymouth's font sets one thing, the name of a disk other than
@@ -240,7 +240,7 @@ show = re.search(r"fun hint_show\(on\) \{\n(.*?)\n\}", code, re.S).group(1)
 assert "hint.SetOpacity(HINT_OPACITY);" in show and "hint.SetOpacity(0);" in show, show
 PY
 check "the real script in real Plymouth with Caps Lock: tests/boot_caps_test.sh (CI's Arch job)" bash -c "
-    test -x '$ROOT/tests/boot_caps_test.sh' && grep -qF 'bash tests/boot_caps_test.sh' '$ROOT/.github/workflows/ci.yml'"
+    test -x '$ROOT/tests/boot_caps_test.sh' && grep -qx '# simurvan:lane arch' '$ROOT/tests/boot_caps_test.sh'"
 # ADR 0328: the ask says what it asks ("Disk passphrase", quieter than
 # Caps Lock, which takes its row), the keymap it types in (its letters past
 # the line, written into the initramfs' copy by simurvan-boot-keymap), a
@@ -347,7 +347,7 @@ rm -rf -- "$khd"
 check "ADR 0328: mkinitcpio runs it after every hook, Plymouth's too (a drop-in read after simurvan.conf)" \
     grep -qx 'HOOKS+=(simurvan-boot-keymap)' "$ROOT/system/etc/mkinitcpio.conf.d/zz-simurvan-boot-keymap.conf"
 check "ADR 0328: the real script in real Plymouth: tests/boot_passphrase_test.sh (CI's Arch job)" bash -c "
-    test -x '$ROOT/tests/boot_passphrase_test.sh' && grep -qF 'bash tests/boot_passphrase_test.sh' '$ROOT/.github/workflows/ci.yml'"
+    test -x '$ROOT/tests/boot_passphrase_test.sh' && grep -qx '# simurvan:lane arch' '$ROOT/tests/boot_passphrase_test.sh'"
 check "the screen is Zafaran night, rgb(26, 29, 36)" bash -c "
     grep -qx 'Window.SetBackgroundTopColor(0.102, 0.114, 0.141);' '$PLY/simurvan.script' &&
     grep -qx 'Window.SetBackgroundBottomColor(0.102, 0.114, 0.141);' '$PLY/simurvan.script'"

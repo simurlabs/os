@@ -82,7 +82,7 @@ ok("only the owner's signals count (from_owner, the owner set by each scan)", "h
 # owner changes are forwarded, so it never overwrites a newer owner.
 ok("the first scan is queued before any owner change is forwarded", 0 <= run.find("tx.send(Work::Scan(now))") < run.find("for change in owners {"))
 ok("an answer, a mount retry and an unlock retry go only to the drive meant (same_drive)", "if !same_drive(&block, read_block(conn, &path).as_ref())" in rs and rs.count("let still = || same_drive(block, read_block(conn, path).as_ref());") == 2)
-ok("CI runs this test", "bash tests/drives_test.sh" in rd(".github/workflows/ci.yml"))
+ok("CI runs this test (a host file of tests/run)", "\n# simurvan:lane " not in rd("tests/drives_test.sh"))
 
 # ADR 0318: the card a locked drive asks on.
 card = rd("shell/bar/DriveAsk.qml")

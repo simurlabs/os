@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:exclusive
 # The terminal (ADR 0219): the shell's history search on Up and Down, the
 # prompt, the terminal's look, and the terminal and Files keys starting in
 # the folder in front. Runs bash in a pseudo-terminal with Simurvan's

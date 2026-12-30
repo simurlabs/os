@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # iso/limine-iso.sh (ADR 0021, amendment of 2026-12-01): Limine in place of
 # systemd-boot in a stand-in for mkarchiso's ISO tree and ESP image, with
 # its hash chain (ADR 0147): every file the config names pinned by its

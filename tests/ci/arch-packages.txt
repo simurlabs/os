@@ -1,0 +1,19 @@
+# Every package the Arch tests need (tests/run --lane arch: the package,
+# the signed repository, Quickshell, the live shell
+# checks), installed in one transaction by ci.yml's Arch jobs. A test that
+# needs another package adds it here.
+base-devel rust git lua python libisoburn syslinux libarchive gnupg mtools dosfstools jq pacman-contrib
+btrfs-progs
+libdrm pkgconf aquamarine hyprutils pixman mesa
+patch curl pam
+nodejs xkeyboard-config
+neovim neovim-lspconfig tree-sitter-bash tree-sitter-javascript tree-sitter-python tree-sitter-rust lua-language-server fzf ripgrep fd gcc util-linux
+meson sassc glib2-devel adwaita-icon-theme gsettings-desktop-schemas
+fontconfig ttf-dejavu
+sway grim quickshell qt6-svg qt6-wayland inter-font ttf-jetbrains-mono
+strace dbus
+qt6-declarative qt6-shadertools
+networkmanager
+plymouth gtk3 xorg-server-xvfb xdotool imagemagick python-pillow
+ffmpeg
+gtk4 python-gobject adw-gtk-theme libadwaita xdg-desktop-portal xdg-desktop-portal-gtk xorg-xauth bat btop lazygit mpv imv lazydocker qt6ct python-pyqt6 python-jsonschema python-jinja python-yaml

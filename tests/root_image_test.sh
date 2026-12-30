@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # ADR 0087 (S1 of ADR 0086): the block image of the new system is built
 # the same every time from the same packages, laid out as the install's
 # btrfs is, and holds the tree it was made from.

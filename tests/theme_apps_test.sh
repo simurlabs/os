@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # ADR 0237: all supported apps follow the theme. With the real simurvan binary
 # (SIMURVAN_BIN) and the real apps, for all ten themes:
 #   - GTK 4's and GTK 3's files load in GTK's own CSS parsers without an

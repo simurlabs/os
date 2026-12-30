@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # ADR 0354: theme.json v1 through the real simurvan binary (SIMURVAN_BIN),
 # in a throwaway home:
 #   - `theme check` reads a theme.json (by path and by name) and names the

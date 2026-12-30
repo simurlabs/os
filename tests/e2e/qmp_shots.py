@@ -168,6 +168,26 @@ def connect(path: str, wait: float = 60.0) -> socket.socket:
             time.sleep(0.2)
 
 
+# The helper's clock. QMP_CLOCK=virtual (tests/qmp_shots_test.sh only, with
+# a stand-in monitor that answers at once) makes time move only by the
+# helper's own waits, never by the machine: a screen's time is then what the
+# loop asked for, not how long a busy runner took to get to it (the handoff
+# verdicts judge gaps of 0.75 s, which a runner running tests side by side
+# can stretch). connect() waits on the real clock: the socket appears when it
+# appears.
+if os.environ.get("QMP_CLOCK") == "virtual":
+    _virtual = [0.0]
+
+    def clock() -> float:
+        return _virtual[0]
+
+    def pause(seconds: float) -> None:
+        _virtual[0] += seconds
+else:
+    clock = time.time
+    pause = time.sleep
+
+
 def main() -> int:
     if len(sys.argv) not in (4, 5, 6, 8):
         print(__doc__, file=sys.stderr)
@@ -203,7 +223,7 @@ def main() -> int:
     try:
         f.readline()  # greeting
         call({"execute": "qmp_capabilities"})
-        last, n, t0 = None, 0, time.time()
+        last, n, t0 = None, 0, clock()
         tmp = os.path.join(out, f".{prefix}.tmp.png")
         typed = False
         done_lines = 0
@@ -257,7 +277,7 @@ def main() -> int:
                     elif l.startswith("E2E-KEYS "):
                         for chord in keys_of(l[len("E2E-KEYS ") :], layout):
                             call({"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": k} for k in chord]}})
-                            time.sleep(0.08)
+                            pause(0.08)
                     else:
                         name = "".join(c for c in l[len("E2E-SHOT ") :] if c.isalnum() or c in "-_")
                         r = call({"execute": "screendump", "arguments": {"filename": os.path.join(out, name + ".png"), "format": "png"}})
@@ -271,11 +291,11 @@ def main() -> int:
                         seen = bool(once_marker) and once_marker.encode() in lf.read()
                 except OSError:
                     seen = False
-                if seen or time.time() - t0 >= once_after:
-                    time.sleep(2)  # let the menu draw
+                if seen or clock() - t0 >= once_after:
+                    pause(2)  # let the menu draw
                     for chord in keys_of(once, layout):
                         call({"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": k} for k in chord]}})
-                        time.sleep(0.08)
+                        pause(0.08)
                     once = None
             # Looked at on every turn, not only when a key is due: the runner
             # waits for the ack, and the keys before it are all sent.
@@ -284,7 +304,7 @@ def main() -> int:
                 with open(repeat_stop_file + ".ack", "w", encoding="ascii") as ack:
                     ack.write("stopped\n")
                 repeat_acked = True
-            if repeat is not None and log_path and time.time() - t0 >= repeat_next:
+            if repeat is not None and log_path and clock() - t0 >= repeat_next:
                 try:
                     with open(log_path, "rb") as lf:
                         stop = bool(repeat_stop) and repeat_stop.encode() in lf.read()
@@ -295,7 +315,7 @@ def main() -> int:
                 else:
                     for chord in keys_of(repeat + "{ret}", layout):
                         call({"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": k} for k in chord]}})
-                        time.sleep(0.08)
+                        pause(0.08)
                     repeat_next += repeat_every
             if typing and not typed:
                 log, marker, text = typing
@@ -308,21 +328,21 @@ def main() -> int:
                     if watcher is not None:
                         # The line that asked for the password is written
                         # before the wait and the keys, at its own time.
-                        watcher.take_marks(time.time() - t0)
-                    time.sleep(2)  # let the field take focus
+                        watcher.take_marks(clock() - t0)
+                    pause(2)  # let the field take focus
                     for chord in keys_of(text + "{ret}", layout):
                         call({"execute": "send-key", "arguments": {"keys": [{"type": "qcode", "data": k} for k in chord]}})
-                        time.sleep(0.08)
+                        pause(0.08)
                     typed = True
                     if watcher is not None:
                         # ADR 0041: from here to the desktop is the
                         # second span of the handoff.
-                        watcher.note("typed", time.time() - t0)
+                        watcher.note("typed", clock() - t0)
             watching = watcher is not None and not watcher.done
             if watching:
-                watcher.tick(call, time.time() - t0)
+                watcher.tick(call, clock() - t0)
                 watching = not watcher.done
-            now = time.time()
+            now = clock()
             if n >= MAX_FRAMES:
                 if (not typing or typed) and not watching:
                     break
@@ -342,10 +362,10 @@ def main() -> int:
                     h = hashlib.sha256(data).hexdigest()
                     if h != last:
                         n += 1
-                        name = f"{prefix}-{n:03d}-{int(time.time() - t0):04d}s.png"
+                        name = f"{prefix}-{n:03d}-{int(clock() - t0):04d}s.png"
                         os.replace(tmp, os.path.join(out, name))
                         last = h
-            time.sleep(min(interval, watcher.every) if watching else interval)
+            pause(min(interval, watcher.every) if watching else interval)
     except (EOFError, OSError, ValueError):
         pass
     if watcher is not None:

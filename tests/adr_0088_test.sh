@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane root arch
 # ADR 0088 (S1b of ADR 0086): step 7 writes the block image to the disk as
 # it is, makes it the machine's own and grows it to the partition; the ISO
 # carries the image only where it fits; the ADR claims no install time.

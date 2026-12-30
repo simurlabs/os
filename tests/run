@@ -1,0 +1,308 @@
+#!/usr/bin/env bash
+# The one runner for the shell tests (ADR 0382). It finds every
+# tests/*_test.sh itself, so there is no list to keep, and runs the files
+# side by side in a pool sized to the machine, the longest first.
+#
+#   tests/run                         every host file, here, side by side
+#   tests/run --changed               only the files that relate to what
+#                                     changed since origin/main (all when unsure)
+#   tests/run --only 'shell_*'        files whose names match a glob
+#   tests/run --lane arch --shard 2/4 what one CI job runs
+#   tests/run --list ...              print the files chosen, run nothing
+#
+# Lanes say where a file can run: host (the default: no root, no binary, an
+# ordinary Linux), root (as root on a host with loop devices), arch (the
+# Arch container, as root, with the binary built and the packages of
+# tests/ci/arch-packages.txt), and workflow (run by a step of another
+# workflow, never by this runner). A
+# file names its lanes on a line of its own near the top:
+#
+#   # simurvan:lane arch
+#
+# and with no such line it is a host file. A file that measures time, or
+# holds a resource another file wants, runs alone after the pool:
+#
+#   # simurvan:exclusive
+#
+# Groups: fast (everything not exclusive), exclusive, all (the default).
+# Shards split the chosen files N ways by their recorded run time
+# (tests/durations.tsv; a file not in it is weighed by its size), each file
+# to the lightest shard, so every shard ends at about the same time. A file
+# in the pool counts its time over --jobs, one that runs alone its whole
+# time, so give every shard of a lane the same --jobs.
+#
+# Each file's output goes to a log of its own in a fresh directory. Only
+# the logs of failing files are printed, then the files with skipped
+# checks, the ten slowest and the verdict. A file that fails does not stop
+# the others. Exit status: 0 when every file passed, 1 when any failed,
+# 2 for a wrong argument. SIMURVAN_TEST_FILE_TIMEOUT (seconds, 1200) stops
+# a file that runs too long.
+set -euo pipefail
+
+ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+LANES="host root arch workflow"
+
+usage() {
+    cat >&2 <<'EOF'
+usage: tests/run [--lane LANE] [--group fast|exclusive|all] [--shard K/N]
+                 [--only GLOB]... [--changed [BASE]] [--jobs N] [--list]
+       tests/run --lanes-of FILE...
+EOF
+    exit 2
+}
+
+LANE=host GROUP=all SHARD="" JOBS=${SIMURVAN_TEST_JOBS:-} LIST=0 CHANGED="" ONLY=()
+# The longest one file may run before it is stopped and counted failed. CI
+# sets it well under its job's own limit, so a hung file is stopped, its log
+# printed and the rest finished before the job is cancelled.
+TIMEOUT=${SIMURVAN_TEST_FILE_TIMEOUT:-1200}
+LANES_OF=()
+while (($#)); do
+    case $1 in
+        --lane) (($# >= 2)) || usage; LANE=$2; shift ;;
+        --lane=*) LANE=${1#*=} ;;
+        --group) (($# >= 2)) || usage; GROUP=$2; shift ;;
+        --group=*) GROUP=${1#*=} ;;
+        --shard) (($# >= 2)) || usage; SHARD=$2; shift ;;
+        --shard=*) SHARD=${1#*=} ;;
+        --jobs) (($# >= 2)) || usage; JOBS=$2; shift ;;
+        --jobs=*) JOBS=${1#*=} ;;
+        --only) (($# >= 2)) || usage; ONLY+=("$2"); shift ;;
+        --only=*) ONLY+=("${1#*=}") ;;
+        --changed)
+            CHANGED=origin/main
+            if (($# >= 2)) && [[ $2 != -* ]]; then CHANGED=$2; shift; fi
+            ;;
+        --changed=*) CHANGED=${1#*=} ;;
+        --list) LIST=1 ;;
+        --lanes-of) shift; LANES_OF=("$@"); break ;;
+        -h | --help) usage ;;
+        *) echo "tests/run: unknown argument: $1" >&2; usage ;;
+    esac
+    shift
+done
+
+# Each file's lanes (host when it names none) and whether it runs alone,
+# read from its first 40 lines, every file in one pass.
+declare -A LANE_OF=() ALONE=()
+read_markers() {
+    local f l x
+    while IFS='|' read -r f l x; do
+        LANE_OF[$f]=${l:-host}
+        if [[ $x == 1 ]]; then ALONE[$f]=1; fi
+    done < <(awk '
+        FNR == 1 { if (NR > 1) print name "|" lane "|" alone; name = FILENAME; lane = ""; alone = 0 }
+        FNR <= 40 && /^# simurvan:lane[ \t]+/ && lane == "" { lane = $0; sub(/^# simurvan:lane[ \t]+/, "", lane) }
+        FNR <= 40 && $0 == "# simurvan:exclusive" { alone = 1 }
+        END { if (NR > 0) print name "|" lane "|" alone }' "$@")
+}
+lanes_of() { printf '%s\n' "${LANE_OF[$1]:-host}"; }
+is_exclusive() { [[ -n ${ALONE[$1]:-} ]]; }
+
+if ((${#LANES_OF[@]})); then
+    read_markers "${LANES_OF[@]}"
+    for f in "${LANES_OF[@]}"; do printf '%s: %s\n' "$f" "$(lanes_of "$f")"; done
+    exit 0
+fi
+
+[[ " $LANES " == *" $LANE "* ]] || { echo "tests/run: unknown lane '$LANE' (one of: $LANES)" >&2; exit 2; }
+case $GROUP in fast | exclusive | all) ;; *) echo "tests/run: unknown group '$GROUP'" >&2; exit 2 ;; esac
+SHARD_K=1 SHARD_N=1
+if [[ -n $SHARD ]]; then
+    if ! [[ $SHARD =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || ((BASH_REMATCH[1] > BASH_REMATCH[2])); then
+        echo "tests/run: --shard wants K/N with 1 <= K <= N, not '$SHARD'" >&2
+        exit 2
+    fi
+    SHARD_K=${BASH_REMATCH[1]} SHARD_N=${BASH_REMATCH[2]}
+fi
+if [[ -z $JOBS ]]; then JOBS=$(nproc 2>/dev/null || echo 2); fi
+[[ $JOBS =~ ^[1-9][0-9]*$ ]] || { echo "tests/run: --jobs wants a number, not '$JOBS'" >&2; exit 2; }
+[[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "tests/run: SIMURVAN_TEST_FILE_TIMEOUT wants seconds, not '$TIMEOUT'" >&2; exit 2; }
+
+cd "$ROOT"
+shopt -s nullglob
+all=(tests/*_test.sh)
+shopt -u nullglob
+((${#all[@]})) || { echo "tests/run: no tests/*_test.sh" >&2; exit 1; }
+read_markers "${all[@]}"
+
+# --changed: the files that relate to what changed. A test file changed is
+# chosen; any other path chooses the files that name it (its path, its
+# file name or its folder). A path no file names, or a change to the
+# runner and its helpers, runs everything: unsure means all.
+changed_select() {
+    local base=$1 paths p hit name dir
+    if ! paths=$( { git diff --name-only "$base"...HEAD && git diff --name-only HEAD && git ls-files --others --exclude-standard; } 2>/dev/null | sort -u); then
+        echo "tests/run: cannot diff against $base; running everything" >&2
+        printf '%s\n' "${all[@]}"; return
+    fi
+    [[ -n $paths ]] || return 0
+    local -A pick=()
+    while IFS= read -r p; do
+        [[ -n $p ]] || continue
+        if [[ $p == tests/*_test.sh ]]; then
+            [[ -f $p ]] && pick[$p]=1
+            continue
+        fi
+        case $p in
+            tests/run | tests/durations.tsv | tests/ci/* | .github/workflows/ci.yml)
+                printf '%s\n' "${all[@]}"; return ;;
+        esac
+        name=${p##*/} dir=${p%/*}
+        hit=$(grep -lF -e "$p" -- "${all[@]}" || true)
+        if [[ -z $hit && ${#name} -ge 6 ]]; then hit=$(grep -lwF -e "$name" -- "${all[@]}" || true); fi
+        if [[ -z $hit && $dir != "$p" && $dir == */* ]]; then hit=$(grep -lF -e "$dir/" -- "${all[@]}" || true); fi
+        if [[ -z $hit ]]; then
+            echo "tests/run: no test names $p; running everything" >&2
+            printf '%s\n' "${all[@]}"; return
+        fi
+        while IFS= read -r f; do pick[$f]=1; done <<<"$hit"
+    done <<<"$paths"
+    ((${#pick[@]})) && printf '%s\n' "${!pick[@]}" | sort
+    return 0
+}
+
+candidates=("${all[@]}")
+if [[ -n $CHANGED ]]; then
+    mapfile -t candidates < <(changed_select "$CHANGED")
+fi
+
+chosen=()
+for f in ${candidates[@]+"${candidates[@]}"}; do
+    [[ " $(lanes_of "$f") " == *" $LANE "* ]] || continue
+    if is_exclusive "$f"; then [[ $GROUP != fast ]] || continue; else [[ $GROUP != exclusive ]] || continue; fi
+    if ((${#ONLY[@]})); then
+        ok=0
+        for g in "${ONLY[@]}"; do
+            # shellcheck disable=SC2053 # a glob, on purpose
+            [[ $f == $g || ${f#tests/} == $g ]] && ok=1
+        done
+        ((ok)) || continue
+    fi
+    chosen+=("$f")
+done
+
+# Weight: seconds from tests/durations.tsv, else one second a 4 KiB.
+declare -A weight=()
+if [[ -f tests/durations.tsv ]]; then
+    while IFS=$'\t' read -r f s; do
+        [[ $f == tests/* && $s =~ ^[0-9]+$ ]] && weight[$f]=$s
+    done <tests/durations.tsv
+fi
+weigh() { local w=${weight[$1]:-}; [[ -n $w ]] || w=$(($(stat -c %s -- "$1") / 4096 + 1)); printf '%s' "$w"; }
+
+# Heaviest first; ties by name, so every machine orders them the same.
+by_weight() {
+    local f
+    for f in "$@"; do printf '%s\t%s\n' "$(weigh "$f")" "$f"; done | sort -t$'\t' -k1,1rn -k2,2 | cut -f2
+}
+
+# The shard: each file, heaviest first, to the shard with the least so far.
+if ((SHARD_N > 1 && ${#chosen[@]})); then
+    declare -a load=()
+    for ((i = 1; i <= SHARD_N; i++)); do load[i]=0; done
+    mine=()
+    while IFS= read -r f; do
+        best=1
+        for ((i = 2; i <= SHARD_N; i++)); do ((load[i] < load[best])) && best=$i; done
+        # A file in the pool shares the machine with JOBS-1 others; one that
+        # runs alone has it to itself, so it costs its whole time.
+        w=$(weigh "$f")
+        if ! is_exclusive "$f"; then w=$(((w + JOBS - 1) / JOBS)); fi
+        load[best]=$((load[best] + w))
+        ((best == SHARD_K)) && mine+=("$f")
+    done < <(by_weight "${chosen[@]}")
+    chosen=(${mine[@]+"${mine[@]}"})
+fi
+
+pool=() alone=()
+if ((${#chosen[@]})); then
+    while IFS= read -r f; do
+        if is_exclusive "$f"; then alone+=("$f"); else pool+=("$f"); fi
+    done < <(by_weight "${chosen[@]}")
+fi
+
+desc="lane=$LANE group=$GROUP${SHARD:+ shard=$SHARD}${CHANGED:+ changed-since=$CHANGED}"
+if ((LIST)); then
+    for f in ${pool[@]+"${pool[@]}"} ${alone[@]+"${alone[@]}"}; do printf '%s\n' "$f"; done
+    exit 0
+fi
+total=$((${#pool[@]} + ${#alone[@]}))
+if ((total == 0)); then
+    echo "tests/run: no test files for $desc"
+    exit 0
+fi
+
+WORK=$(mktemp -d -t simurvan-tests.XXXXXX)
+export WORK ROOT TIMEOUT
+echo "tests/run: $total files ($desc), ${#pool[@]} in a pool of $JOBS, ${#alone[@]} alone after; logs in $WORK"
+
+run_one() {
+    local f=$1 n start end rc=0
+    n=$(basename "$f" .sh)
+    start=$(date +%s%N)
+    # A file that hangs is stopped, and counts as failed.
+    timeout --kill-after=5 "$TIMEOUT" bash "$ROOT/$f" </dev/null >"$WORK/$n.log" 2>&1 || rc=$?
+    end=$(date +%s%N)
+    ((rc == 124 || rc == 137)) && printf '\ntests/run: stopped after %ss\n' "$TIMEOUT" >>"$WORK/$n.log"
+    echo "$rc" >"$WORK/$n.rc"
+    echo $(((end - start) / 1000000)) >"$WORK/$n.ms"
+    if ((rc == 0)); then printf '  ok    %s\n' "$f"; else printf '  FAIL  %s (exit %s)\n' "$f" "$rc"; fi
+}
+export -f run_one
+
+t0=$(date +%s)
+if ((${#pool[@]})); then
+    # shellcheck disable=SC2016 # $1 is the child's
+    printf '%s\0' "${pool[@]}" | xargs -0 -n 1 -P "$JOBS" bash -c 'run_one "$1"' _ || true
+fi
+for f in ${alone[@]+"${alone[@]}"}; do run_one "$f"; done
+wall=$(($(date +%s) - t0))
+
+failed=() skipped=() rows=()
+for f in ${pool[@]+"${pool[@]}"} ${alone[@]+"${alone[@]}"}; do
+    n=$(basename "$f" .sh)
+    rc=$(cat "$WORK/$n.rc" 2>/dev/null || echo 255)
+    ((rc == 0)) || failed+=("$f")
+    grep -qE '^(SKIP|skip)\b|# SKIP' "$WORK/$n.log" 2>/dev/null && skipped+=("$f")
+    rows+=("$(cat "$WORK/$n.ms" 2>/dev/null || echo 0) $f")
+done
+
+# A failed file's log is printed whole, with GitHub's workflow commands off
+# around it, so its ::warning lines are not counted twice (they are replayed
+# below) and nothing in it can act as a command.
+stop=simurvan-tests-$RANDOM$RANDOM
+for f in ${failed[@]+"${failed[@]}"}; do
+    n=$(basename "$f" .sh)
+    printf '\n==> %s (exit %s) <==\n' "$f" "$(cat "$WORK/$n.rc")"
+    printf '::stop-commands::%s\n' "$stop"
+    cat "$WORK/$n.log"
+    printf '::%s::\n' "$stop"
+done
+
+if ((${#skipped[@]})); then
+    printf '\nSkipped checks in %d of %d files:\n' "${#skipped[@]}" "$total"
+    printf '  %s\n' "${skipped[@]}"
+fi
+printf '\nSlowest files:\n'
+printf '%s\n' "${rows[@]}" | sort -rn | awk 'NR <= 10 { printf "  %7.1fs  %s\n", $1 / 1000, $2 }'
+
+# GitHub's annotations (::warning, ::notice, ::error) from every file's log,
+# passing or not, so a file that passes with a warning still shows it on the
+# pull request (Greptile on #467: shell_live_speed_test.sh's speed warning).
+replay_annotations() {
+    local f n
+    for f in ${pool[@]+"${pool[@]}"} ${alone[@]+"${alone[@]}"}; do
+        n=$(basename "$f" .sh)
+        grep -E '^::(warning|notice|error)( [^:]*)?::' "$WORK/$n.log" 2>/dev/null || true
+    done
+}
+
+if ((${#failed[@]})); then
+    printf '\n%d of %d files failed in %ss (%s):\n' "${#failed[@]}" "$total" "$wall" "$desc" >&2
+    for f in "${failed[@]}"; do printf '  %s  (log: %s/%s.log)\n' "$f" "$WORK" "$(basename "$f" .sh)" >&2; done
+    replay_annotations
+    exit 1
+fi
+printf '\nAll %d files passed in %ss (%s); logs in %s\n' "$total" "$wall" "$desc" "$WORK"
+replay_annotations

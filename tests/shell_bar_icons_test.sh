@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # The bar's end icons are one size (ADR 0284): Saman, 2026-12-23, "all of
 # them exactly the same size and in step". The shell's own icons (Wi-Fi,
 # sound, Bluetooth, battery) were drawn at 20 and the line icons at 16, the

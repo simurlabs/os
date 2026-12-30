@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # The login screen's password field as a row of dots (ADR 0179,
 # shell/greeter/Hairline.qml) drawn by Qt itself: qmltestrunner on the
 # offscreen platform with Qt Quick's software renderer (no compositor, no

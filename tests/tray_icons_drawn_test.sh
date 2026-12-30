@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # ADR 0376, drawn: the real TrayIcon under Qt's qmltestrunner (offscreen),
 # with small stand-ins for Quickshell, on the software renderer and the
 # default one, the frame grabbed. A white one-colour icon (as Telegram's)

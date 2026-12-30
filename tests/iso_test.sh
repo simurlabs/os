@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane host arch
 # Tests for the ISO scripts that run anywhere (no Arch, no root needed).
 set -uo pipefail
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # ADR 0351: after an update no Quickshell or Hyprland error shows. Before
 # the transaction every desktop stops reloading by itself and hides config
 # errors; after it each desktop reads its config once (not one whose

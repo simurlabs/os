@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane host arch
 # shellcheck disable=SC2016  # literal $ in the stand-ins and the node script
 # ADR 0357: themes finished end to end.
 #   1. The lock's guard (bin/lock, stand-ins for hyprlock and simurvan):
@@ -347,8 +348,8 @@ else
 fi
 
 # ---- 4. The wiring ------------------------------------------------------
-check "CI runs this test with ffmpeg" \
-    grep -qE 'pacman -S .*ffmpeg.*theme_finish_test\.sh' "$ROOT/.github/workflows/ci.yml"
+check "CI runs this test with ffmpeg (an Arch file; ffmpeg in the Arch jobs' packages)" bash -c \
+    '[[ $(bash "$1/tests/run" --lanes-of tests/theme_finish_test.sh) == *arch* ]] && grep -qw ffmpeg "$1/tests/ci/arch-packages.txt"' _ "$ROOT"
 check "the package names ffmpeg" grep -qE "^optdepends=\(.*'ffmpeg: " "$ROOT/packaging/simurvan/PKGBUILD"
 
 printf 'theme finish: %d passed, %d failed, %d skipped\n' "$PASS" "$FAIL" "$SKIP"

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # ADR 0350: a panel slider's knob fits inside its row's light. The real
 # VolumeRow (Sound and Display: volume, microphone, apps, brightness) is
 # laid out by Qt's own qmltestrunner on the offscreen platform; at both

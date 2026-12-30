@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane host arch
 # ADR 0349: the Bluetooth panel searches on its own while it is open.
 #  - Nearby rows are an icon and a name; a click connects (pairs first);
 #  - while it searches, one plain "Searching…" line; no hints, no count of

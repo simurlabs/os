@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # ADR 0304: a Wi-Fi row stays armed when the rows are made again. Under Qt
 # itself (qmltestrunner, offscreen): the real WifiRow, its real components
 # and WifiRows.js, wired as WifiPage wires them (the same lines, checked

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # The Keys sheet builds the rows in view (ADR 0315), under Qt itself
 # (qmltestrunner, offscreen, software renderer), on the sheet's own list
 # (shell/components/NearColumns.qml) with the sheet's own places

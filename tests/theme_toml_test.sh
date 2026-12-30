@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # ADR 0381: theme.toml through the real simurvan binary (SIMURVAN_BIN), in
 # a throwaway home:
 #   - a name and three seeds are a whole theme: `theme check` passes it and

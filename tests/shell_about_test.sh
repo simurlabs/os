@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # shellcheck disable=SC2016  # the QML below is written with literal $
 # The About room (ADR 0257), in two parts.
 #

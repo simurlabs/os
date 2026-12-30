@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:exclusive
 # shellcheck disable=SC2016  # literal $ in the bash -c checks, node and python
 # The Simurvan menu's speed budget (ADR 0245), in three parts.
 #
@@ -33,6 +34,9 @@
 #   tests/menu_perf_test.sh [SIMURVAN_BINARY]
 #
 # MENU_PERF_RECORD=1 writes the measured numbers as the new baseline.
+# MENU_PERF_TIMED=0 leaves out the timed search (2.): a caller that gates
+# on counts and orders alone (shell_live_test.sh, which runs beside other
+# files) must not fail on a busy machine's times.
 set -uo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -242,23 +246,39 @@ check "ADR 0313 (Greptile): the menu and Wi-Fi use the same rule" bash -c 'grep 
 check "ADR 0313 (Greptile): every panel says its tail" grep -qF 'read -r n p50 p95 < <(opens_stats "$work/opens-page-$page")' "$ROOT/tests/menu_perf_test.sh"
 check "ADR 0313: the live check reads the panels from the shell's own list (Ui.pages, one line)" bash -c '[[ $(sed -n "s/.*readonly property var pages: \\[\\(.*\\)\\]\$/\\1/p" "$1" | tr "," "\\n" | tr -d "\" " | grep -c .) -ge 16 ]]' _ "$ROOT/shell/services/Ui.qml"
 check "ADR 0313: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0313-every-panel-opens-within-the-budget.md" ]] && grep -qF "0313-every-panel-opens-within-the-budget.md" "$1/docs/adr/README.md"' _ "$ROOT"
-check "ADR 0312: CI counts the programs 50 opens start, in a step that fails on a pull request too" bash -c 'grep -B1 -F "pacman -S --noconfirm --needed strace && MENU_PERF_EXEC=1 bash tests/menu_perf_test.sh target/debug/simurvan" "$1" | grep -qF "name: The menu starts no program on open"' _ "$ROOT/.github/workflows/ci.yml"
+check "ADR 0312: CI counts the programs 50 opens start, in shell_live_test.sh, which fails a pull request too" grep -qF 'env MENU_PERF_EXEC=1 MENU_PERF_TIMED=0 bash "$ROOT/tests/menu_perf_test.sh" "$BIN"' "$ROOT/tests/shell_live_test.sh"
+# shell_live_test.sh counts, it does not time: it runs beside other files,
+# and its menu_perf run timed the search against the baseline too, which a
+# busy runner failed (CI test (arch-5), 2026-12-31). Times are gated only
+# here, alone (# simurvan:exclusive), and warned in shell_live_speed_test.sh.
+# The check runs this file again, its static parts alone: never the live
+# shell or the traced runs a caller asked of this run (Greptile on #467:
+# inherited MENU_PERF_LIVE/EXEC ran them twice), and only from the static
+# run itself.
+static_run() { MENU_PERF_INNER=1 MENU_PERF_TIMED=0 MENU_PERF_LIVE=0 MENU_PERF_EXEC=0 bash "$ROOT/tests/menu_perf_test.sh" 2>&1; }
+if [[ -z ${MENU_PERF_INNER:-} && ${MENU_PERF_LIVE:-0} != 1 && ${MENU_PERF_EXEC:-0} != 1 ]]; then
+    check "MENU_PERF_TIMED=0 times nothing: no search p95, no baseline" bash -c '
+! grep -qE "search p95|search: \{" <<<"$1" && grep -q "the timed search is left out" <<<"$1"' _ "$(static_run)"
+    stub=$(mktemp -d)
+    printf '#!/bin/sh\ntouch "%s/ran"\nexit 1\n' "$stub" >"$stub/simurvan" && chmod +x "$stub/simurvan"
+    inner=$(MENU_PERF_LIVE=1 MENU_PERF_EXEC=1 SIMURVAN_BIN=$stub/simurvan static_run)
+    check "... and starts no shell, even when its caller asked this run for the live ones" bash -c '
+[[ ! -e $1/ran ]] && ! grep -qE "^missing: |theme render failed|sway did not start" <<<"$2"' _ "$stub" "$inner"
+    rm -rf -- "$stub"
+fi
 check "ADR 0312: the record is written and indexed" bash -c '[[ -f "$1/docs/adr/0312-the-menu-starts-no-program-on-open.md" ]] && grep -qF "0312-the-menu-starts-no-program-on-open.md" "$1/docs/adr/README.md"' _ "$ROOT"
 # The speed step (ADR 0265; the bar's start beside it since ADR 0333):
-# node is installed before the timed search runs, in the same step.
-check "CI's live run has node for the timed search" python3 - "$ROOT/.github/workflows/ci.yml" <<'PY'
-import re, sys
-ci = open(sys.argv[1]).read()
-step = [st for st in re.split(r"\n      - ", ci) if "id: speed" in st]
-assert len(step) == 1, len(step)
-st = step[0]
-node = st.find("pacman -S --noconfirm --needed nodejs")
-menu = st.find("MENU_PERF_LIVE=1 bash tests/menu_perf_test.sh target/debug/simurvan")
-assert 0 <= node < menu, (node, menu)
-PY
+# node is installed (tests/ci/arch-packages.txt) where the timed search runs:
+# shell_live_speed_test.sh, an Arch file.
+check "CI's live run has node for the timed search" bash -c '
+grep -qw nodejs "$1/tests/ci/arch-packages.txt" &&
+[[ $(bash "$1/tests/run" --lanes-of tests/shell_live_speed_test.sh) == *arch* ]] &&
+grep -qF "MENU_PERF_LIVE=1 bash \"\$ROOT/tests/menu_perf_test.sh\" \"\$BIN\"" "$1/tests/shell_live_speed_test.sh"' _ "$ROOT"
 
 # ---- 2. The search, timed
-if command -v node >/dev/null; then
+if [[ ${MENU_PERF_TIMED:-1} == 0 ]]; then
+    echo "info: the timed search is left out (MENU_PERF_TIMED=0): counts and orders only"
+elif command -v node >/dev/null; then
     out=$(node - "$ROOT/shell/services/MenuText.js" "$BASE" "${MENU_PERF_RECORD:-0}" <<'JS'
 const fs = require("fs");
 const [file, basePath, record] = process.argv.slice(2);
@@ -330,7 +350,7 @@ check "the live p95 of 20 opens is the 19th, not the slowest" bash -c 'grep "^p9
 
 # ---- 3. The menu itself, in a headless compositor
 if [[ ${MENU_PERF_LIVE:-0} == 1 || ${MENU_PERF_EXEC:-0} == 1 ]]; then
-    BIN=${1:?MENU_PERF_LIVE and MENU_PERF_EXEC need the simurvan binary}
+    BIN=${SIMURVAN_BIN:-${1:?MENU_PERF_LIVE and MENU_PERF_EXEC need the simurvan binary (SIMURVAN_BIN)}}
     for t in sway grim qs; do command -v "$t" >/dev/null || { echo "missing: $t"; exit 1; }; done
     work=$(mktemp -d)
     export XDG_RUNTIME_DIR=$work/run HOME=$work/home XDG_STATE_HOME=$work/state

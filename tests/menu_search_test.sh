@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # The menu finds it in every language (ADR 0303).
 #
 # `simurvan menu keys` builds the search keys from the fixture apps

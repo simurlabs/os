@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane root
 # ADR 0175: an ISO kept as a file (Ventoy, every multiboot stick) is found
 # again after archiso's copytoram let its loop device go. On hardware
 # (release ISO v0.1.0-alpha.1, a Ventoy stick) the initramfs recorded
@@ -157,7 +158,7 @@ ok "and attaches it read-only, as the initramfs did" bash -c \
 ok "and proves its UUID as the initramfs did" bash -c \
     'grep -qF "blkid -p -o value -s UUID \"\$f\"" "$1" && grep -qF ".output(\"blkid\", &[\"-p\", \"-o\", \"value\", \"-s\", \"UUID\", dev])" "$2"' _ "$HOOK" "$MEDIUM"
 ok "its unit tests are there" bash -c 'grep -q "fn an_iso_files_loop_let_go_by_copytoram_is_attached_again_and_proved" "$1" && grep -q "fn an_iso_file_with_another_uuid_is_let_go_and_no_medium" "$1"' _ "$MEDIUM"
-ok "CI runs this test as root" grep -qx '      - run: sudo bash tests/adr_0175_test.sh' "$ROOT/.github/workflows/ci.yml"
+ok "CI runs this test as root (a root file of tests/run)" bash -c '[[ $(bash "$1/tests/run" --lanes-of tests/adr_0175_test.sh) == *root* ]]' _ "$ROOT"
 
 printf '%s passed, %s failed, %s skipped\n' "$PASS" "$FAIL" "$SKIP"
 [[ $FAIL -eq 0 ]]

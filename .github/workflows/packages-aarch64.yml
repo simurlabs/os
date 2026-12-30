@@ -31,7 +31,7 @@ on:
       - Cargo.lock
       - .github/workflows/packages-aarch64.yml
   workflow_run:
-    workflows: [CI]
+    workflows: [Tests]
     types: [completed]
     branches: [main]
   workflow_dispatch:

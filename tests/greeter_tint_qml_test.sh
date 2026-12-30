@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # ADR 0358: the login screen's tint, drawn by Qt itself (qmltestrunner on
 # the offscreen platform, at scale 1 and 2). The Simurgh is the real
 # Simurgh.qml with its SVG recoloured as text (Zafaran.js recolour), so:

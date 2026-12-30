@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
+# simurvan:exclusive
 # shellcheck disable=SC2016  # literal $ in the stand-ins and the inner bash -c lines
 # Build the simurvan package with makepkg, install it, and check it. Runs as
 # root on Arch Linux (CI: the archlinux container). Changes the machine:
@@ -274,9 +276,11 @@ else
     echo "skip: build-packages.sh with stand-ins (needs root or fakeroot)"
 fi
 # git honours safe.directory from the command's own environment (the
-# "command" scope, which git counts as protected configuration).
+# "command" scope, which git counts as protected configuration). Read with
+# no global or system file, so an entry another file or the checkout left
+# there cannot change what this sees.
 check "SH-M5: git reads safe.directory from GIT_CONFIG_* as protected (command) configuration" \
-    bash -c "[[ \$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=/x git config --show-scope --get-all safe.directory) == \$'command\t/x' ]]"
+    bash -c "[[ \$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0=/x git config --show-scope --get-all safe.directory) == \$'command\t/x' ]]"
 
 ((EUID == 0)) || { echo "run as root" >&2; exit 2; }
 out=$(mktemp -d)

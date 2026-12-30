@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# simurvan:lane arch
 # shellcheck disable=SC2016  # literal $ in the Lua
 # ADR 0242: what the GPU asks of the desktop. hypr/gpu.lua under Lua 5.4
 # with a stand-in for Hyprland's hl, on made-up sysfs trees (each card's
