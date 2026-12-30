@@ -115,10 +115,11 @@ ok("ADR 0373: an app's row shows its mark bare at 24 px, no tile behind it, in t
    and "color: row.chosen ? Theme.glassHover : Theme.raised" not in view)
 ok("ADR 0373: one light on the rows, and the row the pointer comes onto is the chosen one",
    "readonly property bool lit: row.chosen && (Ui.keysShown || itemMouse.containsMouse)" in view
-   and "enabled: itemMouse.containsMouse\n                                    function onRealMove() {\n                                        if (Ui.keysShown || root.sel === row.index)\n                                            return;\n                                        root.sel = row.index;" in view
+   and "enabled: itemMouse.containsMouse\n                                    function onRealMove() {\n                                        if (Ui.keysShown || root.sel === row.index)\n                                            return;" in view
    and "onContainsMouseChanged" not in view)
 ok("ADR 0373: when a row's button has the keys, the pointer's choice takes them along, so Enter acts on the lit row",
-   "root.sel = row.index;\n                                        // A row's button had the keys" in view and "root.backToRow();\n                                    }" in view)
+   "const onButton = root.Window.activeFocusItem?.isRowAction === true;\n                                        root.sel = row.index;" in view
+   and "root.backToRow();\n                                    }" not in view)
 # A wide mark is drawn boost times larger than a square one; its item is
 # as wide as that drawing, so the layer it is smoothed in never cuts it.
 boost = re.search(r"readonly property real boost: root\.boxW > root\.boxH \* 1\.25 \? ([0-9.]+) : 1", mark)

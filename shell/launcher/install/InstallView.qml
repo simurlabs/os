@@ -749,11 +749,16 @@ FocusScope {
                                     function onRealMove() {
                                         if (Ui.keysShown || root.sel === row.index)
                                             return;
+                                        // Only when a row's button has the
+                                        // keys now do they go to the chosen
+                                        // row's, so Enter acts on the row
+                                        // that is lit; the field or the
+                                        // menu's tabs keep them.
+                                        const onButton = root.Window.activeFocusItem?.isRowAction === true;
                                         root.sel = row.index;
-                                        // A row's button had the keys: they
-                                        // go to the chosen row's, so Enter
-                                        // acts on the row that is lit.
-                                        root.backToRow();
+                                        const it = onButton ? list.itemAtIndex(row.index) : null;
+                                        if (it && it.button)
+                                            it.button.forceActiveFocus();
                                     }
                                 }
                                 // The mark stands bare (ADR 0373): no tile
