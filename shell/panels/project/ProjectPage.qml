@@ -293,6 +293,12 @@ FocusScope {
         ScrollList {
             id: rowsList
             Layout.fillWidth: true
+            // ADR 0372: the list's glass stands on a row as wide as the
+            // list; room each side keeps its edges off the list's clip.
+            // The rows stay where they were.
+            Layout.leftMargin: -Theme.rowRoom
+            Layout.rightMargin: -Theme.rowRoom
+            bleed: Theme.rowRoom
             maxHeight: 5 * 50
             spacing: 2
             visible: root.list.length > 0
@@ -303,7 +309,7 @@ FocusScope {
                     required property var modelData
                     required property int index
                     readonly property bool on: !root.pathTyped && root.sel === index
-                    width: rowsList.width
+                    width: parent ? parent.width : 0
                     height: 48
                     radius: Theme.radiusSmall
                     // ADR 0299: the list's one glass answers the pointer.

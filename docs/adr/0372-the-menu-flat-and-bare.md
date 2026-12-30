@@ -49,3 +49,30 @@ pointer lit.
 - Nothing per frame was added: two property writes on a hover change.
 - `tests/shell_menu_bare_test.sh` holds the head, the bare icons, the one
   light and the pointer's cursor.
+
+## Note: every light a closed box (2026-12-30, Saman on a real screen)
+
+At 125 % the hover's side edges were missing: a row's light (`Feel`,
+`GlideGlass`) stands `Theme.rowBleed` out from the row, and the menu's
+pages (and the lists nested in pages and panels) gave it no room, so the
+clip cut its upright edges; the results highlight sat exactly on its
+list's clip, and the first live tile, fitted to the room's full width and
+centred on half a pixel, lost its left hairline.
+
+- Every list whose rows light leaves `Theme.rowRoom` (the bleed and a
+  pixel more) each side: the menu's page list by `bleed` alone, every
+  other list (Keyboard's languages, Bluetooth's nearby devices, the
+  notifications, Wi-Fi) by `bleed` with its sides pulled out as far, so
+  its rows stay where they were. The light keeps its exact shape, so the
+  slider's fit inside it (ADR 0350) is unchanged.
+- The results highlight is drawn a pixel inside its row.
+- The live tiles fit with 2 px to spare each side, on a whole pixel.
+- With reduced motion the list's glass is simply shown (an opacity
+  animator of no length left it unseen).
+
+`tests/shell_closed_edges_test.sh` checks every lit list in the tree and
+runs the tiles' fit over every room from 500 to 1400 px;
+`tests/closed_edges_drawn_test.sh` lays the real list, rows and glass
+out under Qt in a clip on a fractional pixel, grabs the frame with the
+glass's edge drawn opaque and requires all four edges, and both sides
+missing without the room.
