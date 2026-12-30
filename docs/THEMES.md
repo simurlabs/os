@@ -291,8 +291,10 @@ The lock screen shows your theme's still frame, blurred and dimmed:
 the frame of its moving background (Night, Porcelain and Lapis), else its
 picture (a film's poster), else its colour. It is one file,
 `~/.local/state/simurvan/still.png`, made when the theme is applied and
-again before each lock when what it comes from changed;
-`simurvan theme still` makes it by hand and prints its path. While the
+again once each lock screen is up, when what it comes from changed, for
+the next lock (ADR 0379: the lock screen never waits for it, so a closed
+lid or Sleep is locked at once); `simurvan theme still` makes it by hand
+and prints its path. While the
 screen is locked the moving background stops.
 
 ### The login screen (ADR 0358)

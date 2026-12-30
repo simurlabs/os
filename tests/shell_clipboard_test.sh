@@ -205,7 +205,11 @@ n = open(sys.argv[1]).read()
 body = n[n.index("function copy(text) {"):]
 body = body[:body.index("\n    }\n")]
 code = "\n".join(l.split("//")[0] for l in body.split("\n"))
-assert 0 <= code.find("Clipboard.expectCode(text);") < code.find('Quickshell.execDetached(["wl-copy"'), "expectCode must run before the clipboard write"
+assert 0 <= code.find("Clipboard.expectCode(text);") < code.find("Clipboard.copy({"), "expectCode must run before the clipboard write"
+# ADR 0379 (review UI-22): the code reaches wl-copy on standard input,
+# through the Clipboard's own writer, never as an argument (/proc/<pid>/cmdline).
+assert "wl-copy" not in code, "a code must never be put on wl-copy's command line"
+assert 'Clipboard.copy({ type: "text", mime: "text/plain;charset=utf-8", text: String(text) });' in code
 c = open(sys.argv[2]).read()
 for need in ("const e = Logic.asCode(got, root.codesCopied, now);", "root.codesCopied = Logic.pendingAfter(root.codesCopied, got, now);", ".concat([{ text: String(text), at: now }]);"):
     assert need in c, need

@@ -1,12 +1,22 @@
 #!/usr/bin/env bash
 # The lock screen's fingerprint (ADR 0326).
 #
-#   lock-fingerprint ready         exit 0 when fprintd answers, within
-#                                  SIMURVAN_FPRINT_WAIT seconds (2), with a
-#                                  finger set for this person; lock (the
-#                                  guard) asks once before it starts the
-#                                  lock screen, and only then has hyprlock
-#                                  read a finger (SIMURVAN_LOCK_FINGERPRINT=1)
+#   lock-fingerprint ready         exit 0 when the last answer kept says a
+#                                  finger is set for this person; it reads
+#                                  a file and never asks fprintd, so the
+#                                  lock screen never waits on the reader
+#                                  (ADR 0379). lock (the guard) asks once
+#                                  before it starts the lock screen, and
+#                                  only then has hyprlock read a finger
+#                                  (SIMURVAN_LOCK_FINGERPRINT=1). No answer
+#                                  kept yet: no finger, this time
+#   lock-fingerprint refresh       ask fprintd, within SIMURVAN_FPRINT_WAIT
+#                                  seconds (2), and keep its answer in
+#                                  $XDG_RUNTIME_DIR/simurvan/fingerprint
+#                                  ("yes" or "no", written by rename): at
+#                                  login (bin/session), once each lock
+#                                  screen is up (lock), and when the
+#                                  Fingerprint room's list changes
 #   lock-fingerprint glyph         the glyph in the password field (U+E000
 #                                  of Simurvan Symbols) when this lock screen
 #                                  reads a finger and the font is there;
@@ -30,13 +40,32 @@ set -u
 
 GLYPH=$'\xee\x80\x80'
 WAIT=${SIMURVAN_FPRINT_WAIT:-2}
+RUN=${XDG_RUNTIME_DIR:-/run/user/$UID}/simurvan
+KEPT=$RUN/fingerprint
 
-ready() {
+# fprintd's answer now: a finger set for this person.
+asked() {
     local user=${USER:-} listed
     [[ -n $user ]] || user=$(id -un 2>/dev/null) || return 1
     # Its words count whatever its exit: a line naming a finger is a finger.
     listed=$(timeout "$WAIT" fprintd-list "$user" 2>/dev/null) || true
     grep -qE '^[[:space:]]*-[[:space:]]*#[0-9]+:[[:space:]]*[a-z]+(-[a-z]+)+[[:space:]]*$' <<<"$listed"
+}
+
+refresh() {
+    local word=no
+    asked && word=yes
+    [[ -d $RUN ]] || mkdir -m 700 -- "$RUN" 2>/dev/null || return 0
+    if ! { printf '%s\n' "$word" >"$KEPT.tmp.$$" && mv -f -- "$KEPT.tmp.$$" "$KEPT"; } 2>/dev/null; then
+        rm -f -- "$KEPT.tmp.$$"
+    fi
+    return 0
+}
+
+ready() {
+    local word=''
+    [[ -r $KEPT ]] && read -r word <"$KEPT"
+    [[ $word == yes ]]
 }
 
 glyph() {
@@ -77,10 +106,11 @@ line() {
 
 case ${1:-} in
     ready) ready ;;
+    refresh) refresh ;;
     glyph) glyph ;;
     line) line "${2:-}" "${3:-}" ;;
     *)
-        printf 'usage: lock-fingerprint ready|glyph|line PROMPT FAIL\n' >&2
+        printf 'usage: lock-fingerprint ready|refresh|glyph|line PROMPT FAIL\n' >&2
         exit 2
         ;;
 esac

@@ -329,11 +329,14 @@ Singleton {
     }
     // A code goes to the clipboard; the card says it is copied. The
     // clipboard's history keeps it as a secret (ADR 0334): masked, never
-    // written down, gone after a minute, as a code should be.
+    // written down, gone after a minute, as a code should be. It reaches
+    // wl-copy through standard input, as every copy of the Clipboard's
+    // does, never as an argument, which every account on the machine can
+    // read for as long as wl-copy serves it (ADR 0379).
     property string copied: ""
     function copy(text) {
         Clipboard.expectCode(text);
-        Quickshell.execDetached(["wl-copy", "--", text]);
+        Clipboard.copy({ type: "text", mime: "text/plain;charset=utf-8", text: String(text) });
         root.copied = text;
         copiedReset.restart();
     }
@@ -411,7 +414,10 @@ Singleton {
         interval: 800
         onTriggered: {
             if (!root.loaded) { restart(); return; }
-            Quickshell.execDetached(["mkdir", "-p", root.stateFile.replace(/\/[^\/]*$/, "")]);
+            // The folder for this person alone (0700), as the Clipboard's
+            // is (ADR 0379): the bodies of the last 100 messages are kept
+            // in it, and a home that others may enter shows them nothing.
+            Quickshell.execDetached(["sh", "-c", "mkdir -p \"$1\" && chmod 700 \"$1\"", "sh", root.stateFile.replace(/\/[^\/]*$/, "")]);
             store.setText(JSON.stringify({
                 schedule: { on: root.scheduleOn, from: root.scheduleFrom, to: root.scheduleTo },
                 dnd: { until: root.dndUntil, choice: root.dndChoice },

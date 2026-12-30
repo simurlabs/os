@@ -300,6 +300,9 @@ ok("0194: the service imports Notify.js", 'import "Notify.js" as Notify' in svc)
 ok("0194: it takes the service from mako, only once mako shows nothing", "makoctl list" in svc and "pkill -x mako" in svc and "if (code === 0) server.active = true;" in svc and "retake.start()" in svc)
 ok("0194: it supports actions, links, images and replies", all(p + ": true" in svc for p in ("actionsSupported", "bodyMarkupSupported", "bodyHyperlinksSupported", "imageSupported", "inlineReplySupported", "persistenceSupported")))
 ok("0194: its history lives in the state directory", "/simurvan/notifications.json" in svc and "Notify.keep(" in svc)
+# ADR 0379 (review UI-25): the folder that keeps message bodies is this
+# person's alone (0700), made as the Clipboard's is; no plain mkdir left.
+ok("0379: the history's folder is made 0700", 'mkdir -p \\"$1\\" && chmod 700 \\"$1\\"' in svc and 'execDetached(["mkdir", "-p"' not in svc)
 ok("0194: do not disturb is read from Status (one switch for the shell and mako)", "Status.dnd" in svc)
 auto = read("system/usr/share/simurvan/hypr/autostart.lua")
 ok("0194: the desktop no longer starts mako itself (D-Bus starts it when the shell is not there)",

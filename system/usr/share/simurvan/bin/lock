@@ -67,8 +67,15 @@ STATE_LOCK=$RUN/lock-state.lock
 # The lock screen's still (ADR 0357): `simurvan theme still` makes the
 # worn theme's frame again only when what it comes from changed, bounded
 # by STILL_WAIT seconds (half a second more, then KILL); never fails the lock.
+# It runs only once the lock screen is up, in the background (ADR 0379):
+# the lock screen shows the still made last (at login, at a theme change,
+# after the lock before), so a lid closed or a Sleep pressed never waits
+# on a picture. What it makes is the next lock's.
 STILL_CMD=${SIMURVAN_LOCK_STILL_CMD:-simurvan}
-STILL_WAIT=${SIMURVAN_LOCK_STILL_WAIT:-1}
+STILL_WAIT=${SIMURVAN_LOCK_STILL_WAIT:-5}
+# How long that background work waits for the lock screen to be up
+# (tenths of a second); a lock screen not up by then gets none of it.
+AFTER_TENTHS=${SIMURVAN_LOCK_AFTER_TENTHS:-100}
 SELF=$(readlink -f -- "$0")
 
 suspend=false
@@ -142,7 +149,8 @@ still() {
     # never holds the lock screen back (review on #416); without the
     # guard's locks (fd 9, fd 8), so nothing it leaves running can hold
     # them and turn the next lock away.
-    timeout --kill-after=0.5 -- "$STILL_WAIT" "$STILL_CMD" theme still --quiet </dev/null >/dev/null 2>&1 9>&- 8>&- || true
+    # At a low priority: it runs beside the lock screen's first frames.
+    timeout --kill-after=0.5 -- "$STILL_WAIT" nice -n 10 "$STILL_CMD" theme still --quiet </dev/null >/dev/null 2>&1 9>&- 8>&- || true
 }
 remember() {
     [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || return 0
@@ -150,9 +158,9 @@ remember() {
 }
 # The fingerprint (ADR 0326): a finger set with fprintd unlocks too;
 # hyprlock reads it itself. Asked once by the guard (lock-fingerprint
-# ready, bounded by its wait, so a reader that hangs never reaches the
-# lock screen) and put before the person's lock screen in its copy, so
-# their own `auth` settings, later, still win.
+# ready, which reads the answer kept at login and after each lock and
+# never asks fprintd: ADR 0379) and put before the person's lock screen
+# in its copy, so their own `auth` settings, later, still win.
 FPRINT_BIN=${SIMURVAN_LOCK_FINGERPRINT_BIN:-$(dirname -- "$SELF")/lock-fingerprint}
 FPRINT_CONF='# The fingerprint (ADR 0326), from lock: a finger set unlocks too.
 auth {
@@ -189,6 +197,22 @@ lock_conf() {
         sed -E "${edits[@]}" -- "$conf"
     } >"$out.tmp" && mv -f -- "$out.tmp" "$out" && printf '%s\n' "$out"
 }
+# Once the lock screen is up (Hyprland holds the session locked), and
+# never before (ADR 0379): the still for the next lock, then fprintd asked
+# again for the answer the next lock reads. Run in the background with the
+# guard's locks closed, so nothing here holds the next lock back.
+after_up() {
+    local i
+    for ((i = 0; i < AFTER_TENTHS; i++)); do
+        if running && held; then
+            still
+            [[ -x $FPRINT_BIN ]] && "$FPRINT_BIN" refresh >/dev/null 2>&1
+            return 0
+        fi
+        sleep 0.1
+    done
+    return 0
+}
 # launch MODE: hyprlock in the foreground, drawing that way; its status.
 launch() {
     local conf
@@ -211,16 +235,19 @@ if $guard; then
     # signal between them leaves "locked" behind (review on #416).
     trap 'mark open' EXIT
     mark locked
-    still
     mode=$(first_mode)
     # Once, for every start of this lock screen; the glyph and the words
     # under the card follow SIMURVAN_LOCK_FINGERPRINT (lock-fingerprint).
+    # A file read, never fprintd itself (ADR 0379).
     if [[ -x $FPRINT_BIN ]] && "$FPRINT_BIN" ready; then
         fprint=true
         export SIMURVAN_LOCK_FINGERPRINT=1
     else
         unset SIMURVAN_LOCK_FINGERPRINT
     fi
+    # Nothing between here and hyprlock but its config copy (ADR 0379):
+    # the still and fprintd wait, in the background, for it to be up.
+    after_up </dev/null >/dev/null 2>&1 9>&- 8>&- &
     for ((try = 1; ; try++)); do
         launch "$mode"
         rc=$?

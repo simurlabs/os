@@ -4,8 +4,9 @@
 #   1. The lock's guard (bin/lock, stand-ins for hyprlock and simurvan):
 #      $XDG_RUNTIME_DIR/simurvan/lock-state says "locked" while the lock
 #      screen runs and "open" after it, written by rename; the still is
-#      asked for before the lock screen starts, bounded, and a slow or
-#      missing simurvan never holds the lock up or fails it.
+#      made only once the lock screen is up, in the background, bounded
+#      (ADR 0379), and a slow or missing simurvan never holds the lock up
+#      or fails it.
 #   2. The moving wallpaper stops when the session locks: Motion.qml reads
 #      lock-state through a file watch (no process, no clock) into
 #      locked_or_idle; MotionLogic.lockedFrom under node.
@@ -40,11 +41,24 @@ run=$TMP/run
 bin=$TMP/bin
 mkdir -p "$run" "$bin"
 export WORK=$TMP
-# hyprlock: records the lock state it sees, then ends 0 (unlocked).
+# hyprlock: records the lock state it sees, is up for half a second (pgrep
+# finds it while the file up exists), then ends 0 (unlocked). hyprctl:
+# Hyprland holds the session locked.
 cat >"$bin/hyprlock" <<'S'
 #!/usr/bin/env bash
 cat "$XDG_RUNTIME_DIR/simurvan/lock-state" >>"$WORK/seen"
 echo "hyprlock $*" >>"$WORK/calls"
+: >"$WORK/up"
+sleep 0.5
+rm -f -- "$WORK/up"
+S
+cat >"$bin/pgrep" <<'S'
+#!/usr/bin/env bash
+[[ -e $WORK/up ]]
+S
+cat >"$bin/hyprctl" <<'S'
+#!/usr/bin/env bash
+echo '[{"solitaryBlockedBy": ["LOCK"]}]'
 S
 cat >"$bin/simurvan" <<'S'
 #!/usr/bin/env bash
@@ -52,20 +66,33 @@ echo "simurvan $*" >>"$WORK/calls"
 [[ -n ${SLOW:-} ]] && sleep 5
 exit 0
 S
-for c in hyprctl notify-send logger; do
+for c in notify-send logger; do
     printf '#!/usr/bin/env bash\nexit 0\n' >"$bin/$c"
 done
 chmod +x "$bin"/*
-guard() { # guard [env...]: one run of `lock --guard`
-    env "$@" PATH="$bin:$PATH" XDG_RUNTIME_DIR="$run" SIMURVAN_HYPRLOCK=hyprlock \
+# The guard's work once the lock screen is up runs on in the background
+# (ADR 0379): wait for it, so its calls are this run's.
+GUARD_ARGS="${LOCK//./\\.} --guard"
+guard_done() {
+    local i
+    for ((i = 0; i < 200; i++)); do
+        pgrep -f -- "$GUARD_ARGS" >/dev/null || return 0
+        sleep 0.05
+    done
+}
+guard() { # guard [env...]: one run of `lock --guard`; its time in $took (s)
+    local t0=$SECONDS
+    env SIMURVAN_LOCK_AFTER_TENTHS=20 "$@" PATH="$bin:$PATH" XDG_RUNTIME_DIR="$run" SIMURVAN_HYPRLOCK=hyprlock \
         SIMURVAN_LOCK_FINGERPRINT_BIN=/nonexistent SIMURVAN_MACHINE_TXT=/nonexistent \
         SIMURVAN_HYPRLOCK_CONF=/nonexistent bash "$LOCK" --guard
+    took=$((SECONDS - t0))
+    guard_done
 }
 # guard_bg: one run of `lock --guard` in the background; $! is the guard
 # itself (env execs bash), so it is ended by its own PID, never by a name
 # another process could share (CodeRabbit on #416).
 guard_bg() {
-    env PATH="$bin:$PATH" XDG_RUNTIME_DIR="$run" SIMURVAN_HYPRLOCK=hyprlock \
+    env SIMURVAN_LOCK_AFTER_TENTHS=20 PATH="$bin:$PATH" XDG_RUNTIME_DIR="$run" SIMURVAN_HYPRLOCK=hyprlock \
         SIMURVAN_LOCK_FINGERPRINT_BIN=/nonexistent SIMURVAN_MACHINE_TXT=/nonexistent \
         SIMURVAN_HYPRLOCK_CONF=/nonexistent bash "$LOCK" --guard &
 }
@@ -74,14 +101,13 @@ guard
 check "the lock screen runs while lock-state says locked" grep -qx locked "$TMP/seen"
 check "lock-state says open once the lock screen ends" grep -qx open "$run/simurvan/lock-state"
 check "no temporary lock-state is left" test ! -e "$run/simurvan/lock-state.tmp"
-check "the still is asked for before the lock screen" \
-    bash -c 'grep -n . "$1" | head -1 | grep -q "simurvan theme still --quiet"' _ "$TMP/calls"
+check "ADR 0379: the still is made once the lock screen is up, never before it" \
+    bash -c 'grep -n . "$1" | head -1 | grep -q ":hyprlock" && grep -qx "simurvan theme still --quiet" "$1"' _ "$TMP/calls"
 rm -f "$TMP/calls"
-start=$(date +%s)
 guard SLOW=1 SIMURVAN_LOCK_STILL_WAIT=1
-took=$(($(date +%s) - start))
-check "a slow still never holds the lock screen up (took ${took}s)" test "$took" -le 3
-check "the lock screen starts after a slow still" grep -q '^hyprlock' "$TMP/calls"
+check "a slow still never holds the lock screen up (took ${took}s)" test "$took" -le 2
+check "the lock screen starts first, the slow still after" \
+    bash -c 'grep -n . "$1" | head -1 | grep -q ":hyprlock" && grep -q "^simurvan" "$1"' _ "$TMP/calls"
 # review on #416: a still that ignores TERM is killed, never waited on.
 cat >"$bin/stubborn" <<'S'
 #!/usr/bin/env bash
@@ -92,9 +118,7 @@ wait "$!"
 S
 chmod +x "$bin/stubborn"
 rm -f "$TMP/calls"
-start=$(date +%s)
 guard SIMURVAN_LOCK_STILL_CMD=stubborn SIMURVAN_LOCK_STILL_WAIT=0.2
-took=$(($(date +%s) - start))
 check "a still that ignores TERM is killed (took ${took}s)" test "$took" -le 3
 check "and the lock screen starts" grep -q '^hyprlock' "$TMP/calls"
 # review on #416: the cleanup is set before locked is said.

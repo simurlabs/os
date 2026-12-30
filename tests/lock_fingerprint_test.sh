@@ -2,7 +2,9 @@
 # shellcheck disable=SC2016  # literal $ in the bash -c checks and the stand-ins
 # ADR 0326: the lock screen's fingerprint. lock-fingerprint with stand-ins
 # for fc-list, fprintd-list and id: the glyph only when a finger is set and
-# the font is there, nothing otherwise, never slow, always exit 0. Then the
+# the font is there, nothing otherwise, never slow, always exit 0. ADR
+# 0379: refresh asks fprintd and keeps its answer; ready only reads that
+# answer and never asks fprintd, so the lock screen never waits on it. Then the
 # skel lock screen (the glyph inside the field, the reader's line under the
 # card, Caps Lock under that, hyprlock's own reason on a failure), the
 # font (read with the standard library: the glyph at U+E000, drawn from the
@@ -56,54 +58,83 @@ run() {
     rm -f -- "$work/calls"
     local t0 t1
     t0=$(date +%s%N)
-    out=$(env PATH="$bin:$PATH" USER=saman SIMURVAN_FPRINT_WAIT=1 "${vars[@]}" bash "$PROG" "$@")
+    out=$(env PATH="$bin:$PATH" USER=saman SIMURVAN_FPRINT_WAIT=1 XDG_RUNTIME_DIR="$work/xdg" "${vars[@]}" bash "$PROG" "$@")
     rc=$?
     t1=$(date +%s%N)
     took=$(((t1 - t0) / 100000000))
 }
-reset() { rm -f -- "$work/no-font" "$work/list.txt" "$work/list.rc" "$work/list.sleep" "$work/calls"; }
+reset() { rm -f -- "$work/no-font" "$work/list.txt" "$work/list.rc" "$work/list.sleep" "$work/calls" "$KEPT"; }
+mkdir -p "$work/xdg"
+KEPT=$work/xdg/simurvan/fingerprint
+# ask [VAR=value...]: refresh (fprintd asked, its answer kept; its calls in
+# $asked), then ready, which reads the answer kept: its exit code in $rc.
+ask() {
+    run "$@" -- refresh
+    asked=$(cat -- "$work/calls" 2>/dev/null)
+    run "$@" -- ready
+}
 set_list() { printf '%s\n' "$@" >"$work/list.txt"; }
 ENROLLED=("Using device /net/reactivated/Fprint/Device/0" "Fingerprints for user saman on Goodix MOC Fingerprint Sensor (press):" " - #0: right-index-finger")
 
-# ready: a finger set, asked of fprintd within the wait.
+# ready after refresh: a finger set, asked of fprintd within the wait.
 reset
 set_list "${ENROLLED[@]}"
-run -- ready
+ask
 check "ready: a finger set" test "$rc" -eq 0
-check "... asked for this person" grep -qx 'fprintd-list saman' "$work/calls"
+check "... asked for this person" grep -qx 'fprintd-list saman' <<<"$asked"
 check "... and says nothing" test -z "$out"
 set_list "${ENROLLED[@]}" " - #1: left-index-finger"
-run -- ready
+ask
 check "ready: two fingers set" test "$rc" -eq 0
 set_list "Using device /net/reactivated/Fprint/Device/0" "User saman has no fingers enrolled for Goodix MOC Fingerprint Sensor."
-run -- ready
+ask
 check "not ready: no finger set" test "$rc" -ne 0
 set_list "No devices available"
 echo 1 >"$work/list.rc"
-run -- ready
+ask
 check "not ready: no reader (fprintd-list fails)" test "$rc" -ne 0
 reset
 set_list "Fingerprints for user saman:" " - #0: right-index-finger"
 echo 1 >"$work/list.rc"
-run -- ready
+ask
 check "ready: a finger listed, even with fprintd-list failing after" test "$rc" -eq 0
 reset
 set_list "Fingerprints for user saman: - #0: right-index-finger is what you would see" "#0: right-index-finger"
-run -- ready
+ask
 check "not ready: only a line naming a set finger counts" test "$rc" -ne 0
 reset
 set_list "${ENROLLED[@]}"
 echo 10 >"$work/list.sleep"
+run -- refresh
+check "refresh: a reader that does not answer, given up within the wait" bash -c '[[ $1 == 0 && $2 -lt 30 ]]' _ "$rc" "$took"
 run -- ready
-check "not ready: a reader that does not answer, within the wait" bash -c '[[ $1 != 0 && $2 -lt 30 ]]' _ "$rc" "$took"
+check "... not ready" test "$rc" -ne 0
 reset
 set_list "${ENROLLED[@]}"
-run USER= -- ready
-check "ready: USER unset, the account's name from id" grep -qx 'fprintd-list fromid' "$work/calls"
+ask USER=
+check "ready: USER unset, the account's name from id" grep -qx 'fprintd-list fromid' <<<"$asked"
 mv -- "$bin/fprintd-list" "$work/fprintd-list.off"
-run PATH="$bin:/usr/bin:/bin" -- ready
+ask PATH="$bin:/usr/bin:/bin"
 check "not ready: no fprintd at all" test "$rc" -ne 0
 mv -- "$work/fprintd-list.off" "$bin/fprintd-list"
+
+# ADR 0379: ready reads the answer kept and never asks fprintd.
+reset
+set_list "${ENROLLED[@]}"
+run -- ready
+check "ADR 0379: no answer kept yet: not ready, and fprintd never asked" bash -c '[[ $1 != 0 ]] && ! grep -q fprintd-list "$2" 2>/dev/null' _ "$rc" "$work/calls"
+run -- refresh
+check "refresh keeps yes for a finger set, exit 0" bash -c '[[ $1 == 0 && $(cat "$2") == yes ]]' _ "$rc" "$KEPT"
+check "... in this person's own folder (0700), no temporary file left" bash -c '[[ $(stat -c %a "$1") == 700 ]] && ! ls "$1" | grep -q tmp' _ "$work/xdg/simurvan"
+echo 10 >"$work/list.sleep"
+run -- ready
+check "ready with a reader that hangs: at once, from the answer kept" bash -c '[[ $1 == 0 && $2 -lt 5 ]] && ! grep -q fprintd-list "$3" 2>/dev/null' _ "$rc" "$took" "$work/calls"
+rm -f -- "$work/list.sleep"
+set_list "User saman has no fingers enrolled for Goodix MOC Fingerprint Sensor."
+run -- refresh
+check "refresh keeps no once the finger is taken away" grep -qx no "$KEPT"
+run -- ready
+check "... and ready says so" test "$rc" -ne 0
 
 # glyph: only on a lock screen that reads a finger, and with its font.
 reset

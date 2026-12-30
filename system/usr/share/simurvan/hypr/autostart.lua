@@ -38,6 +38,9 @@ local function helpers()
     -- The polkit agent is the shell itself (ADR 0323); it starts
     -- hyprpolkitagent only when it cannot be the agent.
     hl.exec_cmd("/usr/share/simurvan/bin/hardware-notice")
+    -- Whether a finger is set, asked of fprintd now and kept, so the lock
+    -- screen reads a file and never waits on the reader (ADR 0379).
+    hl.exec_cmd("/usr/share/simurvan/bin/lock-fingerprint refresh")
 end
 
 local after_cover = simurvan.handoff ~= nil and simurvan.handoff.pending()
