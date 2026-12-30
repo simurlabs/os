@@ -118,7 +118,7 @@ Singleton {
                 }
             }
             root.error = why;
-            root.peeked = j || ({});
+            root.peeked = j || ({ failed: true });
             root.peeking = false;
         }
     }

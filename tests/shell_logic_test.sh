@@ -1385,6 +1385,7 @@ check "0370: the service reads the windows again only on window events and only 
 CL=$ROOT/shell/services/ChannelLogic.js
 tally < <(js "$CL" '
 const P = (then, v, have) => ({ published: true, version: v, have: have, then: then });
+ok("0374 review: a failed read ends, said, no button", box("stable", false, { failed: true }, false).head === "Could not read Stable" && box("stable", false, { failed: true }, false).go === "");
 ok("0374: reading says so, no button", box("rc", false, {}, true).go === "" && box("rc", false, {}, true).head === "Reading Release candidate");
 ok("0374: no candidate published: said, no button", box("rc", false, { published: false }, false).head === "No release candidate now" && box("rc", false, { published: false }, false).go === "");
 ok("0374: newer: the version first, a snapshot kept, Switch and update", box("rc", false, P("newer", "0.2.0-rc.1", "0.1.0"), false).head === "Simurvan 0.2.0-rc.1" && box("rc", false, P("newer", "0.2.0-rc.1", "0.1.0"), false).go === "Switch and update" && box("rc", false, P("newer", "0.2.0-rc.1", "0.1.0"), false).lines.indexOf("A snapshot of this system is kept first") >= 0);

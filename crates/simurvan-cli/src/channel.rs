@@ -206,6 +206,64 @@ fn db_urls<E: Exec>(m: &Machine<E>, ch: Channel) -> Option<Vec<String>> {
     )
 }
 
+/// A URL path with its `%XX` escapes decoded (a bad escape is kept as
+/// written).
+fn percent_decoded(raw: &str) -> String {
+    let hex = |c: u8| char::from(c).to_digit(16);
+    let b = raw.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if let (b'%', Some(&h), Some(&l)) = (b[i], b.get(i + 1), b.get(i + 2))
+            && let (Some(h), Some(l)) = (hex(h), hex(l))
+        {
+            out.push(u8::try_from(h * 16 + l).unwrap_or(b'?'));
+            i += 3;
+            continue;
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// A directory only this process can write, for the downloaded database:
+/// root runs `channel set`, and a predictable name in the shared temporary
+/// directory could be a symlink another user planted (review on #460).
+/// Made with mode 0700 and a name that must not exist yet.
+pub struct Scratch(std::path::PathBuf);
+impl Scratch {
+    /// # Errors
+    ///
+    /// No private directory could be made.
+    pub fn new() -> Result<Self, String> {
+        use std::os::unix::fs::DirBuilderExt as _;
+        let base = std::env::temp_dir();
+        let pid = std::process::id();
+        for n in 0..64_u32 {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.subsec_nanos());
+            let dir = base.join(format!("simurvan-channel-{pid}-{nanos:x}-{n}"));
+            match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+                Ok(()) => return Ok(Self(dir)),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(format!("{}: {e}", dir.display())),
+            }
+        }
+        Err("no private temporary directory could be made".into())
+    }
+    #[must_use]
+    pub fn db(&self) -> std::path::PathBuf {
+        self.0.join("channel.db")
+    }
+}
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// One server's answer for a channel's database.
 enum Fetched {
     /// Written to the scratch file.
@@ -217,8 +275,10 @@ enum Fetched {
 }
 
 fn fetch<E: Exec>(exec: &E, url: &str, at: &Path) -> Fetched {
-    if let Some(path) = url.strip_prefix("file://") {
-        return match std::fs::copy(path, at) {
+    if let Some(raw) = url.strip_prefix("file://") {
+        // As curl reads it: %20 is a space.
+        let path = percent_decoded(raw);
+        return match std::fs::copy(&path, at) {
             Ok(_) => Fetched::Got,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Fetched::Missing,
             Err(e) => Fetched::Failed(format!("{path}: {e}")),
@@ -351,7 +411,13 @@ pub fn set<E: Exec>(m: &Machine<E>, ch: Channel, scratch: &Path) -> Result<(), S
         ));
     }
     let at = m.root.join(LOCAL_CONF);
-    let was = std::fs::read_to_string(&at).unwrap_or_default();
+    // Not there is empty; there but unreadable (not UTF-8, no access)
+    // stops the switch: rewriting it would lose its other settings.
+    let was = match std::fs::read_to_string(&at) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("{}: {e}; the channel is unchanged", at.display())),
+    };
     write_conf(&at, &with_channel(&was, ch.release()))?;
     let step = |program: &str, args: &[&str]| -> Result<(), String> {
         match m.exec.live(program, args) {
@@ -456,9 +522,7 @@ pub fn peek_cmd(name: &str, json: bool) -> ExitCode {
         return ExitCode::from(crate::EXIT_USAGE);
     };
     let m = Machine::system();
-    let scratch = std::env::temp_dir().join(format!("simurvan-channel-{}.db", std::process::id()));
-    let r = peek(&m, ch, &scratch);
-    let _ = std::fs::remove_file(&scratch);
+    let r = Scratch::new().and_then(|dir| peek(&m, ch, &dir.db()));
     match r {
         Ok(p) if json => {
             say!("{}", serde_json::to_string(&p).unwrap_or_default());
@@ -496,10 +560,7 @@ pub fn set_cmd(name: &str) -> ExitCode {
         tell!("error: changing the channel needs root: run it with sudo");
         return ExitCode::from(crate::EXIT_USAGE);
     }
-    let scratch =
-        std::env::temp_dir().join(format!("simurvan-channel-set-{}.db", std::process::id()));
-    let r = set(&m, ch, &scratch);
-    let _ = std::fs::remove_file(&scratch);
+    let r = Scratch::new().and_then(|dir| set(&m, ch, &dir.db()));
     match r {
         Ok(()) => {
             say!("{}: simurvan update moves to it", ch.title());
@@ -954,6 +1015,63 @@ mod tests {
             urls[1].ends_with("https://mirror/r/stable/simurvan.db"),
             "{urls:?}"
         );
+    }
+
+    #[test]
+    fn a_file_url_is_read_as_curl_reads_it() {
+        assert_eq!(
+            percent_decoded("/srv/channel%20mirror/rc/simurvan.db"),
+            "/srv/channel mirror/rc/simurvan.db"
+        );
+        assert_eq!(percent_decoded("/a%2"), "/a%2");
+        assert_eq!(percent_decoded("/a%zz"), "/a%zz");
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let srv = root.join("channel mirror/stable");
+        std::fs::create_dir_all(&srv).unwrap();
+        std::fs::write(srv.join("simurvan.db"), db_with("0.1.1-1")).unwrap();
+        let base = format!("file://{}", root.join("channel%20mirror").display());
+        packaged(root, &format!("REPO_URL={base}\n"));
+        installed_pkg(root, "0.1.0-1");
+        let m = machine(
+            root,
+            Script::new(&[("vercmp 0.1.1-1 0.1.0-1", "1\n")], None, 0),
+            Arch::X86_64,
+        );
+        let p = peek(&m, Channel::Stable, &root.join("x.db")).unwrap();
+        assert!(p.published && p.then == "newer", "{p:?}");
+    }
+
+    #[test]
+    fn an_unreadable_repo_conf_stops_the_switch_untouched() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        switchable(root, "");
+        std::fs::write(root.join(LOCAL_CONF), b"# caf\xe9\nMULTILIB=off\n").unwrap();
+        let m = machine(root, published(), Arch::X86_64);
+        let e = set(&m, Channel::Rc, &root.join("p.db")).unwrap_err();
+        assert!(e.contains("unchanged"), "{e}");
+        assert_eq!(
+            std::fs::read(root.join(LOCAL_CONF)).unwrap(),
+            b"# caf\xe9\nMULTILIB=off\n"
+        );
+        assert!(live_lines(&m).is_empty(), "{:?}", m.exec.ran());
+    }
+
+    #[test]
+    fn the_download_goes_to_a_private_directory_gone_after() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = Scratch::new().unwrap();
+        let at = dir.db();
+        let parent = at.parent().unwrap().to_path_buf();
+        assert_eq!(
+            std::fs::metadata(&parent).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        let other = Scratch::new().unwrap();
+        assert_ne!(other.db(), at, "a fresh directory each time");
+        drop(dir);
+        assert!(!parent.exists());
     }
 
     #[test]

@@ -13,7 +13,13 @@ var about = {
 
 function box(id, here, p, reading) {
     var title = titles[id] || id;
-    if (reading || !p || p.published === undefined)
+    if (reading)
+        return { head: "Reading " + title, lines: [], go: "" };
+    // A read that failed (offline, a server error) ends: said, no button,
+    // the reason under it.
+    if (p && p.failed)
+        return { head: "Could not read " + title, lines: [], go: "" };
+    if (!p || p.published === undefined)
         return { head: "Reading " + title, lines: [], go: "" };
     if (!p.published)
         return {
