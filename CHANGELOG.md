@@ -5,6 +5,11 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (checks under ten minutes; ADR 0382)
+- A pull request's checks are six parts instead of eight, and the slowest now ends in under ten minutes; it took twelve.
+- The aarch64 copy's check no longer waits seven minutes on a file it means to be missing: a local file that is not there fails at once, and only downloads over the network are tried again after a pause.
+- Every test's line in a run's log ends with the time it took, so the times the parts are balanced by are refreshed from one run, every test of it.
+
 ### Changed (one test runner, CI in parallel parts; ADR 0382)
 - `tests/run` runs every shell test side by side, with one command: `tests/run` for the host tests, `tests/run --changed` for only those that a change touches, `--shard 2/4` for one part. A failing test no longer stops the others; only the failing tests' output is printed, with the ten slowest.
 - A pull request's checks are one job, `test`, in eight parts side by side, and finish in about a third of the time they took. Linting, the Rust checks and the live shell checks are test files like the others.
