@@ -41,7 +41,7 @@ ok("no other icon size at the bar's end", re.search(r"\bsize: (1[0-9]|2[0-9])\b"
 ok("no cell at the bar's end pads itself apart", "horizontalPadding:" not in end)
 bt = rd("shell/bar/BluetoothCell.qml")
 ok("Bluetooth takes Theme.barIcon, fitted", "size: Theme.barIcon" in bt and "fit: true" in bt)
-ok("the tray's icons take Theme.barIcon", "implicitSize: Theme.barIcon" in rd("shell/bar/Tray.qml"))
+ok("the tray's icons take Theme.barIcon", "size: Theme.barIcon" in rd("shell/bar/Tray.qml") and "implicitSize: root.size" in rd("shell/components/TrayIcon.qml"))
 for f in ["WifiIcon", "SoundIcon", "BluetoothIcon", "BatteryIcon"]:
     t = rd("shell/components/%s.qml" % f)
     ok(f + " can be fitted, its strokes kept", "property bool fit: false" in t and "readonly property rect ink:" in t

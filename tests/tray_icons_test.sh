@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# ADR 0374: the tray never draws the missing-icon checkerboard (an icon
+# name the theme lacks falls back to the app's desktop entry, then to any
+# program's icon), and a one-colour "panel" icon (white or black lines, as
+# Telegram's) is drawn in the theme's text colour so it is seen on a light
+# bar and a dark one; a coloured icon keeps its colours.
+set -uo pipefail
+ROOT=${SHELL_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
+fail=0
+node - "$ROOT/shell/components/TrayLook.js" <<'JS' || fail=1
+const fs = require("fs");
+const src = fs.readFileSync(process.argv[2], "utf8").replace(/^\.pragma library\s*/m, "");
+const T = new Function(src + "\nreturn { themeName, ownFolder, pick, oneColour };")();
+let passed = 0, failed = 0;
+function ok(name, cond) { console.log((cond ? "ok   " : "FAIL ") + name); cond ? passed++ : failed++; }
+const theme = new Set(["telegram", "org.kde.elisa", "application-x-executable"]);
+const has = n => theme.has(n);
+const path = n => "image://icon/" + n;
+ok("a theme name is read from Quickshell's source", T.themeName("image://icon/telegram") === "telegram" && T.themeName("image://icon/elisa?path=/opt/x") === "elisa" && T.themeName("image://service.sni/a/1") === "");
+ok("a name the theme has is drawn as it is", T.pick("image://icon/telegram", has, "", path) === "image://icon/telegram");
+ok("a name it lacks falls to the desktop entry's icon (Elisa)", T.pick("image://icon/elisa", has, "org.kde.elisa", path) === "image://icon/org.kde.elisa");
+ok("with no entry either, any program's icon, never the checkerboard", T.pick("image://icon/nothing", has, "", path) === "image://icon/application-x-executable" && T.pick("image://icon/nothing", has, "missing-too", path) === "image://icon/application-x-executable");
+ok("an icon in the app's own folder is left to Quickshell", T.pick("image://icon/elisa?path=/opt/e", has, "", path) === "image://icon/elisa?path=/opt/e");
+ok("a picture the app sent is kept", T.pick("image://service.sni/x/3", has, "", path) === "image://service.sni/x/3");
+ok("no source at all: any program's icon", T.pick("", has, "", path) === "image://icon/application-x-executable");
+function px(list) { const d = []; for (const [r, g, b, a] of list) d.push(r, g, b, a); return d; }
+const white = px(Array(40).fill([250, 250, 250, 255]).concat(Array(40).fill([0, 0, 0, 0])));
+const black = px(Array(40).fill([10, 10, 12, 255]));
+const logo = px(Array(20).fill([42, 171, 238, 255]).concat(Array(20).fill([255, 255, 255, 255])));
+const bw = px(Array(20).fill([0, 0, 0, 255]).concat(Array(20).fill([255, 255, 255, 255])));
+const red = px(Array(30).fill([220, 30, 30, 255]));
+const soft = px(Array(30).fill([240, 240, 240, 255]).concat(Array(10).fill([200, 200, 200, 120])));
+ok("a white panel icon is one colour (Telegram's)", T.oneColour(white));
+ok("a black one too", T.oneColour(black));
+ok("its soft edges do not make it two", T.oneColour(soft));
+ok("a coloured logo keeps its colours", !T.oneColour(logo));
+ok("a red alert keeps its red", !T.oneColour(red));
+ok("black on white keeps its drawing", !T.oneColour(bw));
+ok("an empty or blank image is left alone", !T.oneColour([]) && !T.oneColour(px(Array(10).fill([0, 0, 0, 0]))));
+console.log(`tray look: ${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);
+JS
+python3 - "$ROOT" <<'PY' || fail=1
+import os, sys
+root = sys.argv[1]
+rd = lambda p: open(os.path.join(root, p), encoding="utf-8").read()
+tray, icon = rd("shell/bar/Tray.qml"), rd("shell/components/TrayIcon.qml")
+checks = [
+    ("the tray draws each icon through TrayIcon, with who sent it", "TrayIcon {" in tray and "appId: cell.modelData.id" in tray and "IconImage" not in tray),
+    ("TrayIcon picks a source that is never the checkerboard", "TrayLook.pick(root.source, n => Quickshell.iconPath(n, true) !== \"\"" in icon),
+    ("it finds the desktop entry by the item's id, its icon name, its title", "DesktopEntries.heuristicLookup(key)" in icon and "[root.appId, name, root.title]" in icon),
+    ("a one-colour icon is masked into the text colour, crisp (a mask, not a canvas drawing)", "maskEnabled: true" in icon and "color: Theme.text" in icon and "hideSource: root.oneColour" in icon),
+    ("the icon is read once per source, never per frame", "onShownChanged" in icon and "Timer" not in icon and "requestAnimationFrame" not in icon),
+]
+p = 0
+for name, cond in checks:
+    print(("ok   " if cond else "FAIL ") + name)
+    p += cond
+print(f"tray icon: {p} passed, {len(checks) - p} failed")
+sys.exit(0 if p == len(checks) else 1)
+PY
+exit $fail

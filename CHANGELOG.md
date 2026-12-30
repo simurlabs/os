@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (tray icons always seen; ADR 0374)
+- A tray app whose icon the theme lacks (Elisa) shows its desktop entry's icon instead of a checkerboard.
+- A one-colour tray icon (Telegram's white one) is drawn in the theme's text colour, so it is seen on light themes too.
+
 ### Changed (Install: each app's own mark, bare; ADR 0373)
 - Rust, Zig, Ruby, PHP, Vivaldi, GIMP, Inkscape and Copilot CLI show their own marks instead of stand-ins; each mark's licence is listed in the marks' NOTICE.
 - Marks stand bare and larger on Install's rows, with no tile behind them; the row the pointer lights is the one Enter installs and the arrows go on from.

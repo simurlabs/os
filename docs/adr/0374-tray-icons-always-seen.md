@@ -1,0 +1,41 @@
+# ADR 0374: Tray icons are always seen, never the checkerboard
+
+- Status: proposed (2026-12-30; Saman: Telegram's tray icon was white on the light theme, Elisa's was a magenta and black checkerboard; "fix it for good, for every program")
+- Date: 2026-12-30
+- Builds on: ADR 0187 (the tray), ADR 0256 (bar cells), ADR 0347 (the bar's sizes)
+- Changes: `shell/components/TrayIcon.qml` (new), `shell/components/TrayLook.js` (new), `shell/bar/Tray.qml`, `tests/tray_icons_test.sh` (new), `tests/shell_bar_icons_test.sh`, `.github/workflows/ci.yml`
+
+## Context
+
+The tray drew `SystemTrayItem.icon` as it came. Two ways it failed:
+
+- An app that names an icon the theme does not have (Elisa asks for
+  `elisa`; the theme has `org.kde.elisa`) got Quickshell's missing-icon
+  checkerboard.
+- Many apps send a "panel" icon in one colour, white for a dark bar
+  (Telegram). On a light theme it was white on white.
+
+Both are the app's choice, so every app can do it; the fix belongs in the
+shell, once, not per app.
+
+## Decision
+
+1. **A source that is always drawn** (`TrayLook.pick`): the app's own
+   when the theme has the name, or it is a picture the app sent, or it
+   lives in the app's own icon folder (`?path=`, which only Quickshell can
+   search); else the icon of the app's desktop entry, found by the item's
+   id, the icon name, then its title; else the theme's icon for any
+   program. Never a source that draws the checkerboard.
+2. **A one-colour icon wears the text colour** (`TrayLook.oneColour`):
+   read once per source from a 24 x 24 offscreen canvas, an icon whose
+   opaque pixels are grey and of one tone is drawn as a mask filled with
+   `Theme.text`, crisp at any scale. A coloured icon (a logo, a red
+   alert) and a black-and-white drawing keep their colours.
+
+## Consequences
+
+- Every tray app is seen on every theme; a new theme needs nothing.
+- Nothing per frame: one small canvas read when an icon changes.
+- `tests/tray_icons_test.sh` runs both functions with node (the
+  fallbacks, white and black panel icons, a coloured logo, a red alert, a
+  black-and-white drawing) and checks the tray uses them.

@@ -36,11 +36,15 @@ Grid {
                 press: trayIcon
             }
             HoverHandler { id: trayHover; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: Qt.PointingHandCursor; onPointChanged: if (hovered) Ui.pointerMoved(trayHover.point.scenePosition) }
-            IconImage {
+            // ADR 0374: never the missing-icon checkerboard, and a
+            // one-colour icon in the theme's text colour.
+            TrayIcon {
                 id: trayIcon
                 anchors.centerIn: parent
-                implicitSize: Theme.barIcon
+                size: Theme.barIcon
                 source: cell.modelData.icon
+                appId: cell.modelData.id || ""
+                title: cell.modelData.title || ""
                 // Needs attention: full strength; otherwise a touch quieter.
                 opacity: cell.modelData.status === 2 ? 1 : 0.88   // 2: NeedsAttention (the tray's Status, shadowed by ours)
             }
