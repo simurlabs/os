@@ -76,7 +76,7 @@ shift
 NONFREE_CHANNEL=0
 if [[ $CHANNEL == *"$NONFREE_SUFFIX" && " $NONFREE_CHANNELS " == *" ${CHANNEL%"$NONFREE_SUFFIX"} "* ]]; then
     NONFREE_CHANNEL=1
-elif ! [[ $CHANNEL =~ ^(testing|stable|candidates|testing-aarch64|stable-aarch64)$ ]]; then
+elif ! [[ $CHANNEL =~ ^(testing|rc|stable|candidates|testing-aarch64|rc-aarch64|stable-aarch64)$ ]]; then
     die "unknown channel: $CHANNEL"
 fi
 # Which repository each package may go to (ADR 0043), before anything else.

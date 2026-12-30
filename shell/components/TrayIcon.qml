@@ -5,7 +5,7 @@ import Quickshell.Widgets
 import qs.services
 import "TrayLook.js" as TrayLook
 
-// One app's icon in the tray (ADR 0374). Never the missing-icon
+// One app's icon in the tray (ADR 0376). Never the missing-icon
 // checkerboard: an icon name the theme does not have is drawn from the
 // app's desktop entry, else as any program's icon. An icon drawn in one
 // colour (a white or black "panel" icon, as Telegram's) is drawn in the

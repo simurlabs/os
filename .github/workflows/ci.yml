@@ -172,7 +172,7 @@ jobs:
       - run: bash tests/shell_menu_bare_test.sh
       # ADR 0372: every light a closed box, never cut by its list's clip.
       - run: bash tests/shell_closed_edges_test.sh
-      # ADR 0374: tray icons always seen, never the checkerboard.
+      # ADR 0376: tray icons always seen, never the checkerboard.
       - run: bash tests/tray_icons_test.sh
       # ADR 0300: digits that roll.
       - run: bash tests/shell_rolling_test.sh
@@ -762,28 +762,32 @@ jobs:
       # The same fallback for a list reached through a glob or a nested
       # Include, against a stand-in for pacman.
       - run: bash tests/pacman_fetch_conf_test.sh
-      # A pull request that changes the stable lock: the files it names are
-      # in candidates, unchanged, signed by the repository key, and no
-      # version goes back from the lock on main.
-      - name: Check a changed stable lock
+      # A pull request that changes a channel lock (rc or stable, ADR
+      # 0374): the files it names are in candidates, unchanged, signed by
+      # the repository key, the simurvan package is the version the lock
+      # names, and no version goes back from that lock on main.
+      - name: Check a changed channel lock
         shell: bash
         run: |
           set -eu
-          lock=packaging/channels/stable.lock
-          [ -f "$lock" ] || { echo "no stable lock"; exit 0; }
           git config --global --add safe.directory "$PWD"
           git fetch -q --depth=1 origin main
-          if git show origin/main:"$lock" >base.lock 2>/dev/null && cmp -s base.lock "$lock"; then
-            echo "the stable lock is unchanged"; exit 0
-          fi
           . packaging/repo.conf
           gpg --batch --import packaging/simurvan-keyring/simurvan.asc
-          mkdir -p locked
-          for f in $(bash packaging/channel-lock.sh files "$lock"); do
-            for s in "" .sig; do curl -fsSL --retry 3 -o "locked/$f$s" "$REPO_URL/candidates/$f$s"; done
+          for ch in rc stable; do
+            lock=packaging/channels/$ch.lock
+            [ -f "$lock" ] || { echo "no $ch lock"; continue; }
+            rm -f base.lock
+            if git show origin/main:"$lock" >base.lock 2>/dev/null && cmp -s base.lock "$lock"; then
+              echo "the $ch lock is unchanged"; continue
+            fi
+            rm -rf locked && mkdir -p locked
+            for f in $(bash packaging/channel-lock.sh files "$lock"); do
+              for s in "" .sig; do curl -fsSL --retry 3 -o "locked/$f$s" "$REPO_URL/candidates/$f$s"; done
+            done
+            [ -s base.lock ] || rm -f base.lock
+            bash packaging/channel-lock.sh verify "$lock" locked base.lock
           done
-          [ -s base.lock ] || rm -f base.lock
-          bash packaging/channel-lock.sh verify "$lock" locked base.lock
 
   shell-qml:
     name: Quickshell shell (QML parse, offscreen start)

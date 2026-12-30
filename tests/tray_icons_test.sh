@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ADR 0374: the tray never draws the missing-icon checkerboard (an icon
+# ADR 0376: the tray never draws the missing-icon checkerboard (an icon
 # name the theme lacks falls back to the app's desktop entry, then to any
 # program's icon), and a one-colour "panel" icon (white or black lines, as
 # Telegram's) is drawn in the theme's text colour so it is seen on a light

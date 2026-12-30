@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ADR 0374, drawn: the real TrayIcon under Qt's qmltestrunner (offscreen),
+# ADR 0376, drawn: the real TrayIcon under Qt's qmltestrunner (offscreen),
 # with small stand-ins for Quickshell, on the software renderer and the
 # default one, the frame grabbed. A white one-colour icon (as Telegram's)
 # is drawn in the theme's text colour; a

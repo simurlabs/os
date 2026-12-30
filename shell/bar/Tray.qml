@@ -36,7 +36,7 @@ Grid {
                 press: trayIcon
             }
             HoverHandler { id: trayHover; acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; cursorShape: Qt.PointingHandCursor; onPointChanged: if (hovered) Ui.pointerMoved(trayHover.point.scenePosition) }
-            // ADR 0374: never the missing-icon checkerboard, and a
+            // ADR 0376: never the missing-icon checkerboard, and a
             // one-colour icon in the theme's text colour.
             TrayIcon {
                 id: trayIcon

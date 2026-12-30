@@ -1,6 +1,6 @@
 .pragma library
 
-// How a tray icon is drawn (ADR 0374). Pure functions, tested with node
+// How a tray icon is drawn (ADR 0376). Pure functions, tested with node
 // (tests/tray_icons_test.sh).
 
 // The icon theme name in a source Quickshell gives a tray item

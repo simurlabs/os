@@ -1,4 +1,4 @@
-# ADR 0374: Tray icons are always seen, never the checkerboard
+# ADR 0376: Tray icons are always seen, never the checkerboard
 
 - Status: proposed (2026-12-30; Saman: Telegram's tray icon was white on the light theme, Elisa's was a magenta and black checkerboard; "fix it for good, for every program")
 - Date: 2026-12-30

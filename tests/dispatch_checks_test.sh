@@ -87,6 +87,10 @@ repo "$W/promote" packaging/channels/stable.lock
 check "a stable cut starts CI (its lock check) and both E2Es" \
     bash -c "$(declare -f run started); run '$W/promote' promote/2026-12-14 >/dev/null && [[ \$(started) == 'ci.yml e2e.yml iso-e2e.yml ' ]]"
 
+repo "$W/rc" packaging/channels/rc.lock
+check "a release candidate starts CI (its lock check) and both E2Es" \
+    bash -c "$(declare -f run started); run '$W/rc' promote/rc-0.2.0-rc.1 >/dev/null && [[ \$(started) == 'ci.yml e2e.yml iso-e2e.yml ' ]]"
+
 repo "$W/docs" docs/RELEASING.md
 check "a change no path filter names still gets CI, which has none" \
     bash -c "$(declare -f run started); run '$W/docs' x >/dev/null && [[ \$(started) == 'ci.yml ' ]]"
@@ -106,23 +110,29 @@ check "no token, no run" bash -c "$(declare -f run); ! run '$W/promote' p GH_TOK
 
 # The wiring: both jobs that push a branch start its checks once it is
 # pushed, whatever became of the pull request, with actions: write.
-check "Move snapshot and Promote's cut start their branch's checks after the push, with actions: write (audit SH-13)" python3 - "$ROOT/.github/workflows" <<'PY'
+check "Move snapshot and Promote's candidate and release start their branch's checks after the push, with actions: write (audit SH-13)" python3 - "$ROOT/.github/workflows" "$ROOT/packaging/promote-pr.sh" <<'PY'
 import sys, yaml
 d = sys.argv[1]
-for f, job in (("move-snapshot.yml", "move"), ("promote.yml", "cut")):
+promote_pr = open(sys.argv[2]).read()
+for f, job in (("move-snapshot.yml", "move"), ("promote.yml", "candidate"), ("promote.yml", "release")):
     w = yaml.safe_load(open(f"{d}/{f}"))
     j = w["jobs"][job]
     perms = j.get("permissions") or w.get("permissions")
-    assert perms.get("actions") == "write", (f, perms)
+    assert perms.get("actions") == "write", (f, job, perms)
     steps = j["steps"]
     runs = [s.get("run") or "" for s in steps]
     pushing = next(s for s in steps if s.get("id") == "push")
-    assert 'git push origin "$b"\n' + 'echo "branch=$b" >>"$GITHUB_OUTPUT"' in pushing["run"], f
+    if f == "promote.yml":
+        # The push and the branch output live in packaging/promote-pr.sh.
+        assert "bash packaging/promote-pr.sh " in pushing["run"], (f, job)
+        assert 'git push origin "$branch"\n' + 'echo "branch=$branch" >>"$GITHUB_OUTPUT"' in promote_pr
+    else:
+        assert 'git push origin "$b"\n' + 'echo "branch=$b" >>"$GITHUB_OUTPUT"' in pushing["run"], f
     last = steps[-1]
-    assert last["run"] == 'bash packaging/dispatch-checks.sh "$BRANCH"', (f, last)
-    assert last["env"]["BRANCH"] == "${{ steps.push.outputs.branch }}", (f, last["env"])
-    assert last["if"] == "${{ !cancelled() && steps.push.outputs.branch != '' }}", (f, last["if"])
-    assert "python-yaml" in runs[0], (f, runs[0])
+    assert last["run"] == 'bash packaging/dispatch-checks.sh "$BRANCH"', (f, job, last)
+    assert last["env"]["BRANCH"] == "${{ steps.push.outputs.branch }}", (f, job, last["env"])
+    assert last["if"] == "${{ !cancelled() && steps.push.outputs.branch != '' }}", (f, job, last["if"])
+    assert "python-yaml" in runs[0], (f, job, runs[0])
 PY
 
 # A run started by hand on a branch is not main's publish: Packages

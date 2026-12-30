@@ -114,6 +114,7 @@ tr	coreutils	base
 umount	util-linux	base
 userdbctl	systemd	base
 usermod	shadow	base
+vercmp	pacman	base
 wf-recorder	wf-recorder	wf-recorder
 wl-copy	wl-clipboard	wl-clipboard
 wl-paste	wl-clipboard	wl-clipboard
