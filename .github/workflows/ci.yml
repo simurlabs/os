@@ -179,8 +179,10 @@ jobs:
           export SHELL_LIVE_OUT=$PWD/pictures BOOT_DOTS_OUT=$PWD/pictures/boot-dots BOOT_CAPS_OUT=$PWD/pictures/boot-caps BOOT_PASSPHRASE_OUT=$PWD/pictures/boot-passphrase
           read -ra a <<<"$TESTS_RUN_ARGS" && tests/run "${a[@]}"
       # The root files (loop devices, mounts), one at a time, with the
-      # installer they write images through.
-      - if: matrix.shard == 'exclusive'
+      # installer they write images through. They run even when a host file
+      # above failed (the part still ends failed), so one red file never
+      # hides theirs; only a cancelled run skips them.
+      - if: ${{ !cancelled() && matrix.shard == 'exclusive' }}
         run: |
           cargo build --locked -p simurvan-installer
           sudo tests/run --lane root --jobs 1

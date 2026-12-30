@@ -6,7 +6,9 @@ that runs it: the job's and the step's `if:` are evaluated for the row, the
 arguments are read from the step's env (they never sit in the shell text,
 audit SH-14), and `tests/run ... --list` says which files that part runs. A
 condition this cannot read is an error, never a guess: a part that might not
-run must not count as running anything.
+run must not count as running anything. A tests/run step after another in
+its job must still run when that one failed (!cancelled() or always()), so
+a failed file never hides the files after it.
 
     tests/ci/coverage.py ROOT              fail unless every tests/*_test.sh
                                            runs, each once in its lane
@@ -31,15 +33,18 @@ class Unreadable(Exception):
     pass
 
 
-def truth(expr, row):
+def truth(expr, row, status="success"):
     """A GitHub expression of matrix comparisons, &&, ||, !, startsWith and
-    the status functions, for one matrix row. Anything else is Unreadable."""
+    the status functions, for one matrix row, with the steps before it in
+    `status` (success, failure or cancelled). With no status function in
+    it, a condition means success() && it, as GitHub reads it. Anything
+    else is Unreadable."""
     if expr is None:
-        return True
+        return status == "success"
     e = str(expr).strip()
     if e.startswith("${{") and e.endswith("}}"):
         e = e[3:-2].strip()
-    out, i = [], 0
+    out, raw, i = [], [], 0
     tokens = re.compile(
         r"\s+|'(?:[^']|'')*'|matrix\.\w+|&&|\|\||==|!=|!|\(|\)|,|"
         r"startsWith|endsWith|contains|always\(\)|success\(\)|failure\(\)|cancelled\(\)|true|false|\d+")
@@ -51,13 +56,15 @@ def truth(expr, row):
         i = m.end()
         if t.isspace():
             continue
+        raw.append(t)
         if t.startswith("'"):
             out.append(repr(t[1:-1].replace("''", "'")))
         elif t.startswith("matrix."):
             out.append(f"_v({t[7:]!r})")
         else:
-            out.append({"&&": " and ", "||": " or ", "!": " not ", "always()": "True", "success()": "True",
-                        "failure()": "False", "cancelled()": "False", "true": "True", "false": "False",
+            out.append({"&&": " and ", "||": " or ", "!": " not ", "always()": "True",
+                        "success()": str(status == "success"), "failure()": str(status == "failure"),
+                        "cancelled()": str(status == "cancelled"), "true": "True", "false": "False",
                         "startsWith": "_sw", "endsWith": "_ew", "contains": "_ct"}.get(t, t))
     def _v(k):
         v = row.get(k)
@@ -65,6 +72,9 @@ def truth(expr, row):
     env = {"_v": _v, "_sw": lambda a, b: str(a).lower().startswith(str(b).lower()),
            "_ew": lambda a, b: str(a).lower().endswith(str(b).lower()),
            "_ct": lambda a, b: str(b).lower() in str(a).lower(), "__builtins__": {}}
+    implicit = not any(t in ("always()", "success()", "failure()", "cancelled()") for t in raw)
+    if implicit and status != "success":
+        return False
     return bool(eval("".join(out), env))  # noqa: S307 - only the tokens above
 
 
@@ -115,6 +125,34 @@ def parts(root, workflows):
     return found
 
 
+def hidden_after_failure(workflows):
+    """Steps that run tests/run after another tests/run step of their job,
+    for a row, but would be skipped when that earlier one fails: a failed
+    file must never hide the results of the files after it (Greptile on
+    #467: the root files after the host-exclusive ones)."""
+    bad = []
+    for wf, w in workflows.items():
+        for name, job in (w.get("jobs") or {}).items():
+            steps = [st for st in job.get("steps") or []
+                     if any(CALL.search(l.strip()) for l in (st.get("run") or "").split("\n"))]
+            if len(steps) < 2:
+                continue
+            for row in rows_of(job):
+                if not truth(job.get("if"), row):
+                    continue
+                seen = False
+                for step in job.get("steps") or []:
+                    if not any(CALL.search(l.strip()) for l in (step.get("run") or "").split("\n")):
+                        continue
+                    if not truth(step.get("if"), row):
+                        continue
+                    if seen and not truth(step.get("if"), row, status="failure"):
+                        bad.append(f"{wf}:{name} {row.get('shard', row)}: a tests/run step after another is "
+                                   f"skipped when that one fails (if: {step.get('if')!r}; use !cancelled() &&)")
+                    seen = True
+    return bad
+
+
 def lanes_of(root, f):
     out = subprocess.run(["bash", "tests/run", "--lanes-of", f], cwd=root, capture_output=True, text=True,
                          check=True).stdout
@@ -141,7 +179,7 @@ def problems(root, workflows):
                 bad.append(f"{t}: lane {lane}, but no part of a workflow runs it")
             elif len(mine) > 1:
                 bad.append(f"{t}: lane {lane}, run by {len(mine)} parts: {mine}")
-    return bad, ps
+    return bad + hidden_after_failure(workflows), ps
 
 
 def load(root):
@@ -152,6 +190,25 @@ def main():
     root = sys.argv[1]
     workflows = load(root)
     if sys.argv[2:] == ["--self-test"]:
+        # The status functions, as GitHub reads them after a failed step.
+        r = {"shard": "exclusive"}
+        for cond, status, want in [
+                ("matrix.shard == 'exclusive'", "success", True),
+                ("matrix.shard == 'exclusive'", "failure", False),
+                ("${{ !cancelled() && matrix.shard == 'exclusive' }}", "failure", True),
+                ("${{ !cancelled() && matrix.shard == 'exclusive' }}", "cancelled", False),
+                ("${{ !cancelled() && matrix.shard == 'fast-1' }}", "failure", False),
+                ("always() && matrix.shard == 'exclusive'", "cancelled", True),
+                ("failure() && matrix.shard == 'exclusive'", "success", False)]:
+            assert truth(cond, r, status) is want, f"{cond!r} after {status}: want {want}"
+        # A second tests/run step that a failure skips is reported.
+        w = copy.deepcopy(workflows)
+        for job in w["ci.yml"]["jobs"].values():
+            for s in job.get("steps") or []:
+                if "--lane root" in (s.get("run") or ""):
+                    s["if"] = "matrix.shard == 'exclusive'"
+        assert hidden_after_failure(w), "a root step skipped after a failure was not reported"
+        print("ok: !cancelled(), always() and failure() read as GitHub does; a step a failure skips is reported")
         # Turn the first part with several rows off for all rows but one:
         # its other rows' files must then be found missing.
         w = copy.deepcopy(workflows)
