@@ -28,7 +28,9 @@ Item {
     // Bar mode's choice, while the keys have the light: drawn exactly as a
     // hover is (ADR 0367).
     readonly property bool keyed: Ui.barMode && selected && Ui.keysShown
-    readonly property color ink: alert ? Theme.danger : (lit ? Theme.accent : (hovered || keyed ? Theme.text : Theme.subtext))
+    // On a bare bar (ADR 0377) the full text colour at rest, so it reads on
+    // the wallpaper.
+    readonly property color ink: alert ? Theme.danger : (lit ? Theme.accent : (hovered || keyed || Ui.barStyle === "bare" ? Theme.text : Theme.subtext))
     property string screenName: ""
     // false: a left click only runs `clicked` (the layout cell switches
     // layout) and a right click opens the panel.

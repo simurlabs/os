@@ -9,6 +9,9 @@ Item {
     id: root
     property string name: ""
     property color color: "transparent"
+    // ADR 0377: a shade under the strokes (transparent: none).
+    property color shade: "transparent"
+    readonly property color shadeFaint: Qt.rgba(shade.r, shade.g, shade.b, shade.a * 0.5)
     property real size: 20
     // The stroke on the 24-unit grid; the menu draws a little bolder
     // (ADR 0217).
@@ -39,6 +42,36 @@ Item {
             joinStyle: ShapePath.RoundJoin
             PathSvg {
                 path: Icons.path(root.name)
+            }
+        }
+    }
+    // In a bar with no strip (ADR 0377): the same shape again one pixel
+    // lower in `shade`, under the strokes, so it reads on any wallpaper.
+    // Made only when asked for; no layer or effect of its own (ADR 0256).
+    Loader {
+        active: root.shade.a > 0
+        z: -1
+        y: 1
+        width: root.width
+        height: root.height
+        sourceComponent: Component {
+            Shape {
+                width: 24
+                height: 24
+                scale: root.size / 24
+                transformOrigin: Item.TopLeft
+                // The geometry renderer, the one that drew everywhere (ADR 0267).
+                preferredRendererType: Shape.GeometryRenderer
+                ShapePath {
+                    strokeColor: root.shade
+                    strokeWidth: root.weight
+                    fillColor: "transparent"
+                    capStyle: ShapePath.RoundCap
+                    joinStyle: ShapePath.RoundJoin
+                    PathSvg {
+                        path: Icons.path(root.name)
+                    }
+                }
             }
         }
     }

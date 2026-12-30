@@ -61,7 +61,8 @@ PanelWindow {
     }
     onOnThisScreenChanged: syncDecks()
     Component.onCompleted: syncDecks()
-    readonly property int barHeight: Layers.bar.height || 32
+    // The bar's reach, its inset included (ADR 0377).
+    readonly property int barHeight: Ui.barReach
 
     WlrLayershell.namespace: "simurvan-notifications"
     WlrLayershell.layer: WlrLayer.Overlay

@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (five looks for the bar; ADR 0377)
+- The bar has five looks, chosen on the menu's Bar page: Strip (as before), Float (lifted off the edge, curved ends), Island (three curved pieces), Capsule (one round piece in the middle) and Bare (no strip, the cells on the wallpaper with a shade so they read).
+
 ### Fixed (tray icons always seen; ADR 0376)
 - A tray app whose icon the theme or its own folder lacks (Elisa) shows its desktop entry's icon instead of a checkerboard.
 - A one-colour tray icon (Telegram's white one) is drawn in the theme's text colour, so it is seen on light themes too.

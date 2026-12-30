@@ -46,7 +46,15 @@ Singleton {
         const s = name === "bar" ? barSection : name === "panels" ? panelsSection : null;
         if (!s || typeof merge !== "function")
             return false;
-        s.pending = merge;
+        // Writes made while the first read waits are kept in order, one on
+        // top of the other: a bar style and a clock format chosen at
+        // startup are both kept (review on #462); the same key set twice
+        // keeps the last.
+        const first = s.pending;
+        s.pending = first ? (u => {
+            const a = first(u);
+            return merge(a && typeof a === "object" && !Array.isArray(a) ? a : u);
+        }) : merge;
         return root.flush();
     }
     // Every waiting write whose file has now been read.

@@ -157,3 +157,88 @@ function layout(order, sizes, length, scroll, pin) {
     }
     return { places: places, overflow: overflow };
 }
+
+// The bar's look (ADR 0377): Strip runs the whole edge, square; Float is
+// the same strip lifted off the edge, its ends softly curved; Island is
+// three curved pieces, the start, the centre and the end, the wallpaper
+// between them; Capsule is one piece in the middle, round ends, as long as
+// its cells; Bare has no strip at all, the cells on the wallpaper.
+const styles = ["strip", "float", "island", "capsule", "bare"];
+function style(name) {
+    return styles.indexOf(name) >= 0 ? name : "strip";
+}
+// How far the bar stands off its edge (and off the screen's corners).
+function inset(name) {
+    const s = style(name);
+    return s === "float" || s === "island" || s === "capsule" ? 8 : 0;
+}
+// The radius of a piece of the bar: two fifths of its thickness, so the
+// curve looks the same at any height; a capsule's ends are half circles.
+function curve(name, thickness) {
+    const s = style(name);
+    if (s === "capsule")
+        return thickness / 2;
+    return s === "float" || s === "island" ? Math.round(thickness * 0.4) : 0;
+}
+// The cells packed together in the middle (Capsule): the three zones end
+// to end, the whole run centred on the bar. When they do not fit, the
+// bar's own layout (which scrolls) as on every other style.
+function packed(order, sizes, length, scroll) {
+    let total = 0;
+    for (const z of zones)
+        for (const id of order[z])
+            if (sizes[id] !== undefined) total += sizes[id];
+    if (total >= length)
+        return layout(order, sizes, length, scroll, "");
+    const r = layout(order, sizes, total, 0, "");
+    const shift = Math.round((length - total) / 2);
+    for (const id in r.places)
+        r.places[id].start += shift;
+    return r;
+}
+// Where each zone's cells run, { from, to } along the bar, or null for a
+// zone with none shown: Island draws one piece behind each.
+function pieces(order, places) {
+    const out = {};
+    for (const z of zones) {
+        let from = Infinity, to = -Infinity;
+        for (const id of order[z]) {
+            const p = places[id];
+            if (!p || p.size <= 0) continue;
+            from = Math.min(from, p.start);
+            to = Math.max(to, p.start + p.size);
+        }
+        out[z] = from < to ? { from: from, to: to } : null;
+    }
+    return out;
+}
+// The run of every shown cell, { from, to }, or null: Capsule's one piece.
+function span(places) {
+    let from = Infinity, to = -Infinity;
+    for (const id in places) {
+        const p = places[id];
+        if (!p || p.size <= 0) continue;
+        from = Math.min(from, p.start);
+        to = Math.max(to, p.start + p.size);
+    }
+    return from < to ? { from: from, to: to } : null;
+}
+// The pieces to draw: each run kept inside the bar's length, and, with
+// `was` (the pieces drawn now, while cells slide), as long as both, so a
+// piece never lets go of a cell still on its way. A run with nothing left
+// inside the bar is none.
+function settleRuns(was, next, length) {
+    const out = {};
+    for (const k in next) {
+        let r = next[k];
+        const w = was ? was[k] : null;
+        if (r && w) r = { from: Math.min(r.from, w.from), to: Math.max(r.to, w.to) };
+        else if (!r && w) r = w;
+        if (r) {
+            const from = Math.max(0, r.from), to = Math.min(length, r.to);
+            r = from < to ? { from: from, to: to } : null;
+        }
+        out[k] = r;
+    }
+    return out;
+}

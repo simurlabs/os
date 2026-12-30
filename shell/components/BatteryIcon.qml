@@ -16,6 +16,9 @@ Item {
     // On the charger, charging or not (full, or held by a charge limit).
     property bool plugged: charging
     property color color: "transparent"
+    // ADR 0377: a shade under the strokes (transparent: none).
+    property color shade: "transparent"
+    readonly property color shadeFaint: Qt.rgba(shade.r, shade.g, shade.b, shade.a * 0.5)
     property color boltColor: color
     property real size: 20
     // In the bar (ADR 0284): drawn as large as fits one box, stroke
@@ -86,6 +89,54 @@ Item {
             fillColor: root.charging ? root.boltColor : root.color
             fillRule: ShapePath.OddEvenFill
             PathSvg { path: (root.fillW > 0 ? root.rect(root.ix, root.iy, root.fillW, root.ih) : "") + (root.plugged ? root.bolt : "") + (root.fillW > 0 || root.plugged ? "" : "M0 0Z") }
+        }
+    }
+    // In a bar with no strip (ADR 0377): the same shape again one pixel
+    // lower in `shade`, under the strokes, so it reads on any wallpaper.
+    // Made only when asked for; no layer or effect of its own (ADR 0256).
+    Loader {
+        active: root.shade.a > 0
+        z: -1
+        y: 1
+        width: root.width
+        height: root.height
+        sourceComponent: Component {
+            Shape {
+                width: 26
+                height: 24
+                scale: root.u * root.k
+                transformOrigin: Item.TopLeft
+                x: root.fit ? (root.implicitWidth - root.ink.width * scale) / 2 - root.ink.x * scale : 0
+                y: root.fit ? (root.implicitHeight - root.ink.height * scale) / 2 - root.ink.y * scale : 0
+                preferredRendererType: Shape.GeometryRenderer
+                // The body and its terminal.
+                ShapePath {
+                    strokeColor: root.shade
+                    strokeWidth: 1.75 / root.k
+                    joinStyle: ShapePath.RoundJoin
+                    fillColor: "transparent"
+                    PathSvg { path: "M4 5.5H19.25Q21.25 5.5 21.25 7.5V16.5Q21.25 18.5 19.25 18.5H4Q2 18.5 2 16.5V7.5Q2 5.5 4 5.5Z" }
+                }
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: root.shade
+                    PathSvg { path: "M22.5 10H23.25Q24.25 10 24.25 11V13Q24.25 14 23.25 14H22.5Z" }
+                }
+                // The empty part, faint.
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: root.shadeFaint
+                    PathSvg { path: root.fillW < root.iw ? root.rect(root.ix + root.fillW, root.iy, root.iw - root.fillW, root.ih) : "M0 0Z" }
+                }
+                // The charge, with the bolt cut out where they meet and solid
+                // where it is over the empty part; while charging, in boltColor.
+                ShapePath {
+                    strokeWidth: -1
+                    fillColor: root.charging ? root.shade : root.shade
+                    fillRule: ShapePath.OddEvenFill
+                    PathSvg { path: (root.fillW > 0 ? root.rect(root.ix, root.iy, root.fillW, root.ih) : "") + (root.plugged ? root.bolt : "") + (root.fillW > 0 || root.plugged ? "" : "M0 0Z") }
+                }
+            }
         }
     }
 }

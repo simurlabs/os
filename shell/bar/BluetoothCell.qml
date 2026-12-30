@@ -15,6 +15,8 @@ BarCell {
     // Whether it has anything to show; Bar.qml's Loader sizes it by this
     // (ADR 0263), since `visible` reads false while that Loader is hidden.
     readonly property bool shown: adapter !== null
+    // The bar's shade on a bar with no strip (ADR 0377), set by Bar.qml.
+    property color shade: "transparent"
     visible: shown
     page: "bluetooth"
     letter: "B"
@@ -29,5 +31,6 @@ BarCell {
         // Snapped on the screen's own pixels (ADR 0347).
         ratio: QsWindow.window && QsWindow.window.devicePixelRatio > 0 ? QsWindow.window.devicePixelRatio : 1
         color: root.ink
+        shade: root.shade
     }
 }

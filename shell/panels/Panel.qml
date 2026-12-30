@@ -35,7 +35,9 @@ PanelWindow {
     // Open, it takes every click but the bar's (ADR 0256): a click on
     // another cell hands the panel over to it in one click, a click on any
     // other part of the bar closes it there.
-    readonly property int barHeight: Layers.bar.height || 32
+    // How far the bar reaches into the screen: its thickness and, on
+    // Float, Island and Capsule, the room it stands off the edge (ADR 0377).
+    readonly property int barHeight: Ui.barReach
     Region {
         id: openMask
         width: win.width
