@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# simurvan:lane repo
+# simurvan:lane arch
 # packaging/fetch-history.sh: a depth-1 checkout gets the whole history of its
 # commit (the count simurvan's version is made of) and none of the other
 # branches (the e2e/* ones held 7.7 GiB and filled the aarch64 runner's disk).

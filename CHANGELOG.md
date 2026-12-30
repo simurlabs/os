@@ -7,7 +7,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Changed (one test runner, CI in parallel parts; ADR 0382)
 - `tests/run` runs every shell test side by side, with one command: `tests/run` for the host tests, `tests/run --changed` for only those that a change touches, `--shard 2/4` for one part. A failing test no longer stops the others; only the failing tests' output is printed, with the ten slowest.
-- A pull request's checks run in parallel parts and finish in about a third of the time they took.
+- A pull request's checks are one job, `test`, in eight parts side by side, and finish in about a third of the time they took. Linting, the Rust checks and the live shell checks are test files like the others.
 - A test that is in no part of CI fails the lint check, so nothing is left out unnoticed.
 
 ### Fixed (contrast after the Appearance choices; ADR 0378)

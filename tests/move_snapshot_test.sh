@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# simurvan:lane repo
+# simurvan:lane arch
 # packaging/move-snapshot.sh on a copy of packaging/, against a file://
 # archive with made-up databases. No root, no network.
 set -uo pipefail

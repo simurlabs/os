@@ -603,6 +603,15 @@ for f in sys.argv[1:]:
     w = yaml.safe_load(open(f))
     for jn, j in (w.get("jobs") or {}).items():
         refs = [j.get("container")] + [s for s in (j.get("services") or {}).values()]
+        # A container named by the matrix (${{ matrix.image }}) is each
+        # row's image; a row with none ('') runs on the runner itself.
+        m = re.fullmatch(r"\$\{\{\s*matrix\.(\w+)\s*\}\}", str(refs[0] or ""))
+        if m:
+            mx = (j.get("strategy") or {}).get("matrix") or {}
+            rows = list(mx.get("include") or []) + [{m.group(1): v} for v in mx.get(m.group(1), [])]
+            refs = [r.get(m.group(1)) or None for r in rows] + refs[1:]
+            if not any(refs):
+                bad.append(f"{f.rsplit('/', 1)[1]} job {jn}: no row names an image")
         for c in refs:
             if c is None:
                 continue

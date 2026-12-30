@@ -315,7 +315,7 @@ check "  ... grabbing is set before the try is counted" bash -c 'awk "/function 
 # only what the system runs): tools/, run from a checkout or a raw URL.
 BENCH=$ROOT/tools/motion-bench.sh
 check "the bench script is there and runs" test -x "$BENCH"
-check "  ... and the Shell job shellchecks tools/" grep -q 'shellcheck -x -P SCRIPTDIR tools/\*.sh' "$ROOT/.github/workflows/ci.yml"
+check "  ... and tests/lint_test.sh shellchecks tools/" grep -q 'shellcheck -x -P SCRIPTDIR tools/\*.sh' "$ROOT/tests/lint_test.sh"
 check "  ... and it is not shipped as a system program" test ! -e "$ROOT/system/usr/share/simurvan/bin/motion-bench"
 if command -v shellcheck >/dev/null; then
     check "  ... shellcheck clean" shellcheck -x -P SCRIPTDIR "$BENCH"

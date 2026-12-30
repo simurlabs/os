@@ -17,7 +17,7 @@ name: Packages
 #   then published inside the lock.
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [Tests]
     types: [completed]
     branches: [main]
   schedule:

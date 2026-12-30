@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# simurvan:lane repo
+# simurvan:lane arch
 # The rc and stable channels (ADR 0013, 0374), offline, with a throwaway key: the lock
 # file (packaging/channel-lock.sh) and the exact repository it publishes
 # (packaging/make-repo.sh with KEEP_SIGS). Needs Arch's pacman tools

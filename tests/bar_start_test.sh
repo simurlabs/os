@@ -57,7 +57,7 @@ assert {"Menu", "ChargeOnce", "Net", "BtAgent", "Drives", "Portal", "Clipboard"}
 PY
 check "the bar says when its first frame is on the screen (SIMURVAN_PERF only)" grep -qF 'PerfProbe { name: "bar"; armed: true }' "$B"
 check "the record is written and indexed, and the CHANGELOG says it" bash -c 'ls "$1"/docs/adr/0333-*.md >/dev/null 2>&1 && grep -qF "0333-" "$1/docs/adr/README.md" && grep -qF "ADR 0333" "$1/CHANGELOG.md"' _ "$ROOT"
-check "run by CI: the order in a step of its own, the time in the speed step that warns on a pull request (ADR 0265)" bash -c 'grep -qF -- "--lane host" "$1" && grep -qF "run: BAR_START_LIVE=1 BAR_START_ORDER_ONLY=1 bash tests/bar_start_test.sh target/debug/simurvan" "$1" && grep -A8 -F "id: speed" "$1" | grep -qF "BAR_START_LIVE=1 BAR_START_TIME_ONLY=1 bash tests/bar_start_test.sh target/debug/simurvan || rc=1"' _ "$ROOT/.github/workflows/ci.yml"
+check "run by CI: a host file of tests/run; the order in shell_live_test.sh, which fails a pull request too; the time in shell_live_speed_test.sh, which warns on one (ADR 0265)" bash -c '[[ $(bash "$1/tests/run" --lanes-of tests/bar_start_test.sh) == *host* ]] && grep -qF "env BAR_START_LIVE=1 BAR_START_ORDER_ONLY=1 bash \"\$ROOT/tests/bar_start_test.sh\" \"\$BIN\"" "$1/tests/shell_live_test.sh" && grep -qF "BAR_START_LIVE=1 BAR_START_TIME_ONLY=1 bash \"\$ROOT/tests/bar_start_test.sh\" \"\$BIN\" || slow=1" "$1/tests/shell_live_speed_test.sh"' _ "$ROOT"
 
 # ---- 2. Live
 if [[ ${BAR_START_LIVE:-0} == 1 ]]; then

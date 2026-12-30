@@ -35,8 +35,7 @@ worse than slow:
 2. **Lanes say where a file can run**, from a `# simurvan:lane` line near
    its top: `host` (the default: no root, no binary), `root` (loop devices
    as root), `arch` (the Arch container with the binary and
-   `tests/ci/arch-packages.txt`), `repo` (the signed repository's tests),
-   `qml` (Quickshell in a container) and `workflow` (run by another
+   `tests/ci/arch-packages.txt`), and `workflow` (run by another
    workflow's step). A file may name more than one.
 3. **Exclusive files run alone.** A file that times something, or wants
    the machine to itself, has `# simurvan:exclusive` and runs after the
@@ -50,16 +49,19 @@ worse than slow:
    default) runs the test files that changed and the files that name a
    changed path, its file name or its folder; a path no test names, or a
    change to the runner or the workflow, runs everything.
-6. **CI in parallel parts.** The Shell job is six parts at once: the
-   ShellCheck lines, the host files in three shards, the exclusive host
-   files and the root files. The Arch job keeps `cargo test` and the Lua
-   check; its test files run in four shards (`Arch tests (K/4)`), each
-   building the binary with a shared cache, and the live shell checks
-   (the timed menu, the idle shell, the bar's order) in a job of their own.
-   The signed repository's tests run in two shards.
-7. **Nothing falls out.** `tests/ci_lint_test.sh` asks `tests/run --list`
-   for every part `ci.yml` runs and fails when a `tests/*_test.sh` is in
-   none of them and no workflow names it.
+6. **CI is one job in parallel parts.** Every check is a file, linting
+   and the crates included (`lint_test.sh`, `rust_test.sh`,
+   `msrv_test.sh`, `cargo_arch_test.sh`, `qml_parse_test.sh`,
+   `shell_live_test.sh`, `shell_live_speed_test.sh`). The "Tests" workflow
+   has one job, `test`, run as eight parts: `fast-1` and `fast-2` (the host
+   files), `exclusive` (the host files that run alone, then the root
+   files as root), and `arch-1` to `arch-5` (the Arch container: one
+   transaction of packages, the binary built once with a cache, the Arch
+   files two at a time). The lanes repo and qml are folded into arch.
+7. **Nothing falls out.** `tests/ci/coverage.py` (in `ci_lint_test.sh`)
+   evaluates each part's `if:` per matrix row, asks `tests/run --list` what
+   it runs, and fails when a `tests/*_test.sh` is in no part of one of its
+   lanes, or in two.
 
 ## Consequences
 
@@ -68,9 +70,8 @@ worse than slow:
   its log is the one printed.
 - A new test needs only its name; a test that needs the Arch container,
   root or a quiet machine says so in one line in its own file.
-- The check names changed: `Shell (…)`, `Arch tests (K/4)`, `Arch live
-  shell checks` and `Signed package repository (throwaway key, K/2)` are
-  new; branch protection that names the old Shell or repository check
-  must be updated.
+- The check names changed: eight `test (…)` checks replace the seven
+  jobs of the old CI workflow; branch protection must name the new ones.
+  The workflow is now "Tests", and Packages starts after it.
 - A test that greps `ci.yml` for its own step now asks `tests/run
   --lanes-of` for its lane; `ci_lint_test.sh` holds that every lane is run.

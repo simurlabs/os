@@ -465,7 +465,7 @@ check "build-only: and checks with verify.sh, as Packages does" bhas build 'hard
 check "build-only: the same build steps as Packages' build" test \
     "$(bjob build | grep -E '^ +(- )?run: bash packaging/')" = "$(job hardware-kernels-build | grep -E '^ +(- )?run: bash packaging/')"
 check "build-only: its artifact is not one Packages' publish downloads" fails bhas build 'name: hardware-kernel-'
-check "Packages: started by CI's runs only, never by this workflow" test "$(awk '/^  workflow_run:$/ { on = 1; next } on && /workflows:/ { print; exit }' "$WF" | tr -d ' ')" = 'workflows:[CI]'
+check "Packages: started by the Tests workflow's runs only (ci.yml), never by this workflow" test "$(awk '/^  workflow_run:$/ { on = 1; next } on && /workflows:/ { print; exit }' "$WF" | tr -d ' ')" = 'workflows:[Tests]'
 check "Packages: its publish jobs run on main's CI, the schedule or by hand, never on a pull request" \
     test "$(awk '/^on:$/ { on = 1; next } on && /^[a-z]/ { exit } on' "$WF" | grep -E '^  [a-z_]+:' | tr -d ' \n')" = 'workflow_run:schedule:workflow_dispatch:'
 

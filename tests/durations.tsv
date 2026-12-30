@@ -22,6 +22,8 @@ tests/boot_dots_test.sh	164
 tests/boot_passphrase_test.sh	199
 tests/boot_screen_test.sh	8
 tests/broadcom_wl_test.sh	0
+tests/cargo_arch_test.sh	205
+tests/channel_lock_test.sh	5
 tests/ci_lint_test.sh	0
 tests/ci_live_speed_gate_test.sh	0
 tests/client_env_test.sh	13
@@ -62,6 +64,7 @@ tests/hardware_settings_e2e_test.sh	3
 tests/heroic_package_test.sh	17
 tests/hypr_layouts_test.sh	0
 tests/hypr_look_test.sh	1
+tests/hypr_lua_test.sh	2
 tests/hyprland_patch_test.sh	6
 tests/icon_theme_test.sh	12
 tests/install_ai_test.sh	0
@@ -77,6 +80,7 @@ tests/key_rotation_test.sh	3
 tests/keyring_expires_test.sh	0
 tests/keys_sheet_scroll_test.sh	1
 tests/lid_test.sh	0
+tests/lint_test.sh	60
 tests/live_script_test.sh	8
 tests/lock_fingerprint_test.sh	2
 tests/lock_test.sh	26
@@ -89,6 +93,7 @@ tests/menu_perf_test.sh	5
 tests/menu_search_test.sh	3
 tests/mirror_sync_test.sh	89
 tests/move_snapshot_test.sh	1
+tests/msrv_test.sh	60
 tests/net_retry_test.sh	1
 tests/netcheck_test.sh	45
 tests/no_foreign_os_names_test.sh	8
@@ -97,7 +102,7 @@ tests/nonfree_test.sh	2
 tests/nvidia_580xx_test.sh	0
 tests/nvim_test.sh	34
 tests/offline_programs_test.sh	5
-tests/package_test.sh	346
+tests/package_test.sh	120
 tests/pacman_fetch_conf_test.sh	0
 tests/pacman_fetch_test.sh	2
 tests/panels_e2e_test.sh	6
@@ -108,6 +113,7 @@ tests/polkit_fingerprint_test.sh	0
 tests/promote_test.sh	3
 tests/prune_pkg_cache_test.sh	0
 tests/publish_github_test.sh	52
+tests/qml_parse_test.sh	15
 tests/qmp_diag_test.sh	4
 tests/qmp_shots_test.sh	47
 tests/quickshell_hyprland_ipc_test.sh	1
@@ -119,6 +125,8 @@ tests/repo_hygiene_test.sh	6
 tests/repo_test.sh	299
 tests/rollback_pending_hook_test.sh	0
 tests/root_image_test.sh	3
+tests/run_test.sh	5
+tests/rust_test.sh	240
 tests/shell_about_test.sh	2
 tests/shell_appearance_test.sh	0
 tests/shell_arrival_test.sh	0
@@ -150,6 +158,8 @@ tests/shell_keyboard_test.sh	0
 tests/shell_keys_test.sh	0
 tests/shell_layout_test.sh	3
 tests/shell_layouts_test.sh	0
+tests/shell_live_speed_test.sh	260
+tests/shell_live_test.sh	210
 tests/shell_logic_test.sh	2
 tests/shell_media_test.sh	0
 tests/shell_menu_bare_test.sh	0

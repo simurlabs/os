@@ -85,7 +85,7 @@ check "the editor's title says unsaved changes, so editing and saving are events
 check "a swap that did not take is asked again after a growing wait" bash -c 'grep -qF "Logic.tickDue(root.choice, applied, now, root.askedFor, d.getTime(), root.retryAt)" "$1" && grep -qF "Logic.retryWait(root.retryMs)" "$1"' _ "$A"
 check "By hour: the minute is worked out in the shell against the theme applied, the backend asked when they differ and once at the start" bash -c 'grep -qF "import \"AppearanceLogic.js\" as Logic" "$1" && grep -qF "const applied = Theme.data.name || \"\";" "$1" && grep -A5 -F "running: root.choice.by_hour === true && Theme.ready" "$1" | grep -qF "triggeredOnStart: true" && ! grep -qF "onTriggered: if (!ticker.running) ticker.running = true" "$1"' _ "$A"
 check "the record is written and indexed, and the CHANGELOG says it" bash -c 'ls "$1"/docs/adr/0332-*.md >/dev/null 2>&1 && grep -qF "0332-" "$1/docs/adr/README.md" && grep -qF "ADR 0332" "$1/CHANGELOG.md"' _ "$ROOT"
-check "run by CI, the live part in its own step" bash -c 'grep -qF -- "--lane host" "$1" && grep -qF "SHELL_IDLE_LIVE=1 bash tests/shell_idle_test.sh target/debug/simurvan" "$1"' _ "$ROOT/.github/workflows/ci.yml"
+check "run by CI: a host file of tests/run, the live part in shell_live_test.sh" bash -c '[[ $(bash "$1/tests/run" --lanes-of tests/shell_idle_test.sh) == *host* ]] && grep -qF "env SHELL_IDLE_LIVE=1 bash \"\$ROOT/tests/shell_idle_test.sh\" \"\$BIN\"" "$1/tests/shell_live_test.sh"' _ "$ROOT"
 
 # ---- 3. Live
 if [[ ${SHELL_IDLE_LIVE:-0} == 1 ]]; then

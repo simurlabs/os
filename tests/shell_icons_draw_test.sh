@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# simurvan:lane qml
+# simurvan:lane arch
 # The shell's icons draw, and draw smooth (ADR 0262): the real components
 # (Icon, WifiIcon, SimurghMark) in a window, grabbed on their first frame,
 # on the GPU path (Mesa's GL under Xvfb) and on the software scene graph.

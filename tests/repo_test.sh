@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# simurvan:lane repo
+# simurvan:lane arch
 # simurvan:exclusive
 # The signed repository, end to end, with a throwaway key: build the
 # packages, publish them into a local repository (packaging/make-repo.sh),

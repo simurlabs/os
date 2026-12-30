@@ -329,7 +329,7 @@ ok "CI runs this test (as root, a root file of tests/run)" bash -c '[[ $(bash "$
 ci_shellchecks() {
     local want=$1 line arg f
     while IFS= read -r line; do
-        line=${line#*- run: }
+        line=${line#*\" }
         set -f
         # shellcheck disable=SC2086  # split into the line's words; globs stay unexpanded
         set -- $line
@@ -338,7 +338,7 @@ ci_shellchecks() {
             [[ $arg == -* || $arg == shellcheck || $arg == '&&' || $arg == SCRIPTDIR || $arg == tests || $arg == . ]] && continue
             for f in "$ROOT"/$arg; do [[ $f == "$ROOT/$want" ]] && return 0; done
         done
-    done < <(grep -E '^ +(- )?run: shellcheck ' "$ROOT/.github/workflows/ci.yml")
+    done < <(grep -E '^check "[^"]*" shellcheck ' "$ROOT/tests/lint_test.sh")
     return 1
 }
 ok "CI shellchecks live-root.sh" ci_shellchecks iso/live-root.sh

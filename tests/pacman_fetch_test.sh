@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# simurvan:lane repo
+# simurvan:lane arch
 # packaging/pacman-fetch.sh (ADR 0019) against a local stand-in for a live
 # mirror and the archive, served over HTTP: the mirror has a package but
 # answers 404 for its .sig, as fastly.mirror.pkgbuild.com did for

@@ -5,11 +5,11 @@
 #   test that no job runs proves nothing (audit RC-8's keyring test was
 #   merged unwired);
 # - every shell script in the repository (*.sh, PKGBUILD, *.install, and
-#   any file whose first line runs sh, bash, dash or ash) is on one of the
-#   Shell job's shellcheck lines, and each line follows what a script
-#   sources (-x) from a search path it names (-P) (audit SH-23);
-# - the Shell job puts the pinned ShellCheck on PATH before it checks
-#   any script, and the Workflows job runs actionlint with it (SH-23);
+#   any file whose first line runs sh, bash, dash or ash) is on one of
+#   tests/lint_test.sh's shellcheck lines, and each line follows what a
+#   script sources (-x) from a search path it names (-P) (audit SH-23);
+# - the test job puts the pinned ShellCheck and actionlint where
+#   tests/lint_test.sh runs them (SH-23);
 # - tests/ci/lint-tools.sh pins each tool to a version and a SHA-256 per
 #   machine, and tests/ci/actionlint.sh refuses an actionlint whose
 #   ShellCheck rule did not run (stand-in actionlint here; SH-23);
@@ -44,7 +44,7 @@ check "and a part turned off by its if: is seen as running nothing" python3 "$RO
 check "a lane tests/run is given is one some file names, and every file names a known lane" bash -c '
 cd "$1" && for f in tests/*_test.sh; do
     for l in $(bash tests/run --lanes-of "$f" | cut -d: -f2); do
-        case " host root arch repo qml workflow " in *" $l "*) ;; *) echo "$f: lane $l"; exit 1 ;; esac
+        case " host root arch workflow " in *" $l "*) ;; *) echo "$f: lane $l"; exit 1 ;; esac
     done
 done' _ "$ROOT"
 
@@ -70,10 +70,8 @@ exit "$bad"' _ "$ROOT"
 # package_test.sh installs the package into the container: it runs alone,
 # after every other file of its shard (Graphite on #467).
 # shellcheck disable=SC2016 # the child's own $1 and $k
-check "package_test.sh is exclusive, so it runs last in its Arch shard" bash -c '
-cd "$1" && grep -qx "# simurvan:exclusive" tests/package_test.sh &&
-for k in 1 2 3 4; do bash tests/run --list --lane arch --shard "$k/4"; echo; done |
-    awk -v RS= "/tests\/package_test.sh/ { n = split(\$0, f, \"\\n\"); exit f[n] != \"tests/package_test.sh\" }"' _ "$ROOT"
+check "package_test.sh is exclusive, so it runs after the pool of its Arch shard" bash -c '
+cd "$1" && bash tests/run --list --lane arch --group exclusive | grep -qx tests/package_test.sh' _ "$ROOT"
 
 check "every job that runs steps sets timeout-minutes (RX-CI-12)" python3 - "$ROOT" <<'PY'
 import glob, os, sys, yaml
@@ -87,7 +85,7 @@ for f in sorted(glob.glob(".github/workflows/*.yml")):
 assert not bare, "no timeout-minutes: " + " ".join(bare)
 PY
 
-check "every shell script in the repository is on a shellcheck line of the Shell job, which follows its sources (-x -P)" python3 - "$ROOT" "$W/files" <<'PY'
+check "every shell script in the repository is on a shellcheck line of tests/lint_test.sh, which follows its sources (-x -P)" python3 - "$ROOT" "$W/files" <<'PY'
 import glob, os, re, shlex, sys, yaml
 root, listing = sys.argv[1], sys.argv[2]
 os.chdir(root)
@@ -101,10 +99,10 @@ def is_shell(f):
         return False
     return re.match(r"#!\s*\S*/(?:env\s+)?(?:ba|da|a)?sh\b", first) is not None
 scripts = {f for f in open(listing).read().split("\n") if f and os.path.isfile(f) and is_shell(f)}
-w = yaml.safe_load(open(".github/workflows/ci.yml"))
 covered, bad = set(), []
-for s in w["jobs"]["shell"]["steps"]:
-    for cmd in re.split(r"&&|\n", s.get("run") or ""):
+for line in open("tests/lint_test.sh"):
+    m = re.match(r'check "[^"]*" (shellcheck .*)$', line.rstrip("\n"))
+    for cmd in [m.group(1)] if m else []:
         argv = shlex.split(cmd)
         if not argv or argv[0] != "shellcheck":
             continue
@@ -124,23 +122,18 @@ assert len(scripts) > 150, len(scripts)
 assert not bad, "\n".join(bad)
 PY
 
-check "the Shell job puts the pinned ShellCheck on PATH before it checks any script" python3 - "$ROOT/.github/workflows/ci.yml" <<'PY'
-import sys, yaml
-steps = yaml.safe_load(open(sys.argv[1]))["jobs"]["shell"]["steps"]
+check "the test job puts the pinned linters on PATH for tests/lint_test.sh, which runs actionlint with them" python3 - "$ROOT" <<'PY'
+import os, re, sys, yaml
+root = sys.argv[1]
+steps = yaml.safe_load(open(os.path.join(root, ".github/workflows/ci.yml")))["jobs"]["test"]["steps"]
 runs = [s.get("run") or "" for s in steps]
 pin = next(i for i, r in enumerate(runs) if "tests/ci/lint-tools.sh" in r)
-assert 'echo "$RUNNER_TEMP/lint-tools" >>"$GITHUB_PATH"' in runs[pin], runs[pin]
-first = next(i for i, r in enumerate(runs) if r.lstrip().startswith("shellcheck"))
+assert 'echo "LINT_TOOLS=$RUNNER_TEMP/lint-tools" >>"$GITHUB_ENV"' in runs[pin], runs[pin]
+first = next(i for i, r in enumerate(runs) if re.search(r"(^|\s)tests/run\b", r, re.M))
 assert pin < first, (pin, first)
-assert any("tests/run" in r for r in runs), "the Shell job does not run tests/run, which runs this test"
-PY
-
-check "the Workflows job runs actionlint with the pinned ShellCheck" python3 - "$ROOT/.github/workflows/ci.yml" <<'PY'
-import sys, yaml
-j = yaml.safe_load(open(sys.argv[1]))["jobs"]["workflows"]
-runs = [s.get("run") or "" for s in j["steps"]]
-assert runs[-2:] == ['bash tests/ci/lint-tools.sh "$RUNNER_TEMP/lint-tools"',
-                     'bash tests/ci/actionlint.sh "$RUNNER_TEMP/lint-tools"'], runs
+lint = open(os.path.join(root, "tests/lint_test.sh")).read()
+assert 'check "the workflows (actionlint)" bash tests/ci/actionlint.sh "$tools"' in lint
+assert 'tools=$LINT_TOOLS' in lint and "FAIL no shellcheck and actionlint in LINT_TOOLS" in lint
 PY
 
 # A hung file must be stopped by tests/run, its log printed and the files

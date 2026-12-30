@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# simurvan:lane repo
+# simurvan:lane arch
 # packaging/pacman-fetch.sh's archive-only configuration (ADR 0019) for the
 # ways pacman reaches a CacheServer line: an Include whose value is a glob,
 # an included file that includes another, a comment after the value. Pass 2

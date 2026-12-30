@@ -47,23 +47,35 @@ A file names its lanes on a line of its own within its first 40 lines:
 # simurvan:lane arch
 ```
 
-| Lane | Where | Who runs it in CI |
+| Lane | Where | Which CI part runs it |
 | --- | --- | --- |
-| `host` (no line) | any Linux, no root, no binary | `Shell (tests K/3)`, `Shell (exclusive)` |
-| `root` | as root, with loop devices | `Shell (root)` (`sudo tests/run --lane root`) |
-| `arch` | the Arch container, the binary built (`SIMURVAN_BIN`), the packages in `tests/ci/arch-packages.txt` | `Arch tests (K/4)` |
-| `repo` | the Arch container, the signed repository's tests | `Signed package repository (throwaway key, K/2)` |
-| `qml` | the Arch container with Quickshell and Xvfb | `Quickshell shell (QML parse, offscreen start)` |
+| `host` (no line) | any Linux, no root, no binary | `test (fast-1)`, `test (fast-2)`; exclusive ones `test (exclusive)` |
+| `root` | as root, with loop devices | `test (exclusive)`, after the host files (`sudo tests/run --lane root`) |
+| `arch` | the Arch container, as root, the binary built (`SIMURVAN_BIN`), the packages in `tests/ci/arch-packages.txt` | `test (arch-1)` … `test (arch-5)` |
 | `workflow` | a step of another workflow names it | that workflow |
 
 A file may name several (`# simurvan:lane host arch`: it runs its static
 part anywhere and its binary part on Arch). A test that needs a new Arch
 package adds it to `tests/ci/arch-packages.txt`.
 
-Some files also run in a special mode from a step of their own (the live
-menu speed, the idle shell under strace, the bar's start order, the live
-panel pages): those steps are in `Arch live shell checks` and the
-Quickshell job, and the file's ordinary run is still in its lane.
+Every check is a file. Linting (`lint_test.sh`: ShellCheck on every
+script, actionlint on every workflow), the crates (`rust_test.sh`: fmt,
+clippy, test; `msrv_test.sh`; `cargo_arch_test.sh` on Arch), the QML parse
+(`qml_parse_test.sh`) and the live shell in a headless compositor
+(`shell_live_test.sh`, and `shell_live_speed_test.sh`, which times things,
+alone, and only warns on a pull request) are files like the others. A file
+that also has a live mode (`menu_perf_test.sh`, `shell_idle_test.sh`,
+`bar_start_test.sh`, `shell_section_types_test.sh`) runs its ordinary part in
+its lane, and the live file runs the live mode.
+
+## CI
+
+`.github/workflows/ci.yml` (the "Tests" workflow) is one job, `test`, in
+parallel parts: `fast-1`, `fast-2`, `exclusive` on the runner, `arch-1` to
+`arch-5` in the Arch container. Each part is its setup (the pinned linters
+and Rust on the runner; the packages, the fonts and the binary built once in
+the container) and one `tests/run` line. `SIMURVAN_TEST_FILE_TIMEOUT` (600
+s) stops a hung file well before the job's own limit.
 
 ## Exclusive files
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# simurvan:lane repo
+# simurvan:lane arch
 # packaging/mirror-sync.sh (ADR 0020) against a local stand-in for Forgejo
 # (tests/fixtures/forgejo_releases_mock.py), copying from a file:// source
 # laid out like the GitHub releases and signed with a throwaway key.

@@ -1,7 +1,8 @@
-# Every package the Arch tests need (tests/run --lane arch, the live shell
+# Every package the Arch tests need (tests/run --lane arch: the package,
+# the signed repository, Quickshell, the live shell
 # checks), installed in one transaction by ci.yml's Arch jobs. A test that
 # needs another package adds it here.
-base-devel rust git lua python libisoburn syslinux libarchive gnupg mtools dosfstools jq
+base-devel rust git lua python libisoburn syslinux libarchive gnupg mtools dosfstools jq pacman-contrib
 btrfs-progs
 libdrm pkgconf aquamarine hyprutils pixman mesa
 patch curl pam

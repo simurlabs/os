@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# simurvan:lane repo
+# simurvan:lane arch
 # The aarch64 build keeps its disk (Packages (aarch64) on cbfddee2 and the
 # E2E's build: "rustc-LLVM ERROR: IO failure ... No space left on device" in
 # check()). A hosted arm runner cannot be seen from a test, so this holds
