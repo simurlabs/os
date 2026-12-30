@@ -708,6 +708,20 @@
    "group": "style"
   },
   {
+   "id": "toggle:glass",
+   "title": "Glass",
+   "words": "glass blur frosted frost transparent translucent acrylic see through effects",
+   "icon": "layers",
+   "group": "style"
+  },
+  {
+   "id": "toggle:rounded",
+   "title": "Rounded corners",
+   "words": "rounded corners round radius rounding windows curve",
+   "icon": "app-window",
+   "group": "style"
+  },
+  {
    "id": "menu:layouts",
    "title": "Layouts",
    "words": "layout layouts window windows tiling tile dwindle main master scroll scrolling stack monocle float floating wide tall screen dialogs",

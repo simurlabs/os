@@ -157,7 +157,7 @@ FocusScope {
         anchors.right: parent.right
         anchors.top: parent.top
         implicitHeight: 46
-        radius: height / 2
+        radius: Math.min(height / 2, Theme.radiusPill)
         placeholder: "Search emoji"
         endInset: toneRow.width + 16
         input.Keys.priority: Keys.BeforeItem

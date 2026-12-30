@@ -14,7 +14,8 @@ Singleton {
     id: root
 
     property var choice: ({ theme: "sunset", by_hour: false, day_from: "07:00", night_from: "19:00",
-        accent: "theme", border: 2, gaps: 6, text: "normal", edge: "hairline", wallpaper: "" })
+        accent: "theme", border: 2, gaps: 6, text: "normal", edge: "hairline", wallpaper: "",
+        glass: false, rounded: false })
     property string showing: "sunset"
     property var pictures: []
     property string error: ""
@@ -26,10 +27,33 @@ Singleton {
     // (the accent at its width) when chosen, else the theme's hairline.
     readonly property bool edgeLikeWindows: choice.edge === "window"
 
+    // Glass and Rounded corners (ADR 0371), two switches. Glass shows only
+    // where the desktop can blur (the backend's glass_here: not where
+    // every GPU draws in software); its surfaces keep the theme's colour,
+    // a little see-through, the compositor blurring what is behind them.
+    property bool glassHere: true
+    readonly property bool glass: choice.glass === true && glassHere
+    // Rounded corners' radius, the backend's; the shell itself takes it
+    // from the theme file (Theme.radiusOuter), so this is for the page's
+    // picture, which shows a choice before it is kept.
+    property int cornerSize: 12
+    // A surface's colour as Glass wears it: always over the compositor's
+    // threshold (its layer rule's ignore_alpha, 0.4), so it is blurred.
+    function glassy(c) {
+        return root.glass ? Qt.alpha(c, Theme.dark ? 0.7 : 0.78) : c;
+    }
+
     // A change shows at once (the page draws from `choice`) and is then kept;
     // changes made while one is being kept go out together after it.
     property var pending: ({})
+    // Each change counts up; a read begun before the last change is old
+    // and never shows its choice. A read asked for while one runs is
+    // made again once it ends, so the newest file always shows last.
+    property int changes: 0
+    property int readAt: 0
+    property bool readAgain: false
     function set(change) {
+        root.changes++;
         const next = Object.assign({}, root.choice, change);
         root.choice = next;
         root.pending = Object.assign({}, root.pending, change);
@@ -42,11 +66,12 @@ Singleton {
         if (keys.length === 0) return;
         root.pending = {};
         const flag = { theme: "--theme", by_hour: "--by-hour", day_from: "--day-from", night_from: "--night-from",
-            accent: "--accent", border: "--border", gaps: "--gaps", text: "--text", edge: "--edge", wallpaper: "--wallpaper" };
+            accent: "--accent", border: "--border", gaps: "--gaps", text: "--text", edge: "--edge", wallpaper: "--wallpaper",
+            glass: "--glass", rounded: "--rounded" };
         const args = [];
         for (const k of keys) {
             let v = p[k];
-            if (k === "by_hour") v = v ? "on" : "off";
+            if (k === "by_hour" || k === "glass" || k === "rounded") v = v ? "on" : "off";
             if (k === "wallpaper" && v === "") v = "colour";
             args.push(flag[k] + "=" + v);
         }
@@ -54,19 +79,29 @@ Singleton {
         setter.command = ["simurvan", "appearance", "set"].concat(args);
         setter.running = true;
     }
-    function refresh() { if (!getter.running) getter.running = true; }
+    function refresh() {
+        if (getter.running) root.readAgain = true;
+        else getter.running = true;
+    }
 
     Process {
         id: getter
         command: ["simurvan", "appearance", "get"]
         running: true
+        onRunningChanged: if (running) root.readAt = root.changes
+        onExited: if (root.readAgain) {
+            root.readAgain = false;
+            running = true;
+        }
         stdout: StdioCollector {
             onStreamFinished: {
                 try {
                     const j = JSON.parse(text);
-                    if (Object.keys(root.pending).length === 0 && !setter.running) root.choice = j.choice || j;
+                    if (Object.keys(root.pending).length === 0 && !setter.running && root.readAt === root.changes) root.choice = j.choice || j;
                     root.showing = j.showing;
                     root.pictures = j.pictures || [];
+                    root.glassHere = j.glass_here !== false;
+                    if (j.corner > 0) root.cornerSize = j.corner;
                 } catch (e) {}
             }
         }

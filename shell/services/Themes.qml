@@ -47,6 +47,13 @@ Singleton {
         const shape = Object.assign({}, d.shape || {});
         if (now.shape && now.shape.window_border !== undefined)
             shape.window_border = now.shape.window_border;
+        // Rounded corners (ADR 0371) are the user's, not the theme's: a
+        // theme tried on keeps the corners the applied file carries (its
+        // dressed radii), so the preview is the look that will be kept.
+        if (Appearance.choice.rounded === true && now.shape)
+            for (const k of ["radius_window", "radius_control", "window_rounding"])
+                if (now.shape[k] !== undefined)
+                    shape[k] = now.shape[k];
         Theme.tryOn(Object.assign({}, d, {
             shape: shape
         }));

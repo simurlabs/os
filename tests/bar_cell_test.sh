@@ -74,7 +74,7 @@ EOF
 cat >"$work/imports/qs/services/Appearance.qml" <<'EOF'
 pragma Singleton
 import QtQuick
-QtObject { property real textScale: 1 }
+QtObject { property real textScale: 1; property bool glass: false; property bool glassHere: true; function glassy(c) { return c } }
 EOF
 cat >"$work/imports/qs/services/Theme.qml" <<'EOF'
 pragma Singleton
@@ -92,6 +92,8 @@ QtObject {
     property color dangerSoft: "#4a2224"
     property int borderWidth: 1
     property int radiusSmall: 6
+    property bool rounded: false
+    property int radiusPill: 0
     property bool reducedMotion: true
     property int motion: reducedMotion ? 0 : 160
     property int motionFast: reducedMotion ? 0 : 110

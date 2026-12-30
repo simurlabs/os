@@ -417,7 +417,7 @@ FocusScope {
                 id: pill
                 Layout.fillWidth: true
                 Layout.preferredHeight: 40
-                radius: height / 2
+                radius: Math.min(height / 2, Theme.radiusPill)
                 color: Theme.raised
                 border.width: field.input.activeFocus && (Ui.keysShown || root.searching) ? 2 : 0
                 border.color: Theme.accent
@@ -590,7 +590,7 @@ FocusScope {
                             readonly property bool on: modelData.id === root.currentTab
                             width: pillRow.implicitWidth + 28
                             height: 32
-                            radius: height / 2
+                            radius: Math.min(height / 2, Theme.radiusPill)
                             color: on ? Theme.raised : (pillMouse.containsMouse && !Ui.keysShown) ? Theme.glassHover : "transparent"
                             Accessible.role: Accessible.PageTab
                             Accessible.name: modelData.title

@@ -51,6 +51,11 @@ Singleton {
             return Toggles.keepAwake;
         case "mic":
             return Toggles.micMuted;
+        // ADR 0371: Appearance's switches, as its page shows them.
+        case "glass":
+            return Appearance.glass;
+        case "rounded":
+            return Appearance.choice.rounded === true;
         }
         return false;
     }
@@ -68,7 +73,8 @@ Singleton {
             chosen: c.kind === "choice" ? chosen(c.what) : null,
             wifi: Status.wifi,
             adapter: root.adapter,
-            mic: Toggles.hasMic
+            mic: Toggles.hasMic,
+            glass: Appearance.glassHere
         });
     }
 
@@ -112,13 +118,17 @@ Singleton {
         case "mic":
             Toggles.toggleMic();
             break;
+        case "glass":
+        case "rounded":
+            setOn(what, !on(what));
+            break;
         }
     }
     // ADR 0311: what this machine has, for MenuText.command: the controls
     // it can move and the power modes it offers. Read when a command is
     // typed, never on a frame.
     function facts() {
-        const ids = ["panel:display", "panel:sound", "panel:wifi", "panel:bluetooth", "toggle:dnd", "toggle:night", "toggle:awake", "toggle:mic", "shell:powermode"];
+        const ids = ["panel:display", "panel:sound", "panel:wifi", "panel:bluetooth", "toggle:dnd", "toggle:night", "toggle:awake", "toggle:mic", "toggle:glass", "toggle:rounded", "shell:powermode"];
         return {
             has: ids.filter(id => has(MenuText.controlOf(id))),
             modes: root.profiles.map(p => ({
@@ -170,6 +180,14 @@ Singleton {
         case "mic":
             if (Toggles.micMuted !== value)
                 Toggles.toggleMic();
+            break;
+        case "glass":
+            if (Appearance.glassHere && Appearance.glass !== value)
+                Appearance.set({ glass: value });
+            break;
+        case "rounded":
+            if ((Appearance.choice.rounded === true) !== value)
+                Appearance.set({ rounded: value });
             break;
         }
     }

@@ -404,7 +404,7 @@ FocusScope {
                         anchors.margins: -3
                         z: 2
                         visible: chip.selected && chip.inUse
-                        radius: Theme.radiusSmall + 3
+                        radius: Theme.rounded ? Theme.radiusSmall + 3 : 0
                         color: "transparent"
                         border.color: Theme.accent
                         border.width: 2

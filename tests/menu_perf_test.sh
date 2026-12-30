@@ -121,8 +121,8 @@ check "no blur anywhere in the menu" bash -c '! grep -nE "MultiEffect|FastBlur|G
 check "no monospace and no capitals in the menu" \
     bash -c '! grep -nE "fontMono|JetBrains|toUpperCase\(|Font\.AllUppercase|SmallCaps" "$@"' _ "${MENU[@]}"
 check "numbers in tabular figures" bash -c 'grep -qF "\"tnum\": 1" "$1"' _ "$LA"
-check "the card is the shell's square surface: radius 0 on every theme, edged by the theme's hairline (ADR 0248) or, when chosen, like the windows (ADR 0249)" \
-    bash -c 'grep -qF "Surface {" "$1" && ! grep -qF "Card {" "$1" && grep -qF "radius: Theme.radiusOuter" "$2" && grep -qF "border.color: Appearance.edgeLikeWindows ? Theme.accent : Theme.border" "$2" && grep -qF "border.width: Appearance.edgeLikeWindows ? Theme.windowBorder : Theme.borderWidth" "$2" && grep -qE "readonly property int radiusOuter: 0$" "$3"' _ "$LA" "${KIT[0]}" "$ROOT/shell/services/Theme.qml"
+check "the card is the shell's surface: square on every theme unless Rounded corners is on (ADR 0371), edged by the theme's hairline (ADR 0248) or, when chosen, like the windows (ADR 0249)" \
+    bash -c 'grep -qF "Surface {" "$1" && ! grep -qF "Card {" "$1" && [[ $(grep -cF "radius: Theme.radiusOuter" "$2") == 2 ]] && grep -qF "border.color: Appearance.edgeLikeWindows ? Theme.accent : Theme.border" "$2" && grep -qF "border.width: Appearance.edgeLikeWindows ? Theme.windowBorder : Theme.borderWidth" "$2" && grep -qF "readonly property int radiusOuter: radiusWindow" "$3" && grep -qF "readonly property bool rounded: radiusWindow > 0" "$3"' _ "$LA" "${KIT[0]}" "$ROOT/shell/services/Theme.qml"
 check "the shadow is one pre-blurred picture in nine pieces" \
     bash -c 'grep -qF "BorderImage {" "$1" && grep -qF "art/shadow.png" "$1" && test -s "$2"' _ "${KIT[0]}" "$ROOT/shell/components/art/shadow.png"
 check "the desktop only lightly dimmed (at most 25%)" \
@@ -227,7 +227,7 @@ check "the tray's menu leaves room for its shadow and keeps its place by the bar
 # ADR 0335 amends ADR 0247 for the notification cards: they wear the
 # windows' border (the inactive window colour at its width; the accent
 # under the pointer; danger when critical). The other popups keep no line.
-check "the bar's popups wear no line around them, only danger's when it warns; the notification cards wear the windows' border, lit by the pointer with the soft glass, never the accent (ADR 0335, 0367)" bash -c 'grep -qF "border.width: win.alert ? 2 : 0" "$1" && grep -qF "border.color: critical ? Theme.danger : Theme.border" "$2" && grep -qF "color: card.pointed ? Qt.tint(Theme.surface, Theme.glassHover) : Theme.surface" "$2" && grep -qF "border.width: Theme.windowBorder" "$2" && grep -qF "Surface {" "$3"' _ "$ROOT/shell/bar/Osd.qml" "$ROOT/shell/bar/Toasts.qml" "$ROOT/shell/bar/TrayMenu.qml"
+check "the bar's popups wear no line around them, only danger's when it warns; the notification cards wear the windows' border, lit by the pointer with the soft glass, never the accent, see-through with Glass (ADR 0335, 0367, 0371)" bash -c 'grep -qF "border.width: win.alert ? 2 : 0" "$1" && grep -qF "border.color: critical ? Theme.danger : Theme.border" "$2" && grep -qF "color: Appearance.glassy(card.pointed ? Qt.tint(Theme.surface, Theme.glassHover) : Theme.surface)" "$2" && grep -qF "border.width: Theme.windowBorder" "$2" && grep -qF "Surface {" "$3"' _ "$ROOT/shell/bar/Osd.qml" "$ROOT/shell/bar/Toasts.qml" "$ROOT/shell/bar/TrayMenu.qml"
 check "inner parts share the shell's corners, never the theme's control radius" bash -c '! grep -nF "Theme.radiusControl" "$@"' _ "${FAMILY_FILES[@]}"
 check "one switch: a pill with a round knob that slides on the render thread" \
     bash -c 'grep -qF "radius: height / 2" "$1" && grep -qF "XAnimator {" "$1" && ! grep -qF "NumberAnimation" "$1"' _ "$ROOT/shell/components/Toggle.qml"

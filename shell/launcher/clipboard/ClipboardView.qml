@@ -181,7 +181,7 @@ FocusScope {
         anchors.right: parent.right
         anchors.top: parent.top
         implicitHeight: 46
-        radius: height / 2
+        radius: Math.min(height / 2, Theme.radiusPill)
         placeholder: "Search what you copied"
         endInset: keptRow.width + 12
         input.Keys.priority: Keys.BeforeItem
@@ -283,7 +283,7 @@ FocusScope {
                 required property int index
                 height: 32
                 width: Math.min(chipRow.implicitWidth + 20, 260)
-                radius: height / 2
+                radius: Math.min(height / 2, Theme.radiusPill)
                 color: (chipMouse.containsMouse && !Ui.keysShown) ? Qt.alpha(Theme.text, 0.11) : Theme.glassHover
                 border.width: 1
                 border.color: Qt.alpha(Theme.text, 0.10)

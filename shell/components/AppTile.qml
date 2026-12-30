@@ -31,7 +31,7 @@ Item {
         id: plate
         width: root.well
         height: root.well
-        radius: Theme.radiusInner + 4
+        radius: Theme.rounded ? Theme.radiusInner + 4 : 0
         anchors.horizontalCenter: parent.horizontalCenter
         color: root.selected && Ui.keysShown ? Qt.tint(Theme.raised, Theme.cursorFill) : (hover.hovered && !Ui.keysShown) ? Qt.tint(Theme.raised, Theme.glassHover) : Theme.raised
         // ADR 0346: the keys' light is the pointer's glass, no ring drawn.

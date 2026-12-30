@@ -8,6 +8,10 @@ import qs.services
 // stands off the desktop by one soft, wide shadow, a single
 // pre-blurred picture drawn as nine pieces (art/shadow.png), so it costs
 // the same as a rectangle on every renderer and never blurs anything live.
+// Appearance's two switches (ADR 0371): Rounded corners rounds its outer
+// corners to the windows' own radius; Glass leaves its colour a little
+// see-through for the compositor to blur behind (its layer rule), its
+// shadow lighter so only the card is frosted, never a halo round it.
 Item {
     id: root
     property color fill: Theme.surface
@@ -27,15 +31,16 @@ Item {
             top: 72
             bottom: 72
         }
-        // Darker on a dark theme, where the desktop is dark too.
-        opacity: Theme.dark ? 0.8 : 0.24
+        // Darker on a dark theme, where the desktop is dark too; with Glass
+        // under the blur's threshold (ignore_alpha 0.4) at its darkest.
+        opacity: Theme.dark ? (Appearance.glass ? 0.45 : 0.8) : 0.24
         smooth: true
         cache: true
     }
     Rectangle {
         anchors.fill: parent
         radius: Theme.radiusOuter
-        color: root.fill
+        color: Appearance.glassy(root.fill)
     }
     Item {
         id: inner

@@ -383,7 +383,9 @@ PanelWindow {
     Rectangle {
         id: bar
         anchors.fill: parent
-        color: Theme.surface
+        // Glass (ADR 0371): a little see-through, the desktop blurred
+        // behind it by the compositor (the island's layer rule).
+        color: Appearance.glassy(Theme.surface)
 
         MouseArea {
             id: drag

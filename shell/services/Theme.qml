@@ -52,12 +52,15 @@ Singleton {
     // (ADR 0202); Appearance's Border knob sets it for both.
     readonly property int windowBorder: (data.shape && data.shape.window_border) ?? 2
 
-    // The shell's own shape (ADR 0245): a window, a panel or the menu is
-    // square on every theme (its outer corners are 0); what sits inside
-    // it, a tile, a field, a tab, is softly rounded, one size for all.
-    readonly property int radiusOuter: 0
-    readonly property int radiusInner: 12
-    readonly property int radiusSmall: 8
+    // The shell's own shape (ADR 0245, ADR 0371): flat and square, the
+    // menu, a panel, a tile, a field, a hover's light alike, on every
+    // built-in theme; with Appearance's Rounded corners on the theme file
+    // carries the windows' radius (radius_window 12) and then every part
+    // of the shell is round: the card at it, what sits inside softly.
+    readonly property bool rounded: radiusWindow > 0
+    readonly property int radiusOuter: radiusWindow
+    readonly property int radiusInner: rounded ? Math.min(12, radiusWindow) : 0
+    readonly property int radiusSmall: rounded ? Math.min(8, radiusWindow) : 0
     // A panel row's light (Feel) reaches past its content by rowBleed at
     // the sides and rowBleedY above and below (ADR 0200).
     readonly property int rowBleed: 8
@@ -77,10 +80,10 @@ Singleton {
     // eye, not by the wide icons' row (ADR 0347): its ink is this share of
     // the icon box tall, 15 of 16 px, so it weighs as the line icons do.
     readonly property real barGlyphTall: 15 / 16
-    // A bar cell's hover and open wash (ADR 0347): a capsule, its corner
-    // as round as the cell allows, drawn as min(half the cell's height,
-    // this).
-    readonly property int radiusPill: 999
+    // A bar cell's hover and open wash (ADR 0347), a field, a chip: a
+    // capsule with Rounded corners, its corner as round as the cell
+    // allows, drawn as min(half the cell's height, this); square without.
+    readonly property int radiusPill: rounded ? 999 : 0
 
     // Type
     // The interface font the Fonts room keeps (ADR 0339): the shell writes

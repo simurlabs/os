@@ -82,7 +82,9 @@ PanelWindow {
     Rectangle {
         id: card
         anchors.fill: parent
-        color: Theme.surface
+        // Rounded corners and Glass (ADR 0371), as the menu and the panels.
+        radius: Theme.radiusOuter
+        color: Appearance.glassy(Theme.surface)
         // No line around it (ADR 0247); a line of danger only to warn.
         border.color: Theme.danger
         border.width: win.alert ? 2 : 0
