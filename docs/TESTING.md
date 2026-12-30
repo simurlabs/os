@@ -23,7 +23,7 @@ as wide as the machine (`--jobs N` or `SIMURVAN_TEST_JOBS`), the longest
 first. A failing file never stops the others. At the end the runner prints
 only the failing files' logs, then the files with skipped checks, the ten
 slowest files, and the verdict. It exits 1 when any file failed, 2 for a
-wrong argument. A file that runs longer than `SIMURVAN_TEST_TIMEOUT`
+wrong argument. A file that runs longer than `SIMURVAN_TEST_FILE_TIMEOUT`
 seconds (1200) is stopped and counts as failed.
 
 ### Only what is affected

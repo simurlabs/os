@@ -22,6 +22,10 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  # tests/run stops a file that runs longer than this and counts it failed,
+  # well before any job's own timeout-minutes, so a hung file's log is
+  # printed and the files after it still run (tests/ci_lint_test.sh).
+  SIMURVAN_TEST_FILE_TIMEOUT: "600"
 
 jobs:
   rust:

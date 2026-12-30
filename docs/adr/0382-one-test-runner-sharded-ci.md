@@ -30,7 +30,7 @@ worse than slow:
    A failing file never stops the others. At the end only the failing
    files' logs are printed, then the files with skipped checks, the ten
    slowest and the verdict; the exit status is 1 when any file failed. A
-   file that runs past `SIMURVAN_TEST_TIMEOUT` (20 minutes) is stopped and
+   file that runs past `SIMURVAN_TEST_FILE_TIMEOUT` (20 minutes; CI sets 10, well under each job's own limit) is stopped and
    counts as failed.
 2. **Lanes say where a file can run**, from a `# simurvan:lane` line near
    its top: `host` (the default: no root, no binary), `root` (loop devices

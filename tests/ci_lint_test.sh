@@ -182,6 +182,21 @@ assert runs[-2:] == ['bash tests/ci/lint-tools.sh "$RUNNER_TEMP/lint-tools"',
                      'bash tests/ci/actionlint.sh "$RUNNER_TEMP/lint-tools"'], runs
 PY
 
+# A hung file must be stopped by tests/run, its log printed and the files
+# after it run, before the job's own limit cancels everything (Greptile on
+# #467): every job that runs tests/run leaves 5 minutes beyond the limit.
+check "every job that runs tests/run gives a file less time than the job by 5 minutes or more" python3 - "$ROOT/.github/workflows/ci.yml" <<'PY'
+import re, sys, yaml
+w = yaml.safe_load(open(sys.argv[1]))
+limit = int(str((w.get("env") or {}).get("SIMURVAN_TEST_FILE_TIMEOUT", "")) or 0)
+assert limit > 0, "ci.yml sets no SIMURVAN_TEST_FILE_TIMEOUT"
+for name, j in w["jobs"].items():
+    if not any(re.search(r"(^|[;&|]\s*|sudo\s+)tests/run\b", s.get("run") or "", re.M) for s in j.get("steps") or []):
+        continue
+    t = j.get("timeout-minutes")
+    assert isinstance(t, int) and t * 60 >= limit + 300, f"{name}: timeout-minutes {t} for a file limit of {limit} s"
+PY
+
 check "lint-tools.sh pins ShellCheck and actionlint to a version and a SHA-256 for x86_64 and aarch64" python3 - "$ROOT/tests/ci/lint-tools.sh" <<'PY'
 import re, sys
 t = open(sys.argv[1]).read()

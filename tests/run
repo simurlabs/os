@@ -34,7 +34,8 @@
 # the logs of failing files are printed, then the files with skipped
 # checks, the ten slowest and the verdict. A file that fails does not stop
 # the others. Exit status: 0 when every file passed, 1 when any failed,
-# 2 for a wrong argument.
+# 2 for a wrong argument. SIMURVAN_TEST_FILE_TIMEOUT (seconds, 1200) stops
+# a file that runs too long.
 set -euo pipefail
 
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
@@ -50,7 +51,10 @@ EOF
 }
 
 LANE=host GROUP=all SHARD="" JOBS=${SIMURVAN_TEST_JOBS:-} LIST=0 CHANGED="" ONLY=()
-TIMEOUT=${SIMURVAN_TEST_TIMEOUT:-1200}
+# The longest one file may run before it is stopped and counted failed. CI
+# sets it well under its job's own limit, so a hung file is stopped, its log
+# printed and the rest finished before the job is cancelled.
+TIMEOUT=${SIMURVAN_TEST_FILE_TIMEOUT:-1200}
 LANES_OF=()
 while (($#)); do
     case $1 in
@@ -112,6 +116,7 @@ if [[ -n $SHARD ]]; then
 fi
 if [[ -z $JOBS ]]; then JOBS=$(nproc 2>/dev/null || echo 2); fi
 [[ $JOBS =~ ^[1-9][0-9]*$ ]] || { echo "tests/run: --jobs wants a number, not '$JOBS'" >&2; exit 2; }
+[[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "tests/run: SIMURVAN_TEST_FILE_TIMEOUT wants seconds, not '$TIMEOUT'" >&2; exit 2; }
 
 cd "$ROOT"
 shopt -s nullglob
@@ -232,7 +237,7 @@ run_one() {
     n=$(basename "$f" .sh)
     start=$(date +%s%N)
     # A file that hangs is stopped, and counts as failed.
-    timeout --kill-after=20 "$TIMEOUT" bash "$ROOT/$f" </dev/null >"$WORK/$n.log" 2>&1 || rc=$?
+    timeout --kill-after=5 "$TIMEOUT" bash "$ROOT/$f" </dev/null >"$WORK/$n.log" 2>&1 || rc=$?
     end=$(date +%s%N)
     ((rc == 124 || rc == 137)) && printf '\ntests/run: stopped after %ss\n' "$TIMEOUT" >>"$WORK/$n.log"
     echo "$rc" >"$WORK/$n.rc"
