@@ -73,7 +73,8 @@ of `theme apply`:
   message; none is stuck in use, since every step it waits on is bounded.
   GSettings was the one that was not: each `gsettings` call now runs
   under `timeout` (5 s), so a dconf that hangs cannot hold the lock.
-- Tests: `two_applies_at_once_never_mix_their_files` and
+- Tests: `a_second_apply_cannot_write_while_the_first_is_writing`,
+  `an_apply_that_waits_writes_once_the_first_is_done` and
   `an_apply_that_cannot_hold_the_lock_fails` (`theme_apply.rs`);
   `a_program_that_hangs_is_stopped` (`apps_live.rs`);
   `an_appearance_change_that_cannot_hold_the_lock_changes_nothing`

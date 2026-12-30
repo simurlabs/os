@@ -1371,64 +1371,86 @@ mod tests {
         assert!(fs.run("lapis", true).placed.is_empty());
     }
 
-    /// ADR 0380 (audit TH-3): an apply that starts while another is
-    /// writing waits for it, then writes all of its own; the files and the
-    /// record are one theme's, never a mix the record would pin.
+    /// ADR 0380 (audit TH-3): while one apply is writing, a second cannot
+    /// hold the lock, so it can never write between the first one's files;
+    /// the files and the record are the first one's whole. The second is
+    /// tried from inside the first's write, the moment a mix could start.
     #[test]
-    fn two_applies_at_once_never_mix_their_files() {
-        use std::sync::{Arc, Mutex, mpsc};
+    fn a_second_apply_cannot_write_while_the_first_is_writing() {
         let dir = tempfile::tempdir().unwrap();
-        let root = dir.path().to_path_buf();
-        let config = root.join("config");
-        let data = root.join("data");
-        let state = root.join("state/simurvan");
+        let (config, data) = (dir.path().join("config"), dir.path().join("data"));
+        let state = dir.path().join("state/simurvan");
         let record = state.join(RECORD);
-        let order: Arc<Mutex<Vec<&'static str>>> = Arc::new(Mutex::new(Vec::new()));
-        let run = |theme: &'static str, held: Option<mpsc::Sender<()>>| {
-            let (config, data, state, record, order) = (
-                config.clone(),
-                data.clone(),
-                state.clone(),
-                record.clone(),
-                Arc::clone(&order),
-            );
-            std::thread::spawn(move || {
-                let _lock = hold(&state, LOCK_WAIT).unwrap();
-                if let Some(tx) = held {
-                    tx.send(()).unwrap();
-                }
-                apply(
-                    &texts(theme),
-                    &config,
-                    &data,
-                    &record,
-                    false,
-                    &|p, b, keep| {
-                        order.lock().unwrap().push(theme);
-                        // Slow enough that, unheld, the other would write
-                        // between these files.
-                        std::thread::sleep(std::time::Duration::from_millis(5));
-                        crate::write_atomic(p, b, keep)
-                    },
-                )
-            })
-        };
-        let (tx, rx) = mpsc::channel();
-        let night = run("night", Some(tx));
-        rx.recv().unwrap();
-        let lapis = run("lapis", None);
-        assert!(night.join().unwrap().errors.is_empty());
-        assert!(lapis.join().unwrap().errors.is_empty());
-
-        // One whole apply, then the other: never interleaved.
-        let order = order.lock().unwrap();
-        let first_lapis = order.iter().position(|t| *t == "lapis").unwrap();
-        assert!(order[..first_lapis].iter().all(|t| *t == "night"));
-        assert!(order[first_lapis..].iter().all(|t| *t == "lapis"));
-        // The later request is what every file and the record hold.
+        let first = hold(&state, LOCK_WAIT).unwrap();
+        let tried = std::cell::Cell::new(0_u32);
+        let r = apply(
+            &texts("night"),
+            &config,
+            &data,
+            &record,
+            false,
+            &|p, b, keep| {
+                // Every time: a second apply finds the lock held.
+                let second = hold(&state, std::time::Duration::ZERO);
+                assert!(second.is_err(), "a second apply held the lock mid-write");
+                tried.set(tried.get() + 1);
+                crate::write_atomic(p, b, keep)
+            },
+        );
+        drop(first);
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert!(tried.get() > 0);
         let rec = read_record(&record);
         for t in Target::ALL {
             let text = std::fs::read_to_string(user_path(t, &config, &data)).unwrap();
+            assert_eq!(text, format!("{} for night\n", t.name()));
+            assert_eq!(rec[record_key(t)], sha256(text.as_bytes()));
+        }
+    }
+
+    /// ADR 0380: an apply that waits gets the lock once the first lets go,
+    /// and its theme is then every file's and the record's. The waiter
+    /// says it is about to wait; the first lets go only after that.
+    #[test]
+    fn an_apply_that_waits_writes_once_the_first_is_done() {
+        use std::sync::mpsc;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        let state = root.join("state/simurvan");
+        let first = hold(&state, LOCK_WAIT).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let waiter = {
+            let (root, state) = (root.clone(), state.clone());
+            std::thread::spawn(move || {
+                tx.send(()).unwrap();
+                let _held = hold(&state, LOCK_WAIT).unwrap();
+                apply(
+                    &texts("lapis"),
+                    &root.join("config"),
+                    &root.join("data"),
+                    &state.join(RECORD),
+                    false,
+                    &|p, b, keep| crate::write_atomic(p, b, keep),
+                )
+            })
+        };
+        rx.recv().unwrap();
+        let r = apply(
+            &texts("night"),
+            &root.join("config"),
+            &root.join("data"),
+            &state.join(RECORD),
+            false,
+            &|p, b, keep| crate::write_atomic(p, b, keep),
+        );
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        drop(first);
+        assert!(waiter.join().unwrap().errors.is_empty());
+        let rec = read_record(&state.join(RECORD));
+        for t in Target::ALL {
+            let text =
+                std::fs::read_to_string(user_path(t, &root.join("config"), &root.join("data")))
+                    .unwrap();
             assert_eq!(text, format!("{} for lapis\n", t.name()));
             assert_eq!(rec[record_key(t)], sha256(text.as_bytes()));
         }
