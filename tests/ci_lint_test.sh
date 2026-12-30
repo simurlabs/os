@@ -46,14 +46,15 @@ for f in glob.glob(".github/workflows/*.yml"):
             run = s.get("run") or ""
             runs += run + "\n"
             for line in run.split("\n"):
-                if "tests/run" not in line:
+                m = re.search(r"(?:^|[;&|]\s*|sudo\s+)(tests/run(?:\s.*)?)$", line.strip())
+                if not m:
                     continue
                 for row in rows:
                     # A part with no value for the line's key does not run it.
                     if any(k not in row for k in re.findall(r"\$\{\{ *matrix\.(\w+) *\}\}", line)):
                         continue
                     l = re.sub(r"\$\{\{ *matrix\.(\w+) *\}\}", lambda m: str(row.get(m.group(1), "")), line)
-                    argv = shlex.split(l[l.index("tests/run"):])
+                    argv = shlex.split(re.search(r"tests/run(?:\s.*)?$", l.strip()).group(0))
                     out = subprocess.run(["bash", *argv, "--list"], capture_output=True, text=True, check=True).stdout
                     chosen.update(out.split())
                     parts += 1
