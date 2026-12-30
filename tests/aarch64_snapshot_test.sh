@@ -232,6 +232,35 @@ printf 'x' >>"$work/pinned/$(tag_of extra)/$(basename "$a")"
 refuse "our release with a changed file" 'does not match the lock' run "$work/ok.conf" "$work/w15" all
 rm -rf "$work/pinned"
 refuse "neither our release nor upstream has a locked file" 'download failed' run "$work/ok.conf" "$work/w16" all
+# Waiting is for the network only. With curl and sleep logged: a missing
+# file:// file fails at once, with no retries and no pauses (the two
+# refusals above each waited three and a half minutes for one, CI
+# 2026-12-31); one missing over http still gets curl's retries and the
+# passes after a pause (GitHub's release storage, 2026-12-02).
+stub=$work/stub
+mkdir -p "$stub"
+real_curl=$(command -v curl)
+cat >"$stub/curl" <<EOF
+#!/bin/sh
+printf 'curl %s\n' "\$*" >>"$work/calls"
+for a; do case \$a in http:*) exit 7 ;; esac; done
+exec "$real_curl" "\$@"
+EOF
+cat >"$stub/sleep" <<EOF
+#!/bin/sh
+printf 'sleep %s\n' "\$*" >>"$work/calls"
+EOF
+chmod +x "$stub/curl" "$stub/sleep"
+: >"$work/calls"
+PATH=$stub:$PATH refuse "a missing file:// file (logged)" 'download failed' run "$work/ok.conf" "$work/w17" all
+check "a missing file:// file: no pause" bash -c "! grep -q '^sleep' '$work/calls'"
+check "a missing file:// file: no curl retries" bash -c "grep -q '^curl .*file:.*$(basename "$a")' '$work/calls' && ! grep -q '^curl .*--retry-all-errors.*file:' '$work/calls'"
+conf "$work/http.conf" AARCH64_UPSTREAM=http://simurvan.invalid
+: >"$work/calls"
+PATH=$stub:$PATH refuse "a file missing over http (logged)" 'download failed' \
+    env AARCH64_CONF="$work/http.conf" AARCH64_PINNED_URL=http://simurvan.invalid/pinned AARCH64_ROOTS=app AARCH64_LOCK="$LOCK" X86_DB_URL="file://$x86" "${TOOL[@]}" all "$work/w18"
+check "a file missing over http: curl retries" grep -q '^curl .*--retry-all-errors.*http://simurvan.invalid/core/os/aarch64/' "$work/calls"
+check "a file missing over http: three more passes after a pause" bash -c "[[ \$(grep -c '^sleep 30\$' '$work/calls') == 3 ]]"
 mv "$work/a.moved" "$a"
 
 conf "$work/small.conf" AARCH64_ASSET_LIMIT=5

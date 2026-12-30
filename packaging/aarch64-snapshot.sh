@@ -53,7 +53,9 @@ say() { printf '==> %s\n' "$*"; }
 # the same few files, three CI runs in a row), longer than curl's own
 # retries wait, so the files still missing get more passes, one at a time
 # after a pause. A file is written to .part and moved into place only when
-# complete, so a broken transfer never counts as a download.
+# complete, so a broken transfer never counts as a download. A file:// URL
+# (a local mirror, the tests' stand-ins) is there or it is not: it gets no
+# retries and no pauses, which only the network needs.
 download() {
     local all left pass passes=${DOWNLOAD_PASSES:-4} n
     all=$(mktemp) left=$(mktemp)
@@ -62,13 +64,15 @@ download() {
         missing "$all" >"$left"
         [[ -s $left ]] || break
         if ((pass > 1)); then
+            sed -n 'p;n' "$left" | grep -qv '^file:' || break
             say "$(($(wc -l <"$left") / 2)) file(s) still missing; pass $pass of $passes after ${DOWNLOAD_PAUSE:-30}s"
             sleep "${DOWNLOAD_PAUSE:-30}"
         fi
-        # sh expands $1 and $2.
+        # sh expands $1 and $2, and splits $r on purpose.
         # shellcheck disable=SC2016
         xargs -r -d '\n' -n2 -P"$((pass == 1 ? 8 : 1))" \
-            sh -c 'curl -fsSL --retry 5 --retry-all-errors -o "$2.part" "$1" && mv -f -- "$2.part" "$2"' _ <"$left" || :
+            sh -c 'r="--retry 5 --retry-all-errors"; case $1 in file:*) r= ;; esac
+                curl -fsSL $r -o "$2.part" "$1" && mv -f -- "$2.part" "$2"' _ <"$left" || :
     done
     missing "$all" >"$left"
     n=$(($(wc -l <"$left") / 2))
