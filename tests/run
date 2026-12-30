@@ -28,8 +28,9 @@
 # Shards split the chosen files N ways by their recorded run time
 # (tests/durations.tsv; a file not in it is weighed by its size), each file
 # to the lightest shard, so every shard ends at about the same time. A file
-# in the pool counts its time over --jobs, one that runs alone its whole
-# time, so give every shard of a lane the same --jobs.
+# that runs alone counts its whole time, one in the pool a fixed half of it.
+# --jobs only sets how many pooled files run together; it never changes
+# which files enter a shard, so a shard is the same files on every machine.
 #
 # Each file's output goes to a log of its own in a fresh directory. Only
 # the logs of failing files are printed, then the files with skipped
