@@ -427,7 +427,9 @@ PanelWindow {
     // the app tiles are 92 wide with 10 between, the live tiles 172 (Sound
     // 260) with 12 between; never under 60% of that.
     readonly property real fitA: MenuText.fit(content.width, 92, rowA, 10, 0.6)
-    readonly property real fitB: MenuText.fit(content.width, (172 * (tiles.length - 1) + 260) / tiles.length, tiles.length, 12, 0.6)
+    // ADR 0372: the live tiles fit inside the room with a pixel to spare
+    // on each side, so the outer tiles' hairlines are never clipped.
+    readonly property real fitB: MenuText.fit(content.width - 4, (172 * (tiles.length - 1) + 260) / tiles.length, tiles.length, 12, 0.6)
     function enterHome() {
         const f = win.frequent.length;
         // The tiles can change while the menu is open (a battery comes or
@@ -733,6 +735,10 @@ PanelWindow {
             ScrollList {
                 id: pageScroll
                 anchors.fill: parent
+                // ADR 0297, 0372: room each side for a row's light, which
+                // stands rowBleed out from the row, and a pixel more; the
+                // menu's clip would cut its edges otherwise (an open box).
+                bleed: Theme.rowRoom
                 anchors.topMargin: Ui.menuAlone ? 70 : 24
                 anchors.bottomMargin: 20
                 visible: Ui.menuPage !== ""
@@ -1229,7 +1235,9 @@ PanelWindow {
                             opacity: 0.7
                         }
                         Row {
-                            anchors.horizontalCenter: parent.horizontalCenter
+                            // On a whole pixel, so each tile's hairline
+                            // falls on the screen's pixels (ADR 0372).
+                            x: Math.round((parent.width - width) / 2)
                             spacing: 12
                             Repeater {
                                 model: win.tiles
@@ -1322,14 +1330,20 @@ PanelWindow {
                     highlightResizeDuration: 0
                     highlightResizeVelocity: -1
                     highlightFollowsCurrentItem: true
-                    highlight: Rectangle {
+                    highlight: Item {
                         // ADR 0346: the keys' light is the pointer's glass,
                         // no raised fill and no ring; ADR 0372: the pointer
                         // moves the chosen row, so this is the one light.
-                        color: Theme.cursorFill
-                        radius: Theme.radiusSmall
-                        border.width: 1
-                        border.color: Theme.cursorEdge
+                        // Drawn a pixel inside the row, so the list's clip
+                        // never cuts its edge: a closed box at any scale.
+                        Rectangle {
+                            anchors.fill: parent
+                            anchors.margins: 1
+                            color: Theme.cursorFill
+                            radius: Theme.radiusSmall
+                            border.width: 1
+                            border.color: Theme.cursorEdge
+                        }
                     }
                     delegate: Item {
                         id: row

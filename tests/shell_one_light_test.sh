@@ -47,7 +47,7 @@ ok("Theme: the keys' cursor is the pointer's glass (fill and edge)",
 ok("Feel: the selected row wears the hover glass and its sheen, only while the keys have the light",
    "root.keyed ? Theme.cursorFill" in feel and "(root.lit || root.keyed)" in feel and "readonly property bool keyed: (selected && Ui.keysShown)" in feel)
 ok("Shelf: the chosen tool wears no ring", "border.width: slot.chosen ? 2" not in rd("shell/bar/Shelf.qml"))
-hl = re.search(r"highlight: Rectangle \{(.*?)\n                    \}", launcher, re.S)
+hl = re.search(r"highlight: (?:Rectangle|Item) \{(.*?)\n                    \}", launcher, re.S)
 ok("Launcher: the results' highlight is the soft glass, no raised fill, no accent ring",
    hl is not None and "Theme.cursorFill" in hl.group(1) and "Theme.raised" not in hl.group(1) and "Theme.accent" not in hl.group(1))
 ok("Launcher: the highlight does not glide in from the top on a fresh list",
