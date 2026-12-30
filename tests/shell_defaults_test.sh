@@ -112,7 +112,8 @@ cli = rd("docs/CLI.md")
 ok("the CLI has list, set, open and launch", all(x in main for x in ("DefaultsCmd::List", "DefaultsCmd::Set", "DefaultsCmd::Open", "DefaultsCmd::Launch")))
 ok("docs/CLI.md has a row for each", all(x in cli for x in ("`simurvan defaults list [--json]`", "`simurvan defaults set KIND APP`", "`simurvan defaults open KIND [--dir DIR] [--title T] [ARG...]`", "`simurvan defaults launch APP [ARG...]`")))
 ok("the files written are the freedesktop ones", '"mimeapps.list"' in mod and '"xdg-terminals.list"' in mod and "flatpak/exports/share" in mod)
-ok("a write is one rename", "fn write_atomic(" in mod and "std::fs::rename(&tmp, &target)" in mod and "sync_all" in mod)
+# ADR 0380: one atomic write for every panel, main.rs's (synced, links kept).
+ok("a write is one rename", "write_text(" in mod and "fn write_atomic(" not in mod and "pub(crate) fn write_text(" in main and "std::fs::rename(&tmp, path)" in main and "sync_all" in main)
 ok("every kind's icon is in the kit", all(('"' + i + '":') in icons for i in re.findall(r'icon: "([a-z-]+)"', mod)))
 
 # ADR 0367: work put off to after this frame dies with the page. Qt.callLater

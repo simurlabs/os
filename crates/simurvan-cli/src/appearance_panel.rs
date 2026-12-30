@@ -15,7 +15,8 @@
 //! look.lua) and Rounded corners (one radius, [`ROUNDING`], for the
 //! windows and the shell alike, all through the theme as rendered).
 
-use crate::keyboard_panel::{hyprctl, merge_block, write_atomic};
+use crate::keyboard_panel::{hyprctl, merge_block};
+use crate::write_text;
 use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE};
 use serde::{Deserialize, Serialize};
 use simurvan_theme::{Rgb, Theme, Variant};
@@ -564,14 +565,14 @@ pub fn set(ch: Change, apply_theme: &dyn Fn(&str, &Choice) -> ExitCode) -> ExitC
             return ExitCode::from(EXIT_FAILED);
         }
     };
-    if let Err(e) = write_atomic(&path, &text) {
+    if let Err(e) = write_text(&path, &text) {
         eprintln!("error: could not write {}: {e}", path.display());
         return ExitCode::from(EXIT_IO);
     }
     if block_changed {
         if let Some(look) = config_dir().map(|d| d.join("look.lua")) {
             let file = std::fs::read_to_string(&look).unwrap_or_default();
-            if let Err(e) = write_atomic(&look, &merge_block(&file, BEGIN, END, &block(&new))) {
+            if let Err(e) = write_text(&look, &merge_block(&file, BEGIN, END, &block(&new))) {
                 eprintln!("error: could not write {}: {e}", look.display());
                 return ExitCode::from(EXIT_IO);
             }

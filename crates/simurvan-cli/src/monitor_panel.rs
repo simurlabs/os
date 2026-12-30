@@ -14,7 +14,7 @@
 //! `monitors apply` leaves it alone (audit UI-2).
 
 use crate::machine::{HYPRCTL_LIMIT, HyprMonitor, STEPS, show, valid};
-use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE};
+use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE, write_text};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -574,15 +574,6 @@ fn user_file() -> Option<PathBuf> {
     Some(base.join("simurvan").join("monitors.lua"))
 }
 
-fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
-}
-
 fn hyprctl(args: &[&str]) -> Result<String, ExitCode> {
     use simurvan_system::Exec as _;
     match simurvan_system::Bounded(HYPRCTL_LIMIT).output("hyprctl", args) {
@@ -1047,7 +1038,7 @@ fn start_trial(plan: Plan, seconds: u64) -> ExitCode {
             return ExitCode::from(EXIT_FAILED);
         }
     };
-    if let Err(e) = write_atomic(&trial_path(), &text) {
+    if let Err(e) = write_text(&trial_path(), &text) {
         eprintln!("error: {}: {e}", trial_path().display());
         return ExitCode::from(EXIT_IO);
     }
@@ -1199,6 +1190,31 @@ fn with_trial_lock(f: impl FnOnce() -> ExitCode) -> ExitCode {
     with_lock_at(&trial_lock_path(), f).unwrap_or_else(|c| c)
 }
 
+/// Read Hyprland's config again with `reload`, then put the change being
+/// tried back on top (review on #464): a reload drops every rule `hyprctl
+/// eval` set, and a trial lives only that way until it is kept or put
+/// back. Under the trial lock, so a keep or a revert never runs between
+/// the reload and the trial put back on top. `reload` says whether
+/// Hyprland read its config; when it did not, nothing was dropped.
+pub fn reload_keeping_trial(reload: impl FnOnce() -> bool) {
+    reload_keeping_trial_at(&trial_lock_path(), &trial_path(), reload, eval);
+}
+
+fn reload_keeping_trial_at(
+    lock: &Path,
+    path: &Path,
+    reload: impl FnOnce() -> bool,
+    apply: impl FnOnce(&str) -> Result<(), ExitCode>,
+) {
+    let _ = with_lock_at(lock, || {
+        if reload()
+            && let Some(t) = read_trial_at(path)
+        {
+            let _ = apply(&t.after.join("\n"));
+        }
+    });
+}
+
 /// Put the trial written at `path` back with `apply`: only the one named,
 /// when a name is given. A kept trial has no file and is never put back.
 /// The record goes only once the screens are back: when Hyprland cannot
@@ -1265,7 +1281,7 @@ fn save_block(block: &[(String, Option<String>)]) -> Result<(), ExitCode> {
         return Err(ExitCode::from(EXIT_IO));
     };
     let old = std::fs::read_to_string(&path).unwrap_or_default();
-    write_atomic(&path, &with_block(&old, block)).map_err(|e| {
+    write_text(&path, &with_block(&old, block)).map_err(|e| {
         eprintln!("error: {}: {e}", path.display());
         ExitCode::from(EXIT_IO)
     })
@@ -1294,7 +1310,7 @@ fn save_trial(t: &Trial) -> Result<(), ExitCode> {
         Some(line) => merge(&old, &t.output, line),
         None => old,
     };
-    write_atomic(&path, &new).map_err(|e| {
+    write_text(&path, &new).map_err(|e| {
         eprintln!("error: {}: {e}", path.display());
         ExitCode::from(EXIT_IO)
     })
@@ -1617,6 +1633,49 @@ mod tests {
         assert_eq!(merge("", "eDP-1", &l1), format!("{BEGIN}\n{l1}\n{END}\n"));
     }
 
+    /// Review on #464: a theme change reloads Hyprland, which drops the
+    /// rules a trial set; the trial's rules are put back on top, after the
+    /// reload. With no trial, or no reload, nothing more is asked.
+    #[test]
+    fn a_reload_puts_the_trial_back_on_top() {
+        let dir = tempfile::tempdir().unwrap();
+        let (lock, path) = (dir.path().join("t.lock"), dir.path().join("t.json"));
+        let t = Trial {
+            id: "t1".into(),
+            output: String::new(),
+            before: vec!["old".into()],
+            after: vec!["one".into(), "two".into()],
+            block: Vec::new(),
+            until: u64::MAX,
+        };
+        std::fs::write(&path, serde_json::to_string(&t).unwrap()).unwrap();
+        let asked = std::cell::RefCell::new(Vec::<String>::new());
+        let log = &asked;
+        let reload = |ok: bool| {
+            move || {
+                log.borrow_mut().push("reload".into());
+                ok
+            }
+        };
+        let apply = |r: &str| {
+            log.borrow_mut().push(r.to_owned());
+            Ok(())
+        };
+        reload_keeping_trial_at(&lock, &path, reload(true), apply);
+        assert_eq!(*asked.borrow(), ["reload", "one\ntwo"]);
+        // The trial is still being tried: kept or put back only by its own.
+        assert!(path.exists());
+
+        asked.borrow_mut().clear();
+        reload_keeping_trial_at(&lock, &path, reload(false), apply);
+        assert_eq!(*asked.borrow(), ["reload"]);
+
+        asked.borrow_mut().clear();
+        std::fs::remove_file(&path).unwrap();
+        reload_keeping_trial_at(&lock, &path, reload(true), apply);
+        assert_eq!(*asked.borrow(), ["reload"]);
+    }
+
     #[test]
     fn a_kept_trial_is_never_reverted_and_an_old_revert_leaves_a_new_trial() {
         let dir = std::env::temp_dir().join(format!("sv-mon-{}", std::process::id()));
@@ -1630,7 +1689,7 @@ mod tests {
             block: Vec::new(),
             until: 0,
         };
-        write_atomic(&path, &serde_json::to_string(&t).unwrap()).unwrap();
+        write_text(&path, &serde_json::to_string(&t).unwrap()).unwrap();
         let never = |_: &str| -> Result<(), ExitCode> { Err(ExitCode::from(99)) };
         // A revert left by an earlier trial finds another id: nothing done.
         assert!(matches!(put_back_at(&path, Some("old"), never), Ok(false)));
@@ -1649,7 +1708,7 @@ mod tests {
         // Kept (no file): a revert does nothing.
         assert!(matches!(put_back_at(&path, Some("new"), never), Ok(false)));
         // A put back that fails keeps the trial for the next try.
-        write_atomic(&path, &serde_json::to_string(&t).unwrap()).unwrap();
+        write_text(&path, &serde_json::to_string(&t).unwrap()).unwrap();
         assert!(put_back_at(&path, Some("new"), never).is_err());
         assert_eq!(read_trial_at(&path).unwrap(), t);
         let _ = std::fs::remove_dir_all(&dir);
@@ -1673,7 +1732,7 @@ mod tests {
             block: vec![("k".into(), Some("after".into()))],
             until: 0,
         };
-        write_atomic(&path, &serde_json::to_string(&t).unwrap()).unwrap();
+        write_text(&path, &serde_json::to_string(&t).unwrap()).unwrap();
         // While one holds the lock, no other can take it.
         let held = with_lock_at(&lock, || {
             let other = std::fs::OpenOptions::new().write(true).open(&lock).unwrap();
@@ -1715,7 +1774,7 @@ mod tests {
         assert_eq!(*order.lock().unwrap(), vec!["keep", "revert"]);
         assert!(read_trial_at(&path).is_none());
         // A keep that saves leaves no trial: the revert after it does nothing.
-        write_atomic(&path, &serde_json::to_string(&t).unwrap()).unwrap();
+        write_text(&path, &serde_json::to_string(&t).unwrap()).unwrap();
         assert!(
             keep_at(&path, |k| {
                 assert_eq!(k.after, vec!["after".to_string()]);
