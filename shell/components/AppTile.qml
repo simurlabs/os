@@ -35,7 +35,7 @@ Item {
 
     // One light (ADR 0346): the keys' on the chosen tile, the pointer's
     // under it, the same glass.
-    readonly property bool lit: Ui.keysShown ? root.selected : hover.hovered
+    readonly property bool lit: root.selected && (Ui.keysShown || hover.hovered)
     Rectangle {
         anchors.fill: parent
         radius: Theme.radiusInner
@@ -95,8 +95,17 @@ Item {
     HoverHandler {
         id: hover
         cursorShape: Qt.PointingHandCursor
-        onHoveredChanged: if (hovered && !Ui.keysShown)
-            root.pointed()
+    }
+    // ADR 0372: a real pointer move over it makes it the chosen one, also
+    // a move inside it after the keys chose another; a tile sliding under
+    // a still pointer is not chosen.
+    Connections {
+        target: Ui
+        enabled: hover.hovered
+        function onRealMove() {
+            if (!Ui.keysShown)
+                root.pointed();
+        }
     }
     TapHandler {
         id: press

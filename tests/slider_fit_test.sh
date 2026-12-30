@@ -88,7 +88,7 @@ EOF
 cat >"$work/imports/qs/services/Ui.qml" <<'EOF'
 pragma Singleton
 import QtQuick
-QtObject { property bool keysShown: false; property bool rightToLeft: false; function key(event, letters) { keysShown = true; } function pointerMoved(p) {} }
+QtObject { signal realMove; property bool keysShown: false; property bool rightToLeft: false; function key(event, letters) { keysShown = true; } function pointerMoved(p) {} }
 EOF
 
 cat >"$work/tst_slider_fit.qml" <<'EOF'

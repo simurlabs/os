@@ -98,6 +98,7 @@ QtObject {
     property color glassHover: Qt.alpha(text, 0.07)
     property color glassPressed: Qt.alpha(text, 0.13)
     property color cursorFill: glassHover
+    property color cursorEdge: Qt.alpha(text, 0.20)
     property int borderWidth: 1
     property int radiusSmall: 8
     property bool rounded: false
@@ -118,7 +119,7 @@ EOF
 cat >"$work/imports/qs/services/Ui.qml" <<'EOF'
 pragma Singleton
 import QtQuick
-QtObject { property bool keysShown: false; function key(event, letters) { const k = event.key; if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Tab, Qt.Key_Backtab, Qt.Key_Home, Qt.Key_End, Qt.Key_PageUp, Qt.Key_PageDown].indexOf(k) >= 0 || letters === true && [Qt.Key_H, Qt.Key_J, Qt.Key_K, Qt.Key_L].indexOf(k) >= 0) keysShown = true; } function pointerMoved(p) {} property bool rightToLeft: false; property string installWords: ""; property bool launcherOpen: true; property string defaultsKind: "" }
+QtObject { signal realMove; property bool keysShown: false; function key(event, letters) { const k = event.key; if ([Qt.Key_Left, Qt.Key_Right, Qt.Key_Up, Qt.Key_Down, Qt.Key_Tab, Qt.Key_Backtab, Qt.Key_Home, Qt.Key_End, Qt.Key_PageUp, Qt.Key_PageDown].indexOf(k) >= 0 || letters === true && [Qt.Key_H, Qt.Key_J, Qt.Key_K, Qt.Key_L].indexOf(k) >= 0) keysShown = true; } function pointerMoved(p) {} property bool rightToLeft: false; property string installWords: ""; property bool launcherOpen: true; property string defaultsKind: "" }
 EOF
 cat >"$work/imports/qs/services/Installs.qml" <<'EOF'
 pragma Singleton
@@ -466,7 +467,8 @@ Item {
             menu.goZone("search");
             verify(filesTile.selected, "the first tile is chosen under the search");
             compare(menu.rings(), "", "with the keys in the search no tile rings (the pill does)");
-            verify(Qt.colorEqual(filesTile.children[0].color, Qt.tint(Theme.raised, Theme.cursorFill)), "the chosen tile wears the pointer's glass (ADR 0346)");
+            Ui.keysShown = true;
+            verify(Qt.colorEqual(filesTile.children[0].color, Theme.cursorFill), "the chosen tile wears the pointer's glass while the keys have the light (ADR 0346, 0372)");
             keyClick(Qt.Key_Tab);
             compare(menu.zone, "body");
             compare(menu.rings(), "Files", "on the rows the chosen AppTile wears the ring, alone");
@@ -479,7 +481,9 @@ Item {
             compare(menu.zone, "search");
             verify(soundTile.selected);
             compare(menu.rings(), "", "back in the search no tile rings");
-            verify(Qt.colorEqual(soundTile.color, Qt.tint(Theme.raised, Theme.glassHover)), "the chosen LiveTile shows the glass tint instead");
+            verify(Qt.colorEqual(soundTile.color, Theme.cursorFill), "the chosen LiveTile shows the glass instead");
+            Ui.keysShown = false;
+            verify(Qt.colorEqual(soundTile.color, "transparent"), "with the pointer's light and no pointer on it, nothing lights it (ADR 0372: one light)");
         }
         function test_7_space_on_the_sound_tile_mutes() {
             menu.at = 1;

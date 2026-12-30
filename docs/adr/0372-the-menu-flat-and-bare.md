@@ -3,7 +3,7 @@
 - Status: proposed (2026-12-30; Saman: "the whole menu clean, transparent, matte and flat; no greeting and no date; icons bare, larger and sharp, no tile behind them; hover right with the keyboard")
 - Date: 2026-12-30
 - Builds on: ADR 0188 (the menu), ADR 0245 (the shell's own look), ADR 0255 (where the keys are in the menu), ADR 0346 (one light at a time), ADR 0371 (flat unless rounded)
-- Changes: `shell/launcher/Launcher.qml` (the head, `pointHome`, `pointAt`), `shell/components/AppTile.qml`, `shell/components/LiveTile.qml`, `shell/services/MenuText.js` (`greeting` gone), `shell/services/Clock.qml` (`dayEn` gone), `tests/shell_menu_bare_test.sh` (new), `.github/workflows/ci.yml`
+- Changes: `shell/services/Ui.qml` (`realMove`), `shell/launcher/Launcher.qml` (the head, `pointHome`, `pointAt`, `leaveRail`, the list's one light), `shell/components/AppTile.qml`, `shell/components/LiveTile.qml`, `shell/services/MenuText.js` (`greeting` gone), `shell/services/Clock.qml` (`dayEn` gone), `tests/shell_menu_bare_test.sh` (new), `.github/workflows/ci.yml`
 
 ## Context
 
@@ -28,13 +28,20 @@ pointer lit.
    (square; round only with Rounded corners, ADR 0371).
 3. **A live tile is drawn by a hairline**, its icon bare at 22 px (accent
    while on), lit by the same glass.
-4. **One light, one cursor.** A tile or row the pointer comes onto after a
-   real move (`Ui.keysShown` false, ADR 0346) becomes the chosen one
-   (`pointHome`, `pointAt`): Enter opens what is lit and the arrows go on
-   from it. While the keys have the light, the pointer moves nothing. A
-   section header is never chosen. The light is `Ui.keysShown ? selected
-   : hovered`, so the keys' cursor and the pointer's glass never show at
-   once.
+4. **One light, one cursor.** A real pointer move (ADR 0346's
+   `Ui.pointerMoved`) is said once a frame, after every hover handler has
+   seen it (`Ui.realMove`, deferred with `Qt.callLater`); the tile or row
+   under the pointer, and only it (its listener is enabled while it is
+   hovered), becomes the chosen one (`pointHome`, `pointAt`), also on a
+   move inside it after the keys chose another. A tile or row sliding
+   under a still pointer is never chosen. Enter opens what is lit and the
+   arrows go on from it; while the keys have the light the pointer moves
+   nothing; a section header is never chosen. Leaving the strip of tabs
+   with the pointer takes the keys with it (`leaveRail`), so Enter opens
+   what is lit, not the tab that had the focus. The light is only on the
+   chosen item: `selected && (Ui.keysShown || hovered)` on tiles, and in
+   the lists the one highlight on the chosen row, no second hover fill.
+   A result's icon stands bare too.
 
 ## Consequences
 

@@ -21,13 +21,23 @@ Singleton {
     // window changing, not a row sliding under a still pointer) hands the
     // light back to the pointer.
     property point lastPointer: Qt.point(-1, -1)
+    // ADR 0372: said once a frame after a real pointer move, once every
+    // HoverHandler has seen it, so the item under the pointer (and only
+    // it: its listener is enabled while hovered) becomes the chosen one.
+    // A row sliding under a still pointer says nothing.
+    signal realMove
+    function announceMove() {
+        root.realMove();
+    }
     function pointerMoved(p) {
         if (Math.abs(p.x - lastPointer.x) < 1 && Math.abs(p.y - lastPointer.y) < 1)
             return;
         const first = lastPointer.x < 0;
         lastPointer = Qt.point(p.x, p.y);
-        if (!first)
+        if (!first) {
             keysShown = false;
+            Qt.callLater(root.announceMove);
+        }
     }
     // Every key handler in the shell calls this first (ADR 0346): a key
     // that moves hands the light to the keys whichever child takes it,

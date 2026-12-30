@@ -47,7 +47,7 @@ ok("Feel: quick in, soft out", "root.lit || root.keyed ? Theme.glassIn : Theme.g
 ok("Feel: busy and armed answers kept", "color: Theme.accent" in feel and "Theme.dangerSoft" in feel)
 
 for f, must in [("ToolTile", "Theme.glassHover"), ("Button", "Theme.glassHover"), ("IconButton", "Theme.glassHover"), ("ListRow", "Theme.glassHover"),
-                ("LiveTile", "Theme.glassHover"), ("AppTile", "Theme.glassHover"), ("MenuTab", "Theme.glassHover"), ("PageHeader", "Theme.glassHover"),
+                ("LiveTile", "Theme.cursorFill"), ("AppTile", "Theme.cursorFill"), ("MenuTab", "Theme.glassHover"), ("PageHeader", "Theme.glassHover"),
                 ("Segmented", "Theme.glassHover")]:
     t = rd("shell/components/" + f + ".qml")
     ok(f + " speaks the glass under the pointer", must in t)
