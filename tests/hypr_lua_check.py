@@ -435,7 +435,7 @@ def main():
                                env=env, capture_output=True)
                 look = os.path.join(home, ".config/simurvan/look.lua")
                 block = open(look, encoding="utf-8").read() if os.path.exists(look) else ""
-                if "BEGIN" not in block or (("blur = { enabled = true" in block) != (glass == "on")):
+                if "-- simurvan: Appearance" not in block or (("blur = { enabled = true" in block) != (glass == "on")):
                     print("error: appearance set --glass " + glass + " wrote the wrong block", file=sys.stderr)
                     return 1
                 files.append(look)
