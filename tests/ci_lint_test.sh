@@ -49,11 +49,25 @@ for f in glob.glob(".github/workflows/*.yml"):
                 m = re.search(r"(?:^|[;&|]\s*|sudo\s+)(tests/run(?:\s.*)?)$", line.strip())
                 if not m:
                     continue
+                # The arguments come through the step's env (audit SH-14):
+                # "${a[@]}" read from $TESTS_RUN_ARGS, or $SHARD.
+                line = line.replace('"${a[@]}"', "$TESTS_RUN_ARGS")
+                env = s.get("env") or {}
+                used = re.findall(r"\$\{?(\w+)\}?", line[line.index("tests/run"):])
                 for row in rows:
-                    # A part with no value for the line's key does not run it.
-                    if any(k not in row for k in re.findall(r"\$\{\{ *matrix\.(\w+) *\}\}", line)):
+                    l = line
+                    vals = {}
+                    for v in used:
+                        expr = str(env.get(v, ""))
+                        keys = re.findall(r"\$\{\{ *matrix\.(\w+) *\}\}", expr)
+                        vals[v] = re.sub(r"\$\{\{ *matrix\.(\w+) *\}\}", lambda m: str(row.get(m.group(1), "")), expr)
+                        # A part with no value for the key does not run the line.
+                        if any(k not in row for k in keys) or v not in env:
+                            vals = None
+                            break
+                    if vals is None:
                         continue
-                    l = re.sub(r"\$\{\{ *matrix\.(\w+) *\}\}", lambda m: str(row.get(m.group(1), "")), line)
+                    l = re.sub(r"\$\{?(\w+)\}?", lambda m: vals.get(m.group(1), m.group(0)), l)
                     argv = shlex.split(re.search(r"tests/run(?:\s.*)?$", l.strip()).group(0))
                     out = subprocess.run(["bash", *argv, "--list"], capture_output=True, text=True, check=True).stdout
                     chosen.update(out.split())

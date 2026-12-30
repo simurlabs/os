@@ -141,10 +141,16 @@ jobs:
           if ((${#need[@]})); then bash tests/ci/apt-install.sh "${need[@]}"; fi
       - if: matrix.part == 'root'
         run: bash tests/ci/apt-install.sh squashfs-tools btrfs-progs busybox xfsprogs
+      # The part's arguments reach the shell as a variable, never pasted
+      # into its text (audit SH-14).
       - if: matrix.part != 'lint' && matrix.part != 'root'
-        run: tests/run ${{ matrix.args }}
+        env:
+          TESTS_RUN_ARGS: ${{ matrix.args }}
+        run: read -ra a <<<"$TESTS_RUN_ARGS" && tests/run "${a[@]}"
       - if: matrix.part == 'root'
-        run: sudo tests/run ${{ matrix.args }}
+        env:
+          TESTS_RUN_ARGS: ${{ matrix.args }}
+        run: read -ra a <<<"$TESTS_RUN_ARGS" && sudo tests/run "${a[@]}"
 
   workflows:
     name: Workflows (actionlint)
@@ -161,7 +167,9 @@ jobs:
       - run: bash tests/ci/actionlint.sh "$RUNNER_TEMP/lint-tools"
 
   arch:
-    name: Build and test on Arch Linux
+    # The crates' tests on Arch, and the Lua check that needs the binary;
+    # the Arch test files run in Arch tests (K/4) below.
+    name: Rust on Arch Linux (cargo test, Lua check)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
@@ -237,10 +245,12 @@ jobs:
           key: yaru-sources-${{ hashFiles('packaging/yaru-icon-theme/PKGBUILD') }}
       # The binary just built for the files that take it (SIMURVAN_BIN); the
       # boot screen's pictures (plymouthd in Xvfb) kept as an artifact.
-      - run: |
+      - env:
+          SHARD: ${{ matrix.shard }}
+        run: |
           export SIMURVAN_BIN=$PWD/target/debug/simurvan
           export BOOT_DOTS_OUT=$PWD/boot-dots BOOT_CAPS_OUT=$PWD/boot-caps BOOT_PASSPHRASE_OUT=$PWD/boot-passphrase
-          tests/run --lane arch --shard ${{ matrix.shard }}/4 --jobs 1
+          tests/run --lane arch --shard "$SHARD/4" --jobs 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -356,7 +366,9 @@ jobs:
       # Install from a signed repository and refuse a changed one,
       # promotion, the aarch64 copy, publishing and the mirror: one at a
       # time, as they share pacman's and gpg's state in the container.
-      - run: tests/run --lane repo --shard ${{ matrix.shard }}/2 --jobs 1
+      - env:
+          SHARD: ${{ matrix.shard }}
+        run: tests/run --lane repo --shard "$SHARD/2" --jobs 1
       # A pull request that changes a channel lock (rc or stable, ADR
       # 0374): the files it names are in candidates, unchanged, signed by
       # the repository key, the simurvan package is the version the lock
