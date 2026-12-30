@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (tray icons always seen; ADR 0376)
+- A tray app whose icon the theme or its own folder lacks (Elisa) shows its desktop entry's icon instead of a checkerboard.
+- A one-colour tray icon (Telegram's white one) is drawn in the theme's text colour, so it is seen on light themes too.
+
 ### Changed (release candidates by name; ADR 0375)
 - A release candidate is cut by hand under the version it carries (Actions → Promote → candidate) and is on the rc channel as soon as its pull request is merged; releasing it makes the same files stable.
 - Stable is no longer cut every Monday and held for seven days.
