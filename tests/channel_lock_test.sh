@@ -7,7 +7,9 @@
 set -eu
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
-git config --global --add safe.directory "$ROOT"
+# safe.directory for this file's own git only (the command scope), never in
+# ~/.gitconfig, which the files beside it in its part read too.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$ROOT"
 git fetch -q --depth=1 origin main
 # shellcheck source=../packaging/repo.conf
 . packaging/repo.conf

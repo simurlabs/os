@@ -67,6 +67,22 @@ for f in $(grep -lE "^\s*((check|ok|expect) \"[^\"]*\"\s+)?(sudo\s+)?pacman\s+-U
 done
 exit "$bad"' _ "$ROOT"
 
+# Files of one part run side by side in one machine: a file that writes
+# git's global or system configuration changes it under the others
+# (channel_lock_test.sh's safe.directory made package_test.sh's SH-M5
+# check read two entries). A file sets it for its own git, in its env, or
+# gives itself its own HOME; only a file that runs alone may write it.
+# shellcheck disable=SC2016 # the child's own $1 and $f
+check "no test file that runs beside others writes git's global or system configuration" bash -c '
+cd "$1" || exit 1
+bad=0
+for f in $(grep -lE "git( -C \S+)? config (--global|--system)" tests/*_test.sh); do
+    head -n 40 "$f" | grep -qx "# simurvan:exclusive" && continue
+    grep -qE "^export HOME=" "$f" && ! grep -qE "git( -C \S+)? config --system" "$f" && continue
+    echo "$f writes git configuration the files beside it read"; bad=1
+done
+exit "$bad"' _ "$ROOT"
+
 # package_test.sh installs the package into the container: it runs alone,
 # after every other file of its shard (Graphite on #467).
 # shellcheck disable=SC2016 # the child's own $1 and $k
