@@ -12,7 +12,7 @@
 //! the one file every program reads: the chosen interface font then
 //! Vazirmatn (Persian) for sans-serif, the code font for monospace.
 
-use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE};
+use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE, write_text};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -258,20 +258,6 @@ pub fn read_choice(conf: &str, generic: &str) -> Option<String> {
     (!v.is_empty()).then_some(v)
 }
 
-/// Write `text` to `path` through a temporary file in the same folder.
-pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
-    let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    std::fs::create_dir_all(dir)?;
-    let name = path
-        .file_name()
-        .map_or_else(|| "simurvan".into(), |n| n.to_string_lossy().into_owned());
-    let tmp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })
-}
-
 fn base(var: &str, fallback: &str) -> Option<PathBuf> {
     std::env::var_os(var)
         .map(PathBuf::from)
@@ -384,7 +370,7 @@ pub fn list(json: bool) -> ExitCode {
             t.push('\n');
             t
         });
-        if let Err(e) = write_atomic(p, &text) {
+        if let Err(e) = write_text(p, &text) {
             eprintln!(
                 "warning: could not keep the fonts seen in {}: {e}",
                 p.display()
@@ -449,7 +435,7 @@ fn set_at(path: Option<PathBuf>, interface: Option<&str>, mono: Option<&str>) ->
         }
     };
     let text = render_conf(interface.unwrap_or(&cur_i), mono.unwrap_or(&cur_m));
-    if let Err(e) = write_atomic(&path, &text) {
+    if let Err(e) = write_text(&path, &text) {
         eprintln!("error: could not write {}: {e}", path.display());
         return ExitCode::from(EXIT_IO);
     }
@@ -628,8 +614,8 @@ broken line\n";
     fn writes_atomically_leaving_no_temp() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("fontconfig/conf.d").join(CONF_NAME);
-        write_atomic(&p, "one").unwrap();
-        write_atomic(&p, "two").unwrap();
+        write_text(&p, "one").unwrap();
+        write_text(&p, "two").unwrap();
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "two");
         let left: Vec<_> = std::fs::read_dir(p.parent().unwrap()).unwrap().collect();
         assert_eq!(left.len(), 1, "only the file itself");
@@ -655,7 +641,7 @@ broken line\n";
         };
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("fontconfig/conf.d").join(CONF_NAME);
-        write_atomic(&p, &render_conf("Inter", "Old Mono")).unwrap();
+        write_text(&p, &render_conf("Inter", "Old Mono")).unwrap();
         assert_eq!(
             set_at(Some(p.clone()), Some(&real), None),
             ExitCode::SUCCESS
@@ -672,7 +658,7 @@ broken line\n";
             (DEFAULT_INTERFACE.to_string(), DEFAULT_MONO.to_string())
         );
         let kept = dir.path().join("kept.conf");
-        write_atomic(&kept, &render_conf("Utopia", "Old Mono")).unwrap();
+        write_text(&kept, &render_conf("Utopia", "Old Mono")).unwrap();
         assert_eq!(
             current_for_write(&kept).unwrap(),
             ("Utopia".to_string(), "Old Mono".to_string())

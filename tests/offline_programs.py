@@ -111,7 +111,7 @@ def shell_programs():
 
 def rust_programs():
     found = {}
-    pat = re.compile(r'(?:Command::new|\b(?:run|output|status|cmd|program|tool|spawn|exec|capture|command|run_tool|run_quiet|quiet))\(\s*"([a-z][a-z0-9_.+-]*)"')
+    pat = re.compile(r'(?:Command::new|\b(?:run|output|status|cmd|program|tool|spawn|exec|capture|command|run_tool|run_quiet|run_limited|quiet))\(\s*"([a-z][a-z0-9_.+-]*)"')
     for f in sorted((ROOT / "crates").rglob("*.rs")):
         text = f.read_text(errors="replace")
         # tests name programs that are never run on the system

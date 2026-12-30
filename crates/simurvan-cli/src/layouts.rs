@@ -417,8 +417,7 @@ fn read_state(path: &Path) -> State {
 }
 
 fn write_state(path: &Path, s: &State) -> Result<(), String> {
-    crate::keyboard_panel::write_atomic(path, &s.to_json())
-        .map_err(|e| format!("{}: {e}", path.display()))
+    crate::write_text(path, &s.to_json()).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Applies `l` and reads it back, up to `tries` times (Hyprland lays the
@@ -726,7 +725,7 @@ pub fn config(c: Change) -> ExitCode {
             return ExitCode::from(EXIT_FAILED);
         }
     };
-    if let Err(e) = crate::keyboard_panel::write_atomic(&path, &text) {
+    if let Err(e) = crate::write_text(&path, &text) {
         crate::tell(&format!("error: {}: {e}\n", path.display()));
         return ExitCode::from(EXIT_IO);
     }

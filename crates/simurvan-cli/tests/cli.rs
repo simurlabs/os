@@ -1720,3 +1720,192 @@ fn theme_render_chosen_wears_the_appearance_choices() {
     assert_eq!(render(true), glassy.colors.muted.to_string());
     assert_eq!(render(false), bare.colors.muted.to_string());
 }
+
+/// `theme apply` in a home of its own under `t`, with only `path` to find
+/// programs in and no greeter helper.
+fn theme_apply_in(t: &std::path::Path, path: &std::path::Path, hyprland: bool) -> Output {
+    simurvan_home(t, path, hyprland, &["theme", "apply", "--theme", "lapis"])
+}
+
+/// `simurvan args` in a home of its own under `t`, with only `path` to
+/// find programs in and no greeter helper.
+fn simurvan_home(
+    t: &std::path::Path,
+    path: &std::path::Path,
+    hyprland: bool,
+    args: &[&str],
+) -> Output {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_simurvan"));
+    c.args(args)
+        .env("HOME", t)
+        .env("XDG_CONFIG_HOME", t.join(".config"))
+        .env("XDG_DATA_HOME", t.join(".local/share"))
+        .env("XDG_STATE_HOME", t.join(".local/state"))
+        .env("XDG_RUNTIME_DIR", t.join("run"))
+        .env("SIMURVAN_PKEXEC", t.join("no-pkexec"))
+        .env("PATH", path)
+        .env_remove("SUDO_USER")
+        .env_remove("HYPRLAND_INSTANCE_SIGNATURE");
+    if hyprland {
+        c.env("HYPRLAND_INSTANCE_SIGNATURE", "test");
+    }
+    c.output().expect("run")
+}
+
+/// ADR 0380 (audit TH-7): when `theme apply` writes Hyprland's theme file,
+/// the running Hyprland reads its config again (`hyprctl reload`), so the
+/// person's `user.lua` still comes after the theme; not while an update
+/// holds the desktop paused.
+#[test]
+fn theme_apply_tells_a_running_hyprland() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let t = tempfile::tempdir().expect("tmp");
+    let bin = t.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("bin");
+    let seen = t.path().join("hyprctl-args");
+    let hyprctl = bin.join("hyprctl");
+    std::fs::write(
+        &hyprctl,
+        format!("#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\n", seen.display()),
+    )
+    .expect("hyprctl");
+    std::fs::set_permissions(&hyprctl, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    let o = theme_apply_in(t.path(), &bin, true);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(t.path().join(".config/hypr/simurvan-theme.lua").is_file());
+    let args = std::fs::read_to_string(&seen).expect("hyprctl was run");
+    assert_eq!(args, "reload\n");
+
+    // Nothing changed: nothing written, Hyprland not asked again.
+    std::fs::remove_file(&seen).expect("rm");
+    assert_eq!(code(&theme_apply_in(t.path(), &bin, true)), 0);
+    assert!(!seen.exists());
+}
+
+/// Without a Hyprland (a TTY, before the desktop) or with one that does
+/// not answer, the theme is applied and nothing is said about it.
+#[test]
+fn theme_apply_without_hyprland_is_quiet() {
+    use std::os::unix::fs::PermissionsExt as _;
+    for hyprland in [false, true] {
+        let t = tempfile::tempdir().expect("tmp");
+        let bin = t.path().join("bin");
+        std::fs::create_dir_all(&bin).expect("bin");
+        if hyprland {
+            // A Hyprland that is gone: hyprctl fails.
+            let hyprctl = bin.join("hyprctl");
+            std::fs::write(
+                &hyprctl,
+                "#!/bin/sh\necho 'HYPRLAND_INSTANCE_SIGNATURE invalid' >&2\nexit 1\n",
+            )
+            .expect("hyprctl");
+            std::fs::set_permissions(&hyprctl, std::fs::Permissions::from_mode(0o755))
+                .expect("mode");
+        }
+        let o = theme_apply_in(t.path(), &bin, hyprland);
+        assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+        assert!(
+            !String::from_utf8_lossy(&o.stderr).contains("hyprctl"),
+            "{}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        assert!(t.path().join(".config/hypr/simurvan-theme.lua").is_file());
+    }
+}
+
+/// ADR 0380: while an update holds the desktop paused (desktop-reload
+/// --pause), the file is written and Hyprland is not asked: the update's
+/// own reload reads it.
+#[test]
+fn theme_apply_leaves_a_paused_desktop_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let t = tempfile::tempdir().expect("tmp");
+    let bin = t.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("bin");
+    let seen = t.path().join("hyprctl-args");
+    let hyprctl = bin.join("hyprctl");
+    std::fs::write(
+        &hyprctl,
+        format!("#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\n", seen.display()),
+    )
+    .expect("hyprctl");
+    std::fs::set_permissions(&hyprctl, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    let paused = t.path().join("run/hypr/test");
+    std::fs::create_dir_all(&paused).expect("instance dir");
+    std::fs::write(paused.join("simurvan-paused"), "").expect("mark");
+    let o = simurvan_home(
+        t.path(),
+        &bin,
+        true,
+        &["theme", "apply", "--theme", "porcelain"],
+    );
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(!seen.exists());
+}
+
+/// Review on #464: a theme change's reload drops a screen change being
+/// tried (it lives only in the running Hyprland), so its rules are put
+/// back on top, after the reload.
+#[test]
+fn theme_apply_keeps_a_screen_change_being_tried() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let t = tempfile::tempdir().expect("tmp");
+    let bin = t.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("bin");
+    let seen = t.path().join("hyprctl-args");
+    let hyprctl = bin.join("hyprctl");
+    std::fs::write(
+        &hyprctl,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\necho ok\n",
+            seen.display()
+        ),
+    )
+    .expect("hyprctl");
+    std::fs::set_permissions(&hyprctl, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    let run = t.path().join("run/simurvan");
+    std::fs::create_dir_all(&run).expect("run");
+    std::fs::write(
+        run.join("monitor-trial.json"),
+        r#"{"id":"t1","before":["back"],"after":["tried"],"until":18446744073709551615}"#,
+    )
+    .expect("trial");
+    let o = theme_apply_in(t.path(), &bin, true);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&seen).expect("hyprctl was run"),
+        "reload\neval\ntried\n"
+    );
+    assert!(run.join("monitor-trial.json").exists());
+}
+
+/// ADR 0380 (review on #464): an Appearance change that cannot hold the
+/// theme lock changes nothing: not appearance.json, not look.lua.
+#[test]
+fn an_appearance_change_that_cannot_hold_the_lock_changes_nothing() {
+    let t = tempfile::tempdir().expect("tmp");
+    let bin = t.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("bin");
+    let state = t.path().join(".local/state/simurvan");
+    std::fs::create_dir_all(&state).expect("state");
+    let lock = std::fs::File::create(state.join("theme-apply.lock")).expect("lock");
+    lock.lock().expect("held");
+    let o = simurvan_home(
+        t.path(),
+        &bin,
+        false,
+        &["appearance", "set", "--glass", "on"],
+    );
+    assert_eq!(code(&o), 3, "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(!t.path().join(".config/simurvan/appearance.json").exists());
+    assert!(!t.path().join(".config/simurvan/look.lua").exists());
+    drop(lock);
+    let o = simurvan_home(
+        t.path(),
+        &bin,
+        false,
+        &["appearance", "set", "--glass", "on"],
+    );
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(t.path().join(".config/simurvan/appearance.json").is_file());
+}

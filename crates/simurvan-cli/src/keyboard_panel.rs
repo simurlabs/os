@@ -9,10 +9,10 @@
 //! line of that file is kept. Options that are not a layout switch
 //! (`caps:escape`, `compose:ralt`) are kept as they were.
 
-use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE};
+use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE, write_text};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 /// The panel's block in the user's input.lua.
@@ -430,15 +430,6 @@ fn user_file() -> Option<PathBuf> {
     Some(base.join("simurvan").join("input.lua"))
 }
 
-pub(crate) fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
-}
-
 /// `simurvan keyboard set`: check, apply now, and keep in input.lua. What
 /// is not given stays as it is now.
 pub fn set(
@@ -488,7 +479,7 @@ pub fn set(
         return ExitCode::from(EXIT_IO);
     };
     let file = std::fs::read_to_string(&path).unwrap_or_default();
-    if let Err(e) = write_atomic(&path, &merge(&file, &line)) {
+    if let Err(e) = write_text(&path, &merge(&file, &line)) {
         eprintln!("error: could not write {}: {e}", path.display());
         return ExitCode::from(EXIT_IO);
     }

@@ -7,7 +7,8 @@
 //! `~/.config/simurvan/input.lua` that is this panel's alone, next to the
 //! keyboard's; every other line of that file is kept.
 
-use crate::keyboard_panel::{hyprctl, merge_block, write_atomic};
+use crate::keyboard_panel::{hyprctl, merge_block};
+use crate::write_text;
 use crate::{EXIT_FAILED, EXIT_IO, EXIT_USAGE};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
@@ -341,7 +342,7 @@ pub fn set(change: Change) -> ExitCode {
         return ExitCode::from(EXIT_IO);
     };
     let file = std::fs::read_to_string(&path).unwrap_or_default();
-    if let Err(e) = write_atomic(&path, &merge_block(&file, BEGIN, END, &line)) {
+    if let Err(e) = write_text(&path, &merge_block(&file, BEGIN, END, &line)) {
         eprintln!("error: could not write {}: {e}", path.display());
         return ExitCode::from(EXIT_IO);
     }

@@ -35,6 +35,18 @@ pub fn desktop_replaced(
     runtime_dir: Option<&std::ffi::OsStr>,
     signature: Option<&std::ffi::OsStr>,
 ) -> bool {
+    desktop_marked(runtime_dir, signature, "simurvan-desktop-stale")
+}
+
+/// Whether this Hyprland's instance dir holds the mark `name` the update
+/// hooks leave (`simurvan-desktop-stale`, `simurvan-paused`; ADR 0338,
+/// 0351). A signature that is not one plain name is never marked.
+#[must_use]
+pub fn desktop_marked(
+    runtime_dir: Option<&std::ffi::OsStr>,
+    signature: Option<&std::ffi::OsStr>,
+    name: &str,
+) -> bool {
     let (Some(d), Some(sig)) = (runtime_dir, signature) else {
         return false;
     };
@@ -48,7 +60,7 @@ pub fn desktop_replaced(
         && std::path::Path::new(d)
             .join("hypr")
             .join(sig)
-            .join("simurvan-desktop-stale")
+            .join(name)
             .exists()
 }
 

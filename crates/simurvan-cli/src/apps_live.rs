@@ -16,6 +16,7 @@
 //! app's exact colours) or when it is focused (lazygit).
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// `GSettings`' schema for both keys.
 pub(crate) const INTERFACE: &str = "org.gnome.desktop.interface";
@@ -70,12 +71,15 @@ pub(crate) struct Told {
 /// own, `gtk-theme` to `Simurvan`, through `run` (`gsettings` with these
 /// arguments, its output). `gtk3_changed`: the GTK 3 theme's file was
 /// written, so GTK 3 apps already in Simurvan's theme are made to read it
-/// again (via `plain`, adw-gtk3 for the theme's variant).
+/// again (via `plain`, adw-gtk3 for the theme's variant). The way back
+/// from `plain` goes through `back`, never refused for time spent before
+/// it (review on #464): once `plain` is set, GTK 3 apps would stay in it.
 pub(crate) fn gsettings(
     scheme: &str,
     plain: &str,
     gtk3_changed: bool,
     run: &dyn Fn(&[&str]) -> Result<String, Failed>,
+    back: &dyn Fn(&[&str]) -> Result<String, Failed>,
 ) -> Told {
     let mut told = Told::default();
     match run(&["set", INTERFACE, "color-scheme", scheme]) {
@@ -114,7 +118,7 @@ pub(crate) fn gsettings(
     } else if current == theme {
         if gtk3_changed {
             // The same name loads nothing again: away and back.
-            match set(plain).and_then(|_| set(theme)) {
+            match set(plain).and_then(|_| back(&["set", INTERFACE, "gtk-theme", theme])) {
                 Ok(_) => told
                     .said
                     .push(format!("gtk-theme {theme} (the GTK 3 apps read it again)")),
@@ -138,26 +142,78 @@ fn reason(e: &Failed) -> String {
     }
 }
 
-/// `gsettings ARGS`: its output, or why there is none.
-pub(crate) fn run_gsettings(args: &[&str]) -> Result<String, Failed> {
-    let out = std::process::Command::new("gsettings")
+/// `gsettings ARGS` for one apply: its output, or why there is none.
+/// Bounded (ADR 0380, review on #464): `theme apply` runs it holding the
+/// theme lock, so a `GSettings` that never answers (a dconf service that
+/// hangs) must not hold every later theme change. Every call of the apply
+/// shares one deadline, [`GSETTINGS_LIMIT`] from the first: a limit for
+/// each call alone let three or four in a row hold the lock past
+/// [`crate::theme_apply::LOCK_WAIT`].
+pub(crate) fn run_gsettings() -> impl Fn(&[&str]) -> Result<String, Failed> {
+    sharing(GSETTINGS_LIMIT, Instant::now, |args, left| {
+        run_limited("gsettings", args, left)
+    })
+}
+
+/// `gsettings ARGS` with a limit of its own, [`GSETTINGS_LIMIT`]: the
+/// switch back from the plain GTK 3 theme, which must run even when the
+/// apply's other calls used their time.
+pub(crate) fn finish_gsettings(args: &[&str]) -> Result<String, Failed> {
+    run_limited("gsettings", args, GSETTINGS_LIMIT)
+}
+
+/// How long `GSettings` may take in one apply, every call together; the
+/// switch back ([`finish_gsettings`]) may take as long again.
+pub(crate) const GSETTINGS_LIMIT: Duration = Duration::from_secs(5);
+
+/// `run` with one deadline, `limit` from now by `now`, for every call:
+/// each is given the time left, and once none is left it is not run.
+fn sharing(
+    limit: Duration,
+    now: impl Fn() -> Instant,
+    run: impl Fn(&[&str], Duration) -> Result<String, Failed>,
+) -> impl Fn(&[&str]) -> Result<String, Failed> {
+    let until = now() + limit;
+    move |args| match until.checked_duration_since(now()) {
+        Some(left) if !left.is_zero() => run(args, left),
+        _ => Err(Failed::Said(format!(
+            "not asked: GSettings had {} s in all and used them",
+            limit.as_secs()
+        ))),
+    }
+}
+
+/// `program ARGS` under `timeout`, stopped after `limit` (a millisecond
+/// at least: `timeout 0` would never stop it): its output, or why there
+/// is none. A program that is not there is [`Failed::Missing`].
+fn run_limited(program: &str, args: &[&str], limit: Duration) -> Result<String, Failed> {
+    let ms = limit.as_millis().max(1);
+    let secs = format!("{}.{:03}", ms / 1000, ms % 1000);
+    let out = std::process::Command::new("/usr/bin/timeout")
+        .args(["--kill-after=2", "--", secs.as_str(), program])
         .args(args)
         .stdin(std::process::Stdio::null())
         .output()
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                Failed::Missing
-            } else {
-                Failed::Said(e.to_string())
-            }
-        })?;
+        .map_err(|e| Failed::Said(format!("timeout: {e}")))?;
     let err = String::from_utf8_lossy(&out.stderr).trim().to_owned();
+    match out.status.code() {
+        // `timeout`'s own codes: 127 the program is not there, 124 and
+        // 137 the limit.
+        Some(127) => return Err(Failed::Missing),
+        Some(124 | 137) => {
+            return Err(Failed::Said(format!(
+                "{program} did not finish within {:.1} s and was stopped",
+                limit.as_secs_f64()
+            )));
+        }
+        _ => {}
+    }
     // dconf that cannot reach its service warns and keeps the value in
     // memory only: not set.
     if out.status.success() && err.is_empty() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else if err.is_empty() {
-        Err(Failed::Said(format!("gsettings ended with {}", out.status)))
+        Err(Failed::Said(format!("{program} ended with {}", out.status)))
     } else {
         Err(Failed::Said(
             err.lines().next().unwrap_or_default().to_owned(),
@@ -224,6 +280,101 @@ mod tests {
 
     const PASSWD: &str = "root:x:0:0::/root:/bin/bash\nsaman:x:1000:1000:Saman:/home/saman:/bin/bash\nsvc:x:990:990::/:/usr/bin/nologin\n";
 
+    /// ADR 0380 (review on #464): a gsettings that hangs is stopped, so
+    /// it never holds the theme lock; one that is not there is Missing.
+    #[test]
+    fn a_program_that_hangs_is_stopped() {
+        assert!(matches!(
+            // Never ends by itself, and needs nothing but coreutils.
+            run_limited("tail", &["-f", "/dev/null"], Duration::from_secs(1)),
+            Err(Failed::Said(why)) if why.contains("was stopped")
+        ));
+        assert!(matches!(
+            run_limited("simurvan-no-such-program", &[], Duration::from_secs(1)),
+            Err(Failed::Missing)
+        ));
+        assert!(
+            matches!(run_limited("echo", &["hi"], Duration::from_secs(5)), Ok(s) if s == "hi\n")
+        );
+    }
+
+    /// Review on #464: every `GSettings` call of one apply shares one
+    /// deadline. A clock of its own (no waiting): a gsettings that hangs
+    /// uses all the time it is given, so the first call takes the whole
+    /// limit and none after it is run; calls that answer are each given
+    /// what is left.
+    #[test]
+    fn gsettings_calls_share_one_deadline() {
+        use std::cell::{Cell, RefCell};
+        let limit = Duration::from_secs(5);
+        let start = Instant::now();
+        for hangs in [true, false] {
+            let clock = Cell::new(start);
+            let given = RefCell::new(Vec::<Duration>::new());
+            let run = sharing(
+                limit,
+                || clock.get(),
+                |_: &[&str], left: Duration| {
+                    given.borrow_mut().push(left);
+                    if hangs {
+                        clock.set(clock.get() + left);
+                        Err(Failed::Said("stopped".to_owned()))
+                    } else {
+                        clock.set(clock.get() + Duration::from_secs(1));
+                        Ok("'Simurvan'\n".to_owned())
+                    }
+                },
+            );
+            let told = gsettings("prefer-light", "adw-gtk3", true, &run, &run);
+            if hangs {
+                assert_eq!(*given.borrow(), [limit]);
+                assert_eq!(clock.get() - start, limit);
+                assert!(
+                    told.warnings.iter().all(|w| w.contains("not asked")),
+                    "{told:?}"
+                );
+            } else {
+                let s = Duration::from_secs;
+                assert_eq!(*given.borrow(), [s(5), s(4), s(3), s(2)]);
+                assert!(told.warnings.is_empty(), "{told:?}");
+            }
+        }
+    }
+
+    /// Review on #464 (Greptile): when the switch to the plain GTK 3
+    /// theme uses the last of the deadline, the switch back to Simurvan's
+    /// still runs, so GTK 3 apps are never left in the plain theme.
+    #[test]
+    fn the_switch_back_runs_after_the_deadline() {
+        use std::cell::{Cell, RefCell};
+        let limit = Duration::from_secs(5);
+        let start = Instant::now();
+        let clock = Cell::new(start);
+        let asked = RefCell::new(Vec::<String>::new());
+        let run = sharing(
+            limit,
+            || clock.get(),
+            |a: &[&str], left: Duration| {
+                asked.borrow_mut().push(a.join(" "));
+                // Setting the plain theme uses all the time left.
+                if a.last() == Some(&"adw-gtk3") {
+                    clock.set(clock.get() + left);
+                }
+                Ok("'Simurvan'\n".to_owned())
+            },
+        );
+        let back = |a: &[&str]| {
+            asked.borrow_mut().push(format!("back: {}", a.join(" ")));
+            Ok(String::new())
+        };
+        let told = gsettings("prefer-dark", "adw-gtk3", true, &run, &back);
+        assert!(told.warnings.is_empty(), "{told:?}");
+        assert_eq!(
+            asked.borrow().last().map(String::as_str),
+            Some("back: set org.gnome.desktop.interface gtk-theme Simurvan")
+        );
+    }
+
     #[test]
     fn only_the_accounts_own_home_has_its_gsettings_set() {
         let c = Path::new("/home/saman/.config");
@@ -287,7 +438,9 @@ mod tests {
     #[test]
     fn a_plain_gtk_theme_becomes_simurvans_and_the_scheme_is_set() {
         let f = Fake::new("Adwaita");
-        let t = gsettings("prefer-dark", "adw-gtk3-dark", true, &|a| f.run(a));
+        let t = gsettings("prefer-dark", "adw-gtk3-dark", true, &|a| f.run(a), &|a| {
+            f.run(a)
+        });
         assert_eq!(
             f.calls(),
             vec![
@@ -303,7 +456,9 @@ mod tests {
     #[test]
     fn simurvans_theme_is_set_away_and_back_when_its_file_changed() {
         let f = Fake::new("Simurvan");
-        gsettings("prefer-light", "adw-gtk3", true, &|a| f.run(a));
+        gsettings("prefer-light", "adw-gtk3", true, &|a| f.run(a), &|a| {
+            f.run(a)
+        });
         assert_eq!(
             f.calls()[2..],
             [
@@ -313,14 +468,18 @@ mod tests {
         );
         // Its file unchanged: nothing to read again.
         let f = Fake::new("Simurvan");
-        gsettings("prefer-light", "adw-gtk3", false, &|a| f.run(a));
+        gsettings("prefer-light", "adw-gtk3", false, &|a| f.run(a), &|a| {
+            f.run(a)
+        });
         assert_eq!(f.calls().len(), 2);
     }
 
     #[test]
     fn a_gtk_theme_the_person_chose_is_kept_and_said() {
         let f = Fake::new("HighContrast");
-        let t = gsettings("prefer-dark", "adw-gtk3-dark", true, &|a| f.run(a));
+        let t = gsettings("prefer-dark", "adw-gtk3-dark", true, &|a| f.run(a), &|a| {
+            f.run(a)
+        });
         assert_eq!(f.calls().len(), 2);
         assert_eq!(*f.theme.borrow(), "HighContrast");
         assert!(
@@ -334,7 +493,9 @@ mod tests {
     fn an_older_schema_takes_default_for_light() {
         let mut f = Fake::new("Adwaita");
         f.no_prefer_light = true;
-        let t = gsettings("prefer-light", "adw-gtk3", false, &|a| f.run(a));
+        let t = gsettings("prefer-light", "adw-gtk3", false, &|a| f.run(a), &|a| {
+            f.run(a)
+        });
         assert_eq!(f.calls()[1], format!("set {I} color-scheme default"));
         assert!(t.warnings.is_empty(), "{t:?}");
     }
@@ -344,7 +505,8 @@ mod tests {
         let mut f = Fake::new("Adwaita");
         f.missing = true;
         assert_eq!(
-            gsettings("prefer-dark", "adw-gtk3-dark", true, &|a| f.run(a)),
+            gsettings("prefer-dark", "adw-gtk3-dark", true, &|a| f.run(a), &|a| f
+                .run(a)),
             Told::default()
         );
     }
