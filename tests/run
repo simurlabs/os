@@ -205,10 +205,13 @@ if ((SHARD_N > 1 && ${#chosen[@]})); then
     while IFS= read -r f; do
         best=1
         for ((i = 2; i <= SHARD_N; i++)); do ((load[i] < load[best])) && best=$i; done
-        # A file in the pool shares the machine with JOBS-1 others; one that
-        # runs alone has it to itself, so it costs its whole time.
+        # A file that runs alone costs its whole time; one in the pool shares
+        # the machine, counted as half of it (CI's Arch parts run two side by
+        # side; parts of pooled files alone scale all alike). A fixed half,
+        # never --jobs or nproc: a shard is the same files on every machine,
+        # so CI's part can be run again anywhere (Greptile on #467).
         w=$(weigh "$f")
-        if ! is_exclusive "$f"; then w=$(((w + JOBS - 1) / JOBS)); fi
+        if ! is_exclusive "$f"; then w=$(((w + 1) / 2)); fi
         load[best]=$((load[best] + w))
         ((best == SHARD_K)) && mine+=("$f")
     done < <(by_weight "${chosen[@]}")
