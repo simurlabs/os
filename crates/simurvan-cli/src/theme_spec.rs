@@ -140,9 +140,10 @@ fn folder_of(arg: &str) -> Option<PathBuf> {
 /// `simurvan theme check --fix <name | folder>` (ADR 0381): the nearest
 /// lightness-only fix of each failing colour written into the theme's
 /// own `theme.toml`, its comments and order kept, atomically; again
-/// until nothing more can be fixed. With `dry_run`, the new file is
+/// until nothing more can be fixed, then reported by `check`, which is
+/// `theme check` itself, films included. With `dry_run`, the new file is
 /// printed and nothing is written.
-pub fn fix(arg: &str, dry_run: bool) -> ExitCode {
+pub fn fix(arg: &str, dry_run: bool, check: &dyn Fn(&str) -> ExitCode) -> ExitCode {
     let Some(folder) = folder_of(arg) else {
         return fail(
             EXIT_USAGE,
@@ -202,24 +203,12 @@ pub fn fix(arg: &str, dry_run: bool) -> ExitCode {
         }
         let _ = writeln!(out, "wrote {}", file.display());
     }
-    let t = match Theme::from_folder(&folder) {
-        Ok(t) => t,
-        Err(e) => return fail(EXIT_FAILED, e),
-    };
-    let (said, passes) = said(&t);
-    if passes {
-        let _ = writeln!(out, "{}: ok{}", t.name, badge(&t));
-    } else {
-        out.push_str(&said);
-    }
     if let Err(code) = emit(&out) {
         return code;
     }
-    if passes {
-        ExitCode::SUCCESS
-    } else {
-        ExitCode::from(EXIT_FAILED)
-    }
+    // Then checked as `theme check` checks it, films and all (ADR 0357):
+    // one checker, so a fixed theme is never `ok` with a broken film.
+    check(&folder.to_string_lossy())
 }
 
 /// `simurvan theme migrate <name | folder>` (ADR 0381): the theme's

@@ -1249,7 +1249,7 @@ fn theme(t: ThemeCmd) -> ExitCode {
             fix,
             dry_run,
         } => match theme.as_deref() {
-            Some(t) if fix => theme_spec::fix(t, dry_run),
+            Some(t) if fix => theme_spec::fix(t, dry_run, &|p| theme_check(Some(p))),
             theme => theme_check(theme),
         },
         ThemeCmd::Migrate { theme, dry_run } => theme_spec::migrate(&theme, dry_run),

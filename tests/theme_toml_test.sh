@@ -25,6 +25,7 @@ check() { # check <name> <cmd...>
     if "$@"; then PASS=$((PASS + 1)); else FAIL=$((FAIL + 1)); printf 'FAIL %s\n' "$name"; fi
 }
 has() { grep -qF -- "$2" <<<"$1"; }
+lacks_line() { ! grep -qxE -- "$2" <<<"$1"; }
 
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
@@ -66,6 +67,18 @@ check "--fix mends it: $out" test $? -eq 0
 check "--fix says what it changed" has "$out" "fixed colors.muted: #4A524D -> #"
 check "the comment is kept" grep -qF '# quiet, as I like it' "$OWN/faint/theme.toml"
 check "the file passes now" "$BIN" theme check faint
+
+# --fix reports as `theme check` does, films included (Greptile on #466):
+# fixed colours never make a theme with unchecked films `ok`.
+mkdir -p "$OWN/filmy/wallpapers"
+{ level1 filmy; printf '\n[colors]\nmuted = "#4A524D"\n\n[background]\nkind = "video"\nloop = "loop.mp4"\npath = "wallpapers/1-filmy.jpg"\n'; } >"$OWN/filmy/theme.toml"
+printf 'not a film' >"$OWN/filmy/loop.mp4"
+printf 'x' >"$OWN/filmy/wallpapers/1-filmy.jpg"
+out=$(SIMURVAN_FFMPEG=$TMP/no-ffmpeg "$BIN" theme check --fix filmy 2>&1)
+check "--fix says the films were skipped: $out" has "$out" "films: skipped: ffmpeg not installed"
+check "--fix never says ok with films unchecked: $out" lacks_line "$out" "filmy: ok.*"
+same=$(SIMURVAN_FFMPEG=$TMP/no-ffmpeg "$BIN" theme check filmy 2>&1)
+check "--fix's last word is theme check's" test "$(tail -n 2 <<<"$out")" = "$(tail -n 2 <<<"$same")"
 
 # Worn as written, with a notice; strict wears the built-in.
 mkdir -p "$OWN/night"
