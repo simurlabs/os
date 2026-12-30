@@ -1805,6 +1805,42 @@ fn theme_apply_leaves_a_paused_desktop_alone() {
     assert!(!seen.exists());
 }
 
+/// Review on #464: a theme change's reload drops a screen change being
+/// tried (it lives only in the running Hyprland), so its rules are put
+/// back on top, after the reload.
+#[test]
+fn theme_apply_keeps_a_screen_change_being_tried() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let t = tempfile::tempdir().expect("tmp");
+    let bin = t.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("bin");
+    let seen = t.path().join("hyprctl-args");
+    let hyprctl = bin.join("hyprctl");
+    std::fs::write(
+        &hyprctl,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\necho ok\n",
+            seen.display()
+        ),
+    )
+    .expect("hyprctl");
+    std::fs::set_permissions(&hyprctl, std::fs::Permissions::from_mode(0o755)).expect("mode");
+    let run = t.path().join("run/simurvan");
+    std::fs::create_dir_all(&run).expect("run");
+    std::fs::write(
+        run.join("monitor-trial.json"),
+        r#"{"id":"t1","before":["back"],"after":["tried"],"until":18446744073709551615}"#,
+    )
+    .expect("trial");
+    let o = theme_apply_in(t.path(), &bin, true);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(
+        std::fs::read_to_string(&seen).expect("hyprctl was run"),
+        "reload\neval\ntried\n"
+    );
+    assert!(run.join("monitor-trial.json").exists());
+}
+
 /// ADR 0380 (review on #464): an Appearance change that cannot hold the
 /// theme lock changes nothing: not appearance.json, not look.lua.
 #[test]

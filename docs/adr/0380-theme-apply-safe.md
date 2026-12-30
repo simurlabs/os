@@ -56,7 +56,10 @@ of `theme apply`:
    while an update holds it paused (`simurvan-paused`) or after an update
    replaced its binary (`simurvan-desktop-stale`), it is not tried: the
    update's own reload, or the restart, reads the file. A Hyprland that
-   does not answer is not an error.
+   does not answer is not an error. A screen change being tried
+   (`monitors` trial, until it is kept or put back) lives only in the
+   running Hyprland, so a reload would drop it: the reload runs under the
+   trial's lock, and the trial's rules are put back on top right after.
 
 ## Consequences
 
@@ -68,7 +71,8 @@ of `theme apply`:
 - Border colour and rounding change at once on a theme switch. A reload
   also drops what `hyprctl eval` alone had set; every such setting the
   system makes is kept in a file the config reads (look.lua, monitors.lua,
-  the layouts), so it comes back with the reload.
+  the layouts), so it comes back with the reload, and a screen change
+  still being tried is put back on top.
 - An apply that is stuck for ten seconds makes the next one fail with a
   message; none is stuck in use, since every step it waits on is bounded.
   GSettings was the one that was not: each `gsettings` call now runs
@@ -77,6 +81,8 @@ of `theme apply`:
   `an_apply_that_waits_writes_once_the_first_is_done` and
   `an_apply_that_cannot_hold_the_lock_fails` (`theme_apply.rs`);
   `a_program_that_hangs_is_stopped` (`apps_live.rs`);
+  `a_reload_puts_the_trial_back_on_top` (`monitor_panel.rs`);
+  `theme_apply_keeps_a_screen_change_being_tried` (`tests/cli.rs`);
   `an_appearance_change_that_cannot_hold_the_lock_changes_nothing`
   (`tests/cli.rs`);
   `write_text_writes_through_a_dotfile_link` and

@@ -1190,6 +1190,31 @@ fn with_trial_lock(f: impl FnOnce() -> ExitCode) -> ExitCode {
     with_lock_at(&trial_lock_path(), f).unwrap_or_else(|c| c)
 }
 
+/// Read Hyprland's config again with `reload`, then put the change being
+/// tried back on top (review on #464): a reload drops every rule `hyprctl
+/// eval` set, and a trial lives only that way until it is kept or put
+/// back. Under the trial lock, so a keep or a revert never runs between
+/// the reload and the trial put back on top. `reload` says whether
+/// Hyprland read its config; when it did not, nothing was dropped.
+pub fn reload_keeping_trial(reload: impl FnOnce() -> bool) {
+    reload_keeping_trial_at(&trial_lock_path(), &trial_path(), reload, eval);
+}
+
+fn reload_keeping_trial_at(
+    lock: &Path,
+    path: &Path,
+    reload: impl FnOnce() -> bool,
+    apply: impl FnOnce(&str) -> Result<(), ExitCode>,
+) {
+    let _ = with_lock_at(lock, || {
+        if reload()
+            && let Some(t) = read_trial_at(path)
+        {
+            let _ = apply(&t.after.join("\n"));
+        }
+    });
+}
+
 /// Put the trial written at `path` back with `apply`: only the one named,
 /// when a name is given. A kept trial has no file and is never put back.
 /// The record goes only once the screens are back: when Hyprland cannot
@@ -1606,6 +1631,49 @@ mod tests {
         assert!(three.contains(&l2) && three.contains(&l3));
         // An empty file is only the block.
         assert_eq!(merge("", "eDP-1", &l1), format!("{BEGIN}\n{l1}\n{END}\n"));
+    }
+
+    /// Review on #464: a theme change reloads Hyprland, which drops the
+    /// rules a trial set; the trial's rules are put back on top, after the
+    /// reload. With no trial, or no reload, nothing more is asked.
+    #[test]
+    fn a_reload_puts_the_trial_back_on_top() {
+        let dir = tempfile::tempdir().unwrap();
+        let (lock, path) = (dir.path().join("t.lock"), dir.path().join("t.json"));
+        let t = Trial {
+            id: "t1".into(),
+            output: String::new(),
+            before: vec!["old".into()],
+            after: vec!["one".into(), "two".into()],
+            block: Vec::new(),
+            until: u64::MAX,
+        };
+        std::fs::write(&path, serde_json::to_string(&t).unwrap()).unwrap();
+        let asked = std::cell::RefCell::new(Vec::<String>::new());
+        let log = &asked;
+        let reload = |ok: bool| {
+            move || {
+                log.borrow_mut().push("reload".into());
+                ok
+            }
+        };
+        let apply = |r: &str| {
+            log.borrow_mut().push(r.to_owned());
+            Ok(())
+        };
+        reload_keeping_trial_at(&lock, &path, reload(true), apply);
+        assert_eq!(*asked.borrow(), ["reload", "one\ntwo"]);
+        // The trial is still being tried: kept or put back only by its own.
+        assert!(path.exists());
+
+        asked.borrow_mut().clear();
+        reload_keeping_trial_at(&lock, &path, reload(false), apply);
+        assert_eq!(*asked.borrow(), ["reload"]);
+
+        asked.borrow_mut().clear();
+        std::fs::remove_file(&path).unwrap();
+        reload_keeping_trial_at(&lock, &path, reload(true), apply);
+        assert_eq!(*asked.borrow(), ["reload"]);
     }
 
     #[test]

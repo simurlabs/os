@@ -2760,7 +2760,13 @@ fn hyprland_reload() {
     {
         return;
     }
-    let _ = simurvan_system::Bounded(machine::HYPRCTL_LIMIT).output("hyprctl", &["reload"]);
+    // A screen change being tried lives only in the running Hyprland: it
+    // is put back on top of what the reload reads (review on #464).
+    monitor_panel::reload_keeping_trial(|| {
+        simurvan_system::Bounded(machine::HYPRCTL_LIMIT)
+            .output("hyprctl", &["reload"])
+            .is_ok()
+    });
 }
 
 /// `simurvan theme greeter-accent` (ADR 0358): the record for `accent`,
