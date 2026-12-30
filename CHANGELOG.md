@@ -9,6 +9,7 @@ versioning: [SemVer](https://semver.org).
 - Changing the theme in Settings while By hour switches it at the same minute no longer leaves the terminals in one theme and the rest in another: one change waits for the other, and the newest choice is the one worn.
 - A `look.lua`, `input.lua` or `monitors.lua` kept as a link by a dotfile manager stays a link when Settings changes it; the new text goes to the file the link points at. Settings' files are written whole and synced, so a power cut never leaves one empty.
 - A Settings change that has to wait for another theme change, and cannot, now changes nothing at all instead of half its settings.
+- A theme change no longer hangs, or makes the next one fail, when the desktop's settings service does not answer: it is given five seconds in all, and the change after it waits for it.
 - Window borders and rounded corners change at once on a theme switch, without waiting for Hyprland to notice the file; your own settings in `user.lua` still win over the theme's, and a screen change you are still trying stays.
 
 ### Fixed (the lock screen first, before a sleep; ADR 0379)

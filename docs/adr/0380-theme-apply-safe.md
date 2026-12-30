@@ -30,7 +30,7 @@ of `theme apply`:
    change, By hour's minute, `theme set`, `theme remove`) holds an
    `flock` on `$XDG_STATE_HOME/simurvan/theme-apply.lock` for all it
    writes: the files, the record, GSettings, the greeter's accent and the
-   running programs it tells. One that finds it held waits, up to ten
+   running programs it tells. One that finds it held waits, up to thirty
    seconds, then fails without writing anything. The kernel lets go when
    the process ends, so the login's `timeout` cannot leave it held.
 2. **The newest request wins.** An Appearance change, `theme set` and By
@@ -73,14 +73,18 @@ of `theme apply`:
   system makes is kept in a file the config reads (look.lua, monitors.lua,
   the layouts), so it comes back with the reload, and a screen change
   still being tried is put back on top.
-- An apply that is stuck for ten seconds makes the next one fail with a
-  message; none is stuck in use, since every step it waits on is bounded.
-  GSettings was the one that was not: each `gsettings` call now runs
-  under `timeout` (5 s), so a dconf that hangs cannot hold the lock.
+- An apply that is stuck for thirty seconds makes the next one fail
+  with a message. Every step an apply waits on is bounded, and the wait
+  is longer than all of them together (checked when it is built):
+  GSettings' calls share one 5 s deadline (`timeout`; a limit for each
+  call alone let a dconf that hangs hold the lock for 15 s and more),
+  Hyprland's reload and a trial put back on top 5 s each, each stopped
+  at most 2 s later. A Neovim that does not answer adds its 2 s.
 - Tests: `a_second_apply_cannot_write_while_the_first_is_writing`,
   `an_apply_that_waits_writes_once_the_first_is_done` and
   `an_apply_that_cannot_hold_the_lock_fails` (`theme_apply.rs`);
-  `a_program_that_hangs_is_stopped` (`apps_live.rs`);
+  `a_program_that_hangs_is_stopped` and
+  `gsettings_calls_share_one_deadline` (`apps_live.rs`);
   `a_reload_puts_the_trial_back_on_top` (`monitor_panel.rs`);
   `theme_apply_keeps_a_screen_change_being_tried` (`tests/cli.rs`);
   `an_appearance_change_that_cannot_hold_the_lock_changes_nothing`

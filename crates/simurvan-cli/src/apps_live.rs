@@ -16,6 +16,7 @@
 //! app's exact colours) or when it is focused (lazygit).
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// `GSettings`' schema for both keys.
 pub(crate) const INTERFACE: &str = "org.gnome.desktop.interface";
@@ -138,22 +139,45 @@ fn reason(e: &Failed) -> String {
     }
 }
 
-/// `gsettings ARGS`: its output, or why there is none. Bounded (ADR 0380,
-/// review on #464): `theme apply` runs it holding the theme lock, so a
-/// `GSettings` that never answers (a dconf service that hangs) must not
-/// hold every later theme change.
-pub(crate) fn run_gsettings(args: &[&str]) -> Result<String, Failed> {
-    run_limited("gsettings", args, GSETTINGS_LIMIT)
+/// `gsettings ARGS` for one apply: its output, or why there is none.
+/// Bounded (ADR 0380, review on #464): `theme apply` runs it holding the
+/// theme lock, so a `GSettings` that never answers (a dconf service that
+/// hangs) must not hold every later theme change. Every call of the apply
+/// shares one deadline, [`GSETTINGS_LIMIT`] from the first: a limit for
+/// each call alone let three or four in a row hold the lock past
+/// [`crate::theme_apply::LOCK_WAIT`].
+pub(crate) fn run_gsettings() -> impl Fn(&[&str]) -> Result<String, Failed> {
+    sharing(GSETTINGS_LIMIT, Instant::now, |args, left| {
+        run_limited("gsettings", args, left)
+    })
 }
 
-/// How long one `gsettings` call may take.
-const GSETTINGS_LIMIT: u64 = 5;
+/// How long `GSettings` may take in one apply, every call together.
+pub(crate) const GSETTINGS_LIMIT: Duration = Duration::from_secs(5);
 
-/// `program ARGS` under `timeout`, stopped after `secs` seconds: its
-/// output, or why there is none. A program that is not there is
-/// [`Failed::Missing`].
-fn run_limited(program: &str, args: &[&str], secs: u64) -> Result<String, Failed> {
-    let secs = secs.max(1).to_string();
+/// `run` with one deadline, `limit` from now by `now`, for every call:
+/// each is given the time left, and once none is left it is not run.
+fn sharing(
+    limit: Duration,
+    now: impl Fn() -> Instant,
+    run: impl Fn(&[&str], Duration) -> Result<String, Failed>,
+) -> impl Fn(&[&str]) -> Result<String, Failed> {
+    let until = now() + limit;
+    move |args| match until.checked_duration_since(now()) {
+        Some(left) if !left.is_zero() => run(args, left),
+        _ => Err(Failed::Said(format!(
+            "not asked: GSettings had {} s in all and used them",
+            limit.as_secs()
+        ))),
+    }
+}
+
+/// `program ARGS` under `timeout`, stopped after `limit` (a millisecond
+/// at least: `timeout 0` would never stop it): its output, or why there
+/// is none. A program that is not there is [`Failed::Missing`].
+fn run_limited(program: &str, args: &[&str], limit: Duration) -> Result<String, Failed> {
+    let ms = limit.as_millis().max(1);
+    let secs = format!("{}.{:03}", ms / 1000, ms % 1000);
     let out = std::process::Command::new("/usr/bin/timeout")
         .args(["--kill-after=2", "--", secs.as_str(), program])
         .args(args)
@@ -167,7 +191,8 @@ fn run_limited(program: &str, args: &[&str], secs: u64) -> Result<String, Failed
         Some(127) => return Err(Failed::Missing),
         Some(124 | 137) => {
             return Err(Failed::Said(format!(
-                "{program} did not finish within {secs} s and was stopped"
+                "{program} did not finish within {:.1} s and was stopped",
+                limit.as_secs_f64()
             )));
         }
         _ => {}
@@ -250,14 +275,59 @@ mod tests {
     fn a_program_that_hangs_is_stopped() {
         assert!(matches!(
             // Never ends by itself, and needs nothing but coreutils.
-            run_limited("tail", &["-f", "/dev/null"], 1),
+            run_limited("tail", &["-f", "/dev/null"], Duration::from_secs(1)),
             Err(Failed::Said(why)) if why.contains("was stopped")
         ));
         assert!(matches!(
-            run_limited("simurvan-no-such-program", &[], 1),
+            run_limited("simurvan-no-such-program", &[], Duration::from_secs(1)),
             Err(Failed::Missing)
         ));
-        assert!(matches!(run_limited("echo", &["hi"], 5), Ok(s) if s == "hi\n"));
+        assert!(
+            matches!(run_limited("echo", &["hi"], Duration::from_secs(5)), Ok(s) if s == "hi\n")
+        );
+    }
+
+    /// Review on #464: every `GSettings` call of one apply shares one
+    /// deadline. A clock of its own (no waiting): a gsettings that hangs
+    /// uses all the time it is given, so the first call takes the whole
+    /// limit and none after it is run; calls that answer are each given
+    /// what is left.
+    #[test]
+    fn gsettings_calls_share_one_deadline() {
+        use std::cell::{Cell, RefCell};
+        let limit = Duration::from_secs(5);
+        let start = Instant::now();
+        for hangs in [true, false] {
+            let clock = Cell::new(start);
+            let given = RefCell::new(Vec::<Duration>::new());
+            let run = sharing(
+                limit,
+                || clock.get(),
+                |_: &[&str], left: Duration| {
+                    given.borrow_mut().push(left);
+                    if hangs {
+                        clock.set(clock.get() + left);
+                        Err(Failed::Said("stopped".to_owned()))
+                    } else {
+                        clock.set(clock.get() + Duration::from_secs(1));
+                        Ok("'Simurvan'\n".to_owned())
+                    }
+                },
+            );
+            let told = gsettings("prefer-light", "adw-gtk3", true, &run);
+            if hangs {
+                assert_eq!(*given.borrow(), [limit]);
+                assert_eq!(clock.get() - start, limit);
+                assert!(
+                    told.warnings.iter().all(|w| w.contains("not asked")),
+                    "{told:?}"
+                );
+            } else {
+                let s = Duration::from_secs;
+                assert_eq!(*given.borrow(), [s(5), s(4), s(3), s(2)]);
+                assert!(told.warnings.is_empty(), "{told:?}");
+            }
+        }
     }
 
     #[test]

@@ -3052,7 +3052,7 @@ fn apps_follow(
             simurvan_theme::apps::color_scheme(t),
             simurvan_theme::apps::adw_gtk3(t),
             written(Target::Gtk3),
-            &apps_live::run_gsettings,
+            &apps_live::run_gsettings(),
         );
         if !told.said.is_empty() {
             say!("GSettings: {} ({name})", told.said.join(", "));
