@@ -79,9 +79,14 @@ same result.
 1. `PKGS_COMMIT` in `repo.conf` and the publish taking the pinned
    recipes' packages into `[simurvan]` testing (this repository), with
    the recipes repository's publisher retired (pkgs).
-2. The CI cross-check of decision 4 (both repositories).
-3. Recipe apps into `apps.json`, section by section, each with its mark;
-   real menu renders to Saman before the first.
+2. The CI cross-check of decision 4 (both repositories). The recipes
+   that are apps but have no entry yet are listed as waiting, in the same
+   list as the recipes that are not apps; the check fails when a recipe
+   is added to the waiting list, so it only shrinks and no new recipe can
+   join it.
+3. Recipe apps into `apps.json`, section by section, each with its mark,
+   each taking its recipe off the waiting list; real menu renders to
+   Saman before the first. The step ends with the waiting list empty.
 4. Licence acceptance (decision 5).
 
 Outside this ADR, in the recipes repository: build only changed recipes
