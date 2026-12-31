@@ -108,8 +108,10 @@ reads at 7:1). Anything else names each colour pair that is too hard to
 read, the app it is drawn in, by how much, and the nearest colour, in
 lightness only, that reads (`fix: colors.muted #4A524D -> #87908B`).
 `simurvan theme check --fix forest` writes those colours into your
-`theme.toml`, keeping your comments. A theme of yours that does not pass
-is still worn as you wrote it, with a notice naming its worst pair;
+`theme.toml`, keeping your comments. What it finds is a notice, never a
+refusal: a theme of yours that does not pass is still worn, its faint
+words lifted until they read, with a notice naming its worst pair
+(`--strict` makes the check fail on a notice, `--verbose` adds hints);
 `strict = true` under `[theme]` in system.toml wears the built-in theme
 of its name instead (ADR 0381). `simurvan theme check ~/.config/simurvan/themes/forest` checks
 a folder wherever it is.
@@ -319,7 +321,11 @@ is installed (it comes with the desktop's video support):
 - the poster, the picture shown when the film is still (battery, Reduce
   motion, the lock screen), is the loop's first frame: export that frame
   as `wallpapers/1-<stem>.jpg`
-  (`ffmpeg -i loop.mp4 -frames:v 1 -q:v 2 wallpapers/1-sea.jpg`).
+  (`ffmpeg -i loop.mp4 -frames:v 1 -q:v 2 wallpapers/1-sea.jpg`). Only
+  the still a film belongs to is its poster: the theme's own film's is
+  the theme's picture (`[background]`'s `path`, else the first
+  wallpaper), a picture's own film's is that picture; your other
+  wallpapers are pictures in their own right (ADR 0399).
 
 Without ffmpeg it says `films: skipped: ffmpeg not installed`, never ok.
 

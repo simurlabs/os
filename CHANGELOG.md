@@ -13,6 +13,13 @@ versioning: [SemVer](https://semver.org).
 - `simurvan theme install` is a plain copy into your themes folder: it copies the theme's files, leaves out the rest and says what, and never refuses the theme for it.
 - A film a theme names is at most two folders down in its folder (`films/sea/loop.mp4`), so the Themes room always sees it change; a deeper one is refused by `simurvan theme check` with that said. The theme takes its folder's name, as one copied in by hand does (a git repository's own name). Nothing in a theme is ever run.
 
+### Changed (a theme's checks are notices, never a refusal; ADR 0399)
+- A theme of your own that is hard to read in places is worn with those words lifted until they read, even words set to pure black on a dark background (or white on a light one); its background, surfaces and border stay as you made them. A theme that reads is worn exactly as before.
+- `simurvan theme check` says what it notices and no longer fails for it; only a theme that cannot be read at all fails. `simurvan theme check --strict` fails on any notice, for when you want that.
+- "[seed] changes nothing" is no longer said on every check; `simurvan theme check --verbose` says it as a hint.
+- A theme whose film belongs to its first picture is no longer told that its other pictures are "not loop.mp4's first frame": the film is compared with its own still only.
+- The colour `theme check` suggests for a diff's deleted lines in the editor now reads once worn; before, it still fell just short (4.43:1).
+
 ### Changed (ADR 0397)
 - The desktop shell gives memory it no longer uses back within a second.
 

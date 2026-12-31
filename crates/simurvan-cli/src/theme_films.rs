@@ -89,44 +89,54 @@ struct Set {
 }
 
 /// The films of `t`, as the wallpaper layer would find them (ADR 0355):
-/// the theme's own and one set per picture stem, each with the pictures
-/// that play it as its posters. Which film a picture plays is
-/// [`background::Plan::films_for`], the same choice the shell makes, so
-/// the theme's own film is checked against every picture without a film
-/// of its own and never against one that has one (Greptile on #416).
+/// the theme's own and one set per picture stem, each with the still it
+/// belongs to as its poster (ADR 0399). A film for one picture
+/// (`backgrounds/loops/<stem>.*`) belongs to the pictures of that stem.
+/// The theme's own film (`loop.*`, or `[background]`'s) belongs to the
+/// theme's picture alone: `[background]`'s `path`, else its first
+/// wallpaper. Its other wallpapers are pictures of their own, never
+/// compared with that film (Saman, 2026-12-31: wallpapers 2 to 4 were
+/// said not to be `loop.mp4`'s first frame). Which film a picture plays is
+/// still [`background::Plan::films_for`], the shell's choice, so a
+/// picture with a film of its own is never the theme film's poster.
 fn sets(t: &Theme) -> Vec<Set> {
     let plan = background::plan(t);
     let path = |s: &Option<String>| s.as_ref().map(PathBuf::from);
-    // Every picture the layer may show: the theme's pictures, and its
-    // picture when that is not one of them (a named or installed one).
-    let mut pictures: Vec<String> = t.pictures.clone();
-    if let Some(p) = t.picture_path().filter(|p| !pictures.contains(p)) {
-        pictures.push(p);
-    }
-    let posters = |films: &Films| -> Vec<PathBuf> {
-        pictures
-            .iter()
-            .filter(|p| {
-                plan.films_for(Some(p))
-                    .is_some_and(|f| std::ptr::eq(f, films))
-            })
-            .map(PathBuf::from)
-            .collect()
+    let plays = |p: &str, films: &Films| {
+        plan.films_for(Some(p))
+            .is_some_and(|f| std::ptr::eq(f, films))
     };
     let mut out = Vec::new();
-    let mut push = |label: String, f: &Films| {
-        if !f.is_empty() {
-            out.push(Set {
-                label,
-                intro: path(&f.intro),
-                looped: path(&f.looped),
-                posters: posters(f),
-            });
-        }
-    };
-    push("the theme's film".to_owned(), &plan.films);
+    if !plan.films.is_empty() {
+        let posters = t
+            .picture_path()
+            .filter(|p| plays(p, &plan.films))
+            .map(PathBuf::from)
+            .into_iter()
+            .collect();
+        out.push(Set {
+            label: "the theme's film".to_owned(),
+            intro: path(&plan.films.intro),
+            looped: path(&plan.films.looped),
+            posters,
+        });
+    }
     for (stem, f) in &plan.films_by_stem {
-        push(format!("{stem}'s film"), f);
+        if f.is_empty() {
+            continue;
+        }
+        let posters = t
+            .pictures
+            .iter()
+            .filter(|p| plays(p, f))
+            .map(PathBuf::from)
+            .collect();
+        out.push(Set {
+            label: format!("{stem}'s film"),
+            intro: path(&f.intro),
+            looped: path(&f.looped),
+            posters,
+        });
     }
     out
 }
@@ -615,8 +625,35 @@ mod tests {
                 .map(|p| name(p))
                 .collect()
         };
-        assert_eq!(posters("the theme's film"), ["2-sea.jpg", "3-dune.jpg"]);
+        // The theme's picture (1-forest) plays its own film, so the
+        // theme's film has no still of its own to match (ADR 0399).
+        assert_eq!(posters("the theme's film"), Vec::<String>::new());
         assert_eq!(posters("forest's film"), ["1-forest.jpg"]);
+    }
+
+    /// Saman, 2026-12-31 (ADR 0399): a theme with four wallpapers and one
+    /// `loop.mp4` that belongs to wallpaper 1 was told wallpapers 2 to 4
+    /// are not the film's first frame. The film's poster is the theme's
+    /// picture alone; failed before the fix (all four were posters).
+    #[test]
+    fn the_theme_film_is_compared_with_its_own_still_only() {
+        let (_tmp, dir) = folder();
+        for f in [
+            "wallpapers/1-dusk.jpg",
+            "wallpapers/2-sea.jpg",
+            "wallpapers/3-dune.jpg",
+            "wallpapers/4-snow.jpg",
+            "loop.mp4",
+        ] {
+            let p = dir.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, b"x").unwrap();
+        }
+        let t = theme_in(&dir);
+        let got = sets(&t);
+        assert_eq!(got.len(), 1);
+        let posters: Vec<String> = got[0].posters.iter().map(|p| name(p)).collect();
+        assert_eq!(posters, ["1-dusk.jpg"]);
     }
 
     /// review on #416: the end of a film is read as a stream and only the
