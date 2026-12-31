@@ -91,6 +91,13 @@ check "runner: boots interleaved, the start rotating each round" grep -qF 's=${s
 # machine. Its arithmetic and its reading of who stopped the app:
 # shellcheck source=tests/e2e/pressure.sh
 source "$E/pressure.sh"
+# ADR 0402: the app keeps what it reads (32 MiB of random bytes in, at
+# least that much held); it reads the source it is given.
+head -c 33554432 /dev/urandom >"$w/random.bin"
+kept=$(bash -c "$PRESSURE_APP" app "$w/random.bin" | sed -n 's/^kept_kb=//p')
+check "pressure: the app keeps every byte it reads" test "${kept:-0}" -ge 32768
+check "pressure: the app reads random bytes when given no source" grep -qF '"${1:-/dev/urandom}"' <<<"$PRESSURE_APP"
+check "pressure: the app is what pressure.sh starts" grep -qF 'bash -c "$PRESSURE_APP" app' "$E/pressure.sh"
 check "pressure: median of an odd count" test "$(pct 50 30 10 20)" = 20
 check "pressure: 95th percentile by nearest rank" test "$(pct 95 $(seq 1 100))" = 95
 check "pressure: one value is every percentile" test "$(pct 95 7)" = 7
