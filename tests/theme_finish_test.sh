@@ -195,10 +195,14 @@ rm -rf "$run/simurvan"
 check "a new session's lock-state is open" grep -qx open "$run/simurvan/lock-state"
 # A guard that runs keeps its word: the session's "open" never lands over
 # a live guard's "locked".
+# Its lock screen takes a moment to end, as a real one may: it holds the
+# guard's shared lock (inherited) until it has.
 cat >"$bin/hyprlock" <<'S'
 #!/usr/bin/env bash
 echo "$$" >"$WORK/hyprlock.pid"
-exec sleep 30
+trap 'sleep 0.5; kill "$!"; exit 143' TERM
+sleep 30 8>&- 9>&- &
+wait
 S
 rm -f "$TMP/hyprlock.pid"
 guard_bg
@@ -209,6 +213,10 @@ check "a guard that runs keeps its word" grep -qx locked "$run/simurvan/lock-sta
 kill -TERM "$gpid" 2>/dev/null
 wait "$gpid" 2>/dev/null
 [[ -s $TMP/hyprlock.pid ]] && kill "$(cat "$TMP/hyprlock.pid")" 2>/dev/null || true
+# A login comes after the killed guard's lock screen has ended: a kill
+# only asks, so wait until nothing holds the guard's lock (before, the
+# check below raced the lock screen's end and failed on a busy runner).
+flock -w 10 -x "$run/simurvan/lock-state.lock" true
 cp "$TMP/hyprlock.kept" "$bin/hyprlock"
 printf 'locked\n' >"$run/simurvan/lock-state"
 ( eval "$fn"; XDG_RUNTIME_DIR=$run lock_state_open )

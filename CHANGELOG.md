@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (ADR 0402)
+- The login bench's memory pressure step really fills memory now, so it measures what it says.
+
 ### Fixed (ADR 0401)
 - The login bench no longer waits an hour after each boot; it finishes again.
 
