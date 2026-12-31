@@ -79,11 +79,13 @@ before=$(cat "$OWN/faint/theme.toml")
 "$BIN" theme check --fix --dry-run faint >"$TMP/dry" 2>&1
 check "--dry-run writes nothing" test "$before" = "$(cat "$OWN/faint/theme.toml")"
 check "--dry-run prints the fixed file" grep -qF '# quiet, as I like it' "$TMP/dry"
-out=$("$BIN" theme check --fix faint 2>&1)
+# Checked --strict after the fix (Greptile on #483): a notice exits 0, so
+# only --strict says whether the repair is whole.
+out=$("$BIN" theme check --fix --strict faint 2>&1)
 check "--fix mends it: $out" test $? -eq 0
 check "--fix says what it changed" has "$out" "fixed colors.muted: #4A524D -> #"
 check "the comment is kept" grep -qF '# quiet, as I like it' "$OWN/faint/theme.toml"
-check "the file passes now" "$BIN" theme check faint
+check "the file passes now, strictly" "$BIN" theme check --strict faint
 
 # --fix reports as `theme check` does, films included (Greptile on #466):
 # fixed colours never make a theme with unchecked films `ok`.

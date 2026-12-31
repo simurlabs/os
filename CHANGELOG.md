@@ -6,7 +6,7 @@ versioning: [SemVer](https://semver.org).
 ## [Unreleased]
 
 ### Changed (a theme's checks are notices, never a refusal; ADR 0399)
-- A theme of your own that is hard to read in places is worn with those words lifted until they read; its background, surfaces and border stay as you made them. A theme that reads is worn exactly as before.
+- A theme of your own that is hard to read in places is worn with those words lifted until they read, even words set to pure black on a dark background (or white on a light one); its background, surfaces and border stay as you made them. A theme that reads is worn exactly as before.
 - `simurvan theme check` says what it notices and no longer fails for it; only a theme that cannot be read at all fails. `simurvan theme check --strict` fails on any notice, for when you want that.
 - "[seed] changes nothing" is no longer said on every check; `simurvan theme check --verbose` says it as a hint.
 - A theme whose film belongs to its first picture is no longer told that its other pictures are "not loop.mp4's first frame": the film is compared with its own still only.

@@ -551,4 +551,22 @@ mod derived_ground_tests {
         assert_eq!(t.colors.base, "#14171D".parse().unwrap());
         assert_ne!(t.colors.muted, "#4A524D".parse().unwrap());
     }
+
+    /// Greptile on #483: words darker than a dark ground cannot be
+    /// darkened to read (black is as dark as it goes), so they are turned
+    /// and lightened until they read; and words lighter than a light
+    /// ground are darkened. Before, Night with black hints was worn with
+    /// them black, though it said they were lifted.
+    #[test]
+    fn words_at_the_end_of_their_way_are_turned_until_they_read() {
+        for (name, muted) in [("night", "#000000"), ("porcelain", "#FFFFFF")] {
+            let mut t = crate::builtin(name).unwrap().unwrap();
+            let base = t.colors.base;
+            t.colors.muted = muted.parse().unwrap();
+            assert!(any_failing(&t), "{name}");
+            assert!(t.lift_unreadable(), "{name}");
+            assert!(!any_failing(&t), "{name}: {:?}", failing_names(&t));
+            assert_eq!(t.colors.base, base, "{name}: the base never moves");
+        }
+    }
 }

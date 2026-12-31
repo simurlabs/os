@@ -538,6 +538,29 @@ fn roles_mut(c: &mut Colors) -> [&mut Rgb; 13] {
     ]
 }
 
+/// Which way the colour in `s` steps in [`settle`] (`true`: lighter): the
+/// way its failing pair asks (`asked`), unless it was turned. One at the
+/// end of that way (black, white: white's lightness `l` reads as a hair
+/// under 1 through `OKLab`) with its pair still failing is turned, and keeps
+/// the other way from then on (Greptile on #483): words darker than a dark
+/// ground cannot be darkened to read, so they are lightened. `None` when
+/// it does not step now; with whether it was turned now (a move).
+fn way(turned: &mut Vec<(Slot, bool)>, s: Slot, asked: bool, l: f64) -> (Option<bool>, bool) {
+    let lighter = turned
+        .iter()
+        .find(|(slot, _)| *slot == s)
+        .map_or(asked, |(_, way)| *way);
+    let at_end = if lighter { l >= 1.0 - 1e-4 } else { l <= 1e-4 };
+    if !at_end {
+        return (Some(lighter), false);
+    }
+    if turned.iter().any(|(slot, _)| *slot == s) {
+        return (None, false);
+    }
+    turned.push((s, !lighter));
+    (None, true)
+}
+
 /// A theme settled (ADR 0283, 0378): every pair the check holds it to
 /// that still does not read has the colour in it that may move (the
 /// words, else the ground) moved a step in lightness, away from the other,
@@ -571,6 +594,8 @@ pub(crate) fn settle(
     // Each moved colour's own OKLCH before its first step, with the
     // lightness it has been stepped to (`anchored` only).
     let mut anchors: Vec<(Slot, seed::Lch)> = Vec::new();
+    // The colours turned at the end of their first way ([`way`]).
+    let mut turned: Vec<(Slot, bool)> = Vec::new();
     // A colour drawn from the terminal's (the editor's diff fills) can
     // still fail once the terminal has moved, after the roles were done:
     // with `anchored`, both are settled again until a round moves nothing.
@@ -610,6 +635,13 @@ pub(crate) fn settle(
                 let mut moved = false;
                 for (s, lighter) in plan {
                     let now = get(t, s);
+                    let l_now = anchors
+                        .iter()
+                        .find(|(a, _)| *a == s)
+                        .map_or_else(|| seed::to_oklch(now).l, |(_, lch)| lch.l);
+                    let (lighter, turned_now) = way(&mut turned, s, lighter, l_now);
+                    moved |= turned_now;
+                    let Some(lighter) = lighter else { continue };
                     let step = if lighter { 0.01 } else { -0.01 };
                     let next = if anchored {
                         let i = if let Some(i) = anchors.iter().position(|(a, _)| *a == s) {

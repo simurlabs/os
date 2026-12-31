@@ -39,7 +39,10 @@ gave (#FF8298) read 4.43:1 once the fill was drawn again from it.
    them lifted: `Theme::lift_unreadable` runs the settle ADR 0378 uses
    for the Appearance choices on every word, fill under words and
    terminal colour, stepping each failing one in OKLCH lightness until it
-   reads; the base, the surfaces and the border never move. `theme apply`
+   reads; the base, the surfaces and the border never move. A colour
+   that reaches black or white with its pair still failing (black
+   words on a dark ground: darker cannot read) is turned and stepped
+   the other way until it reads. `theme apply`
    (with or without Appearance choices), `theme set` and the Themes
    room's try-on (`render --chosen`) all wear it lifted. A theme that
    reads is not touched (every built-in, tested), so nothing changes for
