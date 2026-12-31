@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (ADR 0397)
+- The desktop shell gives memory it no longer uses back within a second.
+
 ### Added (ADR 0396)
 - The login bench measures the desktop's memory at idle.
 

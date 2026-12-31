@@ -1418,6 +1418,26 @@ pub fn in_app_scope(argv: Vec<String>, pid: u32) -> Vec<String> {
     out
 }
 
+/// The desktop shell's allocator line (ADR 0397), the same as
+/// `SHELL_MALLOC_CONF` in `/usr/share/simurvan/bin/client-env` (a test keeps
+/// them equal).
+pub const SHELL_MALLOC_CONF: &str = "narenas:2,tcache_max:4096,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0,thp:never";
+
+/// The shell's own settings an app it starts must not inherit (ADR 0397):
+/// the variables, among those `get` reads, that hold exactly what
+/// `client-env --shell` set. A value the person set themselves stays.
+pub fn shell_only(get: impl Fn(&str) -> Option<String>) -> Vec<&'static str> {
+    [
+        ("MALLOC_CONF", SHELL_MALLOC_CONF),
+        ("QS_DISABLE_FILE_WATCHER", "1"),
+        ("QS_NO_RELOAD_POPUP", "1"),
+    ]
+    .into_iter()
+    .filter(|(k, v)| get(k).as_deref() == Some(*v))
+    .map(|(k, _)| k)
+    .collect()
+}
+
 /// Starts it in place of this process (the keys' and the menu's start
 /// costs one process, not two); says why not with a note on the screen.
 fn exec(start: Result<Start, Nothing>) -> ExitCode {
@@ -1447,6 +1467,9 @@ fn exec(start: Result<Start, Nothing>) -> ExitCode {
     };
     let mut cmd = Command::new(program);
     cmd.args(args);
+    for k in shell_only(|k| std::env::var(k).ok()) {
+        cmd.env_remove(k);
+    }
     if let Some(d) = start.dir.filter(|d| d.is_dir()) {
         cmd.current_dir(d);
     }
@@ -1573,6 +1596,28 @@ mod tests {
         let odd = in_app_scope(vec!["my app+1".to_owned()], 7);
         assert_eq!(odd[6], "--unit=app-simurvan-my_app_1-7");
         assert_eq!(in_app_scope(Vec::new(), 7), Vec::<String>::new());
+    }
+
+    /// ADR 0397: an app the shell starts gets none of the shell's own
+    /// settings; a value the person set stays.
+    #[test]
+    fn an_app_never_inherits_the_shells_own_settings() {
+        let shell = |k: &str| match k {
+            "MALLOC_CONF" => Some(SHELL_MALLOC_CONF.to_owned()),
+            "QS_DISABLE_FILE_WATCHER" | "QS_NO_RELOAD_POPUP" => Some("1".to_owned()),
+            _ => None,
+        };
+        assert_eq!(
+            shell_only(shell),
+            [
+                "MALLOC_CONF",
+                "QS_DISABLE_FILE_WATCHER",
+                "QS_NO_RELOAD_POPUP"
+            ]
+        );
+        let own = |k: &str| (k == "MALLOC_CONF").then(|| "narenas:8".to_owned());
+        assert_eq!(shell_only(own), Vec::<&str>::new());
+        assert_eq!(shell_only(|_| None), Vec::<&str>::new());
     }
 
     #[test]
