@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Planned (ADR 0387)
+- Apps built in the recipes repository will install from the menu's Install section like every other app, through the same repository and update channels.
+
 ### Fixed (ADR 0386)
 - The wallpaper motion bench no longer calls a half invalid when the machine's clock is adjusted while it runs: it only counts a screen report that was really written again.
 
