@@ -348,7 +348,9 @@ if [[ -x $BIN ]]; then
         check "without ffmpeg: never gapless" bash -c '! grep -q "films: gapless" <<<"$1"' _ "$out"
         check "without ffmpeg: never a plain ok (review on #416)" bash -c '! grep -qx "films: ok" <<<"$1"' _ "$out"
         check "without ffmpeg: the colours are said to pass, alone" has "$out" "films: colours ok"
-        film "$OWN/films/loop.mp4" red -f lavfi -i anullsrc=r=8000:cl=mono -shortest -c:a aac
+        # Silence as long as the film, never -shortest against endless
+        # silence, which at times cut the video to nothing under load.
+        film "$OWN/films/loop.mp4" red -f lavfi -i anullsrc=r=8000:cl=mono:d=1 -c:a aac
         out=$("$BIN" theme check "$OWN/films" 2>&1)
         rc=$?
         check "a jump is a notice, never a refusal (ADR 0399; status $rc)" test "$rc" -eq 0

@@ -795,15 +795,22 @@ mod tests {
                 colour("blue", 0.5),
                 colour("green", 0.5)
             ),
+            // Silence exactly as long as the film (CI on #493): with
+            // `-shortest` against endless silence, ffmpeg under load at
+            // times cut the video to nothing, and the loop then read no
+            // frame instead of jumping.
             &[
                 "-f",
                 "lavfi",
                 "-i",
-                "anullsrc=r=8000:cl=mono",
-                "-shortest",
+                "anullsrc=r=8000:cl=mono:d=1",
                 "-c:a",
                 "aac",
             ],
+        );
+        assert!(
+            frames(&ff, &dir.as_path().join("loop.mp4"), Which::First).is_ok(),
+            "loop.mp4 was made with frames"
         );
         std::fs::create_dir_all(dir.as_path().join("wallpapers")).unwrap();
         image::RgbImage::from_pixel(64, 36, image::Rgb([250, 250, 0]))
