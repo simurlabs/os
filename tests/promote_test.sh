@@ -155,7 +155,9 @@ import sys, yaml
 w = yaml.safe_load(open(sys.argv[1]))
 on = w.get(True, w.get("on"))
 assert on["push"] == {"branches": ["main"]}, on["push"]
-assert "refs/heads/main" in w["concurrency"]["cancel-in-progress"], w["concurrency"]
+c = w["concurrency"]
+assert "github.event_name == 'push' && github.ref == 'refs/heads/main'" in c["cancel-in-progress"], c
+assert "workflow_dispatch" in c["group"] and "github.run_id" in c["group"], c
 for j in ("install", "migrate"):
     steps = w["jobs"][j]["steps"]
     names = [s.get("name") for s in steps]

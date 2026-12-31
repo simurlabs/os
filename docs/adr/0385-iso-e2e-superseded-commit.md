@@ -25,7 +25,8 @@ and hid real failures.
    main as for pull requests). The later push's run starts before its
    publish can happen (Tests run first), so an earlier run never meets a
    later simurvan; the newest run tests the newest commit, with every
-   earlier one in its history.
+   earlier one in its history. A run by hand has a group of its own: no
+   push cancels it, and it cancels no push's run.
 3. **A run that still finds a later simurvan in testing stops, saying
    why** (`channel-lock.sh superseded DB COUNT`, before the install and
    migrate tests), instead of failing with misleading checks. A run by

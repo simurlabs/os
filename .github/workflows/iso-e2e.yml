@@ -80,11 +80,13 @@ permissions:
 # pull request starts a run of its own group (ADR 0244), which skips and
 # cancels nothing.
 concurrency:
-  group: iso-e2e-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && format('-{0}', github.run_id) || '' }}
+  # A run by hand has a group of its own: a push never cancels it, and it
+  # never cancels main's run (ADR 0385).
+  group: iso-e2e-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && format('-{0}', github.run_id) || '' }}${{ github.event_name == 'workflow_dispatch' && format('-dispatch-{0}', github.run_id) || '' }}
   # main too (ADR 0385): a later push publishes its simurvan to testing
   # within minutes, and a run still going would then install that over
   # the commit under test and fail for code that is not its own.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 jobs:
   iso:

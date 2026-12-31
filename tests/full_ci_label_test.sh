@@ -193,7 +193,9 @@ for name, gated in HEAVY.items():
     if name == "iso-e2e.yml":
         # ADR 0385: main's earlier run too, before the later push publishes
         # the simurvan its update would install over the commit under test.
-        check(f"{name}: a pull request's earlier run, and main's, is cancelled", cip == "${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' }}", cip)
+        check(f"{name}: a pull request's earlier run, and main's push run, is cancelled", cip == "${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}", cip)
+        check(f"{name}: a run by hand has a group of its own, so no push cancels it and it cancels none",
+              "github.event_name == 'workflow_dispatch' && format('-dispatch-{0}', github.run_id)" in grp, grp)
     else:
         check(f"{name}: only a pull request's own earlier run is cancelled", cip == "${{ github.event_name == 'pull_request' }}", cip)
     check(f"{name}: a pull request's runs share a group by its number", "github.event.pull_request.number || github.ref" in grp, grp)
