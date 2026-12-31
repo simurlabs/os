@@ -141,6 +141,27 @@ expect 1 "0.3.1-rc.1 is not behind 0.3.0" "$LOCK" behind "$work/rc4/r/simurvan.d
 expect 1 "an empty channel holds nothing back" "$LOCK" behind "$work/none.db" 0.2.0
 expect 1 "going behind with no working vercmp is refused" env PATH="$work/novercmp:$PATH" "$LOCK" behind "$work/rc3/r/simurvan.db.tar.gz" 0.2.1
 
+# An ISO E2E run whose commit a later published one supersedes is not run
+# (ADR 0385): the update would install that later simurvan over the one
+# under test.
+rcdb "$work/sup" 0.1.0alpha2.r2790.g27455bf4-1
+expect 0 "commit 2788 is superseded by testing's 2790" "$LOCK" superseded "$work/sup/r/simurvan.db.tar.gz" 2788
+expect 1 "the commit testing serves is not" "$LOCK" superseded "$work/sup/r/simurvan.db.tar.gz" 2790
+expect 1 "nor a newer one (testing not yet published)" "$LOCK" superseded "$work/sup/r/simurvan.db.tar.gz" 2791
+expect 1 "an empty channel supersedes nothing" "$LOCK" superseded "$work/none.db" 1
+expect 1 "COUNT is a number" "$LOCK" superseded "$work/sup/r/simurvan.db.tar.gz" r2788
+expect 0 "ISO E2E's install and migrate jobs run their test only when not superseded" python3 - "$ROOT/.github/workflows/iso-e2e.yml" <<'PY'
+import sys, yaml
+jobs = yaml.safe_load(open(sys.argv[1]))["jobs"]
+for j in ("install", "migrate"):
+    steps = jobs[j]["steps"]
+    names = [s.get("name") for s in steps]
+    n, r = names.index("Is this commit still the newest in testing"), names.index("Run the test")
+    assert n < r, (j, names)
+    assert "channel-lock.sh superseded" in steps[n]["run"] and steps[n]["if"] == "github.event_name == 'push'", j
+    assert steps[r]["if"] == "steps.newest.outputs.superseded != 'true'", j
+PY
+
 # rc takes testing's bytes for every version this checkout builds (ADR
 # 0383): one name and version is one file on every channel.
 rec=$work/recipes

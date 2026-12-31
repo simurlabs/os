@@ -9,6 +9,9 @@
 #                                                  being its Cargo.toml version
 #   channel-lock.sh behind DB VERSION              exit 0 when the channel DB already
 #                                                  serves a newer simurvan line
+#   channel-lock.sh superseded DB COUNT           exit 0 when DB serves a simurvan built
+#                                                  from more commits than COUNT (a later
+#                                                  commit of the same line was published)
 #   channel-lock.sh reuse DB [RECIPES]             the files of DB (a channel's database)
 #                                                  whose version is the one this
 #                                                  checkout's recipe builds: rc takes
@@ -95,6 +98,16 @@ cut)
     printf 'soak_until=%s\n' "$(iso "$now")"
     printf 'channel=stable\nversion=%s\n' "$version"
     (cd "$dir" && sha256sum -- "${pkgs[@]}")
+    ;;
+superseded)
+    db=${1:?DB} count=${2:?COUNT}
+    [[ $count =~ ^[0-9]+$ ]] || die "COUNT is a whole number"
+    [[ -s $db ]] || exit 1
+    served=$(tar -xzOf "$db" --wildcards '*/desc' |
+        awk '/^%NAME%$/ { getline; n = $0 } /^%VERSION%$/ { getline; if (n == "simurvan") { print; exit } }')
+    # pkgver ...r<commits>.g<hash>-<rel> (packaging/simurvan/PKGBUILD).
+    [[ $served =~ \.r([0-9]+)\.g[0-9a-f]+-[0-9]+$ ]] || exit 1
+    ((BASH_REMATCH[1] > count))
     ;;
 reuse)
     db=${1:?DB} recipes=${2:-$HERE}

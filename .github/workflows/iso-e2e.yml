@@ -497,7 +497,26 @@ jobs:
           bash tests/e2e/freeze-repo.sh /tmp/pool/repo
           --without linux-t2 --without linux-t2-headers --without linux-surface --without linux-surface-headers
           --without nvidia-580xx --without nvidia-580xx-utils
+      # A later commit of main already published to testing (a merge
+      # while this run waited or built, an hour and more): the frozen copy
+      # serves its simurvan, the guest's real update would install it over
+      # the one under test, and every check after would test that later
+      # commit (5683a09a's run took 27455bf4 and failed "simurvan under
+      # test replaced"). Its own run tests it, this commit included; this
+      # one says so and stops (ADR 0385). A run by hand always runs.
+      - name: Is this commit still the newest in testing
+        id: newest
+        if: github.event_name == 'push'
+        run: |
+          set -eu
+          bash packaging/fetch-history.sh
+          n=$(git rev-list --count HEAD)
+          if bash packaging/channel-lock.sh superseded /tmp/pool/repo/testing/simurvan.db "$n"; then
+            echo "::notice::testing already serves a later commit of main than $GITHUB_SHA (commit $n): that commit's own run tests it; this one is not run"
+            echo "superseded=true" >>"$GITHUB_OUTPUT"
+          fi
       - name: Run the test
+        if: steps.newest.outputs.superseded != 'true'
         timeout-minutes: 40
         run: bash tests/e2e/iso-x86_64.sh iso-out/simurvan-*.iso /tmp/pool /tmp/iso-e2e
       - name: Its seconds, for the speed summary
@@ -743,7 +762,23 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           ISO_RUN: ${{ needs.iso.outputs.reuse_run || github.run_id }}
         run: bash tests/ci/fetch-artifact.sh iso-under-test "$ISO_RUN" iso-out
+      # As install: a later commit already in testing would be the one this
+      # update installs (ADR 0385). Read live, as this job's guest does.
+      - name: Is this commit still the newest in testing
+        id: newest
+        if: github.event_name == 'push'
+        run: |
+          set -eu
+          . packaging/repo.conf
+          bash packaging/fetch-history.sh
+          n=$(git rev-list --count HEAD)
+          curl -fsSL --retry 5 --retry-delay 2 -o /tmp/testing.db "$REPO_URL/testing/$REPO_NAME.db"
+          if bash packaging/channel-lock.sh superseded /tmp/testing.db "$n"; then
+            echo "::notice::testing already serves a later commit of main than $GITHUB_SHA (commit $n): that commit's own run tests it; this one is not run"
+            echo "superseded=true" >>"$GITHUB_OUTPUT"
+          fi
       - name: Run the test
+        if: steps.newest.outputs.superseded != 'true'
         timeout-minutes: 25
         run: bash tests/e2e/migrate-x86_64.sh iso-out/simurvan-*.iso /tmp/migrate-e2e
       - if: always()

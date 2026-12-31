@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (ADR 0385)
+- The full install test no longer fails for a change when a newer change was published while it ran; the newer change's own run tests both.
+
 ### Fixed (ADR 0384)
 - A check of the wallpaper motion bench no longer fails at random on a busy machine, which had held back updates reaching Edge.
 
