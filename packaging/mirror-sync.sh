@@ -13,12 +13,15 @@
 # missing file), and last the mirror's database must be the same bytes as
 # GitHub's. GitHub is only read.
 #
-# A package file the mirror refuses as too large (413: Codeberg's limit
-# for one file, or the owner's storage quota) is left out with its
-# signature, and the run goes on and ends with a ::warning:: naming it
-# (ADR 0391): clients read REPO_URL first and the mirror only after it, so
-# such a file comes from GitHub; everything else, the databases included,
-# is still copied, and a database the mirror refuses still fails the run.
+# A package file the mirror refuses (413: Codeberg's limit for one file,
+# or the owner's storage quota) is left out with its signature, and the
+# run goes on and ends with a ::warning:: naming it (ADR 0391): clients
+# read REPO_URL first and the mirror only after it, so such a file comes
+# from GitHub. When the mirror refuses a database or its signature it is
+# out of room: nothing is swapped or deleted, so it keeps serving its
+# previous copy whole (that database and every file it names), the run
+# says so as a ::warning:: and goes on to the next channel (ADR 0392);
+# the owner raising the quota lets the next run bring it in step.
 #
 # Only free software is copied (ADR 0043: Codeberg's terms, section 2(1)):
 # a -nonfree channel ([simurvan-nonfree], GitHub only) is refused before
@@ -218,10 +221,27 @@ sync_channel() {
         stage "$1" "$2"
         refused || swap "$2"
     }
-    # A database or signature the mirror refuses fails the run.
+    # drop NAME...: every attachment under these names goes.
+    drop() {
+        local n i
+        for n in "$@"; do
+            while read -r i; do
+                [[ -n $i ]] && fj DELETE "$API/releases/$rid/assets/$i" >/dev/null
+            done < <(ids "$n")
+        done
+    }
+    # A database or signature the mirror refuses: it is out of room. What
+    # this run staged goes again (it holds room and serves nobody), and
+    # the channel stops here, before any swap or delete, so the mirror's
+    # previous database and the files it names stay as they were.
     must() {
+        local n
         stage "$1" "$2"
-        ! refused || die "$ch: the mirror refuses $2 as too large (413)"
+        refused || return 0
+        for n in "${!STAGED[@]}"; do drop "staged.$n"; done
+        printf '::warning::%s: the mirror is out of room (413 on %s): it keeps serving its previous copy of %s whole, behind %s; more room (the owner'"'"'s quota) brings it in step on the next run\n' \
+            "$ch" "$2" "$ch" "$SRC"
+        exit 5
     }
 
     # Packages first. A file of the same name and size is the same file
@@ -242,14 +262,17 @@ sync_channel() {
             # size check would have skipped it): it goes, so a client gets
             # a 404 there and reads the file from REPO_URL, never bytes
             # that do not match the database.
-            while read -r id; do
-                [[ -n $id ]] && fj DELETE "$API/releases/$rid/assets/$id" >/dev/null
-            done < <(ids "$b"; ids "$b.sig")
+            drop "$b" "$b.sig"
             big+=("$b ($size bytes)")
-            say "$ch: the mirror refuses $b as too large (413): left out, clients take it from $SRC"
+            say "$ch: the mirror refuses $b (413): left out, clients take it from $SRC"
         else
             up "$d/$b.sig" "$b.sig"
-            ! refused || die "$ch: the mirror refuses $b.sig as too large (413)"
+            if refused; then
+                # Never a file without its signature: the file goes too.
+                drop "$b" "$b.sig"
+                big+=("$b ($size bytes)")
+                say "$ch: the mirror refuses $b.sig (413): $b left out, clients take it from $SRC"
+            fi
         fi
         rm -f -- "$d/$b"
     done <"$d/pkgs.tsv"
@@ -276,7 +299,7 @@ sync_channel() {
     get "$DL/$ch/$REPO_NAME.db" "$d/check.db" || die "$ch: the mirror does not serve $REPO_NAME.db"
     same "$d/check.db" "$d/$REPO_NAME.db" || die "$ch: the mirror's database differs from GitHub's"
     if ((${#big[@]})); then
-        printf '::warning::%s: the mirror refused %d package file(s) as too large (413), served from %s only: %s\n' \
+        printf '::warning::%s: the mirror refused %d package file(s) (413), served from %s only: %s\n' \
             "$ch" "${#big[@]}" "$SRC" "$(IFS=,; printf '%s' "${big[*]}")"
         say "$ch: mirror in step but for ${#big[@]} file(s) too large for it ($(wc -l <"$d/pkgs.tsv") packages)"
     else
@@ -292,6 +315,9 @@ for c in "$@"; do
         # if or ||); its exit status comes back through wait.
         sync_channel "$c" &
         if wait $!; then break; else rc=$?; fi
+        # Out of room (ADR 0392): warned, its previous copy whole; on to
+        # the next channel.
+        ((rc != 5)) || break
         ((rc == 3 && try < TRIES)) || die "$c: not copied$( ((rc == 3)) && printf ' (still stale after %d tries)' "$TRIES")"
         say "$c: trying again in ${WAIT}s ($try of $TRIES)"
         sleep "$WAIT"
