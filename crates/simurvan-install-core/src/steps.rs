@@ -2792,7 +2792,8 @@ fn install_steps<E: Exec>(
     // greetd (ADR 0015, 0038, 0049) replace the snapshot's; simurvan-nvim
     // is Simurvan's Neovim, its plugins and parsers (ADR 0235), and
     // yaru-icon-theme the desktop's icon theme (ADR 0236), yay the
-    // terminal's AUR helper (ADR 0362).
+    // terminal's AUR helper (ADR 0362), simurvan-themes the themes the
+    // desktop ships with (ADR 0403).
     begin(9, progress);
     target_mounted(m, STEPS[9], mnt, &root, &esp)?;
     let mut files = Vec::new();
@@ -2806,6 +2807,7 @@ fn install_steps<E: Exec>(
         "simurvan-nvim-",
         "yaru-icon-theme-",
         "yay-",
+        "simurvan-themes-",
         "simurvan-",
     ] {
         let f = iso_pkg(m, env, STEPS[9], p)?;
@@ -2853,6 +2855,7 @@ fn install_steps<E: Exec>(
         "simurvan-nvim",
         "yaru-icon-theme",
         "yay",
+        "simurvan-themes",
     ] {
         chroot(m, env, STEPS[9], &["pacman", "-Qkk", p])?;
     }
@@ -4416,6 +4419,7 @@ mod install_tests {
             "simurvan-nvim-2026.12.18-1-x86_64",
             "yaru-icon-theme-27.04.0-1-x86_64",
             "yay-13.1.1-1-x86_64",
+            "simurvan-themes-0.2.0rc1-1-x86_64",
             "simurvan-0.0.1.r1.gabc-1-x86_64",
         ] {
             w(&format!("usr/local/share/simurvan/pkgs/{p}.pkg.tar.zst"), p);
@@ -6946,7 +6950,7 @@ mod install_tests {
             files.contains(&"/var/tmp/simurvan-0.0.1.r1.gabc-1-x86_64.pkg.tar.zst"),
             "{seen:?}"
         );
-        assert_eq!(files.len(), 10, "{add}");
+        assert_eq!(files.len(), 11, "{add}");
         let checked = seen
             .iter()
             .position(|l| l == "arch-chroot /mnt pacman -Qkk simurvan-nvim");
@@ -7024,6 +7028,45 @@ mod install_tests {
         let checked = seen
             .iter()
             .position(|l| l == "arch-chroot /mnt pacman -Qkk yay");
+        let added = seen.iter().position(|l| *l == add);
+        assert!(checked.is_some() && added < checked, "{seen:?}");
+    }
+
+    #[test]
+    fn step_9_installs_and_checks_simurvan_themes_from_the_medium() {
+        // ADR 0403: the themes the desktop ships with are an own package of
+        // the medium, installed with no network in the same transaction as
+        // simurvan (which depends on it) and checked file by file.
+        let t = tempfile::tempdir().expect("temp dir");
+        setup(t.path());
+        let c = confirmed().expect("fixture plan");
+        let m = Machine {
+            root: t.path().to_owned(),
+            exec: crate::firmware::keeps(t.path(), script(), OWN_ESP),
+            arch: simurvan_system::Arch::X86_64,
+        };
+        let r = install(&m, &Env::default(), &c, &mut |_| {});
+        assert!(r.is_ok(), "{r:?}");
+        let seen = m.exec.seen();
+        let add = seen
+            .iter()
+            .find(|l| l.starts_with("arch-chroot /mnt pacman -U --noconfirm --needed "))
+            .cloned()
+            .unwrap_or_default();
+        assert!(
+            add.split(' ')
+                .any(|w| w == "/var/tmp/simurvan-themes-0.2.0rc1-1-x86_64.pkg.tar.zst"),
+            "{add}"
+        );
+        // simurvan- does not take simurvan-themes' file for simurvan's.
+        assert!(
+            add.split(' ')
+                .any(|w| w == "/var/tmp/simurvan-0.0.1.r1.gabc-1-x86_64.pkg.tar.zst"),
+            "{add}"
+        );
+        let checked = seen
+            .iter()
+            .position(|l| l == "arch-chroot /mnt pacman -Qkk simurvan-themes");
         let added = seen.iter().position(|l| *l == add);
         assert!(checked.is_some() && added < checked, "{seen:?}");
     }

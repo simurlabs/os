@@ -1,0 +1,78 @@
+# shellcheck shell=bash disable=SC2034,SC2154
+# The themes the desktop ships with (ADR 0403): every folder of
+# simurlabs/simurvan-themes at the commit pinned here, installed as it is
+# to /usr/share/simurvan/themes/<name>/, every file 0644.
+#
+# The pin is _commit, a full commit of that repository, and pkgver is that
+# commit's version there (its CHANNELS.md): X.Y.Z or X.Y.ZrcN at a release
+# tag, <tag>.rN.g<commit> or 0.0.0.rN.g<commit> between tags. Both move
+# together in one pull request; prepare() refuses a pkgver that is not
+# the commit's own. Which pins a branch may carry
+# (packaging/themes-pin.sh): main, a commit whose Check and Package runs
+# passed there (Edge, moved by its bump pull request); release/X.Y, only a
+# release tag of the line X.Y, and only a final tag once the branch's
+# version is final (Release candidate, then Stable as its bytes).
+#
+# x86_64 only, though its files are the same on every architecture, as
+# yaru-icon-theme (ADR 0236): an `any` recipe is one the aarch64 copy
+# builds too. `any` is one line once that copy carries the desktop.
+
+pkgname=simurvan-themes
+pkgver=0.0.0.r1.g9da9e6ff
+pkgrel=1
+_commit=9da9e6ff24ece75fdf2342efbc49807faaa238d7
+pkgdesc="Simurvan: the themes the desktop ships with (colours, pictures and films)"
+arch=(x86_64)
+url="https://github.com/simurlabs/simurvan-themes"
+license=(GPL-3.0-only)
+makedepends=(git python)
+options=(!strip !debug)
+source=("simurvan-themes::git+https://github.com/simurlabs/simurvan-themes.git#commit=$_commit")
+sha256sums=(SKIP) # a git commit pins its content: makepkg checks out exactly $_commit
+
+# The version of a tag there: vX.Y.Z is X.Y.Z, vX.Y.Z-rc.N is X.Y.ZrcN.
+_tag_version() { # _tag_version TAG
+    [[ $1 =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-rc\.([1-9][0-9]*))?$ ]] || return 1
+    printf '%s%s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[3]:+rc${BASH_REMATCH[3]}}"
+}
+
+# The version of the checkout DIR, as simurvan-themes' own recipe reads it.
+_version_of() { # _version_of DIR
+    local t d v
+    t=$(git -C "$1" tag --points-at HEAD --list 'v[0-9]*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)
+    [[ -n $t ]] || t=$(git -C "$1" tag --points-at HEAD --list 'v[0-9]*' | sort -V | tail -n1)
+    if [[ -n $t ]]; then
+        _tag_version "$t"
+    elif d=$(git -C "$1" describe --tags --long --abbrev=8 --match 'v[0-9]*' 2>/dev/null); then
+        [[ $d =~ ^(v.+)-([0-9]+)-g([0-9a-f]+)$ ]] || return 1
+        local n=${BASH_REMATCH[2]} g=${BASH_REMATCH[3]}
+        v=$(_tag_version "${BASH_REMATCH[1]}") || return 1
+        printf '%s.r%s.g%s' "$v" "$n" "$g"
+    else
+        printf '0.0.0.r%s.g%s' "$(git -C "$1" rev-list --count HEAD)" "$(git -C "$1" rev-parse --short=8 HEAD)"
+    fi
+}
+
+prepare() {
+    local v
+    [[ $(git -C "$srcdir/simurvan-themes" rev-parse HEAD) == "$_commit" ]] ||
+        { echo "simurvan-themes: the checkout is not $_commit" >&2; return 1; }
+    v=$(_version_of "$srcdir/simurvan-themes") ||
+        { echo "simurvan-themes: cannot read the version of $_commit" >&2; return 1; }
+    [[ $v == "$pkgver" ]] ||
+        { echo "simurvan-themes: pkgver is $pkgver, but $_commit is $v there: set pkgver=$v" >&2; return 1; }
+}
+
+check() {
+    cd "$srcdir/simurvan-themes" || return 1
+    python3 tools/check.py --no-films
+}
+
+package() {
+    local f
+    cd "$srcdir/simurvan-themes/themes" || return 1
+    while IFS= read -r -d '' f; do
+        install -Dm644 -- "${f#./}" "$pkgdir/usr/share/simurvan/themes/${f#./}"
+    done < <(find . -type f -print0 | sort -z)
+    install -Dm644 -- ../LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

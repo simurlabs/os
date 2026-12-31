@@ -348,7 +348,11 @@ if git -C "$ROOT" worktree add -q --detach "$old/os" origin/main 2>/dev/null; th
 else
     echo "    (no origin/main to upgrade from: skipped)"
 fi
-check "it installs" pacman -U --noconfirm "$pkg"
+# simurvan-themes (ADR 0403) is built from another repository and is not
+# in this test's repository: pacman takes it as installed, so simurvan's
+# own install is what is tested here.
+THEMES=(--assume-installed simurvan-themes)
+check "it installs" pacman -U --noconfirm "${THEMES[@]}" "$pkg"
 if [[ ${upgraded_from_old:-} == 1 ]]; then
     check "after the upgrade the old greeter path is a link into bin/" bash -c '[[ -L /usr/lib/simurvan/greeter && -x /usr/lib/simurvan/greeter ]]'
     check "and greetd's configuration moved with it" grep -qx 'ExecStart=/usr/bin/greetd --config /usr/share/simurvan/config/greetd.toml' /usr/lib/systemd/system/greetd.service.d/simurvan.conf
@@ -492,7 +496,7 @@ check "the keyring records when the key expires" bash -c "[[ \$(cat /usr/share/p
 # repo.conf (here: a hand-written one).
 cp /etc/pacman.conf "$out/pacman.conf.orig"
 sed -i 's|^\[core\]$|[simurvan]\nSigLevel = Required DatabaseRequired\nServer = https://example.invalid/testing\n\n[core]|' /etc/pacman.conf
-check "reinstall (post_upgrade)" pacman -U --noconfirm "$pkg"
+check "reinstall (post_upgrade)" pacman -U --noconfirm "${THEMES[@]}" "$pkg"
 check "the section is now the managed one" grep -q '^# BEGIN simurvan repository' /etc/pacman.conf
 check "pointing at repo.conf's server" bash -c "! grep -q example.invalid /etc/pacman.conf"
 check "and Arch's repositories at the snapshot" bash -c "[[ \$(sed -n '/^\[core\]/,/^\[/p' /etc/pacman.conf | grep -c '^Include = /etc/pacman.d/simurvan-archive') == 1 ]]"
@@ -504,7 +508,7 @@ printf '[options]\nArchitecture = auto\nSigLevel = Required DatabaseOptional\n\n
 check "pacman syncs Arch from the snapshot" pacman --config "$out/arch.conf" --dbpath "$out/db" -Sy
 check "and finds hyprland in it" pacman --config "$out/arch.conf" --dbpath "$out/db" -Si hyprland
 mkdir -p /etc/simurvan && echo 'REPO_CHANNEL=stable' >/etc/simurvan/repo.conf
-check "reinstall with a chosen channel" pacman -U --noconfirm "$pkg"
+check "reinstall with a chosen channel" pacman -U --noconfirm "${THEMES[@]}" "$pkg"
 check "the chosen channel is kept" grep -q '^Server = .*/stable$' /etc/pacman.conf
 rm -f /etc/simurvan/repo.conf
 cp "$out/pacman.conf.orig" /etc/pacman.conf
