@@ -81,7 +81,7 @@ ok("ADR 0278: a refused restore is not retried in a loop, nor one whose mark wou
 ok("ADR 0278: full is read on the battery whose threshold changed", "pack.state === UPowerDeviceState.FullyCharged" in once and "pack.percentage" in once and "displayDevice" not in once)
 ok("ADR 0278: no mark for once means the limit goes back on", '} else if (root.want === "once") {' in once and "undo.running = true;" in once and '"EnableChargeThreshold", "b", "true"]' in once)
 ok("the keyboard stays on the panel", "onActiveFocusItemChanged" in page and "KeyNavigation" not in page)
-ok("no battery is said plainly", "This computer runs on mains power." in page)
+ok("no battery is said plainly", "On mains power" in page)
 ok("PanelRow answers like every row", "Feel {" in row and "function say(" in row and "Key_Left" in row)
 ok("there is a heart icon", '"heart":' in icons)
 ok("ADR 0286: the record is written and indexed", os.path.exists(os.path.join(root, "docs/adr/0286-the-battery-panel-only-what-is-needed.md"))

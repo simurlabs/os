@@ -276,7 +276,7 @@ FocusScope {
             Layout.fillWidth: true
             Layout.leftMargin: 26
             visible: Notifications.scheduleOn && (Notify.minutesOf(from.text.trim()) < 0 || Notify.minutesOf(to.text.trim()) < 0)
-            text: "Write the hours as 22:00 and 07:00."
+            text: "Hours as 22:00"
             small: true
             color: Theme.danger
         }

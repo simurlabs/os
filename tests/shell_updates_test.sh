@@ -47,7 +47,7 @@ ok("rolling back takes Enter twice within 3 s", "Enter again to roll back" in up
 ok("what just happened is said on the summary", "summary.say(" in up and "interval: 1800" in up)
 # changed (ADR 0367): no key-hint footer (Saman); U still updates.
 ok("no keys at the foot; U still updates and Enter rolls back", "hints: root.hints" not in up and "KeyHints" not in up and "Qt.Key_U" in up and "Enter again to roll back" in up)
-ok("an empty list of earlier systems says what comes there", "The system before each update shows here." in up)
+ok("an empty list of earlier systems says what comes there", "text: \"None yet\"" in up)
 ok("keeps the keyboard when rows go", "onActiveFocusItemChanged" in up and "Qt.callLater" in up and "KeyNavigation" not in up)
 ok("0222: a base package the update adds is said as new, from the JSON's added",
    "Fmt.change(modelData)" in up and 'return "new";' in logic and '"added": true' in cli and 'Some(up::NEW)' in cli)

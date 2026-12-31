@@ -368,7 +368,7 @@ FocusScope {
             Label {
                 Layout.fillWidth: true
                 visible: search.text.trim() !== "" && root.languages.length === 0 && Keyboard.hasCatalogue
-                text: "No language by that name. Try it in English, or its code."
+                text: "No match"
                 small: true
                 color: Theme.muted
             }
@@ -421,7 +421,6 @@ FocusScope {
             visible: root.drawer === ""
             icon: "rotate"
             title: "Repeat"
-            detail: "when a key is held"
             value: root.rate + " a second"
             valueColor: selected ? Theme.accent : Theme.subtext
             steps: true
@@ -438,7 +437,6 @@ FocusScope {
             visible: root.drawer === ""
             icon: "clock"
             title: "Wait"
-            detail: "before it repeats"
             value: root.delay + " ms"
             steps: true
             atStart: root.delay <= 150

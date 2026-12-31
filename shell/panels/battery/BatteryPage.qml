@@ -235,7 +235,7 @@ FocusScope {
             Layout.fillWidth: true
             Layout.bottomMargin: 6
             visible: !root.has
-            text: "This computer runs on mains power."
+            text: "On mains power"
             color: Theme.subtext
         }
 

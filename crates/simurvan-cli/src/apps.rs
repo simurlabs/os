@@ -59,7 +59,6 @@ pub struct App {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub group: String,
     pub section: String,
-    pub about: String,
     /// What it needs beside its packages: "drivers32", the 32-bit
     /// graphics drivers of the machine's own (see `drivers32`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -861,7 +860,7 @@ mod tests {
         let base = r#"{"sections":[{"id":"s","title":"S","icon":"code"}],"apps":[APPS]}"#;
         let with = |apps: &str| base.replace("APPS", apps);
         let one =
-            r#"{"id":"a","title":"A","icon":"glyph:a","section":"s","about":"","packages":["x"]}"#;
+            r#"{"id":"a","title":"A","icon":"glyph:a","section":"s","packages":["x"]}"#;
         assert!(Catalog::parse(&with(one)).is_ok());
         let twice = format!("{one},{one}");
         assert!(Catalog::parse(&with(&twice)).unwrap_err().contains("twice"));
@@ -921,7 +920,7 @@ mod tests {
         let base = r#"{"sections":[{"id":"s","title":"S","icon":"code"}],"apps":[APPS]}"#;
         let with = |apps: &str| base.replace("APPS", apps);
         let one =
-            r#"{"id":"a","title":"A","icon":"glyph:a","section":"s","about":"","packages":["x"]}"#;
+            r#"{"id":"a","title":"A","icon":"glyph:a","section":"s","packages":["x"]}"#;
         let needs = one.replace("\"packages\"", "\"needs\":[\"drivers32\"],\"packages\"");
         assert!(
             Catalog::parse(&with(&needs))
@@ -1013,7 +1012,7 @@ mod tests {
         assert_eq!(p.install[0], "lib32-mesa");
         // A need is only one there is, and vulkan32 runs 32-bit programs.
         let base = r#"{"sections":[{"id":"s","title":"S","icon":"code"}],"apps":[APPS]}"#;
-        let one = r#"{"id":"a","title":"A","icon":"glyph:a","section":"s","about":"","needs":["drivers32","vulkan32"],"packages":["x"]}"#;
+        let one = r#"{"id":"a","title":"A","icon":"glyph:a","section":"s","needs":["drivers32","vulkan32"],"packages":["x"]}"#;
         assert!(
             Catalog::parse(&base.replace("APPS", one))
                 .unwrap_err()

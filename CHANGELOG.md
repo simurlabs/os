@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (ADR 0389)
+- Every screen says only what you came for: description lines and explanations are gone, the Install confirmation shows just the size, and messages are a few plain words.
+
 ### Added (ADR 0388)
 - The update channels now carry the apps built in the recipes repository (browsers, AI tools, emulators and more), from one pinned version of it, signed with the same key as the rest of the system. They reach the menu in a later change.
 

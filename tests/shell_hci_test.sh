@@ -111,7 +111,7 @@ ok("Wi-Fi forgets only on a second Delete", re.search(r"if \(row\.armed\) \{\s*r
 # changed (ADR 0289): no key hints row; the keys still work.
 ok("Wi-Fi keys still work with no hints row", "KeyHints" not in wp and "Status.forget" in rd("shell/panels/wifi/WifiRow.qml"))
 ok("Wi-Fi keeps the keyboard when the list is made again", "function refind()" in wp and "root.chosen" in wp and "KeyNavigation" not in wp + wr)
-ok("Wi-Fi says what to do when nothing is in range", "R looks again." in wp)
+ok("Wi-Fi says what to do when nothing is in range", "No networks" in wp)
 ok("Wi-Fi has no accent box round the network in use", "border.color: root.activeNet ? Theme.accent" not in wp and "color: Theme.accentSoft" not in wp)
 
 # ADR 0205: Keyboard follows ADR 0200.

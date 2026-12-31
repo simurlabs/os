@@ -380,7 +380,6 @@ FocusScope {
                 id: hoursRow
                 icon: "clock"
                 title: "24-hour clock"
-                detail: Clock.choice.hours === 24 ? "" : "12 hours, AM and PM"
                 on: Clock.choice.hours === 24
                 onFlip: Clock.setChoice({
                     date: Clock.choice.date,
@@ -429,7 +428,7 @@ FocusScope {
                     Layout.rightMargin: 16
                     Label {
                         Layout.fillWidth: true
-                        text: "Bar mode, every part by its letter"
+                        text: "Bar mode"
                     }
                     KeyChord {
                         keys: ["SUPER", "X"]

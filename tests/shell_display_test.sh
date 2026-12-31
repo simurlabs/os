@@ -95,7 +95,7 @@ ok("ADR 0337: no A, Backspace, keep or revert keys", "Qt.Key_A" not in page and 
 ok("the try carries the rotation", "transform: d.turn" in disp)
 ok("the CLI takes --transform", "transform: Option<u8>" in cli and "transform," in cli)
 ok("a rule keeps a turned screen turned", "pub fn turned(" in mp and "screen.transform" in mp and "pub transform: u8" in mp)
-ok("no screens is said plainly", "No screen answered." in page)
+ok("no screens is said plainly", "No screen found" in page)
 
 # ADR 0254: the layout is the panel's picture.
 ok("0254: the drawing shows even one screen", "visible: root.screens.length > 0" in page and "id: map" in page)

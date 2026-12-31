@@ -701,7 +701,7 @@ FocusScope {
             Layout.fillWidth: true
             Layout.topMargin: 10
             visible: root.showDetails && Net.link !== null
-            implicitHeight: checkWhy.y + checkWhy.implicitHeight
+            implicitHeight: checkSwitch.implicitHeight
             Label {
                 id: checkTitle
                 anchors.left: parent.left
@@ -717,19 +717,6 @@ FocusScope {
                 label: "Check for sign-in pages"
                 on: Portal.checking
                 onToggled: Portal.setChecking(!on)
-            }
-            Label {
-                id: checkWhy
-                anchors.left: parent.left
-                anchors.right: checkSwitch.left
-                anchors.rightMargin: 12
-                anchors.top: checkSwitch.bottom
-                anchors.topMargin: 4
-                text: "The system asks one fixed address every few minutes."
-                small: true
-                wrapMode: Text.Wrap
-                elide: Text.ElideNone
-                color: Theme.muted
             }
         }
 
@@ -818,7 +805,7 @@ FocusScope {
         Label {
             Layout.fillWidth: true
             visible: Status.wifi !== null && Status.wifi.enabled && root.listed.length === 0 && !Status.scanning
-            text: "No network in range. R looks again."
+            text: "No networks"
             small: true
             color: Theme.muted
         }

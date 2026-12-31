@@ -410,15 +410,6 @@ PanelWindow {
                     }
                 }
 
-                // Your own (ADR 0252): one command starts one, and it
-                // shows here at once.
-                Label {
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.topMargin: 10
-                    text: "Make your own: simurvan theme new <name>"
-                    small: true
-                    color: Theme.muted
-                }
             }
         }
     }

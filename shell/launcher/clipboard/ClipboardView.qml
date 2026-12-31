@@ -582,7 +582,7 @@ FocusScope {
                 }
                 Label {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: "It looks like a key, so it stays in memory only"
+                    text: "Memory only"
                     small: true
                     color: Theme.subtext
                 }
@@ -709,7 +709,7 @@ FocusScope {
         anchors.bottom: parent.bottom
         height: root.clearing ? implicitHeight : 0
         visible: root.clearing
-        text: "Shift+Delete again forgets all but the pins \u00B7 Esc keeps them"
+        text: "Shift+Delete again to clear"
         small: true
         color: Theme.warning
         elide: Text.ElideRight
