@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (ADR 0396)
+- The login bench measures the desktop's memory at idle.
+
 ### Changed (ADR 0395)
 - The desktop keeps its memory, CPU and disk share under heavy load, and a runaway app is closed sooner.
 

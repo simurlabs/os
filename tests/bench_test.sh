@@ -117,7 +117,16 @@ chmod +x "$w/stub/hyprctl"
 check "pressure: a failed round trip is a stall" test "$(PATH="$w/stub:$PATH" RT=$w SIG=x rt_ms)" = stall
 check "pressure: a stall counts as 10000 ms and is kept" bash -c 'grep -qF "stalls=\$((stalls + 1))" "$1" && grep -qF "v=10000" "$1" && ! grep -qE "\[\[ \\\$v != - \]\] && (lat|idle)\+=" "$1"' _ "$E/pressure.sh"
 check "pressure: its line says the stalls" grep -qF 'p_stalls=$stalls' "$E/pressure.sh"
-unset -f journalctl pct most killer rt_ms main
+# Memory at idle (ADR 0396), from stand-in /proc files.
+mkdir -p "$w/proc/42"
+printf 'Name:\tqs\nVmRSS:\t  187392 kB\n' >"$w/proc/42/status"
+printf 'MemTotal:        4012000 kB\nMemFree:  100 kB\nMemAvailable:    3091360 kB\n' >"$w/meminfo"
+check "idle: a process's resident memory in MB" test "$(PROC=$w/proc rss_mb 42)" = 183
+check "idle: no process is -" test "$(PROC=$w/proc rss_mb '')" = -
+check "idle: a gone process is -" test "$(PROC=$w/proc rss_mb 43)" = -
+check "idle: used memory is total less available" test "$(MEMINFO=$w/meminfo used_mb)" = 899
+check "idle: the line carries memory at idle" grep -qF 'idle_shell_mb=$(rss_mb "$shell") idle_hypr_mb=$(rss_mb "$hypr") idle_used_mb=$(used_mb)' "$E/pressure.sh"
+unset -f journalctl pct most killer rt_ms main rss_mb used_mb
 check "pressure: it never sleeps" bash -c '! grep -qE "^[^#]*\bsleep\b" "$1"' _ "$E/pressure.sh"
 check "pressure: the app goes where apps go (app.slice scope)" grep -qF 'systemd-run --user --scope --slice=app.slice' "$E/pressure.sh"
 check "guest: pressure only after the timed login's line" bash -c 'awk "/say \"E2E-BENCH /{b=NR} /pressure.sh saman/{p=NR} END{exit !(b && p > b)}" "$1"' _ "$E/bench-guest.sh"
@@ -136,7 +145,9 @@ check "runner: serves it and reads its line into the table" bash -c 'grep -qF "\
     for i in 2 3 4 5; do printf 'b\t%s\t0\tp_killer\t1\n' "$i"; done
     for i in 2 3 4 5; do printf 'b\t%s\t0\tp_desktop\t1\n' "$i"; done
 } >>"$w/press.tsv"
+printf 'a\t2\t0\tidle_shell_mb\t183\na\t3\t0\tidle_shell_mb\t185\n' >>"$w/press.tsv"
 python3 "$E/bench_stats.py" "$w/press.tsv" >"$w/press.md"
+check "stats: memory at idle is named" grep -qF "| idle_shell_mb (memory at idle: the shell's resident memory (MB, ADR 0396)) | a | 2 | 184 |" "$w/press.md"
 check "stats: who stopped the app is counted, never a median" bash -c 'grep -qxF "| nobody | 2 of 4 | 0 of 4 |" "$1" && grep -qxF "| the kernel | 2 of 4 | 0 of 4 |" "$1" && grep -qxF "| systemd-oomd | 0 of 4 | 4 of 4 |" "$1" && ! grep -q "^| p_killer" "$1"' _ "$w/press.md"
 printf 'side\tboot\tfirst\tmetric\tvalue\na\t1\t1\tp_killer\t2\na\t1\t1\tp_desktop\t1\nb\t1\t1\tp_killer\t1\nb\t1\t1\tp_desktop\t0\n' >"$w/first.tsv"
 python3 "$E/bench_stats.py" "$w/first.tsv" >"$w/first.md"
