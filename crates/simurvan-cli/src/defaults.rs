@@ -1368,6 +1368,56 @@ pub fn plan_launch(env: &Env, id: &str, args: &[String]) -> Result<Start, Nothin
     })
 }
 
+/// Whether an app started now goes into a scope of its own under this
+/// person's `app.slice` (ADR 0393): their service manager answers (its
+/// socket in `runtime`), `systemd-run` is on `path`, and this process is
+/// not in `app.slice` already (`cgroup`, `/proc/self/cgroup`: a key that
+/// started `simurvan defaults open` through `open-app` scoped it once).
+pub fn wants_app_scope(runtime: Option<&Path>, path: &[PathBuf], cgroup: &str) -> bool {
+    runtime.is_some_and(|r| r.join("systemd/private").exists())
+        && path.iter().any(|d| d.join("systemd-run").is_file())
+        && !cgroup.lines().any(|l| l.contains("/app.slice/"))
+}
+
+/// `argv` run in a scope of its own under `app.slice` (ADR 0393): when
+/// memory runs short, systemd-oomd stops an app there, never the desktop
+/// (Hyprland and the shell stay in the login session's scope). The scope
+/// is named for the program and this process (`systemd-run --scope` runs
+/// it in this process), from the characters a unit name takes.
+pub fn in_app_scope(argv: Vec<String>, pid: u32) -> Vec<String> {
+    let Some(first) = argv.first() else {
+        return argv;
+    };
+    let base = Path::new(first)
+        .file_name()
+        .map_or_else(|| first.clone(), |b| b.to_string_lossy().into_owned());
+    let name: String = base
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "_.:-".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let mut out: Vec<String> = [
+        "systemd-run",
+        "--user",
+        "--scope",
+        "--slice=app.slice",
+        "--collect",
+        "--quiet",
+    ]
+    .iter()
+    .map(|s| (*s).to_owned())
+    .collect();
+    out.push(format!("--unit=app-simurvan-{name}-{pid}"));
+    out.push("--".to_owned());
+    out.extend(argv);
+    out
+}
+
 /// Starts it in place of this process (the keys' and the menu's start
 /// costs one process, not two); says why not with a note on the screen.
 fn exec(start: Result<Start, Nothing>) -> ExitCode {
@@ -1382,7 +1432,17 @@ fn exec(start: Result<Start, Nothing>) -> ExitCode {
             return ExitCode::from(crate::EXIT_FAILED);
         }
     };
-    let Some((program, args)) = start.argv.split_first() else {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    let path: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect())
+        .unwrap_or_default();
+    let cgroup = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+    let run = if wants_app_scope(runtime.as_deref(), &path, &cgroup) {
+        in_app_scope(start.argv, std::process::id())
+    } else {
+        start.argv
+    };
+    let Some((program, args)) = run.split_first() else {
         return ExitCode::from(crate::EXIT_FAILED);
     };
     let mut cmd = Command::new(program);
@@ -1488,6 +1548,55 @@ pub fn launch_cmd(id: &str, args: &[String]) -> ExitCode {
 mod tests {
     #![allow(clippy::expect_used, clippy::unwrap_used)]
     use super::*;
+
+    /// ADR 0393: an app the menu or a key starts runs in a scope of its
+    /// own under app.slice, where systemd-oomd may stop it; the desktop
+    /// stays in the session.
+    #[test]
+    fn an_app_starts_in_a_scope_of_its_own_under_app_slice() {
+        let argv = vec!["/usr/bin/firefox".to_owned(), "--new-window".to_owned()];
+        assert_eq!(
+            in_app_scope(argv, 4242),
+            [
+                "systemd-run",
+                "--user",
+                "--scope",
+                "--slice=app.slice",
+                "--collect",
+                "--quiet",
+                "--unit=app-simurvan-firefox-4242",
+                "--",
+                "/usr/bin/firefox",
+                "--new-window",
+            ]
+        );
+        let odd = in_app_scope(vec!["my app+1".to_owned()], 7);
+        assert_eq!(odd[6], "--unit=app-simurvan-my_app_1-7");
+        assert_eq!(in_app_scope(Vec::new(), 7), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_scope_only_with_a_service_manager_and_never_twice() {
+        let t = tempfile::tempdir().expect("temp dir");
+        let run = t.path().join("run");
+        let bin = t.path().join("bin");
+        std::fs::create_dir_all(run.join("systemd")).expect("run dir");
+        std::fs::create_dir_all(&bin).expect("bin dir");
+        let path = vec![bin.clone()];
+        let session = "0::/user.slice/user-1000.slice/session-2.scope\n";
+        // No systemd-run: started as it is.
+        std::fs::write(run.join("systemd/private"), "").expect("socket stand-in");
+        assert!(!wants_app_scope(Some(&run), &path, session));
+        std::fs::write(bin.join("systemd-run"), "").expect("systemd-run stand-in");
+        assert!(wants_app_scope(Some(&run), &path, session));
+        // No service manager (no socket, or no runtime dir).
+        assert!(!wants_app_scope(Some(&bin), &path, session));
+        assert!(!wants_app_scope(None, &path, session));
+        // Already in app.slice (open-app scoped it): not again.
+        let scoped =
+            "0::/user.slice/user-1000.slice/user@1000.service/app.slice/app-simurvan-x-1.scope\n";
+        assert!(!wants_app_scope(Some(&run), &path, scoped));
+    }
 
     /// A stand-in XDG tree: home, /usr/share, /etc/xdg, Flatpak's exports
     /// and a PATH, all under one folder.

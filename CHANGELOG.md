@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (ADR 0393)
+- When memory runs short, the app using it is closed and the desktop keeps answering.
+
 ### Fixed (ADR 0392)
 - A full Codeberg mirror no longer turns publishing red: it keeps its last complete copy, and the run says so.
 

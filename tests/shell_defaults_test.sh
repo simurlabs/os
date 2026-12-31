@@ -102,7 +102,7 @@ ok("figures are the theme's tabular ones (Label)", "Label {" in row and "Text {"
 # Everything that starts a terminal or a default app goes through it.
 lua = rd("system/usr/share/simurvan/hypr/apps.lua")
 ok("the keys open the apps chosen", all(f'{k} = "simurvan defaults open {k}"' in lua for k in ("terminal", "files", "browser", "editor")))
-ok("an app that runs in a terminal starts in the one chosen", 'if (kind === "app" && it.entry.runInTerminal) Quickshell.execDetached(["simurvan", "defaults", "launch", it.entry.id]);' in menu)
+ok("every app starts through simurvan defaults launch (terminal apps in the one chosen, ADR 0393 scope)", 'if (kind === "app") Quickshell.execDetached(["simurvan", "defaults", "launch", it.entry.id]);' in menu and "entry.execute()" not in menu)
 ok("a project's terminal is the one chosen", '"simurvan defaults open terminal --dir " + Hypr.sh(p.path)' in rd("shell/services/Projects.qml"))
 ok("the System panel's terminal is the one chosen", 'const IN_TERMINAL: [&str; 3] = ["defaults", "open", "terminal"];' in rd("crates/simurvan-cli/src/system_panel.rs"))
 ok("no terminal is named where one starts", re.search(r'"foot\b', rd("shell/services/Projects.qml") + rd("crates/simurvan-cli/src/system_panel.rs").split("#[cfg(test)]")[0]) is None)

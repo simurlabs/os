@@ -192,10 +192,12 @@ Singleton {
         const [kind, name] = [it.id.slice(0, it.id.indexOf(":")), it.id.slice(it.id.indexOf(":") + 1)];
         // A picker found by the search opens alone, as its key does (ADR 0342).
         if (kind === "menu") { Ui.menuAlone = MenuText.pickers.indexOf(name) >= 0; Ui.launcherOpen = true; Ui.menuPage = name; return; }
-        // An app that runs in a terminal opens in the terminal chosen in
-        // Default apps (ADR 0259); the shell's own start ignores Terminal=.
-        if (kind === "app" && it.entry.runInTerminal) Quickshell.execDetached(["simurvan", "defaults", "launch", it.entry.id]);
-        else if (kind === "app") it.entry.execute();
+        // Every app starts through simurvan defaults launch: one that runs
+        // in a terminal opens in the terminal chosen in Default apps (ADR
+        // 0259), and each runs in a scope of its own under app.slice, where
+        // systemd-oomd may stop it when memory runs short, never the
+        // desktop (ADR 0393).
+        if (kind === "app") Quickshell.execDetached(["simurvan", "defaults", "launch", it.entry.id]);
         else if (kind === "panel") Ui.open(name);
         else if (kind === "shell" && name === "projects") Ui.toggleSwitcher();
         else if (kind === "shell" && name === "focus") Focus.toggle();
