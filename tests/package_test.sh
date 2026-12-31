@@ -327,6 +327,10 @@ check "the lock is for that day" grep -qxF "date=$SNAPSHOT" "$ROOT/packaging/aar
 # ADR 0028: a system installed before Simurvan's one home (the package on
 # main while that is the old layout: programs in /usr/lib/simurvan) is
 # upgraded in place by the new package, and every old path still works.
+# simurvan-themes (ADR 0403) is built from another repository and is not
+# in this test's repository: pacman takes it as installed, so simurvan's
+# own install is what is tested here.
+THEMES=(--assume-installed simurvan-themes)
 old=$(mktemp -d)
 git config --global --add safe.directory '*' 2>/dev/null || true
 # origin/main with its whole history (fetch-history.sh above): a depth-1
@@ -335,7 +339,9 @@ if git -C "$ROOT" worktree add -q --detach "$old/os" origin/main 2>/dev/null; th
     bsdtar -xOf "$pkg" usr/bin/simurvan >"$old/simurvan" && chmod 755 "$old/simurvan"
     if bash "$old/os/packaging/build-packages.sh" "$old/out" --bin "$old/simurvan" --only simurvan >"$old/build.log" 2>&1; then
         oldpkg=$(compgen -G "$old/out/simurvan-[0-9]*.pkg.tar.*" | head -n1)
-        check "main's package installs first" pacman -U --noconfirm "$oldpkg"
+        # main's package depends on simurvan-themes too once ADR 0403 is
+        # on main (CI on main after #490): taken as installed there as well.
+        check "main's package installs first" pacman -U --noconfirm "${THEMES[@]}" "$oldpkg"
         if [[ -f /usr/lib/simurvan/greeter && ! -L /usr/lib/simurvan/greeter ]]; then
             echo "    (main still has the old layout: testing the upgrade from it)"
             upgraded_from_old=1
@@ -348,10 +354,6 @@ if git -C "$ROOT" worktree add -q --detach "$old/os" origin/main 2>/dev/null; th
 else
     echo "    (no origin/main to upgrade from: skipped)"
 fi
-# simurvan-themes (ADR 0403) is built from another repository and is not
-# in this test's repository: pacman takes it as installed, so simurvan's
-# own install is what is tested here.
-THEMES=(--assume-installed simurvan-themes)
 check "it installs" pacman -U --noconfirm "${THEMES[@]}" "$pkg"
 if [[ ${upgraded_from_old:-} == 1 ]]; then
     check "after the upgrade the old greeter path is a link into bin/" bash -c '[[ -L /usr/lib/simurvan/greeter && -x /usr/lib/simurvan/greeter ]]'
