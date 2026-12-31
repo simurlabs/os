@@ -12,6 +12,9 @@ versioning: [SemVer](https://semver.org).
 - A theme is no longer refused for what else its folder holds: notes, a JPEG preview, scripts or a picture named otherwise are simply not used. `simurvan theme check` says how to name a picture that is not used, and `simurvan theme list` says when a folder's name cannot be a theme's.
 - `simurvan theme install` is a plain copy into your themes folder: it copies the theme's files, leaves out the rest and says what, and never refuses the theme for it. The theme takes its folder's name, as one copied in by hand does (a git repository's own name). Nothing in a theme is ever run.
 
+### Changed (ADR 0397)
+- The desktop shell gives memory it no longer uses back within a second.
+
 ### Added (ADR 0396)
 - The login bench measures the desktop's memory at idle.
 

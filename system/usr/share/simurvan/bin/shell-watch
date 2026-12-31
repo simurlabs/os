@@ -80,9 +80,9 @@ away() {
 }
 start_shell() { # the shell, with this environment, its output to the journal
     if journal_ok; then
-        setsid -f "$JOURNAL" -t simurvan-shell -- "$CLIENT_ENV" qs -p "$SHELL_DIR"
+        setsid -f "$JOURNAL" -t simurvan-shell -- "$CLIENT_ENV" --shell qs -p "$SHELL_DIR"
     else
-        setsid -f "$CLIENT_ENV" qs -p "$SHELL_DIR" >/dev/null 2>&1
+        setsid -f "$CLIENT_ENV" --shell qs -p "$SHELL_DIR" >/dev/null 2>&1
     fi
 }
 # Kept up for the session (ADR 0161). Returns when the session ended;
