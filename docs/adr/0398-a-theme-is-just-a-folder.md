@@ -57,7 +57,11 @@ What stood in the way:
    A watch the kernel refuses for any reason but the folder going (the
    limit of folders one may watch reached) ends the watcher, so the
    shell starts it again later rather than it sleeping on folders it
-   does not watch.
+   does not watch. The watcher also ends with the shell that started it
+   (a pidfd of its parent, polled with the inotify): it writes only on a
+   change, so a write alone never says the shell left, and one left
+   behind slept on the folders for good (CI on #484, where
+   `shell_live_test.sh` waited on it under strace).
 3. **A copy in progress shows once it reads.** Every change in the
    folder (a file closed after writing, created, moved, removed) makes
    the list again, and a theme is offered only once its theme file

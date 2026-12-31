@@ -369,12 +369,56 @@ fn rewatch(
     Ok((fd, above, above_config))
 }
 
+/// Sleeps until the themes have something to read (`true`) or the shell
+/// that started the watcher is gone (`false`). A line is written only on
+/// a change, so with nothing changing a write never says the reader left;
+/// the shell's own end does: a pidfd that reads once it exits. Without a
+/// pidfd (a kernel before 5.3) the parent is looked at once a minute.
+fn wake(
+    themes: &rustix::fd::OwnedFd,
+    shell: Option<&rustix::fd::OwnedFd>,
+    parent: u32,
+) -> Result<bool, rustix::io::Errno> {
+    use rustix::event::{PollFd, PollFlags, poll};
+    loop {
+        if std::os::unix::process::parent_id() != parent {
+            return Ok(false);
+        }
+        let mut fds = vec![PollFd::new(themes, PollFlags::IN)];
+        if let Some(s) = shell {
+            fds.push(PollFd::new(s, PollFlags::IN));
+        }
+        match poll(&mut fds, if shell.is_some() { -1 } else { 60_000 }) {
+            Ok(_) | Err(rustix::io::Errno::INTR) => {}
+            Err(e) => return Err(e),
+        }
+        if fds.get(1).is_some_and(|f| !f.revents().is_empty()) {
+            return Ok(false);
+        }
+        if fds.first().is_some_and(|f| !f.revents().is_empty()) {
+            return Ok(true);
+        }
+    }
+}
+
 /// `simurvan theme list --json --watch` (ADR 0398): the list, then the
 /// list again each time it changes, one line of JSON each, until the
-/// reader goes away. Started by the shell with the session; it sleeps in
-/// the kernel between changes.
+/// reader goes away or the shell that started it ends. Started by the
+/// shell with the session; it sleeps in the kernel between changes.
 pub(crate) fn watch() -> ExitCode {
     use rustix::fs::inotify;
+    // The shell that started us. When it ends (exits, restarts, is
+    // killed) the watcher ends with it, written to or not: before, one
+    // left over slept on its folders for good (CI's shell_live_test.sh
+    // waited on it until its time ran out).
+    let parent = std::os::unix::process::parent_id();
+    let shell = i32::try_from(parent)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+        .and_then(|p| rustix::process::pidfd_open(p, rustix::process::PidfdFlags::empty()).ok());
+    if std::os::unix::process::parent_id() != parent {
+        return ExitCode::SUCCESS;
+    }
     let Some(dir) = simurvan_theme::own_dir() else {
         return fail("no HOME or XDG_CONFIG_HOME to keep your themes in");
     };
@@ -427,6 +471,11 @@ pub(crate) fn watch() -> ExitCode {
         // and system.toml's count (not other settings written beside).
         let mut changed = false;
         while !changed {
+            match wake(&fd, shell.as_ref(), parent) {
+                Ok(true) => {}
+                Ok(false) => return ExitCode::SUCCESS,
+                Err(e) => return fail(format!("watching {}: {e}", dir.display())),
+            }
             let mut reader = inotify::Reader::new(&fd, &mut buf);
             loop {
                 let (wd, name_counts) = match reader.next() {
