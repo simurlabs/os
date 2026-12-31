@@ -77,6 +77,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from check_handoff import Watcher  # noqa: E402
 
 MAX_FRAMES = 400
+# The longest the loop waits between turns once nothing is watched
+# (ADR 0401): a VM that powers off is seen within this.
+IDLE_POLL = 1.0
 # Characters TEXT may hold, as QEMU key codes.
 QCODES = {c: c for c in "abcdefghijklmnopqrstuvwxyz0123456789"}
 QCODES.update({"-": "minus", ".": "dot", " ": "spc", "_": None, "/": "slash", "=": "equal", ",": "comma"})
@@ -351,9 +354,7 @@ def main() -> int:
                 # instead of a wait that outlives the VM (2026-12-03: the
                 # install's 400th frame came before its reboot, and the
                 # job hung until it was cancelled).
-                if now >= next_frame:
-                    call({"execute": "query-status"})
-                    next_frame = now + interval
+                call({"execute": "query-status"})
             elif now >= next_frame:
                 next_frame = now + interval
                 r = call({"execute": "screendump", "arguments": {"filename": tmp, "format": "png"}})
@@ -365,7 +366,22 @@ def main() -> int:
                         name = f"{prefix}-{n:03d}-{int(clock() - t0):04d}s.png"
                         os.replace(tmp, os.path.join(out, name))
                         last = h
-            pause(min(interval, watcher.every) if watching else interval)
+            elif not watching:
+                # Between pictures, ask QEMU something cheap, so its exit
+                # ends this loop within IDLE_POLL (EOFError) and never
+                # after a wait as long as the interval (ADR 0401: the login
+                # bench's pictures are an hour apart, and its VM powers off
+                # after the pressure step, long after the watch ended).
+                call({"execute": "query-status"})
+            if watching:
+                pause(min(interval, watcher.every))
+            elif n >= MAX_FRAMES:
+                pause(min(interval, IDLE_POLL))
+            else:
+                # Never past the next picture (Greptile on #491: a 1.5 s
+                # interval slept 1 s, then 1 s again, and took pictures
+                # 2 s apart).
+                pause(max(0.0, min(IDLE_POLL, next_frame - clock())))
     except (EOFError, OSError, ValueError):
         pass
     if watcher is not None:
