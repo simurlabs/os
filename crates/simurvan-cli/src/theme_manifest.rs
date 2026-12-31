@@ -404,6 +404,9 @@ pub fn install(source: &str) -> ExitCode {
             for why in &l.left_out {
                 eprintln!("note: left out {why}");
             }
+            if l.more_left_out > 0 {
+                eprintln!("note: and {} more files left out", l.more_left_out);
+            }
         }
         Err(why) => return fail(EXIT_FAILED, why),
     }

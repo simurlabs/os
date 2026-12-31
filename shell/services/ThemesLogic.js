@@ -42,3 +42,14 @@ function kept(worn, list) {
 function current(list, name, stamp) {
     return stamp !== undefined && stampOf(list, name) === stamp;
 }
+
+// Whether `wanted` is rendered again once a render of `rendered` ended
+// (`stale`: of colours its theme no longer has): it is wanted, has no
+// render kept and is still in the list, and it was not the one just
+// rendered, unless that render was stale. A theme gone from the list is
+// never rendered again, so its render never starts over and over
+// (Greptile on #484).
+function again(list, wanted, worn, rendered, stale) {
+    return wanted !== "" && !worn[wanted] && stampOf(list, wanted) !== undefined
+        && (wanted !== rendered || stale);
+}

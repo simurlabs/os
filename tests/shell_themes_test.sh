@@ -159,7 +159,7 @@ ok("the list's renders are kept by ThemesLogic.kept", 'import "ThemesLogic.js" a
 ok("a render remembers the stamp it started from", "renderer.stamp = Logic.stampOf(root.list, name); renderer.stale = false;" in svc)
 ok("a render of a theme changed meanwhile is not kept, and is made again",
    "if (!Logic.current(root.list, renderer.name, renderer.stamp)) { renderer.stale = true; return; }" in svc
-   and '(root.wanted !== renderer.name || renderer.stale)) root.render(root.wanted);' in svc)
+   and "if (Logic.again(root.list, root.wanted, root.worn, renderer.name, renderer.stale)) root.render(root.wanted);" in svc)
 
 # Appearance.
 ok("Appearance no longer chooses the theme, the accent or By hour", "component Swatch" not in apv and "Appearance.set({ by_hour" not in apv and "Appearance.set({ accent" not in apv)
@@ -181,7 +181,7 @@ let src = "";
 try { src = fs.readFileSync(process.argv[2], "utf8"); } catch (e) { ok("ThemesLogic.js is there", false); }
 const ctx = {};
 vm.createContext(ctx);
-try { vm.runInContext(src.replace(/^\.pragma library\s*$/m, "") + "\nthis.L = { stampOf, kept, current };", ctx); }
+try { vm.runInContext(src.replace(/^\.pragma library\s*$/m, "") + "\nthis.L = { stampOf, kept, current, again };", ctx); }
 catch (e) { ok("ThemesLogic.js loads: " + e, false); }
 const L = ctx.L;
 if (L) {
@@ -200,6 +200,14 @@ if (L) {
     ok("a render of a theme changed while it rendered is not", !L.current(list("m2"), "moss", "m1"));
     ok("a render of a theme no longer listed is not", !L.current([{ name: "night", stamp: "n1" }], "moss", "m1"));
     ok("a render with no stamp to go by is not", !L.current([{ name: "moss" }], "moss", undefined));
+    // Greptile on #484: a theme removed while it rendered is not rendered
+    // again (over and over); one still listed is, when its render was stale.
+    ok("a theme gone from the list is never rendered again", !L.again([{ name: "night", stamp: "n1" }], "moss", {}, "moss", true));
+    ok("a theme still listed whose render was stale is rendered again", L.again(list("m2"), "moss", {}, "moss", true));
+    ok("the theme just rendered is not rendered again", !L.again(list("m1"), "moss", {}, "moss", false));
+    ok("another theme wanted meanwhile is rendered", L.again(list("m1"), "night", {}, "moss", false));
+    ok("a theme with its render kept is not", !L.again(list("m1"), "night", { night: { d: "N", stamp: "n1" } }, "moss", false));
+    ok("nothing wanted, nothing rendered", !L.again(list("m1"), "", {}, "moss", true));
 }
 console.log(`themes logic: ${passed} passed, ${fails} failed`);
 process.exit(fails ? 1 : 0);

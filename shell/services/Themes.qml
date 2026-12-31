@@ -212,7 +212,7 @@ Singleton {
             }
         }
         onExited: {
-            if (root.wanted !== "" && !root.worn[root.wanted] && (root.wanted !== renderer.name || renderer.stale))
+            if (Logic.again(root.list, root.wanted, root.worn, renderer.name, renderer.stale))
                 root.render(root.wanted);
         }
     }

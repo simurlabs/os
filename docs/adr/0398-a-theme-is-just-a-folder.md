@@ -69,7 +69,8 @@ What stood in the way:
 5. **Install is a plain copy.** `theme install` copies the files a theme
    is made of into the folder and leaves out everything else, saying
    what (a link, a script, notes, a film that is not one, a file over its
-   size). It never refuses a theme for what else its folder holds; a
+   size; the first 64 by name, the rest counted). It never refuses a
+   theme for what else its folder holds; a
    folder with more theme files than a theme may hold (64) is refused at
    the first one over, before anything more is read. A
    theme's file with an executable bit is copied without it (0644).

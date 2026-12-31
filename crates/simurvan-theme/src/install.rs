@@ -162,9 +162,16 @@ fn allowed(rel: &Path, named: &[PathBuf]) -> bool {
 pub struct Look {
     /// The files to copy, relative, sorted.
     pub files: Vec<PathBuf>,
-    /// What is left out, each as "<file>: <why>", in the order found.
+    /// What is left out, each as "<file>: <why>", in the order found: the
+    /// first [`MAX_SAID`].
     pub left_out: Vec<String>,
+    /// How many more were left out, counted only (Greptile on #484): a
+    /// folder of thousands of other files never holds a line for each.
+    pub more_left_out: usize,
 }
+
+/// The most files left out a [`Look`] says by name; the rest are counted.
+pub const MAX_SAID: usize = 64;
 
 /// Look at the theme folder `src` (ADR 0354, 0398): each file checked as
 /// a file of a theme (no symbolic link, nothing that runs code, a name a
@@ -212,7 +219,13 @@ pub fn check_tree(src: &Path) -> Result<Vec<PathBuf>, String> {
 
 fn walk(root: &Path, dir: &Path, named: &[PathBuf], out: &mut Look) -> Result<(), String> {
     let rd = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let mut leave = |shown: &str, why: String| out.left_out.push(format!("{shown}: {why}"));
+    let mut leave = |shown: &str, why: String| {
+        if out.left_out.len() < MAX_SAID {
+            out.left_out.push(format!("{shown}: {why}"));
+        } else {
+            out.more_left_out += 1;
+        }
+    };
     let mut keep = Vec::new();
     let mut dirs = Vec::new();
     for e in rd {
@@ -582,5 +595,28 @@ mod tests {
             out.left_out.first()
         );
         assert_eq!(look(src.path()), Err(too_many()));
+    }
+
+    /// Greptile on #484: a folder with a theme and thousands of other
+    /// files holds a line for the first [`MAX_SAID`] left out and only
+    /// counts the rest, so what a look holds is bounded however much else
+    /// the folder holds (before, every one was kept as a line).
+    #[test]
+    fn files_left_out_beyond_the_first_are_counted_not_held() {
+        let src = tempfile::tempdir().unwrap();
+        std::fs::write(
+            src.path().join(THEME_FILE),
+            "name = \"busy\"\n[seed]\nbase = \"#141A17\"\ntext = \"#E6EEE8\"\naccent = \"#7FD1A0\"\n",
+        )
+        .unwrap();
+        let notes = src.path().join("notes");
+        std::fs::create_dir(&notes).unwrap();
+        for i in 0..2000 {
+            std::fs::write(notes.join(format!("{i}.txt")), b"x").unwrap();
+        }
+        let l = look(src.path()).unwrap();
+        assert_eq!(l.files, [PathBuf::from(THEME_FILE)]);
+        assert_eq!(l.left_out.len(), MAX_SAID);
+        assert_eq!(l.left_out.len() + l.more_left_out, 2000);
     }
 }
