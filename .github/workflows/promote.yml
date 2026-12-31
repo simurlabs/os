@@ -192,7 +192,9 @@ jobs:
           lock=packaging/channels/$CHANNEL.lock
           files=$(bash packaging/channel-lock.sh files "$lock" | sed 's|^|locked/|')
           # shellcheck disable=SC2086
-          EXACT=1 KEEP_SIGS=1 KEY_FPR=$REPO_KEY_FPR bash packaging/publish-github.sh "$CHANNEL" $files
+          # The pinned recipes' names are the channel's too (ADR 0388).
+          recipes=$(bash packaging/pkgs-recipes.sh pkgs)
+          PKGS_RECIPES=$recipes EXACT=1 KEEP_SIGS=1 KEY_FPR=$REPO_KEY_FPR bash packaging/publish-github.sh "$CHANNEL" $files
           curl -fsSL -o "$CHANNEL.db" "$REPO_URL/$CHANNEL/$REPO_NAME.db"
           bash packaging/channel-lock.sh same "$lock" "$CHANNEL.db"
           echo "$CHANNEL now serves its lock ($(bash packaging/channel-lock.sh version "$lock"))"
@@ -299,7 +301,9 @@ jobs:
           for f in cut/*.pkg.tar.*; do
             [[ $f == *.sig ]] || packages+=("$f")
           done
-          bash packaging/publish-github.sh candidates "${packages[@]}"
+          # rc carries the pinned recipes' packages too (ADR 0388).
+          recipes=$(bash packaging/pkgs-recipes.sh pkgs)
+          PKGS_RECIPES=$recipes bash packaging/publish-github.sh candidates "${packages[@]}"
       - name: Open the release pull request
         id: push
         env:

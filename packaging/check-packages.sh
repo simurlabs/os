@@ -42,6 +42,12 @@ CHANNEL=${1:?CHANNEL}
 shift
 (($#)) || die "no packages given"
 RECIPES=${PUBLISH_RECIPES:-$HERE}
+# The recipes are read from / (cd /, so no file beside the caller is
+# sourced): a relative folder must be made absolute first.
+RECIPES=$(cd -- "$RECIPES" && pwd) || die "no recipes folder $RECIPES"
+if [[ -n ${PKGS_RECIPES:-} ]]; then
+    PKGS_RECIPES=$(cd -- "$PKGS_RECIPES" && pwd) || die "no recipes folder $PKGS_RECIPES"
+fi
 recipe_names() { # recipe_names DIR: every pkgname of DIR/*/PKGBUILD
     local r n
     for r in "$1"/*/PKGBUILD; do

@@ -18,9 +18,14 @@
 #                                                  those bytes, never a rebuild
 #   channel-lock.sh lacks DB RECIPES [OWN]         the recipe folders of RECIPES (the pinned
 #                                                  recipes repository's pkgbuilds/, ADR 0388)
-#                                                  with a package DB does not serve at the
-#                                                  recipe's version; a recipe naming a
-#                                                  package OWN's recipes build is left out
+#                                                  with a package DB does not serve, or serves
+#                                                  older than the recipe's version; a recipe
+#                                                  naming a package OWN's recipes build is
+#                                                  left out
+#   channel-lock.sh keep OUT RECIPES < FOLDERS     remove from OUT every package no recipe
+#                                                  folder of RECIPES named on stdin builds
+#                                                  (what the channel no longer lacks when
+#                                                  the publish holds its lock, ADR 0388)
 #   channel-lock.sh take CHANNEL DIR OUT LIST      download into DIR the files LIST names
 #                                                  (what `reuse` chose when the build ran),
 #                                                  from CHANNEL with their signatures, each
@@ -116,6 +121,8 @@ superseded)
     ;;
 reuse)
     db=${1:?DB} recipes=${2:-$HERE}
+    # Each recipe is sourced from / (below): the folder must be absolute.
+    recipes=$(cd -- "$recipes" && pwd) || die "no recipes folder ${2:-$HERE}"
     [[ -s $db ]] || exit 0
     # name<TAB>version for every package this checkout's recipes build,
     # epoch included as pacman writes it. A recipe whose pkgver is a
@@ -137,7 +144,9 @@ reuse)
     ;;
 lacks)
     db=${1:?DB} recipes=${2:?RECIPES} own=${3:-}
-    [[ -d $recipes ]] || die "no recipes folder $recipes"
+    # Each recipe is sourced from / (below): the folders must be absolute.
+    recipes=$(cd -- "$recipes" 2>/dev/null && pwd) || die "no recipes folder $2"
+    if [[ -n $own ]]; then own=$(cd -- "$own" 2>/dev/null && pwd) || die "no recipes folder $3"; fi
     # name<TAB>version of every package the channel serves (empty: none).
     declare -A served_now=() owned=()
     if [[ -s $db ]]; then
@@ -160,9 +169,37 @@ lacks)
         [[ -n $out ]] || die "$r names no package"
         while IFS=$'\t' read -r n v; do
             [[ -n ${owned[$n]:-} ]] && skip=true
-            [[ ${served_now[$n]:-} == "$v" ]] || need=true
+            # Not served, or served at another version that is not newer: a
+            # channel a later pin already moved on is never stepped back.
+            if [[ -z ${served_now[$n]:-} ]]; then
+                need=true
+            elif [[ ${served_now[$n]} != "$v" ]]; then
+                c=$(vercmp "$v" "${served_now[$n]}") || die "cannot compare versions (vercmp)"
+                [[ $c =~ ^-?[0-9]+$ ]] || die "vercmp said $c"
+                ((c > 0)) && need=true
+            fi
         done <<<"$out"
         if ! $skip && $need; then printf '%s\n' "$d"; fi
+    done
+    ;;
+keep)
+    out=${1:?OUT} recipes=${2:?RECIPES}
+    recipes=$(cd -- "$recipes" 2>/dev/null && pwd) || die "no recipes folder $2"
+    declare -A keep=()
+    while IFS= read -r d; do
+        [[ -n $d ]] || continue
+        [[ $d =~ ^[A-Za-z0-9@._+-]+$ && -f $recipes/$d/PKGBUILD ]] || die "no recipe folder $d"
+        # shellcheck disable=SC2016
+        while IFS= read -r n; do if [[ -n $n ]]; then keep[$n]=1; fi; done < <(cd / && bash -c 'source "$1" >/dev/null 2>&1; printf "%s\n" "${pkgname[@]}"' _ "$recipes/$d/PKGBUILD")
+    done
+    for b in "$out"/*.pkg.tar.*; do
+        [[ -f $b && $b != *.sig ]] || continue
+        n=$(pkginfo "$b" pkgname)
+        [[ -n $n ]] || die "${b##*/}: no package name"
+        if [[ -z ${keep[$n]:-} ]]; then
+            printf 'channel-lock: %s: the channel no longer lacks it; left out\n' "${b##*/}"
+            rm -f -- "$b" "$b.sig"
+        fi
     done
     ;;
 take)
