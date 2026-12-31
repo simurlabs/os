@@ -3,6 +3,7 @@ pragma Singleton
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "ThemesLogic.js" as Logic
 
 // The Themes room's themes (ADR 0251): the list `simurvan theme list
 // --json` gives, in the room's order, and trying one on. A theme is tried
@@ -18,6 +19,8 @@ Singleton {
     // Appearance choices they were rendered with (`look`): a change of
     // accent, Glass, corners or border renders them again (Greptile on
     // #465), so a theme tried on shows the colours it will be kept in.
+    // Each is { d: the colours, stamp: its card's stamp when rendered }
+    // (ThemesLogic.js): kept only while the theme is made from the same.
     property var worn: ({})
     property string wornLook: ""
     function look() {
@@ -27,6 +30,11 @@ Singleton {
     // The theme to show next: a key held down skips the ones between.
     property string wanted: ""
 
+    // The list is followed, not asked for (ADR 0398): `theme list --json
+    // --watch` writes it once, then again each time a theme folder of
+    // one's own comes, goes, is renamed or changes, so a folder dropped
+    // into ~/.config/simurvan/themes/ is here at once, with nothing to
+    // run. Opening the room only makes sure the watcher is up.
     function load() {
         if (!lister.running)
             lister.running = true;
@@ -44,9 +52,9 @@ Singleton {
             root.worn = ({});
             root.wornLook = root.look();
         }
-        const d = root.worn[name];
-        if (d) {
-            root.wear(d);
+        const r = root.worn[name];
+        if (r) {
+            root.wear(r.d);
             return;
         }
         if (!renderer.running)
@@ -73,6 +81,8 @@ Singleton {
     function render(name) {
         renderer.name = name;
         renderer.look = root.look();
+        renderer.stamp = Logic.stampOf(root.list, name);
+        renderer.stale = false;
         renderer.command = ["simurvan", "theme", "render", "quickshell", "--theme", name, "--chosen"];
         renderer.running = true;
     }
@@ -126,60 +136,75 @@ Singleton {
         });
     }
 
+    // One list, as the watcher writes it: a render is dropped when its
+    // theme is now made from something else than it was rendered from
+    // (its card's stamp: a file, a folder, its motion or shader speed,
+    // `theme.strict`), or the name is gone, and rendered again when tried
+    // next (ADR 0252, 0354; Greptile on #484). A theme that did not change
+    // keeps its render, so a theme copied in never costs the others one.
+    function take(text) {
+        try {
+            const l = JSON.parse(text);
+            if (!Array.isArray(l) || l.length === 0)
+                return;
+            const k = Logic.kept(root.worn, l);
+            if (k.dropped)
+                root.worn = k.worn;
+            root.list = l;
+        } catch (e) {
+            console.warn("simurvan: themes: the list is not valid JSON:", e);
+        }
+    }
+
     Process {
         id: lister
-        command: ["simurvan", "theme", "list", "--json"]
-        stdout: StdioCollector {
-            onStreamFinished: {
-                try {
-                    const l = JSON.parse(text);
-                    if (Array.isArray(l) && l.length > 0) {
-                        // A person's own theme may have changed since it
-                        // was last tried (ADR 0252), and a name stands for
-                        // one's own theme or the built-in behind it
-                        // (ADR 0354): a render is dropped when the theme
-                        // under its name was or is one's own, or the name
-                        // is gone, and rendered again when tried next.
-                        const w = Object.assign({}, root.worn);
-                        const was = {};
-                        for (const t of root.list) was[t.name] = t.own === true;
-                        let stale = false;
-                        for (const t of l) {
-                            if ((t.own || was[t.name]) && w[t.name] !== undefined) {
-                                delete w[t.name];
-                                stale = true;
-                            }
-                        }
-                        for (const n of Object.keys(w)) {
-                            if (!l.some(t => t.name === n)) {
-                                delete w[n];
-                                stale = true;
-                            }
-                        }
-                        if (stale)
-                            root.worn = w;
-                        root.list = l;
-                    }
-                } catch (e) {
-                    console.warn("simurvan: themes: the list is not valid JSON:", e);
-                }
-            }
+        command: ["simurvan", "theme", "list", "--json", "--watch"]
+        running: true
+        stdout: SplitParser {
+            onRead: line => root.take(line)
+        }
+        onExited: again.start()
+    }
+    // Started again after 2 s, then twice as long after each stop, up to
+    // 5 minutes: a home with no themes folder that can be made must not
+    // start it every 2 s forever. A list read is proof it runs.
+    property int wait: 2000
+    onListChanged: root.wait = 2000
+    Timer {
+        id: again
+        interval: root.wait
+        onTriggered: {
+            lister.running = true;
+            root.wait = Math.min(root.wait * 2, 300000);
         }
     }
     Process {
         id: renderer
         property string name: ""
         property string look: ""
+        // The theme's stamp when its render started, and whether the
+        // render was dropped for the theme changing meanwhile.
+        property var stamp: undefined
+        property bool stale: false
         stdout: StdioCollector {
             onStreamFinished: {
                 // Rendered for choices since changed: not kept, rendered
                 // again when tried next.
                 if (renderer.look !== root.wornLook)
                     return;
+                // The theme changed while it was rendered (Greptile on
+                // #486): its old colours are not kept; rendered again.
+                if (!Logic.current(root.list, renderer.name, renderer.stamp)) {
+                    renderer.stale = true;
+                    return;
+                }
                 try {
                     const d = JSON.parse(text);
                     const w = Object.assign({}, root.worn);
-                    w[renderer.name] = d;
+                    w[renderer.name] = {
+                        d: d,
+                        stamp: renderer.stamp
+                    };
                     root.worn = w;
                     if (renderer.name === root.wanted)
                         root.wear(d);
@@ -187,7 +212,7 @@ Singleton {
             }
         }
         onExited: {
-            if (root.wanted !== "" && !root.worn[root.wanted] && root.wanted !== renderer.name)
+            if (root.wanted !== "" && !root.worn[root.wanted] && (root.wanted !== renderer.name || renderer.stale))
                 root.render(root.wanted);
         }
     }

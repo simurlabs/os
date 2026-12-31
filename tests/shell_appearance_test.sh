@@ -65,8 +65,8 @@ blk = rs[rs.find("pub const THEMES"):]
 themes_rs = re.findall(r'"([a-z]+)"', blk[:blk.find("];")])
 # ADR 0251: the Themes room holds no list of its own: it reads the
 # backend's, in the backend's order.
-ok("the room's themes are the backend's, in its order", themes_rs and '["simurvan", "theme", "list", "--json"]' in themes_svc
-   and "for name in appearance_panel::THEMES" in rd("crates/simurvan-cli/src/main.rs") and not re.search(r'id: "(night|sunset)", title:', view + room))
+ok("the room's themes are the backend's, in its order", themes_rs and '["simurvan", "theme", "list", "--json", "--watch"]' in themes_svc
+   and "appearance_panel::THEMES" in rd("crates/simurvan-cli/src/theme_list.rs") and not re.search(r'id: "(night|sunset)", title:', view + room))
 
 main = rd("crates/simurvan-cli/src/main.rs")
 sent = set(re.findall(r'(--[a-z-]+)"', ap))

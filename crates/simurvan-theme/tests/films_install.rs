@@ -126,8 +126,17 @@ fn a_film_with_another_ending_or_body_is_refused() {
         let into = tempfile::tempdir().unwrap();
         let dest = into.path().join("bad");
         std::fs::create_dir(&dest).unwrap();
-        let why = install::import(src.path(), &dest).unwrap_err();
+        // Refused by the strict look a copy is checked with...
+        let why = install::check_tree(src.path()).unwrap_err();
         assert!(why.contains(said), "{rel}: {why}");
+        // ...and left out of an install, which goes on (ADR 0398).
+        let l = install::import(src.path(), &dest).unwrap();
+        assert!(!dest.join(rel).exists(), "{rel} was copied");
+        assert!(
+            l.left_out.iter().any(|w| w.contains(said)),
+            "{rel}: {:?}",
+            l.left_out
+        );
     }
 }
 
@@ -248,4 +257,67 @@ fn a_film_folder_that_cannot_be_read_is_said() {
         install::film_files(bare.path()).unwrap(),
         Vec::<PathBuf>::new()
     );
+}
+
+/// ADR 0398 (Saman, 2026-12-31): an install never refuses a theme for what
+/// else its folder holds. Notes, a JPEG preview, a script, a link and a
+/// picture named otherwise are left out and said; the theme's own files
+/// are copied, an executable bit dropped, and nothing is ever run.
+#[test]
+fn an_install_copies_the_theme_and_leaves_out_the_rest() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let src = tempfile::tempdir().unwrap();
+    put(
+        src.path(),
+        "theme.toml",
+        b"name = \"moss\"\n\n[seed]\nbase = \"#141A17\"\ntext = \"#E6EEE8\"\naccent = \"#7FD1A0\"\n",
+    );
+    put(src.path(), "wallpapers/1-moss.jpg", b"jpeg");
+    put(src.path(), "wallpapers/moss-big.jpg", b"jpeg");
+    put(src.path(), "NOTES.md", b"my notes");
+    put(src.path(), "preview.jpg", b"jpeg");
+    put(src.path(), "tools/make.sh", b"#!/bin/sh\necho hi\n");
+    put(src.path(), "README.md", b"words");
+    std::os::unix::fs::symlink("/etc/passwd", src.path().join("LICENSE")).unwrap();
+    // A picture marked executable by the stick it came on.
+    std::fs::set_permissions(
+        src.path().join("wallpapers/1-moss.jpg"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    let into = tempfile::tempdir().unwrap();
+    let dest = into.path().join("moss");
+    std::fs::create_dir(&dest).unwrap();
+    let l = install::import(src.path(), &dest).unwrap();
+    assert_eq!(
+        l.files,
+        [
+            PathBuf::from("README.md"),
+            PathBuf::from("theme.toml"),
+            PathBuf::from("wallpapers/1-moss.jpg"),
+        ]
+    );
+    let said = l.left_out.join("\n");
+    for f in [
+        "NOTES.md",
+        "preview.jpg",
+        "tools/make.sh",
+        "LICENSE",
+        "wallpapers/moss-big.jpg",
+    ] {
+        assert!(said.contains(f), "{f} not said: {said}");
+        assert!(
+            std::fs::symlink_metadata(dest.join(f)).is_err(),
+            "{f} copied"
+        );
+    }
+    let mode = std::fs::metadata(dest.join("wallpapers/1-moss.jpg"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o644);
+    // The theme itself reads, under its folder's name.
+    let t = simurvan_theme::Theme::from_folder(&dest).unwrap();
+    assert_eq!(t.name, "moss");
+    assert_eq!(t.pictures.len(), 1);
 }

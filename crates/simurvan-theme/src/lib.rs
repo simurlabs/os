@@ -969,6 +969,24 @@ pub fn own_names_in(dir: &Path) -> Vec<String> {
     names
 }
 
+/// Folders in `dir` that hold a theme but whose name a theme cannot have
+/// (`Forest Night/`): passed over by [`own_names_in`], said by `theme list`
+/// so the person knows to rename the folder (ADR 0398).
+pub fn misnamed_in(dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter_map(|e| {
+            let n = e.file_name().to_string_lossy().into_owned();
+            (!n.starts_with('.') && is_theme_folder(&e.path()) && !own_name_ok(&n)).then_some(n)
+        })
+        .collect();
+    out.sort();
+    out
+}
+
 /// The most a theme's `colors.toml` or an override file may weigh.
 const MAX_FILE: u64 = 512 * 1024;
 
@@ -1104,30 +1122,56 @@ pub fn read_pictures(folder: &Path) -> Result<Vec<String>, ThemeError> {
     let Ok(rd) = std::fs::read_dir(&dir) else {
         return Ok(Vec::new());
     };
+    // Anything else in wallpapers/ (a picture named otherwise, a link, a
+    // note) is passed over, never the theme refused for it (ADR 0398);
+    // `theme check` says what was passed over ([`passed_over`]).
     let mut found = Vec::new();
     for e in rd.filter_map(Result::ok) {
         let p = e.path();
         let file = e.file_name().to_string_lossy().into_owned();
         let regular = std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file());
-        match safe::picture_file(&file) {
-            Some((n, _)) if regular => found.push((n, file, p.display().to_string())),
-            _ => {
-                return Err(ThemeError::Read {
-                    path: p.display().to_string(),
-                    why: "a picture is a regular file named <n>-<name>.jpg, such as 1-forest.jpg (lowercase letters, digits and dashes)".into(),
-                });
-            }
+        if let Some((n, _)) = safe::picture_file(&file).filter(|_| regular) {
+            found.push((n, file, p.display().to_string()));
         }
     }
     found.sort();
     Ok(found.into_iter().map(|(_, _, p)| p).collect())
 }
 
+/// What a theme folder holds that the theme does not use (ADR 0398), each
+/// with how to make it count: a picture in `wallpapers/` named otherwise
+/// than `<n>-<name>.jpg`, or a link. Said by `theme check`, never a
+/// reason to leave the theme out.
+pub fn passed_over(folder: &Path) -> Vec<String> {
+    let Ok(rd) = std::fs::read_dir(folder.join("wallpapers")) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = rd
+        .filter_map(Result::ok)
+        .filter_map(|e| {
+            let file = e.file_name().to_string_lossy().into_owned();
+            let regular = std::fs::symlink_metadata(e.path()).is_ok_and(|m| m.is_file());
+            match (safe::picture_file(&file), regular) {
+                (Some(_), true) => None,
+                (Some(_), false) => Some(format!(
+                    "wallpapers/{file}: not used, a picture is a file of its own, not a link"
+                )),
+                (None, _) if file.starts_with('.') => None,
+                (None, _) => Some(format!(
+                    "wallpapers/{file}: not used; a picture is named <n>-<name>.jpg, such as 1-forest.jpg (lowercase letters, digits and dashes)"
+                )),
+            }
+        })
+        .collect();
+    out.sort();
+    out
+}
+
 impl Theme {
     /// A theme folder (ADR 0283): `theme.toml` (ADR 0381), else
     /// `theme.json`, else `colors.toml`; its pictures, its `preview.png`
-    /// and its `override/`. The folder's name is the theme's: the `name`
-    /// in its file must be it.
+    /// and its `override/`. The folder's name is the theme's, whatever
+    /// `name` its file says (ADR 0398).
     ///
     /// # Errors
     /// The folder cannot be read, or anything in it is not as it must be.
@@ -1164,13 +1208,10 @@ impl Theme {
             let t = Self::from_toml_str(&text)?;
             (file, t)
         };
-        if t.name != stem {
-            return Err(ThemeError::Name {
-                path: file.display().to_string(),
-                name: t.name,
-                stem,
-            });
-        }
+        // The folder's name is the theme's (ADR 0398): a folder renamed,
+        // or copied under another name, is that theme at once; the
+        // `name` written in its file is not asked to follow.
+        t.name = stem;
         t.pictures = read_pictures(folder)?;
         // A video's films must be in the folder, as its still must be
         // (ADR 0355); a missing one is the manifest's mistake, said.
@@ -1576,16 +1617,30 @@ mod tests {
         assert_eq!(old.dir.as_deref(), Some(dir.as_path()));
         // The folder comes before a file of the same name.
         assert_eq!(own_in(&dir, "both").unwrap().unwrap().name, "both");
-        assert!(matches!(
-            own_in(&dir, "misnamed"),
-            Some(Err(ThemeError::Name { .. }))
-        ));
+        // ADR 0398: a folder's name is its theme's, whatever its file says.
+        assert_eq!(own_in(&dir, "misnamed").unwrap().unwrap().name, "misnamed");
         assert!(own_in(&dir, "empty").is_none());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// ADR 0398: a folder that holds a theme under a name a theme cannot
+    /// have is passed over, and named so it can be renamed.
     #[test]
-    fn a_picture_not_named_as_a_picture_is_refused() {
+    fn a_misnamed_folder_is_passed_over_and_named() {
+        let src = BUILTIN.iter().find(|(n, _)| *n == "night").unwrap().1;
+        let dir = own_dir_with(&[
+            ("Forest Night/colors.toml", &renamed(src, "forest")),
+            ("moss/colors.toml", &renamed(src, "moss")),
+            (".install-1/x/colors.toml", &renamed(src, "x")),
+            ("notes/readme.txt", "not a theme"),
+        ]);
+        assert_eq!(own_names_in(&dir), ["moss"]);
+        assert_eq!(misnamed_in(&dir), ["Forest Night"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_picture_not_named_as_a_picture_is_passed_over_and_said() {
         let src = BUILTIN.iter().find(|(n, _)| *n == "night").unwrap().1;
         for bad in [
             "forest.jpg",
@@ -1598,8 +1653,15 @@ mod tests {
                 ("forest/colors.toml", &renamed(src, "forest")),
                 (&format!("forest/wallpapers/{bad}"), "jpeg"),
             ]);
-            let e = own_in(&dir, "forest").unwrap().unwrap_err().to_string();
-            assert!(e.contains("<n>-<name>.jpg"), "{bad}: {e}");
+            // ADR 0398: the theme is not refused for it; it is passed over,
+            // and `theme check` says how to name it.
+            let t = own_in(&dir, "forest").unwrap().unwrap();
+            assert!(t.pictures.is_empty(), "{bad}: {:?}", t.pictures);
+            let said = passed_over(&dir.join("forest")).join("\n");
+            assert!(
+                said.contains(bad) && said.contains("<n>-<name>.jpg"),
+                "{bad}: {said}"
+            );
             std::fs::remove_dir_all(&dir).unwrap();
         }
     }

@@ -9,8 +9,9 @@
 #     back to the built-in, says why, and leaves the reason in the state file
 #   - `theme new --from-seed` and `--from-image` write a theme.json that
 #     passes its own check (text 7:1, accent 4.5:1)
-#   - `theme install` copies a folder or a git repository after checking it,
-#     and refuses symlinks, files that run code and bad names; `theme
+#   - `theme install` copies a folder or a git repository after checking it
+#     (what is no theme's file is left out and said, ADR 0398),
+#     leaving out symlinks and files that run code, and refuses bad names; `theme
 #     remove` takes only one's own themes
 set -uo pipefail
 
@@ -148,28 +149,44 @@ rm -f "$OWN/dusk.toml"
 mkdir -p "$TMP/src/runs"
 manifest runs Runs >"$TMP/src/runs/theme.json"
 echo 'os.execute("x")' >"$TMP/src/runs/neovim.lua"
+# ADR 0398: never refused for what else it holds; left out, and said.
 out=$("$BIN" theme install "$TMP/src/runs" 2>&1)
-check "a file that runs code is refused" test $? -ne 0
-check "and named" has "$out" "neovim.lua"
-check "nothing was installed" test ! -e "$OWN/runs"
+check "a theme with a file that runs code is installed without it" test $? -eq 0
+check "and the file is named as left out" has "$out" "left out neovim.lua"
+check "the file that runs code was not copied" test ! -e "$OWN/runs/neovim.lua"
+check "the theme was" test -f "$OWN/runs/theme.json"
 mkdir -p "$TMP/src/link"
 manifest link Link >"$TMP/src/link/theme.json"
 ln -s /etc/passwd "$TMP/src/link/preview.png"
 out=$("$BIN" theme install "$TMP/src/link" 2>&1)
-check "a symlink is refused" test $? -ne 0
+check "a theme with a symlink is installed without it" test $? -eq 0
 check "symlink named" has "$out" "symbolic link"
+check "the link was not copied" test ! -e "$OWN/link/preview.png" -a ! -L "$OWN/link/preview.png"
 mkdir -p "$TMP/src/Bad_Name"
 manifest Bad_Name Bad >"$TMP/src/Bad_Name/theme.json"
 check "a bad name is refused" fails "$BIN" theme install "$TMP/src/Bad_Name"
 check "a broken theme is refused" fails "$BIN" theme install "$TMP/src/bad"
+# ADR 0398: installed under its folder's name, as a folder copied in by
+# hand is; a folder named as no theme can be falls back to its file's name.
+mkdir -p "$TMP/src/pines"
+manifest oak Oak >"$TMP/src/pines/theme.json"
+out=$("$BIN" theme install "$TMP/src/pines" 2>&1)
+check "a theme is installed under its folder's name: $out" test -f "$OWN/pines/theme.json"
+check "not under the name its file gives" test ! -e "$OWN/oak"
+check "and listed by it" has "$("$BIN" theme list --json 2>/dev/null)" '"name":"pines"'
+mkdir -p "$TMP/src/My Elms"
+manifest elms Elms >"$TMP/src/My Elms/theme.json"
+out=$("$BIN" theme install "$TMP/src/My Elms" 2>&1)
+check "a folder named as no theme can be: its file's name" test -f "$OWN/elms/theme.json"
+check "and said: $out" has "$out" "installed as elms"
 if command -v git >/dev/null; then
-    mkdir -p "$TMP/repo"
-    manifest willow Willow >"$TMP/repo/theme.json"
-    git -C "$TMP/repo" init -q && git -C "$TMP/repo" add -A &&
-        git -C "$TMP/repo" -c user.name=t -c user.email=t@t commit -qm t
-    out=$("$BIN" theme install "file://$TMP/repo" 2>&1)
+    mkdir -p "$TMP/repos/willow"
+    manifest weeping Willow >"$TMP/repos/willow/theme.json"
+    git -C "$TMP/repos/willow" init -q && git -C "$TMP/repos/willow" add -A &&
+        git -C "$TMP/repos/willow" -c user.name=t -c user.email=t@t commit -qm t
+    out=$("$BIN" theme install "file://$TMP/repos/willow/" 2>&1)
     check "install from git" test $? -eq 0
-    check "git theme installed" test -f "$OWN/willow/theme.json"
+    check "git theme installed under the repository's name" test -f "$OWN/willow/theme.json"
     check "no .git came along" test ! -e "$OWN/willow/.git"
 fi
 

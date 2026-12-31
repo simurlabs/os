@@ -1,5 +1,10 @@
 # Themes: make your own, and share it
 
+Drop a folder in `~/.config/simurvan/themes/` and it's in the switcher.
+Nothing to install, no command to run: copy it in with your file manager
+or `cp -r`, press `SUPER+SHIFT+T`, and it is there. Rename the folder and
+the theme is renamed; delete it and it is gone. (ADR 0398.)
+
 A Simurvan theme is a folder. One small file of colours in it,
 `theme.toml`, colours the shell, the windows' frames, the lock screen,
 the terminal, the editor and the other apps. Its pictures sit beside it.
@@ -121,9 +126,16 @@ forest/
   override/            optional: whole files for a few apps (see below)
 ```
 
-- **The name.** The folder's name is the theme's, and `name` in
-  `colors.toml` is the same: a lowercase letter, then lowercase letters,
-  digits and dashes, at most 32, and not the name of a built-in theme.
+- **The name.** The folder's name is the theme's: a lowercase letter,
+  then lowercase letters, digits and dashes, at most 32. A folder named
+  otherwise (`Forest Night/`) is passed over, and `simurvan theme list`
+  says to rename it. `name` in the file need not match; the folder wins,
+  so a renamed folder is the renamed theme at once. A built-in theme's
+  name makes yours worn over the built-in.
+- **Anything else** in the folder (notes, a JPEG preview, scripts, the
+  sources of your pictures) is simply not used. A picture in
+  `wallpapers/` named otherwise than below is not used either, and
+  `simurvan theme check` says how to name it.
 - **Pictures** are `.jpg` files named `<number>-<name>.jpg` (lowercase
   letters, digits and dashes after the number). The lowest number is the
   theme's own picture, on the desktop and under the lock screen when you
@@ -344,14 +356,19 @@ checks yours as it is.
 
 - `simurvan theme new forest --from-seed '#B5446E'` (or `--from-image
   picture.jpg`, `--variant light`) writes a checked `theme.json`.
-- `simurvan theme install <folder>` or `simurvan theme install
-  https://example.org/you/forest.git` copies a theme after checking every
-  file: only `theme.toml`, `theme.json`, `colors.toml`, `preview.png`, `README.md`,
+- You need no install: a folder in `~/.config/simurvan/themes/` is a
+  theme. `simurvan theme install <folder>` or `simurvan theme install
+  https://example.org/you/forest.git` is a plain copy into that folder,
+  for a theme you fetch: it copies the files a theme is made of
+  (`theme.toml`, `theme.json`, `colors.toml`, `preview.png`, `README.md`,
   `LICENSE`, `wallpapers/<n>-<name>.jpg`, `override/` data files and its
-  films (`intro.*`, `loop.*`, `backgrounds/intros|loops/<stem>.*`, any the
-  manifest names: `.mp4`, `.webm` or `.mkv`, really that kind of file, at
-  most 128 MiB each); no links, nothing executable, nothing that runs
-  code. Nothing in it is run. `simurvan theme new <name> --from <theme>`
+  films: `intro.*`, `loop.*`, `backgrounds/intros|loops/<stem>.*`, any the
+  manifest names, `.mp4`, `.webm` or `.mkv`, really that kind of file, at
+  most 128 MiB each) and leaves out everything else, saying what: a
+  link, a script, notes. It never refuses a theme for what else its folder
+  holds. The theme takes its folder's name (a repository's own name for
+  a git URL), as a folder copied in does. Copies are written without an
+  executable bit, and nothing in a theme is ever run. `simurvan theme new <name> --from <theme>`
   carries its films the same way.
 - `simurvan theme set forest` wears it now; `simurvan theme remove forest`
   removes it (built-in themes stay).

@@ -269,12 +269,18 @@ fn colors_toml_themes_keep_working_beside_manifests() {
     assert_eq!(r.theme.display_name, "Dusk Two");
 }
 
+/// ADR 0398: the folder's name is the theme's, whatever its file says, so
+/// a folder renamed or copied under another name is that theme at once.
 #[test]
-fn a_manifest_named_otherwise_than_its_folder_is_refused() {
+fn a_manifest_named_otherwise_than_its_folder_takes_the_folders_name() {
     let own = tempfile::tempdir().unwrap();
     write(own.path(), "forest/theme.json", &named("other", "Other"));
-    let r = simurvan_theme::resolve_in(Some(own.path()), "forest").unwrap();
-    assert!(r.is_err());
+    let r = simurvan_theme::resolve_in(Some(own.path()), "forest")
+        .unwrap()
+        .unwrap();
+    assert_eq!(r.theme.name, "forest");
+    assert_eq!(r.theme.display_name, "Other");
+    assert!(simurvan_theme::resolve_in(Some(own.path()), "other").is_none());
 }
 
 fn lcg(state: &mut u64) -> u8 {
@@ -559,7 +565,9 @@ fn an_import_copies_only_what_it_checked_and_checks_the_copy() {
     let into = tempfile::tempdir().unwrap();
     let dest = into.path().join("calm");
     std::fs::create_dir(&dest).unwrap();
-    let files = simurvan_theme::install::import(src.path(), &dest).unwrap();
+    let files = simurvan_theme::install::import(src.path(), &dest)
+        .unwrap()
+        .files;
     assert_eq!(
         files,
         simurvan_theme::install::check_tree(&dest).unwrap(),
@@ -583,15 +591,23 @@ fn an_import_copies_only_what_it_checked_and_checks_the_copy() {
     .unwrap();
     let dest = into.path().join("big");
     std::fs::create_dir(&dest).unwrap();
-    let why = simurvan_theme::install::import(big.path(), &dest).unwrap_err();
-    assert!(why.contains("README.md"), "{why}");
+    // ADR 0398: a file over its size is left out, and said; the theme
+    // is installed without it.
+    let l = simurvan_theme::install::import(big.path(), &dest).unwrap();
+    assert!(!dest.join("README.md").exists());
+    assert!(l.left_out.iter().any(|w| w.contains("README.md")), "{l:?}");
     // A link is refused, never followed.
     let link = tempfile::tempdir().unwrap();
     write(link.path(), "theme.json", &named("link", "Link"));
     std::os::unix::fs::symlink("/etc/passwd", link.path().join("README.md")).unwrap();
     let dest = into.path().join("link");
     std::fs::create_dir(&dest).unwrap();
-    assert!(simurvan_theme::install::import(link.path(), &dest).is_err());
+    let l = simurvan_theme::install::import(link.path(), &dest).unwrap();
+    assert!(std::fs::symlink_metadata(dest.join("README.md")).is_err());
+    assert!(
+        l.left_out.iter().any(|w| w.contains("symbolic link")),
+        "{l:?}"
+    );
 }
 
 /// review on #414: where a person's own theme is, as one answer that
