@@ -71,14 +71,27 @@ elif [[ ${SIMURVAN_REQUIRE_QSB:-0} == 1 ]]; then
     die "qsb not found (qt6-shadertools): the moving wallpapers' shaders cannot be built"
 fi
 install -d -- "$share/themes" "$share/nvim/themes"
-# Built-in themes with a theme.json (ADR 0355) first, so the theme files
-# rendered below read this package's copy, never one installed on the
-# build machine.
-for j in "$ROOT"/themes/*/theme.json; do
-    [[ -e $j ]] || continue
-    t=${j%/theme.json}
+# Each built-in theme is one folder laid out as one's own (ADR 0400):
+# themes/<name>/ installed whole as /usr/share/simurvan/themes/<name>/
+# (theme.toml, wallpapers/, its films, override/, preview.png), every
+# file 644 (a theme is data, never run), before the theme files below are
+# rendered, so they read this package's copy, never one installed on the
+# build machine. For one release the old picture paths,
+# /usr/share/simurvan/wallpapers/<stem>.jpg, are links into the folders,
+# for a picture chosen (or a theme written) with its old path.
+install -d -- "$share/wallpapers"
+for d in "$ROOT"/themes/*/; do
+    t=${d%/}
     t=${t##*/}
-    install -Dm644 -- "$j" "$share/themes/$t/theme.json"
+    while IFS= read -r -d '' f; do
+        f=${f#./}
+        install -Dm644 -- "$d$f" "$share/themes/$t/$f"
+    done < <(cd -- "$d" && find . -type f -print0)
+    for f in "$share/themes/$t"/wallpapers/*.jpg; do
+        [[ -e $f ]] || continue
+        b=${f##*/}
+        ln -sfn -- "../themes/$t/wallpapers/$b" "$share/wallpapers/${b#*-}"
+    done
 done
 export SIMURVAN_SHARE_THEMES=$share/themes
 for t in night porcelain lapis soar calm sunrise lagoon valley dawn sunset; do
@@ -94,24 +107,6 @@ for t in night porcelain lapis soar calm sunrise lagoon valley dawn sunset; do
     for a in gtk4:gtk-4.css gtk3:gtk-3.css btop:simurvan.theme bat:simurvan.tmTheme fzf:fzf-theme lazygit:lazygit-theme.yml mpv:simurvan-theme.conf \
         imv:imv-config lazydocker:lazydocker.yml zed:zed.json qt:qt6ct.conf qutebrowser:qutebrowser.py; do
         "$BIN" theme render "${a%%:*}" --theme "$t" --output "$share/themes/apps/$t/${a#*:}"
-    done
-done
-# Each theme's folder (ADR 0283): its colors.toml (and preview.png, when
-# it has one) in /usr/share/simurvan/themes/<name>/; its pictures,
-# themes/<name>/wallpapers/<n>-<stem>.jpg, where they have always been,
-# /usr/share/simurvan/wallpapers/<stem>.jpg, which is the path theme.json
-# gives the shell and the lock screen (ADR 0231).
-for d in "$ROOT"/themes/*/; do
-    t=${d%/}
-    t=${t##*/}
-    install -Dm644 -- "$d/colors.toml" "$share/themes/$t/colors.toml"
-    if [[ -f $d/preview.png ]]; then
-        install -Dm644 -- "$d/preview.png" "$share/themes/$t/preview.png"
-    fi
-    for f in "$d"wallpapers/*.jpg; do
-        [[ -e $f ]] || continue
-        b=${f##*/}
-        install -Dm644 -- "$f" "$share/wallpapers/${b#*-}"
     done
 done
 install -Dm644 -- "$ROOT/docs/KEYBINDINGS.md" "$DEST/usr/share/doc/simurvan/KEYBINDINGS.md"

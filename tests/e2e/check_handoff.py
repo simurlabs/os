@@ -179,11 +179,17 @@ def _hex(text):
 
 
 def _default_theme_file():
+    """The default theme's file in its folder (ADR 0400): theme.toml, else
+    the colors.toml a theme of before still has."""
     with open(os.path.join(ROOT, "config", "system.example.toml"), encoding="utf-8") as f:
         for line in f:
             if line.startswith("theme") and "=" in line:
                 theme = line.split("=", 1)[1].split("#")[0].strip().strip('"')
-                return os.path.join(ROOT, "themes", theme, "colors.toml")
+                folder = os.path.join(ROOT, "themes", theme)
+                for name in ("theme.toml", "colors.toml"):
+                    if os.path.isfile(os.path.join(folder, name)):
+                        return os.path.join(folder, name)
+                return None
     return None
 
 
@@ -200,13 +206,13 @@ def desktop_picture():
     if os.environ.get("HANDOFF_DESKTOP_BASE"):
         return False
     # ADR 0283: a theme's picture is the first in its folder's wallpapers/,
-    # else one its colors.toml names.
+    # else one its theme file names.
     try:
-        colors = _default_theme_file()
-        pictures = os.path.join(os.path.dirname(colors), "wallpapers")
+        path = _default_theme_file()
+        pictures = os.path.join(os.path.dirname(path), "wallpapers")
         if os.path.isdir(pictures) and any(n.endswith(".jpg") for n in os.listdir(pictures)):
             return True
-        with open(colors, encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             return any(re.match(r'\s*wallpaper\s*=\s*"[^"]+"', line) for line in f)
     except (OSError, TypeError):
         return False
@@ -217,14 +223,8 @@ def desktop_base():
     env = os.environ.get("HANDOFF_DESKTOP_BASE")
     if env:
         return _hex(env)
-    theme = None
     try:
-        with open(os.path.join(ROOT, "config", "system.example.toml"), encoding="utf-8") as f:
-            for line in f:
-                if line.startswith("theme") and "=" in line:
-                    theme = line.split("=", 1)[1].split("#")[0].strip().strip('"')
-                    break
-        with open(os.path.join(ROOT, "themes", theme, "colors.toml"), encoding="utf-8") as f:
+        with open(_default_theme_file(), encoding="utf-8") as f:
             for line in f:
                 found = re.match(r'\s*base\s*=\s*"(#[0-9A-Fa-f]{6})"', line)
                 if found:

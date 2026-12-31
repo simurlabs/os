@@ -830,7 +830,7 @@ mod tests {
             .1
             .replace("name = \"night\"", "name = \"calm\"");
         std::fs::create_dir_all(src.join("wallpapers")).unwrap();
-        std::fs::write(src.join("colors.toml"), night).unwrap();
+        std::fs::write(src.join("theme.toml"), night).unwrap();
         let pic = src.join("wallpapers/1-calm.jpg");
         image::RgbImage::from_pixel(40, 20, image::Rgb([200, 10, 10]))
             .save_with_format(&pic, image::ImageFormat::Jpeg)
@@ -866,15 +866,8 @@ mod tests {
             .1
             .replace("name = \"night\"", "name = \"calm\"");
         std::fs::create_dir_all(src.join("wallpapers")).unwrap();
-        std::fs::write(src.join("colors.toml"), night).unwrap();
-        // Drawn by night's shader.
-        let manifest = background::BUILTIN_MANIFESTS
-            .iter()
-            .find(|(n, _)| *n == "night")
-            .unwrap()
-            .1
-            .replace("\"name\": \"night\"", "\"name\": \"calm\"");
-        std::fs::write(src.join("theme.json"), manifest).unwrap();
+        // Drawn by night's shader, named in its theme.toml's [background].
+        std::fs::write(src.join("theme.toml"), night).unwrap();
         image::RgbImage::from_pixel(40, 20, image::Rgb([200, 10, 10]))
             .save_with_format(src.join("wallpapers/1-calm.jpg"), image::ImageFormat::Jpeg)
             .unwrap();
@@ -918,7 +911,7 @@ mod tests {
             .1
             .replace("name = \"night\"", "name = \"calm\"");
         std::fs::create_dir_all(src.join("wallpapers")).unwrap();
-        std::fs::write(src.join("colors.toml"), night).unwrap();
+        std::fs::write(src.join("theme.toml"), night).unwrap();
         let pic = src.join("wallpapers/1-calm.jpg");
         image::RgbImage::from_pixel(1280, 720, image::Rgb([200, 10, 10]))
             .save_with_format(&pic, image::ImageFormat::Jpeg)

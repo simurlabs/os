@@ -1,0 +1,56 @@
+# Night — Simurvan night theme.
+# The login's night carried onto the desktop: ink-blue night, saffron
+# light, parchment text, clay for what cannot be undone, firuze for the
+# second voice. Square: no corner is rounded.
+# theme.toml, schema 1 (docs/THEME-SPEC.md).
+
+schema = 1
+name = "night"
+display_name = "Night"
+description = "Night, saffron"
+author = "Simurvan"
+version = "1.0.0"
+variant = "dark"
+
+[colors]
+base        = "#14171D"
+surface     = "#1A1D24"
+raised      = "#222630"
+border      = "#323745"
+text        = "#ECE6D8"
+subtext     = "#C2BCAE"
+muted       = "#9A9588"
+accent      = "#D9B66C"
+accent_soft = "#3A3324"
+turquoise   = "#5FC4B8"
+success     = "#7CCB8E"
+warning     = "#E8B35A"
+danger      = "#EC9A79"
+
+[terminal]
+ansi = [
+    "#222630", "#EC9A79", "#7CCB8E", "#D9B66C", "#8FB0E8", "#D3A2D6", "#5FC4B8", "#C2BCAE",
+    "#9A9588", "#F0A688", "#9BDDAA", "#F0D79C", "#AFC6F0", "#E4BFE6", "#86D9CE", "#ECE6D8",
+]
+
+[background]
+kind = "shader"
+shader = "abrisham-silk"
+period = 40.0
+still_at = 16.0
+
+[background.params]
+glow = 0.5
+ribbons = 4.0
+speed = 1.0
+
+[background.intro]
+style = "unfurl"
+seconds = 2.4
+
+[motion]
+fps = 15
+scale = 0.5
+battery_fps = 5
+battery_scale = 0.3333333333333333
+still_below_percent = 20

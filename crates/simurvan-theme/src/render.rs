@@ -745,7 +745,7 @@ mod tests {
         let soar = crate::builtin("soar").expect("exists").expect("parses");
         let j = render(&soar, Target::Quickshell);
         assert!(
-            j.contains("\"wallpaper\": \"/usr/share/simurvan/wallpapers/soar.jpg\","),
+            j.contains("\"wallpaper\": \"/usr/share/simurvan/themes/soar/wallpapers/1-soar.jpg\","),
             "{j}"
         );
         let night = crate::builtin("night").expect("exists").expect("parses");
@@ -787,18 +787,20 @@ mod tests {
             assert!(r.contains("border_size = 2,"), "{}: {r}", th.name);
             assert_eq!(th.shape.radius_window, 0, "{}: shell corners", th.name);
         }
-        let src = crate::BUILTIN[0]
-            .1
-            .replace("radius_window = 0", "radius_window = 12");
+        // The shell's corner knob does not round the windows (a built-in
+        // theme.toml names no [shape]: Simurvan's own, ADR 0400).
+        let src = format!("{}\n[shape]\nradius_window = 12\n", crate::BUILTIN[0].1);
         let th = Theme::from_toml_str(&src).expect("parses");
+        assert_eq!(th.shape.radius_window, 12);
         assert!(render(&th, Target::Hyprland).contains("rounding = 0,"));
     }
 
     #[test]
     fn window_knobs_are_their_own() {
-        let src = crate::BUILTIN[0]
-            .1
-            .replace("[shape]", "[shape]\nwindow_rounding = 6\nwindow_border = 3");
+        let src = format!(
+            "{}\n[shape]\nwindow_rounding = 6\nwindow_border = 3\n",
+            crate::BUILTIN[0].1
+        );
         let th = Theme::from_toml_str(&src).expect("parses");
         let r = render(&th, Target::Hyprland);
         assert!(

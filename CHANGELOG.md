@@ -9,6 +9,12 @@ versioning: [SemVer](https://semver.org).
 - Switching to a theme with a large picture is as fast as switching to any other: the lock screen's copy of the picture is made just after the switch, in the background, instead of before it (a 4K picture had held the switch for a moment), and the lock screen uses it as soon as it is made.
 - A theme's film no longer flashes black as it starts: its picture stays until the film's first frame is ready.
 
+### Changed (the built-in themes are folders like yours; ADR 0400)
+- Each built-in theme is one folder, laid out as a theme of your own and installed whole in `/usr/share/simurvan/themes/<name>/`: its `theme.toml`, its pictures and its films together. Copy one into `~/.config/simurvan/themes/` and it is yours to change, at once.
+- The built-in pictures now live in their theme's folder. Their old place, `/usr/share/simurvan/wallpapers/`, still works for this release, so a picture you chose before keeps showing.
+- The Appearance page offers the pictures of your own themes as well as the built-in ones.
+- `simurvan theme new --from <built-in>` writes `theme.toml`.
+
 ### Changed (a theme is just a folder; ADR 0398)
 - Drop a folder in `~/.config/simurvan/themes/` and it's in the switcher: copy it in with the file manager or `cp -r` and it shows in the Themes room at once, even while the room is open, with no command to run. Rename the folder and the theme is renamed; delete it and it is gone. A folder still being copied shows once its `theme.toml` is complete. The switcher keeps following the themes folder even when the folder itself is deleted and made again.
 - The folder's name is the theme's name, whatever `name` its file says, so a renamed folder no longer breaks the theme.

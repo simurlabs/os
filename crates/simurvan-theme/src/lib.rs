@@ -31,30 +31,35 @@ pub mod spec;
 use render::Target;
 
 /// Themes shipped with Simurvan, embedded at build time: each one's
-/// `themes/<name>/colors.toml`.
+/// `themes/<name>/theme.toml` (ADR 0400). Each built-in theme is a folder
+/// laid out as one's own is (`theme.toml`, `wallpapers/`, its films and
+/// `override/`), installed whole as `/usr/share/simurvan/themes/<name>/`;
+/// the copy embedded here is what is worn when that folder cannot be
+/// read, so a broken install never costs the desktop its colours.
 pub const BUILTIN: [(&str, &str); 10] = [
-    ("calm", include_str!("../../../themes/calm/colors.toml")),
-    ("valley", include_str!("../../../themes/valley/colors.toml")),
+    ("calm", include_str!("../../../themes/calm/theme.toml")),
+    ("valley", include_str!("../../../themes/valley/theme.toml")),
     (
         "porcelain",
-        include_str!("../../../themes/porcelain/colors.toml"),
+        include_str!("../../../themes/porcelain/theme.toml"),
     ),
     (
         "sunrise",
-        include_str!("../../../themes/sunrise/colors.toml"),
+        include_str!("../../../themes/sunrise/theme.toml"),
     ),
-    ("lapis", include_str!("../../../themes/lapis/colors.toml")),
-    ("soar", include_str!("../../../themes/soar/colors.toml")),
-    ("dawn", include_str!("../../../themes/dawn/colors.toml")),
-    ("night", include_str!("../../../themes/night/colors.toml")),
-    ("sunset", include_str!("../../../themes/sunset/colors.toml")),
-    ("lagoon", include_str!("../../../themes/lagoon/colors.toml")),
+    ("lapis", include_str!("../../../themes/lapis/theme.toml")),
+    ("soar", include_str!("../../../themes/soar/theme.toml")),
+    ("dawn", include_str!("../../../themes/dawn/theme.toml")),
+    ("night", include_str!("../../../themes/night/theme.toml")),
+    ("sunset", include_str!("../../../themes/sunset/theme.toml")),
+    ("lagoon", include_str!("../../../themes/lagoon/theme.toml")),
 ];
 
 /// The pictures in each built-in theme's `wallpapers/`, in their order
-/// (ADR 0283); a test holds this to the folders. The package installs each
-/// as `/usr/share/simurvan/wallpapers/<stem>.jpg`, where they have always
-/// been, so the path the shell and the lock screen are given is the same.
+/// (ADR 0283); a test holds this to the folders. The package installs
+/// them in the theme's own folder,
+/// `/usr/share/simurvan/themes/<name>/wallpapers/<n>-<stem>.jpg`
+/// (ADR 0400), the path the shell and the lock screen are given.
 pub const BUILTIN_PICTURES: [(&str, &[&str]); 10] = [
     ("calm", &["1-calm.jpg"]),
     ("valley", &["1-valley.jpg"]),
@@ -367,7 +372,7 @@ impl TryFrom<RawTheme> for Theme {
             && !safe::wallpaper_key_ok(w)
         {
             return Err(format!(
-                "wallpaper `{}` must be a plain .jpg file name, beside the theme's file or in {WALLPAPER_DIR}",
+                "wallpaper `{}` must be a plain .jpg file name, beside the theme's file or a built-in theme's picture (such as valley.jpg)",
                 w.escape_debug()
             ));
         }
@@ -700,8 +705,25 @@ pub(crate) fn settle(
     }
 }
 
-/// Where the themes' pictures are installed.
+/// Where the built-in themes' pictures were installed before each theme
+/// was one folder (ADR 0400). The package keeps a link there to each
+/// picture for one release, for a choice saved with its old path; a
+/// theme's `wallpaper = "<stem>.jpg"` finds the built-in picture of that
+/// name in its theme's folder ([`builtin_picture`]).
 pub const WALLPAPER_DIR: &str = "/usr/share/simurvan/wallpapers";
+
+/// The built-in picture `<stem>.jpg` (`valley.jpg`), as installed in its
+/// theme's folder (ADR 0400); `None` when no built-in theme has it.
+pub fn builtin_picture(file: &str) -> Option<String> {
+    let stem = file.strip_suffix(".jpg")?;
+    BUILTIN_PICTURES.iter().find_map(|(theme, files)| {
+        files.iter().find_map(|f| {
+            safe::picture_file(f)
+                .filter(|(_, s)| *s == stem)
+                .map(|_| format!("{}/{theme}/wallpapers/{f}", background::SHARE_THEMES))
+        })
+    })
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum ThemeError {
@@ -729,11 +751,22 @@ pub struct Issue {
 }
 
 impl Theme {
-    /// Parse a theme file.
+    /// Parse a theme file: a `theme.toml` (one that says its `schema`), or
+    /// a `colors.toml` from before.
     ///
     /// # Errors
     /// Fails on malformed TOML, unknown keys or bad colors.
     pub fn from_toml_str(s: &str) -> Result<Self, ThemeError> {
+        // One reader for both (ADR 0400): a file that says its `schema` is
+        // a theme.toml and is read as one ([`spec::parse`]), wherever it
+        // is; any other is a colors.toml from before.
+        let table: toml::Table = toml::from_str(s).map_err(|e| ThemeError::Parse(Box::new(e)))?;
+        if table.contains_key("schema") {
+            return spec::parse(s).map_err(|why| ThemeError::Read {
+                path: THEME_FILE.into(),
+                why,
+            });
+        }
         toml::from_str(s).map_err(|e| ThemeError::Parse(Box::new(e)))
     }
 
@@ -928,8 +961,8 @@ pub fn builtin(name: &str) -> Option<Result<Theme, ThemeError>> {
             .map(|(_, files)| {
                 files
                     .iter()
-                    .filter_map(|f| safe::picture_file(f))
-                    .map(|(_, stem)| format!("{WALLPAPER_DIR}/{stem}.jpg"))
+                    .filter(|f| safe::picture_file(f).is_some())
+                    .map(|f| format!("{}/{n}/wallpapers/{f}", background::SHARE_THEMES))
                     .collect()
             })
             .unwrap_or_default();
@@ -1508,7 +1541,7 @@ impl Theme {
                 return Some(beside.display().to_string());
             }
         }
-        Some(format!("{WALLPAPER_DIR}/{w}"))
+        Some(builtin_picture(w).unwrap_or_else(|| format!("{WALLPAPER_DIR}/{w}")))
     }
 
     /// The theme's picture as the shell and the lock screen are given it:
@@ -1638,14 +1671,15 @@ mod tests {
         );
         std::fs::write(dir.join("mine.toml"), with("valley.jpg")).unwrap();
         let t = own_in(&dir, "mine").unwrap().unwrap();
+        // ADR 0400: a built-in picture's name is found in its theme's folder.
         assert_eq!(
             t.wallpaper_path().unwrap(),
-            format!("{WALLPAPER_DIR}/valley.jpg")
+            "/usr/share/simurvan/themes/valley/wallpapers/1-valley.jpg"
         );
         let b = builtin("sunset").unwrap().unwrap();
         assert_eq!(
             b.wallpaper_path().unwrap(),
-            format!("{WALLPAPER_DIR}/sunset.jpg")
+            "/usr/share/simurvan/themes/sunset/wallpapers/1-sunset.jpg"
         );
         assert_eq!(builtin("night").unwrap().unwrap().wallpaper_path(), None);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1896,14 +1930,22 @@ mod tests {
                 raw.get("terminal").and_then(|t| t.get("ansi")).is_some(),
                 "{n}: its 16 terminal colours"
             );
+            // ADR 0400: a built-in theme's folder is laid out as one's own:
+            // theme.toml and the folders a theme keeps its files in, one
+            // file for its colours, nothing scattered beside it.
             for e in std::fs::read_dir(&folder).unwrap().filter_map(Result::ok) {
                 let f = e.file_name().to_string_lossy().into_owned();
-                // theme.json only for a built-in that has one embedded
-                // (ADR 0355), so the installed and built-in copies agree.
-                let manifest = f == manifest::MANIFEST_FILE
-                    && background::BUILTIN_MANIFESTS.iter().any(|(b, _)| *b == n);
                 assert!(
-                    manifest || ["colors.toml", "wallpapers", "preview.png"].contains(&f.as_str()),
+                    [
+                        THEME_FILE,
+                        "wallpapers",
+                        "backgrounds",
+                        "override",
+                        "preview.png"
+                    ]
+                    .contains(&f.as_str())
+                        || f.starts_with("intro.")
+                        || f.starts_with("loop."),
                     "themes/{n}/{f} is not part of a theme"
                 );
             }

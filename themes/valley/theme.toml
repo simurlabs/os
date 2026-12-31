@@ -1,5 +1,7 @@
 # Valley — a sapphire Simurgh over a green valley under a high blue sky. Night-blue, cornflower, meadow green.
+# theme.toml, schema 1 (docs/THEME-SPEC.md).
 
+schema = 1
 name = "valley"
 display_name = "Valley"
 description = "Night-blue, meadow"
@@ -20,15 +22,7 @@ success     = "#A7D27A"
 warning     = "#EDCB74"
 danger      = "#EF9A90"
 
-[shape]
-radius_window = 0
-radius_control = 0
-border_width = 1
-shadow = "deep"
-
 [terminal]
-# ANSI 0-15 (black, red, green, yellow, blue, magenta, cyan, white, then
-# bright). Colors 1-6 and 8-14 are tested for 4.5:1 on every background.
 ansi = [
     "#1D273C", "#EF9A90", "#A7D27A", "#EDCB74", "#7FB3F0", "#C7A6E8", "#63C7B4", "#C4CBD8",
     "#9AA4B6", "#F4AEA6", "#BBDF95", "#F3DA9A", "#A2C8F5", "#D8C0F0", "#86D6C6", "#EEF1F6",

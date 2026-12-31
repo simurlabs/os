@@ -198,7 +198,7 @@ check "a built-in cannot be removed" fails "$BIN" theme remove night
 # single stray.toml is the theme when the stray/ folder beside it holds no
 # theme file, so the folder (and what is in it) stays.
 "$BIN" theme new stray-src --from night >/dev/null 2>&1
-sed 's/^name = "stray-src"$/name = "stray"/' "$OWN/stray-src/colors.toml" >"$OWN/stray.toml"
+sed 's/^name = "stray-src"$/name = "stray"/' "$OWN/stray-src/theme.toml" >"$OWN/stray.toml"
 rm -rf "$OWN/stray-src"
 mkdir -p "$OWN/stray" && echo keep >"$OWN/stray/notes.txt"
 check "the single file is the theme lookup finds" "$BIN" theme check stray

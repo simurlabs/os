@@ -107,7 +107,11 @@ fn built_in_looks_are_saman_s_mapping() {
         ("porcelain", "chini-tiles", 0.75, 15),
         ("night", "abrisham-silk", 0.5, 15),
     ];
-    assert_eq!(background::BUILTIN_MANIFESTS.len(), want.len());
+    let moving = simurvan_theme::BUILTIN
+        .iter()
+        .filter(|(n, _)| background::builtin_manifest_in(None, n).is_some())
+        .count();
+    assert_eq!(moving, want.len());
     for (name, shader, scale, fps) in want {
         let m = background::builtin_manifest_in(None, name).expect(name);
         assert_eq!(m.name, name);
@@ -130,7 +134,7 @@ fn built_in_looks_are_saman_s_mapping() {
         assert_eq!(
             serde_json::to_value(&builtin.colors).unwrap(),
             serde_json::to_value(&grown.colors).unwrap(),
-            "themes/{name}/theme.json colours must equal colors.toml"
+            "themes/{name}/theme.toml: [background]'s theme is the same theme"
         );
         assert_eq!(builtin.variant, grown.variant, "{name}");
         // The plan the shell gets for the built-in.
@@ -147,7 +151,20 @@ fn built_in_looks_are_saman_s_mapping() {
 #[test]
 fn installed_manifest_first_embedded_as_fallback() {
     let share = tempfile::tempdir().unwrap();
-    let night = background::BUILTIN_MANIFESTS[0].1;
+    // ADR 0400: the installed folder's theme.toml first.
+    let toml = simurvan_theme::BUILTIN
+        .iter()
+        .find(|(n, _)| *n == "night")
+        .unwrap()
+        .1
+        .replace("fps = 15", "fps = 12");
+    std::fs::create_dir_all(share.path().join("night")).unwrap();
+    std::fs::write(share.path().join("night/theme.toml"), &toml).unwrap();
+    let m = background::builtin_manifest_in(Some(share.path()), "night").unwrap();
+    assert_eq!(m.motion.fps, 12, "the installed theme.toml is read");
+    std::fs::remove_file(share.path().join("night/theme.toml")).unwrap();
+    // For one release, a theme.json installed before (ADR 0355).
+    let night = NIGHT_JSON;
     let slower = night.replace("\"fps\": 15", "\"fps\": 10");
     std::fs::create_dir_all(share.path().join("night")).unwrap();
     std::fs::write(share.path().join("night/theme.json"), &slower).unwrap();
@@ -164,8 +181,11 @@ fn installed_manifest_first_embedded_as_fallback() {
     assert!(background::builtin_manifest_in(Some(share.path()), "sunset").is_none());
 }
 
+/// Night's theme.json as it was installed before ADR 0400.
+const NIGHT_JSON: &str = include_str!("fixtures/night.theme.json");
+
 fn video_manifest(bg: &str) -> String {
-    let night = background::BUILTIN_MANIFESTS[0].1;
+    let night = NIGHT_JSON;
     let mut v: Value = serde_json::from_str(night).unwrap();
     v["name"] = Value::from("mine");
     v["background"] = serde_json::from_str(bg).unwrap();

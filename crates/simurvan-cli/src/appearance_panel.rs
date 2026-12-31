@@ -396,41 +396,57 @@ pub fn configured() -> Option<(String, Choice)> {
 }
 
 /// Pictures to offer as wallpaper: ~/Pictures/Wallpapers, then ~/Pictures,
-/// then the system's; at most 24.
+/// then every theme's own pictures, read from its folder (ADR 0400): one's
+/// own themes' (`~/.config/simurvan/themes/<name>/wallpapers/`), then the
+/// built-in ones' (`/usr/share/simurvan/themes/<name>/wallpapers/`); at
+/// most 24. Only names are read here, never a picture: the page decodes
+/// the one it shows, at its size.
 pub fn pictures() -> Vec<String> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    if let Some(h) = &home {
-        dirs.push(h.join("Pictures/Wallpapers"));
-        dirs.push(h.join("Pictures"));
-    }
-    dirs.push(PathBuf::from("/usr/share/simurvan/wallpapers"));
-    let mut out = Vec::new();
-    for d in dirs {
-        let Ok(rd) = std::fs::read_dir(&d) else {
-            continue;
-        };
-        let mut found: Vec<String> = rd
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter(|p| {
-                p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-                    matches!(
-                        e.to_ascii_lowercase().as_str(),
-                        "png" | "jpg" | "jpeg" | "webp"
-                    )
-                })
-            })
-            .map(|p| p.to_string_lossy().into_owned())
-            .collect();
-        found.sort();
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |found: Vec<String>| {
         for f in found {
             if out.len() < 24 && !out.contains(&f) {
                 out.push(f);
             }
         }
+    };
+    if let Some(h) = std::env::var_os("HOME").map(PathBuf::from) {
+        for d in [h.join("Pictures/Wallpapers"), h.join("Pictures")] {
+            add(pictures_in(&d));
+        }
+    }
+    if let Some(own) = simurvan_theme::own_dir() {
+        for name in simurvan_theme::own_names_in(&own) {
+            add(simurvan_theme::read_pictures(&own.join(&name)).unwrap_or_default());
+        }
+    }
+    let share = simurvan_theme::background::share_themes();
+    for name in THEMES {
+        add(simurvan_theme::read_pictures(&share.join(name)).unwrap_or_default());
     }
     out
+}
+
+/// The pictures in `dir` (PNG, JPEG, WebP), by name.
+fn pictures_in(dir: &Path) -> Vec<String> {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut found: Vec<String> = rd
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+                matches!(
+                    e.to_ascii_lowercase().as_str(),
+                    "png" | "jpg" | "jpeg" | "webp"
+                )
+            })
+        })
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    found.sort();
+    found
 }
 
 #[derive(Serialize)]

@@ -2325,13 +2325,14 @@ fn own_theme_text(
     let shown = shown_name(name, title);
     let quote = toml_quote;
     let words = quote(&format!("My own, from {}", base.display_name));
-    // A built-in theme's picture comes along by its name among the
-    // installed pictures (ADR 0283), as its folder is not copied.
+    // A built-in theme's picture comes along by its name (`sunset.jpg`),
+    // found in its theme's installed folder (ADR 0283, 0400), as its
+    // folder is not copied.
     let picture = (base.dir.is_none() && base.wallpaper.is_none())
         .then(|| base.pictures.first())
         .flatten()
-        .and_then(|p| p.rsplit('/').next())
-        .map(str::to_owned);
+        .and_then(|p| simurvan_theme::background::picture_stem(p))
+        .map(|stem| format!("{stem}.jpg"));
     let mut described = false;
     let mut out = format!(
         "# {shown}: your own theme (ADR 0252), started from {}.\n# Each colour is a role, not a place: docs/THEMES.md says what each one\n# colours and the contrast it needs. `simurvan theme check {name}` checks it.\n",
