@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (ADR 0392)
+- A full Codeberg mirror no longer turns publishing red: it keeps its last complete copy, and the run says so.
+
 ### Fixed (ADR 0391)
 - Publishing no longer stops when the Codeberg mirror refuses a large package: the rest is copied, and that package is served from GitHub.
 - A status test no longer mistakes a new process that got a stopped one's number for the stopped one.

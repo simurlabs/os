@@ -13,12 +13,15 @@
 # missing file), and last the mirror's database must be the same bytes as
 # GitHub's. GitHub is only read.
 #
-# A package file the mirror refuses as too large (413: Codeberg's limit
-# for one file, or the owner's storage quota) is left out with its
-# signature, and the run goes on and ends with a ::warning:: naming it
-# (ADR 0391): clients read REPO_URL first and the mirror only after it, so
-# such a file comes from GitHub; everything else, the databases included,
-# is still copied, and a database the mirror refuses still fails the run.
+# A package file the mirror refuses (413: Codeberg's limit for one file,
+# or the owner's storage quota) is left out with its signature, and the
+# run goes on and ends with a ::warning:: naming it (ADR 0391): clients
+# read REPO_URL first and the mirror only after it, so such a file comes
+# from GitHub. When the mirror refuses a database or its signature it is
+# out of room: nothing is swapped or deleted, so it keeps serving its
+# previous copy whole (that database and every file it names), the run
+# says so as a ::warning:: and goes on to the next channel (ADR 0392);
+# the owner raising the quota lets the next run bring it in step.
 #
 # Only free software is copied (ADR 0043: Codeberg's terms, section 2(1)):
 # a -nonfree channel ([simurvan-nonfree], GitHub only) is refused before
@@ -218,16 +221,36 @@ sync_channel() {
         stage "$1" "$2"
         refused || swap "$2"
     }
-    # A database or signature the mirror refuses fails the run.
+    # drop NAME...: every attachment under these names goes.
+    drop() {
+        local n i
+        for n in "$@"; do
+            while read -r i; do
+                [[ -n $i ]] && fj DELETE "$API/releases/$rid/assets/$i" >/dev/null
+            done < <(ids "$n")
+        done
+    }
+    # A database or signature the mirror refuses: it is out of room. What
+    # this run staged and the packages it added go again (they hold room
+    # and the database the mirror keeps does not name them), and the
+    # channel stops here, before any database is swapped or anything the
+    # old database names is deleted, so the mirror's previous copy stays
+    # whole.
     must() {
+        local n
         stage "$1" "$2"
-        ! refused || die "$ch: the mirror refuses $2 as too large (413)"
+        refused || return 0
+        for n in "${!STAGED[@]}"; do drop "staged.$n"; done
+        ((${#added[@]} == 0)) || drop "${added[@]}"
+        printf '::warning::%s: the mirror is out of room (413 on %s): it keeps serving its previous copy of %s whole, behind %s; more room (the owner'"'"'s quota) brings it in step on the next run\n' \
+            "$ch" "$2" "$ch" "$SRC"
+        exit 5
     }
 
     # Packages first. A file of the same name and size is the same file
     # (package names carry their version and are never rebuilt in place).
     local have
-    local -a big=()
+    local -a big=() added=()
     have=$(assets)
     asize() { awk -F'\t' -v n="$1" '$2 == n { print $3; exit }' <<<"$have"; }
     while IFS=$'\t' read -r b sum size; do
@@ -235,36 +258,49 @@ sync_channel() {
         [[ $(asize "$b") == "$size" && $(asize "$b.sig") == "$(stat -c %s "$d/$b.sig")" ]] && continue
         get "$SRC/$ch/$b" "$d/$b" || stale "$b (named by the database)"
         [[ $(sha256sum "$d/$b" | cut -d' ' -f1) == "$sum" ]] || die "$ch: $b does not match the database's SHA-256"
-        # Its signature goes up only beside it, never alone.
+        # Its signature goes up only beside it, never alone. A pair the
+        # mirror did not hold before is remembered: it goes again if the
+        # mirror runs out of room for the database (must).
+        local fresh=no
+        [[ -n $(asize "$b") || -n $(asize "$b.sig") ]] || fresh=yes
         up "$d/$b" "$b"
         if refused; then
             # A pair the mirror already holds is not these bytes (or the
             # size check would have skipped it): it goes, so a client gets
             # a 404 there and reads the file from REPO_URL, never bytes
             # that do not match the database.
-            while read -r id; do
-                [[ -n $id ]] && fj DELETE "$API/releases/$rid/assets/$id" >/dev/null
-            done < <(ids "$b"; ids "$b.sig")
+            drop "$b" "$b.sig"
             big+=("$b ($size bytes)")
-            say "$ch: the mirror refuses $b as too large (413): left out, clients take it from $SRC"
+            say "$ch: the mirror refuses $b (413): left out, clients take it from $SRC"
         else
             up "$d/$b.sig" "$b.sig"
-            ! refused || die "$ch: the mirror refuses $b.sig as too large (413)"
+            if refused; then
+                # Never a file without its signature: the file goes too.
+                drop "$b" "$b.sig"
+                big+=("$b ($size bytes)")
+                say "$ch: the mirror refuses $b.sig (413): $b left out, clients take it from $SRC"
+            elif [[ $fresh == yes ]]; then
+                added+=("$b" "$b.sig")
+            fi
         fi
         rm -f -- "$d/$b"
     done <"$d/pkgs.tsv"
-    # Then the databases, unless the mirror already has these bytes. Each
-    # database and its signature are both staged before either replaces
-    # the old one (as publish-github.sh does), so a failed upload never
-    # leaves a new database beside an old signature (audit RX-CI-8).
-    for n in db files; do
-        for f in "$n" "$n.sig"; do
-            if get "$DL/$ch/$REPO_NAME.$f" "$d/mirror.$f" 2>/dev/null && same "$d/mirror.$f" "$d/$REPO_NAME.$f"; then continue; fi
-            must "$d/$REPO_NAME.$f" "$REPO_NAME.$f"
-        done
-        swap "$REPO_NAME.$n"
-        swap "$REPO_NAME.$n.sig"
+    # Then the databases, unless the mirror already has these bytes. All
+    # four (both databases and their signatures) are staged before any
+    # replaces the old one (as publish-github.sh does), so a failed or
+    # refused upload never leaves a new database beside an old signature
+    # (audit RX-CI-8), nor this publish's simurvan.db beside the last
+    # one's simurvan.files (ADR 0392).
+    for f in db db.sig files files.sig; do
+        if get "$DL/$ch/$REPO_NAME.$f" "$d/mirror.$f" 2>/dev/null && same "$d/mirror.$f" "$d/$REPO_NAME.$f"; then continue; fi
+        # One the mirror never had goes up under its own name (stage):
+        # on a channel's first copy, out of room for a later one, it goes
+        # again with the packages, leaving no database at all rather than
+        # one whose packages are gone (a client then reads REPO_URL).
+        [[ -n $(ids "$REPO_NAME.$f") ]] || added+=("$REPO_NAME.$f")
+        must "$d/$REPO_NAME.$f" "$REPO_NAME.$f"
     done
+    for f in db db.sig files files.sig; do swap "$REPO_NAME.$f"; done
     # Then whatever the database no longer names.
     want=$(cut -f1 "$d/pkgs.tsv" | awk '{ print; print $0 ".sig" }'; printf '%s\n' "$REPO_NAME".{db,db.sig,files,files.sig})
     while IFS=$'\t' read -r id name _; do
@@ -276,7 +312,7 @@ sync_channel() {
     get "$DL/$ch/$REPO_NAME.db" "$d/check.db" || die "$ch: the mirror does not serve $REPO_NAME.db"
     same "$d/check.db" "$d/$REPO_NAME.db" || die "$ch: the mirror's database differs from GitHub's"
     if ((${#big[@]})); then
-        printf '::warning::%s: the mirror refused %d package file(s) as too large (413), served from %s only: %s\n' \
+        printf '::warning::%s: the mirror refused %d package file(s) (413), served from %s only: %s\n' \
             "$ch" "${#big[@]}" "$SRC" "$(IFS=,; printf '%s' "${big[*]}")"
         say "$ch: mirror in step but for ${#big[@]} file(s) too large for it ($(wc -l <"$d/pkgs.tsv") packages)"
     else
@@ -292,6 +328,9 @@ for c in "$@"; do
         # if or ||); its exit status comes back through wait.
         sync_channel "$c" &
         if wait $!; then break; else rc=$?; fi
+        # Out of room (ADR 0392): warned, its previous copy whole; on to
+        # the next channel.
+        ((rc != 5)) || break
         ((rc == 3 && try < TRIES)) || die "$c: not copied$( ((rc == 3)) && printf ' (still stale after %d tries)' "$TRIES")"
         say "$c: trying again in ${WAIT}s ($try of $TRIES)"
         sleep "$WAIT"

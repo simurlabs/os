@@ -240,11 +240,77 @@ check "and the wrong file and its signature are gone from the mirror" fails grep
 check "the next run, with room, copies it right" sync testing
 check "now the right bytes" bash -c "curl -fsS http://127.0.0.1:$port/o/r/releases/download/testing/bad-1.0-1-x86_64.pkg.tar.zst | cmp -s - '$src/bad-1.0-1-x86_64.pkg.tar.zst'"
 
-make_channel tool-1.10-1
-for _ in 1 2 3 4; do printf '%s\n' "too-large staged.simurvan.db" "too-large simurvan.db"; done >"$work/fj/faults"
-check "a database the mirror refuses as too large fails the run" fails sync testing
+# A signature the mirror refuses (its quota is full: even a small file
+# is refused): the file it signs goes too, never a file without it.
+make_channel tool-1.10-1 lone-1.0-1
+for _ in 1 2 3 4; do echo "too-large lone-1.0-1-x86_64.pkg.tar.zst.sig"; done >"$work/fj/faults"
+out=$(sync testing 2>&1)
+rc=$?
 : >"$work/fj/faults"
-check "and the next run copies it" sync testing
+check "a refused signature does not fail the run" test "$rc" = 0
+check "its package is named as left out" grep -q '^::warning::.*lone-1.0-1-x86_64.pkg.tar.zst' <<<"$out"
+check "and neither the package nor its signature is on the mirror" fails grep -q 'lone-1.0-1' <<<"$(state testing)"
+check "the next run, with room, copies the pair" sync testing
+check "now both" grep -q 'lone-1.0-1-x86_64.pkg.tar.zst lone-1.0-1-x86_64.pkg.tar.zst.sig' <<<"$(state testing)"
+# Out of room for the database (ADR 0392): the mirror keeps its previous
+# copy whole (database and every file it names), nothing staged is left
+# holding room, and the run warns and goes on instead of failing.
+cp "$src/simurvan.db" "$work/prev.db"
+prevstate=$(state testing)
+make_channel tool-1.12-1
+for _ in 1 2 3 4; do printf '%s\n' "too-large staged.simurvan.db" "too-large simurvan.db"; done >"$work/fj/faults"
+out=$(sync testing 2>&1)
+rc=$?
+: >"$work/fj/faults"
+check "a mirror out of room for the database does not fail the run" test "$rc" = 0
+check "it says the mirror keeps its previous copy" grep -q '^::warning::testing: the mirror is out of room' <<<"$out"
+check "the mirror still serves its previous database" bash -c "curl -fsS http://127.0.0.1:$port/o/r/releases/download/testing/simurvan.db | cmp -s - '$work/prev.db'"
+now=$(state testing) kept=yes
+for f in $prevstate; do
+    [[ $f == simurvan.* || " $now " == *" $f "* ]] || kept=no
+done
+check "and every file that database names" test "$kept" = yes
+check "nothing staged is left holding room" fails grep -q staged <<<"$(state testing)"
+# Out of room for simurvan.files after simurvan.db went up: neither is
+# swapped, so the mirror never serves this publish's database beside the
+# last one's files list; a package this run added goes again.
+curl -fsS -o "$work/prev.files" "http://127.0.0.1:$port/o/r/releases/download/testing/simurvan.files"
+make_channel tool-1.12-1 added-1.0-1
+for _ in 1 2 3 4; do echo "too-large staged.simurvan.files"; done >"$work/fj/faults"
+out=$(sync testing 2>&1)
+rc=$?
+: >"$work/fj/faults"
+check "out of room for the files list: the run goes on" test "$rc" = 0
+check "the database is still the previous one" bash -c "curl -fsS http://127.0.0.1:$port/o/r/releases/download/testing/simurvan.db | cmp -s - '$work/prev.db'"
+check "beside the previous files list" bash -c "curl -fsS http://127.0.0.1:$port/o/r/releases/download/testing/simurvan.files | cmp -s - '$work/prev.files'"
+check "the package this run added is gone again" fails grep -q 'added-1.0-1' <<<"$(state testing)"
+check "and nothing staged is left" fails grep -q staged <<<"$(state testing)"
+make_channel tool-1.12-1
+
+# A channel's first copy out of room after simurvan.db went up: no
+# database is left beside packages that are gone; the release is empty
+# (clients read REPO_URL), and the next run with room copies it.
+mkdir -p "$work/src/stable" && cp "$src"/* "$work/src/stable/"
+for _ in 1 2 3 4; do echo "too-large simurvan.files"; done >"$work/fj/faults"
+out=$(sync stable 2>&1)
+rc=$?
+: >"$work/fj/faults"
+check "a first copy out of room: the run goes on" test "$rc" = 0
+check "and the new channel holds nothing, not a database without its packages" test -z "$(state stable)"
+check "the next run copies the new channel" sync stable
+check "now its database" bash -c "curl -fsS http://127.0.0.1:$port/o/r/releases/download/stable/simurvan.db | cmp -s - '$src/simurvan.db'"
+
+# A signature of the database refused after the database itself was
+# staged: the staged database goes too.
+for _ in 1 2 3 4; do echo "too-large staged.simurvan.db.sig"; done >"$work/fj/faults"
+out=$(sync testing 2>&1)
+rc=$?
+: >"$work/fj/faults"
+check "out of room for the database's signature: the run goes on" test "$rc" = 0
+check "and the staged database is gone again" fails grep -q staged <<<"$(state testing)"
+check "the mirror still serves its previous database, beside its own signature" bash -c "curl -fsS http://127.0.0.1:$port/o/r/releases/download/testing/simurvan.db | cmp -s - '$work/prev.db'"
+check "with room, the next run brings it in step" sync testing
+check "now the new database" bash -c "curl -fsS http://127.0.0.1:$port/o/r/releases/download/testing/simurvan.db | cmp -s - '$src/simurvan.db'"
 
 # Run from a directory holding files named like its variables (audit
 # SH-9: "rm -rf -- \"$d\" rel rid n s ..." removed them from $PWD).
