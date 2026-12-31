@@ -16,6 +16,11 @@
 #                                                  whose version is the one this
 #                                                  checkout's recipe builds: rc takes
 #                                                  those bytes, never a rebuild
+#   channel-lock.sh lacks DB RECIPES [OWN]         the recipe folders of RECIPES (the pinned
+#                                                  recipes repository's pkgbuilds/, ADR 0388)
+#                                                  with a package DB does not serve at the
+#                                                  recipe's version; a recipe naming a
+#                                                  package OWN's recipes build is left out
 #   channel-lock.sh take CHANNEL DIR OUT LIST      download into DIR the files LIST names
 #                                                  (what `reuse` chose when the build ran),
 #                                                  from CHANNEL with their signatures, each
@@ -129,6 +134,36 @@ reuse)
         # A desc file names %FILENAME% and %NAME% before %VERSION%.
         awk '/^%FILENAME%$/ { getline; f = $0 } /^%NAME%$/ { getline; n = $0 }
              /^%VERSION%$/ { getline; print n "\t" $0 "\t" f }' | sort -u)
+    ;;
+lacks)
+    db=${1:?DB} recipes=${2:?RECIPES} own=${3:-}
+    [[ -d $recipes ]] || die "no recipes folder $recipes"
+    # name<TAB>version of every package the channel serves (empty: none).
+    declare -A served_now=() owned=()
+    if [[ -s $db ]]; then
+        while IFS=$'\t' read -r n v; do served_now[$n]=$v; done < <(tar -xzOf "$db" --wildcards '*/desc' |
+            awk '/^%NAME%$/ { getline; n = $0 } /^%VERSION%$/ { getline; print n "\t" $0 }')
+    fi
+    if [[ -n $own ]]; then
+        for r in "$own"/*/PKGBUILD; do
+            [[ -f $r ]] || continue
+            # shellcheck disable=SC2016
+            while IFS= read -r n; do if [[ -n $n ]]; then owned[$n]=1; fi; done < <(cd / && bash -c 'source "$1" >/dev/null 2>&1; printf "%s\n" "${pkgname[@]}"' _ "$r")
+        done
+    fi
+    for r in "$recipes"/*/PKGBUILD; do
+        [[ -f $r ]] || continue
+        d=${r%/PKGBUILD} d=${d##*/} need=false skip=false
+        # shellcheck disable=SC2016
+        out=$(cd / && bash -c 'source "$1" >/dev/null 2>&1; v=$pkgver-$pkgrel; [[ -n ${epoch:-} ]] && v=$epoch:$v; for n in "${pkgname[@]}"; do printf "%s\t%s\n" "$n" "$v"; done' _ "$r") ||
+            die "cannot read $r"
+        [[ -n $out ]] || die "$r names no package"
+        while IFS=$'\t' read -r n v; do
+            [[ -n ${owned[$n]:-} ]] && skip=true
+            [[ ${served_now[$n]:-} == "$v" ]] || need=true
+        done <<<"$out"
+        if ! $skip && $need; then printf '%s\n' "$d"; fi
+    done
     ;;
 take)
     from=${1:?CHANNEL} dir=${2:?DIR} out=${3:?OUT} list=${4:?LIST}

@@ -190,6 +190,21 @@ cp "$e/repo/simurvan.db.tar.gz" "$srv/simurvan.db"
 cp "$e/repo/simurvan.db.tar.gz.sig" "$srv/simurvan.db.sig"
 expect 0 "reuse names the versions this checkout builds, and only those" bash -c "[[ \$('$LOCK' reuse '$srv/simurvan.db' '$rec' | tr '\n' ' ') == 'k-1-1-any.pkg.tar.zst k-headers-1-1-any.pkg.tar.zst ' ]]"
 expect 0 "an empty channel has nothing to reuse" bash -c "[[ -z \$('$LOCK' reuse '$work/none.db' '$rec') ]]"
+# The pinned recipes repository's recipes a channel lacks (ADR 0388):
+# built, the rest served as they are; one packaging/ builds is its alone.
+pr=$work/pkgsrec own=$work/ownrec
+mkdir -p "$pr/have" "$pr/newer" "$pr/split" "$pr/mine" "$own/mine"
+printf 'pkgname=(k k-headers)\npkgver=1\npkgrel=1\n' >"$pr/have/PKGBUILD"
+printf 'pkgname=old\npkgver=3\npkgrel=1\n' >"$pr/newer/PKGBUILD"
+printf 'pkgname=(k k-new)\npkgver=1\npkgrel=1\n' >"$pr/split/PKGBUILD"
+printf 'pkgname=stranger\npkgver=2\npkgrel=1\n' >"$pr/mine/PKGBUILD"
+printf 'pkgname=stranger\npkgver=2\npkgrel=1\n' >"$own/mine/PKGBUILD"
+expect 0 "lacks names a newer recipe and a split package the channel lacks, not one it serves, not one packaging/ builds" bash -c "[[ \$('$LOCK' lacks '$srv/simurvan.db' '$pr' '$own' | tr '\n' ' ') == 'newer split ' ]]"
+expect 0 "an empty channel lacks every recipe" bash -c "[[ \$('$LOCK' lacks '$work/none.db' '$pr' | tr '\n' ' ') == 'have mine newer split ' ]]"
+mkdir -p "$work/badrec/x" && printf 'pkgver=1\n' >"$work/badrec/x/PKGBUILD"
+expect 1 "a recipe that names no package stops it" "$LOCK" lacks "$srv/simurvan.db" "$work/badrec"
+expect 1 "no recipes folder stops it" "$LOCK" lacks "$srv/simurvan.db" "$work/nowhere"
+expect 0 "repo.conf pins the recipes repository to one full commit" bash -c ". '$ROOT/packaging/repo.conf'; [[ \$PKGS_COMMIT =~ ^[0-9a-f]{40}\$ ]]"
 built=$work/built
 mkdir -p "$built"
 mkpkg "$built" k 1-1

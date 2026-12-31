@@ -272,7 +272,9 @@ for build, pub, art in (("build", "publish", "packages"), ("nonfree-build", "non
         bad.append(f"{pub} does not download what {build} made")
     if art and [(u.get("with") or {}).get("name") for u in uses(build, "actions/upload-artifact@")] != [art]:
         bad.append(f"{build}: artifact is not {art}")
-    if art and [(u.get("with") or {}).get("name") for u in uses(pub, "actions/download-artifact@")] != [art]:
+    # packages.yml's publish also takes what pkgs-build made (ADR 0388).
+    if art and [(u.get("with") or {}).get("name") for u in uses(pub, "actions/download-artifact@")
+                if not (pub == "publish" and (u.get("with") or {}).get("pattern") == "pkgs-*")] != [art]:
         bad.append(f"{pub}: does not download {art}")
     if "import-signing-key.sh" not in runs(pub) or "publish-github.sh" not in runs(pub):
         bad.append(f"{pub}: does not import the key and publish")
@@ -290,6 +292,16 @@ for pub in ("publish", "hardware-kernels-publish"):
 c = jobs["build"].get("concurrency") or {}
 if c.get("group") == "packages-publish" or c.get("queue") != "max" or c.get("cancel-in-progress") is not False:
     bad.append(f"build: concurrency {c}")
+# The recipes of the pinned recipes repository (ADR 0388): built with no
+# key and no secret, their short-lived artifacts taken by the publish.
+pb = jobs["pkgs-build"]
+if pb.get("permissions") != {"contents": "read"} or "secrets." in yaml.safe_dump(pb):
+    bad.append("pkgs-build: holds more than read access")
+pu = uses("pkgs-build", "actions/upload-artifact@")
+if [(u.get("with") or {}).get("name") for u in pu] != ["pkgs-${{ matrix.recipe }}"] or int((pu[0].get("with") or {}).get("retention-days", 90)) > 7:
+    bad.append("pkgs-build: no short-lived pkgs-<recipe> artifact")
+if "pkgs-build" not in jobs["publish"]["needs"] or not any((u.get("with") or {}).get("pattern") == "pkgs-*" for u in uses("publish", "actions/download-artifact@")):
+    bad.append("publish does not take what pkgs-build made")
 assert not bad, "\n".join(bad)
 PY
 
