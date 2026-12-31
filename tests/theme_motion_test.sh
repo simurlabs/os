@@ -508,18 +508,25 @@ check "  ... moving on one screen with no word from another: ok, the other named
 # window opened and closed) rewrites the report, so a report written
 # after the half's start marks its row INVALID.
 st eDP-1 "$mv_ok"
-check "  ... a report rewritten during the half is named" bash -c 'source "$1"; t=$(( $(date +%s%3N) - 5000 )); test "$(MOTION_STATE=$2 changed_since "$t")" = eDP-1' _ "$BENCH" "$sd"
-check "  ... one written before it is not" bash -c 'source "$1"; t=$(( $(date +%s%3N) + 5000 )); test -z "$(MOTION_STATE=$2 changed_since "$t")"' _ "$BENCH" "$sd"
+check "  ... a report rewritten during the half is named" bash -c 'source "$1"; s0=$(MOTION_STATE=$2 reports_state); touch -d "2001-01-01" "$2/eDP-1.json"; test "$(MOTION_STATE=$2 changed_since "$s0")" = eDP-1' _ "$BENCH" "$sd"
+check "  ... one written before it is not" bash -c 'source "$1"; s0=$(MOTION_STATE=$2 reports_state); test -z "$(MOTION_STATE=$2 changed_since "$s0")"' _ "$BENCH" "$sd"
+# ADR 0386: a report whose time is ahead of the clock (a clock stepped back
+# after it was written, a file system's coarse times) was read as written
+# during the half when its time was compared with the clock.
+touch -d "@$(( $(date +%s) + 3600 ))" "$sd/eDP-1.json"
+check "  ... nor one whose time is ahead of the clock" bash -c 'source "$1"; s0=$(MOTION_STATE=$2 reports_state); test -z "$(MOTION_STATE=$2 changed_since "$s0")"' _ "$BENCH" "$sd"
+st eDP-1 "$mv_ok"
+check "  ... a report that appears during the half is named" bash -c 'source "$1"; s0=$(MOTION_STATE=$2 reports_state); printf "{\"screen\":\"DP-3\",\"mode\":\"moving\",\"ticking\":true}\n" >"$2/DP-3.json"; r=$(MOTION_STATE=$2 changed_since "$s0"); rm -f "$2/DP-3.json"; test "$r" = DP-3' _ "$BENCH" "$sd"
 check "  ... a half whose report changed is INVALID" grep -q 'its state changed during the half' "$BENCH"
 # Greptile on #421: a screen unplugged during a half changes what the GPU
 # draws, so its report (marked gone as it goes, or no longer shown by
 # Hyprland) still counts as a change; only the verdict skips it.
 st eDP-1 "$mv_ok"
 touch -d '2000-01-01' "$sd/eDP-1.json"
-st HDMI-A-1 '{"screen":"HDMI-A-1","mode":"gone","ticking":false}'
-check "  ... a screen marked gone during the half is named" bash -c 'source "$1"; t=$(( $(date +%s%3N) - 5000 )); test "$(MOTION_BENCH_SCREENS=eDP-1 MOTION_STATE=$2 changed_since "$t")" = HDMI-A-1' _ "$BENCH" "$sd"
 st HDMI-A-1 "${mv_ok//eDP-1/HDMI-A-1}"
-check "  ... and one written during it that Hyprland no longer shows" bash -c 'source "$1"; t=$(( $(date +%s%3N) - 5000 )); test "$(MOTION_BENCH_SCREENS=eDP-1 MOTION_STATE=$2 changed_since "$t")" = HDMI-A-1' _ "$BENCH" "$sd"
+check "  ... a screen marked gone during the half is named" bash -c 'source "$1"; s0=$(MOTION_STATE=$2 reports_state); touch -d "2001-01-01" "$2/HDMI-A-1.json"; printf "{\"screen\":\"HDMI-A-1\",\"mode\":\"gone\",\"ticking\":false}\n" >"$2/HDMI-A-1.json"; test "$(MOTION_BENCH_SCREENS=eDP-1 MOTION_STATE=$2 changed_since "$s0")" = HDMI-A-1' _ "$BENCH" "$sd"
+st HDMI-A-1 "${mv_ok//eDP-1/HDMI-A-1}"
+check "  ... and one written during it that Hyprland no longer shows" bash -c 'source "$1"; s0=$(MOTION_STATE=$2 reports_state); touch -d "2001-01-01" "$2/HDMI-A-1.json"; test "$(MOTION_BENCH_SCREENS=eDP-1 MOTION_STATE=$2 changed_since "$s0")" = HDMI-A-1' _ "$BENCH" "$sd"
 check "  ... while the verdict reads only the screens shown" bash -c 'source "$1"; v=$(MOTION_BENCH_SCREENS=eDP-1 MOTION_STATE=$2 motion_verdict moving 0); test "${v%% *}" = ok && ! grep -q HDMI <<<"$v"' _ "$BENCH" "$sd"
 rm -f "$sd/HDMI-A-1.json"
 st eDP-1 "$mv_ok"

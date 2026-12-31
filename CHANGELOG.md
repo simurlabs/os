@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (ADR 0386)
+- The wallpaper motion bench no longer calls a half invalid when the machine's clock is adjusted while it runs: it only counts a screen report that was really written again.
+
 ### Fixed (ADR 0384)
 - A check of the wallpaper motion bench no longer fails at random on a busy machine, which had held back updates reaching Edge.
 
