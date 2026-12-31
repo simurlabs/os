@@ -2,9 +2,9 @@
 
 - Status: proposed
 - Date: 2026-12-31
-- Why: Saman (2026-12-31) wants Simurvan faster and lighter than every
-  comparable distribution. An audit of the leading Hyprland distribution
-  and of CachyOS-Settings found Simurvan behind on memory and swap: it
+- Why: Saman (2026-12-31) wants Simurvan faster and lighter than any
+  other system of its kind. An audit found Simurvan behind on memory and
+  swap: it
   shipped no sysctl file, left the kernel's zswap on in front of zram,
   sized zram at half the RAM (at most 8 GiB) with a whole-device discard at
   swapon, and kept systemd's 90 s stop timeout and 10 % journal.
@@ -37,9 +37,8 @@ lives:
 5. **Journal** — `journald.conf.d`: at most 200 MB on disk (room for
    `doctor` and a bug report), 32 MB in memory.
 
-Values follow the audited distributions where they agree; where they
-differ Simurvan takes the one its own zram layout calls for (swappiness
-100 with zram the size of the RAM).
+Where common practice differs, Simurvan takes the value its own zram
+layout calls for (swappiness 100 with zram the size of the RAM).
 
 ## Measured
 
