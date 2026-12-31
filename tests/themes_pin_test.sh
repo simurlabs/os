@@ -113,6 +113,14 @@ deps_of() { # deps_of ARCH
 }
 ok "simurvan depends on it on x86_64" "deps_of x86_64 | grep -qx simurvan-themes"
 ok "... and never on aarch64, whose copy has none" "! deps_of aarch64 | grep -qx simurvan-themes"
+# Greptile on #490: a rollback that pins an older version is refused by
+# publishing, so the documented rollback is a revert in simurvan-themes,
+# never a revert of the bump pull request here.
+ok "publishing refuses an older version" "grep -qF 'refusing to step the \$CHANNEL channel back' '$ROOT/packaging/publish-github.sh'"
+for doc in docs/CHANNELS.md docs/adr/0401-themes-from-simurvan-themes.md; do
+    ok "$doc rolls the themes back in simurvan-themes" "tr '\\n' ' ' <'$ROOT/$doc' | grep -qE 'back (on Edge )?is reverting the bad change in +simurvan-themes'"
+    ok "... and never by reverting the bump here" "! tr '\\n' ' ' <'$ROOT/$doc' | grep -qE 'is reverting +that +pull +request'"
+done
 
 echo "themes pin: $PASS passed, $FAIL failed"
 ((FAIL == 0))

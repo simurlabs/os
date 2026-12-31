@@ -70,7 +70,10 @@ more moving parts for the same result.
    current pin and linking both runs. It uses that repository's
    `OS_BUMP_TOKEN` (a fine-grained token for this repository only,
    contents and pull requests), and proposes nothing until this recipe is
-   on `main`. Rolling Edge back is reverting that pull request.
+   on `main`. Rolling Edge back is reverting the bad change in
+   simurvan-themes, whose next bump brings the old themes under a newer
+   version; reverting the bump here would pin an older version, which
+   publishing refuses.
 5. **The themes' version follows the OS release it is for**: themes
    `v0.2.0-rc.1` with OS `0.2.0-rc.1`, `v0.2.0` with `0.2.0`.
 

@@ -53,6 +53,11 @@ The themes the desktop ships with come from their own repository,
 - **Stable** gets only the themes' final tag `vX.Y.Z`: the release
   branch must pin it before its version goes final.
 
-Rolling the themes back on Edge is reverting that pull request.
+Rolling the themes back on Edge is reverting the bad change in
+simurvan-themes: the revert is a new commit there, so once its checks pass
+the bump pull request brings the old themes here under a newer version.
+Reverting the bump pull request here instead pins an older version, which
+publishing refuses (it never steps a channel back), so nothing would be
+published until the pin moved forward again.
 
 How maintainers do each step: [RELEASING.md](RELEASING.md).
