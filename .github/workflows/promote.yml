@@ -1,26 +1,29 @@
 name: Promote
 
-# The rc and stable channels (ADR 0013, 0374). Each serves exactly what its
-# lock names: packaging/channels/rc.lock and packaging/channels/stable.lock.
+# Release candidates and releases (ADR 0013, 0374, 0383). Three channels:
+# Edge (testing) is every green push to main, Release candidate (rc) every
+# green push to the newest release/X.Y branch (both published by the
+# Packages workflow), and Stable exactly the files
+# packaging/channels/stable.lock names, the same bytes rc served.
 #
-# - candidate: by hand (Actions > Promote > Run, action "candidate", with
-#   the version, e.g. 0.2.0-rc.1): copy testing's current packages (files
-#   and signatures) into the candidates store and open a pull request with
-#   the new rc.lock. The simurvan package must already be that version
-#   (Cargo.toml). Merging it puts the candidate on rc at once.
-# - release: by hand (action "release"): open a pull request whose
-#   stable.lock is the current rc.lock's files, unchanged. Merging it is
-#   the release; stable serves those files at once.
-# - reconcile: when a lock changes on main, and daily so a missed publish
-#   heals: publish exactly the locked files to that channel, when it
+# - branch: by hand (Actions > Promote > Run, action "branch", version
+#   "0.2"): make release/0.2 from main with Cargo.toml at 0.2.0-rc.1 and
+#   start its tests; once green, rc serves it. Later candidates are pushes
+#   to that branch (fixes, then 0.2.0-rc.2 ... and 0.2.0, by pull request).
+# - release: by hand (action "release", version "0.2.0"): copy rc's current
+#   files and signatures into the candidates store and open a pull request
+#   whose stable.lock names them, unchanged. rc must serve that final
+#   version. Merging it is the release; stable serves those files at once.
+# - reconcile: when stable.lock changes on main, and daily so a missed
+#   publish heals: publish exactly the locked files to stable, when it
 #   differs from them.
 # - mirror: copy every channel to the Codeberg mirror (ADR 0020), daily and
 #   after a reconcile.
 #
 # Nothing is cut on a schedule and nothing waits out a soak: a candidate
-# is the version Saman names, the release the moment he merges it.
+# is a green push Saman made, the release the moment he merges it.
 #
-# [simurvan-nonfree] (ADR 0043) is not promoted: a cut reads testing's
+# [simurvan-nonfree] (ADR 0043) is not promoted: a release reads rc's
 # [simurvan] database, which never names a nonfree package, there are no
 # rc-nonfree or stable-nonfree releases (publish-github.sh refuses them),
 # and the mirror job never copies a -nonfree channel (mirror-sync.sh
@@ -30,16 +33,16 @@ on:
     - cron: "17 3 * * *"   # reconcile and mirror daily; nothing is cut
   push:
     branches: [main]
-    paths: [packaging/channels/rc.lock, packaging/channels/stable.lock]
+    paths: [packaging/channels/stable.lock]
   workflow_dispatch:
     inputs:
       action:
-        description: "candidate: cut testing as a release candidate; release: release the current candidate to stable; reconcile: publish the locks"
+        description: "branch: start release/X.Y from main; release: release what rc serves to stable; reconcile: publish stable's lock"
         type: choice
-        options: [reconcile, candidate, release]
+        options: [reconcile, branch, release]
         default: reconcile
       version:
-        description: "For candidate: its version, as Cargo.toml has it (0.2.0-rc.1; the last candidate of a release is 0.2.0)"
+        description: "For branch: the line (0.2). For release: the version rc serves (0.2.0)"
         type: string
         default: ""
 
@@ -67,7 +70,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       reconcile: ${{ steps.p.outputs.reconcile }}
-      candidate: ${{ steps.p.outputs.candidate }}
+      branch: ${{ steps.p.outputs.branch }}
       release: ${{ steps.p.outputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,40 +84,40 @@ jobs:
         run: |
           set -eu
           . packaging/repo.conf
-          candidate=false release=false
+          branch=false release=false
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
             case $ACTION in
-              candidate)
-                printf '%s' "$VERSION" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$' ||
-                  { echo "::error::a candidate needs its version, as Cargo.toml has it (0.2.0-rc.1, or 0.2.0 for the last one): '$VERSION'"; exit 1; }
-                candidate=true ;;
+              branch)
+                grep -qE '^[0-9]+\.[0-9]+$' <<<"$VERSION" ||
+                  { echo "::error::a release branch needs its line, X.Y (0.2): '$VERSION'"; exit 1; }
+                branch=true ;;
               release)
-                [ -f packaging/channels/rc.lock ] || { echo "::error::there is no release candidate to release (packaging/channels/rc.lock)"; exit 1; }
+                grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"$VERSION" ||
+                  { echo "::error::a release needs the final version rc serves, X.Y.Z (0.2.0): '$VERSION'"; exit 1; }
                 release=true ;;
             esac
           fi
-          # The channels whose lock is due and that serve something else.
+          # stable, when its lock is due and it serves something else.
           reconcile=''
           if [ "$REPO_KEY_STAGE" != new ]; then
             # ADR 0145: the channels stay what Key transition left them;
             # nothing signs them again before the new key may sign.
             echo "REPO_KEY_STAGE=$REPO_KEY_STAGE: no channel is reconciled during the key transition"
           else
-            for ch in rc stable; do
-              lock=packaging/channels/$ch.lock
-              [ -f "$lock" ] || { echo "$ch: no lock"; continue; }
-              if ! bash packaging/channel-lock.sh due "$lock" "$(date -u +%s)"; then
-                echo "$ch: not due yet ($(sed -n 's/^soak_until=//p' "$lock"))"
-              elif curl -fsSL -o "/tmp/$ch.db" "$REPO_URL/$ch/$REPO_NAME.db" && bash packaging/channel-lock.sh same "$lock" "/tmp/$ch.db"; then
-                echo "$ch already serves its lock"
-              else
-                reconcile="$reconcile\"$ch\","
-              fi
-            done
+            lock=packaging/channels/stable.lock
+            if [ ! -f "$lock" ]; then
+              echo "stable: no lock"
+            elif ! bash packaging/channel-lock.sh due "$lock" "$(date -u +%s)"; then
+              echo "stable: not due yet ($(sed -n 's/^soak_until=//p' "$lock"))"
+            elif curl -fsSL -o /tmp/stable.db "$REPO_URL/stable/$REPO_NAME.db" && bash packaging/channel-lock.sh same "$lock" /tmp/stable.db; then
+              echo "stable already serves its lock"
+            else
+              reconcile='"stable"'
+            fi
           fi
           {
-            echo "reconcile=[${reconcile%,}]"
-            echo "candidate=$candidate"
+            echo "reconcile=[$reconcile]"
+            echo "branch=$branch"
             echo "release=$release"
           } >>"$GITHUB_OUTPUT"
 
@@ -194,9 +197,50 @@ jobs:
           bash packaging/channel-lock.sh same "$lock" "$CHANNEL.db"
           echo "$CHANNEL now serves its lock ($(bash packaging/channel-lock.sh version "$lock"))"
 
-  candidate:
+  branch:
     needs: plan
-    if: needs.plan.outputs.candidate == 'true'
+    if: needs.plan.outputs.branch == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+    permissions:
+      contents: write   # push release/X.Y
+      actions: write    # start its tests (a push with this token starts none, audit SH-13)
+    env:
+      LINE: ${{ inputs.version }}
+    steps:
+      - run: pacman -Syu --noconfirm --needed git jq pacman-contrib curl python python-yaml
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - name: Make release/${{ inputs.version }} from main
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git config --global --add safe.directory "$PWD"
+          if git ls-remote --exit-code origin "refs/heads/release/$LINE" >/dev/null; then
+            echo "::error::release/$LINE exists already: its candidates are pushes to it"
+            exit 1
+          fi
+          git switch -c "release/$LINE"
+          v=$(bash packaging/channel-lock.sh start "$LINE")
+          git -c user.name="github-actions[bot]" -c user.email="41898299+github-actions[bot]@users.noreply.github.com" \
+            commit -qm "release: start $LINE at $v (ADR 0383)" Cargo.toml Cargo.lock
+          git push origin "release/$LINE"
+          echo "branch=release/$LINE" >>"$GITHUB_OUTPUT"
+          echo "release/$LINE is at $v; rc serves it once its tests pass"
+      - name: Start its tests
+        if: ${{ !cancelled() && steps.push.outputs.branch != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ steps.push.outputs.branch }}
+        run: bash packaging/dispatch-checks.sh "$BRANCH"
+
+  release:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
     # PKGS_TOKEN, which writes the package repository, is to be a secret
     # of the testing environment (main only, no reviewer), not a
     # repository secret a workflow on any branch could name (audit
@@ -217,94 +261,60 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Trust the repository key
         run: gpg --batch --import packaging/simurvan-keyring/simurvan.asc
-      - name: Take testing's current packages
+      - name: Take rc's current packages
         run: |
           set -eu
           . packaging/repo.conf
           mkdir -p cut
-          curl -fsSL -o cut/db "$REPO_URL/testing/$REPO_NAME.db"
-          curl -fsSL -o cut/db.sig "$REPO_URL/testing/$REPO_NAME.db.sig"
+          curl -fsSL -o cut/db "$REPO_URL/rc/$REPO_NAME.db"
+          curl -fsSL -o cut/db.sig "$REPO_URL/rc/$REPO_NAME.db.sig"
           # One good signature by a trusted key, not expired or revoked
           # (packaging/signature.sh): gpg exits 0 for those.
           . packaging/signature.sh
           sig_verify cut/db.sig cut/db
           for f in $(tar -xzOf cut/db --wildcards '*/desc' | awk '/^%FILENAME%$/ { getline; print }'); do
             for s in "" .sig; do
-              curl -fsSL --retry 3 -o "cut/$f$s" "$REPO_URL/testing/$f$s"
+              curl -fsSL --retry 3 -o "cut/$f$s" "$REPO_URL/rc/$f$s"
             done
           done
           rm cut/db cut/db.sig
-          bash packaging/channel-lock.sh cut cut "$(date -u +%s)" rc "$VERSION" >new.lock
-          # Checked against the candidate before it: nothing goes back.
-          # The version holds simurvan to it: a candidate is never a
-          # package whose Cargo.toml says another version.
-          base=packaging/channels/rc.lock
-          [ -f "$base" ] || base=packaging/channels/stable.lock
-          bash packaging/channel-lock.sh verify new.lock cut "$base" | tee verify.txt
+          bash packaging/channel-lock.sh cut cut "$(date -u +%s)" stable "$VERSION" >new.lock
+          # The version holds simurvan to it (rc must serve that final
+          # version), and nothing goes back from the stable before it.
+          base=packaging/channels/stable.lock
+          [ -f "$base" ] || base=
+          bash packaging/channel-lock.sh verify new.lock cut ${base:+"$base"} | tee verify.txt
+          if [ -n "$base" ] && cmp -s <(grep -E '^[0-9a-f]{64}  ' new.lock) <(grep -E '^[0-9a-f]{64}  ' "$base"); then
+            echo "stable already serves what rc serves ($VERSION)"
+            : >new.lock
+          fi
       - name: Store the files in candidates
         env:
           GH_TOKEN: ${{ secrets.PKGS_TOKEN }}
         run: |
           set -eu
+          [ -s new.lock ] || exit 0
           shopt -s nullglob
           packages=()
           for f in cut/*.pkg.tar.*; do
             [[ $f == *.sig ]] || packages+=("$f")
           done
           bash packaging/publish-github.sh candidates "${packages[@]}"
-      - name: Open the pull request
-        id: push
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          cp new.lock packaging/channels/rc.lock
-          body=$(printf 'Release candidate %s, cut from testing. Merging it puts these files on rc at once; releasing it later puts the same files on stable.\n\n~~~\n%s\n~~~\n\nChecked: %s\n' \
-            "$VERSION" "$(grep -E '^[0-9a-f]{64}  ' new.lock)" "$(cat verify.txt)")
-          bash packaging/promote-pr.sh "promote/rc-$VERSION" packaging/channels/rc.lock \
-            "rc: release candidate $VERSION (ADR 0374)" "$body"
-      # A branch pushed and a pull request opened with this job's token
-      # start no workflow (GitHub's rule against recursion); a
-      # workflow_dispatch does (audit SH-13).
-      - name: Start the pull request's checks
-        if: ${{ !cancelled() && steps.push.outputs.branch != '' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ steps.push.outputs.branch }}
-        run: bash packaging/dispatch-checks.sh "$BRANCH"
-
-  release:
-    needs: plan
-    if: needs.plan.outputs.release == 'true'
-    environment: testing
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
-    permissions:
-      contents: write        # push the promote/ branch
-      pull-requests: write   # open its pull request
-      actions: write         # start its checks (audit SH-13)
-    steps:
-      - run: pacman -Syu --noconfirm --needed git jq pacman-contrib gnupg curl libarchive diffutils python python-yaml
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Open the release pull request
         id: push
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          rc=packaging/channels/rc.lock
-          v=$(bash packaging/channel-lock.sh version "$rc")
-          bash packaging/channel-lock.sh release "$rc" "$(date -u +%s)" >new.lock
-          if [ -f packaging/channels/stable.lock ] && cmp -s <(grep -E '^[0-9a-f]{64}  ' new.lock) <(grep -E '^[0-9a-f]{64}  ' packaging/channels/stable.lock); then
-            echo "stable is already candidate $v"
-            exit 0
-          fi
+          [ -s new.lock ] || exit 0
           cp new.lock packaging/channels/stable.lock
-          body=$(printf 'Releases candidate %s: stable serves exactly the files rc serves, from the merge on.\n\n~~~\n%s\n~~~\n' \
-            "$v" "$(grep -E '^[0-9a-f]{64}  ' new.lock)")
-          bash packaging/promote-pr.sh "promote/release-$v" packaging/channels/stable.lock \
-            "stable: release $v (ADR 0374)" "$body"
+          body=$(printf 'Releases %s: stable serves exactly the files rc serves, from the merge on.\n\n~~~\n%s\n~~~\n\nChecked: %s\n' \
+            "$VERSION" "$(grep -E '^[0-9a-f]{64}  ' new.lock)" "$(cat verify.txt)")
+          bash packaging/promote-pr.sh "promote/release-$VERSION" packaging/channels/stable.lock \
+            "stable: release $VERSION (ADR 0383)" "$body"
+      # A branch pushed and a pull request opened with this job's token
+      # start no workflow (GitHub's rule against recursion); a
+      # workflow_dispatch does (audit SH-13).
       - name: Start the pull request's checks
         if: ${{ !cancelled() && steps.push.outputs.branch != '' }}
         env:

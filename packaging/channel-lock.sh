@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
-# The channel locks (ADR 0013, 0374): which exact package files the rc and
-# stable channels serve. A release candidate is cut from testing under a
-# version Saman names; stable is released from a candidate's lock, the
-# same files.
+# The channels and the stable lock (ADR 0013, 0374, 0383). Edge (testing)
+# is every green push to main; Release candidate (rc) every green push to
+# the newest release/X.Y branch; Stable exactly the files stable.lock names,
+# cut from what rc serves when Saman releases, the same bytes.
 #
-#   channel-lock.sh cut DIR NOW CHANNEL VERSION   a lock for the packages in DIR
-#   channel-lock.sh release RC_LOCK NOW            the stable lock of a candidate's
+#   channel-lock.sh feed BRANCH VERSION            the channel a green push of BRANCH
+#                                                  feeds (testing or rc), VERSION
+#                                                  being its Cargo.toml version
+#   channel-lock.sh behind DB VERSION              exit 0 when the channel DB already
+#                                                  serves a newer simurvan line
+#   channel-lock.sh start LINE                     set Cargo.toml and Cargo.lock (in
+#                                                  the current directory) to LINE.0-rc.1,
+#                                                  a new release branch's first version
+#   channel-lock.sh cut DIR NOW CHANNEL VERSION   the stable lock of the packages in DIR
 #   channel-lock.sh verify LOCK DIR [BASE_LOCK]    files, checksums, signatures, versions
 #   channel-lock.sh due LOCK NOW                   exit 0 once soak_until has passed
 #   channel-lock.sh files LOCK                     the locked file names
@@ -67,31 +74,71 @@ case $cmd in
 cut)
     dir=${1:?DIR} now=${2:?NOW} channel=${3:?CHANNEL} version=${4:?VERSION}
     [[ $now =~ ^[0-9]+$ ]] || die "NOW is a whole number"
-    [[ $channel == rc ]] || die "a cut is a release candidate (rc); stable is released from one"
-    good_version "$version" || die "not a version: $version (0.2.0-rc.1, or 0.2.0 for the last candidate)"
+    [[ $channel == stable ]] || die "only stable is locked; rc is every green push of its release branch (ADR 0383)"
+    good_version "$version" || die "not a version: $version (0.2.0)"
+    [[ $version != *-* ]] || die "a release is a final version (0.2.0), not $version: set it on the release branch and let rc serve it first"
     mapfile -t pkgs < <(cd "$dir" && compgen -G '*.pkg.tar.*' | grep -v '\.sig$' | sort)
     ((${#pkgs[@]})) || die "no packages in $dir"
-    printf '# simurvan rc channel (ADR 0374). Written by the Promote workflow:\n'
-    printf '# review it in its pull request; rc serves exactly these files.\n'
+    printf '# simurvan stable channel (ADR 0374, 0383): release %s, the files rc\n' "$version"
+    printf '# served. Written by the Promote workflow; merging releases it.\n'
     printf 'cut=%s\n' "$(iso "$now")"
     printf 'soak_until=%s\n' "$(iso "$now")"
-    printf 'channel=rc\nversion=%s\n' "$version"
+    printf 'channel=stable\nversion=%s\n' "$version"
     (cd "$dir" && sha256sum -- "${pkgs[@]}")
     ;;
-release)
-    rc=${1:?RC_LOCK} now=${2:?NOW}
-    [[ $now =~ ^[0-9]+$ ]] || die "NOW is a whole number"
-    [[ $(key "$rc" channel) == rc ]] || die "$rc is not a release candidate's lock"
-    version=$(key "$rc" version)
-    good_version "$version" || die "$rc names no version"
-    lines=$(entries "$rc") || die "$rc has lines that are not entries"
-    [[ -n $lines ]] || die "$rc names no packages"
-    printf '# simurvan stable channel (ADR 0374): the release of candidate %s,\n' "$version"
-    printf '# the same files. Written by the Promote workflow; merging releases it.\n'
-    printf 'cut=%s\n' "$(key "$rc" cut)"
-    printf 'soak_until=%s\n' "$(iso "$now")"
-    printf 'channel=stable\nversion=%s\n' "$version"
-    printf '%s\n' "$lines"
+start)
+    line=${1:?LINE}
+    [[ $line =~ ^[0-9]+\.[0-9]+$ ]] || die "a release line is X.Y (1.2), not $line"
+    [[ -f Cargo.toml && -f Cargo.lock ]] || die "no Cargo.toml and Cargo.lock here"
+    old=$(sed -nE '/^\[workspace\.package\]/,/^\[/ s/^version = "([^"]+)"$/\1/p' Cargo.toml | head -n1)
+    good_version "$old" || die "Cargo.toml's workspace version is not a version: '$old'"
+    new=$line.0-rc.1
+    c=$(vercmp "$(pkgver_of "$new")" "$(pkgver_of "$old")") && [[ $c =~ ^-?[0-9]+$ ]] || die "vercmp failed"
+    ((c > 0)) || die "$new is not newer than main's $old"
+    sed -i -E '/^\[workspace\.package\]/,/^\[/ s/^version = "[^"]+"$/version = "'"$new"'"/' Cargo.toml
+    # The workspace's own crates in Cargo.lock: every simurvan* package at
+    # the old version. A dependency from crates.io never has that version.
+    awk -v old="$old" -v new="$new" '
+        /^name = "simurvan/ { ours = 1 }
+        /^name = / && !/^name = "simurvan/ { ours = 0 }
+        ours && $0 == "version = \"" old "\"" { $0 = "version = \"" new "\""; ours = 0 }
+        { print }' Cargo.lock >Cargo.lock.new && mv -f Cargo.lock.new Cargo.lock
+    grep -q "^version = \"$new\"" Cargo.toml || die "Cargo.toml was not changed"
+    ! grep -q "^version = \"$old\"" <(awk '/^name = "simurvan/ { getline; print }' Cargo.lock) ||
+        die "Cargo.lock still names a simurvan crate at $old"
+    echo "$new"
+    ;;
+feed)
+    branch=${1:?BRANCH} version=${2:?VERSION}
+    good_version "$version" || die "not a version: $version"
+    case $branch in
+    main) echo testing ;;
+    release/*)
+        line=${branch#release/}
+        [[ $line =~ ^[0-9]+\.[0-9]+$ ]] || die "a release branch is release/X.Y (release/1.2), not $branch"
+        [[ ${version%%-*} =~ ^${line//./\\.}\.[0-9]+$ ]] || die "$branch builds $line.Z, but Cargo.toml says $version"
+        [[ $version != *-* || $version =~ -rc\.[0-9]+$ ]] || die "a release branch's version is X.Y.Z-rc.N or X.Y.Z, not $version"
+        echo rc
+        ;;
+    *) die "$branch feeds no channel: only main (Edge) and release/X.Y (Release candidate) do" ;;
+    esac
+    ;;
+behind)
+    db=${1:?DB} version=${2:?VERSION}
+    good_version "$version" || die "not a version: $version"
+    [[ -s $db ]] || exit 1
+    served=$(tar -xzOf "$db" --wildcards '*/desc' |
+        awk '/^%NAME%$/ { getline; n = $0 } /^%VERSION%$/ { getline; if (n == "simurvan") { print; exit } }')
+    [[ -n $served ]] || exit 1
+    # The line it serves against the line this push builds: 0.3.0rc1.r9.gX-1
+    # against 0.2.1 is newer; the same line is never behind (rN decides).
+    served_line=${served%%.r[0-9]*}
+    served_line=${served_line%-*}
+    ours=$(pkgver_of "$version")
+    [[ $served_line != "$ours" ]] || exit 1
+    c=$(vercmp "$served_line" "$ours") || die "vercmp failed"
+    [[ $c =~ ^-?[0-9]+$ ]] || die "vercmp failed"
+    ((c > 0))
     ;;
 verify)
     lock=${1:?LOCK} dir=${2:?DIR} base=${3:-}

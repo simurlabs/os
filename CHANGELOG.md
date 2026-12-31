@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (release branches; ADR 0383)
+- Release candidates now come from a release branch: every change that passes its checks on `release/X.Y` reaches the Release candidate channel by itself, and a release puts exactly those files on Stable.
+- One button in Promote starts a release line; another releases what Release candidate serves. An older line never replaces a newer one on Release candidate.
+
 ### Changed (checks under ten minutes; ADR 0382)
 - A pull request's checks are six parts instead of eight, and the slowest now ends in under ten minutes; it took twelve.
 - The aarch64 copy's check no longer waits seven minutes on a file it means to be missing: a local file that is not there fails at once, and only downloads over the network are tried again after a pause.

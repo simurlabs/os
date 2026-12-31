@@ -96,30 +96,41 @@ A package version, once published, never changes: Packages refuses to
 publish a rebuild of a published version that installs anything different.
 Changing what a package installs means bumping its `pkgrel` (or `pkgver`).
 
-## Release candidates and releases (ADR 0013, 0375)
+## Release candidates and releases (ADR 0013, 0374, 0383)
 
-Three channels (ADR 0374): Edge is the `testing` release, which every merge
-to main reaches; Release candidate (`rc`) serves exactly the files
-`packaging/channels/rc.lock` names; Stable those `packaging/channels/stable.lock`
-names. Nothing is built for rc or stable, nothing is cut on a schedule, and
-nothing waits out a soak.
+Three channels ([CHANNELS.md](CHANNELS.md)): Edge (`testing`) is every green
+push to main; Release candidate (`rc`) every green push to the newest
+`release/X.Y` branch; Stable exactly the files `packaging/channels/stable.lock`
+names, the same bytes rc served. Nothing is cut on a schedule and nothing
+waits out a soak.
 
-1. **Name the version.** Set `Cargo.toml`'s version to the candidate's
-   (`0.2.0-rc.1`; the last candidate of a release is `0.2.0`) in a pull
-   request, and let it reach testing (the Packages workflow).
-2. **Cut the candidate.** Actions → Promote → Run, action *candidate*,
-   version `0.2.0-rc.1`. It copies testing's packages and signatures into
-   the `candidates` release and opens a pull request with the new
-   `rc.lock`. Its checks hold the files to candidates, unchanged and signed,
-   the simurvan package to the version, and no version older than the
-   candidate before.
-3. **Merge it.** rc serves the candidate at once: the reconcile job, after
-   the stable environment's reviewer approves the run (ADR 0144), publishes
-   exactly the locked files to `rc`, then the mirror.
-4. **Release.** Actions → Promote → Run, action *release*: a pull request
-   whose `stable.lock` is the current candidate's files, unchanged. Merging
-   it is the release; stable serves those files once the run is approved.
+Once, before the first line: create the `rc` environment (Settings →
+Environments) with deployment branches `release/*` and the secrets
+`REPO_SIGNING_SUBKEY` and `PKGS_TOKEN`, as `testing` has for main.
 
-The daily run only reconciles (a missed publish heals) and mirrors.
-Rolling a channel back: revert its lock commit and add `rollback=yes` to the
-lock in the revert pull request; the reconciler publishes the previous set.
+1. **Start the line.** Actions → Promote → Run, action *branch*, version
+   `0.2`. It makes `release/0.2` from main with Cargo.toml at `0.2.0-rc.1`
+   and starts its tests; when they pass, rc serves it. Then move main to
+   the next alpha (`0.3.0-alpha.1`) in an ordinary pull request.
+2. **Candidates are pull requests to the branch.** Fixes, and the version
+   steps `0.2.0-rc.2` and so on, merge into `release/0.2`; each green merge
+   reaches rc by itself. A red run publishes nothing, and the Packages run
+   says why.
+3. **Make it final.** A pull request to `release/0.2` setting Cargo.toml
+   (and Cargo.lock) to `0.2.0`; once green, rc serves `0.2.0`.
+4. **Release.** Actions → Promote → Run, action *release*, version
+   `0.2.0`. It copies rc's files and signatures into `candidates` and
+   opens a pull request whose `stable.lock` names them, unchanged; its
+   checks hold them to their signatures, to `0.2.0`, and to no version
+   older than stable's. Merging it is the release: stable serves those
+   files once the stable environment's reviewer approves the run.
+5. **Tag it.** Tag the release commit `v0.2.0` for the ISO (above).
+
+A later fix to a released line is a push to its branch and a new release
+(`0.2.1`), as long as no newer line is in rc: rc never goes back to an
+older line, and such a push is skipped with a notice.
+
+The daily Promote run only reconciles stable (a missed publish heals) and
+mirrors. Rolling stable back: revert its lock commit and add `rollback=yes`
+to the lock in the revert pull request; the reconciler publishes the
+previous set.

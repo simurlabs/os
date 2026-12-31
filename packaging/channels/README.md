@@ -1,10 +1,10 @@
-# Channel locks (ADR 0013, 0375)
+# The stable lock (ADR 0013, 0374, 0383)
 
-`rc.lock` and `stable.lock` name the exact package files the Release
-candidate and Stable channels serve (one SHA-256 per file), the version
-(`version=`) and `soak_until`, the time from which they may: the candidate's
-cut, or the release. The Promote workflow writes each in a ready pull
-request (*candidate* with the version, *release*) and publishes it to its
-channel once merged. Procedure:
-[docs/RELEASING.md](../../docs/RELEASING.md#release-candidates-and-releases-adr-0013-0375).
-No lock means that channel is not served.
+`stable.lock` names the exact package files the Stable channel serves (one
+SHA-256 per file), the version (`version=`) and `soak_until`, the time from
+which it may: the release. The Promote workflow's *release* writes it from
+the files Release candidate serves, in a ready pull request, and publishes
+it to stable once merged. Release candidate has no lock: it is every green
+push to the newest `release/X.Y` branch. Procedure:
+[docs/RELEASING.md](../../docs/RELEASING.md#release-candidates-and-releases-adr-0013-0374-0383).
+No lock means stable is not served.
