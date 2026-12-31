@@ -2585,28 +2585,23 @@ fn still_later() {
 /// (ADR 0398, fast paths), made to name the still now that it is there, so
 /// the lock screen shows the small PNG and not the picture it is made
 /// from. Only when the file is still exactly what that apply wrote for
-/// `t`, and under the apply lock: a theme or a choice worn since is never
-/// touched.
+/// `t`; the caller holds the apply lock, so a theme or a choice worn since
+/// is never touched. The record of what simurvan wrote is written with it
+/// (Greptile on #486), so the next apply never takes this file for one the
+/// person changed.
 fn lock_screen_names_still(t: &simurvan_theme::Theme, dirs: &theme_apply::Dirs) {
     use simurvan_theme::render::{Target, for_person_with_still};
     let Some(still) = theme_still::usable_for(&dirs.state, &t.name) else {
         return;
     };
-    let Ok(_held) = hold_theme_apply() else {
-        return;
-    };
     let reduced = reduced_motion();
-    let path = theme_apply::user_path(Target::Hyprlock, &dirs.config, &dirs.data);
     let written = for_person_with_still(t, Target::Hyprlock, reduced, None);
-    if !std::fs::read(&path).is_ok_and(|b| b == written.as_bytes()) {
-        return;
-    }
     let still = still.display().to_string();
     let now = for_person_with_still(t, Target::Hyprlock, reduced, Some(&still));
-    if now != written
-        && let Err(e) = write_atomic(&path, now.as_bytes(), false)
-    {
-        eprintln!("warning: could not write {}: {e}", path.display());
+    if let Err(e) = theme_apply::rewrite(Target::Hyprlock, &written, &now, dirs, &|p, b| {
+        write_atomic(p, b, false).map(|_| ())
+    }) {
+        eprintln!("warning: the lock screen's file was not written again: {e}");
     }
 }
 
@@ -2634,24 +2629,33 @@ fn make_still(t: &simurvan_theme::Theme, state: &Path) -> Result<theme_still::Ma
     })
 }
 
+/// The theme `theme still` makes the still of: `theme`, else the one worn,
+/// dressed in the Appearance choices.
+fn still_theme(theme: Option<&str>) -> Result<simurvan_theme::Theme, ExitCode> {
+    let page = appearance_panel::configured();
+    let name = match theme {
+        Some(name) => name.to_owned(),
+        None => worn_theme(page.as_ref().map(|(n, _)| n.as_str()), false)?,
+    };
+    let t = load_theme(&name)?;
+    Ok(match page.as_ref().map(|(_, c)| c) {
+        Some(c) if theme.is_none() => appearance_panel::dress(t, c),
+        _ => t,
+    })
+}
+
 /// `simurvan theme still` (ADR 0357): the worn theme's still frame for the
 /// lock screen, made again only when what it is made from changed; prints
 /// its path. The lock asks before each lock, bounded, so a frame the shell
 /// drew since the theme was applied is the one shown.
+///
+/// The still is decoded holding no lock, then written under the apply lock
+/// (Greptile on #486): a theme switch meanwhile never waits for a picture
+/// to decode, and a still made for a theme no longer worn by then is not
+/// written, so the lock screen never shows the theme worn before.
 fn theme_still_cmd(theme: Option<&str>, quiet: bool, after_apply: bool) -> ExitCode {
-    let page = appearance_panel::configured();
-    let name = match theme {
-        Some(name) => name.to_owned(),
-        None => match worn_theme(page.as_ref().map(|(n, _)| n.as_str()), false) {
-            Ok(name) => name,
-            Err(code) => return code,
-        },
-    };
-    let t = match load_theme(&name) {
-        Ok(t) => match page.as_ref().map(|(_, c)| c) {
-            Some(c) if theme.is_none() => appearance_panel::dress(t, c),
-            _ => t,
-        },
+    let t = match still_theme(theme) {
+        Ok(t) => t,
         Err(code) => return code,
     };
     let env = |k| std::env::var_os(k).map(PathBuf::from);
@@ -2664,23 +2668,63 @@ fn theme_still_cmd(theme: Option<&str>, quiet: bool, after_apply: bool) -> ExitC
         eprintln!("error: cannot find the state location; set $HOME");
         return ExitCode::from(EXIT_IO);
     };
-    match make_still(&t, &dirs.state) {
+    let cache = theme_still::cache_dir(env("XDG_CACHE_HOME"), env("HOME"));
+    // Asked before each lock: a still already made is only looked at.
+    let ready = if let Some(made) = theme_still::kept(&t, cache.as_deref(), &dirs.state) {
+        if !after_apply {
+            return still_made(&made, quiet);
+        }
+        None
+    } else {
+        match theme_still::prepare(&t, cache.as_deref()) {
+            Ok(r) => Some(r),
+            Err(why) => {
+                eprintln!("error: {why}");
+                return ExitCode::from(EXIT_IO);
+            }
+        }
+    };
+    let _held = match hold_theme_apply() {
+        Ok(held) => held,
+        Err(code) => return code,
+    };
+    if theme.is_none()
+        && !still_theme(None).is_ok_and(|now| theme_still::same_still(&now, &t, cache.as_deref()))
+    {
+        // Another theme was worn while this one's still was made: its
+        // apply made its own.
+        if !quiet {
+            eprintln!("{}: no longer worn; its still was not written", t.name);
+        }
+        return ExitCode::SUCCESS;
+    }
+    let write = |p: &Path, b: &[u8]| write_atomic(p, b, false).map(|_| ());
+    let made = match &ready {
+        Some(r) => theme_still::publish(&t, cache.as_deref(), &dirs.state, r, &write),
+        None => theme_still::refresh(&t, cache.as_deref(), &dirs.state, &write),
+    };
+    match made {
         Ok(made) => {
             if after_apply && theme.is_none() {
                 lock_screen_names_still(&t, &dirs);
             }
-            if quiet {
-                return ExitCode::SUCCESS;
-            }
-            match emit(&format!("{}\n", made.path.display())) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(code) => code,
-            }
+            still_made(&made, quiet)
         }
         Err(why) => {
             eprintln!("error: {why}");
             ExitCode::from(EXIT_IO)
         }
+    }
+}
+
+/// `theme still`'s answer: the still's path, unless `quiet`.
+fn still_made(made: &theme_still::Made, quiet: bool) -> ExitCode {
+    if quiet {
+        return ExitCode::SUCCESS;
+    }
+    match emit(&format!("{}\n", made.path.display())) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(code) => code,
     }
 }
 

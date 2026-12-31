@@ -327,10 +327,17 @@ fn png_of(source: &Source, bytes: Option<&[u8]>) -> Result<Vec<u8>, String> {
 /// costs one still made inline or one look that finds it made.
 pub(crate) fn would_decode(t: &Theme, cache: Option<&Path>, state: &Path) -> bool {
     let (quick, _) = choose_as(t, cache, false);
-    matches!(quick, Source::Picture(_))
-        && !(std::fs::read_to_string(state.join(STAMP))
-            .is_ok_and(|s| stamp_holds(&s, &t.name, t.colors.base, &quick))
-            && png_size(&state.join(STILL)).is_some())
+    matches!(quick, Source::Picture(_)) && kept(t, cache, state).is_none()
+}
+
+/// Whether `a` and `b` make the same still: the same theme, base colour
+/// and source by the cheap look. A still made ready for one theme is
+/// written only while the theme worn still makes the same (Greptile on
+/// #486).
+pub(crate) fn same_still(a: &Theme, b: &Theme, cache: Option<&Path>) -> bool {
+    a.name == b.name
+        && a.colors.base == b.colors.base
+        && choose_as(a, cache, false).0 == choose_as(b, cache, false).0
 }
 
 /// What [`refresh`] did.
@@ -342,39 +349,42 @@ pub(crate) struct Made {
     pub written: bool,
 }
 
-/// Make `<state>/still.png` hold `t`'s still ([`choose`]), unless
-/// `still.json` says it already does. `write(path, bytes)` writes
-/// atomically. A picture that does not decode falls to the base colour, so
-/// the file is always a whole PNG of something.
+/// `<state>/still.png` when `still.json` says it already holds `t`'s
+/// still: the cheap look (the source by name and time, and the file the
+/// still was made from) against the stamp, and the still's own header.
+/// The still is only ever written whole (a rename), so its header is
+/// enough.
+pub(crate) fn kept(t: &Theme, cache: Option<&Path>, state: &Path) -> Option<Made> {
+    let path = state.join(STILL);
+    let (quick, _) = choose_as(t, cache, false);
+    (std::fs::read_to_string(state.join(STAMP))
+        .is_ok_and(|s| stamp_holds(&s, &t.name, t.colors.base, &quick))
+        && png_size(&path).is_some())
+    .then_some(Made {
+        path,
+        source: quick,
+        written: false,
+    })
+}
+
+/// A still made ready ([`prepare`]): its PNG, decoded, not yet written.
+#[derive(Debug)]
+pub(crate) struct Prepared {
+    quick: Source,
+    source: Source,
+    bytes: Vec<u8>,
+    read_at: Option<String>,
+}
+
+/// `t`'s still made ready to write ([`choose`], then PNG), holding no lock
+/// (Greptile on #486): the decode of a picture takes seconds, and a theme
+/// switch meanwhile never waits for it. A picture that does not decode
+/// falls to the base colour, so it is always a whole PNG of something.
 ///
 /// # Errors
-/// The still could not be written.
-pub(crate) fn refresh(
-    t: &Theme,
-    cache: Option<&Path>,
-    state: &Path,
-    write: &dyn Fn(&Path, &[u8]) -> std::io::Result<()>,
-) -> Result<Made, String> {
-    let path = state.join(STILL);
-    let stamp_path = state.join(STAMP);
-    // The cheap look first (asked before each lock): the source by name
-    // and time, and the file the still was made from, against the stamp,
-    // and the still's own header. The still is only ever written whole (a
-    // rename), so its header is enough.
-    // One refresh at a time for this person (CodeRabbit on #416): the
-    // stamp's removal, the still and the new stamp are one change.
-    let _held = hold(state)?;
+/// Not even the colour's PNG could be made.
+pub(crate) fn prepare(t: &Theme, cache: Option<&Path>) -> Result<Prepared, String> {
     let (quick, _) = choose_as(t, cache, false);
-    if std::fs::read_to_string(&stamp_path)
-        .is_ok_and(|s| stamp_holds(&s, &t.name, t.colors.base, &quick))
-        && png_size(&path).is_some()
-    {
-        return Ok(Made {
-            path,
-            source: quick,
-            written: false,
-        });
-    }
     let (mut source, checked) = choose(t, cache);
     let mut read_at = checked.as_ref().map(|(_, when)| when.clone());
     let bytes = match png_of(&source, checked.as_ref().map(|(b, _)| b.as_slice())) {
@@ -386,6 +396,35 @@ pub(crate) fn refresh(
             png_of(&source, None)?
         }
     };
+    Ok(Prepared {
+        quick,
+        source,
+        bytes,
+        read_at,
+    })
+}
+
+/// Write `ready`, made for `t` ([`prepare`]), as `<state>/still.png`, unless
+/// `still.json` says it already holds `t`'s still. One refresh at a time
+/// for this person (`CodeRabbit` on #416): the stamp's removal, the still
+/// and the new stamp are one change, under `still.lock`, which is held
+/// only while they are written. `write(path, bytes)` writes atomically.
+///
+/// # Errors
+/// The lock could not be held or the still could not be written.
+pub(crate) fn publish(
+    t: &Theme,
+    cache: Option<&Path>,
+    state: &Path,
+    ready: &Prepared,
+    write: &dyn Fn(&Path, &[u8]) -> std::io::Result<()>,
+) -> Result<Made, String> {
+    let _held = hold(state)?;
+    if let Some(made) = kept(t, cache, state) {
+        return Ok(made);
+    }
+    let path = state.join(STILL);
+    let stamp_path = state.join(STAMP);
     // The old stamp goes first (CodeRabbit on #416): if the new one cannot
     // be written, no stamp vouches for this still as another theme's.
     match std::fs::remove_file(&stamp_path) {
@@ -393,14 +432,38 @@ pub(crate) fn refresh(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(format!("{}: {e}", stamp_path.display())),
     }
-    write(&path, &bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-    let kept = stamp(&t.name, t.colors.base, &quick, &source, read_at.as_deref());
+    write(&path, &ready.bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    let kept = stamp(
+        &t.name,
+        t.colors.base,
+        &ready.quick,
+        &ready.source,
+        ready.read_at.as_deref(),
+    );
     write(&stamp_path, kept.as_bytes()).map_err(|e| format!("{}: {e}", stamp_path.display()))?;
     Ok(Made {
         path,
-        source,
+        source: ready.source.clone(),
         written: true,
     })
+}
+
+/// Make `<state>/still.png` hold `t`'s still ([`choose`]), unless
+/// `still.json` says it already does: [`prepare`], then [`publish`].
+///
+/// # Errors
+/// The still could not be written.
+pub(crate) fn refresh(
+    t: &Theme,
+    cache: Option<&Path>,
+    state: &Path,
+    write: &dyn Fn(&Path, &[u8]) -> std::io::Result<()>,
+) -> Result<Made, String> {
+    // The cheap look first (asked before each lock).
+    if let Some(made) = kept(t, cache, state) {
+        return Ok(made);
+    }
+    publish(t, cache, state, &prepare(t, cache)?, write)
 }
 
 /// The still a lock screen may name: `<state>/still.png` when it is a PNG
@@ -772,6 +835,55 @@ mod tests {
         // No picture: the colour, which costs nothing.
         let colour = theme("night");
         assert!(!would_decode(&colour, None, state.path()));
+    }
+
+    /// Greptile on #486: a still is decoded holding no lock, so a theme
+    /// switch, whose own still waits for `still.lock`, never waits for a
+    /// picture to decode; the lock is held only while the still is
+    /// written. Here `still.lock` is held throughout, and the refresh
+    /// still reads the whole picture meanwhile (seen by inotify: the
+    /// picture opened and closed unwritten); once the lock is let go its
+    /// still is written. Before, the refresh took the lock first and read
+    /// nothing until it was let go.
+    #[test]
+    fn a_still_is_made_ready_holding_no_lock() {
+        use rustix::fs::inotify::{self, CreateFlags, ReadFlags, WatchFlags};
+        let own = tempfile::tempdir().unwrap();
+        let src = own.path().join("calm");
+        let night = simurvan_theme::BUILTIN
+            .iter()
+            .find(|(n, _)| *n == "night")
+            .unwrap()
+            .1
+            .replace("name = \"night\"", "name = \"calm\"");
+        std::fs::create_dir_all(src.join("wallpapers")).unwrap();
+        std::fs::write(src.join("colors.toml"), night).unwrap();
+        let pic = src.join("wallpapers/1-calm.jpg");
+        image::RgbImage::from_pixel(1280, 720, image::Rgb([200, 10, 10]))
+            .save_with_format(&pic, image::ImageFormat::Jpeg)
+            .unwrap();
+        let t = Theme::from_folder(&src).unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let held = hold(state.path()).unwrap();
+        let fd = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).unwrap();
+        inotify::add_watch(&fd, &pic, WatchFlags::CLOSE_NOWRITE).unwrap();
+        let (theme, at) = (t.clone(), state.path().to_path_buf());
+        let refresh = std::thread::spawn(move || refresh(&theme, None, &at, &atomic));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let mut buf = vec![std::mem::MaybeUninit::<u8>::uninit(); 4096];
+        let mut read = false;
+        while !read && std::time::Instant::now() < deadline {
+            match inotify::Reader::new(&fd, &mut buf).next() {
+                Ok(ev) => read = ev.events().contains(ReadFlags::CLOSE_NOWRITE),
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(20)),
+            }
+        }
+        drop(held);
+        let made = refresh.join().unwrap().unwrap();
+        assert!(read, "the picture was read while still.lock was held");
+        assert!(made.written);
+        assert!(matches!(made.source, Source::Picture(_)));
+        assert_eq!(usable_for(state.path(), "calm"), Some(made.path));
     }
 
     /// Always a whole PNG, written through a rename; asked again with

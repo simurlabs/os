@@ -119,7 +119,12 @@ debug build here, against 40 to 60 ms for a theme without a picture).
    short. Once made (`--after-apply`), the lock screen's file is written
    again to name it, under the apply lock and only when the file is
    still the one that apply wrote, so a theme worn since is never
-   touched.
+   touched; the record of what simurvan wrote is written with it, so
+   the next switch never takes it for the person's edit. The still is
+   decoded holding no lock and written under the apply lock, only while
+   its theme is still the one worn (`theme still` asks again under the
+   lock): a switch meanwhile never waits for the picture, and a still
+   of the theme worn before never replaces the new one's.
 2. **A film from its first frame.** A film is shown from the first frame
    its output was given, not from the player's "playing", so the moving
    layer never covers the picture with an empty output (a black flash on

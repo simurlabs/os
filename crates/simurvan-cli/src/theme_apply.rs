@@ -532,6 +532,33 @@ pub(crate) fn apply(
     report
 }
 
+/// The file of `t` written again by simurvan itself from `was` to `now`
+/// (ADR 0398, fast paths: the lock screen's file, once the still it
+/// names is made), and the record with it (Greptile on #486): only while
+/// the file holds `was` and the record says simurvan wrote it, so an edit
+/// of the person's is never written over, and the next apply never takes
+/// this file for one they changed (a backup kept, a changed copy said).
+/// The caller holds the apply lock. Whether it was written.
+pub(crate) fn rewrite(
+    t: Target,
+    was: &str,
+    now: &str,
+    dirs: &Dirs,
+    write: &dyn Fn(&Path, &[u8]) -> io::Result<()>,
+) -> io::Result<bool> {
+    let path = user_path(t, &dirs.config, &dirs.data);
+    let record = dirs.state.join(RECORD);
+    let mut rec = read_record(&record);
+    let ours = rec.get(record_key(t)) == Some(&sha256(was.as_bytes()));
+    if was == now || !ours || !std::fs::read(&path).is_ok_and(|b| b == was.as_bytes()) {
+        return Ok(false);
+    }
+    write(&path, now.as_bytes())?;
+    rec.insert(record_key(t).to_owned(), sha256(now.as_bytes()));
+    write(&record, record_text(&rec).as_bytes())?;
+    Ok(true)
+}
+
 /// The person's [`HYPRLOCK_CONF`] under `config` (ADR 0137), given the
 /// record `old` as it was before this run: the skel file where there is
 /// none; the skel file in place of a whole file an earlier simurvan wrote
