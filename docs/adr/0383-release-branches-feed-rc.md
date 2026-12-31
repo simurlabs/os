@@ -53,17 +53,20 @@ their bytes, and few moving parts. Each new file must justify itself.
    checks out, so a `release/*` environment rule could never admit it;
    the workflow that signs is main's copy, as for Edge. No new
    environment or secret.
-7. **One name and version is one file everywhere.** Before rc's publish,
-   `channel-lock.sh take testing` downloads every file testing serves at
-   the version this checkout's recipe builds, with testing's signature,
+7. **One name and version is one file everywhere.** The build lists
+   (`channel-lock.sh reuse`) every file testing serves at the version this
+   checkout's recipe builds and does not build those; rc's publish
+   (`channel-lock.sh take`) downloads exactly that list, with testing's
+   signature, and stops if testing no longer has one,
    each checked against the repository key, and drops this run's build of
    that package; the build skips such optional packages entirely. So a
    release never locks a rebuild under a name candidates already holds,
    and the hardware kernels, built on main only, reach rc and stable.
 8. **The lock check skips release branches.** `tests/channel_lock_test.sh`
-   compares the stable lock with main's; a release branch keeps the lock
-   it was cut with and never edits it, so its pushes are not read as a
-   step back.
+   compares the stable lock with main's; a push to a release branch, or a
+   pull request into one, keeps the lock it was cut with, so it is not
+   read as a step back. A pull request into main is always checked,
+   whatever branch it comes from.
 9. **Nonfree, the hardware kernel builds and the repository audit stay
    main's** (testing only); rc reaches the kernels through decision 7.
 

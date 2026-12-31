@@ -21,10 +21,15 @@ gpg --batch --import packaging/simurvan-keyring/simurvan.asc
 # A release branch never changes the stable lock: main's moves on with each
 # release, and the branch keeps the lock it was cut with, which is not a
 # step back (ADR 0383). Only main and pull requests for it are checked.
-branch=${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)}}
-base_ref=${GITHUB_BASE_REF:-main}
-if [[ $branch == release/* || $base_ref == release/* ]]; then
-    echo "ok   $branch is a release branch (or a pull request for one): the stable lock is main's"
+# A pull request is judged by the branch it goes into (a release/* branch
+# opened into main is checked like any other); a push by its own branch.
+if [[ -n ${GITHUB_BASE_REF:-} ]]; then
+    target=$GITHUB_BASE_REF
+else
+    target=${GITHUB_REF_NAME:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || true)}
+fi
+if [[ $target == release/* ]]; then
+    echo "ok   $target is a release branch: the stable lock is main's"
     exit 0
 fi
 check_lock() {

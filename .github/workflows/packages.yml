@@ -59,6 +59,7 @@ jobs:
       key_stage: ${{ steps.stage.outputs.key_stage }}
       published: ${{ steps.build.outputs.published }}
       channel: ${{ steps.build.outputs.channel }}
+      reuse: ${{ steps.build.outputs.reuse }}
     steps:
       - run: pacman -Syu --noconfirm --needed git
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -136,6 +137,8 @@ jobs:
             *) echo "::error::cannot read the testing database: HTTP $code"; exit 1 ;;
             esac
             echo "taken from testing, not rebuilt: $(wc -l <reuse.txt) file(s)"
+            # The publish fetches exactly these files (one line, spaces).
+            echo "reuse=$(tr '\n' ' ' <reuse.txt)" >>"$GITHUB_OUTPUT"
           fi
           # A commit is built and published once (ADR 0307): a run for one
           # already in testing (a manual dispatch beside CI's) has nothing
@@ -223,7 +226,12 @@ jobs:
       # they take the place of a build of the same name (ADR 0383).
       - name: Take testing's bytes for the versions it serves
         if: needs.build.outputs.published != 'true' && needs.build.outputs.channel == 'rc'
-        run: bash packaging/channel-lock.sh take testing reuse out
+        env:
+          REUSE: ${{ needs.build.outputs.reuse }}
+        run: |
+          set -eu
+          tr ' ' '\n' <<<"$REUSE" >reuse.list
+          bash packaging/channel-lock.sh take testing reuse out reuse.list
       - name: Import the signing key
         if: needs.build.outputs.published != 'true'
         env:

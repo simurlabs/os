@@ -168,15 +168,19 @@ mkdir -p "$built"
 mkpkg "$built" k 1-1
 mkpkg "$built" simurvan 0.2.0rc1.r9.gabc-1
 rm -f "$built"/*.sig
-expect 0 "take downloads testing's files with their signatures" env TAKE_URL="file://$work/srv" TAKE_RECIPES="$rec" "$LOCK" take testing "$work/taken" "$built"
+"$LOCK" reuse "$srv/simurvan.db" "$rec" >"$work/reuse.list"
+expect 0 "take downloads the files the build chose, with their signatures" env TAKE_URL="file://$work/srv" "$LOCK" take testing "$work/taken" "$built" "$work/reuse.list"
 expect 0 "... the same bytes testing serves" cmp "$e/k-1-1-any.pkg.tar.zst" "$work/taken/k-1-1-any.pkg.tar.zst"
 expect 0 "... and their signatures" cmp "$e/k-headers-1-1-any.pkg.tar.zst.sig" "$work/taken/k-headers-1-1-any.pkg.tar.zst.sig"
 expect 0 "... and this run's build of the same package is dropped" bash -c "[[ ! -e '$built/k-1-1-any.pkg.tar.zst' && -e '$built/simurvan-0.2.0rc1.r9.gabc-1-any.pkg.tar.zst' ]]"
 printf x >>"$srv/k-1-1-any.pkg.tar.zst"
-expect 1 "a taken file that does not match its signature is refused" env TAKE_URL="file://$work/srv" TAKE_RECIPES="$rec" "$LOCK" take testing "$work/taken2" "$built"
+expect 1 "a taken file that does not match its signature is refused" env TAKE_URL="file://$work/srv" "$LOCK" take testing "$work/taken2" "$built" "$work/reuse.list"
 cp "$e/k-1-1-any.pkg.tar.zst" "$srv/"
-printf x >>"$srv/simurvan.db"
-expect 1 "a database that does not match its signature is refused" env TAKE_URL="file://$work/srv" TAKE_RECIPES="$rec" "$LOCK" take testing "$work/taken3" "$built"
+# testing moved on between the build and the publish: the file the build
+# skipped is gone, and the publish stops rather than go without it.
+mv "$srv/k-headers-1-1-any.pkg.tar.zst" "$work/k-headers.moved"
+expect 1 "a chosen file testing no longer has stops the publish" env TAKE_URL="file://$work/srv" "$LOCK" take testing "$work/taken3" "$built" "$work/reuse.list"
+mv "$work/k-headers.moved" "$srv/k-headers-1-1-any.pkg.tar.zst"
 
 # The repository promotion publishes: exactly the locked files, with the
 # signatures testing served.

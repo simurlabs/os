@@ -13,10 +13,12 @@
 #                                                  whose version is the one this
 #                                                  checkout's recipe builds: rc takes
 #                                                  those bytes, never a rebuild
-#   channel-lock.sh take CHANNEL DIR OUT           download into DIR the files `reuse` names
-#                                                  of CHANNEL's signed database, with their
-#                                                  signatures, each checked, and remove from
-#                                                  OUT the builds of the same packages
+#   channel-lock.sh take CHANNEL DIR OUT LIST      download into DIR the files LIST names
+#                                                  (what `reuse` chose when the build ran),
+#                                                  from CHANNEL with their signatures, each
+#                                                  checked, and remove from OUT the builds of
+#                                                  the same packages; a file CHANNEL no longer
+#                                                  has stops it
 #   channel-lock.sh start LINE                     set Cargo.toml and Cargo.lock (in
 #                                                  the current directory) to LINE.0-rc.1,
 #                                                  a new release branch's first version
@@ -116,26 +118,18 @@ reuse)
              /^%VERSION%$/ { getline; print n "\t" $0 "\t" f }' | sort -u)
     ;;
 take)
-    from=${1:?CHANNEL} dir=${2:?DIR} out=${3:?OUT}
+    from=${1:?CHANNEL} dir=${2:?DIR} out=${3:?OUT} list=${4:?LIST}
     mkdir -p -- "$dir"
     [[ -n ${SIG_TRUSTED_FPRS:-} ]] || gpg --batch --quiet --import "$HERE/simurvan-keyring/simurvan.asc" 2>/dev/null ||
         die "cannot import the repository key"
-    # A file:// URL (the tests', a local mirror) answers 000 when it reads.
-    code=$(curl -sSL --retry 5 --retry-delay 2 -o "$dir/.db" -w '%{http_code}' "${TAKE_URL:-$REPO_URL}/$from/$REPO_NAME.db") ||
-        die "cannot read the $from database"
-    case $code in
-    200 | 000) ;;
-    404) echo "$from is not published: nothing to take"; exit 0 ;;
-    *) die "cannot read the $from database: HTTP $code" ;;
-    esac
-    curl -fsSL --retry 5 --retry-delay 2 -o "$dir/.db.sig" "${TAKE_URL:-$REPO_URL}/$from/$REPO_NAME.db.sig" || die "cannot read the $from database's signature"
-    sigerr=$(sig_verify "$dir/.db.sig" "$dir/.db") || die "the $from database: no valid signature: $sigerr"
-    mapfile -t files < <(bash "${BASH_SOURCE[0]}" reuse "$dir/.db" "${TAKE_RECIPES:-$HERE}")
-    rm -f -- "$dir/.db" "$dir/.db.sig"
+    # The exact files the build chose not to build: testing may have moved
+    # on since, and a package the build skipped must never go missing.
+    mapfile -t files < <(grep -v '^$' "$list" || true)
     for f in ${files[@]+"${files[@]}"}; do
         [[ $f =~ ^[A-Za-z0-9@._+-]+\.pkg\.tar\.[a-z0-9]+$ ]] || die "not a package file name: $f"
         for x in "" .sig; do
-            curl -fsSL --retry 5 --retry-delay 2 -o "$dir/$f$x" "${TAKE_URL:-$REPO_URL}/$from/$f$x" || die "cannot download $from/$f$x"
+            curl -fsSL --retry 5 --retry-delay 2 -o "$dir/$f$x" "${TAKE_URL:-$REPO_URL}/$from/$f$x" ||
+                die "cannot download $from/$f$x, which the build did not build because $from had it; nothing published"
         done
         sigerr=$(sig_verify "$dir/$f.sig" "$dir/$f") || die "$f: no valid signature: $sigerr"
         n=$(pkginfo "$dir/$f" pkgname)
