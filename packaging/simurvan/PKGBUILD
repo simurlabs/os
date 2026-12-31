@@ -13,7 +13,8 @@ pkgdesc="Simurvan: system tool (update with undo, rollback, doctor, themes) and 
 arch=(x86_64 aarch64)
 url="https://github.com/simurlabs/os"
 license=(GPL-3.0-only)
-depends=(glibc gcc-libs systemd pacman pacman-contrib fakeroot snapper btrfs-progs simurvan-snapshot)
+# simurvan-themes: the themes the desktop ships with (ADR 0401).
+depends=(glibc gcc-libs systemd pacman pacman-contrib fakeroot snapper btrfs-progs simurvan-snapshot simurvan-themes)
 # qt6-shadertools: qsb builds the moving wallpapers' shaders (ADR 0355).
 makedepends=(cargo git qt6-shadertools)
 # ffprobe and ffmpeg: `simurvan theme check` proves a theme's films
