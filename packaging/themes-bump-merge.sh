@@ -11,6 +11,8 @@
 # - the pull request comes from this repository's own bot/themes-bump into
 #   main, and changes one file, packaging/simurvan-themes/PKGBUILD, and in
 #   it only the lines `_commit=`, `pkgver=` and `pkgrel=`;
+# - the recipe at its head is main's own with only those values moved,
+#   each a literal (nothing of the branch is ever run);
 # - that pin is one main may carry (packaging/themes-pin.sh: a themes
 #   commit whose Check and Package passed on its main);
 # - every workflow run and check run of its head has finished, each a
@@ -25,11 +27,10 @@
 # is not a pin-only bump or a check failed, so a bad one is never merged
 # and never goes unseen.
 #
-# Environment: GH_TOKEN (contents and pull requests, read and write; a
-# GitHub App's token, so the merge starts main's own workflows),
-# GITHUB_TOKEN_ONLY=1 when GH_TOKEN is the workflow's own token, whose
-# merge starts no workflow: Tests and E2E are then started on main by hand
-# (workflow_dispatch). THEMES_BUMP_DRY_RUN=1 reads everything and writes
+# Environment: GH_TOKEN, the simurvan-themes-bot App's token (contents and
+# pull requests read and write, actions and checks read): a merge by the
+# workflow's own token would start none of main's workflows, so Edge would
+# never get the themes. THEMES_BUMP_DRY_RUN=1 reads everything and writes
 # nothing. THEMES_BUMP_API (default https://api.github.com) and
 # THEMES_BUMP_REPO (default simurlabs/os), for tests/themes_bump_merge_test.sh.
 # Needs bash, curl, jq, base64.
@@ -74,17 +75,28 @@ n=$(jq -r .number <<<"$pr")
 head=$(jq -r .head.sha <<<"$pr")
 [[ $(jq -r .head.repo.full_name <<<"$pr") == "$REPO" ]] || die "#$n: $BRANCH is not this repository's own branch"
 
-# Only the pin moves.
+# Only the pin moves, to literal values: nothing of the branch's recipe is
+# ever run. The recipe at its head must be main's own with those values.
 files=$(call GET "/pulls/$n/files?per_page=100")
 [[ $(jq -r '[.[] | .filename] | join(" ")' <<<"$files") == "$RECIPE" ]] ||
     die "#$n changes $(jq -r '[.[] | .filename] | join(", ")' <<<"$files"), not only $RECIPE: not merged"
-other=$(jq -r '.[0].patch // ""' <<<"$files" | grep -E '^[-+]' | grep -Ev '^[-+](_commit|pkgver|pkgrel)=' || true)
-[[ -z $other ]] || die "#$n changes more of $RECIPE than _commit, pkgver and pkgrel: not merged"
-
-# The pin is one main may carry.
-call GET "/contents/$RECIPE?ref=$head" | jq -r .content | base64 -d >"$W/PKGBUILD" ||
+changed=$(jq -r '.[0].patch // ""' <<<"$files" | grep -E '^[-+]' || true)
+other=$(grep -Ev '^[-+](_commit=[0-9a-f]{40}|pkgver=[0-9a-z.]+|pkgrel=[1-9][0-9]*)$' <<<"$changed" || true)
+[[ -z $other ]] || die "#$n changes more of $RECIPE than literal _commit, pkgver and pkgrel values: not merged"
+cp -- "$HERE/simurvan-themes/PKGBUILD" "$W/PKGBUILD"
+for k in _commit pkgver pkgrel; do
+    v=$(sed -nE "s/^\+$k=(.*)$/\1/p" <<<"$changed")
+    [[ $(wc -l <<<"$v") == 1 ]] || die "#$n sets $k more than once: not merged"
+    [[ -z $v ]] || sed -i -E "s/^$k=.*/$k=$v/" "$W/PKGBUILD"
+done
+call GET "/contents/$RECIPE?ref=$head" | jq -r .content | base64 -d >"$W/head-PKGBUILD" ||
     die "#$n: cannot read $RECIPE at ${head:0:8}"
-bash "$HERE/themes-pin.sh" check main 0.0.0 "$W/PKGBUILD" || die "#$n pins a themes commit main may not carry: not merged"
+cmp -s "$W/PKGBUILD" "$W/head-PKGBUILD" ||
+    die "#$n: $RECIPE at ${head:0:8} is not main's with only the pin moved: not merged"
+
+# The pin is one main may carry; asked without the token.
+env -u GH_TOKEN bash "$HERE/themes-pin.sh" check main 0.0.0 "$W/PKGBUILD" ||
+    die "#$n pins a themes commit main may not carry: not merged"
 
 # Every run of its head is green.
 runs=$(call GET "/actions/runs?head_sha=$head&per_page=100")
@@ -107,9 +119,3 @@ mergeable=$(call GET "/pulls/$n" | jq -r '.mergeable')
 
 write PUT "/pulls/$n/merge" "$(jq -cn --arg s "$head" '{merge_method: "merge", sha: $s}')"
 echo "merged #$n at ${head:0:8}"
-if [[ ${GITHUB_TOKEN_ONLY:-} == 1 ]]; then
-    for wf in ci.yml e2e.yml; do
-        write POST "/actions/workflows/$wf/dispatches" '{"ref":"main"}'
-        echo "started $wf on main (a merge by the workflow's own token starts none)"
-    done
-fi

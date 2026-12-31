@@ -15,8 +15,10 @@ name: Themes bump auto-merge
 # Started when a workflow of that branch or a check suite on it finishes,
 # and every hour in case one was missed. It merges with the token of the
 # simurvan-themes-bot GitHub App (variable APP_CLIENT_ID, secret
-# APP_PRIVATE_KEY), so the merge starts main's own Tests and E2E; without
-# the App it merges with this workflow's token and starts them by hand.
+# APP_PRIVATE_KEY; docs/ORGANIZATION.md), so the merge is a push that
+# starts main's own Tests, and Packages after them. This workflow's own
+# token writes nothing: its merge would start none of them. Without the
+# App it merges nothing, and says so.
 on:
   workflow_run:
     workflows: [Tests, E2E, aarch64 base]
@@ -63,15 +65,20 @@ jobs:
     # The App's key is read only here, on main (docs/ORGANIZATION.md).
     environment: themes-bump
     permissions:
-      actions: write        # without the App: start Tests and E2E on main
-      contents: write       # without the App: the merge
-      pull-requests: write  # without the App: the merge
+      contents: read
     steps:
       # Main's own copy: what a workflow_run or check_suite event runs.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
           persist-credentials: false
+
+      - name: No App, no merge
+        if: vars.APP_CLIENT_ID == ''
+        run: >-
+          echo "::notice::themes-bump-merge: the simurvan-themes-bot App is
+          not set up here (variable APP_CLIENT_ID, secret APP_PRIVATE_KEY),
+          so the bump pull request waits for a person"
 
       - name: The App's token
         id: app
@@ -86,7 +93,7 @@ jobs:
           permission-checks: read
 
       - name: Merge the bump pull request once it is green
+        if: vars.APP_CLIENT_ID != ''
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
-          GITHUB_TOKEN_ONLY: ${{ steps.app.outputs.token == '' && '1' || '' }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
         run: bash packaging/themes-bump-merge.sh

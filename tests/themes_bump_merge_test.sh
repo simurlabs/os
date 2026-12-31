@@ -88,9 +88,7 @@ merged() { grep -q '^PUT /repos/simurlabs/os/pulls/7/merge ' "$work/calls"; }
 green; go; rc=$?
 ok "green pin-only bump: merged, status 0" "((rc == 0)) && merged"
 ok "... a merge commit at the head it checked" "grep '^PUT ' $work/calls | jq -R 'split(\" \")[2:] | join(\" \") | fromjson' | jq -e --arg h \"\$HEAD\" '.merge_method == \"merge\" and .sha == \$h' >/dev/null"
-ok "... starts nothing by hand with the App's token" "! grep -q dispatches $work/calls"
-green; GITHUB_TOKEN_ONLY=1 go
-ok "with only the workflow's token: Tests and E2E started on main" "merged && grep -q '^POST /repos/simurlabs/os/actions/workflows/ci.yml/dispatches {\"ref\":\"main\"}' $work/calls && grep -q 'e2e.yml/dispatches' $work/calls"
+ok "... starts no workflow by hand" "! grep -q dispatches $work/calls"
 green; THEMES_BUMP_DRY_RUN=1 go; rc=$?
 ok "dry run: reads everything, writes nothing" "((rc == 0)) && ! merged && grep -q 'dry run: PUT' $work/out"
 
@@ -102,6 +100,16 @@ green; printf '[{"filename":"packaging/simurvan-themes/PKGBUILD","patch":"%s"},{
 ok "a second file: refused, status 1" "((rc == 1)) && ! merged && grep -q 'not only packaging/simurvan-themes/PKGBUILD' $work/out"
 green; printf '[{"filename":"packaging/simurvan-themes/PKGBUILD","patch":"%s\\n-source=(a)\\n+source=(b)"}]' "$pin_patch" >"$work/f/files"; go; rc=$?
 ok "a recipe line besides the pin: refused, status 1" "((rc == 1)) && ! merged && grep -q 'more of' $work/out"
+# Greptile on #496: a command after an allowed assignment is refused, and
+# nothing of the branch's recipe is ever run.
+green; evil="pkgver=0.0.0.r9.g11111111; touch $work/pwned"
+printf '[{"filename":"packaging/simurvan-themes/PKGBUILD","patch":"@@ -1 +1 @@\\n-pkgver=0.0.0.r1.g9da9e6ff\\n+%s"}]' "$evil" >"$work/f/files"
+sed -i "s|^pkgver=.*|$evil|" "$work/f/recipe"; go; rc=$?
+ok "a command after pkgver=: refused, status 1, never run" "((rc == 1)) && ! merged && [[ ! -e $work/pwned ]] && grep -q 'literal' $work/out"
+green; printf 'touch %s/pwned\n' "$work" >>"$work/f/recipe"; go; rc=$?
+ok "the recipe at the head differs from main's beyond the pin (the patch says otherwise): refused, never run" "((rc == 1)) && ! merged && [[ ! -e $work/pwned ]] && grep -q \"is not main's with only the pin moved\" $work/out"
+green; printf '[{"filename":"packaging/simurvan-themes/PKGBUILD","patch":"%s\\n+pkgver=0.0.0.r8.g11111111"}]' "$pin_patch" >"$work/f/files"; go; rc=$?
+ok "a value set twice: refused" "((rc == 1)) && ! merged && grep -q 'more than once' $work/out"
 green; touch "$work/f/pin-red"; go; rc=$?
 ok "a pin main may not carry (its themes Check failed): refused, status 1" "((rc == 1)) && ! merged && grep -q 'may not carry' $work/out"
 
@@ -127,7 +135,7 @@ ok "no token: refuses" "((rc == 1)) && grep -q 'GH_TOKEN is not set' $work/out"
 # The workflow: only that branch, a merge by the App, every hour.
 ok "workflow: started by that branch's runs and check suites only" "grep -qF \"github.event.workflow_run.head_branch == 'bot/themes-bump'\" $WF && grep -qF \"github.event.check_suite.head_branch == 'bot/themes-bump'\" $WF"
 ok "workflow: every hour, in case an event was missed" "grep -qE '^    - cron: \"[0-9]+ \\* \\* \\* \\*\"' $WF"
-ok "workflow: runs main's own script with the App's token, the workflow's as fallback" "grep -q 'ref: main' $WF && grep -q 'bash packaging/themes-bump-merge.sh' $WF && grep -qF 'steps.app.outputs.token || github.token' $WF"
+ok "workflow: runs main's own script with the App's token only; its own token writes nothing" "grep -q 'ref: main' $WF && grep -q 'bash packaging/themes-bump-merge.sh' $WF && grep -qF 'GH_TOKEN: \${{ steps.app.outputs.token }}' $WF && ! grep -qE '^ +(contents|pull-requests|actions): write' $WF"
 ok "workflow: says bump pull requests need no review bot's score" "grep -q 'exempt from the review bot' $WF"
 
 echo "themes-bump-merge: $PASS passed, $FAIL failed"
