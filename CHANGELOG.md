@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (ADR 0384)
+- A check of the wallpaper motion bench no longer fails at random on a busy machine, which had held back updates reaching Edge.
+
 ### Changed (release branches; ADR 0383)
 - Release candidates now come from a release branch: every change that passes its checks on `release/X.Y` reaches the Release candidate channel by itself, and a release puts exactly those files on Stable.
 - One button in Promote starts a release line; another releases what Release candidate serves. An older line never replaces a newer one on Release candidate.
