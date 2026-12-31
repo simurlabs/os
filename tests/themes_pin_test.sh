@@ -126,6 +126,7 @@ done
 # (it depends on it since ADR 0403), or pacman cannot satisfy it there.
 # Each pacman -U or -S line there that installs simurvan ($pkg, $oldpkg or
 # the repository's simurvan) without "${THEMES[@]}".
+# shellcheck disable=SC2016  # the literal $ and ${...} of those lines
 bare_installs() {
     grep -nE 'pacman -[US] .*(\$pkg|\$oldpkg|REPO_NAME/simurvan)' "$ROOT/tests/package_test.sh" "$ROOT/tests/repo_test.sh" |
         grep -vF '"${THEMES[@]}"'
