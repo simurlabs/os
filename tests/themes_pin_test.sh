@@ -121,6 +121,17 @@ for doc in docs/CHANNELS.md docs/adr/0403-themes-from-simurvan-themes.md; do
     ok "$doc rolls the themes back in simurvan-themes" "tr '\\n' ' ' <'$ROOT/$doc' | grep -qE 'back (on Edge )?is reverting the bad change in +simurvan-themes'"
     ok "... and never by reverting the bump here" "! tr '\\n' ' ' <'$ROOT/$doc' | grep -qE 'is reverting +that +pull +request'"
 done
+# CI on main after #490: every install of simurvan in the package and
+# repository tests takes simurvan-themes as installed, main's package too
+# (it depends on it since ADR 0403), or pacman cannot satisfy it there.
+# Each pacman -U or -S line there that installs simurvan ($pkg, $oldpkg or
+# the repository's simurvan) without "${THEMES[@]}".
+# shellcheck disable=SC2016  # the literal $ and ${...} of those lines
+bare_installs() {
+    grep -nE 'pacman -[US] .*(\$pkg|\$oldpkg|REPO_NAME/simurvan)' "$ROOT/tests/package_test.sh" "$ROOT/tests/repo_test.sh" |
+        grep -vF '"${THEMES[@]}"'
+}
+ok "every simurvan install in the package tests takes the themes as installed" "! bare_installs"
 
 echo "themes pin: $PASS passed, $FAIL failed"
 ((FAIL == 0))
