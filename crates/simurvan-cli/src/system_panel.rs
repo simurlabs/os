@@ -769,7 +769,7 @@ pub fn run(
             }
             let _ = exec.output("pkill", &["-KILL", "-u", &uid, "-x", "-f", &pattern]);
             detach
-                .detach(CLIENT_ENV, &["qs", "-p", SHELL_DIR])
+                .detach(CLIENT_ENV, &["--shell", "qs", "-p", SHELL_DIR])
                 .map_err(|_| {
                     failed(
                         "The desktop shell did not start",
@@ -1501,7 +1501,7 @@ mod tests {
         );
         assert_eq!(
             *s.0.borrow(),
-            vec![format!("{CLIENT_ENV} qs -p {SHELL_DIR}")]
+            vec![format!("{CLIENT_ENV} --shell qs -p {SHELL_DIR}")]
         );
     }
 
