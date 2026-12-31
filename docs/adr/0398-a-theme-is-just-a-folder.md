@@ -49,6 +49,11 @@ What stood in the way:
    at most that deep (`manifest::FOLDER_DEPTH`, one constant for the
    validator, the stamp and the watches), so editing any film it wears
    renders it again (Greptile on #484).
+   The watches are made anew, on an inotify of their own, each time the
+   list is read again, so a theme folder unlinked or moved away is no
+   longer watched and watches never pile up (Greptile on #484). A theme
+   being tried in the Themes room that is removed ends the trying: the
+   theme in use is put back, so Enter never keeps another card's theme.
    A watch the kernel refuses for any reason but the folder going (the
    limit of folders one may watch reached) ends the watcher, so the
    shell starts it again later rather than it sleeping on folders it
