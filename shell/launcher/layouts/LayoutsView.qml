@@ -203,7 +203,7 @@ FocusScope {
             Layout.fillWidth: true
             icon: "app-window"
             title: "Dialogs float"
-            detail: "centred"
+            spoken: "centred"
             value: Layouts.dialogs ? "Enabled" : "Disabled"
             valueColor: Layouts.dialogs ? Theme.accent : Theme.muted
             tick: Layouts.dialogs

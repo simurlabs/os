@@ -111,7 +111,7 @@ ok("Wi-Fi forgets only on a second Delete", re.search(r"if \(row\.armed\) \{\s*r
 # changed (ADR 0289): no key hints row; the keys still work.
 ok("Wi-Fi keys still work with no hints row", "KeyHints" not in wp and "Status.forget" in rd("shell/panels/wifi/WifiRow.qml"))
 ok("Wi-Fi keeps the keyboard when the list is made again", "function refind()" in wp and "root.chosen" in wp and "KeyNavigation" not in wp + wr)
-ok("Wi-Fi says what to do when nothing is in range", "R looks again." in wp)
+ok("Wi-Fi says what to do when nothing is in range", "No networks" in wp)
 ok("Wi-Fi has no accent box round the network in use", "border.color: root.activeNet ? Theme.accent" not in wp and "color: Theme.accentSoft" not in wp)
 
 # ADR 0205: Keyboard follows ADR 0200.
@@ -155,6 +155,13 @@ ok("Updates opens with one large summary line", "id: summary" in upp and "24 * A
 ok("Updates shows its work with Feel's busy line on the row", "busy: Updates.updating" in upp and "busy: Updates.checking" in upp)
 ok("Updates rolls back only on a second Enter", "Enter again to roll back" in upp)
 ok("Updates keys still work with no hints row (ADR 0367)", "KeyHints" not in upp and "hints:" not in upp and "Enter again to roll back" in upp)
+# ADR 0389: no description drawn, the context still spoken.
+pr = rd("shell/components/PanelRow.qml")
+ok("a row's spoken words reach the screen reader and are never drawn", 'property string spoken: ""' in pr and "[spoken, detail, value]" in pr and "text: root.spoken" not in pr and "text: spoken" not in pr)
+kv = rd("shell/launcher/keyboard/KeyboardView.qml")
+pv = rd("shell/launcher/pointer/PointerView.qml")
+ok("Repeat and Wait say what they are for, aloud only", 'spoken: "when a key is held"' in kv and 'spoken: "before it repeats"' in kv and 'detail: "before it repeats"' not in kv)
+ok("natural scrolling says what it does, aloud only", 'spoken: "content follows your fingers"' in pv and 'spoken: "content follows the wheel"' in pv and "detail: \"content follows" not in pv)
 
 print(f"shell hci: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)

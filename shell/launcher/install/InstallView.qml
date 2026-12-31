@@ -90,7 +90,7 @@ FocusScope {
             }
             out.push({ kind: "head", text: "Packages" });
             if (!Installs.online)
-                out.push({ kind: "note", text: "You are offline: what is here shows, installing waits for the internet" });
+                out.push({ kind: "note", text: "Offline" });
             let n = 0;
             for (const p of Installs.found)
                 if (!(p.curated && shown[p.curated])) {
@@ -98,13 +98,13 @@ FocusScope {
                     n++;
                 }
             if (Installs.findState === "nodb")
-                out.push({ kind: "note", text: "The package list is not downloaded yet; it comes with the first update" });
+                out.push({ kind: "note", text: "Package list not downloaded yet" });
             else if (Installs.findState === "failed")
-                out.push({ kind: "note", text: "The repositories could not be searched; the list's apps still work" });
+                out.push({ kind: "note", text: "Search failed" });
             else if (n === 0 && Installs.findState === "searching")
                 out.push({ kind: "note", text: "Searching the repositories" });
             else if (n === 0 && Installs.findState === "ok" && Installs.found.length > 0)
-                out.push({ kind: "note", text: "Nothing else in the repositories" });
+                out.push({ kind: "note", text: "Nothing else found" });
             else if (n === 0 && Installs.findState === "ok")
                 out.push({ kind: "note", text: "No package answers \u201c" + root.words + "\u201d" });
             else if (Installs.total > Installs.found.length)
@@ -118,7 +118,7 @@ FocusScope {
             if (!Installs.packagesLoaded)
                 out.push({ kind: "note", text: "Reading the package list" });
             else if (Installs.packages.length === 0)
-                out.push({ kind: "note", text: "The package list is not downloaded yet; it comes with the first update" });
+                out.push({ kind: "note", text: "Package list not downloaded yet" });
             for (const p of Installs.packages)
                 out.push({ kind: "plain", pkg: p });
             return out;
@@ -135,9 +135,7 @@ FocusScope {
         const out = [];
         if (apps.some(a => (a.needs || []).indexOf("drivers32") >= 0)) {
             if (Installs.multilibOff)
-                out.push({ kind: "note", text: "These need 32-bit packages, which are off here: Packages turns them on" });
-            else if (Installs.drivers32 && Installs.drivers32.packages && Installs.drivers32.packages.length > 0)
-                out.push({ kind: "note", text: "The first game also adds 32-bit graphics drivers" + (root.graphics32 !== "" ? " for your " + root.graphics32 : "") });
+                out.push({ kind: "note", text: "Needs 32-bit packages" });
         }
         let group = "";
         for (const a of apps) {
@@ -148,12 +146,6 @@ FocusScope {
             out.push({ kind: "app", app: a });
         }
         return out;
-    }
-    // The machine's graphics the 32-bit drivers are for, as one phrase:
-    // "AMD Radeon", "Intel graphics and NVIDIA"; "" when nothing is added.
-    readonly property string graphics32: {
-        const g = Installs.drivers32 && Installs.drivers32.graphics ? Installs.drivers32.graphics : [];
-        return g.length <= 1 ? (g[0] || "") : g.slice(0, -1).join(", ") + " and " + g[g.length - 1];
     }
     property int sel: 0
     // The row chosen by what it is, so new results or a note coming in
@@ -843,28 +835,17 @@ FocusScope {
                     // Why the change cannot go ahead now, "" when it can.
                     readonly property string stop: !i ? "" : i.failed ? (i.why ? i.why : "What it brings could not be read; try again in a moment") : i.busy ? i.busy : adding && !i.online ? "You are offline: installing needs the internet" : !adding && !i.removable ? i.why : ""
                     readonly property bool can: i !== null && stop === ""
-                    // The facts as [name, value] and the packages that come
-                    // or leave with it; `split`: the facts above the names.
+                    // Only what the choice needs (ADR 0389): how much it
+                    // takes, or how much it frees.
                     readonly property var facts: {
                         if (!i)
-                            return [["", "Reading what it brings"]];
+                            return [["", "\u2026"]];
                         if (i.failed)
                             return [];
-                        const out = [["From", (i.repo || "installed") + " \u00b7 " + i.version]];
-                        if (adding) {
-                            const n = i.brings.length;
-                            out.push(["Comes with", n === 0 ? "nothing else" : n === 1 ? "1 more package" : n + " more packages"]);
-                            out.push(["Download", i.download || "\u2014"]);
-                            out.push(["On disk", i.disk || "\u2014"]);
-                        } else if (i.removable) {
-                            const n = i.takes.length;
-                            out.push(["Leaves with it", n === 0 ? "nothing else" : n === 1 ? "1 package only it used" : n + " packages only it used"]);
-                            out.push(["Frees", i.frees || "\u2014"]);
-                        }
-                        return out;
+                        if (adding)
+                            return [["Download", i.download || "\u2014"], ["On disk", i.disk || "\u2014"]];
+                        return i.removable ? [["Frees", i.frees || "\u2014"]] : [];
                     }
-                    readonly property int split: Math.min(2, facts.length)
-                    readonly property string names: !i || i.failed ? "" : adding ? (i.brings || []).join(", ") : i.removable ? (i.takes || []).join(", ") : ""
                     // Shown: the keys on Cancel until it can go ahead, then
                     // on Install or Remove; gone: back to the row.
                     property bool wasShown: false
@@ -894,12 +875,7 @@ FocusScope {
                             if (!yes.enabled)
                                 no.forceActiveFocus();
                         } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Up || event.key === Qt.Key_PageDown || event.key === Qt.Key_PageUp || event.key === Qt.Key_Home || event.key === Qt.Key_End) {
-                            // The keys read the names; they never reach
-                            // the rows under the sheet.
-                            const end = Math.max(0, namesPart.contentHeight - namesPart.height);
-                            const line = Math.round(18 * Appearance.textScale);
-                            const step = event.key === Qt.Key_Down ? line : event.key === Qt.Key_Up ? -line : event.key === Qt.Key_PageDown ? namesPart.height : event.key === Qt.Key_PageUp ? -namesPart.height : event.key === Qt.Key_End ? end : -end;
-                            namesPart.contentY = Math.max(0, Math.min(end, namesPart.contentY + step));
+                            // They never reach the rows under the sheet.
                         } else
                             return;
                         event.accepted = true;
@@ -926,49 +902,12 @@ FocusScope {
                             font.pixelSize: Math.round(20 * Appearance.textScale)
                             strong: true
                         }
-                        Label {
-                            horizontalAlignment: Text.AlignLeft
-                            width: parent.width
-                            text: sheet.i && sheet.i.about ? sheet.i.about : " "
-                            color: Theme.subtext
-                        }
                         Item {
                             width: 1
                             height: 6
                         }
-                        // The facts, a name and a value a line, figures
-                        // in columns; the packages that come or leave, by
-                        // name, wrapped in a part of their own that
-                        // scrolls when they are many.
                         Repeater {
-                            model: sheet.facts.slice(0, sheet.split)
-                            delegate: fact
-                        }
-                        Flickable {
-                            id: namesPart
-                            objectName: "sheetNames"
-                            x: 132
-                            width: sheet.width - 48 - 132
-                            height: Math.min(contentHeight, 100)
-                            visible: sheet.names !== ""
-                            contentHeight: namesText.implicitHeight
-                            interactive: contentHeight > height
-                            boundsBehavior: Flickable.StopAtBounds
-                            clip: true
-                            Label {
-                                id: namesText
-                                objectName: "sheetNamesText"
-                                horizontalAlignment: Text.AlignLeft
-                                width: namesPart.width
-                                text: sheet.names
-                                color: Theme.muted
-                                small: true
-                                wrapMode: Text.WordWrap
-                                elide: Text.ElideNone
-                            }
-                        }
-                        Repeater {
-                            model: sheet.facts.slice(sheet.split)
+                            model: sheet.facts
                             delegate: fact
                         }
                         Component {

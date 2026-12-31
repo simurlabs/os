@@ -1085,7 +1085,7 @@ FocusScope {
             Label {
                 Layout.fillWidth: true
                 visible: !root.loading && root.screens.length === 0 && root.error === ""
-                text: "No screen answered. Plug it in again, then open this panel."
+                text: "No screen found"
                 color: Theme.subtext
                 wrapMode: Text.WordWrap
                 elide: Text.ElideNone

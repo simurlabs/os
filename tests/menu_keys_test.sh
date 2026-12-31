@@ -128,9 +128,9 @@ import QtQuick
 QtObject {
     property var sections: [{ id: "languages", title: "Languages", icon: "code" }, { id: "browsers", title: "Browsers", icon: "globe" }]
     property var apps: [
-        { id: "python", section: "languages", title: "Python", about: "a language", size: "80 MB", installed: false },
-        { id: "go", section: "languages", title: "Go", about: "a language", size: "200 MB", installed: false },
-        { id: "rust", section: "languages", title: "Rust", about: "a language", size: "300 MB", installed: false }
+        { id: "python", section: "languages", title: "Python", size: "80 MB", installed: false },
+        { id: "go", section: "languages", title: "Go", size: "200 MB", installed: false },
+        { id: "rust", section: "languages", title: "Rust", size: "300 MB", installed: false }
     ]
     property var job: null
     property string done: ""
@@ -142,16 +142,16 @@ QtObject {
     property bool cancellable: false
     // The repositories, as `simurvan apps search` answers.
     property var pool: [
-        { name: "go", repo: "extra", version: "2:1.23-1", about: "the Go language", size: "200 MB", installed: false, app: false, curated: "go" },
-        { name: "gogs", repo: "extra", version: "0.13-1", about: "a Git service", size: "40 MB", installed: false, app: false },
-        { name: "gopass", repo: "extra", version: "1.15-1", about: "a password store", size: "20 MB", installed: true, app: false }
+        { name: "go", repo: "extra", version: "2:1.23-1", size: "200 MB", installed: false, app: false, curated: "go" },
+        { name: "gogs", repo: "extra", version: "0.13-1", size: "40 MB", installed: false, app: false },
+        { name: "gopass", repo: "extra", version: "1.15-1", size: "20 MB", installed: true, app: false }
     ]
     property string query: ""
     property var found: []
     property int total: 0
     property string findState: ""
     property bool online: true
-    property var mine: [{ name: "gopass", title: "gopass", version: "1.15-1", about: "a password store", size: "20 MB", app: false }]
+    property var mine: [{ name: "gopass", title: "gopass", version: "1.15-1", size: "20 MB", app: false }]
     property bool mineLoaded: true
     property var info: null
     property string asking: ""
@@ -182,7 +182,7 @@ QtObject {
         asked = asked.concat([verb + " " + name]);
         asking = name;
         askVerb = verb;
-        info = { name: name, repo: "extra", version: "1", about: "x", installed: verb === "remove", app: false, online: online, busy: "", brings: ["a"], download: "1 MB", disk: "2 MB", removable: verb === "remove", why: "", takes: [], frees: "1 MB" };
+        info = { name: name, repo: "extra", version: "1", installed: verb === "remove", app: false, online: online, busy: "", brings: ["a"], download: "1 MB", disk: "2 MB", removable: verb === "remove", why: "", takes: [], frees: "1 MB" };
     }
     function dismiss() { asking = ""; askVerb = ""; info = null; }
     function confirm() { confirmed = confirmed.concat([askVerb + " " + asking]); dismiss(); }
@@ -607,7 +607,7 @@ Item {
             const v = installLoader.item;
             Installs.online = true;
             Installs.ask("big", "add");
-            Installs.info = { name: "big", repo: "extra", version: "1", about: "x", installed: false, app: false, online: true, busy: "", brings: ["a"], download: "1 MB", disk: "2 MB", removable: false, why: "", takes: [], frees: "" };
+            Installs.info = { name: "big", repo: "extra", version: "1", installed: false, app: false, online: true, busy: "", brings: ["a"], download: "1 MB", disk: "2 MB", removable: false, why: "", takes: [], frees: "" };
             tryVerify(() => v.sheetShown);
             installLoader.active = false;
             Installs.dismiss();
@@ -769,7 +769,17 @@ Item {
             compare(host.installBacks, backs + 1, "then Backspace, no words, goes back");
             installLoader.active = false;
         }
-        function test_9_the_sheet_shows_every_name_and_why_it_cannot() {
+        // Every Label text under item, in order.
+        function texts(item, out) {
+            out = out || [];
+            if (item.text !== undefined && typeof item.text === "string" && item.visible)
+                out.push(item.text);
+            const kids = item.children || [];
+            for (let k = 0; k < kids.length; k++)
+                texts(kids[k], out);
+            return out;
+        }
+        function test_9_the_sheet_says_only_the_size_and_why_it_cannot() {
             installLoader.active = true;
             tryVerify(() => installLoader.item !== null);
             const v = installLoader.item;
@@ -778,34 +788,20 @@ Item {
             const many = [];
             for (let k = 0; k < 60; k++)
                 many.push("package-number-" + k);
-            Installs.info = { name: "big", repo: "extra", version: "1", about: "x", installed: false, app: false, online: true, busy: "", brings: many, download: "1 MB", disk: "2 MB", removable: false, why: "", takes: [], frees: "" };
+            Installs.info = { name: "big", repo: "extra", version: "1", installed: false, app: false, online: true, busy: "", brings: many, download: "1 MB", disk: "2 MB", removable: false, why: "", takes: [], frees: "" };
             tryVerify(() => v.sheetShown);
             wait(0);
-            // A long plan: every name readable, wrapped, in a part that
-            // scrolls inside the sheet.
-            const list = findChild(v, "sheetNames");
-            verify(list !== null && list.visible, "the names have their own part");
-            const names = findChild(v, "sheetNamesText");
-            verify(!names.truncated, "no name is cut off");
-            verify(names.lineCount > 3, "they wrap");
-            verify(names.text.indexOf("package-number-59") >= 0, "the last one is there");
-            verify(list.contentHeight > list.height && list.interactive, "longer than the room: it scrolls");
-            verify(list.height <= 120, "and leaves the buttons their room");
-            // The keys read them too: Down and Up scroll the names and
-            // stay in the sheet.
+            // ADR 0389: the question and the size, nothing else: no
+            // repository, version, package names or count.
+            compare(findChild(v, "sheetNames"), null, "no list of names");
+            const t = texts(v).join("|");
+            verify(t.indexOf("Download") >= 0 && t.indexOf("1 MB") >= 0 && t.indexOf("On disk") >= 0 && t.indexOf("2 MB") >= 0, t);
+            verify(t.indexOf("package-number-") < 0 && t.indexOf("extra") < 0 && t.indexOf("more packages") < 0 && t.indexOf("From") < 0, t);
             const on = v.Window.activeFocusItem;
             verify(on.Accessible.name === "Install" || on.Accessible.name === "Cancel", "the keys are in the sheet");
             keyClick(Qt.Key_Down);
-            keyClick(Qt.Key_Down);
-            verify(list.contentY > 0, "Down scrolls the names");
-            compare(v.Window.activeFocusItem, on, "and the keys stay on the button");
+            compare(v.Window.activeFocusItem, on, "Down stays on the button");
             verify(v.sheetShown);
-            keyClick(Qt.Key_End);
-            compare(list.contentY, list.contentHeight - list.height, "End: the last names");
-            keyClick(Qt.Key_Up);
-            verify(list.contentY < list.contentHeight - list.height, "Up scrolls back");
-            keyClick(Qt.Key_Home);
-            compare(list.contentY, 0, "Home: the first names");
             // pacman could not plan it: its own words say why.
             Installs.info = { name: "big", failed: true, why: "pacman failed (exit 1): error: target not found: libfoo" };
             wait(0);

@@ -135,7 +135,7 @@ ok("square outer corners", re.search(r'\bradius:', room + card) is None)
 ok("the room's words name no other system", "Themes" in room)
 
 # ADR 0252: your own themes.
-ok("the room marks your own themes and says how to start one", "win.current.own ? \" · Yours\"" in room and "simurvan theme new <name>" in room)
+ok("the room marks your own themes, with no line on how to start one (ADR 0389)", "win.current.own ? \" · Yours\"" in room and "simurvan theme new <name>" not in room)
 guide = rd("docs/THEMES.md")
 ok("docs/THEMES.md shows how to make, check and send a theme",
    "simurvan theme new" in guide and "simurvan theme check" in guide and "~/.config/simurvan/themes" in guide

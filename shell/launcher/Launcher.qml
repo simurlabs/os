@@ -1516,12 +1516,6 @@ PanelWindow {
                         font.pixelSize: Math.round(16 * Appearance.textScale)
                         horizontalAlignment: Text.AlignHCenter
                     }
-                    Label {
-                        width: parent.width
-                        text: "Try fewer letters, a word like wifi, sound or lock, or a sum like 12*7."
-                        color: Theme.muted
-                        horizontalAlignment: Text.AlignHCenter
-                    }
                 }
             }
         }

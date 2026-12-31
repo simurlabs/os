@@ -108,7 +108,7 @@ FocusScope {
             visible: Firmware.on && !root.s.problem
             icon: "refresh"
             title: "Check for updates"
-            detail: "asks the LVFS"
+            spoken: "asks the LVFS"
             busy: Firmware.busy === "refresh"
             onActivated: Firmware.refresh()
         }

@@ -967,7 +967,6 @@ pub struct Mine {
     pub name: String,
     pub title: String,
     pub version: String,
-    pub about: String,
     pub size: String,
     pub app: bool,
     /// The Install list's app: removed as that app, its packages together.
@@ -1009,7 +1008,6 @@ pub fn mine(
                 name: first.name.clone(),
                 title: a.title.clone(),
                 version: first.version.clone(),
-                about: a.about.clone(),
                 size: said(
                     owned
                         .iter()
@@ -1041,7 +1039,6 @@ pub fn mine(
         name: p.name.clone(),
         title: p.name.clone(),
         version: p.version.clone(),
-        about: p.about.clone(),
         size: said(p.size),
         app: p.app,
         curated: String::new(),

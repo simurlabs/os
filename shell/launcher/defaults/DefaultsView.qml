@@ -216,7 +216,7 @@ FocusScope {
                     Layout.fillWidth: true
                     icon: kindBox.r.icon
                     title: kindBox.r.title
-                    detail: kindBox.r.keys_override ? "Its key opens the app set in your apps.lua" : kindBox.r.mixed ? "Some of these open elsewhere: choose to set them all" : kindBox.r.missing !== "" && kindBox.r.default ? kindBox.r.missing.replace(/\.desktop$/, "") + " is not installed" : ""
+                    detail: kindBox.r.keys_override ? "Set in apps.lua" : kindBox.r.mixed ? "Mixed" : kindBox.r.missing !== "" && kindBox.r.default ? kindBox.r.missing.replace(/\.desktop$/, "") + " not installed" : ""
                     value: kindBox.r.default ? kindBox.r.default.name : "None installed"
                     valueIcon: kindBox.r.default ? kindBox.r.default.icon : ""
                     valueQuiet: !kindBox.r.default

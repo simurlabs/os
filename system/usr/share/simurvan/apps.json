@@ -66,7 +66,6 @@
    "title": "Rust",
    "icon": "mark:rust",
    "section": "languages",
-   "about": "Cargo and the compiler, with rust-analyzer and LLDB",
    "packages": [
     "rust",
     "rust-analyzer",
@@ -78,7 +77,6 @@
    "title": "Go",
    "icon": "mark:go",
    "section": "languages",
-   "about": "Go with gopls, Delve, gofumpt and golangci-lint",
    "packages": [
     "go",
     "gopls",
@@ -92,7 +90,6 @@
    "title": "Node.js",
    "icon": "mark:nodedotjs",
    "section": "languages",
-   "about": "Node, npm and TypeScript, with ESLint and web language servers",
    "packages": [
     "nodejs",
     "npm",
@@ -108,7 +105,6 @@
    "title": "C and C++",
    "icon": "mark:cplusplus",
    "section": "languages",
-   "about": "Clang, CMake and Ninja, with GDB and LLDB",
    "packages": [
     "clang",
     "cmake",
@@ -122,7 +118,6 @@
    "title": "Java",
    "icon": "glyph:cup",
    "section": "languages",
-   "about": "OpenJDK with Maven and Gradle",
    "packages": [
     "jdk-openjdk",
     "maven",
@@ -134,7 +129,6 @@
    "title": "Kotlin",
    "icon": "mark:kotlin",
    "section": "languages",
-   "about": "The Kotlin compiler on OpenJDK, with ktlint",
    "packages": [
     "kotlin",
     "jdk-openjdk",
@@ -146,7 +140,6 @@
    "title": "Zig",
    "icon": "mark:zig",
    "section": "languages",
-   "about": "The Zig compiler, with zls",
    "packages": [
     "zig",
     "zls"
@@ -157,7 +150,6 @@
    "title": "Ruby",
    "icon": "mark:ruby",
    "section": "languages",
-   "about": "Ruby, with Ruby LSP and RuboCop",
    "packages": [
     "ruby",
     "ruby-lsp",
@@ -169,7 +161,6 @@
    "title": "PHP",
    "icon": "mark:php",
    "section": "languages",
-   "about": "PHP and Composer",
    "packages": [
     "php",
     "composer"
@@ -180,7 +171,6 @@
    "title": ".NET",
    "icon": "mark:dotnet",
    "section": "languages",
-   "about": "The .NET SDK for C# and F#",
    "packages": [
     "dotnet-sdk"
    ]
@@ -190,7 +180,6 @@
    "title": "Lua",
    "icon": "mark:lua",
    "section": "languages",
-   "about": "Lua and LuaRocks (its language server is already here)",
    "packages": [
     "lua",
     "luarocks"
@@ -201,7 +190,6 @@
    "title": "Elixir",
    "icon": "mark:elixir",
    "section": "languages",
-   "about": "Elixir on Erlang",
    "packages": [
     "elixir"
    ]
@@ -211,7 +199,6 @@
    "title": "Firefox",
    "icon": "mark:firefox",
    "section": "browsers",
-   "about": "Mozilla's browser",
    "packages": [
     "firefox"
    ]
@@ -221,7 +208,6 @@
    "title": "Vivaldi",
    "icon": "mark:vivaldi",
    "section": "browsers",
-   "about": "A browser built around tabs and panels",
    "packages": [
     "vivaldi"
    ]
@@ -231,7 +217,6 @@
    "title": "GNOME Web",
    "icon": "symbolic:epiphany",
    "section": "browsers",
-   "about": "A simple, private browser",
    "packages": [
     "epiphany"
    ]
@@ -241,7 +226,6 @@
    "title": "qutebrowser",
    "icon": "glyph:keyboard",
    "section": "browsers",
-   "about": "A browser driven by the keyboard, vim-style",
    "packages": [
     "qutebrowser",
     "qt6ct"
@@ -252,7 +236,6 @@
    "title": "Tor Browser",
    "icon": "mark:torbrowser",
    "section": "browsers",
-   "about": "Browse through the Tor network",
    "packages": [
     "torbrowser-launcher"
    ]
@@ -262,7 +245,6 @@
    "title": "Docker",
    "icon": "mark:docker",
    "section": "development",
-   "about": "The engine, compose, buildx and LazyDocker; works without sudo",
    "packages": [
     "docker",
     "docker-compose",
@@ -276,7 +258,6 @@
    "title": "Code",
    "icon": "glyph:brackets",
    "section": "development",
-   "about": "The open-source build of VS Code",
    "packages": [
     "code"
    ]
@@ -286,7 +267,6 @@
    "title": "Zed",
    "icon": "mark:zedindustries",
    "section": "development",
-   "about": "A fast editor with collaboration built in",
    "packages": [
     "zed"
    ]
@@ -296,7 +276,6 @@
    "title": "PostgreSQL",
    "icon": "mark:postgresql",
    "section": "development",
-   "about": "The database server and its tools",
    "packages": [
     "postgresql"
    ]
@@ -306,7 +285,6 @@
    "title": "MariaDB",
    "icon": "mark:mariadb",
    "section": "development",
-   "about": "The MySQL-compatible database server",
    "packages": [
     "mariadb"
    ]
@@ -316,7 +294,6 @@
    "title": "Valkey",
    "icon": "glyph:key",
    "section": "development",
-   "about": "An in-memory key-value store, Redis-compatible",
    "packages": [
     "valkey"
    ]
@@ -326,7 +303,6 @@
    "title": "DBeaver",
    "icon": "mark:dbeaver",
    "section": "development",
-   "about": "A database client for every server above",
    "packages": [
     "dbeaver"
    ]
@@ -336,7 +312,6 @@
    "title": "LibreOffice",
    "icon": "mark:libreoffice",
    "section": "office",
-   "about": "Documents, spreadsheets and slides",
    "packages": [
     "libreoffice-fresh"
    ]
@@ -346,7 +321,6 @@
    "title": "Obsidian",
    "icon": "mark:obsidian",
    "section": "office",
-   "about": "Notes in Markdown, linked together",
    "packages": [
     "obsidian"
    ]
@@ -356,7 +330,6 @@
    "title": "Xournal++",
    "icon": "glyph:pencil",
    "section": "office",
-   "about": "Handwritten notes and PDF markup",
    "packages": [
     "xournalpp"
    ]
@@ -366,7 +339,6 @@
    "title": "GIMP",
    "icon": "mark:gimp",
    "section": "media",
-   "about": "Photo editing",
    "packages": [
     "gimp"
    ]
@@ -376,7 +348,6 @@
    "title": "Inkscape",
    "icon": "mark:inkscape",
    "section": "media",
-   "about": "Vector drawing",
    "packages": [
     "inkscape"
    ]
@@ -386,7 +357,6 @@
    "title": "Krita",
    "icon": "mark:krita",
    "section": "media",
-   "about": "Digital painting",
    "packages": [
     "krita",
     "qt6ct"
@@ -397,7 +367,6 @@
    "title": "Blender",
    "icon": "mark:blender",
    "section": "media",
-   "about": "3D modelling, animation and rendering",
    "packages": [
     "blender"
    ]
@@ -407,7 +376,6 @@
    "title": "OBS Studio",
    "icon": "mark:obsstudio",
    "section": "media",
-   "about": "Recording and live streaming",
    "packages": [
     "obs-studio",
     "qt6ct"
@@ -418,7 +386,6 @@
    "title": "Kdenlive",
    "icon": "mark:kdenlive",
    "section": "media",
-   "about": "Video editing",
    "packages": [
     "kdenlive",
     "qt6ct"
@@ -429,7 +396,6 @@
    "title": "Audacity",
    "icon": "mark:audacity",
    "section": "media",
-   "about": "Audio recording and editing",
    "packages": [
     "audacity"
    ]
@@ -439,7 +405,6 @@
    "title": "Telegram",
    "icon": "mark:telegram",
    "section": "messaging",
-   "about": "Telegram's desktop app",
    "packages": [
     "telegram-desktop",
     "qt6ct"
@@ -450,7 +415,6 @@
    "title": "Signal",
    "icon": "mark:signal",
    "section": "messaging",
-   "about": "Private messages and calls",
    "packages": [
     "signal-desktop"
    ]
@@ -460,7 +424,6 @@
    "title": "Discord",
    "icon": "mark:discord",
    "section": "messaging",
-   "about": "Voice, video and chat communities",
    "packages": [
     "discord"
    ]
@@ -470,7 +433,6 @@
    "title": "Chinese, Japanese, Korean",
    "icon": "letters:字",
    "section": "fonts",
-   "about": "Noto CJK, for every page in those scripts",
    "packages": [
     "noto-fonts-cjk"
    ]
@@ -480,7 +442,6 @@
    "title": "Liberation",
    "icon": "letters:Aa",
    "section": "fonts",
-   "about": "Metric-compatible with common office fonts, so documents keep their layout",
    "packages": [
     "ttf-liberation"
    ]
@@ -490,7 +451,6 @@
    "title": "Fira Code",
    "icon": "letters:=>",
    "section": "fonts",
-   "about": "A programming font with ligatures",
    "packages": [
     "ttf-fira-code"
    ]
@@ -500,7 +460,6 @@
    "title": "Cascadia Code",
    "icon": "letters:>_",
    "section": "fonts",
-   "about": "A programming font with ligatures",
    "packages": [
     "ttf-cascadia-code"
    ]
@@ -511,7 +470,6 @@
    "icon": "mark:steam",
    "group": "Launchers",
    "section": "games",
-   "about": "Valve's store and launcher, with Proton for games made for other systems",
    "needs": [
     "drivers32",
     "vulkan32"
@@ -529,7 +487,6 @@
    "icon": "mark:heroicgameslauncher",
    "group": "Launchers",
    "section": "games",
-   "about": "Epic, GOG and Amazon games, with Wine and Proton",
    "needs": [
     "drivers32"
    ],
@@ -546,7 +503,6 @@
    "icon": "mark:lutris",
    "group": "Launchers",
    "section": "games",
-   "about": "Games from every store and runner, set up by community scripts",
    "needs": [
     "drivers32"
    ],
@@ -563,7 +519,6 @@
    "icon": "glyph:cube",
    "group": "Launchers",
    "section": "games",
-   "about": "Minecraft: Java Edition, with mods and instances",
    "packages": [
     "prismlauncher",
     "qt6ct"
@@ -575,7 +530,6 @@
    "icon": "mark:retroarch",
    "group": "Emulators",
    "section": "games",
-   "about": "One front end for many consoles, with a set of its cores",
    "packages": [
     "retroarch",
     "retroarch-assets-xmb",
@@ -598,7 +552,6 @@
    "icon": "mark:dolphin",
    "group": "Emulators",
    "section": "games",
-   "about": "GameCube and Wii",
    "packages": [
     "dolphin-emu",
     "qt6ct"
@@ -610,7 +563,6 @@
    "icon": "glyph:handheld",
    "group": "Emulators",
    "section": "games",
-   "about": "PlayStation Portable",
    "packages": [
     "ppsspp"
    ]
@@ -621,7 +573,6 @@
    "icon": "glyph:dualscreen",
    "group": "Emulators",
    "section": "games",
-   "about": "Nintendo DS",
    "packages": [
     "desmume"
    ]
@@ -632,7 +583,6 @@
    "icon": "glyph:pocket",
    "group": "Emulators",
    "section": "games",
-   "about": "Game Boy, Game Boy Color and Game Boy Advance",
    "packages": [
     "mgba-qt"
    ]
@@ -643,7 +593,6 @@
    "icon": "glyph:pointer",
    "group": "Emulators",
    "section": "games",
-   "about": "Classic point-and-click adventures",
    "packages": [
     "scummvm"
    ]
@@ -654,7 +603,6 @@
    "icon": "mark:wine",
    "group": "Tools",
    "section": "games",
-   "about": "Programs made for other systems, with winetricks",
    "needs": [
     "drivers32"
    ],
@@ -672,7 +620,6 @@
    "icon": "glyph:gauge",
    "group": "Tools",
    "section": "games",
-   "about": "Frame rate, temperatures and load over a game",
    "arch": [
     "x86_64"
    ],
@@ -687,7 +634,6 @@
    "icon": "glyph:gamepad",
    "group": "Tools",
    "section": "games",
-   "about": "The processor and graphics set for play while a game runs",
    "arch": [
     "x86_64"
    ],
@@ -702,7 +648,6 @@
    "icon": "glyph:display",
    "group": "Tools",
    "section": "games",
-   "about": "A game in its own scaled, frame-limited window",
    "packages": [
     "gamescope"
    ]
@@ -713,7 +658,6 @@
    "icon": "glyph:sliders",
    "group": "Tools",
    "section": "games",
-   "about": "Settings for MangoHud and vkBasalt",
    "packages": [
     "goverlay",
     "qt6ct"
@@ -725,7 +669,6 @@
    "icon": "mark:claudecode",
    "section": "ai",
    "tab": "terminal",
-   "about": "Anthropic's coding agent, downloaded from Anthropic",
    "packages": [],
    "vendor": {
     "version": "2.1.352",
@@ -755,7 +698,6 @@
    "icon": "glyph:prompt",
    "section": "ai",
    "tab": "terminal",
-   "about": "OpenAI's coding agent",
    "packages": [
     "openai-codex"
    ]
@@ -766,7 +708,6 @@
    "icon": "mark:googlegemini",
    "section": "ai",
    "tab": "terminal",
-   "about": "Google's coding agent",
    "packages": [
     "gemini-cli"
    ]
@@ -777,7 +718,6 @@
    "icon": "mark:opencode",
    "section": "ai",
    "tab": "terminal",
-   "about": "An open coding agent for any model",
    "packages": [
     "opencode"
    ]
@@ -788,7 +728,6 @@
    "icon": "mark:qwen",
    "section": "ai",
    "tab": "terminal",
-   "about": "Alibaba's coding agent for Qwen models",
    "packages": [
     "qwen-code"
    ]
@@ -799,7 +738,6 @@
    "icon": "mark:githubcopilot",
    "section": "ai",
    "tab": "terminal",
-   "about": "GitHub Copilot's agent, downloaded from GitHub",
    "packages": [],
    "vendor": {
     "version": "1.0.129",
@@ -829,7 +767,6 @@
    "icon": "mark:cursor",
    "section": "ai",
    "tab": "terminal",
-   "about": "Cursor's agent, downloaded from Cursor",
    "packages": [],
    "vendor": {
     "version": "2026.12.23.045d656",
@@ -859,7 +796,6 @@
    "icon": "mark:claude",
    "section": "ai",
    "tab": "apps",
-   "about": "Anthropic's desktop app: chat, Cowork and Claude Code, downloaded from Anthropic",
    "packages": [],
    "vendor": {
     "version": "20.3155.2",
@@ -895,7 +831,6 @@
    "icon": "mark:lmstudio",
    "section": "ai",
    "tab": "apps",
-   "about": "Models on your own machine, downloaded from LM Studio",
    "packages": [
     "squashfs-tools"
    ],
@@ -931,7 +866,6 @@
    "icon": "mark:ollama",
    "section": "ai",
    "tab": "apps",
-   "about": "Run open models locally, with its server",
    "packages": [
     "ollama"
    ]
@@ -942,7 +876,6 @@
    "icon": "mark:opencode",
    "section": "ai",
    "tab": "apps",
-   "about": "opencode in a window of its own",
    "packages": [
     "opencode-desktop"
    ]

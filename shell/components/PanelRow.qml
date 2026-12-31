@@ -13,6 +13,9 @@ FocusScope {
     property string icon: ""
     property string title: ""
     property string detail: ""      // one quiet word after the name
+    // Words for a screen reader only, never drawn (ADR 0389: no
+    // description on screen, the context still spoken).
+    property string spoken: ""
     property string value: ""       // on the right
     property color valueColor: selected ? Theme.accent : Theme.subtext
     property bool busy: false
@@ -31,7 +34,7 @@ FocusScope {
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: title
-    Accessible.description: root.said !== "" ? root.said : [detail, value].filter(s => s !== "").join(", ")
+    Accessible.description: root.said !== "" ? root.said : [spoken, detail, value].filter(s => s !== "").join(", ")
     Accessible.focusable: true
     Accessible.onPressAction: root.activated()
 

@@ -258,7 +258,7 @@ PanelWindow {
                         }
                         Label {
                             Layout.fillWidth: true
-                            text: "Nothing was changed. Update again once you are back online."
+                            text: "Offline. Nothing changed."
                             color: Theme.subtext
                         }
                     }

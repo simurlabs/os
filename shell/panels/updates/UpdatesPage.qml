@@ -427,7 +427,7 @@ FocusScope {
         Label {
             Layout.fillWidth: true
             visible: Updates.snapshotsLoaded && Updates.earlier.length === 0
-            text: "None yet. The system before each update shows here."
+            text: "None yet"
             small: true
             color: Theme.muted
             wrapMode: Text.Wrap

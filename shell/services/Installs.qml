@@ -155,7 +155,7 @@ Singleton {
         if (words.length === 0)
             return [];
         const hit = root.apps.filter(a => {
-            const hay = (a.title + " " + a.about + " " + a.id + " " + (a.packages || []).join(" ")).toLowerCase();
+            const hay = (a.title + " " + a.id + " " + (a.packages || []).join(" ")).toLowerCase();
             return words.every(w => hay.indexOf(w) >= 0);
         });
         const w0 = words[0];
