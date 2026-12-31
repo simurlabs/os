@@ -105,7 +105,14 @@ ok "Packages builds it when its version is not published" "grep -q 'for p in sim
 ok "a publish keeps the published file" "grep -q '^NEVER_SAME_BYTES=\"simurvan-themes ' '$ROOT/packaging/publish-github.sh'"
 ok "the ISO takes or builds it" "grep -qxF 'own_pkg simurvan-themes \"\${SIMURVAN_THEMES_CACHE:-}\"' '$ROOT/iso/build.sh'"
 ok "the image installs and checks it (both lists)" "test \"\$(grep -c 'yay simurvan-themes' '$ROOT/iso/make-image.sh')\" -eq 2"
-ok "simurvan depends on it" "grep -Eq '^depends=\\(.* simurvan-themes\\)$' '$ROOT/packaging/simurvan/PKGBUILD'"
+# What simurvan asks for on each architecture, read as makepkg and the
+# aarch64 build (packaging/build-aarch64.sh) read it.
+deps_of() { # deps_of ARCH
+    # shellcheck disable=SC1090,SC2154
+    bash -c 'depends=() depends_x86_64=() depends_aarch64=(); source "$1"; v="depends_$2[@]"; printf "%s\n" "${depends[@]}" "${!v}"' _ "$ROOT/packaging/simurvan/PKGBUILD" "$1"
+}
+ok "simurvan depends on it on x86_64" "deps_of x86_64 | grep -qx simurvan-themes"
+ok "... and never on aarch64, whose copy has none" "! deps_of aarch64 | grep -qx simurvan-themes"
 
 echo "themes pin: $PASS passed, $FAIL failed"
 ((FAIL == 0))

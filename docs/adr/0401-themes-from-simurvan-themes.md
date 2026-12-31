@@ -108,4 +108,6 @@ more moving parts for the same result.
 - Whether the built-in themes move to simurvan-themes, and when.
 - Git LFS for the pictures and films there (the package does not change).
 - aarch64: the recipe is x86_64 like yaru-icon-theme (ADR 0236); `any` is
-  one line once the aarch64 copy carries the desktop.
+  one line once the aarch64 copy carries the desktop. Until then simurvan
+  asks for it in `depends_x86_64`, so the aarch64 copy, which has none,
+  installs simurvan without it.

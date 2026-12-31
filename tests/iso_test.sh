@@ -465,7 +465,7 @@ expect 0 "ADR 0236: the image installs and checks yaru-icon-theme (both lists)" 
 expect 0 "ADR 0236: the ISO build takes or builds yaru-icon-theme" grep -qxF 'own_pkg yaru-icon-theme "${SIMURVAN_YARU_CACHE:-}"' iso/build.sh
 expect 0 "ADR 0236: ... and stops when it has none" grep -qF 'pkgs/yaru-icon-theme-[0-9]*.pkg.tar.*' iso/build.sh
 expect 0 "ADR 0236: ISO E2E keeps the yaru-icon-theme built there" grep -q 'SIMURVAN_YARU_CACHE: /var/cache/simurvan-yaru' .github/workflows/iso-e2e.yml
-expect 0 "ADR 0236: the Packages workflow builds it when not published" grep -q 'for p in quickshell hyprland plymouth greetd simurvan-nvim yaru-icon-theme yay heroic-games-launcher; do' .github/workflows/packages.yml
+expect 0 "ADR 0236: the Packages workflow builds it when not published" grep -Eq 'for p in ([a-z-]+ )*quickshell hyprland plymouth greetd simurvan-nvim yaru-icon-theme yay heroic-games-launcher; do' .github/workflows/packages.yml
 expect 0 "ADR 0236: ... and a publish keeps the published file" grep -q '^NEVER_SAME_BYTES=".* yaru-icon-theme yay heroic-games-launcher"$' packaging/publish-github.sh
 # shellcheck disable=SC2016  # grep -F reads its text as written
 expect 0 "SH-L4: make-image takes its packages through it" grep -qF 'f=$(image_own_package "$own" "$p")' iso/make-image.sh
