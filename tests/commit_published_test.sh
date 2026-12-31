@@ -37,9 +37,9 @@ ok "a SHA that is not a commit id is an error" "bash '$S' '$work/pub.db' 'g1899*
 # shellcheck disable=SC2034  # read by the checks through eval
 w=$(cat "$W")
 ok "packages.yml: the build asks first and builds nothing for a published commit" "grep -q 'bash packaging/commit-published.sh testing.db \"\$SHA\"' <<<\"\$w\" && grep -q 'published=true' <<<\"\$w\""
-ok "packages.yml: nothing is downloaded, signed or published for it" "[[ \$(awk '/^  publish:/,/^  nonfree-build:/' '$W' | grep -c \"if: needs.build.outputs.published != 'true'\") -eq 4 ]] && grep -q \"if: steps.build.outputs.published != 'true'\" <<<\"\$w\""
+ok "packages.yml: nothing is downloaded, signed or published for it" "[[ \$(awk '/^  publish:/,/^  nonfree-build:/' '$W' | grep -c \"if: needs.build.outputs.published != 'true'\") -eq 5 ]] && grep -q \"if: steps.build.outputs.published != 'true'\" <<<\"\$w\""
 ok "packages.yml: the publish job still runs for it, so a failed mirror copy is made again" "! awk '/^  publish:/,/^  nonfree-build:/' '$W' | grep -E '^    if:.*published' && awk '/^  publish:/,/^  nonfree-build:/' '$W' | awk '/Copy to the Codeberg mirror/,0' | grep -q 'mirror-sync.sh \"\$CHANNEL\"' && ! awk '/^  publish:/,/^  nonfree-build:/' '$W' | awk '/Copy to the Codeberg mirror/,0' | grep -q 'outputs.published'"
-ok "packages.yml: the publish asks again on the database the API holds now, not the public link" "awk '/^  publish:/,/^  nonfree-build:/' '$W' | grep -q 'PUBLISH_COMMIT=\$SHA KEY_FPR=\$REPO_KEY_FPR bash packaging/publish-github.sh \"\$CHANNEL\"' && ! awk '/^  publish:/,/^  nonfree-build:/' '$W' | grep -q 'REPO_URL/testing'"
+ok "packages.yml: the publish asks again on the database the API holds now, not the public link" "awk '/^  publish:/,/^  nonfree-build:/' '$W' | grep -q 'PUBLISH_COMMIT=\$SHA KEEP_SIGS=1 KEY_FPR=\$REPO_KEY_FPR bash packaging/publish-github.sh \"\$CHANNEL\"' && ! awk '/^  publish:/,/^  nonfree-build:/' '$W' | grep -q 'REPO_URL/testing'"
 P=$ROOT/packaging/publish-github.sh
 # shellcheck disable=SC2016  # the literal text of the script
 dl=$(grep -n 'gh_download "\$id" "\$repo/\$REPO_NAME' "$P" | head -n1 | cut -d: -f1)

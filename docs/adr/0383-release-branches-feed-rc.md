@@ -48,12 +48,24 @@ their bytes, and few moving parts. Each new file must justify itself.
    release` are gone. Nothing new is added: the logic lives in the one
    script that already owned channels, and the two workflows that already
    published.
-6. **The secrets of rc's publish live in an `rc` environment** limited to
-   `release/*`, as testing's are limited to main (ADR 0144). Saman creates
-   it once; until then a release branch builds and its publish says the
-   secret is missing.
-7. **Nonfree, the hardware kernels and the repository audit stay main's**
-   (testing only).
+6. **rc's publish runs in the `testing` environment.** A job started by
+   `workflow_run` deploys from the default branch whatever commit it
+   checks out, so a `release/*` environment rule could never admit it;
+   the workflow that signs is main's copy, as for Edge. No new
+   environment or secret.
+7. **One name and version is one file everywhere.** Before rc's publish,
+   `channel-lock.sh take testing` downloads every file testing serves at
+   the version this checkout's recipe builds, with testing's signature,
+   each checked against the repository key, and drops this run's build of
+   that package; the build skips such optional packages entirely. So a
+   release never locks a rebuild under a name candidates already holds,
+   and the hardware kernels, built on main only, reach rc and stable.
+8. **The lock check skips release branches.** `tests/channel_lock_test.sh`
+   compares the stable lock with main's; a release branch keeps the lock
+   it was cut with and never edits it, so its pushes are not read as a
+   step back.
+9. **Nonfree, the hardware kernel builds and the repository audit stay
+   main's** (testing only); rc reaches the kernels through decision 7.
 
 ## Consequences
 
@@ -70,4 +82,3 @@ their bytes, and few moving parts. Each new file must justify itself.
 
 - No automatic undo or health check after an update here; that is the
   machine side, a separate change.
-- The `rc` environment and its secrets (Saman).

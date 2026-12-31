@@ -282,7 +282,8 @@ for pub in ("publish", "hardware-kernels-publish"):
     c = jobs[pub].get("concurrency") or {}
     if c.get("group") != "packages-publish" or c.get("queue") != "max" or c.get("cancel-in-progress") is not False:
         bad.append(f"{pub}: concurrency {c}")
-    if "mirror-sync.sh testing" not in runs(pub):
+    # publish copies the channel it published (testing, or rc, ADR 0383).
+    if ("mirror-sync.sh \"$CHANNEL\"" if pub == "publish" else "mirror-sync.sh testing") not in runs(pub):
         bad.append(f"{pub}: no mirror step")
 # The [simurvan] builds run one at a time in commit order, so their
 # publishes join the publish lock in that order.

@@ -123,6 +123,20 @@ jobs:
             echo "published=true" >>"$GITHUB_OUTPUT"
             exit 0
           fi
+          # rc takes testing's bytes for every version testing already
+          # serves (ADR 0383): one name and version is one file on every
+          # channel, so a release locks the bytes candidates already hold,
+          # and the hardware kernels, built on main only, reach rc too.
+          : >reuse.txt
+          if [ "$channel" = rc ]; then
+            code=$(curl -sSL --retry 5 --retry-delay 2 -o edge.db -w '%{http_code}' "$REPO_URL/testing/$REPO_NAME.db") || code=000
+            case $code in
+            200) bash packaging/channel-lock.sh reuse edge.db >reuse.txt ;;
+            404) ;;
+            *) echo "::error::cannot read the testing database: HTTP $code"; exit 1 ;;
+            esac
+            echo "taken from testing, not rebuilt: $(wc -l <reuse.txt) file(s)"
+          fi
           # A commit is built and published once (ADR 0307): a run for one
           # already in testing (a manual dispatch beside CI's) has nothing
           # new, and its rebuild would be other bytes under the same name.
@@ -134,7 +148,9 @@ jobs:
           extra=
           for p in quickshell hyprland plymouth greetd simurvan-nvim yaru-icon-theme yay heroic-games-launcher; do
             v=$(bash -c '. "$1"; echo "$pkgver-$pkgrel"' _ "packaging/$p/PKGBUILD")
-            if [ -s testing.db ] &&
+            if grep -qx "$p-$v-x86_64.pkg.tar.zst" reuse.txt; then
+              echo "$p $v is testing's; taken from there, not rebuilt"
+            elif [ -s testing.db ] &&
                tar -xzOf testing.db --wildcards '*/desc' | grep -x "$p-$v-x86_64.pkg.tar.zst" >/dev/null; then
               echo "$p $v is published; not rebuilt"
             else
@@ -158,10 +174,12 @@ jobs:
     # built, downloaded or published then, but the mirror is still copied,
     # so a run after a failed copy brings Codeberg up to date.
     if: needs.build.outputs.key_stage == 'new' && needs.build.outputs.channel != '' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && (github.event.workflow_run.event == 'push' || (github.event.workflow_run.event == 'workflow_dispatch' && startsWith(github.event.workflow_run.head_branch, 'release/')))))
-    # The signing subkey is a secret of the channel's environment: testing
-    # (main only, ADR 0144), rc (release/* only, ADR 0383); this job builds
-    # nothing, it signs what build made.
-    environment: ${{ needs.build.outputs.channel == 'rc' && 'rc' || 'testing' }}
+    # The signing subkey is a secret of the testing environment (main
+    # only, ADR 0144). A workflow_run job deploys from main, whatever
+    # commit it checks out, so rc's publish (a release branch's green
+    # run, ADR 0383) runs there too, under main's copy of this workflow.
+    # This job builds nothing, it signs what build made.
+    environment: testing
     # Per job, not per run: the daily nonfree run must never take the place
     # of a publish waiting in this group (shared with Promote). Queued: with
     # GitHub's default a newer member (hardware-kernels-publish, Promote's
@@ -197,7 +215,15 @@ jobs:
         if: needs.build.outputs.published != 'true'
         env:
           CHANNEL: ${{ needs.build.outputs.channel }}
-        run: bash packaging/check-packages.sh "$CHANNEL" out/*.pkg.tar.zst
+        # testing and rc check alike; the name only tells the two apart in
+        # what it prints.
+        run: bash packaging/check-packages.sh "${CHANNEL:-testing}" out/*.pkg.tar.zst
+      # rc: the files testing already serves at this checkout's versions,
+      # with testing's own signatures, held to the repository key before
+      # they take the place of a build of the same name (ADR 0383).
+      - name: Take testing's bytes for the versions it serves
+        if: needs.build.outputs.published != 'true' && needs.build.outputs.channel == 'rc'
+        run: bash packaging/channel-lock.sh take testing reuse out
       - name: Import the signing key
         if: needs.build.outputs.published != 'true'
         env:
@@ -217,7 +243,10 @@ jobs:
           # Asked again inside the publish group, on the database as the
           # API holds it now (ADR 0307): two runs for one commit may both
           # have built before either published.
-          PUBLISH_COMMIT=$SHA KEY_FPR=$REPO_KEY_FPR bash packaging/publish-github.sh "$CHANNEL" out/*.pkg.tar.zst
+          shopt -s nullglob
+          # KEEP_SIGS: the files taken from testing keep their signature;
+          # what this run built has none beside it and is signed now.
+          PUBLISH_COMMIT=$SHA KEEP_SIGS=1 KEY_FPR=$REPO_KEY_FPR bash packaging/publish-github.sh "$CHANNEL" out/*.pkg.tar.zst reuse/*.pkg.tar.zst
       - name: Copy to the Codeberg mirror (ADR 0020)
         env:
           MIRROR_TOKEN: ${{ secrets.CODEBERG_TOKEN }}

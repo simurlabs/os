@@ -104,9 +104,11 @@ push to main; Release candidate (`rc`) every green push to the newest
 names, the same bytes rc served. Nothing is cut on a schedule and nothing
 waits out a soak.
 
-Once, before the first line: create the `rc` environment (Settings →
-Environments) with deployment branches `release/*` and the secrets
-`REPO_SIGNING_SUBKEY` and `PKGS_TOKEN`, as `testing` has for main.
+rc's publish runs in the `testing` environment like Edge's: a run started
+by green tests deploys from main, under main's copy of the workflow,
+whatever commit it builds. rc takes testing's file for every package
+version testing already serves (the hardware kernels, unchanged packages),
+so one name and version is one set of bytes on every channel.
 
 1. **Start the line.** Actions → Promote → Run, action *branch*, version
    `0.2`. It makes `release/0.2` from main with Cargo.toml at `0.2.0-rc.1`

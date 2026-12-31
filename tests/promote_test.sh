@@ -141,6 +141,43 @@ expect 1 "0.3.1-rc.1 is not behind 0.3.0" "$LOCK" behind "$work/rc4/r/simurvan.d
 expect 1 "an empty channel holds nothing back" "$LOCK" behind "$work/none.db" 0.2.0
 expect 1 "going behind with no working vercmp is refused" env PATH="$work/novercmp:$PATH" "$LOCK" behind "$work/rc3/r/simurvan.db.tar.gz" 0.2.1
 
+# rc takes testing's bytes for every version this checkout builds (ADR
+# 0383): one name and version is one file on every channel.
+rec=$work/recipes
+mkdir -p "$rec/k" "$rec/simurvan" "$rec/old"
+printf 'pkgname=(k k-headers)\npkgver=1\npkgrel=1\n' >"$rec/k/PKGBUILD"
+printf 'pkgname=simurvan\npkgver=0\npkgrel=1\npkgver() { echo 0.2.0rc1.r9.gabc; }\n' >"$rec/simurvan/PKGBUILD"
+printf 'pkgname=old\npkgver=3\npkgrel=1\n' >"$rec/old/PKGBUILD"
+e=$work/edge
+mkdir -p "$e"
+mkpkg "$e" k 1-1
+mkpkg "$e" k-headers 1-1
+mkpkg "$e" old 2-1
+mkpkg "$e" stranger 1-1
+mkpkg "$e" simurvan 0.1.0alpha2.r5.gdef-1
+KEEP_SIGS=1 "$ROOT/packaging/make-repo.sh" "$e/repo" "$e"/*.pkg.tar.zst >/dev/null 2>&1
+srv=$work/srv/testing
+mkdir -p "$srv"
+cp "$e"/*.pkg.tar.zst "$e"/*.pkg.tar.zst.sig "$srv/"
+cp "$e/repo/simurvan.db.tar.gz" "$srv/simurvan.db"
+cp "$e/repo/simurvan.db.tar.gz.sig" "$srv/simurvan.db.sig"
+expect 0 "reuse names the versions this checkout builds, and only those" bash -c "[[ \$('$LOCK' reuse '$srv/simurvan.db' '$rec' | tr '\n' ' ') == 'k-1-1-any.pkg.tar.zst k-headers-1-1-any.pkg.tar.zst ' ]]"
+expect 0 "an empty channel has nothing to reuse" bash -c "[[ -z \$('$LOCK' reuse '$work/none.db' '$rec') ]]"
+built=$work/built
+mkdir -p "$built"
+mkpkg "$built" k 1-1
+mkpkg "$built" simurvan 0.2.0rc1.r9.gabc-1
+rm -f "$built"/*.sig
+expect 0 "take downloads testing's files with their signatures" env TAKE_URL="file://$work/srv" TAKE_RECIPES="$rec" "$LOCK" take testing "$work/taken" "$built"
+expect 0 "... the same bytes testing serves" cmp "$e/k-1-1-any.pkg.tar.zst" "$work/taken/k-1-1-any.pkg.tar.zst"
+expect 0 "... and their signatures" cmp "$e/k-headers-1-1-any.pkg.tar.zst.sig" "$work/taken/k-headers-1-1-any.pkg.tar.zst.sig"
+expect 0 "... and this run's build of the same package is dropped" bash -c "[[ ! -e '$built/k-1-1-any.pkg.tar.zst' && -e '$built/simurvan-0.2.0rc1.r9.gabc-1-any.pkg.tar.zst' ]]"
+printf x >>"$srv/k-1-1-any.pkg.tar.zst"
+expect 1 "a taken file that does not match its signature is refused" env TAKE_URL="file://$work/srv" TAKE_RECIPES="$rec" "$LOCK" take testing "$work/taken2" "$built"
+cp "$e/k-1-1-any.pkg.tar.zst" "$srv/"
+printf x >>"$srv/simurvan.db"
+expect 1 "a database that does not match its signature is refused" env TAKE_URL="file://$work/srv" TAKE_RECIPES="$rec" "$LOCK" take testing "$work/taken3" "$built"
+
 # The repository promotion publishes: exactly the locked files, with the
 # signatures testing served.
 r=$work/stable
