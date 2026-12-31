@@ -18,6 +18,7 @@ versioning: [SemVer](https://semver.org).
 - A theme is no longer refused for what else its folder holds: notes, a JPEG preview, scripts or a picture named otherwise are simply not used. `simurvan theme check` says how to name a picture that is not used, and `simurvan theme list` says when a folder's name cannot be a theme's.
 - `simurvan theme install` is a plain copy into your themes folder: it copies the theme's files, leaves out the rest and says what, and never refuses the theme for it. The theme takes its folder's name, as one copied in by hand does (a git repository's own name). Nothing in a theme is ever run.
 - A film a theme names is at most two folders down in its folder (`films/sea/loop.mp4`), so the Themes room always sees it change; `simurvan theme check` says so of a deeper one.
+- What follows your themes folder for the Themes room ends with the desktop shell that started it, so restarting the shell never leaves one behind.
 
 ### Changed (a theme's checks are notices, never a refusal; ADR 0399)
 - A theme of your own that is hard to read in places is worn with those words lifted until they read, even words set to pure black on a dark background (or white on a light one); its background, surfaces and border stay as you made them. A theme that reads is worn exactly as before.
