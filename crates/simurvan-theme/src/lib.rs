@@ -563,7 +563,8 @@ fn way(turned: &mut Vec<(Slot, bool)>, s: Slot, asked: bool, l: f64) -> (Option<
 
 /// A theme settled (ADR 0283, 0378): every pair the check holds it to
 /// that still does not read has the colour in it that may move (the
-/// words, else the ground) moved a step in lightness, away from the other,
+/// words, else the ground; the ground first when it is a fill under words
+/// that a surface holds) moved a step in lightness, away from the other,
 /// until none is left or nothing more can move. First the roles (`fixed`
 /// ones never move), with the terminal grown again from them each step
 /// when `regrow`; then the terminal's own, when `ansi_moves`. The base and
@@ -608,7 +609,20 @@ pub(crate) fn settle(
                     Slot::Role(i) => *roles_mut(&mut t.colors)[i],
                     Slot::Ansi(i) => t.terminal.ansi[i],
                 };
-                let failing: Vec<(Rgb, Rgb)> = contrast_pairs(t)
+                let pairs = contrast_pairs(t);
+                // Words read on a ground that never moves (a surface) are
+                // what that ground holds them to; a fill under the same
+                // words (a selection) moves itself to read under them,
+                // never the words (Greptile on #483: words that read on
+                // the raised surface and fail a white selection were
+                // stepped back and forth, and the selection stayed
+                // unreadable).
+                let on_surface: Vec<Rgb> = pairs
+                    .iter()
+                    .filter(|(_, b, _)| !slots.iter().any(|s| get(t, *s) == *b))
+                    .map(|(f, _, _)| *f)
+                    .collect();
+                let failing: Vec<(Rgb, Rgb)> = pairs
                     .into_iter()
                     .filter(|(f, b, w)| pair_contrast(t, *f, *b, *w) < MIN_TEXT_CONTRAST)
                     .map(|(f, b, _)| (f, b))
@@ -616,16 +630,19 @@ pub(crate) fn settle(
                 let mut plan: Vec<(Slot, bool)> = Vec::new();
                 for (f, b) in failing {
                     let lighter = f.luminance() >= b.luminance();
-                    let pick = slots
+                    let words = slots
                         .iter()
                         .find(|s| get(t, **s) == f)
-                        .map(|s| (*s, lighter))
-                        .or_else(|| {
-                            slots
-                                .iter()
-                                .find(|s| get(t, **s) == b)
-                                .map(|s| (*s, !lighter))
-                        });
+                        .map(|s| (*s, lighter));
+                    let ground = slots
+                        .iter()
+                        .find(|s| get(t, **s) == b)
+                        .map(|s| (*s, !lighter));
+                    let pick = if ground.is_some() && on_surface.contains(&f) {
+                        ground
+                    } else {
+                        words.or(ground)
+                    };
                     if let Some(p) = pick
                         && !plan.iter().any(|(s, _)| *s == p.0)
                     {

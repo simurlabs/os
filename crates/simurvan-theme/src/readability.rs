@@ -569,4 +569,32 @@ mod derived_ground_tests {
             assert_eq!(t.colors.base, base, "{name}: the base never moves");
         }
     }
+
+    /// Greptile on #483: a fill under words that no colour of the words
+    /// can read on as well as on the surfaces (Night's selection made
+    /// white: light words fail it, dark words fail the raised surface)
+    /// moves itself; before, the words were stepped back and forth and
+    /// the selection stayed unreadable.
+    #[test]
+    fn a_fill_moves_when_its_words_cannot_read_on_both() {
+        for (name, soft) in [("night", "#FFFFFF"), ("porcelain", "#000000")] {
+            let mut t = crate::builtin(name).unwrap().unwrap();
+            let base = t.colors.base;
+            let raised = t.colors.raised;
+            t.colors.accent_soft = soft.parse().unwrap();
+            assert!(any_failing(&t), "{name}");
+            assert!(t.lift_unreadable(), "{name}");
+            assert!(!any_failing(&t), "{name}: {:?}", failing_names(&t));
+            assert_ne!(
+                t.colors.accent_soft,
+                soft.parse().unwrap(),
+                "{name}: the fill moved"
+            );
+            assert_eq!(
+                (t.colors.base, t.colors.raised),
+                (base, raised),
+                "{name}: the surfaces never move"
+            );
+        }
+    }
 }

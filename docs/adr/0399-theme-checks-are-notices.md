@@ -42,7 +42,11 @@ gave (#FF8298) read 4.43:1 once the fill was drawn again from it.
    reads; the base, the surfaces and the border never move. A colour
    that reaches black or white with its pair still failing (black
    words on a dark ground: darker cannot read) is turned and stepped
-   the other way until it reads. `theme apply`
+   the other way until it reads. A fill under words (a selection) that
+   its words fail moves itself when those words read on a surface: the
+   surface holds the words, the fill reads under them (Night with a white
+   selection gets a darker selection, never words that fail the raised
+   surface). `theme apply`
    (with or without Appearance choices), `theme set` and the Themes
    room's try-on (`render --chosen`) all wear it lifted. A theme that
    reads is not touched (every built-in, tested), so nothing changes for
