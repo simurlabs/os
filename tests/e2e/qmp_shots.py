@@ -373,7 +373,15 @@ def main() -> int:
                 # bench's pictures are an hour apart, and its VM powers off
                 # after the pressure step, long after the watch ended).
                 call({"execute": "query-status"})
-            pause(min(interval, watcher.every) if watching else min(interval, IDLE_POLL))
+            if watching:
+                pause(min(interval, watcher.every))
+            elif n >= MAX_FRAMES:
+                pause(min(interval, IDLE_POLL))
+            else:
+                # Never past the next picture (Greptile on #491: a 1.5 s
+                # interval slept 1 s, then 1 s again, and took pictures
+                # 2 s apart).
+                pause(max(0.0, min(IDLE_POLL, next_frame - clock())))
     except (EOFError, OSError, ValueError):
         pass
     if watcher is not None:
