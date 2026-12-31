@@ -45,7 +45,10 @@ What stood in the way:
    `theme.strict` decides which themes are offered. Other settings
    written beside them wake nothing. A theme folder kept elsewhere and
    linked in is followed through its link, as it is read through it
-   (three deep, which ends a link that loops).
+   (three deep, which ends a link that loops). A film a theme names is
+   at most that deep (`manifest::FOLDER_DEPTH`, one constant for the
+   validator, the stamp and the watches), so editing any film it wears
+   renders it again (Greptile on #484).
    A watch the kernel refuses for any reason but the folder going (the
    limit of folders one may watch reached) ends the watcher, so the
    shell starts it again later rather than it sleeping on folders it

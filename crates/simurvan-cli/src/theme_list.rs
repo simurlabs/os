@@ -20,8 +20,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// How deep a theme folder is looked into, for its files and its watches:
-/// `<name>/`, `<name>/wallpapers/`, `<name>/backgrounds/loops/`.
-const DEPTH: usize = 3;
+/// as deep as a theme may name a film ([`simurvan_theme::manifest::FOLDER_DEPTH`]).
+const DEPTH: usize = simurvan_theme::manifest::FOLDER_DEPTH;
 
 /// What a theme folder holds now: each file's and folder's path, size,
 /// time of change of its data (mtime) and of itself (ctime: a chmod, a
@@ -473,6 +473,40 @@ mod tests {
             watch_above(&not_a_watcher, &themes),
             Err(rustix::io::Errno::INVAL)
         );
+    }
+
+    /// Greptile on #484: every film a theme may name is in its stamp and
+    /// in a watched folder, so editing it renders the theme again. Before,
+    /// a film four parts deep (`films/season/day/loop.mp4`) was taken but
+    /// neither stamped nor watched, and the room kept the old render.
+    #[test]
+    fn every_film_a_theme_may_name_is_stamped_and_watched() {
+        use rustix::fs::inotify::{CreateFlags, Reader, init};
+        for parts in 1..=DEPTH + 2 {
+            let rel = (1..parts)
+                .map(|i| format!("d{i}"))
+                .chain(["loop.mp4".to_owned()])
+                .collect::<Vec<_>>()
+                .join("/");
+            if !simurvan_theme::manifest::video_path_ok(&rel) {
+                continue;
+            }
+            let home = tempfile::tempdir().unwrap();
+            let themes = home.path().join("themes");
+            let film = themes.join("moss").join(&rel);
+            std::fs::create_dir_all(film.parent().unwrap()).unwrap();
+            std::fs::write(&film, "a").unwrap();
+            let fd = init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).unwrap();
+            watch_tree(&fd, &themes, DEPTH + 1).unwrap();
+            let before = stamp(&themes.join("moss"));
+            std::fs::write(&film, "ab").unwrap();
+            assert_ne!(stamp(&themes.join("moss")), before, "{rel} is stamped");
+            let mut buf = vec![std::mem::MaybeUninit::<u8>::uninit(); 4096];
+            assert!(
+                Reader::new(&fd, &mut buf).next().is_ok(),
+                "{rel} is watched"
+            );
+        }
     }
 
     /// A folder that went, or is no folder, is not watched and is no

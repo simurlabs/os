@@ -295,8 +295,9 @@ the theme (`simurvan theme set <name>`):
   the picture shown wins over the theme's own.
 - Or name them: `"background": { "kind": "video", "intro":
   "films/dawn.mp4", "loop": "films/sea.webm", "path":
-  "wallpapers/1-sea.jpg" }`. Named files must be in the folder; `path` is
-  the still.
+  "wallpapers/1-sea.jpg" }`. Named files must be in the folder, at most two
+  folders down (`films/sea/loop.mp4`, not `films/sea/day/loop.mp4`), so
+  the Themes room sees them change; `path` is the still.
 
 Films are muted, play with hardware decoding where there is one, pause
 behind a fullscreen or tiled window, and show the still picture on
