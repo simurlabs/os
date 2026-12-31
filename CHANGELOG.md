@@ -12,6 +12,9 @@ versioning: [SemVer](https://semver.org).
 - A theme whose film belongs to its first picture is no longer told that its other pictures are "not loop.mp4's first frame": the film is compared with its own still only.
 - The colour `theme check` suggests for a diff's deleted lines in the editor now reads once worn; before, it still fell just short (4.43:1).
 
+### Changed (ADR 0397)
+- The desktop shell gives memory it no longer uses back within a second.
+
 ### Added (ADR 0396)
 - The login bench measures the desktop's memory at idle.
 
