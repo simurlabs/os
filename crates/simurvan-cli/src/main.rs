@@ -2781,14 +2781,24 @@ fn theme_still_cmd(theme: Option<&str>, quiet: bool, after_apply: bool) -> ExitC
     let write = |p: &Path, b: &[u8]| write_atomic(p, b, false).map(|_| ());
     let made = match &ready {
         Some(r) => theme_still::publish(&t, cache.as_deref(), &dirs.state, r, &write),
-        None => theme_still::refresh(&t, cache.as_deref(), &dirs.state, &write),
+        None => theme_still::refresh(&t, cache.as_deref(), &dirs.state, &write).map(Some),
     };
     match made {
-        Ok(made) => {
+        Ok(Some(made)) => {
             if after_apply {
                 lock_screen_names_still(&t, &dirs);
             }
             still_made(&made, quiet)
+        }
+        // What the still was made from changed while it was made (Greptile
+        // on #486): it is not written and the lock screen keeps naming the
+        // picture, so the still a newer apply makes from the new picture is
+        // the one named.
+        Ok(None) => {
+            if !quiet {
+                eprintln!("{}: changed while its still was made; not written", t.name);
+            }
+            ExitCode::SUCCESS
         }
         Err(why) => {
             eprintln!("error: {why}");
