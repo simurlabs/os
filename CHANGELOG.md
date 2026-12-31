@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (new themes reach Edge by themselves; ADR 0403)
+- New themes that pass their checks now reach Edge on their own: the pull request that brings them merges itself once every check passes, and only when it changes nothing but which themes are pinned.
+
 ### Fixed (ADR 0402)
 - The login bench's memory pressure step really fills memory now, so it measures what it says.
 

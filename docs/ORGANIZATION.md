@@ -59,6 +59,20 @@ The Hark GitHub App is installed on the organization. Old URLs
   (from the offline copy) or the transition is finished and the secret
   deleted is Saman's decision (audit RV-CI-2), recorded in an ADR when made;
   until then it stays a repository secret, as above.
+- **The themes bot** (ADR 0403): the GitHub App `simurvan-themes-bot`,
+  owned by `simurlabs`, installed on `simurlabs/os` only, with *Contents*
+  and *Pull requests: read and write*, *Actions* and *Checks: read*. An
+  App's key does not expire, so the themes reach Edge with nothing to
+  renew. Its Client ID is the variable `APP_CLIENT_ID` and its private key
+  the secret `APP_PRIVATE_KEY`, in both `simurlabs/os` and
+  `simurlabs/simurvan-themes`: there Bump OS opens the bump pull request
+  with it, here Themes bump auto-merge merges it, so the merge starts
+  main's own workflows. Here the key is read only by that job, in the
+  environment `themes-bump` (deployment branches `main` only, no
+  reviewer); it is a repository secret for now, and goes into the
+  environment when a new key is made (Settings → Developer settings of
+  `simurlabs` → the App → *Generate a private key*, then set it in both
+  repositories and delete the old one).
 - Protect `main`: require the `CI` workflow before merging.
 - Local clones: `git remote set-url origin https://github.com/simurlabs/os.git`.
 

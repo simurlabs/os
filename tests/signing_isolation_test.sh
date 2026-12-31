@@ -77,7 +77,7 @@ SECRET = re.compile(r"secrets\s*\.\s*([A-Za-z0-9_]*(?:SIGN|GPG|PGP|_KEY\b)[A-Za-
 NAMED = re.compile(r"\bsecrets\s*\.\s*([A-Za-z_][A-Za-z0-9_]*)", re.I)
 WHOLE = re.compile(r"\bsecrets\b(?!\s*\.\s*[A-Za-z_])", re.I)
 KNOWN = {"REPO_SIGNING_SUBKEY", "RELEASE_SIGNING_SUBKEY", "PKG_SIGNING_KEY", "PKGS_TOKEN", "CODEBERG_TOKEN",
-         "IA_ACCESS_KEY", "IA_SECRET_KEY"}
+         "IA_ACCESS_KEY", "IA_SECRET_KEY", "APP_PRIVATE_KEY"}
 # The tokens are to be environment secrets (audit RV-CI-3, a settings
 # change docs/ORGANIZATION.md describes): a repository secret can be named
 # by a workflow pushed to any branch, an environment's only by a job its
@@ -85,7 +85,9 @@ KNOWN = {"REPO_SIGNING_SUBKEY", "RELEASE_SIGNING_SUBKEY", "PKG_SIGNING_KEY", "PK
 # that is to hold it.
 # The archive.org keys are the release environment's alone (ADR 0174).
 TOKENS = {"PKGS_TOKEN": {"testing", "stable", "key-transition"}, "CODEBERG_TOKEN": {"testing"},
-          "IA_ACCESS_KEY": {"release"}, "IA_SECRET_KEY": {"release"}}
+          "IA_ACCESS_KEY": {"release"}, "IA_SECRET_KEY": {"release"},
+          # The simurvan-themes-bot App's key: Themes bump auto-merge alone (ADR 0403).
+          "APP_PRIVATE_KEY": {"themes-bump"}}
 def strings(o):  # every key and value, as the workflow holds it
     if isinstance(o, dict):
         for k, v in o.items():
