@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (ADR 0395)
+- The desktop keeps its memory, CPU and disk share under heavy load, and a runaway app is closed sooner.
+
 ### Added (ADR 0394)
 - The login bench measures memory pressure on the real desktop: when the app is closed, by whom, and how fast the desktop answers meanwhile.
 

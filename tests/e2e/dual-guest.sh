@@ -242,15 +242,17 @@ stage1() {
     else
         fail "memory, swap and network settings (ADR 0390)" "zswap=$zsw cc=$cc zram='$zline' ram=${ramkb}KiB"
     fi
-    # ADR 0393: systemd-oomd runs and watches the machine's swap.
-    local oomd oswap
+    # ADR 0393: systemd-oomd runs and watches the machine's swap; ADR
+    # 0395: the multi-gen LRU keeps the last second's working set.
+    local oomd oswap ttl
     oomd=$(systemctl is-active systemd-oomd.service 2>&1)
     oswap=$(systemctl show -p ManagedOOMSwap -- -.slice 2>&1)
+    ttl=$(cat /sys/kernel/mm/lru_gen/min_ttl_ms 2>&1)
     oomctl 2>&1 | head -n 20 >>"$STATE/log"
-    if [[ $oomd == active && $oswap == ManagedOOMSwap=kill ]]; then
-        pass "systemd-oomd runs and watches swap (ADR 0393)"
+    if [[ $oomd == active && $oswap == ManagedOOMSwap=kill && $ttl == 1000 ]]; then
+        pass "systemd-oomd runs and watches swap (ADR 0393), multi-gen LRU min_ttl_ms 1000 (ADR 0395)"
     else
-        fail "systemd-oomd (ADR 0393)" "systemd-oomd=$oomd $oswap"
+        fail "systemd-oomd and the multi-gen LRU (ADR 0393, 0395)" "systemd-oomd=$oomd $oswap min_ttl_ms=$ttl"
     fi
     greeter_login
     # ADR 0032: the disk takes TRIM (discard=unmap), so the header carries

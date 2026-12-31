@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ADR 0393: when memory runs short, an app is stopped, never the desktop.
 #  - systemd-oomd is enabled (baseline.conf) and set: swap 90% used under
-#    -.slice, or memory pressure over 50% for 20 s in the person's
+#    -.slice, or memory pressure over 50% for 10 s in the person's
 #    app.slice, stops the cgroup under most strain;
 #  - the login session (Hyprland and the shell) is reclaimed last
 #    (memory.low 512 MB, passed down through user.slice and
@@ -32,15 +32,22 @@ PY
 ok "systemd-oomd is enabled on every machine" grep -qx 'enable systemd-oomd.service' "$ROOT/system/usr/share/simurvan/baseline.conf"
 ok "oomd: swap 90% used" has "$S/oomd.conf.d/simurvan.conf" OOM SwapUsedLimit 90%
 ok "oomd: pressure over 50%" has "$S/oomd.conf.d/simurvan.conf" OOM DefaultMemoryPressureLimit 50%
-ok "oomd: for 20 s" has "$S/oomd.conf.d/simurvan.conf" OOM DefaultMemoryPressureDurationSec 20s
+ok "oomd: for 10 s (ADR 0395)" has "$S/oomd.conf.d/simurvan.conf" OOM DefaultMemoryPressureDurationSec 10s
 ok "the whole machine's swap is watched" has "$S/system/-.slice.d/simurvan-oomd.conf" Slice ManagedOOMSwap kill
 ok "the person's apps are watched for pressure" has "$S/user/app.slice.d/simurvan-oomd.conf" Slice ManagedOOMMemoryPressure kill
 ok "at 50%" has "$S/user/app.slice.d/simurvan-oomd.conf" Slice ManagedOOMMemoryPressureLimit 50%
-ok "the session is reclaimed last" has "$S/system/session-.scope.d/simurvan-memory.conf" Scope MemoryLow 512M
-ok "and systemd-oomd avoids it" has "$S/system/session-.scope.d/simurvan-memory.conf" Scope ManagedOOMPreference avoid
+SC=$S/system/session-.scope.d/simurvan-memory.conf
+ok "the session keeps 1 GB whatever the pressure (ADR 0395)" has "$SC" Scope MemoryMin 1G
+ok "and is reclaimed last up to 2 GB" has "$SC" Scope MemoryLow 2G
+ok "none of it goes to swap" has "$SC" Scope MemorySwapMax 0
+ok "five times an app's CPU share" has "$SC" Scope CPUWeight 500
+ok "and of the disk" has "$SC" Scope IOWeight 500
+ok "and systemd-oomd avoids it" has "$SC" Scope ManagedOOMPreference avoid
 for p in user-.slice user.slice; do
-    ok "$p passes the session's protection down" has "$S/system/$p.d/simurvan-memory.conf" Slice MemoryLow 512M
+    ok "$p passes the session's floor down" has "$S/system/$p.d/simurvan-memory.conf" Slice MemoryMin 1G
+    ok "$p passes the session's low down" has "$S/system/$p.d/simurvan-memory.conf" Slice MemoryLow 2G
 done
+ok "the multi-gen LRU keeps the last second's working set (ADR 0395)" grep -qxF 'w- /sys/kernel/mm/lru_gen/min_ttl_ms - - - - 1000' "$ROOT/system/usr/lib/tmpfiles.d/simurvan-mglru.conf"
 # Only the session is protected: no app or service unit is avoided.
 ok "nothing else is avoided by systemd-oomd" bash -c "[[ \$(grep -rl 'ManagedOOMPreference' '$S') == '$S/system/session-.scope.d/simurvan-memory.conf' ]]"
 
