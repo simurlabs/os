@@ -859,8 +859,7 @@ mod tests {
     fn a_broken_list_is_refused_with_its_reason() {
         let base = r#"{"sections":[{"id":"s","title":"S","icon":"code"}],"apps":[APPS]}"#;
         let with = |apps: &str| base.replace("APPS", apps);
-        let one =
-            r#"{"id":"a","title":"A","icon":"glyph:a","section":"s","packages":["x"]}"#;
+        let one = r#"{"id":"a","title":"A","icon":"glyph:a","section":"s","packages":["x"]}"#;
         assert!(Catalog::parse(&with(one)).is_ok());
         let twice = format!("{one},{one}");
         assert!(Catalog::parse(&with(&twice)).unwrap_err().contains("twice"));
@@ -919,8 +918,7 @@ mod tests {
         // for x86_64 only, and an arch is one Simurvan is built for.
         let base = r#"{"sections":[{"id":"s","title":"S","icon":"code"}],"apps":[APPS]}"#;
         let with = |apps: &str| base.replace("APPS", apps);
-        let one =
-            r#"{"id":"a","title":"A","icon":"glyph:a","section":"s","packages":["x"]}"#;
+        let one = r#"{"id":"a","title":"A","icon":"glyph:a","section":"s","packages":["x"]}"#;
         let needs = one.replace("\"packages\"", "\"needs\":[\"drivers32\"],\"packages\"");
         assert!(
             Catalog::parse(&with(&needs))
