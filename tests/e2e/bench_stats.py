@@ -140,6 +140,15 @@ def report(rows, cpu):
             vals = {s: v for s, _, f, mm, v in firsts if mm == m}
             if vals:
                 out.append(f"| {m} | " + " | ".join(fmt(vals[s]) if s in vals else "-" for s in sides) + " |")
+        # The outcomes of each first boot, by name (never a code).
+        for m, (title, names) in OUTCOMES.items():
+            vals = {s: v for s, _, f, mm, v in firsts if mm == m}
+            if vals:
+                out.append(
+                    f"| {m} ({title}) | "
+                    + " | ".join(names.get(int(vals[s]), "-") if s in vals else "-" for s in sides)
+                    + " |"
+                )
     return "\n".join(out) + "\n"
 
 

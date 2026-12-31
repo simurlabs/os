@@ -138,6 +138,9 @@ check "runner: serves it and reads its line into the table" bash -c 'grep -qF "\
 } >>"$w/press.tsv"
 python3 "$E/bench_stats.py" "$w/press.tsv" >"$w/press.md"
 check "stats: who stopped the app is counted, never a median" bash -c 'grep -qxF "| nobody | 2 of 4 | 0 of 4 |" "$1" && grep -qxF "| the kernel | 2 of 4 | 0 of 4 |" "$1" && grep -qxF "| systemd-oomd | 0 of 4 | 4 of 4 |" "$1" && ! grep -q "^| p_killer" "$1"' _ "$w/press.md"
+printf 'side\tboot\tfirst\tmetric\tvalue\na\t1\t1\tp_killer\t2\na\t1\t1\tp_desktop\t1\nb\t1\t1\tp_killer\t1\nb\t1\t1\tp_desktop\t0\n' >"$w/first.tsv"
+python3 "$E/bench_stats.py" "$w/first.tsv" >"$w/first.md"
+check "stats: a first boot's outcomes are named" bash -c 'grep -qxF "| p_killer (pressure: who stopped the app) | the kernel | systemd-oomd |" "$1" && grep -qxF "| p_desktop (pressure: the desktop after) | the same Hyprland and shell | lost |" "$1"' _ "$w/first.md"
 check "stats: the desktop after is counted" grep -qxF '| the same Hyprland and shell | 0 of 0 | 4 of 4 |' "$w/press.md"
 check "stats: the pressure rows are named" grep -qF '| p_kill (pressure: the app started -> the app gone (ADR 0394)) | a | 2 | 22500 |' "$w/press.md"
 
