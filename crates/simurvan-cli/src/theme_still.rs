@@ -330,9 +330,15 @@ fn png_of(source: &Source, bytes: Option<&[u8]>) -> Result<Vec<u8>, String> {
 /// the picture when the still is made ([`choose`]), so it counts as the
 /// picture here (Greptile on #486: it was made inline, decoding under the
 /// apply lock, and the next switch waited on it).
+///
+/// The still kept is looked at first (Greptile on #486): when it holds,
+/// nothing is read, so an unchanged theme never decodes a cached frame
+/// only to learn there is nothing to make.
 pub(crate) fn would_decode(t: &Theme, cache: Option<&Path>, state: &Path) -> bool {
-    let (quick, _) = choose_as(t, cache, false);
-    let picture = match quick {
+    if kept(t, cache, state).is_some() {
+        return false;
+    }
+    match choose_as(t, cache, false).0 {
         Source::Picture(_) => true,
         Source::Cached(_) => {
             cache.and_then(|c| best_cached(c, &t.name, true)).is_none()
@@ -340,8 +346,7 @@ pub(crate) fn would_decode(t: &Theme, cache: Option<&Path>, state: &Path) -> boo
                     .is_some_and(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file()))
         }
         Source::Colour(_) => false,
-    };
-    picture && kept(t, cache, state).is_none()
+    }
 }
 
 /// Whether `a` and `b` make the same still: the same theme, base colour
@@ -888,6 +893,32 @@ mod tests {
         assert!(
             !would_decode(&t, Some(cache.path()), state.path()),
             "a whole frame"
+        );
+    }
+
+    /// Greptile on #486: with the still kept current, asking whether a
+    /// still would decode reads no cached frame (seen by inotify: the
+    /// frame is never opened). Before, the frame was read and decoded
+    /// whole on every apply, under the apply lock, only to find the still
+    /// already made.
+    #[test]
+    fn a_kept_still_reads_no_frame() {
+        use rustix::fs::inotify::{self, CreateFlags, WatchFlags};
+        let t = theme("night");
+        assert!(matches!(background::plan(&t).kind, Kind::Shader { .. }));
+        let cache = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let frame = cache.path().join("night-64x36.png");
+        png(&frame, 64, 36, [9, 9, 9]);
+        let made = refresh(&t, Some(cache.path()), state.path(), &atomic).unwrap();
+        assert_eq!(made.source, Source::Cached(frame.clone()));
+        let fd = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).unwrap();
+        inotify::add_watch(&fd, &frame, WatchFlags::OPEN).unwrap();
+        assert!(!would_decode(&t, Some(cache.path()), state.path()));
+        let mut buf = vec![std::mem::MaybeUninit::<u8>::uninit(); 4096];
+        assert!(
+            inotify::Reader::new(&fd, &mut buf).next().is_err(),
+            "the cached frame was opened though the still kept holds"
         );
     }
 
