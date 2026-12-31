@@ -7,8 +7,10 @@
 #   - `theme check` names a failing role pair, where it is drawn, its ratio
 #     and the nearest lightness-only fix; `--fix` writes it into the
 #     author's theme.toml (comments kept), `--dry-run` writes nothing
-#   - a theme that does not read is worn as written, with a notice kept for
-#     the shell; `theme.strict` in system.toml wears the built-in instead
+#   - a theme that does not read is worn (lifted where it does not read,
+#     ADR 0399), with a notice kept for the shell; `theme check` says it as
+#     a notice and fails only with --strict; `theme.strict` in system.toml
+#     wears the built-in instead
 #   - `theme migrate` writes a theme.json theme as theme.toml, the same
 #     nineteen files after it; a built-in only with --dry-run
 set -uo pipefail
@@ -66,7 +68,9 @@ rm -rf "$OWN/moss"
 mkdir -p "$OWN/faint"
 { level1 faint; printf '\n[colors]\n# quiet, as I like it\nmuted = "#4A524D"\n'; } >"$OWN/faint/theme.toml"
 out=$("$BIN" theme check faint 2>&1)
-check "check fails a faint muted" test $? -ne 0
+check "a faint muted is a notice, never a refusal (ADR 0399)" test $? -eq 0
+# shellcheck disable=SC2016 # the child's own $1
+check "check --strict fails a faint muted" bash -c '! "$1" theme check --strict faint >/dev/null 2>&1' _ "$BIN"
 check "it names the role pair" has "$out" "muted on "
 check "it says where it is drawn" has "$out" "drawn in the shell"
 check "it says the ratio needed" has "$out" "needs 4.5:1"
@@ -101,6 +105,11 @@ check "a theme that does not read is worn" grep -qF '"muted": "#4A524D"' "$TMP/q
 check "and said: $err" has "$err" "muted on "
 note=$XDG_STATE_HOME/simurvan/theme-error.json
 check "the notice is kept for the shell" grep -qF '"using":"yours"' "$note"
+# ADR 0399: worn, and lifted where it does not read.
+"$BIN" theme apply night >/dev/null 2>&1
+check "theme apply wears it" test -s "$XDG_CONFIG_HOME/simurvan/theme.json"
+# shellcheck disable=SC2016 # the child's own $1
+check "worn lifted: the faint muted is not what is worn" bash -c '! grep -qF "\"muted\": \"#4A524D\"" "$1"' _ "$XDG_CONFIG_HOME/simurvan/theme.json"
 json=$("$BIN" theme list --json 2>/dev/null)
 check "the Themes room offers it with its notice" python3 -c '
 import json,sys

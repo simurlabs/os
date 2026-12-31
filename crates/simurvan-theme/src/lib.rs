@@ -720,6 +720,25 @@ impl Theme {
         settle(self, fixed, glass, false, true);
     }
 
+    /// A theme worn though some of its words do not read (ADR 0399): every
+    /// word, fill under words and terminal colour that fails its ground is
+    /// stepped in lightness by the settle ADR 0378 uses for the Appearance
+    /// choices, until it reads. The base, the surfaces and the border never
+    /// move, and a theme that reads is left exactly as it is. Whether
+    /// anything moved.
+    pub fn lift_unreadable(&mut self) -> bool {
+        if !readability::any_failing(self) {
+            return false;
+        }
+        let before = (self.colors.clone(), self.terminal.ansi);
+        let mut fixed = [true; 13];
+        for f in fixed.iter_mut().skip(4) {
+            *f = false;
+        }
+        settle(self, fixed, true, false, true);
+        (self.colors.clone(), self.terminal.ansi) != before
+    }
+
     /// Check contrast and consistency. An empty result means the theme is
     /// shippable.
     pub fn check(&self) -> Vec<Issue> {

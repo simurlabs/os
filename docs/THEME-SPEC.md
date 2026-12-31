@@ -194,10 +194,13 @@ drawn in, its ratio, and the nearest change in lightness only that makes
 it read; `simurvan theme check --fix <name>` writes those changes into
 your `theme.toml`.
 
-A theme of your own that does not read is still worn as you wrote it.
-Grown colours are moved as above; the colours you wrote are kept, and the
-desktop shows a notice naming the worst pair ("Forest Night: muted on
-raised is 3.9:1 in the shell, needs 4.5:1"). `strict = true` under
+A theme of your own that does not read is still worn (ADR 0399). Grown
+colours are moved as above; a colour you wrote that does not read is worn
+lifted, in lightness only, until it does (your file is left as it is;
+`--fix` writes the lifted colour into it), and the desktop shows a notice
+naming the worst pair ("Forest Night: muted on raised is 3.9:1 in the
+shell, needs 4.5:1"). What `theme check` finds is a notice: it fails only
+for a theme that cannot be read, or with `--strict`. `strict = true` under
 `[theme]` in system.toml wears the built-in theme of its name instead.
 The built-in themes always pass.
 
