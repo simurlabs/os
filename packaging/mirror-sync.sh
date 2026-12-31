@@ -293,6 +293,11 @@ sync_channel() {
     # one's simurvan.files (ADR 0392).
     for f in db db.sig files files.sig; do
         if get "$DL/$ch/$REPO_NAME.$f" "$d/mirror.$f" 2>/dev/null && same "$d/mirror.$f" "$d/$REPO_NAME.$f"; then continue; fi
+        # One the mirror never had goes up under its own name (stage):
+        # on a channel's first copy, out of room for a later one, it goes
+        # again with the packages, leaving no database at all rather than
+        # one whose packages are gone (a client then reads REPO_URL).
+        [[ -n $(ids "$REPO_NAME.$f") ]] || added+=("$REPO_NAME.$f")
         must "$d/$REPO_NAME.$f" "$REPO_NAME.$f"
     done
     for f in db db.sig files files.sig; do swap "$REPO_NAME.$f"; done

@@ -287,6 +287,19 @@ check "the package this run added is gone again" fails grep -q 'added-1.0-1' <<<
 check "and nothing staged is left" fails grep -q staged <<<"$(state testing)"
 make_channel tool-1.12-1
 
+# A channel's first copy out of room after simurvan.db went up: no
+# database is left beside packages that are gone; the release is empty
+# (clients read REPO_URL), and the next run with room copies it.
+mkdir -p "$work/src/stable" && cp "$src"/* "$work/src/stable/"
+for _ in 1 2 3 4; do echo "too-large simurvan.files"; done >"$work/fj/faults"
+out=$(sync stable 2>&1)
+rc=$?
+: >"$work/fj/faults"
+check "a first copy out of room: the run goes on" test "$rc" = 0
+check "and the new channel holds nothing, not a database without its packages" test -z "$(state stable)"
+check "the next run copies the new channel" sync stable
+check "now its database" bash -c "curl -fsS http://127.0.0.1:$port/o/r/releases/download/stable/simurvan.db | cmp -s - '$src/simurvan.db'"
+
 # A signature of the database refused after the database itself was
 # staged: the staged database goes too.
 for _ in 1 2 3 4; do echo "too-large staged.simurvan.db.sig"; done >"$work/fj/faults"

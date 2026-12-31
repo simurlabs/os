@@ -22,7 +22,10 @@
    the second pair never leaves this publish's database beside the last
    one's files list. What this run staged, and the packages it added under
    new names, are deleted again (they hold room and the kept database does
-   not name them). The run prints a `::warning::` saying the mirror keeps
+   not name them). On a channel's first copy the database files go up
+   under their own names; out of room for a later one, those go too, so
+   the new release holds nothing rather than a database whose packages
+   are gone (clients read GitHub). The run prints a `::warning::` saying the mirror keeps
    its previous copy, behind GitHub, and goes on to the next channel
    without failing.
 3. Clients are unchanged: GitHub (`REPO_URL`) is their first Server; the
