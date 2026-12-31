@@ -21,7 +21,7 @@ name: Themes bump auto-merge
 # App it merges nothing, and says so.
 on:
   workflow_run:
-    workflows: [Tests, E2E, aarch64 base]
+    workflows: [Tests, aarch64 base]
     types: [completed]
   check_suite:
     types: [completed]
