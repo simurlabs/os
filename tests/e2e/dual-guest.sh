@@ -242,6 +242,16 @@ stage1() {
     else
         fail "memory, swap and network settings (ADR 0390)" "zswap=$zsw cc=$cc zram='$zline' ram=${ramkb}KiB"
     fi
+    # ADR 0393: systemd-oomd runs and watches the machine's swap.
+    local oomd oswap
+    oomd=$(systemctl is-active systemd-oomd.service 2>&1)
+    oswap=$(systemctl show -p ManagedOOMSwap -- -.slice 2>&1)
+    oomctl 2>&1 | head -n 20 >>"$STATE/log"
+    if [[ $oomd == active && $oswap == ManagedOOMSwap=kill ]]; then
+        pass "systemd-oomd runs and watches swap (ADR 0393)"
+    else
+        fail "systemd-oomd (ADR 0393)" "systemd-oomd=$oomd $oswap"
+    fi
     greeter_login
     # ADR 0032: the disk takes TRIM (discard=unmap), so the header carries
     # allow-discards (and the work-queue flags on a disk that does not

@@ -5,6 +5,17 @@
 set -u
 if (($# == 0)); then exit 2; fi
 if command -v "$1" >/dev/null 2>&1; then
+    # ADR 0393: in a scope of its own under app.slice, where systemd-oomd
+    # may stop it when memory runs short (never the desktop), when this
+    # person's service manager answers and it is not there already
+    # (simurvan defaults open scopes itself the same way).
+    if [[ -n ${XDG_RUNTIME_DIR:-} && -e $XDG_RUNTIME_DIR/systemd/private ]] &&
+        command -v systemd-run >/dev/null 2>&1 &&
+        ! grep -q '/app\.slice/' "${SIMURVAN_CGROUP_FILE:-/proc/self/cgroup}" 2>/dev/null; then
+        name=${1##*/}
+        exec systemd-run --user --scope --slice=app.slice --collect --quiet \
+            "--unit=app-simurvan-${name//[^A-Za-z0-9_.:-]/_}-$$" -- "$@"
+    fi
     exec "$@"
 fi
 msg="$1 is not installed yet."
