@@ -4,6 +4,9 @@
 //! on main before ADR 0283 (commit f964436d); each must be the same, byte
 //! for byte.
 //!
+//! ADR 0400: the built-in themes' pictures moved into their own folders;
+//! [`as_before`] writes that one path back as it was before hashing.
+//!
 //! When a later change means to change what a renderer writes, make the
 //! file again from that change and say so in its ADR:
 //! `SIMURVAN_GOLDEN_WRITE=1 cargo test -p simurvan-theme --test golden`.
@@ -11,7 +14,7 @@
 
 use sha2::{Digest, Sha256};
 use simurvan_theme::render::{Target, render};
-use simurvan_theme::{BUILTIN, builtin};
+use simurvan_theme::{BUILTIN, BUILTIN_PICTURES, WALLPAPER_DIR, background, builtin};
 use std::fmt::Write as _;
 
 fn sums() -> Vec<(String, String)> {
@@ -19,7 +22,7 @@ fn sums() -> Vec<(String, String)> {
     for (name, _) in BUILTIN {
         let t = builtin(name).unwrap().unwrap();
         for target in Target::ALL {
-            let digest = Sha256::digest(render(&t, target).as_bytes());
+            let digest = Sha256::digest(as_before(name, &render(&t, target)).as_bytes());
             let mut hex = String::new();
             for b in digest {
                 let _ = write!(hex, "{b:02x}");
@@ -28,6 +31,31 @@ fn sums() -> Vec<(String, String)> {
         }
     }
     out.sort();
+    out
+}
+
+/// ADR 0400 moved each built-in theme's pictures into its own folder
+/// (`/usr/share/simurvan/themes/<name>/wallpapers/<n>-<stem>.jpg`); the
+/// files name the picture there. Written back as the path they had
+/// (`/usr/share/simurvan/wallpapers/<stem>.jpg`, a link to it for one
+/// release), every byte else must be as before: the move to `theme.toml`
+/// and one folder changed nothing but where the picture is.
+fn as_before(name: &str, text: &str) -> String {
+    let mut out = text.to_owned();
+    for (theme, files) in BUILTIN_PICTURES {
+        if theme != name {
+            continue;
+        }
+        for f in files {
+            let Some(stem) = background::picture_stem(f) else {
+                continue;
+            };
+            out = out.replace(
+                &format!("{}/{theme}/wallpapers/{f}", background::SHARE_THEMES),
+                &format!("{WALLPAPER_DIR}/{stem}.jpg"),
+            );
+        }
+    }
     out
 }
 

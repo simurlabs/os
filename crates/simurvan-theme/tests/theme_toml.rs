@@ -162,39 +162,53 @@ fn without_a_background_the_first_picture_is_the_themes() {
     assert_eq!(t.wallpaper_path(), None, "a written still with no path");
 }
 
-/// Each built-in theme as the program carries it, with the background its
-/// theme.json gives, so the migrated file holds it too.
-fn builtin_with_look(name: &str) -> (Theme, &'static str) {
-    let mut t = simurvan_theme::builtin(name).unwrap().unwrap();
-    t.manifest = simurvan_theme::background::builtin_manifest_in(None, name).map(Box::new);
-    let src = BUILTIN.iter().find(|(n, _)| *n == name).unwrap().1;
-    (t, src)
+/// Night as it was shipped before ADR 0400: its colors.toml, and the look
+/// its theme.json gave it.
+const NIGHT_COLORS: &str = include_str!("fixtures/night.colors.toml");
+const NIGHT_JSON: &str = include_str!("fixtures/night.theme.json");
+
+fn night_from_before() -> Theme {
+    let mut t = Theme::from_toml_str(NIGHT_COLORS).unwrap();
+    t.manifest = Some(Box::new(manifest::parse(NIGHT_JSON).unwrap()));
+    t
 }
 
+/// ADR 0400: every built-in theme is a theme.toml already, which needs no
+/// seed and passes its checks; and Night from before (colors.toml and
+/// theme.json) migrates to a theme.toml that writes every app's file byte
+/// for byte as the built-in Night does now. (`golden.rs` holds every
+/// built-in's files to the sums they had before.)
 #[test]
 fn every_built_in_migrates_to_a_theme_toml_that_renders_byte_identical_files() {
     for (name, _) in BUILTIN {
         let as_shipped = simurvan_theme::builtin(name).unwrap().unwrap();
-        let (old, src) = builtin_with_look(name);
-        let text = spec::migrate(&old, Some(src)).unwrap();
-        let mut new = spec::parse(&text).unwrap_or_else(|e| panic!("{name}: {e}\n{text}"));
-        // Its pictures are its folder's, as a built-in's are its list's.
-        new.pictures.clone_from(&as_shipped.pictures);
-        for target in Target::ALL {
-            assert_eq!(
-                render(&as_shipped, target),
-                render(&new, target),
-                "{name}: {}",
-                target.name()
-            );
-        }
-        assert_eq!(spec::first_difference(&as_shipped, &new), None);
-        assert!(new.check().is_empty(), "{name}: built-ins always pass");
+        assert!(
+            as_shipped.check().is_empty(),
+            "{name}: built-ins always pass"
+        );
+        let spec = as_shipped
+            .spec
+            .as_ref()
+            .unwrap_or_else(|| panic!("{name}: a theme.toml"));
         // A full palette needs no seed; none is written.
-        assert!(new.spec.as_ref().unwrap().seed.is_none(), "{name}");
+        assert!(spec.seed.is_none(), "{name}");
         // And it is stable: migrating is not done twice.
-        assert!(spec::migrate(&new, None).is_err());
+        assert!(spec::migrate(&as_shipped, None).is_err(), "{name}");
     }
+    let as_shipped = simurvan_theme::builtin("night").unwrap().unwrap();
+    let text = spec::migrate(&night_from_before(), Some(NIGHT_COLORS)).unwrap();
+    let mut new = spec::parse(&text).unwrap_or_else(|e| panic!("night: {e}\n{text}"));
+    // Its pictures are its folder's, as a built-in's are its list's.
+    new.pictures.clone_from(&as_shipped.pictures);
+    for target in Target::ALL {
+        assert_eq!(
+            render(&as_shipped, target),
+            render(&new, target),
+            "night: {}",
+            target.name()
+        );
+    }
+    assert_eq!(spec::first_difference(&as_shipped, &new), None);
 }
 
 #[test]
@@ -358,10 +372,12 @@ fn a_seed_that_does_nothing_is_said() {
         readability::seed_warnings(&spec::parse(LEVEL_1).unwrap()),
         [] as [String; 0]
     );
-    // theme.json's decorative seeds too (TH-6): Night's manifest.
-    let mut b = simurvan_theme::builtin("night").unwrap().unwrap();
-    b.manifest = simurvan_theme::background::builtin_manifest_in(None, "night").map(Box::new);
-    assert_ne!(readability::seed_warnings(&b), [] as [String; 0]);
+    // theme.json's decorative seeds too (TH-6): Night's manifest from
+    // before ADR 0400.
+    assert_ne!(
+        readability::seed_warnings(&night_from_before()),
+        [] as [String; 0]
+    );
 }
 
 #[test]

@@ -145,10 +145,9 @@ check "the theme.toml keeps its shader" grep -qF 'shader = "lajvard-night"' "$OW
 out=$("$BIN" theme migrate dusk 2>&1)
 check "migrating again says so" has "$out" "theme.toml already"
 out=$("$BIN" theme migrate night --dry-run 2>/dev/null)
-check "a built-in is printed with --dry-run" has "$out" 'name = "night"'
-check "nothing written for it" test ! -e "$OWN/night"
+check "a built-in is a theme.toml already (ADR 0400): $out" has "$out" "night: theme.toml already"
 "$BIN" theme migrate night >/dev/null 2>&1
-check "a built-in without --dry-run is refused" test $? -ne 0
+check "migrating a built-in writes nothing" test ! -e "$OWN/night"
 
 echo "theme toml: $PASS passed, $FAIL failed"
 test "$FAIL" -eq 0

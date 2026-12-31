@@ -410,11 +410,12 @@ for f in /usr/lib/systemd/system/simurvan-update-recover.service \
     /usr/share/simurvan/themes/soar.json /usr/share/simurvan/themes/calm.json /usr/share/simurvan/themes/sunrise.json \
     /usr/share/simurvan/themes/lagoon.json /usr/share/simurvan/themes/valley.json /usr/share/simurvan/themes/dawn.json \
     /usr/share/simurvan/themes/sunset.json \
-    /usr/share/simurvan/wallpapers/soar.jpg /usr/share/simurvan/wallpapers/calm.jpg /usr/share/simurvan/wallpapers/sunrise.jpg \
-    /usr/share/simurvan/wallpapers/lagoon.jpg /usr/share/simurvan/wallpapers/valley.jpg /usr/share/simurvan/wallpapers/dawn.jpg \
-    /usr/share/simurvan/wallpapers/sunset.jpg \
-    /usr/share/simurvan/themes/night/colors.toml /usr/share/simurvan/themes/sunset/colors.toml \
-    /usr/share/simurvan/themes/porcelain/colors.toml /usr/share/simurvan/themes/valley/colors.toml \
+    /usr/share/simurvan/themes/soar/wallpapers/1-soar.jpg /usr/share/simurvan/themes/calm/wallpapers/1-calm.jpg \
+    /usr/share/simurvan/themes/sunrise/wallpapers/1-sunrise.jpg /usr/share/simurvan/themes/lagoon/wallpapers/1-lagoon.jpg \
+    /usr/share/simurvan/themes/valley/wallpapers/1-valley.jpg /usr/share/simurvan/themes/dawn/wallpapers/1-dawn.jpg \
+    /usr/share/simurvan/themes/sunset/wallpapers/1-sunset.jpg \
+    /usr/share/simurvan/themes/night/theme.toml /usr/share/simurvan/themes/sunset/theme.toml \
+    /usr/share/simurvan/themes/porcelain/theme.toml /usr/share/simurvan/themes/valley/theme.toml \
     /usr/share/simurvan/skel/hypr/hyprland.lua /usr/share/simurvan/skel/simurvan/keys.lua \
     /usr/share/simurvan/boot/limine.png /usr/share/simurvan/boot/plymouth/simurvan.script \
     /usr/share/plymouth/themes/simurvan/simurvan.script \
@@ -422,6 +423,16 @@ for f in /usr/lib/systemd/system/simurvan-update-recover.service \
     /usr/share/fonts/simurvan/simurvan-symbols.ttf /usr/share/simurvan/bin/lock-fingerprint; do
     check "ships $f" test -f "$f"
 done
+# ADR 0400: each built-in theme is one folder, every file in it 644; for
+# one release the old picture paths are links into the folders.
+for p in soar calm sunrise lagoon valley dawn sunset; do
+    check "the old picture path $p.jpg links into its theme's folder" \
+        test "$(readlink -f /usr/share/simurvan/wallpapers/$p.jpg)" = "/usr/share/simurvan/themes/$p/wallpapers/1-$p.jpg"
+done
+check "no file in a built-in theme's folder runs" \
+    bash -c '! find /usr/share/simurvan/themes -mindepth 2 -type f -perm /111 | grep -q .'
+check "no built-in theme keeps a colors.toml or theme.json" \
+    bash -c '! find /usr/share/simurvan/themes -mindepth 2 -maxdepth 2 \( -name colors.toml -o -name theme.json \) | grep -q .'
 for s in monitors env input look apps autostart rules keys; do
     check "the $s section is sealed" grep -q "  ./hypr/$s.lua\$" /usr/share/simurvan/MANIFEST.sha256
 done
