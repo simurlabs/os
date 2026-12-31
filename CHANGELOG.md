@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (ADR 0402)
+- The login bench's memory pressure step really fills memory now, so it measures what it says.
+
 ### Changed (theme switches never wait for a picture; ADR 0398)
 - Switching to a theme with a large picture is as fast as switching to any other: the lock screen's copy of the picture is made just after the switch, in the background, instead of before it (a 4K picture had held the switch for a moment), and the lock screen uses it as soon as it is made.
 - A theme's film no longer flashes black as it starts: its picture stays until the film's first frame is ready.
