@@ -11,7 +11,7 @@
 #
 #   PRESSURE p_kill=MS p_killer=oomd|kernel|none p_desktop=alive|lost
 #            p_idle_p50=MS p_idle_max=MS p_lat_p50=MS p_lat_p95=MS
-#            p_lat_max=MS p_samples=N p_peak_mb=MB
+#            p_lat_max=MS p_stalls=N p_samples=N p_peak_mb=MB
 #
 #   p_kill      the app started -> the app gone (ms); LIMIT_S*1000 when it
 #               was still there at the limit (and then stopped by this
@@ -23,8 +23,13 @@
 #               after as before (neither was stopped nor restarted)
 #   p_idle_*    `hyprctl version` round trips before the app (ms)
 #   p_lat_*     the same round trips while the app ran (ms): what a
-#               person waits for when the desktop is asked anything
-#   p_peak_mb   the most memory the app's scope held (memory.peak)
+#               person waits for when the desktop is asked anything. A
+#               round trip that failed or took 10 s counts as 10000 ms
+#               (a lower bound), never dropped
+#   p_stalls    how many of them failed or took 10 s
+#   p_peak_mb   the most memory the app's scope was seen holding
+#               (memory.peak, read between round trips: a lower bound, the
+#               scope may be gone before a last read)
 #
 # The same script runs on any systemd machine with Hyprland: the app goes
 # into the person's app.slice the standard way (systemd-run --user
@@ -53,11 +58,12 @@ killer() {
         echo none
     fi
 }
-# rt_ms: one hyprctl round trip in ms, or - when it fails or takes 10 s.
+# rt_ms: one hyprctl round trip in ms, or "stall" when it fails or takes
+# 10 s.
 rt_ms() {
     local s e
     s=$(date +%s%N)
-    XDG_RUNTIME_DIR=$RT HYPRLAND_INSTANCE_SIGNATURE=$SIG timeout 10 hyprctl -j version >/dev/null 2>&1 || { echo -; return; }
+    XDG_RUNTIME_DIR=$RT HYPRLAND_INSTANCE_SIGNATURE=$SIG timeout 10 hyprctl -j version >/dev/null 2>&1 || { echo stall; return; }
     e=$(date +%s%N)
     echo $(((e - s) / 1000000))
 }
@@ -74,14 +80,16 @@ main() {
     shell=$(pgrep -u "$uid" -x quickshell | head -n 1)
     [[ -n $shell ]] || shell=$(pgrep -u "$uid" -x qs | head -n 1)
 
-    local idle=() lat=() v i
+    local idle=() lat=() v i stalls=0
     for ((i = 0; i < 20; i++)); do
         v=$(rt_ms)
-        [[ $v != - ]] && idle+=("$v")
+        [[ $v == stall ]] && v=10000
+        idle+=("$v")
     done
 
     local unit=app-simurvan-pressure-$$
     # 16 MiB of random bytes a step, kept: memory zram cannot shrink.
+    # shellcheck disable=SC2016  # the app's own script, expanded by its bash
     runuser -u "$user" -- env XDG_RUNTIME_DIR="$RT" systemd-run --user --scope --slice=app.slice \
         --collect --quiet "--unit=$unit" -- \
         bash -c 'a=(); while :; do a+=("$(head -c 16777216 /dev/urandom | tr -d "\0")"); done' \
@@ -92,8 +100,14 @@ main() {
     while kill -0 "$app" 2>/dev/null; do
         now=$(date +%s%N)
         (((now - t0) / 1000000000 >= limit)) && break
+        p=$(cat -- "$cg/memory.peak" 2>/dev/null || echo 0)
+        ((p > peak)) && peak=$p
         v=$(rt_ms)
-        [[ $v != - ]] && lat+=("$v")
+        if [[ $v == stall ]]; then
+            stalls=$((stalls + 1))
+            v=10000
+        fi
+        lat+=("$v")
         p=$(cat -- "$cg/memory.peak" 2>/dev/null || echo 0)
         ((p > peak)) && peak=$p
     done
@@ -115,7 +129,7 @@ main() {
     echo "PRESSURE p_kill=$kill_ms p_killer=$who p_desktop=$desk" \
         "p_idle_p50=$(pct 50 "${idle[@]}") p_idle_max=$(most "${idle[@]}")" \
         "p_lat_p50=$(pct 50 "${lat[@]}") p_lat_p95=$(pct 95 "${lat[@]}") p_lat_max=$(most "${lat[@]}")" \
-        "p_samples=${#lat[@]} p_peak_mb=$((peak / 1048576))"
+        "p_stalls=$stalls p_samples=${#lat[@]} p_peak_mb=$((peak / 1048576))"
 }
 
 [[ ${BASH_SOURCE[0]} != "$0" ]] || main "$@"

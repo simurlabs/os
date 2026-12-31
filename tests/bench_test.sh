@@ -110,6 +110,13 @@ check "pressure: the kernel's oom-kill line names the app's cgroup" test "$(kill
 KERNEL_LOG='oom-kill:constraint=CONSTRAINT_NONE,task_memcg=/user.slice/user-1000.slice/session-2.scope,task=Hyprland,pid=900,uid=1000'
 check "pressure: another cgroup's kill is not the app's" test "$(killer app-simurvan-pressure-77)" = none
 check "pressure: another scope's oomd kill is not the app's" bash -c 'OOMD_LOG="Killed /x/app-simurvan-pressure-770.scope due to" ; [[ $OOMD_LOG != *"app-simurvan-pressure-77.scope"* ]]'
+# A desktop that does not answer is a stall, counted, never dropped.
+mkdir -p "$w/stub"
+printf '#!/bin/sh\nexit 1\n' >"$w/stub/hyprctl"
+chmod +x "$w/stub/hyprctl"
+check "pressure: a failed round trip is a stall" test "$(PATH="$w/stub:$PATH" RT=$w SIG=x rt_ms)" = stall
+check "pressure: a stall counts as 10000 ms and is kept" bash -c 'grep -qF "stalls=\$((stalls + 1))" "$1" && grep -qF "v=10000" "$1" && ! grep -qE "\[\[ \\\$v != - \]\] && (lat|idle)\+=" "$1"' _ "$E/pressure.sh"
+check "pressure: its line says the stalls" grep -qF 'p_stalls=$stalls' "$E/pressure.sh"
 unset -f journalctl pct most killer rt_ms main
 check "pressure: it never sleeps" bash -c '! grep -qE "^[^#]*\bsleep\b" "$1"' _ "$E/pressure.sh"
 check "pressure: the app goes where apps go (app.slice scope)" grep -qF 'systemd-run --user --scope --slice=app.slice' "$E/pressure.sh"
@@ -120,7 +127,18 @@ check "runner: serves it and reads its line into the table" bash -c 'grep -qF "\
     printf 'side\tboot\tfirst\tmetric\tvalue\n'
     for i in 2 3; do printf 'a\t%s\t0\tp_kill\t2%s000\n' "$i" "$i"; done
 } >"$w/press.tsv"
+{
+    # Who stopped the app: one side nobody and the kernel twice each, the
+    # other systemd-oomd four times. A median of codes would say oomd for
+    # the first; the outcome table counts.
+    for i in 2 3; do printf 'a\t%s\t0\tp_killer\t0\n' "$i"; done
+    for i in 4 5; do printf 'a\t%s\t0\tp_killer\t2\n' "$i"; done
+    for i in 2 3 4 5; do printf 'b\t%s\t0\tp_killer\t1\n' "$i"; done
+    for i in 2 3 4 5; do printf 'b\t%s\t0\tp_desktop\t1\n' "$i"; done
+} >>"$w/press.tsv"
 python3 "$E/bench_stats.py" "$w/press.tsv" >"$w/press.md"
+check "stats: who stopped the app is counted, never a median" bash -c 'grep -qxF "| nobody | 2 of 4 | 0 of 4 |" "$1" && grep -qxF "| the kernel | 2 of 4 | 0 of 4 |" "$1" && grep -qxF "| systemd-oomd | 0 of 4 | 4 of 4 |" "$1" && ! grep -q "^| p_killer" "$1"' _ "$w/press.md"
+check "stats: the desktop after is counted" grep -qxF '| the same Hyprland and shell | 0 of 0 | 4 of 4 |' "$w/press.md"
 check "stats: the pressure rows are named" grep -qF '| p_kill (pressure: the app started -> the app gone (ADR 0394)) | a | 2 | 22500 |' "$w/press.md"
 
 for f in bench-guest.sh bench-live.sh bench-x86_64.sh pressure.sh; do

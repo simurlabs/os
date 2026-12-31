@@ -39,4 +39,4 @@ who stopped the app (oomd's line, the kernel's oom-kill line, another
 cgroup's kill not counted), no sleep, the app in an app.slice scope, the
 guest running it only after its E2E-BENCH line, the live ISO fetching and
 installing it, the runner serving it and reading its line, the stats
-naming its rows (15 failed before, 36/36 after).
+naming its rows (15 failed before, 36/36 after; review round 1: stalls counted as 10000 ms and never dropped, who stopped the app and the desktop after counted per side rather than a median of codes, memory.peak named a sampled lower bound: 5 failed before, 41/41 after).

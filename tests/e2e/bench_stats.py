@@ -40,16 +40,21 @@ ORDER = [
     ("screen_desktop", "Return typed -> the desktop seen (QEMU's screens)"),
     ("e_shell_watch", "Return -> shell-watch: the shell on the screen"),
     ("p_kill", "pressure: the app started -> the app gone (ADR 0394)"),
-    ("p_killer", "pressure: who stopped it (1 systemd-oomd, 2 kernel, 0 nobody)"),
-    ("p_desktop", "pressure: the desktop after (1 the same Hyprland and shell, 0 lost)"),
     ("p_idle_p50", "pressure: desktop round trip before, median"),
     ("p_idle_max", "pressure: desktop round trip before, worst"),
     ("p_lat_p50", "pressure: desktop round trip under pressure, median"),
     ("p_lat_p95", "pressure: desktop round trip under pressure, 95th percentile"),
     ("p_lat_max", "pressure: desktop round trip under pressure, worst"),
+    ("p_stalls", "pressure: round trips that failed or took 10 s (count)"),
     ("p_samples", "pressure: round trips measured under pressure (count)"),
-    ("p_peak_mb", "pressure: the most memory the app held (MB)"),
+    ("p_peak_mb", "pressure: the most memory the app was seen holding (MB, lower bound)"),
 ]
+
+# Outcomes, never a median: how many boots of each side ended each way.
+OUTCOMES = {
+    "p_killer": ("pressure: who stopped the app", {1: "systemd-oomd", 2: "the kernel", 0: "nobody"}),
+    "p_desktop": ("pressure: the desktop after", {1: "the same Hyprland and shell", 0: "lost"}),
+}
 
 
 def read(path):
@@ -89,7 +94,7 @@ def report(rows, cpu):
     for s, *_ in rows:
         if s not in sides:
             sides.append(s)
-    metrics = [m for m, _ in ORDER] + sorted({r[3] for r in rows} - {m for m, _ in ORDER})
+    metrics = [m for m, _ in ORDER] + sorted({r[3] for r in rows} - {m for m, _ in ORDER} - set(OUTCOMES))
     label = dict(ORDER)
     out = ["# Login bench", ""]
     out.append(f"Runner CPU: {cpu or 'unknown'}. Sides: {', '.join(sides)} (baseline: {sides[0]}). Times in ms.")
@@ -115,6 +120,17 @@ def report(rows, cpu):
                 f"| {m} ({label.get(m, m)}) | {s} | {len(vals)} | {fmt(statistics.median(vals))} | {fmt(min(vals))} | "
                 f"{fmt(max(vals))} | {sd:.0f} | {cmp} |"
             )
+    for m, (title, names) in OUTCOMES.items():
+        seen = [(s, v) for s, _, f, mm, v in rows if mm == m and not f]
+        if not seen:
+            continue
+        out += ["", f"{title} (normal boots, count of each):", ""]
+        out.append("| outcome | " + " | ".join(sides) + " |")
+        out.append("|---|" + "---|" * len(sides))
+        for code, name in names.items():
+            counts = [sum(1 for s, v in seen if s == side and v == code) for side in sides]
+            totals = [sum(1 for s, _ in seen if s == side) for side in sides]
+            out.append(f"| {name} | " + " | ".join(f"{c} of {t}" for c, t in zip(counts, totals)) + " |")
     firsts = [r for r in rows if r[2]]
     if firsts:
         out += ["", "First boots (the installer's first-boot work, cold caches; n = 1 per side):", ""]
