@@ -68,7 +68,11 @@ install -d /etc/simurvan
 printf 'REPO_URL=file://%s\nREPO_MIRRORS=""\nCHANNEL_MIRRORS=""\nREPO_CHANNEL=%s\n' "$work" "$(basename "$repo")" >/etc/simurvan/repo.conf
 check "pacman-repo.sh adds the local repository" bash "$ROOT/packaging/pacman-repo.sh" /etc/pacman.conf
 check "pacman syncs the signed database" pacman -Sy
-check "and installs simurvan from it" pacman -S --noconfirm "$REPO_NAME/simurvan"
+# simurvan-themes (ADR 0403) is built from another repository and is not
+# in this test's repository: pacman takes it as installed, so simurvan's
+# own install is what is tested here.
+THEMES=(--assume-installed simurvan-themes)
+check "and installs simurvan from it" pacman -S --noconfirm "${THEMES[@]}" "$REPO_NAME/simurvan"
 check "from the simurvan repository" bash -c "pacman -Si $REPO_NAME/simurvan | grep -q '^Repository *: $REPO_NAME'"
 pacman -R --noconfirm simurvan >/dev/null 2>&1
 rm -rf /var/cache/pacman/pkg/simurvan-*
@@ -77,7 +81,7 @@ rm -rf /var/cache/pacman/pkg/simurvan-*
 pkg=$(compgen -G "$repo/simurvan-[0-9]*.pkg.tar.zst" | head -n1)
 # pacman -Sp prints where it would fetch it from (the dependencies are
 # installed: the line is simurvan's), so the test changes that very file.
-loc=$(pacman -Sp --print-format %l "$REPO_NAME/simurvan" 2>&1)
+loc=$(pacman -Sp --print-format %l "${THEMES[@]}" "$REPO_NAME/simurvan" 2>&1)
 check "the package changed is the one pacman installs" test "${loc##*/}" = "${pkg##*/}"
 cp -- "$pkg" "$work/good.pkg"
 # Same size, one byte different: only the checksum and signature catch it.
@@ -86,13 +90,13 @@ cp -- "$pkg" "$work/good.pkg"
 tamper "$pkg" 4096
 # shellcheck disable=SC2016
 check "the package is changed, at one byte" bash -c '[[ $(cmp -l -- "$1" "$2" | wc -l) == 1 ]]' _ "$pkg" "$work/good.pkg"
-refuse "a changed package is refused" pacman -S --noconfirm "$REPO_NAME/simurvan"
+refuse "a changed package is refused" pacman -S --noconfirm "${THEMES[@]}" "$REPO_NAME/simurvan"
 cp -- "$work/good.pkg" "$pkg"
 rm -rf /var/cache/pacman/pkg/simurvan-*
 
 # A package with no signature at all.
 mv -- "$pkg.sig" "$work/good.sig"
-refuse "an unsigned package is refused" pacman -S --noconfirm "$REPO_NAME/simurvan"
+refuse "an unsigned package is refused" pacman -S --noconfirm "${THEMES[@]}" "$REPO_NAME/simurvan"
 mv -- "$work/good.sig" "$pkg.sig"
 rm -rf /var/cache/pacman/pkg/simurvan-*
 
@@ -109,7 +113,7 @@ check "the good database syncs again" pacman -Syy
 gpg --batch --quick-gen-key --passphrase '' "stranger <x@simurvan.invalid>" ed25519 sign never 2>/dev/null
 other=$(gpg --with-colons --list-keys x@simurvan.invalid | awk -F: '/^fpr/ { print $10; exit }')
 gpg --batch --yes --local-user "$other" --detach-sign --no-armor --output "$pkg.sig" "$pkg"
-refuse "a package signed by an untrusted key is refused" pacman -S --noconfirm "$REPO_NAME/simurvan"
+refuse "a package signed by an untrusted key is refused" pacman -S --noconfirm "${THEMES[@]}" "$REPO_NAME/simurvan"
 
 cp "$work/pacman.conf.orig" /etc/pacman.conf
 rm -f /etc/simurvan/repo.conf

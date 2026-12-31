@@ -75,14 +75,14 @@ say "image: installing the base system into $tgt"
 pacstrap -C "$conf" -c -G -M "$tgt" "${pkgs[@]}" >"$work/image-pacstrap.log" 2>&1 ||
     { tail -n 40 "$work/image-pacstrap.log" >&2; die "pacstrap failed"; }
 own_files=()
-for p in simurvan-keyring simurvan-snapshot quickshell hyprland plymouth greetd simurvan-nvim yaru-icon-theme yay simurvan; do
+for p in simurvan-keyring simurvan-snapshot quickshell hyprland plymouth greetd simurvan-nvim yaru-icon-theme yay simurvan-themes simurvan; do
     f=$(image_own_package "$own" "$p") || die "cannot take the ISO's own $p package"
     own_files+=("$f")
 done
 pacstrap -C "$conf" -c -G -M -U "$tgt" "${own_files[@]}" >>"$work/image-pacstrap.log" 2>&1 ||
     { tail -n 40 "$work/image-pacstrap.log" >&2; die "installing the ISO's own packages failed"; }
 pacman --root "$tgt" -Q >"$out/packages.txt"
-for p in simurvan simurvan-keyring simurvan-snapshot quickshell hyprland plymouth greetd simurvan-nvim yaru-icon-theme yay; do
+for p in simurvan simurvan-keyring simurvan-snapshot quickshell hyprland plymouth greetd simurvan-nvim yaru-icon-theme yay simurvan-themes; do
     grep -q "^$p " "$out/packages.txt" || die "$p is not in the image"
 done
 # Exactly these builds, not the snapshot's package of the same name

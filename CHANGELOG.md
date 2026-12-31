@@ -11,6 +11,10 @@ versioning: [SemVer](https://semver.org).
 ### Fixed (ADR 0401)
 - The login bench no longer waits an hour after each boot; it finishes again.
 
+### Added (ADR 0403)
+- Seven new themes, Catppuccin, Catppuccin Latte, Everforest, Gruvbox, Nord, Rosé Pine and Tokyo Night, each with its pictures and a moving background, from the new simurvan-themes package.
+- New themes reach Edge once they pass their checks, Release candidate only once they are tagged for it, and Stable only in a release.
+
 ### Changed (the built-in themes are folders like yours; ADR 0400)
 - Each built-in theme is one folder, laid out as a theme of your own and installed whole in `/usr/share/simurvan/themes/<name>/`: its `theme.toml`, its pictures and its films together. Copy one into `~/.config/simurvan/themes/` and it is yours to change, at once.
 - The built-in pictures now live in their theme's folder. Their old place, `/usr/share/simurvan/wallpapers/`, still works for this release, so a picture you chose before keeps showing.

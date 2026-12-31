@@ -184,7 +184,7 @@ for pkg in plymouth greetd; do
 done
 check "the image installs both and checks them" bash -c \
     "test \$(grep -c 'quickshell hyprland plymouth greetd' '$ROOT/iso/make-image.sh') -eq 2"
-check "the Packages workflow publishes both when not published" grep -Eq 'for p in quickshell hyprland plymouth greetd( [a-z-]+)*; do' "$ROOT/.github/workflows/packages.yml"
+check "the Packages workflow publishes both when not published" grep -Eq 'for p in ([a-z-]+ )*quickshell hyprland plymouth greetd( [a-z-]+)*; do' "$ROOT/.github/workflows/packages.yml"
 check "move-snapshot.sh follows both" grep -q 'for name in plymouth greetd; do' "$ROOT/packaging/move-snapshot.sh"
 check "move-snapshot.yml commits both PKGBUILDs" bash -c \
     "grep -q 'packaging/plymouth/PKGBUILD' '$ROOT/.github/workflows/move-snapshot.yml' && grep -q 'packaging/greetd/PKGBUILD' '$ROOT/.github/workflows/move-snapshot.yml'"

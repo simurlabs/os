@@ -333,6 +333,7 @@ own_pkg greetd "${SIMURVAN_GREETD_CACHE:-}"
 own_pkg simurvan-nvim "${SIMURVAN_NVIM_CACHE:-}"
 own_pkg yaru-icon-theme "${SIMURVAN_YARU_CACHE:-}"
 own_pkg yay "${SIMURVAN_YAY_CACHE:-}"
+own_pkg simurvan-themes "${SIMURVAN_THEMES_CACHE:-}"
 
 say "building the simurvan packages${own_extra[*]:+ (and ${own_extra[*]#--})}"
 "$ROOT/packaging/build-packages.sh" "$S/pkgs" --bin "$BIN" "${own_extra[@]}"
