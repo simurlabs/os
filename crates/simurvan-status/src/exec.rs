@@ -220,8 +220,7 @@ mod tests {
 
     /// The process `pid` that started at `start` still runs.
     fn alive(pid: u32, start: &str) -> bool {
-        std::fs::read_to_string(format!("/proc/{pid}/stat"))
-            .is_ok_and(|stat| runs_as(&stat, start))
+        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| runs_as(&stat, start))
     }
 
     #[test]
@@ -229,7 +228,10 @@ mod tests {
         let run = "9 (sleep) S 1 9 9 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 5000 8192";
         assert!(runs_as(run, "5000"));
         let reused = "9 (bash) S 1 9 9 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 7000 8192";
-        assert!(!runs_as(reused, "5000"), "the same pid, started later: another process");
+        assert!(
+            !runs_as(reused, "5000"),
+            "the same pid, started later: another process"
+        );
         let zombie = "9 (sleep) Z 1 9 9 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 5000 0";
         assert!(!runs_as(zombie, "5000"), "a zombie has ended");
         assert!(!runs_as("", "5000"));
