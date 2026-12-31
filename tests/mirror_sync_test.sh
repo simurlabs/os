@@ -271,6 +271,22 @@ for f in $prevstate; do
 done
 check "and every file that database names" test "$kept" = yes
 check "nothing staged is left holding room" fails grep -q staged <<<"$(state testing)"
+# Out of room for simurvan.files after simurvan.db went up: neither is
+# swapped, so the mirror never serves this publish's database beside the
+# last one's files list; a package this run added goes again.
+curl -fsS -o "$work/prev.files" "http://127.0.0.1:$port/o/r/releases/download/testing/simurvan.files"
+make_channel tool-1.12-1 added-1.0-1
+for _ in 1 2 3 4; do echo "too-large staged.simurvan.files"; done >"$work/fj/faults"
+out=$(sync testing 2>&1)
+rc=$?
+: >"$work/fj/faults"
+check "out of room for the files list: the run goes on" test "$rc" = 0
+check "the database is still the previous one" bash -c "curl -fsS http://127.0.0.1:$port/o/r/releases/download/testing/simurvan.db | cmp -s - '$work/prev.db'"
+check "beside the previous files list" bash -c "curl -fsS http://127.0.0.1:$port/o/r/releases/download/testing/simurvan.files | cmp -s - '$work/prev.files'"
+check "the package this run added is gone again" fails grep -q 'added-1.0-1' <<<"$(state testing)"
+check "and nothing staged is left" fails grep -q staged <<<"$(state testing)"
+make_channel tool-1.12-1
+
 # A signature of the database refused after the database itself was
 # staged: the staged database goes too.
 for _ in 1 2 3 4; do echo "too-large staged.simurvan.db.sig"; done >"$work/fj/faults"

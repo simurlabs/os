@@ -231,14 +231,17 @@ sync_channel() {
         done
     }
     # A database or signature the mirror refuses: it is out of room. What
-    # this run staged goes again (it holds room and serves nobody), and
-    # the channel stops here, before any swap or delete, so the mirror's
-    # previous database and the files it names stay as they were.
+    # this run staged and the packages it added go again (they hold room
+    # and the database the mirror keeps does not name them), and the
+    # channel stops here, before any database is swapped or anything the
+    # old database names is deleted, so the mirror's previous copy stays
+    # whole.
     must() {
         local n
         stage "$1" "$2"
         refused || return 0
         for n in "${!STAGED[@]}"; do drop "staged.$n"; done
+        ((${#added[@]} == 0)) || drop "${added[@]}"
         printf '::warning::%s: the mirror is out of room (413 on %s): it keeps serving its previous copy of %s whole, behind %s; more room (the owner'"'"'s quota) brings it in step on the next run\n' \
             "$ch" "$2" "$ch" "$SRC"
         exit 5
@@ -247,7 +250,7 @@ sync_channel() {
     # Packages first. A file of the same name and size is the same file
     # (package names carry their version and are never rebuilt in place).
     local have
-    local -a big=()
+    local -a big=() added=()
     have=$(assets)
     asize() { awk -F'\t' -v n="$1" '$2 == n { print $3; exit }' <<<"$have"; }
     while IFS=$'\t' read -r b sum size; do
@@ -255,7 +258,11 @@ sync_channel() {
         [[ $(asize "$b") == "$size" && $(asize "$b.sig") == "$(stat -c %s "$d/$b.sig")" ]] && continue
         get "$SRC/$ch/$b" "$d/$b" || stale "$b (named by the database)"
         [[ $(sha256sum "$d/$b" | cut -d' ' -f1) == "$sum" ]] || die "$ch: $b does not match the database's SHA-256"
-        # Its signature goes up only beside it, never alone.
+        # Its signature goes up only beside it, never alone. A pair the
+        # mirror did not hold before is remembered: it goes again if the
+        # mirror runs out of room for the database (must).
+        local fresh=no
+        [[ -n $(asize "$b") || -n $(asize "$b.sig") ]] || fresh=yes
         up "$d/$b" "$b"
         if refused; then
             # A pair the mirror already holds is not these bytes (or the
@@ -272,22 +279,23 @@ sync_channel() {
                 drop "$b" "$b.sig"
                 big+=("$b ($size bytes)")
                 say "$ch: the mirror refuses $b.sig (413): $b left out, clients take it from $SRC"
+            elif [[ $fresh == yes ]]; then
+                added+=("$b" "$b.sig")
             fi
         fi
         rm -f -- "$d/$b"
     done <"$d/pkgs.tsv"
-    # Then the databases, unless the mirror already has these bytes. Each
-    # database and its signature are both staged before either replaces
-    # the old one (as publish-github.sh does), so a failed upload never
-    # leaves a new database beside an old signature (audit RX-CI-8).
-    for n in db files; do
-        for f in "$n" "$n.sig"; do
-            if get "$DL/$ch/$REPO_NAME.$f" "$d/mirror.$f" 2>/dev/null && same "$d/mirror.$f" "$d/$REPO_NAME.$f"; then continue; fi
-            must "$d/$REPO_NAME.$f" "$REPO_NAME.$f"
-        done
-        swap "$REPO_NAME.$n"
-        swap "$REPO_NAME.$n.sig"
+    # Then the databases, unless the mirror already has these bytes. All
+    # four (both databases and their signatures) are staged before any
+    # replaces the old one (as publish-github.sh does), so a failed or
+    # refused upload never leaves a new database beside an old signature
+    # (audit RX-CI-8), nor this publish's simurvan.db beside the last
+    # one's simurvan.files (ADR 0392).
+    for f in db db.sig files files.sig; do
+        if get "$DL/$ch/$REPO_NAME.$f" "$d/mirror.$f" 2>/dev/null && same "$d/mirror.$f" "$d/$REPO_NAME.$f"; then continue; fi
+        must "$d/$REPO_NAME.$f" "$REPO_NAME.$f"
     done
+    for f in db db.sig files files.sig; do swap "$REPO_NAME.$f"; done
     # Then whatever the database no longer names.
     want=$(cut -f1 "$d/pkgs.tsv" | awk '{ print; print $0 ".sig" }'; printf '%s\n' "$REPO_NAME".{db,db.sig,files,files.sig})
     while IFS=$'\t' read -r id name _; do

@@ -17,8 +17,12 @@
 2. A **database or its signature** the mirror refuses means it is out of
    room. Nothing is swapped and nothing deleted, so the mirror keeps
    serving its previous copy whole: that database, its signature and every
-   file it names. What this run staged is deleted again (it holds room and
-   serves nobody). The run prints a `::warning::` saying the mirror keeps
+   file it names. All four database files (`simurvan.db`, `simurvan.files`
+   and their signatures) are staged before any is swapped, so a refusal of
+   the second pair never leaves this publish's database beside the last
+   one's files list. What this run staged, and the packages it added under
+   new names, are deleted again (they hold room and the kept database does
+   not name them). The run prints a `::warning::` saying the mirror keeps
    its previous copy, behind GitHub, and goes on to the next channel
    without failing.
 3. Clients are unchanged: GitHub (`REPO_URL`) is their first Server; the
@@ -35,4 +39,5 @@ This replaces ADR 0391's point 3 (a refused database failed the run).
 refused database keeps the previous database and every file it names, no
 staged file left, warning, exit 0; a refused database signature after the
 database was staged deletes the staged database; the next run with room
-brings the mirror in step.
+brings the mirror in step; a refused `simurvan.files` after `simurvan.db`
+keeps both previous and drops the package the run added.
