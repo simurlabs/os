@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (ADR 0390)
+- Faster under load: compressed swap as large as your memory, no double compression, smarter memory and download settings, shutdown no longer waits 90 seconds on a stuck app, and a bounded system log.
+
 ### Changed (ADR 0389)
 - Every screen says only what you came for: description lines and explanations are gone, the Install confirmation shows just the size, and messages are a few plain words.
 
