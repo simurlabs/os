@@ -306,16 +306,28 @@ report_files() {
         printf '%s\n' "$f"
     done < <(all_reports "${1:-0}")
 }
-# changed_since T0_MS [SINCE] -> the screens whose report was written after
-# T0_MS: a pause and a restart within a half (a fullscreen window opened
-# and closed) rewrite it, and the end check alone would not see it
-# (Greptile on #421). Every report counts here, a gone screen's too: only
-# the verdict keeps to the screens shown.
-changed_since() {
-    local t0=$1 f m
+# reports_state [SINCE] -> one "path<TAB>modification time" line per
+# report, taken at a half's start for changed_since to compare with.
+reports_state() {
+    local f
     while IFS= read -r f; do
-        m=$(date -r "$f" +%s%3N 2>/dev/null) || continue
-        ((m > t0)) && jget "$f" screen
+        printf '%s\t%s\n' "$f" "$(stat -c %y -- "$f" 2>/dev/null)"
+    done < <(all_reports "${1:-0}")
+}
+# changed_since STATE [SINCE] -> the screens whose report is new or was
+# written again since STATE (reports_state at the half's start): a pause
+# and a restart within a half (a fullscreen window opened and closed)
+# rewrite it, and the end check alone would not see it (Greptile on #421).
+# Every report counts here, a gone screen's too: only the verdict keeps to
+# the screens shown. Each file is compared with itself, never a file's
+# time with the clock: a clock stepped back, or a file system's coarse
+# times, read a report written before the half as one written during it
+# (ADR 0386).
+changed_since() {
+    local state=$1 f now
+    while IFS= read -r f; do
+        now=$(stat -c %y -- "$f" 2>/dev/null) || continue
+        grep -qxF -- "$f"$'\t'"$now" <<<"$state" || jget "$f" screen
     done < <(all_reports "${2:-0}")
 }
 # motion_verdict moving|still SINCE -> "ok|wrong|unverified <why>": whether
@@ -484,17 +496,17 @@ main() {
             *) echo "  $1: ${v#* }" ;;
         esac
         sleep "$SETTLE"
-        local t0 changed s0 s1 settled bad="" w
+        local st0 changed s0 s1 settled bad="" w
         # Read again once settled, and at the end: a half verified at its
         # switch whose reports then go (marked gone while it settles, or
         # removed while it measures; changed_since sees neither) is not
         # verified any more (CodeRabbit on #421).
         settled=$(motion_verdict "$1" "$since")
         s0=$(screens_key)
-        t0=$(now_ms)
+        st0=$(reports_state "$since")
         row=$(measure "$1")
         v=$(motion_verdict "$1" "$since")
-        changed=$(changed_since "$t0" "$since" | tr '\n' ' ')
+        changed=$(changed_since "$st0" "$since" | tr '\n' ' ')
         s1=$(screens_key)
         for w in "$settled" "$v"; do
             if [[ ${w%% *} == wrong ]]; then
