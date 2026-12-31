@@ -18,9 +18,9 @@
 # builds too. `any` is one line once that copy carries the desktop.
 
 pkgname=simurvan-themes
-pkgver=0.0.0.r13.g47046cb7
+pkgver=0.0.0.r16.g827e1ade
 pkgrel=1
-_commit=47046cb7a5054cc500dcaaa6b1611070dcd13ad4
+_commit=827e1aded8bb77015c5e18511ca74cdb586c9217
 pkgdesc="Simurvan: the themes the desktop ships with (colours, pictures and films)"
 arch=(x86_64)
 url="https://github.com/simurlabs/simurvan-themes"
