@@ -9,6 +9,9 @@ A Simurvan theme is a folder. One small file of colours in it,
 `theme.toml`, colours the shell, the windows' frames, the lock screen,
 the terminal, the editor and the other apps. Its pictures sit beside it.
 Nothing in a theme runs: it is data. (ADR 0252, ADR 0283, ADR 0381.)
+The built-in themes are folders laid out the same way, one each in
+`/usr/share/simurvan/themes/<name>/`, read by the same loader: copy one
+into your own folder and it is yours to change. (ADR 0400.)
 
 Every key `theme.toml` takes, and the promise that a theme written today
 keeps reading the same, are in [THEME-SPEC.md](THEME-SPEC.md). A name and
@@ -25,9 +28,8 @@ accent = "#7FD1A0"
 
 `colors.toml` and `theme.json` from before still read as they did;
 `simurvan theme migrate <name>` writes either as `theme.toml`, proven to
-colour every app the same. The rest of this page shows `colors.toml`,
-whose `[seed]`, `[colors]`, `[shape]` and `[terminal]` are the same in
-`theme.toml`.
+colour every app the same. `[seed]`, `[colors]`, `[shape]` and
+`[terminal]` are the same in all three.
 
 ## A theme in five minutes
 
@@ -37,7 +39,7 @@ Start one:
 simurvan theme new forest
 ```
 
-This makes `~/.config/simurvan/themes/forest/colors.toml`, a copy of
+This makes `~/.config/simurvan/themes/forest/theme.toml`, a copy of
 Sunset named for your theme (`--from night` starts from another). Open it,
 delete everything from `[colors]` down, and write three colours instead:
 
@@ -118,7 +120,7 @@ a folder wherever it is.
 
 ```
 forest/
-  colors.toml          required
+  theme.toml           required (or colors.toml / theme.json from before)
   wallpapers/          optional
     1-forest.jpg       the theme's own picture: the first one
     2-mist.jpg         more, in the order of their numbers
@@ -140,8 +142,9 @@ forest/
   letters, digits and dashes after the number). The lowest number is the
   theme's own picture, on the desktop and under the lock screen when you
   chose none on the Appearance page. With no `wallpapers/`, the desktop is
-  the base colour; `wallpaper = "valley.jpg"` in `colors.toml` wears one of
-  the pictures Simurvan installs instead.
+  the base colour; `wallpaper = "valley.jpg"` in your theme's file wears
+  one of the built-in themes' pictures instead, found in its theme's
+  folder.
 - **Words.** `display_name` (at most 32 characters) and `description` (a
   few words under the name in the Themes room, at most 60) are plain
   words: letters and digits of any script, spaces and `- , . ( ) ! ?`.
@@ -199,8 +202,10 @@ colours. `[shape]` can be left out: Simurvan's windows are square.
 
 A theme you like can become one everyone gets, through a pull request:
 
-1. Copy your folder to `themes/<name>/colors.toml` (and its
-   `wallpapers/`, and `preview.png` if it has one). A picture is a
+1. Copy your folder, as it is, to `themes/<name>/`: its
+   `themes/<name>/theme.toml`, its `wallpapers/`, its films and
+   `preview.png` if it has them. A built-in theme is the same folder as
+   yours, and the package installs it whole. A picture is a
    3840x2160 landscape `.jpg` under 1 MiB that you made or may share
    under the project's licence, and its name after the number is no other
    theme's.

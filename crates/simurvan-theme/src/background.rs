@@ -21,37 +21,43 @@ use crate::Theme;
 use crate::manifest::{self, Background, Manifest, VIDEO_EXTENSIONS};
 use crate::motion::MotionPrefs;
 
-/// Where the package installs each built-in theme's folder.
+/// Where the package installs each built-in theme's folder (ADR 0400):
+/// `<name>/theme.toml`, `<name>/wallpapers/`, its films, as one's own.
 pub const SHARE_THEMES: &str = "/usr/share/simurvan/themes";
 
-/// The built-in themes that come with a `theme.json` (ADR 0355), embedded
-/// so a missing or broken installed copy never costs the background.
-pub const BUILTIN_MANIFESTS: [(&str, &str); 3] = [
-    ("night", include_str!("../../../themes/night/theme.json")),
-    (
-        "porcelain",
-        include_str!("../../../themes/porcelain/theme.json"),
-    ),
-    ("lapis", include_str!("../../../themes/lapis/theme.json")),
-];
-
-/// A built-in theme's manifest: the installed
-/// `<share>/<name>/theme.json` when it reads cleanly and is that theme's,
-/// else the copy built into the program; `None` for a built-in without one.
+/// A built-in theme's `[background]` and `[motion]` (ADR 0355, 0400): the
+/// installed `<share>/<name>/theme.toml`'s when it reads cleanly and is
+/// that theme's (the package's own folder; its build points `share` at
+/// its staging copy); else, for one release, an installed `theme.json`
+/// from before; else the copy built into the program. `None` for a
+/// built-in that names none.
 pub fn builtin_manifest_in(share: Option<&Path>, name: &str) -> Option<Manifest> {
     let name = crate::canonical(name);
-    let embedded = BUILTIN_MANIFESTS.iter().find(|(n, _)| *n == name)?.1;
+    if !crate::is_builtin(name) {
+        return None;
+    }
     if let Some(share) = share {
-        let file = share.join(name).join(manifest::MANIFEST_FILE);
-        if std::fs::symlink_metadata(&file).is_ok_and(|m| m.is_file())
-            && let Ok(text) = std::fs::read_to_string(&file)
+        let read = |f: &str| {
+            let file = share.join(name).join(f);
+            std::fs::symlink_metadata(&file)
+                .is_ok_and(|m| m.is_file())
+                .then(|| crate::read_small(&file).ok())
+                .flatten()
+        };
+        if let Some(text) = read(crate::THEME_FILE)
+            && let Ok(t) = crate::spec::parse(&text)
+            && t.name == name
+        {
+            return t.manifest.map(|m| *m);
+        }
+        if let Some(text) = read(manifest::MANIFEST_FILE)
             && let Ok(m) = manifest::parse(&text)
             && m.name == name
         {
             return Some(m);
         }
     }
-    manifest::parse(embedded).ok()
+    crate::builtin(name)?.ok()?.manifest.map(|m| *m)
 }
 
 /// An intro played once and a loop played after it; either may be absent.
@@ -157,15 +163,14 @@ pub struct Plan {
 /// embedded copy), and the films in its folder (a built-in's installed
 /// folder under `share`).
 pub fn plan_in(t: &Theme, share: Option<&Path>) -> Plan {
-    let builtin;
-    let m = match (&t.manifest, &t.dir) {
-        (Some(m), _) => Some(&**m),
-        (None, None) => {
-            builtin = builtin_manifest_in(share, &t.name);
-            builtin.as_ref()
-        }
-        (None, Some(_)) => None,
+    // A built-in theme (no folder of one's own) reads its installed
+    // folder's `[background]` first, then its own.
+    let builtin = if t.dir.is_none() {
+        builtin_manifest_in(share, &t.name)
+    } else {
+        None
     };
+    let m = builtin.as_ref().or(t.manifest.as_deref());
     let folder: Option<PathBuf> = t
         .dir
         .clone()
@@ -219,10 +224,15 @@ pub fn plan_in(t: &Theme, share: Option<&Path>) -> Plan {
 /// when set (the package build points it at its staging folder, so a copy
 /// installed on the build machine never leaks in), else [`SHARE_THEMES`].
 pub fn plan(t: &Theme) -> Plan {
-    let share = std::env::var_os("SIMURVAN_SHARE_THEMES")
+    plan_in(t, Some(&share_themes()))
+}
+
+/// Where the built-in themes' folders are: `SIMURVAN_SHARE_THEMES` when
+/// set (the package build's staging folder), else [`SHARE_THEMES`].
+pub fn share_themes() -> PathBuf {
+    std::env::var_os("SIMURVAN_SHARE_THEMES")
         .filter(|v| !v.is_empty())
-        .map_or_else(|| PathBuf::from(SHARE_THEMES), PathBuf::from);
-    plan_in(t, Some(&share))
+        .map_or_else(|| PathBuf::from(SHARE_THEMES), PathBuf::from)
 }
 
 impl Plan {

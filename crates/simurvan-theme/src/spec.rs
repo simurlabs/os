@@ -239,9 +239,8 @@ fn words(r: &Raw) -> Result<String, String> {
         && !safe::wallpaper_key_ok(w)
     {
         return Err(format!(
-            "wallpaper: `{}` must be a plain .jpg file name, beside the theme's file or in {}",
-            w.escape_debug(),
-            crate::WALLPAPER_DIR
+            "wallpaper: `{}` must be a plain .jpg file name, beside the theme's file or a built-in theme's picture (such as valley.jpg)",
+            w.escape_debug()
         ));
     }
     Ok(display_name)

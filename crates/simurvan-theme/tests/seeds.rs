@@ -3,6 +3,9 @@
 
 use simurvan_theme::{BUILTIN, Rgb, Theme, Variant, builtin};
 
+/// Night as a colors.toml, as it was shipped before ADR 0400.
+const NIGHT_COLORS: &str = include_str!("fixtures/night.colors.toml");
+
 fn seeded(base: &str, text: &str, accent: &str, mode: &str, extra: &str) -> String {
     format!(
         "name = \"grown\"\ndisplay_name = \"Grown\"\n\n[seed]\nbase = \"{base}\"\ntext = \"{text}\"\naccent = \"{accent}\"\nmode = \"{mode}\"\n{extra}"
@@ -78,7 +81,9 @@ fn an_explicit_value_wins_over_the_seeds() {
     let t = Theme::from_toml_str(&src).unwrap();
     assert_eq!(t.colors.muted, "#9A9588".parse::<Rgb>().unwrap());
     assert_eq!(t.colors.surface, "#1A1D24".parse::<Rgb>().unwrap());
-    let night = BUILTIN.iter().find(|(n, _)| *n == "night").unwrap().1;
+    // Night's colors.toml from before the built-ins were theme.toml
+    // (ADR 0400): its [terminal] is the last table in it.
+    let night = NIGHT_COLORS;
     let ansi = &night[night.find("[terminal]").unwrap()..];
     let t = Theme::from_toml_str(&format!(
         "{}\n{ansi}",
@@ -90,7 +95,8 @@ fn an_explicit_value_wins_over_the_seeds() {
 
 #[test]
 fn a_theme_without_seeds_still_names_every_role() {
-    let night = BUILTIN.iter().find(|(n, _)| *n == "night").unwrap().1;
+    // A colors.toml from before (ADR 0400: the built-ins are theme.toml).
+    let night = NIGHT_COLORS;
     let e = Theme::from_toml_str(&night.replace("muted       = \"#9A9588\"\n", ""))
         .unwrap_err()
         .to_string();

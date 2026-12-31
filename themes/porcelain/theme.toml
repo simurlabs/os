@@ -4,37 +4,63 @@
 #
 # Every text token is tested to reach WCAG AA (4.5:1) on base, surface and
 # raised. See crates/simurvan-theme.
+# theme.toml, schema 1 (docs/THEME-SPEC.md).
 
+schema = 1
 name = "porcelain"
 display_name = "Porcelain"
 description = "Light, cobalt"
+author = "Simurvan"
+version = "1.0.0"
 variant = "light"
 
 [colors]
-base        = "#F6F3EC"  # milk glaze: desktop background
-surface     = "#FFFDF8"  # windows, palette, cards
-raised      = "#ECEFF5"  # hovered rows, inputs, pressed
-border      = "#D6DCE8"  # hairlines (decorative, not text)
-text        = "#13203F"  # cobalt ink
+base        = "#F6F3EC"
+surface     = "#FFFDF8"
+raised      = "#ECEFF5"
+border      = "#D6DCE8"
+text        = "#13203F"
 subtext     = "#46536E"
 muted       = "#5D6785"
-accent      = "#1D44C2"  # cobalt
-accent_soft = "#DCE6FB"  # selection, focus ring fill
-turquoise   = "#0A6E6D"  # firuze: secondary accent, project color
+accent      = "#1D44C2"
+accent_soft = "#DCE6FB"
+turquoise   = "#0A6E6D"
 success     = "#23774A"
 warning     = "#9A5B00"
 danger      = "#B3261E"
+
+[terminal]
+ansi = [
+    "#13203F", "#B3261E", "#23774A", "#9A5B00", "#1D44C2", "#7B2E8F", "#0A6E6D", "#D6DCE8",
+    "#5D6785", "#8E1D17", "#1A6440", "#7A4800", "#15339A", "#5E2070", "#08585A", "#FFFDF8",
+]
 
 [shape]
 radius_window = 0
 radius_control = 0
 border_width = 1
-shadow = "soft"   # none | soft | deep
+shadow = "soft"
+window_rounding = 0
+window_border = 2
 
-[terminal]
-# ANSI 0-15 (black, red, green, yellow, blue, magenta, cyan, white, then
-# bright). Colors 1-6 and 8-14 are tested for 4.5:1 on every background.
-ansi = [
-    "#13203F", "#B3261E", "#23774A", "#9A5B00", "#1D44C2", "#7B2E8F", "#0A6E6D", "#D6DCE8",
-    "#5D6785", "#8E1D17", "#1A6440", "#7A4800", "#15339A", "#5E2070", "#08585A", "#FFFDF8",
-]
+[background]
+kind = "shader"
+shader = "chini-tiles"
+period = 60.0
+still_at = 20.0
+
+[background.params]
+breathe = 0.5
+sheen = 0.5
+speed = 1.0
+
+[background.intro]
+style = "draw"
+seconds = 2.4
+
+[motion]
+fps = 15
+scale = 0.75
+battery_fps = 5
+battery_scale = 0.3333333333333333
+still_below_percent = 20

@@ -127,7 +127,7 @@ ok("the room follows the list, line by line, and restarts its watcher",
    and "onExited: again.start()" in svc and "lister.running = true; root.wait = Math.min(root.wait * 2, 300000);" in svc)
 ok("no list of themes is written in QML", not re.search(r'id: "(night|porcelain|sunset)"', room + apv + svc))
 ok("every built-in theme has a few words for the room",
-   all(re.search(r'^description = "[^"]+"$', rd("themes/" + f + "/colors.toml"), re.M) for f in os.listdir(os.path.join(root, "themes"))))
+   all(re.search(r'^description = "[^"]+"$', rd("themes/" + f + "/theme.toml"), re.M) for f in os.listdir(os.path.join(root, "themes"))))
 ok("a card is drawn in its theme's colours, never the shell's", "root.c.base" in card and "root.c.accent" in card and "Theme.base" not in card)
 
 # The look and the motion.
@@ -144,7 +144,7 @@ ok("the room marks your own themes, with no line on how to start one (ADR 0389)"
 guide = rd("docs/THEMES.md")
 ok("docs/THEMES.md shows how to make, check and send a theme",
    "simurvan theme new" in guide and "simurvan theme check" in guide and "~/.config/simurvan/themes" in guide
-   and "themes/<name>/colors.toml" in guide and "[seed]" in guide and "BUILTIN" in guide and "THEMES" in guide)
+   and "themes/<name>/theme.toml" in guide and "[seed]" in guide and "BUILTIN" in guide and "THEMES" in guide)
 ok("the CLI starts, finds and checks your own themes", "fn theme_new(" in main and "simurvan_theme::resolve_with(name, theme_spec::strict())" in main and "fn theme_check(only: Option<&str>)" in main)
 
 # Greptile on #301, CodeRabbit on #414, Greptile on #484 and #486: a

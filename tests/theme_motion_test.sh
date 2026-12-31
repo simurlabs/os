@@ -16,7 +16,7 @@
 #   4. The wiring, read as text: Timer pacing (no NumberAnimation on the
 #      time), layer.textureSize, the still fallback, the pause bindings,
 #      QtMultimedia only through a Loader, the still cache path.
-#   5. Packaging: theme.json and .qsb installed, qsb required by the
+#   5. Packaging: each theme's folder whole (ADR 0400) and .qsb installed, qsb required by the
 #      package, QtMultimedia in the base set.
 #   6. The cost (ADR 0363): each loop's own frames a second, the intro
 #      paced faster, the picture under an opaque moving layer not drawn,
@@ -157,16 +157,17 @@ SHADERS=$ROOT/shell/shaders
 for pair in lapis:lajvard-night:15 porcelain:chini-tiles:15 night:abrisham-silk:15; do
     t=${pair%%:*} rest=${pair#*:}
     s=${rest%%:*} fps=${rest#*:}
-    j=$ROOT/themes/$t/theme.json
-    check "themes/$t/theme.json is JSON" node -e 'JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"))' "$j"
-    check "themes/$t wears $s, its loop at $fps fps" node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.exit(m.name===process.argv[2]&&m.background.kind==="shader"&&m.background.shader===process.argv[3]&&m.background.intro.seconds===2.4&&m.motion.fps===Number(process.argv[4])?0:1)' "$j" "$t" "$s" "$fps"
+    # ADR 0400: a built-in theme's look is in its own theme.toml, as one's own.
+    j=$ROOT/themes/$t/theme.toml
+    check "themes/$t/theme.toml is TOML" python3 -c 'import sys, tomllib; tomllib.load(open(sys.argv[1], "rb"))' "$j"
+    check "themes/$t wears $s, its loop at $fps fps" python3 -c 'import sys, tomllib; m = tomllib.load(open(sys.argv[1], "rb")); b = m["background"]; sys.exit(0 if m["name"] == sys.argv[2] and b["kind"] == "shader" and b["shader"] == sys.argv[3] and b["intro"]["seconds"] == 2.4 and m["motion"]["fps"] == int(sys.argv[4]) else 1)' "$j" "$t" "$s" "$fps"
     check "the $s shader's source is there" test -s "$SHADERS/$s.frag"
     check "  ... and is GLSL 440 for qsb" grep -q '^#version 440' "$SHADERS/$s.frag"
     check "  ... reads the shell's uniforms" grep -q 'uniform buf' "$SHADERS/$s.frag"
-    check "  ... the theme.json is embedded" grep -qF "themes/$t/theme.json" "$ROOT/crates/simurvan-theme/src/background.rs"
+    check "  ... the theme.toml is embedded" grep -qF "themes/$t/theme.toml" "$ROOT/crates/simurvan-theme/src/lib.rs"
     check "  ... the Rust allow-list has $s" grep -qF "id: \"$s\"" "$ROOT/crates/simurvan-theme/src/manifest.rs"
 done
-check "porcelain draws Chini at 3/4" node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.exit(m.motion.scale===0.75?0:1)' "$ROOT/themes/porcelain/theme.json"
+check "porcelain draws Chini at 3/4" python3 -c 'import sys, tomllib; sys.exit(0 if tomllib.load(open(sys.argv[1], "rb"))["motion"]["scale"] == 0.75 else 1)' "$ROOT/themes/porcelain/theme.toml"
 nfrag=$(find "$SHADERS" -name '*.frag' | wc -l)
 check "one .frag per shader id, none else (got $nfrag)" test "$nfrag" -eq 3
 QSB=$(command -v qsb || command -v qsb6 || true)
@@ -190,7 +191,7 @@ if [[ -x $BIN ]]; then
     mk() { # mk NAME BACKGROUND_JSON
         mkdir -p "$own/$1"
         node -e 'const fs=require("fs"); const m=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); m.name=process.argv[2]; m.display_name="Mine"; m.background=JSON.parse(process.argv[3]); fs.writeFileSync(process.argv[4], JSON.stringify(m));' \
-            "$ROOT/themes/night/theme.json" "$1" "$2" "$own/$1/theme.json"
+            "$ROOT/crates/simurvan-theme/tests/fixtures/night.theme.json" "$1" "$2" "$own/$1/theme.json"
     }
     render() { HOME=$home XDG_CONFIG_HOME=$home/.config SIMURVAN_SHARE_THEMES=$home/none "$BIN" theme render quickshell --theme "$1" 2>/dev/null; }
     field() { node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const v=JSON.parse(s); console.log(eval("v."+process.argv[1]));})' "$1"; }
@@ -275,7 +276,7 @@ check "the Rust decision says it shares the table" grep -q 'motion_decide.json' 
 
 # ---- 5. Packaging -------------------------------------------------------
 STAGE=$ROOT/packaging/stage.sh
-check "stage installs each theme.json" grep -qF 'install -Dm644 -- "$j" "$share/themes/$t/theme.json"' "$STAGE"
+check "stage installs each theme's folder whole" grep -qF 'install -Dm644 -- "$d$f" "$share/themes/$t/$f"' "$STAGE"
 check "stage renders from its own copies" grep -qF 'export SIMURVAN_SHARE_THEMES=$share/themes' "$STAGE"
 check "stage builds every .frag to .qsb" grep -qF '"$qsb" --glsl "100es,120,150" --hlsl 50 --msl 12 -o "$f.qsb" "$f"' "$STAGE"
 check "the package requires qsb" grep -qF 'SIMURVAN_REQUIRE_QSB=1 "$(_src)/packaging/stage.sh"' "$ROOT/packaging/simurvan/PKGBUILD"
@@ -287,8 +288,13 @@ if [[ -x $BIN ]]; then
     dest=$(mktemp -d)
     if bash "$STAGE" "$dest" "$BIN" >/dev/null 2>&1; then
         for t in night porcelain lapis; do
-            check "staged /usr/share/simurvan/themes/$t/theme.json" test -s "$dest/usr/share/simurvan/themes/$t/theme.json"
+            check "staged /usr/share/simurvan/themes/$t/theme.toml" test -s "$dest/usr/share/simurvan/themes/$t/theme.toml"
         done
+        # ADR 0400: each folder whole, as in the repository; the old picture
+        # paths link into them for one release.
+        check "staged sunset's folder whole" cmp -s "$ROOT/themes/sunset/wallpapers/1-sunset.jpg" "$dest/usr/share/simurvan/themes/sunset/wallpapers/1-sunset.jpg"
+        check "  ... its old picture path links into it" test "$(readlink "$dest/usr/share/simurvan/wallpapers/sunset.jpg")" = "../themes/sunset/wallpapers/1-sunset.jpg"
+        check "  ... nothing staged in a theme's folder runs" test -z "$(find "$dest/usr/share/simurvan/themes" -mindepth 2 -type f -perm /111)"
         check "staged the shaders' sources" test -s "$dest/usr/share/simurvan/shell/shaders/chini-tiles.frag"
         if [[ -n $QSB ]]; then
             check "staged the .qsb" test -s "$dest/usr/share/simurvan/shell/shaders/chini-tiles.frag.qsb"

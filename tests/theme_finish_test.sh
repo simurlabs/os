@@ -290,7 +290,7 @@ if [[ -x $BIN ]]; then
     }
     src=$TMP/src/films
     mkdir -p "$src/backgrounds/loops" "$src/wallpapers"
-    sed 's/^name = "night"/name = "films"/' "$ROOT/themes/night/colors.toml" >"$src/colors.toml"
+    sed -e 's/^name = "night"/name = "films"/' -e '/^\[background\]/,$d' "$ROOT/themes/night/theme.toml" >"$src/theme.toml"
     if command -v ffmpeg >/dev/null; then
         film "$src/backgrounds/loops/forest.mp4" 0x306030
         ffmpeg -v error -y -f lavfi -i color=c=0x306030:s=64x36 -frames:v 1 -q:v 2 "$src/wallpapers/1-forest.jpg"
@@ -312,7 +312,7 @@ if [[ -x $BIN ]]; then
     check "theme new --from carries the films" test -f "$OWN/copied/loop.mp4" -a -f "$OWN/copied/backgrounds/loops/forest.mp4"
     bad=$TMP/src/bad
     mkdir -p "$bad"
-    sed 's/^name = "night"/name = "bad"/' "$ROOT/themes/night/colors.toml" >"$bad/colors.toml"
+    sed -e 's/^name = "night"/name = "bad"/' -e '/^\[background\]/,$d' "$ROOT/themes/night/theme.toml" >"$bad/theme.toml"
     printf '#!/bin/sh\n' >"$bad/intro.mp4"
     # ADR 0398: a bad film is left out and said; the theme comes without it.
     out=$("$BIN" theme install "$bad" 2>&1)

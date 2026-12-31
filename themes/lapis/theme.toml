@@ -1,9 +1,13 @@
 # Lapis — Simurvan dark theme.
 # Lapis lazuli night: deep blue stone, gold-free, cool light.
+# theme.toml, schema 1 (docs/THEME-SPEC.md).
 
+schema = 1
 name = "lapis"
 display_name = "Lapis"
 description = "Dark, lapis"
+author = "Simurvan"
+version = "1.0.0"
 variant = "dark"
 
 [colors]
@@ -21,16 +25,30 @@ success     = "#62D394"
 warning     = "#F2B54A"
 danger      = "#FF8577"
 
-[shape]
-radius_window = 0
-radius_control = 0
-border_width = 1
-shadow = "deep"
-
 [terminal]
-# ANSI 0-15 (black, red, green, yellow, blue, magenta, cyan, white, then
-# bright). Colors 1-6 and 8-14 are tested for 4.5:1 on every background.
 ansi = [
     "#1B2752", "#FF8577", "#62D394", "#F2B54A", "#86A8FF", "#D7A1F0", "#4FD1C5", "#B6C0DC",
     "#8E9AC0", "#FFA89D", "#8AE3B0", "#F7CB7A", "#A9C1FF", "#E6C0F7", "#7FE0D7", "#EEF1F8",
 ]
+
+[background]
+kind = "shader"
+shader = "lajvard-night"
+period = 48.0
+still_at = 12.0
+
+[background.params]
+density = 1.0
+nebula = 0.34
+speed = 1.0
+
+[background.intro]
+style = "kindle"
+seconds = 2.4
+
+[motion]
+fps = 15
+scale = 0.5
+battery_fps = 5
+battery_scale = 0.3333333333333333
+still_below_percent = 20

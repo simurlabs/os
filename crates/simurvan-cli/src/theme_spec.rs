@@ -215,7 +215,8 @@ pub fn fix(arg: &str, dry_run: bool, check: &dyn Fn(&str) -> ExitCode) -> ExitCo
 /// `colors.toml` or `theme.json` written again as `theme.toml` beside it,
 /// atomically, only once it is proven to render all nineteen app files
 /// byte for byte as the old one does. The old file is left; the new one
-/// is read in its place. A built-in theme, or `dry_run`, prints it.
+/// is read in its place. `dry_run` prints it; a built-in theme is a
+/// theme.toml already (ADR 0400) and is said so.
 pub fn migrate(arg: &str, dry_run: bool) -> ExitCode {
     let folder = folder_of(arg);
     let (old, src) = if let Some(f) = &folder {
@@ -246,23 +247,9 @@ pub fn migrate(arg: &str, dry_run: bool) -> ExitCode {
             );
         }
         match simurvan_theme::builtin(name) {
-            Some(Ok(mut t)) => {
-                if !dry_run {
-                    return fail(
-                        EXIT_USAGE,
-                        format!(
-                            "{name} is a built-in theme; `simurvan theme migrate {name} --dry-run` prints it as theme.toml"
-                        ),
-                    );
-                }
-                let src = simurvan_theme::BUILTIN
-                    .iter()
-                    .find(|(n, _)| *n == name)
-                    .map(|(_, s)| (*s).to_owned());
-                t.manifest =
-                    simurvan_theme::background::builtin_manifest_in(None, name).map(Box::new);
-                (t, src)
-            }
+            // A built-in theme is a theme.toml already (ADR 0400): said
+            // below, nothing written.
+            Some(Ok(t)) => (t, None),
             Some(Err(e)) => return fail(EXIT_FAILED, e),
             None => {
                 return fail(

@@ -1238,8 +1238,9 @@ fn theme_list_json_gives_the_themes_room_every_theme_in_its_order() {
             assert!(c.len() == 7 && c.starts_with('#'), "{name}: {k} = {c}");
         }
         match t["wallpaper"].as_str() {
+            // ADR 0400: in the theme's own folder.
             Some(w) => assert!(
-                w.starts_with("/usr/share/simurvan/wallpapers/"),
+                w.starts_with(&format!("/usr/share/simurvan/themes/{name}/wallpapers/")),
                 "{name}: {w}"
             ),
             None => assert!(t["wallpaper"].is_null(), "{name}"),
@@ -1248,7 +1249,7 @@ fn theme_list_json_gives_the_themes_room_every_theme_in_its_order() {
     let sunset = list.iter().find(|t| t["name"] == "sunset").unwrap();
     assert_eq!(
         sunset["wallpaper"],
-        "/usr/share/simurvan/wallpapers/sunset.jpg"
+        "/usr/share/simurvan/themes/sunset/wallpapers/1-sunset.jpg"
     );
     assert_eq!(sunset["description"], "Ember dusk, coral");
 }
@@ -1273,7 +1274,7 @@ fn theme_new_starts_an_own_theme_the_room_lists() {
     let config = home.path();
     let o = simurvan_in(config, &["theme", "new", "forest-night", "--from", "night"]);
     assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
-    let file = config.join("simurvan/themes/forest-night/colors.toml");
+    let file = config.join("simurvan/themes/forest-night/theme.toml");
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.contains("name = \"forest-night\"\n"), "{text}");
     assert!(text.contains("display_name = \"Forest Night\"\n"), "{text}");
@@ -1281,7 +1282,7 @@ fn theme_new_starts_an_own_theme_the_room_lists() {
         text.contains("description = \"My own, from Night\"\n"),
         "{text}"
     );
-    assert!(String::from_utf8_lossy(&o.stdout).contains("forest-night/colors.toml"));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("forest-night/theme.toml"));
 
     let o = simurvan_in(config, &["theme", "list", "--json"]);
     assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
@@ -1327,7 +1328,7 @@ fn theme_new_refuses_a_taken_name_and_the_room_leaves_out_a_failing_theme() {
     assert_eq!(code(&simurvan_in(config, &["theme", "new", "shab"])), 2);
     assert_eq!(code(&simurvan_in(config, &["theme", "new", "Bad Name"])), 2);
     assert_eq!(code(&simurvan_in(config, &["theme", "new", "mine"])), 0);
-    let file = config.join("simurvan/themes/mine/colors.toml");
+    let file = config.join("simurvan/themes/mine/theme.toml");
     std::fs::write(
         &file,
         std::fs::read_to_string(&file).unwrap() + "\n# kept\n",
@@ -1394,7 +1395,7 @@ fn theme_new_copies_a_theme_with_words_over_several_lines() {
     let home = tempfile::tempdir().unwrap();
     let config = home.path();
     assert_eq!(code(&simurvan_in(config, &["theme", "new", "first"])), 0);
-    let file = config.join("simurvan/themes/first/colors.toml");
+    let file = config.join("simurvan/themes/first/theme.toml");
     // Over several lines, read as one (a theme's words are one line of
     // plain words, ADR 0283).
     let text = std::fs::read_to_string(&file).unwrap().replace(
@@ -1473,7 +1474,7 @@ fn theme_new_keeps_the_picture_and_a_theme_of_seeds_works() {
     let config = home.path();
     let o = simurvan_in(config, &["theme", "new", "dusk", "--from", "sunset"]);
     assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
-    let text = std::fs::read_to_string(config.join("simurvan/themes/dusk/colors.toml")).unwrap();
+    let text = std::fs::read_to_string(config.join("simurvan/themes/dusk/theme.toml")).unwrap();
     assert!(text.contains("wallpaper = \"sunset.jpg\"\n"), "{text}");
     let o = simurvan_in(config, &["theme", "list", "--json"]);
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
@@ -1486,7 +1487,7 @@ fn theme_new_keeps_the_picture_and_a_theme_of_seeds_works() {
         .clone();
     assert_eq!(
         dusk["wallpaper"],
-        "/usr/share/simurvan/wallpapers/sunset.jpg"
+        "/usr/share/simurvan/themes/sunset/wallpapers/1-sunset.jpg"
     );
     assert!(dusk["preview"].is_null());
 
@@ -1577,8 +1578,7 @@ fn theme_new_from_an_own_theme_copies_its_file_picture_and_overrides() {
         )),
         0
     );
-    let night =
-        std::fs::read_to_string(config.join("simurvan/themes/seed-of/colors.toml")).unwrap();
+    let night = std::fs::read_to_string(config.join("simurvan/themes/seed-of/theme.toml")).unwrap();
     let themes = config.join("simurvan/themes");
     // A single-file theme `mine` with a picture beside it, and a
     // single-file theme named `colors` whose file is colors.toml.
@@ -1596,7 +1596,7 @@ fn theme_new_from_an_own_theme_copies_its_file_picture_and_overrides() {
     std::fs::write(themes.join("colors.toml"), colors).unwrap();
     let o = simurvan_in(config, &["theme", "new", "copy", "--from", "mine"]);
     assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
-    let copied = std::fs::read_to_string(themes.join("copy/colors.toml")).unwrap();
+    let copied = std::fs::read_to_string(themes.join("copy/theme.toml")).unwrap();
     assert!(
         copied.contains("\"#14171D\""),
         "copied mine, not colors: {copied}"

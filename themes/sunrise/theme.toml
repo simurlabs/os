@@ -1,5 +1,7 @@
 # Sunrise — a turquoise Simurgh above sunrise clouds. Deep sea-teal, honey light, aqua for the second voice.
+# theme.toml, schema 1 (docs/THEME-SPEC.md).
 
+schema = 1
 name = "sunrise"
 display_name = "Sunrise"
 description = "Sea-teal, honey"
@@ -20,15 +22,7 @@ success     = "#8ED49B"
 warning     = "#F0BE6E"
 danger      = "#F09A86"
 
-[shape]
-radius_window = 0
-radius_control = 0
-border_width = 1
-shadow = "deep"
-
 [terminal]
-# ANSI 0-15 (black, red, green, yellow, blue, magenta, cyan, white, then
-# bright). Colors 1-6 and 8-14 are tested for 4.5:1 on every background.
 ansi = [
     "#1B2E34", "#F09A86", "#8ED49B", "#EED79A", "#86B4E8", "#D3A6D8", "#5EC9D6", "#C1CFCB",
     "#98ACA8", "#F5AE9E", "#A6E0B0", "#F5E4B4", "#A5C8F0", "#E2C0E6", "#86DAE3", "#EEF2EC",
