@@ -21,7 +21,10 @@
 # publish jobs run it before the signing key is imported, as the build
 # that made the packages ran upstream code as an account that could add
 # files to out/. PUBLISH_RECIPES is a directory of recipes to take the
-# names from instead of packaging/ (tests/publish_github_test.sh). Needs
+# names from instead of packaging/ (tests/publish_github_test.sh).
+# PKGS_RECIPES, when set, is the pinned recipes repository's pkgbuilds/
+# (PKGS_COMMIT of repo.conf, ADR 0388): the names its recipes build are
+# allowed too, on testing and rc, never on a -nonfree channel. Needs
 # bsdtar with zstd, and what check-keyring-package.sh needs for
 # a keyring.
 
@@ -39,15 +42,29 @@ CHANNEL=${1:?CHANNEL}
 shift
 (($#)) || die "no packages given"
 RECIPES=${PUBLISH_RECIPES:-$HERE}
-names=''
-for r in "$RECIPES"/*/PKGBUILD; do
-    [[ -f $r ]] || die "no recipes under $RECIPES"
-    # shellcheck disable=SC2016
-    n=$(cd / && bash -c 'source "$1" >/dev/null; printf "%s\n" "${pkgname[@]}"' _ "$r") ||
-        die "cannot read the pkgname of $r"
-    names+=$n$'\n'
-done
-allowed=$names what="this checkout's recipes build (packaging/*/PKGBUILD)"
+# The recipes are read from / (cd /, so no file beside the caller is
+# sourced): a relative folder must be made absolute first.
+RECIPES=$(cd -- "$RECIPES" && pwd) || die "no recipes folder $RECIPES"
+if [[ -n ${PKGS_RECIPES:-} ]]; then
+    PKGS_RECIPES=$(cd -- "$PKGS_RECIPES" && pwd) || die "no recipes folder $PKGS_RECIPES"
+fi
+recipe_names() { # recipe_names DIR: every pkgname of DIR/*/PKGBUILD
+    local r n
+    for r in "$1"/*/PKGBUILD; do
+        [[ -f $r ]] || die "no recipes under $1"
+        # shellcheck disable=SC2016
+        n=$(cd / && bash -c 'source "$1" >/dev/null; printf "%s\n" "${pkgname[@]}"' _ "$r") ||
+            die "cannot read the pkgname of $r"
+        printf '%s\n' "$n"
+    done
+}
+names=$(recipe_names "$RECIPES")
+what="this checkout's recipes build (packaging/*/PKGBUILD)"
+if [[ -n ${PKGS_RECIPES:-} ]]; then
+    names+=$'\n'$(recipe_names "$PKGS_RECIPES")
+    what="this checkout's recipes or the pinned recipes repository's build (packaging/*/PKGBUILD, PKGS_COMMIT)"
+fi
+allowed=$names
 if [[ $CHANNEL == *"$NONFREE_SUFFIX" ]]; then
     allowed=$(tr ' ' '\n' <<<"$NONFREE_PACKAGES") what="of NONFREE_PACKAGES ($NONFREE_PACKAGES)"
 fi

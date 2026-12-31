@@ -190,6 +190,44 @@ cp "$e/repo/simurvan.db.tar.gz" "$srv/simurvan.db"
 cp "$e/repo/simurvan.db.tar.gz.sig" "$srv/simurvan.db.sig"
 expect 0 "reuse names the versions this checkout builds, and only those" bash -c "[[ \$('$LOCK' reuse '$srv/simurvan.db' '$rec' | tr '\n' ' ') == 'k-1-1-any.pkg.tar.zst k-headers-1-1-any.pkg.tar.zst ' ]]"
 expect 0 "an empty channel has nothing to reuse" bash -c "[[ -z \$('$LOCK' reuse '$work/none.db' '$rec') ]]"
+# The pinned recipes repository's recipes a channel lacks (ADR 0388):
+# built, the rest served as they are; one packaging/ builds is its alone.
+pr=$work/pkgsrec own=$work/ownrec
+mkdir -p "$pr/have" "$pr/newer" "$pr/older" "$pr/split" "$pr/mine" "$own/mine"
+printf 'pkgname=old\npkgver=1\npkgrel=1\n' >"$pr/older/PKGBUILD"
+printf 'pkgname=(k k-headers)\npkgver=1\npkgrel=1\n' >"$pr/have/PKGBUILD"
+printf 'pkgname=old\npkgver=3\npkgrel=1\n' >"$pr/newer/PKGBUILD"
+printf 'pkgname=(k k-new)\npkgver=1\npkgrel=1\n' >"$pr/split/PKGBUILD"
+printf 'pkgname=stranger\npkgver=2\npkgrel=1\n' >"$pr/mine/PKGBUILD"
+printf 'pkgname=stranger\npkgver=2\npkgrel=1\n' >"$own/mine/PKGBUILD"
+expect 0 "lacks names a newer recipe and a split package the channel lacks, not one it serves, not an older one (a later pin went first), not one packaging/ builds" bash -c "[[ \$('$LOCK' lacks '$srv/simurvan.db' '$pr' '$own' | tr '\n' ' ') == 'newer split ' ]]"
+expect 0 "an empty channel lacks every recipe" bash -c "[[ \$('$LOCK' lacks '$work/none.db' '$pr' | tr '\n' ' ') == 'have mine newer older split ' ]]"
+mkdir -p "$work/badrec/x" && printf 'pkgver=1\n' >"$work/badrec/x/PKGBUILD"
+expect 1 "a recipe that names no package stops it" "$LOCK" lacks "$srv/simurvan.db" "$work/badrec"
+expect 1 "no recipes folder stops it" "$LOCK" lacks "$srv/simurvan.db" "$work/nowhere"
+expect 0 "repo.conf pins the recipes repository to one full commit" bash -c ". '$ROOT/packaging/repo.conf'; [[ \$PKGS_COMMIT =~ ^[0-9a-f]{40}\$ ]]"
+expect 0 "lacks reads relative folders from where it is run" bash -c "cd '$work' && [[ \$('$LOCK' lacks '$srv/simurvan.db' pkgsrec ownrec | tr '\n' ' ') == 'newer split ' ]]"
+# What the channel no longer lacks once the publish holds its lock is left
+# out of what it signs (ADR 0388).
+kept=$work/kept
+mkdir -p "$kept"
+mkpkg "$kept" old 3-1
+mkpkg "$kept" k-new 1-1
+expect 0 "keep leaves only the packages of the recipes still lacking" bash -c "printf 'newer\n' | '$LOCK' keep '$kept' '$pr' && [[ \$(cd '$kept' && ls *.pkg.tar.zst | tr '\n' ' ') == 'old-3-1-any.pkg.tar.zst ' ]]"
+expect 1 "keep refuses a folder that is no recipe" bash -c "printf '../x\n' | '$LOCK' keep '$kept' '$pr'"
+# The pinned recipes, at exactly the pin (packaging/pkgs-recipes.sh).
+up=$work/pkgs-up
+git init -q "$up" && mkdir -p "$up/pkgbuilds/a" && printf 'pkgname=a\npkgver=1\npkgrel=1\n' >"$up/pkgbuilds/a/PKGBUILD"
+git -C "$up" add -A && git -C "$up" -c user.name=t -c user.email=t@t commit -qm one
+pin=$(git -C "$up" rev-parse HEAD)
+git -C "$up" -c user.name=t -c user.email=t@t commit -q --allow-empty -m two
+pk=$work/pk && mkdir -p "$pk" && cp "$ROOT/packaging/pkgs-recipes.sh" "$pk/"
+sed "s/^PKGS_COMMIT=.*/PKGS_COMMIT=$pin/" "$ROOT/packaging/repo.conf" >"$pk/repo.conf"
+expect 0 "pkgs-recipes checks out the pin, not the branch's newest, and prints its pkgbuilds" bash -c "cd '$work' && d=\$(PKGS_GIT_URL='file://$up' bash '$pk/pkgs-recipes.sh' clone1) && [[ \$d == '$work/clone1/pkgbuilds' && \$(git -C clone1 rev-parse HEAD) == '$pin' ]]"
+sed "s/^PKGS_COMMIT=.*/PKGS_COMMIT=abc/" "$ROOT/packaging/repo.conf" >"$pk/repo.conf"
+expect 1 "... and refuses a pin that is not a full commit" env PKGS_GIT_URL="file://$up" bash "$pk/pkgs-recipes.sh" "$work/clone2"
+sed "s/^PKGS_COMMIT=.*/PKGS_COMMIT=$(printf '%040d' 0)/" "$ROOT/packaging/repo.conf" >"$pk/repo.conf"
+expect 1 "... or one the recipes repository does not have" env PKGS_GIT_URL="file://$up" bash "$pk/pkgs-recipes.sh" "$work/clone3"
 built=$work/built
 mkdir -p "$built"
 mkpkg "$built" k 1-1

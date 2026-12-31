@@ -167,6 +167,7 @@ for f in sys.argv[1:]:
                 bad.append(f"{name} job {jn}: the medium build holds {sorted(signing)} in {env}, if {j.get('if')!r}")
 want = {
     ("packages.yml", "publish"), ("packages.yml", "nonfree"), ("packages.yml", "hardware-kernels-publish"),
+    ("packages.yml", "pkgs-publish"),  # the pinned recipes (ADR 0388)
     ("packages-aarch64.yml", "publish"), ("aarch64-publish.yml", "publish"), ("promote.yml", "reconcile"),
     ("iso.yml", "release-build"), ("iso.yml", "sign"), ("key-transition.yml", "sign"),
 }
@@ -290,6 +291,29 @@ for pub in ("publish", "hardware-kernels-publish"):
 c = jobs["build"].get("concurrency") or {}
 if c.get("group") == "packages-publish" or c.get("queue") != "max" or c.get("cancel-in-progress") is not False:
     bad.append(f"build: concurrency {c}")
+# The pinned recipes (ADR 0388): built with no key and no secret into
+# short-lived artifacts, published by their own job in the same lock,
+# checked before the key is imported.
+pb, pp = jobs["pkgs-build"], jobs["pkgs-publish"]
+if pb.get("permissions") != {"contents": "read"} or "secrets." in yaml.safe_dump(pb) or pb.get("environment"):
+    bad.append("pkgs-build: holds more than read access")
+pu = uses("pkgs-build", "actions/upload-artifact@")
+if [(u.get("with") or {}).get("name") for u in pu] != ["pkgs-${{ matrix.recipe }}"] or int((pu[0].get("with") or {}).get("retention-days", 90)) > 7:
+    bad.append("pkgs-build: no short-lived pkgs-<recipe> artifact")
+if pp.get("needs") != ["build", "pkgs-build"] or pp.get("environment") != "testing":
+    bad.append(f"pkgs-publish: needs {pp.get('needs')}, environment {pp.get('environment')}")
+c = pp.get("concurrency") or {}
+if c.get("group") != "packages-publish" or c.get("queue") != "max" or c.get("cancel-in-progress") is not False:
+    bad.append(f"pkgs-publish: not inside the publish lock ({c})")
+if [(u.get("with") or {}).get("pattern") for u in uses("pkgs-publish", "actions/download-artifact@")] != ["pkgs-*"]:
+    bad.append("pkgs-publish does not take what pkgs-build made")
+if not str(pp.get("if", "")).startswith("needs.build.outputs.key_stage == 'new' && "):
+    bad.append(f"pkgs-publish: if {pp.get('if')}")
+names = [st.get("name") or st.get("run") or st.get("uses") for st in pp["steps"]]
+ck = next(i for i, st in enumerate(pp["steps"]) if "packaging/check-packages.sh" in (st.get("run") or ""))
+im = next(i for i, st in enumerate(pp["steps"]) if "import-signing-key.sh" in (st.get("run") or ""))
+if not ck < im:
+    bad.append("pkgs-publish: the key is imported before the packages are checked")
 assert not bad, "\n".join(bad)
 PY
 

@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (ADR 0388)
+- The update channels now carry the apps built in the recipes repository (browsers, AI tools, emulators and more), from one pinned version of it, signed with the same key as the rest of the system. They reach the menu in a later change.
+
 ### Planned (ADR 0387)
 - Apps built in the recipes repository will install from the menu's Install section like every other app, through the same repository and update channels.
 

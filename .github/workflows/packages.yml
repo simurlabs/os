@@ -60,6 +60,8 @@ jobs:
       published: ${{ steps.build.outputs.published }}
       channel: ${{ steps.build.outputs.channel }}
       reuse: ${{ steps.build.outputs.reuse }}
+      pkgs: ${{ steps.build.outputs.pkgs }}
+      pkgs_reuse: ${{ steps.build.outputs.pkgs_reuse }}
     steps:
       - run: pacman -Syu --noconfirm --needed git
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -106,6 +108,8 @@ jobs:
           channel=$(bash packaging/channel-lock.sh feed "$BRANCH" "$version")
           echo "channel=$channel" >>"$GITHUB_OUTPUT"
           echo "$BRANCH at $version feeds $channel"
+          # The recipes repository at the pin (ADR 0388).
+          recipes=$(bash packaging/pkgs-recipes.sh pkgs)
           # Read again on a dropped connection or a 5xx; only a 404 (no
           # database yet) builds all eight. Any other answer
           # stops: an unread database rebuilt all of them, and the publish
@@ -140,6 +144,25 @@ jobs:
             # The publish fetches exactly these files (one line, spaces).
             echo "reuse=$(tr '\n' ' ' <reuse.txt)" >>"$GITHUB_OUTPUT"
           fi
+          # The pinned recipes the channel lacks (ADR 0388), asked before
+          # the commit's own check below, so a run for a commit already in
+          # the channel still builds a recipe an earlier run failed. rc
+          # takes from testing what testing serves at the pinned versions
+          # and builds only what testing lacks. A recipe of a package
+          # packaging/ builds stays packaging/'s. pkgs-build and
+          # pkgs-publish do the rest, apart from this job's queue.
+          pdb=testing.db
+          : >pkgs-reuse.txt
+          if [ "$channel" = rc ]; then
+            pdb=edge.db
+            [ -f edge.db ] || : >edge.db
+            bash packaging/channel-lock.sh reuse edge.db "$recipes" >pkgs-reuse.txt
+          fi
+          lacking=$(bash packaging/channel-lock.sh lacks "$pdb" "$recipes" "$PWD/packaging")
+          pkgs=$(jq -Rnc '[inputs | select(length > 0)]' <<<"$lacking")
+          echo "pkgs=$pkgs" >>"$GITHUB_OUTPUT"
+          echo "pkgs_reuse=$(tr '\n' ' ' <pkgs-reuse.txt)" >>"$GITHUB_OUTPUT"
+          echo "from the pinned recipes ($PKGS_COMMIT): build $pkgs; take from testing $(wc -l <pkgs-reuse.txt) file(s)"
           # A commit is built and published once (ADR 0307): a run for one
           # already in testing (a manual dispatch beside CI's) has nothing
           # new, and its rebuild would be other bytes under the same name.
@@ -526,6 +549,141 @@ jobs:
           set -eu
           [ -n "$MIRROR_TOKEN" ] || { echo "::error::the CODEBERG_TOKEN secret is missing"; exit 1; }
           bash packaging/mirror-sync.sh testing
+
+  pkgs-build:
+    # One job per recipe of the pinned recipes repository the channel lacks
+    # (ADR 0388), in the container and with the tool its own CI builds
+    # with (bin/build). No key, no secret; pkgs-publish checks and signs.
+    name: Build ${{ matrix.recipe }} from the pinned recipes (ADR 0388)
+    needs: build
+    if: needs.build.outputs.pkgs != '' && needs.build.outputs.pkgs != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        recipe: ${{ fromJSON(needs.build.outputs.pkgs) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+    permissions:
+      contents: read
+    steps:
+      - run: pacman -Syu --noconfirm --needed git jq
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - name: Build it at the pinned commit
+        env:
+          RECIPE: ${{ matrix.recipe }}
+        run: |
+          set -eu
+          bash packaging/pkgs-recipes.sh pkgs
+          git config --global --add safe.directory "$PWD/pkgs"
+          cd pkgs && bin/build --out ../pkgs-out "$RECIPE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pkgs-${{ matrix.recipe }}
+          path: pkgs-out/*.pkg.tar.zst
+          retention-days: 3
+          if-no-files-found: error
+
+  pkgs-publish:
+    # The pinned recipes' packages, signed into the channel apart from the
+    # OS's own publish (ADR 0388): a slow or failed recipe never holds
+    # simurvan back or reorders its commits. Inside the same publish lock;
+    # a package the channel already serves at that version or newer (a
+    # later run went first) is left out, never a step back.
+    name: Publish the pinned recipes to ${{ needs.build.outputs.channel }}
+    needs: [build, pkgs-build]
+    if: >-
+      needs.build.outputs.key_stage == 'new' && !cancelled() && needs.build.result == 'success'
+      && needs.pkgs-build.result != 'cancelled' && needs.build.outputs.channel != ''
+      && (needs.build.outputs.pkgs != '[]' || needs.build.outputs.pkgs_reuse != '')
+      && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && (github.event.workflow_run.event == 'push' || (github.event.workflow_run.event == 'workflow_dispatch' && startsWith(github.event.workflow_run.head_branch, 'release/')))))
+    environment: testing
+    concurrency:
+      group: packages-publish   # one publisher at a time: the database is read-modify-write
+      cancel-in-progress: false
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
+    steps:
+      - run: pacman -Syu --noconfirm --needed git
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - run: bash packaging/use-snapshot.sh
+      - run: bash packaging/pacman-fetch.sh --needed git jq pacman-contrib gnupg curl diffutils python zstd && pacman -S --noconfirm --needed git jq pacman-contrib gnupg curl diffutils python zstd
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.pkgs-build.result != 'skipped'
+        with:
+          pattern: pkgs-*
+          path: out
+          merge-multiple: true
+      # The recipes at the pin, this job's own clone: the names a package
+      # here may have, and which of them the channel still lacks now that
+      # this job holds the lock.
+      - name: What the channel still lacks
+        id: lacks
+        env:
+          CHANNEL: ${{ needs.build.outputs.channel }}
+        run: |
+          set -eu
+          . packaging/repo.conf
+          recipes=$(bash packaging/pkgs-recipes.sh pkgs)
+          mkdir -p out
+          code=$(curl -sSL --retry 5 --retry-delay 2 -o channel.db -w '%{http_code}' "$REPO_URL/$CHANNEL/$REPO_NAME.db") || code=000
+          case $code in
+          200) ;;
+          404) : >channel.db ;;
+          *) echo "::error::cannot read the $CHANNEL database: HTTP $code"; exit 1 ;;
+          esac
+          lacking=$(bash packaging/channel-lock.sh lacks channel.db "$recipes" "$PWD/packaging")
+          bash packaging/channel-lock.sh keep out "$recipes" <<<"$lacking"
+      - name: The packages are what their names say and the pinned recipes'
+        run: |
+          set -eu
+          shopt -s nullglob
+          f=(out/*.pkg.tar.zst)
+          if [ ${#f[@]} -gt 0 ]; then PKGS_RECIPES=$PWD/pkgs/pkgbuilds bash packaging/check-packages.sh "${CHANNEL:-testing}" "${f[@]}"; fi
+        env:
+          CHANNEL: ${{ needs.build.outputs.channel }}
+      # rc: the recipes testing serves at the pinned versions, with
+      # testing's own signatures (ADR 0383).
+      - name: Take testing's bytes for the versions it serves
+        if: needs.build.outputs.channel == 'rc' && needs.build.outputs.pkgs_reuse != ''
+        env:
+          REUSE: ${{ needs.build.outputs.pkgs_reuse }}
+        run: |
+          set -eu
+          tr ' ' '\n' <<<"$REUSE" >reuse.list
+          bash packaging/channel-lock.sh take testing reuse out reuse.list
+      - name: Import the signing key
+        env:
+          KEY: ${{ secrets.REPO_SIGNING_SUBKEY }}
+        run: bash packaging/import-signing-key.sh
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.PKGS_TOKEN }}
+          CHANNEL: ${{ needs.build.outputs.channel }}
+        run: |
+          set -eu
+          [ -n "$GH_TOKEN" ] || { echo "::error::the PKGS_TOKEN secret is missing from the $CHANNEL environment"; exit 1; }
+          . packaging/repo.conf
+          shopt -s nullglob
+          files=(out/*.pkg.tar.zst reuse/*.pkg.tar.zst)
+          if [ ${#files[@]} -eq 0 ]; then echo "::notice::the $CHANNEL channel already serves every pinned recipe this run built"; exit 0; fi
+          PKGS_RECIPES=$PWD/pkgs/pkgbuilds KEEP_SIGS=1 KEY_FPR=$REPO_KEY_FPR bash packaging/publish-github.sh "$CHANNEL" "${files[@]}"
+      - name: Copy to the Codeberg mirror (ADR 0020)
+        env:
+          MIRROR_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
+          CHANNEL: ${{ needs.build.outputs.channel }}
+        run: |
+          set -eu
+          [ -n "$MIRROR_TOKEN" ] || { echo "::error::the CODEBERG_TOKEN secret is missing"; exit 1; }
+          bash packaging/mirror-sync.sh "$CHANNEL"
 
   audit:
     name: Audit what testing and testing-nonfree serve

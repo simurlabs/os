@@ -321,6 +321,15 @@ refused "a kernel headers file that is another package is refused" 'linux-t2-hea
 refused "another version under a package's name is refused" 'its \.PKGINFO says alpha 9\.0-1 x86_64' publish stable "$(odd alpha-3.0-1-x86_64.pkg.tar.zst alpha 9.0-1 x86_64)"
 refused "a package no recipe builds is refused" 'stranger is not a package this checkout' publish stable "$(odd stranger-1-1-any.pkg.tar.zst stranger 1-1 any)"
 refused "... on candidates too" 'stranger is not a package this checkout' publish candidates "$work/odd/stranger-1-1-any.pkg.tar.zst"
+# A package of the pinned recipes repository (ADR 0388): allowed only when
+# the publish names those recipes, and never into a -nonfree channel.
+mkdir -p "$work/pkgsrec/brave-browser"
+printf 'pkgname=brave-browser\npkgver=1\npkgrel=1\n' >"$work/pkgsrec/brave-browser/PKGBUILD"
+bp=$(odd brave-browser-1-1-x86_64.pkg.tar.zst brave-browser 1-1 x86_64)
+refused "a recipes-repository package without the pinned recipes is refused" 'brave-browser is not a package this checkout' bash "$ROOT/packaging/check-packages.sh" testing "$bp"
+check "... allowed with them (PKGS_RECIPES)" env PKGS_RECIPES="$work/pkgsrec" bash "$ROOT/packaging/check-packages.sh" testing "$bp"
+refused "... with a stranger still refused" 'stranger is not a package' env PKGS_RECIPES="$work/pkgsrec" bash "$ROOT/packaging/check-packages.sh" rc "$bp" "$work/odd/stranger-1-1-any.pkg.tar.zst"
+refused "... and never into a -nonfree channel" 'brave-browser is not a package of NONFREE_PACKAGES' env PKGS_RECIPES="$work/pkgsrec" bash "$ROOT/packaging/check-packages.sh" testing-nonfree "$bp"
 # repo-add reads `pkgname=simurvan-keyring` and `pkgname  =  simurvan-keyring`
 # as pkgname, the last one winning: a line in any form but makepkg's is refused.
 refused "a second pkgname written key=value is refused" "alpha-3\.0-1-x86_64\.pkg\.tar\.zst: its \.PKGINFO has a line repo-add would read otherwise: 5:pkgname=simurvan-keyring" publish stable "$(odd alpha-3.0-1-x86_64.pkg.tar.zst alpha 3.0-1 x86_64 pkgname=simurvan-keyring)"
