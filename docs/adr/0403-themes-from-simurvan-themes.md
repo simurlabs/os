@@ -1,4 +1,4 @@
-# ADR 0401: The themes come from simurvan-themes, pinned like the recipes; Edge gets green themes commits, Release candidate only tagged themes
+# ADR 0403: The themes come from simurvan-themes, pinned like the recipes; Edge gets green themes commits, Release candidate only tagged themes
 
 - Status: proposed
 - Date: 2026-12-31

@@ -348,7 +348,7 @@ if git -C "$ROOT" worktree add -q --detach "$old/os" origin/main 2>/dev/null; th
 else
     echo "    (no origin/main to upgrade from: skipped)"
 fi
-# simurvan-themes (ADR 0401) is built from another repository and is not
+# simurvan-themes (ADR 0403) is built from another repository and is not
 # in this test's repository: pacman takes it as installed, so simurvan's
 # own install is what is tested here.
 THEMES=(--assume-installed simurvan-themes)

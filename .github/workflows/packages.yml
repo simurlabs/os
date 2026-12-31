@@ -87,7 +87,7 @@ jobs:
       # Through pacman-fetch (ADR 0019): a live mirror missing a signature
       # (openssl-3 on 2026-12-02) falls back to the archive.
       - run: bash packaging/pacman-fetch.sh --needed base-devel rust git jq pacman-contrib gnupg curl && pacman -S --noconfirm --needed base-devel rust git jq pacman-contrib gnupg curl
-      # The themes this branch may serve (ADR 0401): main only a
+      # The themes this branch may serve (ADR 0403): main only a
       # simurvan-themes commit whose Check and Package passed on its main
       # (asked of GitHub's API), a release branch only a release tag of
       # simurvan-themes for its line. A step of its own: the token stays
@@ -104,7 +104,7 @@ jobs:
       # 0049) take minutes to build and a rebuild is never the same bytes;
       # simurvan-nvim's compiled parsers (ADR 0235) are not known to be, and
       # the Yaru icon theme (ADR 0236), yay (ADR 0362) and Heroic (ADR 0365)
-      # carry their build's time, as does simurvan-themes (ADR 0401): build
+      # carry their build's time, as does simurvan-themes (ADR 0403): build
       # each only when its version is not published yet.
       - name: Build
         id: build

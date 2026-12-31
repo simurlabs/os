@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Which simurvan-themes a branch may pin (ADR 0401). Reads `_commit` and
+# Which simurvan-themes a branch may pin (ADR 0403). Reads `_commit` and
 # pkgver of packaging/simurvan-themes/PKGBUILD (pkgver is the version of
 # the pinned commit; that recipe's prepare() refuses any other) and says
 # whether BRANCH, whose Cargo version is VERSION, may serve it:

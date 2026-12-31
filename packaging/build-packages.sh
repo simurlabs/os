@@ -54,7 +54,7 @@
 # makes a rebuild other bytes, so it is built only when its version is not
 # published, like the seven above.
 #
-# --simurvan-themes builds the themes the desktop ships with (ADR 0401)
+# --simurvan-themes builds the themes the desktop ships with (ADR 0403)
 # from the simurlabs/simurvan-themes commit its PKGBUILD pins; makepkg's
 # build time makes a rebuild other bytes, so it is built only when its
 # version is not published, like the eight above.

@@ -5,7 +5,13 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
-### Added (ADR 0401)
+### Fixed (ADR 0402)
+- The login bench's memory pressure step really fills memory now, so it measures what it says.
+
+### Fixed (ADR 0401)
+- The login bench no longer waits an hour after each boot; it finishes again.
+
+### Added (ADR 0403)
 - Seven new themes, Catppuccin, Catppuccin Latte, Everforest, Gruvbox, Nord, Rosé Pine and Tokyo Night, each with its pictures and a moving background, from the new simurvan-themes package.
 - New themes reach Edge once they pass their checks, Release candidate only once they are tagged for it, and Stable only in a release.
 

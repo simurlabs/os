@@ -2793,7 +2793,7 @@ fn install_steps<E: Exec>(
     // is Simurvan's Neovim, its plugins and parsers (ADR 0235), and
     // yaru-icon-theme the desktop's icon theme (ADR 0236), yay the
     // terminal's AUR helper (ADR 0362), simurvan-themes the themes the
-    // desktop ships with (ADR 0401).
+    // desktop ships with (ADR 0403).
     begin(9, progress);
     target_mounted(m, STEPS[9], mnt, &root, &esp)?;
     let mut files = Vec::new();
@@ -7034,7 +7034,7 @@ mod install_tests {
 
     #[test]
     fn step_9_installs_and_checks_simurvan_themes_from_the_medium() {
-        // ADR 0401: the themes the desktop ships with are an own package of
+        // ADR 0403: the themes the desktop ships with are an own package of
         // the medium, installed with no network in the same transaction as
         // simurvan (which depends on it) and checked file by file.
         let t = tempfile::tempdir().expect("temp dir");

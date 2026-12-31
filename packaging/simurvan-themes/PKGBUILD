@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2034,SC2154
-# The themes the desktop ships with (ADR 0401): every folder of
+# The themes the desktop ships with (ADR 0403): every folder of
 # simurlabs/simurvan-themes at the commit pinned here, installed as it is
 # to /usr/share/simurvan/themes/<name>/, every file 0644.
 #

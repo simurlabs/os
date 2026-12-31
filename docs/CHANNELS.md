@@ -42,7 +42,7 @@ one you follow and what it serves now.
 The themes the desktop ships with come from their own repository,
 [simurvan-themes](https://github.com/simurlabs/simurvan-themes), as the
 `simurvan-themes` package, built and signed here like everything else
-(ADR 0401):
+(ADR 0403):
 
 - **Edge** gets every themes commit whose checks passed there (its Check
   and Package runs), by one pull request the themes repository opens

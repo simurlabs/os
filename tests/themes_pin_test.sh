@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # simurvan:lane host
-# ADR 0401: the themes come from simurlabs/simurvan-themes at the commit
+# ADR 0403: the themes come from simurlabs/simurvan-themes at the commit
 # packaging/simurvan-themes/PKGBUILD pins. packaging/themes-pin.sh says
 # which pins a branch may serve: main only a themes commit whose Check and
 # Package runs passed on its main (Edge, asked of GitHub's API);
@@ -117,7 +117,7 @@ ok "... and never on aarch64, whose copy has none" "! deps_of aarch64 | grep -qx
 # publishing, so the documented rollback is a revert in simurvan-themes,
 # never a revert of the bump pull request here.
 ok "publishing refuses an older version" "grep -qF 'refusing to step the \$CHANNEL channel back' '$ROOT/packaging/publish-github.sh'"
-for doc in docs/CHANNELS.md docs/adr/0401-themes-from-simurvan-themes.md; do
+for doc in docs/CHANNELS.md docs/adr/0403-themes-from-simurvan-themes.md; do
     ok "$doc rolls the themes back in simurvan-themes" "tr '\\n' ' ' <'$ROOT/$doc' | grep -qE 'back (on Edge )?is reverting the bad change in +simurvan-themes'"
     ok "... and never by reverting the bump here" "! tr '\\n' ' ' <'$ROOT/$doc' | grep -qE 'is reverting +that +pull +request'"
 done

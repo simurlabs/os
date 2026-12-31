@@ -41,6 +41,16 @@
 # sample is one round trip, back to back. It powers nothing off.
 set -uo pipefail
 
+# The app (ADR 0402): one awk that keeps every line of random bytes it
+# reads (memory zram cannot shrink), as fast as the kernel hands them out,
+# from SOURCE ($1, /dev/urandom when none). Run as bash -c "$PRESSURE_APP"
+# app [SOURCE]. When the source ends (tests only) it prints what it holds,
+# kept_kb=KB (its VmRSS). Before, a bash loop took about 10 MB a second and
+# never built pressure within the limit (bench run 52997763689: about
+# 1.5 GB in 120 s, stopped by nobody, on both sides).
+# shellcheck disable=SC2016  # the app's own script, expanded by its bash
+PRESSURE_APP='exec awk '\''{ kept[NR] = $0 } END { while ((getline l < "/proc/self/status") > 0) if (l ~ /^VmRSS:/) { split(l, f, " "); print "kept_kb=" f[2] } }'\'' "${1:-/dev/urandom}"'
+
 # pct P VALUES...: the P-th percentile (nearest rank) of VALUES; - for none.
 pct() {
     local p=$1
@@ -106,11 +116,9 @@ main() {
     done
 
     local unit=app-simurvan-pressure-$$
-    # 16 MiB of random bytes a step, kept: memory zram cannot shrink.
-    # shellcheck disable=SC2016  # the app's own script, expanded by its bash
     runuser -u "$user" -- env XDG_RUNTIME_DIR="$RT" systemd-run --user --scope --slice=app.slice \
         --collect --quiet "--unit=$unit" -- \
-        bash -c 'a=(); while :; do a+=("$(head -c 16777216 /dev/urandom | tr -d "\0")"); done' \
+        bash -c "$PRESSURE_APP" app \
         >/dev/null 2>&1 &
     local app=$! t0 now peak=0 cg p
     t0=$(date +%s%N)

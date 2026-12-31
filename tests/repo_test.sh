@@ -68,7 +68,7 @@ install -d /etc/simurvan
 printf 'REPO_URL=file://%s\nREPO_MIRRORS=""\nCHANNEL_MIRRORS=""\nREPO_CHANNEL=%s\n' "$work" "$(basename "$repo")" >/etc/simurvan/repo.conf
 check "pacman-repo.sh adds the local repository" bash "$ROOT/packaging/pacman-repo.sh" /etc/pacman.conf
 check "pacman syncs the signed database" pacman -Sy
-# simurvan-themes (ADR 0401) is built from another repository and is not
+# simurvan-themes (ADR 0403) is built from another repository and is not
 # in this test's repository: pacman takes it as installed, so simurvan's
 # own install is what is tested here.
 THEMES=(--assume-installed simurvan-themes)
