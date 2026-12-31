@@ -53,11 +53,16 @@ worse than slow:
    and the crates included (`lint_test.sh`, `rust_test.sh`,
    `msrv_test.sh`, `cargo_arch_test.sh`, `qml_parse_test.sh`,
    `shell_live_test.sh`, `shell_live_speed_test.sh`). The "Tests" workflow
-   has one job, `test`, run as eight parts: `fast-1` and `fast-2` (the host
-   files), `exclusive` (the host files that run alone, then the root
-   files as root), and `arch-1` to `arch-5` (the Arch container: one
+   has one job, `test`, run as six parts: `host-1` and `host-2` (the host
+   files, each part's exclusive ones after its pool; `host-2` then the
+   root files as root), and `arch-1` to `arch-4` (the Arch container: one
    transaction of packages, the binary built once with a cache, the Arch
    files two at a time). The lanes repo and qml are folded into arch.
+   (First eight parts, `fast-1`, `fast-2`, `exclusive` and `arch-1` to
+   `arch-5`; six since the slowest part was brought under ten minutes:
+   a file's time on each line of the log, every file's time refreshed,
+   and `aarch64_snapshot_test.sh` no longer waiting on network retries
+   for a local file it means to be missing.)
 7. **Nothing falls out.** `tests/ci/coverage.py` (in `ci_lint_test.sh`)
    evaluates each part's `if:` per matrix row, asks `tests/run --list` what
    it runs, and fails when a `tests/*_test.sh` is in no part of one of its
@@ -70,8 +75,9 @@ worse than slow:
   its log is the one printed.
 - A new test needs only its name; a test that needs the Arch container,
   root or a quiet machine says so in one line in its own file.
-- The check names changed: eight `test (…)` checks replace the seven
-  jobs of the old CI workflow; branch protection must name the new ones.
+- The check names changed: `test (…)` checks replace the seven jobs of
+  the old CI workflow, now six: `test (host-1)`, `test (host-2)` and
+  `test (arch-1)` to `test (arch-4)`; branch protection must name them.
   The workflow is now "Tests", and Packages starts after it.
 - A test that greps `ci.yml` for its own step now asks `tests/run
   --lanes-of` for its lane; `ci_lint_test.sh` holds that every lane is run.

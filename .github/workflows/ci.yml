@@ -33,9 +33,10 @@ jobs:
   # of tests/run (where a file can run, named in the file) and a shard of
   # it, balanced by the time each file takes; tests/ci_lint_test.sh fails
   # when a file is in no part, or in two of one lane.
-  #   fast-1, fast-2  the host files side by side (lint, Rust, shell tests)
-  #   exclusive       the host files that run alone, then the root files
-  #   arch-1..arch-5  the Arch container with the binary built: the
+  #   host-1, host-2  the host files (lint, Rust, shell tests), side by
+  #                   side, then those that run alone; host-2 then the
+  #                   root files
+  #   arch-1..arch-4  the Arch container with the binary built: the
   #                   package, the signed repository, the shell under Qt
   #                   and in a headless compositor, the apps and themes
   test:
@@ -49,30 +50,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - shard: fast-1
+          - shard: host-1
             image: ''
-            args: --lane host --group fast --shard 1/2
-          - shard: fast-2
+            args: --lane host --shard 1/2
+          - shard: host-2
             image: ''
-            args: --lane host --group fast --shard 2/2
-          - shard: exclusive
-            image: ''
-            args: --lane host --group exclusive
+            args: --lane host --shard 2/2
+            root: true
           - shard: arch-1
             image: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
-            args: --lane arch --shard 1/5 --jobs 2
+            args: --lane arch --shard 1/4 --jobs 2
           - shard: arch-2
             image: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
-            args: --lane arch --shard 2/5 --jobs 2
+            args: --lane arch --shard 2/4 --jobs 2
           - shard: arch-3
             image: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
-            args: --lane arch --shard 3/5 --jobs 2
+            args: --lane arch --shard 3/4 --jobs 2
           - shard: arch-4
             image: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
-            args: --lane arch --shard 4/5 --jobs 2
-          - shard: arch-5
-            image: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
-            args: --lane arch --shard 5/5 --jobs 2
+            args: --lane arch --shard 4/4 --jobs 2
     env:
       # The Arch parts: the pinned sources of Plymouth and greetd, Neovim
       # and the Yaru icons kept between runs (every file still checked by
@@ -128,10 +124,10 @@ jobs:
           command -v bsdtar >/dev/null || need+=(libarchive-tools)
           command -v gcc >/dev/null || need+=(gcc)
           PATH=$PATH:/usr/sbin:/sbin command -v depmod >/dev/null || need+=(kmod)
-          if [[ $SHARD == exclusive ]]; then need+=(squashfs-tools btrfs-progs busybox xfsprogs); fi
+          if [[ $ROOT_FILES == true ]]; then need+=(squashfs-tools btrfs-progs busybox xfsprogs); fi
           if ((${#need[@]})); then bash tests/ci/apt-install.sh "${need[@]}"; fi
         env:
-          SHARD: ${{ matrix.shard }}
+          ROOT_FILES: ${{ matrix.root }}
       # ---- the Arch parts: every package an Arch file needs, in one
       # transaction (tests/ci/arch-packages.txt); qutebrowser without its
       # dependencies (only its Python package is read); the login screen's
@@ -182,7 +178,7 @@ jobs:
       # installer they write images through. They run even when a host file
       # above failed (the part still ends failed), so one red file never
       # hides theirs; only a cancelled run skips them.
-      - if: ${{ !cancelled() && matrix.shard == 'exclusive' }}
+      - if: ${{ !cancelled() && matrix.root }}
         run: |
           cargo build --locked -p simurvan-installer
           sudo tests/run --lane root --jobs 1

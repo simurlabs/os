@@ -49,9 +49,9 @@ A file names its lanes on a line of its own within its first 40 lines:
 
 | Lane | Where | Which CI part runs it |
 | --- | --- | --- |
-| `host` (no line) | any Linux, no root, no binary | `test (fast-1)`, `test (fast-2)`; exclusive ones `test (exclusive)` |
-| `root` | as root, with loop devices | `test (exclusive)`, after the host files (`sudo tests/run --lane root`) |
-| `arch` | the Arch container, as root, the binary built (`SIMURVAN_BIN`), the packages in `tests/ci/arch-packages.txt` | `test (arch-1)` … `test (arch-5)` |
+| `host` (no line) | any Linux, no root, no binary | `test (host-1)`, `test (host-2)` |
+| `root` | as root, with loop devices | `test (host-2)`, after its host files (`sudo tests/run --lane root`) |
+| `arch` | the Arch container, as root, the binary built (`SIMURVAN_BIN`), the packages in `tests/ci/arch-packages.txt` | `test (arch-1)` … `test (arch-4)` |
 | `workflow` | a step of another workflow names it | that workflow |
 
 A file may name several (`# simurvan:lane host arch`: it runs its static
@@ -71,8 +71,9 @@ its lane, and the live file runs the live mode.
 ## CI
 
 `.github/workflows/ci.yml` (the "Tests" workflow) is one job, `test`, in
-parallel parts: `fast-1`, `fast-2`, `exclusive` on the runner, `arch-1` to
-`arch-5` in the Arch container. Each part is its setup (the pinned linters
+six parallel parts: `host-1` and `host-2` on the runner (each its share of
+the host files, side by side, then its exclusive ones; `host-2` then the
+root files), `arch-1` to `arch-4` in the Arch container. Each part is its setup (the pinned linters
 and Rust on the runner; the packages, the fonts and the binary built once in
 the container) and one `tests/run` line. `SIMURVAN_TEST_FILE_TIMEOUT` (600
 s) stops a hung file well before the job's own limit.
@@ -97,8 +98,16 @@ part with the least time so far, by the seconds in `tests/durations.tsv`
 (a file not listed is weighed by its size, a second per 4 KiB), so the
 parts end together. Every machine deals them the same way, so
 `tests/run --lane arch --shard 3/4` runs locally exactly what that CI job
-runs. Refresh `tests/durations.tsv` from a run's "Slowest files" when a
-file's time changes a lot.
+runs. Every file's line in a run's log ends with its time
+(`  ok    tests/x_test.sh  12.3s`), so `tests/durations.tsv` is refreshed
+from the logs of every part of one run, every file of it, when a file's
+time changes a lot:
+
+```sh
+sed -nE 's/.* (ok|FAIL) +(tests\/[a-z0-9_]+_test\.sh)( \(exit [0-9]+\))? +([0-9]+)\.[0-9]s$/\2\t\4/p' part-*.log
+```
+
+A file in two lanes keeps the longer of its times.
 
 ## Nothing falls out
 

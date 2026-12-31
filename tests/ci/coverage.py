@@ -206,7 +206,7 @@ def main():
         for job in w["ci.yml"]["jobs"].values():
             for s in job.get("steps") or []:
                 if "--lane root" in (s.get("run") or ""):
-                    s["if"] = "matrix.shard == 'exclusive'"
+                    s["if"] = str(s.get("if") or "").replace("!cancelled() &&", "")
         assert hidden_after_failure(w), "a root step skipped after a failure was not reported"
         print("ok: !cancelled(), always() and failure() read as GitHub does; a step a failure skips is reported")
         # Turn the first part with several rows off for all rows but one:
