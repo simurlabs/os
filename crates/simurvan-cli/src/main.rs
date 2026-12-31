@@ -1165,6 +1165,10 @@ enum ThemeCmd {
         /// Print nothing.
         #[arg(long)]
         quiet: bool,
+        /// Run by `theme apply` when it put the still off (ADR 0398, fast
+        /// paths): once made, the lock screen's file is made to name it.
+        #[arg(long, hide = true)]
+        after_apply: bool,
     },
     /// Remove a theme of your own (ADR 0354); built-in themes stay.
     Remove {
@@ -1275,7 +1279,11 @@ fn theme(t: ThemeCmd) -> ExitCode {
             }
         }
         ThemeCmd::Migrate { theme, dry_run } => theme_spec::migrate(&theme, dry_run),
-        ThemeCmd::Still { theme, quiet } => theme_still_cmd(theme.as_deref(), quiet),
+        ThemeCmd::Still {
+            theme,
+            quiet,
+            after_apply,
+        } => theme_still_cmd(theme.as_deref(), quiet, after_apply),
         ThemeCmd::New {
             name,
             from,
@@ -2538,20 +2546,37 @@ fn appearance(c: AppearanceCmd) -> ExitCode {
 /// Every target's text for this person (ADR 0080), the lock screen's
 /// showing the still made for `t` in `state` first (ADR 0357); when the
 /// still cannot be made the lock screen shows the picture, as before.
+/// With `true` when the still is to be made after the apply, off the way
+/// to the new theme ([`still_later`]; ADR 0398, fast paths).
 fn person_texts(
     t: &simurvan_theme::Theme,
     state: &Path,
     reduced: bool,
-) -> Vec<(simurvan_theme::render::Target, String)> {
+) -> (Vec<(simurvan_theme::render::Target, String)>, bool) {
+    // A still that would decode a picture is made after the apply, in a
+    // process of its own (ADR 0398, fast paths): the theme is worn at
+    // once, and until the still is there the lock screen names the
+    // picture itself, as it does when no still can be made. Anything
+    // cheaper (a frame of the shell's, the colour, a still already made)
+    // is made here, as before.
+    let env = |k| std::env::var_os(k).map(PathBuf::from);
+    let cache = theme_still::cache_dir(env("XDG_CACHE_HOME"), env("HOME"));
+    let later = theme_still::would_decode(t, cache.as_deref(), state);
     // The stable path once the still is made, as `theme render` then says
     // it too; when it cannot be made, an old one is thrown away and the
     // lock screen shows the picture, as before (review on #416).
-    if let Err(why) = make_still(t, state) {
+    if !later && let Err(why) = make_still(t, state) {
         eprintln!("warning: the lock screen's still was not made: {why}; it shows the picture");
         theme_still::forget(state);
     }
-    let still = theme_still::usable_for(state, &t.name).map(|p| p.display().to_string());
-    simurvan_theme::render::Target::ALL
+    // Put off, the still kept is not this theme's as it is now (a theme of
+    // the same name whose picture changed): the picture is named until the
+    // new still is made (Greptile on #486).
+    let still = (!later)
+        .then(|| theme_still::usable_for(state, &t.name))
+        .flatten()
+        .map(|p| p.display().to_string());
+    let texts = simurvan_theme::render::Target::ALL
         .into_iter()
         .map(|target| {
             (
@@ -2559,7 +2584,91 @@ fn person_texts(
                 simurvan_theme::render::for_person_with_still(t, target, reduced, still.as_deref()),
             )
         })
-        .collect()
+        .collect();
+    (texts, later)
+}
+
+/// Make the worn theme's still for the lock screen after an apply, in a
+/// process of its own at a low priority (ADR 0398, fast paths): `simurvan
+/// theme still --quiet --after-apply --theme <theme>`: the still of the
+/// theme this apply wore (named or not; Greptile on #486), written only
+/// while the lock screen's file is still what the apply wrote for it, then
+/// named there ([`lock_screen_names_still`]). Never
+/// waited on: the apply is done, and a still that is not made leaves the
+/// lock screen on the picture.
+fn still_later(theme: &str) {
+    use std::os::unix::process::CommandExt as _;
+    use std::process::{Command, Stdio};
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let quiet = |c: &mut Command| {
+        c.args([
+            "theme",
+            "still",
+            "--quiet",
+            "--after-apply",
+            "--theme",
+            theme,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        // Its own process group: a shell that stops the process that
+        // ran the apply leaves the still to be made.
+        .process_group(0);
+    };
+    let mut nice = Command::new("nice");
+    nice.args(["-n", "10"]).arg(&exe);
+    quiet(&mut nice);
+    if nice.spawn().is_err() {
+        let mut plain = Command::new(&exe);
+        quiet(&mut plain);
+        let _ = plain.spawn();
+    }
+}
+
+/// The lock screen's file, as written by an apply that put the still off
+/// (ADR 0398, fast paths), made to name the still now that it is there, so
+/// the lock screen shows the small PNG and not the picture it is made
+/// from. Only when the file is still exactly what that apply wrote for
+/// `t`; the caller holds the apply lock, so a theme or a choice worn since
+/// is never touched. The record of what simurvan wrote is written with it
+/// (Greptile on #486), so the next apply never takes this file for one the
+/// person changed.
+fn lock_screen_names_still(t: &simurvan_theme::Theme, dirs: &theme_apply::Dirs) {
+    let Some(still) = theme_still::usable_for(&dirs.state, &t.name) else {
+        return;
+    };
+    let (written, now) = lock_screen_texts(t, Some(&still.display().to_string()));
+    if let Err(e) = theme_apply::rewrite(
+        simurvan_theme::render::Target::Hyprlock,
+        &written,
+        &now,
+        dirs,
+        &|p, b| write_atomic(p, b, false).map(|_| ()),
+    ) {
+        eprintln!("warning: the lock screen's file was not written again: {e}");
+    }
+}
+
+/// The lock screen's file for `t` as an apply that put the still off
+/// wrote it (naming the picture), and as it is once it names `still`.
+fn lock_screen_texts(t: &simurvan_theme::Theme, still: Option<&str>) -> (String, String) {
+    use simurvan_theme::render::{Target, for_person_with_still};
+    let reduced = reduced_motion();
+    (
+        for_person_with_still(t, Target::Hyprlock, reduced, None),
+        for_person_with_still(t, Target::Hyprlock, reduced, still),
+    )
+}
+
+/// Whether the lock screen's file is still exactly what an apply that put
+/// `t`'s still off wrote, and simurvan's record says so: `t` is still the
+/// theme worn, with the same choices. The caller holds the apply lock.
+fn lock_screen_holds(t: &simurvan_theme::Theme, dirs: &theme_apply::Dirs) -> bool {
+    let (written, _) = lock_screen_texts(t, None);
+    theme_apply::holds(simurvan_theme::render::Target::Hyprlock, &written, dirs)
 }
 
 /// This person's lock screen still, `$XDG_STATE_HOME/simurvan/still.png`
@@ -2586,24 +2695,38 @@ fn make_still(t: &simurvan_theme::Theme, state: &Path) -> Result<theme_still::Ma
     })
 }
 
+/// The theme `theme still` makes the still of: `theme`, else the one worn,
+/// dressed in the Appearance choices. After an apply (`after_apply`) it is
+/// the theme that apply wore, named or not: dressed as [`worn_as`] dresses
+/// it (lifted where it does not read when there is no choice), so the
+/// still and the lock screen's file are made from the same theme.
+fn still_theme(theme: Option<&str>, after_apply: bool) -> Result<simurvan_theme::Theme, ExitCode> {
+    let page = appearance_panel::configured();
+    let name = match theme {
+        Some(name) => name.to_owned(),
+        None => worn_theme(page.as_ref().map(|(n, _)| n.as_str()), false)?,
+    };
+    let t = load_theme(&name)?;
+    let choice = page.as_ref().map(|(_, c)| c);
+    Ok(match choice {
+        _ if after_apply => dressed(t, choice),
+        Some(c) if theme.is_none() => appearance_panel::dress(t, c),
+        _ => t,
+    })
+}
+
 /// `simurvan theme still` (ADR 0357): the worn theme's still frame for the
 /// lock screen, made again only when what it is made from changed; prints
 /// its path. The lock asks before each lock, bounded, so a frame the shell
 /// drew since the theme was applied is the one shown.
-fn theme_still_cmd(theme: Option<&str>, quiet: bool) -> ExitCode {
-    let page = appearance_panel::configured();
-    let name = match theme {
-        Some(name) => name.to_owned(),
-        None => match worn_theme(page.as_ref().map(|(n, _)| n.as_str()), false) {
-            Ok(name) => name,
-            Err(code) => return code,
-        },
-    };
-    let t = match load_theme(&name) {
-        Ok(t) => match page.as_ref().map(|(_, c)| c) {
-            Some(c) if theme.is_none() => appearance_panel::dress(t, c),
-            _ => t,
-        },
+///
+/// The still is decoded holding no lock, then written under the apply lock
+/// (Greptile on #486): a theme switch meanwhile never waits for a picture
+/// to decode, and a still made for a theme no longer worn by then is not
+/// written, so the lock screen never shows the theme worn before.
+fn theme_still_cmd(theme: Option<&str>, quiet: bool, after_apply: bool) -> ExitCode {
+    let t = match still_theme(theme, after_apply) {
+        Ok(t) => t,
         Err(code) => return code,
     };
     let env = |k| std::env::var_os(k).map(PathBuf::from);
@@ -2616,20 +2739,82 @@ fn theme_still_cmd(theme: Option<&str>, quiet: bool) -> ExitCode {
         eprintln!("error: cannot find the state location; set $HOME");
         return ExitCode::from(EXIT_IO);
     };
-    match make_still(&t, &dirs.state) {
-        Ok(made) => {
-            if quiet {
-                return ExitCode::SUCCESS;
+    let cache = theme_still::cache_dir(env("XDG_CACHE_HOME"), env("HOME"));
+    // Asked before each lock: a still already made is only looked at.
+    let ready = if let Some(made) = theme_still::kept(&t, cache.as_deref(), &dirs.state) {
+        if !after_apply {
+            return still_made(&made, quiet);
+        }
+        None
+    } else {
+        match theme_still::prepare(&t, cache.as_deref()) {
+            Ok(r) => Some(r),
+            Err(why) => {
+                eprintln!("error: {why}");
+                return ExitCode::from(EXIT_IO);
             }
-            match emit(&format!("{}\n", made.path.display())) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(code) => code,
+        }
+    };
+    let _held = match hold_theme_apply() {
+        Ok(held) => held,
+        Err(code) => return code,
+    };
+    // Whether `t` is still the theme worn: after an apply, the lock
+    // screen's file is still what that apply wrote for it (Greptile on
+    // #486: `theme apply --theme X` wears X, not the saved choice);
+    // before a lock, the worn theme still makes the same still.
+    let current = if after_apply {
+        lock_screen_holds(&t, &dirs)
+    } else {
+        theme.is_some()
+            || still_theme(None, false)
+                .is_ok_and(|now| theme_still::same_still(&now, &t, cache.as_deref()))
+    };
+    if !current {
+        // Another theme was worn while this one's still was made: its
+        // apply made its own.
+        if !quiet {
+            eprintln!("{}: no longer worn; its still was not written", t.name);
+        }
+        return ExitCode::SUCCESS;
+    }
+    let write = |p: &Path, b: &[u8]| write_atomic(p, b, false).map(|_| ());
+    let made = match &ready {
+        Some(r) => theme_still::publish(&t, cache.as_deref(), &dirs.state, r, &write),
+        None => theme_still::refresh(&t, cache.as_deref(), &dirs.state, &write).map(Some),
+    };
+    match made {
+        Ok(Some(made)) => {
+            if after_apply {
+                lock_screen_names_still(&t, &dirs);
             }
+            still_made(&made, quiet)
+        }
+        // What the still was made from changed while it was made (Greptile
+        // on #486): it is not written and the lock screen keeps naming the
+        // picture, so the still a newer apply makes from the new picture is
+        // the one named.
+        Ok(None) => {
+            if !quiet {
+                eprintln!("{}: changed while its still was made; not written", t.name);
+            }
+            ExitCode::SUCCESS
         }
         Err(why) => {
             eprintln!("error: {why}");
             ExitCode::from(EXIT_IO)
         }
+    }
+}
+
+/// `theme still`'s answer: the still's path, unless `quiet`.
+fn still_made(made: &theme_still::Made, quiet: bool) -> ExitCode {
+    if quiet {
+        return ExitCode::SUCCESS;
+    }
+    match emit(&format!("{}\n", made.path.display())) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(code) => code,
     }
 }
 
@@ -2728,12 +2913,24 @@ fn worn_as(
     t: simurvan_theme::Theme,
     choice: Option<&appearance_panel::Choice>,
 ) -> simurvan_theme::Theme {
-    if let Some(c) = choice {
-        let t = appearance_panel::dress(t, c);
+    let t = dressed(t, choice);
+    if choice.is_some() {
         for i in t.check() {
             eprintln!("warning: with your Appearance choices, {}", i.message);
         }
-        t
+    }
+    t
+}
+
+/// `t` dressed as [`worn_as`] wears it, saying nothing: what the lock
+/// screen's still is made from after an apply, so it is the theme the
+/// apply wrote.
+fn dressed(
+    t: simurvan_theme::Theme,
+    choice: Option<&appearance_panel::Choice>,
+) -> simurvan_theme::Theme {
+    if let Some(c) = choice {
+        appearance_panel::dress(t, c)
     } else {
         let mut t = t;
         t.lift_unreadable();
@@ -2764,7 +2961,7 @@ fn theme_apply_named(
         eprintln!("error: cannot find the config and state locations; set $HOME");
         return ExitCode::from(EXIT_IO);
     };
-    let texts = person_texts(&t, &dirs.state, reduced);
+    let (texts, still_after) = person_texts(&t, &dirs.state, reduced);
     let report = theme_apply::apply(
         &texts,
         &dirs.config,
@@ -2834,6 +3031,9 @@ fn theme_apply_named(
     }
     for (path, e) in &report.errors {
         eprintln!("error: could not write {}: {e}", path.display());
+    }
+    if still_after {
+        still_later(&name);
     }
     if report.errors.is_empty() {
         ExitCode::SUCCESS

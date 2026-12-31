@@ -1770,6 +1770,15 @@ fn simurvan_home(
     hyprland: bool,
     args: &[&str],
 ) -> Output {
+    let mut c = simurvan_home_cmd(t, path, args);
+    if hyprland {
+        c.env("HYPRLAND_INSTANCE_SIGNATURE", "test");
+    }
+    c.output().expect("run")
+}
+
+/// [`simurvan_home`]'s command, not yet run, outside Hyprland.
+fn simurvan_home_cmd(t: &std::path::Path, path: &std::path::Path, args: &[&str]) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_simurvan"));
     c.args(args)
         .env("HOME", t)
@@ -1781,10 +1790,7 @@ fn simurvan_home(
         .env("PATH", path)
         .env_remove("SUDO_USER")
         .env_remove("HYPRLAND_INSTANCE_SIGNATURE");
-    if hyprland {
-        c.env("HYPRLAND_INSTANCE_SIGNATURE", "test");
-    }
-    c.output().expect("run")
+    c
 }
 
 /// ADR 0380 (audit TH-7): when `theme apply` writes Hyprland's theme file,
@@ -1943,4 +1949,333 @@ fn an_appearance_change_that_cannot_hold_the_lock_changes_nothing() {
     );
     assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
     assert!(t.path().join(".config/simurvan/appearance.json").is_file());
+}
+
+/// ADR 0398, fast paths: a switch to a theme with a picture does not wait
+/// for the lock screen's still; it is made just after, in a process of
+/// its own, and the lock screen's file names it once it is there (before,
+/// the file kept naming the picture until the next apply).
+#[test]
+fn a_switch_never_waits_for_the_still_and_the_lock_screen_names_it_once_made() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path();
+    let big = h.join(".config/simurvan/themes/big");
+    std::fs::create_dir_all(big.join("wallpapers")).unwrap();
+    std::fs::write(
+        big.join("theme.toml"),
+        "name = \"big\"\n\n[seed]\nbase   = \"#141A17\"\ntext   = \"#E6EEE8\"\naccent = \"#7FD1A0\"\n",
+    )
+    .unwrap();
+    image::RgbImage::from_pixel(640, 360, image::Rgb([20, 40, 30]))
+        .save_with_format(big.join("wallpapers/1-big.jpg"), image::ImageFormat::Jpeg)
+        .unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_simurvan"))
+        .args(["theme", "set", "big"])
+        .env("HOME", h)
+        .env("XDG_CONFIG_HOME", h.join(".config"))
+        .env("XDG_STATE_HOME", h.join(".local/state"))
+        .env("XDG_DATA_HOME", h.join(".local/share"))
+        .env("XDG_CACHE_HOME", h.join(".cache"))
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("XDG_RUNTIME_DIR")
+        .output()
+        .unwrap();
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let lock = h.join(".config/hypr/simurvan-hyprlock-theme.conf");
+    let still = h.join(".local/state/simurvan/still.png");
+    let line = format!("$simurvan_wallpaper = {}\n", still.display());
+    let start = std::time::Instant::now();
+    loop {
+        let text = std::fs::read_to_string(&lock).unwrap();
+        if text.contains(&line) {
+            break;
+        }
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(20),
+            "the lock screen never named the still:\n{text}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let png = std::fs::read(&still).unwrap();
+    assert!(png.starts_with(b"\x89PNG"), "a whole PNG");
+}
+
+/// A home with two themes of one's own, `big` (with a picture) and
+/// `plain` (without: its still is its colour), worn by system.toml; its
+/// `bin`, where `nice` does nothing, so an apply starts no still of its
+/// own and a test makes it when it means to.
+fn two_themes(h: &std::path::Path) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+    let own = h.join(".config/simurvan/themes");
+    for (name, base) in [("big", "#141A17"), ("plain", "#1A1417")] {
+        std::fs::create_dir_all(own.join(name).join("wallpapers")).unwrap();
+        std::fs::write(
+            own.join(name).join("theme.toml"),
+            format!(
+                "name = \"{name}\"\n\n[seed]\nbase   = \"{base}\"\ntext   = \"#E6EEE8\"\naccent = \"#7FD1A0\"\n"
+            ),
+        )
+        .unwrap();
+    }
+    image::RgbImage::from_pixel(640, 360, image::Rgb([20, 40, 30]))
+        .save_with_format(
+            own.join("big/wallpapers/1-big.jpg"),
+            image::ImageFormat::Jpeg,
+        )
+        .unwrap();
+    let bin = h.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(bin.join("nice"), "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(bin.join("nice"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    bin
+}
+
+/// Wear `name` by system.toml, as `theme set` leaves it.
+fn wear(h: &std::path::Path, name: &str) {
+    std::fs::write(
+        h.join(".config/simurvan/system.toml"),
+        format!("schema_version = 1\n[appearance]\ntheme = \"{name}\"\n"),
+    )
+    .unwrap();
+}
+
+/// Greptile on #486: a still made after an apply is written only while
+/// that apply's theme is still the one worn: the lock screen's file is
+/// still what it wrote. Here `big` is applied with its still put off,
+/// then `plain` is worn; `big`'s still, made late, is never written as
+/// the lock screen's still (before, it was written over whatever the
+/// switch to `plain` had made, and the lock screen showed the theme worn
+/// before).
+#[test]
+fn a_still_made_for_a_theme_no_longer_worn_is_not_written() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path();
+    let bin = two_themes(h);
+    wear(h, "big");
+    let o = simurvan_home(h, &bin, false, &["theme", "apply"]);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    wear(h, "plain");
+    let o = simurvan_home(h, &bin, false, &["theme", "apply"]);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let state = h.join(".local/state/simurvan");
+    let o = simurvan_home(
+        h,
+        &bin,
+        false,
+        &[
+            "theme",
+            "still",
+            "--quiet",
+            "--after-apply",
+            "--theme",
+            "big",
+        ],
+    );
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let stamp = std::fs::read_to_string(state.join("still.json")).unwrap_or_default();
+    assert!(
+        !stamp.contains("\"theme\":\"big\""),
+        "big's still was written after plain was worn: {stamp}"
+    );
+    assert!(
+        !std::fs::read_to_string(h.join(".config/hypr/simurvan-hyprlock-theme.conf"))
+            .unwrap()
+            .contains("big"),
+        "plain's lock screen"
+    );
+}
+
+/// Greptile on #486: `theme apply --theme big` wears `big` while
+/// system.toml says `plain`; the still made after it is `big`'s, and the
+/// lock screen names it once made (before, the job after the apply was
+/// told no theme, made the saved one's still, and the lock screen kept
+/// naming `big`'s picture).
+#[test]
+fn a_theme_applied_by_name_gets_its_own_still() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path();
+    two_themes(h);
+    wear(h, "plain");
+    let o = simurvan_home(
+        h,
+        std::path::Path::new("/usr/bin:/bin"),
+        false,
+        &["theme", "apply", "--theme", "big"],
+    );
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let lock = h.join(".config/hypr/simurvan-hyprlock-theme.conf");
+    let state = h.join(".local/state/simurvan");
+    let line = format!(
+        "$simurvan_wallpaper = {}\n",
+        state.join("still.png").display()
+    );
+    let start = std::time::Instant::now();
+    loop {
+        let text = std::fs::read_to_string(&lock).unwrap();
+        if text.contains(&line) {
+            break;
+        }
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(20),
+            "the lock screen never named big's still:\n{text}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let stamp = std::fs::read_to_string(state.join("still.json")).unwrap();
+    assert!(stamp.contains("\"theme\":\"big\""), "{stamp}");
+}
+
+/// Greptile on #486: a theme that keeps its name but changes its picture
+/// has its still put off; until it is made the lock screen names the new
+/// picture, never the still made from the old one (before, the still was
+/// taken by its theme's name alone).
+#[test]
+fn a_changed_picture_is_never_shown_as_the_old_still() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path();
+    let bin = two_themes(h);
+    wear(h, "big");
+    let o = simurvan_home(h, &bin, false, &["theme", "apply"]);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let still_args = [
+        "theme",
+        "still",
+        "--quiet",
+        "--after-apply",
+        "--theme",
+        "big",
+    ];
+    let o = simurvan_home(h, &bin, false, &still_args);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let lock = h.join(".config/hypr/simurvan-hyprlock-theme.conf");
+    let still = h.join(".local/state/simurvan/still.png");
+    let line = format!("$simurvan_wallpaper = {}\n", still.display());
+    assert!(std::fs::read_to_string(&lock).unwrap().contains(&line));
+    // A new picture under the same name, a moment later.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    image::RgbImage::from_pixel(640, 360, image::Rgb([200, 30, 30]))
+        .save_with_format(
+            h.join(".config/simurvan/themes/big/wallpapers/1-big.jpg"),
+            image::ImageFormat::Jpeg,
+        )
+        .unwrap();
+    let o = simurvan_home(h, &bin, false, &["theme", "apply"]);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let text = std::fs::read_to_string(&lock).unwrap();
+    assert!(!text.contains(&line), "the old still was named:\n{text}");
+    let o = simurvan_home(h, &bin, false, &still_args);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(std::fs::read_to_string(&lock).unwrap().contains(&line));
+    let img = image::open(&still).unwrap().to_rgb8();
+    let px = img.get_pixel(img.width() / 2, img.height() / 2).0;
+    assert!(px[0] > 150 && px[1] < 80, "the new picture's still: {px:?}");
+}
+
+/// ADR 0398 fast paths with ADR 0399: a theme that does not read, worn
+/// from system.toml with no Appearance choice, is worn lifted, and the
+/// still made after the apply is made from the theme as it was worn, so
+/// the lock screen's file names it (before, the still was made from the
+/// theme unlifted, the file never matched and kept naming the picture).
+#[test]
+fn a_lifted_theme_s_lock_screen_names_its_still_once_made() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path();
+    let faint = h.join(".config/simurvan/themes/faint");
+    std::fs::create_dir_all(faint.join("wallpapers")).unwrap();
+    std::fs::write(
+        faint.join("theme.toml"),
+        "name = \"faint\"\n\n[seed]\nbase   = \"#141A17\"\ntext   = \"#E6EEE8\"\naccent = \"#7FD1A0\"\n\n[colors]\nmuted = \"#4A524D\"\n",
+    )
+    .unwrap();
+    image::RgbImage::from_pixel(640, 360, image::Rgb([20, 40, 30]))
+        .save_with_format(
+            faint.join("wallpapers/1-faint.jpg"),
+            image::ImageFormat::Jpeg,
+        )
+        .unwrap();
+    wear(h, "faint");
+    let o = simurvan_home(
+        h,
+        std::path::Path::new("/usr/bin:/bin"),
+        false,
+        &["theme", "apply"],
+    );
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(!h.join(".config/simurvan/appearance.json").exists());
+    let lock = h.join(".config/hypr/simurvan-hyprlock-theme.conf");
+    let worn = std::fs::read_to_string(&lock).unwrap();
+    assert!(
+        !worn.to_ascii_uppercase().contains("4A524D"),
+        "worn lifted:\n{worn}"
+    );
+    let still = h.join(".local/state/simurvan/still.png");
+    let line = format!("$simurvan_wallpaper = {}\n", still.display());
+    let start = std::time::Instant::now();
+    loop {
+        let text = std::fs::read_to_string(&lock).unwrap();
+        if text.contains(&line) {
+            break;
+        }
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(20),
+            "the lock screen never named the still:\n{text}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// Greptile on #486: once the still is made after an apply, the lock
+/// screen's file is written again to name it, and the record of what
+/// simurvan wrote with it; the next switch then writes the file as its
+/// own, with no backup kept and no changed copy said (before, the record
+/// still had the text the apply wrote, and the switch took simurvan's own
+/// rewrite for the person's edit).
+#[test]
+fn the_lock_screen_named_after_an_apply_is_not_taken_for_an_edit() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path();
+    let bin = two_themes(h);
+    wear(h, "big");
+    let o = simurvan_home(h, &bin, false, &["theme", "apply"]);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let lock = h.join(".config/hypr/simurvan-hyprlock-theme.conf");
+    let still = h.join(".local/state/simurvan/still.png");
+    let line = format!("$simurvan_wallpaper = {}\n", still.display());
+    let text = std::fs::read_to_string(&lock).unwrap();
+    assert!(!text.contains(&line), "the still was put off:\n{text}");
+    // The still made after the apply, as the apply starts it.
+    let o = simurvan_home(
+        h,
+        &bin,
+        false,
+        &[
+            "theme",
+            "still",
+            "--quiet",
+            "--after-apply",
+            "--theme",
+            "big",
+        ],
+    );
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let text = std::fs::read_to_string(&lock).unwrap();
+    assert!(
+        text.contains(&line),
+        "the lock screen names the still:\n{text}"
+    );
+    wear(h, "plain");
+    let o = simurvan_home(h, &bin, false, &["theme", "apply"]);
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert_eq!(code(&o), 0, "{err}");
+    let kept: Vec<_> = std::fs::read_dir(h.join(".config/hypr"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.contains(".bak"))
+        .collect();
+    assert!(kept.is_empty(), "kept as if edited: {kept:?}\n{err}");
+    assert!(
+        !std::fs::read_to_string(&lock).unwrap().contains("big"),
+        "plain's lock screen"
+    );
 }

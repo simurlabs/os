@@ -110,3 +110,48 @@ What stood in the way:
 - Not tested here: the shell's runtime (Quickshell) taking the lines; the
   QML is checked by the shell tests, the watcher end to end by
   `crates/simurvan-cli/tests/theme_watch.rs`.
+
+## Fast paths (2026-12-31)
+
+Saman asked for the theme subsystem to be as fast as it can be. Measured
+first (`theme set`, `theme apply`, `theme list --json`, `theme render
+quickshell --chosen`, in a debug build), the one slow step was the lock
+screen's still: a switch to a theme with a 3840x2160 picture decoded the
+JPEG and wrote it again as PNG before the switch returned (3.4 to 4 s in a
+debug build here, against 40 to 60 ms for a theme without a picture).
+
+1. **The still after the switch.** `theme apply` makes the still inline
+   only when that costs nothing (a frame of the shell's, kept byte for
+   byte; the colour; a still already made from the same picture). One
+   that would decode a picture is made after the apply by `simurvan theme
+   still --quiet` in a process of its own, at `nice 10`, exactly as the
+   lock's guard runs it before each lock. Until it is there, the lock
+   screen's file names the picture itself, as it does when no still can
+   be made (ADR 0357), so the lock screen is never wrong, only a PNG
+   short. Once made (`--after-apply`), the lock screen's file is written
+   again to name it, under the apply lock and only when the file is
+   still the one that apply wrote, so a theme worn since is never
+   touched; the record of what simurvan wrote is written with it, so
+   the next switch never takes it for the person's edit. The still is
+   decoded holding no lock and written under the apply lock, only while
+   the lock screen's file is still what the apply wrote for its theme:
+   a switch meanwhile never waits for the picture, and a still of the
+   theme worn before never replaces the new one's. The apply names its
+   theme to the job (`--theme`), so `theme apply --theme X` gets X's
+   still, made from X as it was worn (dressed, or lifted where it does
+   not read). While a still is put off the lock screen never names the
+   one kept from before, even of a theme of the same name whose picture
+   changed; and a frame of the shell's cut short, passed over for the
+   picture, counts as the picture (Greptile on #486).
+2. **A film from its first frame.** A film is shown from the first frame
+   its output was given, not from the player's "playing", so the moving
+   layer never covers the picture with an empty output (a black flash on
+   each start); until that frame the picture, the film's still, is what
+   is seen.
+
+Already so, and kept: the desktop's picture is decoded off the shell's
+thread at the screen's size (`asynchronous`, `sourceSize`); the
+Appearance page lists picture names and decodes only the one it shows, at
+150 px high; the Themes room draws its cards in colours, with no picture
+to decode; `theme apply` writes nothing when nothing changed (ADR 0380);
+the watcher reads a theme again only when its stamp changed.
