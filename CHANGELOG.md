@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (ADR 0401)
+- The login bench no longer waits an hour after each boot; it finishes again.
+
 ### Changed (the built-in themes are folders like yours; ADR 0400)
 - Each built-in theme is one folder, laid out as a theme of your own and installed whole in `/usr/share/simurvan/themes/<name>/`: its `theme.toml`, its pictures and its films together. Copy one into `~/.config/simurvan/themes/` and it is yours to change, at once.
 - The built-in pictures now live in their theme's folder. Their old place, `/usr/share/simurvan/wallpapers/`, still works for this release, so a picture you chose before keeps showing.

@@ -75,6 +75,19 @@ run 30 0 "$work/serial.log" E2E-GREETER-READY secret
 check "the VM exits before the frame limit: the helper ends" test $? -eq 0
 check "a frame kept for each change" test "$(find "$work/shots" -name 'vm-*.png' | wc -l)" -eq 30
 
+# ADR 0401: the login bench asks for no periodic picture (an interval of
+# 3600 s) and the VM powers off long after the watch ended; the helper
+# ended an hour later, so each boot took an hour and the bench timed out
+# after two (run 52997763689). It ends when the VM goes, between pictures.
+rm -rf -- "$work/shots" "$work/qmp.sock"
+python3 "$work/monitor.py" "$work/qmp.sock" 1 0 &
+monitor_pid=$!
+timeout 30 python3 "$SHOTS" "$work/qmp.sock" "$work/shots" vm 3600
+check "the VM exits between pictures an hour apart: the helper ends" test $? -eq 0
+kill "$monitor_pid" 2>/dev/null
+wait "$monitor_pid" 2>/dev/null
+monitor_pid=
+
 run 400 3 "$work/serial.log" E2E-GREETER-READY secret
 check "the VM exits after the frame limit, marker never seen: the helper ends" test $? -eq 0
 check "no frame past the limit" test "$(find "$work/shots" -name 'vm-*.png' | wc -l)" -eq 400
