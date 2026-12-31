@@ -106,8 +106,8 @@ boot with internet; until then `MOD+B` shows a notification.
   kept in `~/.local/state/simurvan/theme-error.json` (`theme`, `using`,
   `error`, `check`).
 - `[theme] strict` (ADR 0381, default `false`): a theme of your own that
-  reads but fails `simurvan theme check` is worn as you wrote it, and its
-  worst pair is said and kept in `theme-error.json` (`"using": "yours"`,
+  reads but fails `simurvan theme check` is worn, its faint words lifted
+  until they read (ADR 0399), and its worst pair is said and kept in `theme-error.json` (`"using": "yours"`,
   `notice`) and shown once as a notification. `strict = true` wears the
   built-in theme of its name instead (or refuses one with no built-in
   behind it), as before.

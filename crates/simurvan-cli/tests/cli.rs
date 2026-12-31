@@ -1360,7 +1360,11 @@ fn theme_new_refuses_a_taken_name_and_the_room_leaves_out_a_failing_theme() {
         .collect::<Vec<_>>()
         .join("\n");
     std::fs::write(&file, broken).unwrap();
+    // A notice, never a refusal (ADR 0399); --strict fails on it.
     let o = simurvan_in(config, &["theme", "check", "mine"]);
+    assert_eq!(code(&o), 0);
+    assert!(String::from_utf8_lossy(&o.stdout).contains("muted on"));
+    let o = simurvan_in(config, &["theme", "check", "--strict", "mine"]);
     assert_eq!(code(&o), 1);
     let o = simurvan_in(config, &["theme", "list", "--json"]);
     assert_eq!(code(&o), 0);

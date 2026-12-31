@@ -236,7 +236,9 @@ fn rgb(hex: &str) -> Option<Rgb> {
 /// built-in. Then the colours are settled again (ADR 0378): a chosen
 /// accent that does not read on this theme's grounds, and with Glass on
 /// a word that does not read on its see-through surfaces, has its
-/// lightness moved until it does, as a theme grown from seeds is settled.
+/// lightness moved until it does, as a theme grown from seeds is settled;
+/// and any of the theme's own words that do not read are lifted the same
+/// way (ADR 0399).
 pub fn dress(mut t: Theme, c: &Choice) -> Theme {
     let preset = ACCENTS.iter().find(|a| a.0 == c.accent);
     if let Some(a) = preset {
@@ -265,6 +267,8 @@ pub fn dress(mut t: Theme, c: &Choice) -> Theme {
     if preset.is_some() || c.glass {
         t.settle_choices(preset.is_some());
     }
+    // A theme whose own words do not read is worn lifted (ADR 0399).
+    t.lift_unreadable();
     t
 }
 
