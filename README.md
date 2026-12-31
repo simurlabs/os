@@ -53,6 +53,13 @@ encrypted.
 Intel, AMD and NVIDIA graphics are supported; what each machine gets, and
 what has been verified on real hardware, is in [HARDWARE.md](docs/HARDWARE.md).
 
+## Channels and updates
+
+Stable is the release; Release candidate is the next release while it is
+being finished; Edge is every change on main that passed its checks. Every
+update is signed, never goes back a version, and Stable is byte for byte
+what Release candidate served: [docs/CHANNELS.md](docs/CHANNELS.md).
+
 ## Build from source
 
 ```sh

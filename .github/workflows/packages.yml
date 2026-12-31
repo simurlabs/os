@@ -1,8 +1,10 @@
 name: Packages
 
-# Build, sign and publish the simurvan packages to the testing channel of
-# the simurvan repository (packaging/repo.conf): after CI passed on main, or
-# by hand. Promotion to stable is a separate, gated step (ADR 0004).
+# Build, sign and publish the simurvan packages after the tests passed on a
+# push: main's to the testing channel (Edge), the newest release/X.Y
+# branch's to rc (Release candidate, ADR 0383), each as
+# packaging/channel-lock.sh feed says; or by hand. Stable is released from
+# rc's files by Promote, never built here (ADR 0004, 0383).
 #
 # Three publishers, none waiting for another (ADR 0043):
 # - publish: [simurvan] (free software), to GitHub and the Codeberg mirror;
@@ -19,7 +21,7 @@ on:
   workflow_run:
     workflows: [Tests]
     types: [completed]
-    branches: [main]
+    branches: [main, "release/**"]
   schedule:
     - cron: "41 4 * * *"   # nonfree and hardware kernels: the publish job runs after CI
   workflow_dispatch:
@@ -37,7 +39,10 @@ jobs:
   # that runs none of that (audit SH-3, ADR 0144).
   build:
     name: Build [simurvan] (no key)
-    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    # A release branch Promote made has its tests started by hand
+    # (workflow_dispatch: a push with the workflow's own token starts
+    # nothing), so its green run counts as a push does; main's only by a push.
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && (github.event.workflow_run.event == 'push' || (github.event.workflow_run.event == 'workflow_dispatch' && startsWith(github.event.workflow_run.head_branch, 'release/'))))
     # Main's builds one after another, so their publishes join the
     # publish group in the order of their commits, as when the build ran
     # inside it: a later commit is never published before an earlier one.
@@ -53,6 +58,8 @@ jobs:
     outputs:
       key_stage: ${{ steps.stage.outputs.key_stage }}
       published: ${{ steps.build.outputs.published }}
+      channel: ${{ steps.build.outputs.channel }}
+      reuse: ${{ steps.build.outputs.reuse }}
     steps:
       - run: pacman -Syu --noconfirm --needed git
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -88,32 +95,66 @@ jobs:
         id: build
         env:
           SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
         run: |
           set -eu
           . packaging/repo.conf
+          # Which channel this push feeds (ADR 0383): main Edge (testing),
+          # release/X.Y rc; any other branch, or a release branch whose
+          # Cargo.toml is not X.Y.Z-rc.N or X.Y.Z, stops here.
+          version=$(sed -nE 's/^version = "([^"]+)"/\1/p' Cargo.toml | head -n1)
+          channel=$(bash packaging/channel-lock.sh feed "$BRANCH" "$version")
+          echo "channel=$channel" >>"$GITHUB_OUTPUT"
+          echo "$BRANCH at $version feeds $channel"
           # Read again on a dropped connection or a 5xx; only a 404 (no
-          # testing database yet) builds all eight. Any other answer
+          # database yet) builds all eight. Any other answer
           # stops: an unread database rebuilt all of them, and the publish
           # then stopped on each already published (audit RX-CI-1).
-          code=$(curl -sSL --retry 5 --retry-delay 2 -o testing.db -w '%{http_code}' "$REPO_URL/testing/$REPO_NAME.db") || code=000
+          code=$(curl -sSL --retry 5 --retry-delay 2 -o testing.db -w '%{http_code}' "$REPO_URL/$channel/$REPO_NAME.db") || code=000
           case $code in
           200) ;;
           404) : >testing.db ;;
-          *) echo "::error::cannot read the testing database: HTTP $code"; exit 1 ;;
+          *) echo "::error::cannot read the $channel database: HTTP $code"; exit 1 ;;
           esac
+          # An older line never takes rc from a newer one: a fix pushed to
+          # release/0.2 while rc serves 0.3 is said and skipped, never a
+          # step back and never a red publish (ADR 0383).
+          if [ "$channel" = rc ] && bash packaging/channel-lock.sh behind testing.db "$version"; then
+            echo "::notice::rc already serves a newer line than $version: $BRANCH is not published to rc"
+            echo "published=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # rc takes testing's bytes for every version testing already
+          # serves (ADR 0383): one name and version is one file on every
+          # channel, so a release locks the bytes candidates already hold,
+          # and the hardware kernels, built on main only, reach rc too.
+          : >reuse.txt
+          if [ "$channel" = rc ]; then
+            code=$(curl -sSL --retry 5 --retry-delay 2 -o edge.db -w '%{http_code}' "$REPO_URL/testing/$REPO_NAME.db") || code=000
+            case $code in
+            200) bash packaging/channel-lock.sh reuse edge.db >reuse.txt ;;
+            404) ;;
+            *) echo "::error::cannot read the testing database: HTTP $code"; exit 1 ;;
+            esac
+            echo "taken from testing, not rebuilt: $(wc -l <reuse.txt) file(s)"
+            # The publish fetches exactly these files (one line, spaces).
+            echo "reuse=$(tr '\n' ' ' <reuse.txt)" >>"$GITHUB_OUTPUT"
+          fi
           # A commit is built and published once (ADR 0307): a run for one
           # already in testing (a manual dispatch beside CI's) has nothing
           # new, and its rebuild would be other bytes under the same name.
           if [ -s testing.db ] && f=$(bash packaging/commit-published.sh testing.db "$SHA"); then
-            echo "::notice::$f is already in testing: this commit is not built again (ADR 0307)"
+            echo "::notice::$f is already in $channel: this commit is not built again (ADR 0307)"
             echo "published=true" >>"$GITHUB_OUTPUT"
             exit 0
           fi
           extra=
           for p in quickshell hyprland plymouth greetd simurvan-nvim yaru-icon-theme yay heroic-games-launcher; do
             v=$(bash -c '. "$1"; echo "$pkgver-$pkgrel"' _ "packaging/$p/PKGBUILD")
-            if [ -s testing.db ] &&
-               tar -xzOf testing.db --wildcards '*/desc' | grep -qx "$p-$v-x86_64.pkg.tar.zst"; then
+            if grep -qx "$p-$v-x86_64.pkg.tar.zst" reuse.txt; then
+              echo "$p $v is testing's; taken from there, not rebuilt"
+            elif [ -s testing.db ] &&
+               tar -xzOf testing.db --wildcards '*/desc' | grep -x "$p-$v-x86_64.pkg.tar.zst" >/dev/null; then
               echo "$p $v is published; not rebuilt"
             else
               extra="$extra --$p"
@@ -130,14 +171,17 @@ jobs:
           if-no-files-found: error
 
   publish:
-    name: Publish to testing
+    name: Publish to ${{ needs.build.outputs.channel }}
     needs: build
     # It runs for a commit already in testing too (ADR 0307): nothing is
     # built, downloaded or published then, but the mirror is still copied,
     # so a run after a failed copy brings Codeberg up to date.
-    if: needs.build.outputs.key_stage == 'new' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    if: needs.build.outputs.key_stage == 'new' && needs.build.outputs.channel != '' && (github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && (github.event.workflow_run.event == 'push' || (github.event.workflow_run.event == 'workflow_dispatch' && startsWith(github.event.workflow_run.head_branch, 'release/')))))
     # The signing subkey is a secret of the testing environment (main
-    # only, ADR 0144); this job builds nothing, it signs what build made.
+    # only, ADR 0144). A workflow_run job deploys from main, whatever
+    # commit it checks out, so rc's publish (a release branch's green
+    # run, ADR 0383) runs there too, under main's copy of this workflow.
+    # This job builds nothing, it signs what build made.
     environment: testing
     # Per job, not per run: the daily nonfree run must never take the place
     # of a publish waiting in this group (shared with Promote). Queued: with
@@ -172,7 +216,22 @@ jobs:
       # called, before a key is imported (audit RX-CI-3, RV-CI-1).
       - name: The packages are what their names say and this checkout's
         if: needs.build.outputs.published != 'true'
-        run: bash packaging/check-packages.sh testing out/*.pkg.tar.zst
+        env:
+          CHANNEL: ${{ needs.build.outputs.channel }}
+        # testing and rc check alike; the name only tells the two apart in
+        # what it prints.
+        run: bash packaging/check-packages.sh "${CHANNEL:-testing}" out/*.pkg.tar.zst
+      # rc: the files testing already serves at this checkout's versions,
+      # with testing's own signatures, held to the repository key before
+      # they take the place of a build of the same name (ADR 0383).
+      - name: Take testing's bytes for the versions it serves
+        if: needs.build.outputs.published != 'true' && needs.build.outputs.channel == 'rc'
+        env:
+          REUSE: ${{ needs.build.outputs.reuse }}
+        run: |
+          set -eu
+          tr ' ' '\n' <<<"$REUSE" >reuse.list
+          bash packaging/channel-lock.sh take testing reuse out reuse.list
       - name: Import the signing key
         if: needs.build.outputs.published != 'true'
         env:
@@ -184,28 +243,33 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.PKGS_TOKEN }}
           SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          CHANNEL: ${{ needs.build.outputs.channel }}
         run: |
           set -eu
-          [ -n "$GH_TOKEN" ] || { echo "::error::the PKGS_TOKEN secret is missing"; exit 1; }
+          [ -n "$GH_TOKEN" ] || { echo "::error::the PKGS_TOKEN secret is missing from the $CHANNEL environment"; exit 1; }
           . packaging/repo.conf
           # Asked again inside the publish group, on the database as the
           # API holds it now (ADR 0307): two runs for one commit may both
           # have built before either published.
-          PUBLISH_COMMIT=$SHA KEY_FPR=$REPO_KEY_FPR bash packaging/publish-github.sh testing out/*.pkg.tar.zst
+          shopt -s nullglob
+          # KEEP_SIGS: the files taken from testing keep their signature;
+          # what this run built has none beside it and is signed now.
+          PUBLISH_COMMIT=$SHA KEEP_SIGS=1 KEY_FPR=$REPO_KEY_FPR bash packaging/publish-github.sh "$CHANNEL" out/*.pkg.tar.zst reuse/*.pkg.tar.zst
       - name: Copy to the Codeberg mirror (ADR 0020)
         env:
           MIRROR_TOKEN: ${{ secrets.CODEBERG_TOKEN }}
+          CHANNEL: ${{ needs.build.outputs.channel }}
         run: |
           set -eu
           [ -n "$MIRROR_TOKEN" ] || { echo "::error::the CODEBERG_TOKEN secret is missing"; exit 1; }
-          bash packaging/mirror-sync.sh testing
+          bash packaging/mirror-sync.sh "$CHANNEL"
 
   nonfree-build:
     name: Build [simurvan-nonfree] (no key)
     # Not after a failed CI, and never for a pull request (this workflow has
     # no pull_request trigger; CI runs tests/nonfree_test.sh there). Needs
     # nothing of [simurvan]'s build or publish, which never wait for it.
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
@@ -257,7 +321,7 @@ jobs:
   nonfree:
     name: Publish [simurvan-nonfree] to testing-nonfree (GitHub only)
     needs: nonfree-build
-    if: needs.nonfree-build.outputs.build == 'true' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    if: needs.nonfree-build.outputs.build == 'true' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))
     # Builds nothing; the signing subkey is the testing environment's
     # (ADR 0144).
     environment: testing
@@ -304,7 +368,7 @@ jobs:
 
   hardware-kernels-plan:
     name: Which hardware kernels testing lacks (ADR 0068)
-    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc
@@ -477,7 +541,7 @@ jobs:
     # snapshot move whose modules are not built yet, is red here; so is a
     # hardware kernel whose recipe's version is not published (ADR 0068).
     needs: [publish, nonfree, hardware-kernels-publish]
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')) }}
+    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     container: archlinux:base-20261206.0.635019@sha256:7ce4d7b3fadf988721f261c0905557907eaa30f6edc3ada279b0515cdfe567bc

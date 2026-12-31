@@ -1,11 +1,28 @@
 #!/usr/bin/env bash
-# The channel locks (ADR 0013, 0374): which exact package files the rc and
-# stable channels serve. A release candidate is cut from testing under a
-# version Saman names; stable is released from a candidate's lock, the
-# same files.
+# The channels and the stable lock (ADR 0013, 0374, 0383). Edge (testing)
+# is every green push to main; Release candidate (rc) every green push to
+# the newest release/X.Y branch; Stable exactly the files stable.lock names,
+# cut from what rc serves when Saman releases, the same bytes.
 #
-#   channel-lock.sh cut DIR NOW CHANNEL VERSION   a lock for the packages in DIR
-#   channel-lock.sh release RC_LOCK NOW            the stable lock of a candidate's
+#   channel-lock.sh feed BRANCH VERSION            the channel a green push of BRANCH
+#                                                  feeds (testing or rc), VERSION
+#                                                  being its Cargo.toml version
+#   channel-lock.sh behind DB VERSION              exit 0 when the channel DB already
+#                                                  serves a newer simurvan line
+#   channel-lock.sh reuse DB [RECIPES]             the files of DB (a channel's database)
+#                                                  whose version is the one this
+#                                                  checkout's recipe builds: rc takes
+#                                                  those bytes, never a rebuild
+#   channel-lock.sh take CHANNEL DIR OUT LIST      download into DIR the files LIST names
+#                                                  (what `reuse` chose when the build ran),
+#                                                  from CHANNEL with their signatures, each
+#                                                  checked, and remove from OUT the builds of
+#                                                  the same packages; a file CHANNEL no longer
+#                                                  has stops it
+#   channel-lock.sh start LINE                     set Cargo.toml and Cargo.lock (in
+#                                                  the current directory) to LINE.0-rc.1,
+#                                                  a new release branch's first version
+#   channel-lock.sh cut DIR NOW CHANNEL VERSION   the stable lock of the packages in DIR
 #   channel-lock.sh verify LOCK DIR [BASE_LOCK]    files, checksums, signatures, versions
 #   channel-lock.sh due LOCK NOW                   exit 0 once soak_until has passed
 #   channel-lock.sh files LOCK                     the locked file names
@@ -67,31 +84,119 @@ case $cmd in
 cut)
     dir=${1:?DIR} now=${2:?NOW} channel=${3:?CHANNEL} version=${4:?VERSION}
     [[ $now =~ ^[0-9]+$ ]] || die "NOW is a whole number"
-    [[ $channel == rc ]] || die "a cut is a release candidate (rc); stable is released from one"
-    good_version "$version" || die "not a version: $version (0.2.0-rc.1, or 0.2.0 for the last candidate)"
+    [[ $channel == stable ]] || die "only stable is locked; rc is every green push of its release branch (ADR 0383)"
+    good_version "$version" || die "not a version: $version (0.2.0)"
+    [[ $version != *-* ]] || die "a release is a final version (0.2.0), not $version: set it on the release branch and let rc serve it first"
     mapfile -t pkgs < <(cd "$dir" && compgen -G '*.pkg.tar.*' | grep -v '\.sig$' | sort)
     ((${#pkgs[@]})) || die "no packages in $dir"
-    printf '# simurvan rc channel (ADR 0374). Written by the Promote workflow:\n'
-    printf '# review it in its pull request; rc serves exactly these files.\n'
+    printf '# simurvan stable channel (ADR 0374, 0383): release %s, the files rc\n' "$version"
+    printf '# served. Written by the Promote workflow; merging releases it.\n'
     printf 'cut=%s\n' "$(iso "$now")"
     printf 'soak_until=%s\n' "$(iso "$now")"
-    printf 'channel=rc\nversion=%s\n' "$version"
+    printf 'channel=stable\nversion=%s\n' "$version"
     (cd "$dir" && sha256sum -- "${pkgs[@]}")
     ;;
-release)
-    rc=${1:?RC_LOCK} now=${2:?NOW}
-    [[ $now =~ ^[0-9]+$ ]] || die "NOW is a whole number"
-    [[ $(key "$rc" channel) == rc ]] || die "$rc is not a release candidate's lock"
-    version=$(key "$rc" version)
-    good_version "$version" || die "$rc names no version"
-    lines=$(entries "$rc") || die "$rc has lines that are not entries"
-    [[ -n $lines ]] || die "$rc names no packages"
-    printf '# simurvan stable channel (ADR 0374): the release of candidate %s,\n' "$version"
-    printf '# the same files. Written by the Promote workflow; merging releases it.\n'
-    printf 'cut=%s\n' "$(key "$rc" cut)"
-    printf 'soak_until=%s\n' "$(iso "$now")"
-    printf 'channel=stable\nversion=%s\n' "$version"
-    printf '%s\n' "$lines"
+reuse)
+    db=${1:?DB} recipes=${2:-$HERE}
+    [[ -s $db ]] || exit 0
+    # name<TAB>version for every package this checkout's recipes build,
+    # epoch included as pacman writes it. A recipe whose pkgver is a
+    # function's (simurvan: its commit) never matches a published one.
+    declare -A want=()
+    for r in "$recipes"/*/PKGBUILD; do
+        [[ -f $r ]] || continue
+        # shellcheck disable=SC2016
+        while IFS=$'\t' read -r n v; do
+            if [[ -n $n ]]; then want[$n]=$v; fi
+        done < <(cd / && bash -c 'source "$1" >/dev/null 2>&1; v=$pkgver-$pkgrel; [[ -n ${epoch:-} ]] && v=$epoch:$v; for n in "${pkgname[@]}"; do printf "%s\t%s\n" "$n" "$v"; done' _ "$r")
+    done
+    while IFS=$'\t' read -r n v f; do
+        if [[ -n ${want[$n]:-} && ${want[$n]} == "$v" ]]; then printf '%s\n' "$f"; fi
+    done < <(tar -xzOf "$db" --wildcards '*/desc' |
+        # A desc file names %FILENAME% and %NAME% before %VERSION%.
+        awk '/^%FILENAME%$/ { getline; f = $0 } /^%NAME%$/ { getline; n = $0 }
+             /^%VERSION%$/ { getline; print n "\t" $0 "\t" f }' | sort -u)
+    ;;
+take)
+    from=${1:?CHANNEL} dir=${2:?DIR} out=${3:?OUT} list=${4:?LIST}
+    mkdir -p -- "$dir"
+    [[ -n ${SIG_TRUSTED_FPRS:-} ]] || gpg --batch --quiet --import "$HERE/simurvan-keyring/simurvan.asc" 2>/dev/null ||
+        die "cannot import the repository key"
+    # The exact files the build chose not to build: testing may have moved
+    # on since, and a package the build skipped must never go missing.
+    mapfile -t files < <(grep -v '^$' "$list" || true)
+    for f in ${files[@]+"${files[@]}"}; do
+        [[ $f =~ ^[A-Za-z0-9@._+-]+\.pkg\.tar\.[a-z0-9]+$ ]] || die "not a package file name: $f"
+        for x in "" .sig; do
+            curl -fsSL --retry 5 --retry-delay 2 -o "$dir/$f$x" "${TAKE_URL:-$REPO_URL}/$from/$f$x" ||
+                die "cannot download $from/$f$x, which the build did not build because $from had it; nothing published"
+        done
+        sigerr=$(sig_verify "$dir/$f.sig" "$dir/$f") || die "$f: no valid signature: $sigerr"
+        n=$(pkginfo "$dir/$f" pkgname)
+        [[ -n $n ]] || die "$f: no package name"
+        for b in "$out"/*.pkg.tar.*; do
+            [[ -f $b && $b != *.sig ]] || continue
+            if [[ $(pkginfo "$b" pkgname) == "$n" ]]; then
+                rm -f -- "$b"
+                echo "$n: $from's $f, not this run's build"
+            fi
+        done
+        echo "taken: $f"
+    done
+    ;;
+start)
+    line=${1:?LINE}
+    [[ $line =~ ^[0-9]+\.[0-9]+$ ]] || die "a release line is X.Y (1.2), not $line"
+    [[ -f Cargo.toml && -f Cargo.lock ]] || die "no Cargo.toml and Cargo.lock here"
+    old=$(sed -nE '/^\[workspace\.package\]/,/^\[/ s/^version = "([^"]+)"$/\1/p' Cargo.toml | head -n1)
+    good_version "$old" || die "Cargo.toml's workspace version is not a version: '$old'"
+    new=$line.0-rc.1
+    c=$(vercmp "$(pkgver_of "$new")" "$(pkgver_of "$old")") && [[ $c =~ ^-?[0-9]+$ ]] || die "vercmp failed"
+    ((c > 0)) || die "$new is not newer than main's $old"
+    sed -i -E '/^\[workspace\.package\]/,/^\[/ s/^version = "[^"]+"$/version = "'"$new"'"/' Cargo.toml
+    # The workspace's own crates in Cargo.lock: every simurvan* package at
+    # the old version. A dependency from crates.io never has that version.
+    awk -v old="$old" -v new="$new" '
+        /^name = "simurvan/ { ours = 1 }
+        /^name = / && !/^name = "simurvan/ { ours = 0 }
+        ours && $0 == "version = \"" old "\"" { $0 = "version = \"" new "\""; ours = 0 }
+        { print }' Cargo.lock >Cargo.lock.new && mv -f Cargo.lock.new Cargo.lock
+    grep -q "^version = \"$new\"" Cargo.toml || die "Cargo.toml was not changed"
+    ! grep -q "^version = \"$old\"" <(awk '/^name = "simurvan/ { getline; print }' Cargo.lock) ||
+        die "Cargo.lock still names a simurvan crate at $old"
+    echo "$new"
+    ;;
+feed)
+    branch=${1:?BRANCH} version=${2:?VERSION}
+    good_version "$version" || die "not a version: $version"
+    case $branch in
+    main) echo testing ;;
+    release/*)
+        line=${branch#release/}
+        [[ $line =~ ^[0-9]+\.[0-9]+$ ]] || die "a release branch is release/X.Y (release/1.2), not $branch"
+        [[ ${version%%-*} =~ ^${line//./\\.}\.[0-9]+$ ]] || die "$branch builds $line.Z, but Cargo.toml says $version"
+        [[ $version != *-* || $version =~ -rc\.[0-9]+$ ]] || die "a release branch's version is X.Y.Z-rc.N or X.Y.Z, not $version"
+        echo rc
+        ;;
+    *) die "$branch feeds no channel: only main (Edge) and release/X.Y (Release candidate) do" ;;
+    esac
+    ;;
+behind)
+    db=${1:?DB} version=${2:?VERSION}
+    good_version "$version" || die "not a version: $version"
+    [[ -s $db ]] || exit 1
+    served=$(tar -xzOf "$db" --wildcards '*/desc' |
+        awk '/^%NAME%$/ { getline; n = $0 } /^%VERSION%$/ { getline; if (n == "simurvan") { print; exit } }')
+    [[ -n $served ]] || exit 1
+    # The line it serves against the line this push builds: 0.3.0rc1.r9.gX-1
+    # against 0.2.1 is newer; the same line is never behind (rN decides).
+    served_line=${served%%.r[0-9]*}
+    served_line=${served_line%-*}
+    ours=$(pkgver_of "$version")
+    [[ $served_line != "$ours" ]] || exit 1
+    c=$(vercmp "$served_line" "$ours") || die "vercmp failed"
+    [[ $c =~ ^-?[0-9]+$ ]] || die "vercmp failed"
+    ((c > 0))
     ;;
 verify)
     lock=${1:?LOCK} dir=${2:?DIR} base=${3:-}

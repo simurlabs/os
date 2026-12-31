@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # simurvan:lane arch
-# The rc and stable channels (ADR 0013, 0374), offline, with a throwaway key: the lock
+# The channels (ADR 0013, 0374, 0383), offline, with a throwaway key: the lock
 # file (packaging/channel-lock.sh) and the exact repository it publishes
 # (packaging/make-repo.sh with KEEP_SIGS). Needs Arch's pacman tools
 # (repo-add, vercmp), bsdtar and gpg; touches nothing outside a temporary
@@ -46,9 +46,9 @@ mkpkg "$c" simurvan 0.0.1.r70.gabc-1
 mkpkg "$c" simurvan-keyring 20261128-1
 mkpkg "$c" simurvan-snapshot 2026.11.28-3
 now=$(date -u -d 2026-11-29T07:00:00Z +%s)
-"$LOCK" cut "$c" "$now" rc 0.0.1 >"$work/stable.lock"
-expect 0 "a candidate may be served from its cut, no soak" grep -qx 'soak_until=2026-11-29T07:00:00Z' "$work/stable.lock"
-expect 0 "it names its channel and version" bash -c "grep -qx channel=rc '$work/stable.lock' && [[ \$('$LOCK' version '$work/stable.lock') == 0.0.1 ]]"
+"$LOCK" cut "$c" "$now" stable 0.0.1 >"$work/stable.lock"
+expect 0 "a release may be served from its cut, no soak" grep -qx 'soak_until=2026-11-29T07:00:00Z' "$work/stable.lock"
+expect 0 "it names its channel and version" bash -c "grep -qx channel=stable '$work/stable.lock' && [[ \$('$LOCK' version '$work/stable.lock') == 0.0.1 ]]"
 expect 0 "one checksum line per package" test "$(grep -cE '^[0-9a-f]{64}  ' "$work/stable.lock")" = 3
 expect 0 "in sha256sum's format" bash -c "cd '$c' && grep -E '^[0-9a-f]{64}  ' '$work/stable.lock' | sha256sum --quiet -c"
 expect 0 "files lists the three" test "$("$LOCK" files "$work/stable.lock" | wc -l)" = 3
@@ -70,7 +70,7 @@ cp "$work/stable.lock" "$work/hand.lock"
 echo 'Server = https://example.invalid' >>"$work/hand.lock"
 expect 1 "a line that is not an entry is refused" "$LOCK" verify "$work/hand.lock" "$c"
 mkpkg "$c" simurvan 0.0.1.r71.gdef-1
-"$LOCK" cut "$c" "$now" rc 0.0.1 >"$work/twice.lock"
+"$LOCK" cut "$c" "$now" stable 0.0.1 >"$work/twice.lock"
 expect 1 "one package locked twice is refused" "$LOCK" verify "$work/twice.lock" "$c"
 rm "$c"/simurvan-0.0.1.r71.gdef-1-any.pkg.tar.zst*
 
@@ -80,7 +80,7 @@ mkdir -p "$o"
 mkpkg "$o" simurvan 0.0.1.r60.g111-1
 mkpkg "$o" simurvan-keyring 20261128-1
 mkpkg "$o" simurvan-snapshot 2026.11.20-1
-"$LOCK" cut "$o" "$now" rc 0.0.1 >"$work/older.lock"
+"$LOCK" cut "$o" "$now" stable 0.0.1 >"$work/older.lock"
 expect 0 "newer versions than stable pass" "$LOCK" verify "$work/stable.lock" "$c" "$work/older.lock"
 expect 1 "going back is refused" "$LOCK" verify "$work/older.lock" "$o" "$work/stable.lock"
 # A vercmp that cannot run (not installed, or failing) stops the check; it
@@ -93,30 +93,94 @@ expect 0 "unless the lock says rollback=yes" "$LOCK" verify "$work/revert.lock" 
 grep -v simurvan-snapshot "$work/stable.lock" >"$work/fewer.lock"
 expect 1 "dropping a package stable has is refused" "$LOCK" verify "$work/fewer.lock" "$c" "$work/stable.lock"
 
-# The time gate: a candidate is due at its cut, a release at its release.
+# The time gate: a release is due at its cut.
 expect 1 "not due before its cut" "$LOCK" due "$work/stable.lock" $((now - 1))
 expect 0 "due from its cut" "$LOCK" due "$work/stable.lock" "$now"
 
-# The version it names holds the simurvan package to it (ADR 0374).
-"$LOCK" cut "$c" "$now" rc 0.2.0-rc.1 >"$work/wrongver.lock"
-expect 1 "a candidate whose simurvan is another version is refused" "$LOCK" verify "$work/wrongver.lock" "$c"
+# The version it names holds the simurvan package to it (ADR 0374), and a
+# release is a final version (ADR 0383): rc served it first.
 v=$work/v020
 mkdir -p "$v"
-mkpkg "$v" simurvan 0.2.0rc1.r90.gabc-1
+mkpkg "$v" simurvan 0.2.0.r90.gabc-1
 mkpkg "$v" simurvan-keyring 20261128-1
-"$LOCK" cut "$v" "$now" rc 0.2.0-rc.1 >"$work/rc1.lock"
-expect 0 "0.2.0-rc.1 is simurvan 0.2.0rc1.rN" "$LOCK" verify "$work/rc1.lock" "$v"
-expect 1 "a cut is never stable's" "$LOCK" cut "$v" "$now" stable 0.2.0
-expect 1 "a cut names a version" "$LOCK" cut "$v" "$now" rc banana
-expect 1 "0.2 is not a version" "$LOCK" cut "$v" "$now" rc 0.2
+"$LOCK" cut "$v" "$now" stable 0.3.0 >"$work/wrongver.lock"
+expect 1 "a release whose simurvan is another version is refused" "$LOCK" verify "$work/wrongver.lock" "$v"
+"$LOCK" cut "$v" "$now" stable 0.2.0 >"$work/rel.lock"
+expect 0 "0.2.0 is simurvan 0.2.0.rN" "$LOCK" verify "$work/rel.lock" "$v"
+expect 1 "a release is never a candidate's version" "$LOCK" cut "$v" "$now" stable 0.2.0-rc.1
+expect 1 "rc has no lock (ADR 0383)" "$LOCK" cut "$v" "$now" rc 0.2.0
+expect 1 "a cut names a version" "$LOCK" cut "$v" "$now" stable banana
+expect 1 "0.2 is not a version" "$LOCK" cut "$v" "$now" stable 0.2
 
-# Release: the stable lock is the candidate's files, unchanged.
-"$LOCK" release "$work/rc1.lock" $((now + 3600)) >"$work/rel.lock"
-expect 0 "the release names stable and the candidate's version" bash -c "grep -qx channel=stable '$work/rel.lock' && grep -qx version=0.2.0-rc.1 '$work/rel.lock'"
-expect 0 "the release locks the same files" bash -c "diff <(grep -E '^[0-9a-f]{64}  ' '$work/rc1.lock') <(grep -E '^[0-9a-f]{64}  ' '$work/rel.lock')"
-expect 0 "the release keeps the cut and is due when released" bash -c "[[ \$(sed -n 's/^cut=//p' '$work/rel.lock') == \$(sed -n 's/^cut=//p' '$work/rc1.lock') ]] && '$LOCK' due '$work/rel.lock' $((now + 3600)) && ! '$LOCK' due '$work/rel.lock' $((now + 3599))"
-expect 0 "the release verifies against the candidate's files" "$LOCK" verify "$work/rel.lock" "$v"
-expect 1 "a stable lock is not released again" "$LOCK" release "$work/rel.lock" "$now"
+# Which channel a green push feeds (ADR 0383).
+expect 0 "main feeds Edge" bash -c "[[ \$('$LOCK' feed main 0.1.0-alpha.2) == testing ]]"
+expect 0 "release/0.2 at 0.2.0-rc.1 feeds rc" bash -c "[[ \$('$LOCK' feed release/0.2 0.2.0-rc.1) == rc ]]"
+expect 0 "release/0.2 at 0.2.0 feeds rc" bash -c "[[ \$('$LOCK' feed release/0.2 0.2.0) == rc ]]"
+expect 0 "release/0.2 at 0.2.3 feeds rc" bash -c "[[ \$('$LOCK' feed release/0.2 0.2.3) == rc ]]"
+expect 1 "release/0.2 building another line is refused" "$LOCK" feed release/0.2 0.3.0-rc.1
+expect 1 "release/0.2 at 0.20.0 is another line" "$LOCK" feed release/0.2 0.20.0
+expect 1 "a release branch at an alpha is refused" "$LOCK" feed release/0.2 0.2.0-alpha.1
+expect 1 "release/0.2.1 is not a release branch" "$LOCK" feed release/0.2.1 0.2.1
+expect 1 "release/next is not a release branch" "$LOCK" feed release/next 0.2.0
+expect 1 "any other branch feeds nothing" "$LOCK" feed feat/x 0.2.0
+expect 1 "a promote branch feeds nothing" "$LOCK" feed promote/release-0.2.0 0.2.0
+
+# An older line never takes rc from a newer one (ADR 0383): a fix pushed to
+# release/0.2 while rc serves 0.3 is skipped, not stepped back.
+rcdb() { # rcdb DIR VERSION: a database serving simurvan VERSION
+    mkdir -p "$1" && mkpkg "$1" simurvan "$2" && KEEP_SIGS=1 "$ROOT/packaging/make-repo.sh" "$1/r" "$1/simurvan-$2-any.pkg.tar.zst" >/dev/null 2>&1
+}
+rcdb "$work/rc3" 0.3.0rc1.r9.gabc-1
+expect 0 "0.2.1 is behind rc's 0.3.0-rc.1" "$LOCK" behind "$work/rc3/r/simurvan.db.tar.gz" 0.2.1
+expect 1 "0.3.0-rc.1 is not behind its own line" "$LOCK" behind "$work/rc3/r/simurvan.db.tar.gz" 0.3.0-rc.1
+expect 1 "0.3.0-rc.2 is not behind" "$LOCK" behind "$work/rc3/r/simurvan.db.tar.gz" 0.3.0-rc.2
+expect 1 "0.3.0 is not behind 0.3.0-rc.1" "$LOCK" behind "$work/rc3/r/simurvan.db.tar.gz" 0.3.0
+rcdb "$work/rc4" 0.3.0.r12.gdef-1
+expect 0 "0.3.0-rc.2 is behind a final 0.3.0" "$LOCK" behind "$work/rc4/r/simurvan.db.tar.gz" 0.3.0-rc.2
+expect 1 "0.3.1-rc.1 is not behind 0.3.0" "$LOCK" behind "$work/rc4/r/simurvan.db.tar.gz" 0.3.1-rc.1
+expect 1 "an empty channel holds nothing back" "$LOCK" behind "$work/none.db" 0.2.0
+expect 1 "going behind with no working vercmp is refused" env PATH="$work/novercmp:$PATH" "$LOCK" behind "$work/rc3/r/simurvan.db.tar.gz" 0.2.1
+
+# rc takes testing's bytes for every version this checkout builds (ADR
+# 0383): one name and version is one file on every channel.
+rec=$work/recipes
+mkdir -p "$rec/k" "$rec/simurvan" "$rec/old"
+printf 'pkgname=(k k-headers)\npkgver=1\npkgrel=1\n' >"$rec/k/PKGBUILD"
+printf 'pkgname=simurvan\npkgver=0\npkgrel=1\npkgver() { echo 0.2.0rc1.r9.gabc; }\n' >"$rec/simurvan/PKGBUILD"
+printf 'pkgname=old\npkgver=3\npkgrel=1\n' >"$rec/old/PKGBUILD"
+e=$work/edge
+mkdir -p "$e"
+mkpkg "$e" k 1-1
+mkpkg "$e" k-headers 1-1
+mkpkg "$e" old 2-1
+mkpkg "$e" stranger 1-1
+mkpkg "$e" simurvan 0.1.0alpha2.r5.gdef-1
+KEEP_SIGS=1 "$ROOT/packaging/make-repo.sh" "$e/repo" "$e"/*.pkg.tar.zst >/dev/null 2>&1
+srv=$work/srv/testing
+mkdir -p "$srv"
+cp "$e"/*.pkg.tar.zst "$e"/*.pkg.tar.zst.sig "$srv/"
+cp "$e/repo/simurvan.db.tar.gz" "$srv/simurvan.db"
+cp "$e/repo/simurvan.db.tar.gz.sig" "$srv/simurvan.db.sig"
+expect 0 "reuse names the versions this checkout builds, and only those" bash -c "[[ \$('$LOCK' reuse '$srv/simurvan.db' '$rec' | tr '\n' ' ') == 'k-1-1-any.pkg.tar.zst k-headers-1-1-any.pkg.tar.zst ' ]]"
+expect 0 "an empty channel has nothing to reuse" bash -c "[[ -z \$('$LOCK' reuse '$work/none.db' '$rec') ]]"
+built=$work/built
+mkdir -p "$built"
+mkpkg "$built" k 1-1
+mkpkg "$built" simurvan 0.2.0rc1.r9.gabc-1
+rm -f "$built"/*.sig
+"$LOCK" reuse "$srv/simurvan.db" "$rec" >"$work/reuse.list"
+expect 0 "take downloads the files the build chose, with their signatures" env TAKE_URL="file://$work/srv" "$LOCK" take testing "$work/taken" "$built" "$work/reuse.list"
+expect 0 "... the same bytes testing serves" cmp "$e/k-1-1-any.pkg.tar.zst" "$work/taken/k-1-1-any.pkg.tar.zst"
+expect 0 "... and their signatures" cmp "$e/k-headers-1-1-any.pkg.tar.zst.sig" "$work/taken/k-headers-1-1-any.pkg.tar.zst.sig"
+expect 0 "... and this run's build of the same package is dropped" bash -c "[[ ! -e '$built/k-1-1-any.pkg.tar.zst' && -e '$built/simurvan-0.2.0rc1.r9.gabc-1-any.pkg.tar.zst' ]]"
+printf x >>"$srv/k-1-1-any.pkg.tar.zst"
+expect 1 "a taken file that does not match its signature is refused" env TAKE_URL="file://$work/srv" "$LOCK" take testing "$work/taken2" "$built" "$work/reuse.list"
+cp "$e/k-1-1-any.pkg.tar.zst" "$srv/"
+# testing moved on between the build and the publish: the file the build
+# skipped is gone, and the publish stops rather than go without it.
+mv "$srv/k-headers-1-1-any.pkg.tar.zst" "$work/k-headers.moved"
+expect 1 "a chosen file testing no longer has stops the publish" env TAKE_URL="file://$work/srv" "$LOCK" take testing "$work/taken3" "$built" "$work/reuse.list"
+mv "$work/k-headers.moved" "$srv/k-headers-1-1-any.pkg.tar.zst"
 
 # The repository promotion publishes: exactly the locked files, with the
 # signatures testing served.
