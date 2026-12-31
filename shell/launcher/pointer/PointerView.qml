@@ -109,6 +109,7 @@ FocusScope {
             visible: Pointer.loaded && Pointer.touchpad
             icon: "arrow-up"
             title: "Natural scrolling"
+            spoken: "content follows your fingers"
             on: Pointer.naturalScroll
             onFlip: Pointer.setNatural(!Pointer.naturalScroll)
         }
@@ -125,6 +126,7 @@ FocusScope {
             visible: Pointer.loaded
             icon: "mouse"
             title: Pointer.touchpad ? "Mouse scrolls naturally" : "Natural scrolling"
+            spoken: "content follows the wheel"
             on: Pointer.mouseNaturalScroll
             onFlip: Pointer.setMouseNatural(!Pointer.mouseNaturalScroll)
         }

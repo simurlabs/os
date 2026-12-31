@@ -421,6 +421,7 @@ FocusScope {
             visible: root.drawer === ""
             icon: "rotate"
             title: "Repeat"
+            spoken: "when a key is held"
             value: root.rate + " a second"
             valueColor: selected ? Theme.accent : Theme.subtext
             steps: true
@@ -437,6 +438,7 @@ FocusScope {
             visible: root.drawer === ""
             icon: "clock"
             title: "Wait"
+            spoken: "before it repeats"
             value: root.delay + " ms"
             steps: true
             atStart: root.delay <= 150

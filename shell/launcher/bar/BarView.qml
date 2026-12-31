@@ -380,6 +380,7 @@ FocusScope {
                 id: hoursRow
                 icon: "clock"
                 title: "24-hour clock"
+                spoken: Clock.choice.hours === 24 ? "" : "12 hours, AM and PM"
                 on: Clock.choice.hours === 24
                 onFlip: Clock.setChoice({
                     date: Clock.choice.date,
