@@ -105,7 +105,7 @@ ok("By hour ends the trying first", "function toggleByHour() { root.putBack(); A
 # the person moved to.
 ok("a list read again keeps the theme the person moved to", "property string tried: \"\"" in room and "Themes.indexOf(win.tried !== \"\" ? win.tried : win.inUse)" in room
    and "win.tried = Themes.list[row.currentIndex].name;" in room)
-ok("a theme is rendered for the shell once and kept", '["simurvan", "theme", "render", "quickshell", "--theme", name, "--chosen"]' in svc and "w[renderer.name] = d;" in svc and "const d = root.worn[name];" in svc)
+ok("a theme is rendered for the shell once and kept", '["simurvan", "theme", "render", "quickshell", "--theme", name, "--chosen"]' in svc and "w[renderer.name] = { d: d, stamp: renderer.stamp };" in svc and "const r = root.worn[name]; if (r) { root.wear(r.d); return; }" in svc)
 # Greptile on #465 (ADR 0378): a theme tried on wears the Appearance
 # choices, settled as it will be kept, and its render is made again when
 # the accent, Glass, corners or border change; a render made for choices
@@ -119,7 +119,12 @@ ok("a key held down skips the themes between", "renderer.name === root.wanted" i
 ok("the window border chosen rides along while trying", "shape.window_border = now.shape.window_border" in svc)
 
 # Where the themes come from.
-ok("the themes come from `simurvan theme list --json`", '["simurvan", "theme", "list", "--json"]' in svc and "fn theme_list_json()" in main)
+ok("the themes come from `simurvan theme list --json --watch`", '["simurvan", "theme", "list", "--json", "--watch"]' in svc and "pub(crate) fn watch()" in rd("crates/simurvan-cli/src/theme_list.rs"))
+# ADR 0398: a theme folder dropped in is in the room at once: the list is
+# followed (one line of JSON per change), the watcher restarted if it stops.
+ok("the room follows the list, line by line, and restarts its watcher",
+   "running: true" in svc and "SplitParser { onRead: line => root.take(line) }" in svc
+   and "onExited: again.start()" in svc and "lister.running = true; root.wait = Math.min(root.wait * 2, 300000);" in svc)
 ok("no list of themes is written in QML", not re.search(r'id: "(night|porcelain|sunset)"', room + apv + svc))
 ok("every built-in theme has a few words for the room",
    all(re.search(r'^description = "[^"]+"$', rd("themes/" + f + "/colors.toml"), re.M) for f in os.listdir(os.path.join(root, "themes"))))
@@ -142,16 +147,19 @@ ok("docs/THEMES.md shows how to make, check and send a theme",
    and "themes/<name>/colors.toml" in guide and "[seed]" in guide and "BUILTIN" in guide and "THEMES" in guide)
 ok("the CLI starts, finds and checks your own themes", "fn theme_new(" in main and "simurvan_theme::resolve_with(name, theme_spec::strict())" in main and "fn theme_check(only: Option<&str>, how: CheckHow)" in main)
 
-# Greptile on #301: an own theme edited since it was tried is rendered
-# again, never shown in its old colours.
-ok("an own theme's cached colours are dropped when the list is read again", re.search(r'for \(const t of l\) \{ if \(\(t\.own \|\| was\[t\.name\]\) && w\[t\.name\] !== undefined\) \{ delete w\[t\.name\];', svc) is not None)
-# CodeRabbit on #414: a name now stands for one's own theme or the
-# built-in behind it, so a cached render is dropped when the theme under the
-# name was or is one's own, or the name is gone from the list.
-ok("a cached render is dropped when the theme under its name changes", "const was = {};" in svc
-   and "for (const t of root.list) was[t.name] = t.own === true;" in svc
-   and re.search(r'for \(const t of l\) \{ if \(\(t\.own \|\| was\[t\.name\]\) && w\[t\.name\] !== undefined\)', svc) is not None
-   and re.search(r'for \(const n of Object\.keys\(w\)\) \{ if \(!l\.some\(t => t\.name === n\)\)', svc) is not None)
+# Greptile on #301, CodeRabbit on #414, Greptile on #484 and #486: a
+# render is kept with its theme's stamp (a hash of what the theme is made
+# from) and dropped when the list gives the theme another stamp or the
+# name is gone; a render of a theme that changed meanwhile is not kept.
+# The decisions are ThemesLogic.js's, run under node below.
+tl = rd("crates/simurvan-cli/src/theme_list.rs")
+ok("each card carries its theme's stamp", 'c["stamp"] = serde_json::json!(stamp_hash(&now, strict));' in tl)
+ok("the list's renders are kept by ThemesLogic.kept", 'import "ThemesLogic.js" as Logic' in svc
+   and "const k = Logic.kept(root.worn, l); if (k.dropped) root.worn = k.worn; if (Logic.lost(l, root.wanted)) root.putBack(); root.list = l;" in svc)
+ok("a render remembers the stamp it started from", "renderer.stamp = Logic.stampOf(root.list, name); renderer.stale = false;" in svc)
+ok("a render of a theme changed meanwhile is not kept, and is made again",
+   "if (!Logic.current(root.list, renderer.name, renderer.stamp)) { renderer.stale = true; return; }" in svc
+   and "if (Logic.again(root.list, root.wanted, root.worn, renderer.name, renderer.stale)) root.render(root.wanted);" in svc)
 
 # Appearance.
 ok("Appearance no longer chooses the theme, the accent or By hour", "component Swatch" not in apv and "Appearance.set({ by_hour" not in apv and "Appearance.set({ accent" not in apv)
@@ -160,3 +168,54 @@ ok("Appearance opens the Themes room", "onClicked: Ui.themes()" in apv)
 print(f"shell themes: {passed[0]} passed, {len(fails)} failed")
 sys.exit(1 if fails else 0)
 PY
+py=$?
+
+# ThemesLogic.js under node (Greptile on #484 and #486): the cache's
+# decisions as the shell runs them.
+command -v node >/dev/null || { echo "missing: node"; exit 1; }
+node - "$ROOT/shell/services/ThemesLogic.js" <<'JS'
+const fs = require("fs"), vm = require("vm");
+let fails = 0, passed = 0;
+const ok = (name, cond) => { console.log((cond ? "ok   " : "FAIL ") + name); if (cond) passed++; else fails++; };
+let src = "";
+try { src = fs.readFileSync(process.argv[2], "utf8"); } catch (e) { ok("ThemesLogic.js is there", false); }
+const ctx = {};
+vm.createContext(ctx);
+try { vm.runInContext(src.replace(/^\.pragma library\s*$/m, "") + "\nthis.L = { stampOf, kept, current, again, lost };", ctx); }
+catch (e) { ok("ThemesLogic.js loads: " + e, false); }
+const L = ctx.L;
+if (L) {
+    const list = s => [{ name: "night", stamp: "n1" }, { name: "moss", own: true, stamp: s }];
+    const worn = { night: { d: "N", stamp: "n1" }, moss: { d: "M", stamp: "m1" } };
+    let k = L.kept(worn, list("m1"));
+    ok("a list that changed nothing keeps every render", !k.dropped && k.worn.night.d === "N" && k.worn.moss.d === "M");
+    k = L.kept(worn, list("m2"));
+    ok("a theme whose stamp changed (its motion edited) loses its render, the others keep theirs",
+       k.dropped && k.worn.moss === undefined && k.worn.night.d === "N");
+    k = L.kept(worn, [{ name: "night", stamp: "n1" }]);
+    ok("a theme gone from the list loses its render", k.dropped && k.worn.moss === undefined && k.worn.night.d === "N");
+    k = L.kept({ night: { d: "N", stamp: "n1" } }, [{ name: "night", stamp: "n9" }]);
+    ok("theme.strict or a built-in's own copy changing its stamp drops it too", k.dropped && Object.keys(k.worn).length === 0);
+    ok("a render started from the stamp the list still gives is kept", L.current(list("m1"), "moss", "m1"));
+    ok("a render of a theme changed while it rendered is not", !L.current(list("m2"), "moss", "m1"));
+    ok("a render of a theme no longer listed is not", !L.current([{ name: "night", stamp: "n1" }], "moss", "m1"));
+    ok("a render with no stamp to go by is not", !L.current([{ name: "moss" }], "moss", undefined));
+    // Greptile on #484: a theme removed while it rendered is not rendered
+    // again (over and over); one still listed is, when its render was stale.
+    ok("a theme gone from the list is never rendered again", !L.again([{ name: "night", stamp: "n1" }], "moss", {}, "moss", true));
+    ok("a theme still listed whose render was stale is rendered again", L.again(list("m2"), "moss", {}, "moss", true));
+    ok("the theme just rendered is not rendered again", !L.again(list("m1"), "moss", {}, "moss", false));
+    ok("another theme wanted meanwhile is rendered", L.again(list("m1"), "night", {}, "moss", false));
+    ok("a theme with its render kept is not", !L.again(list("m1"), "night", { night: { d: "N", stamp: "n1" } }, "moss", false));
+    ok("nothing wanted, nothing rendered", !L.again(list("m1"), "", {}, "moss", true));
+    // Greptile on #484: the theme being tried, removed meanwhile, ends the
+    // trying (the theme in use is put back), so Enter keeps nothing else.
+    ok("a theme tried and then removed ends the trying", L.lost([{ name: "night", stamp: "n1" }], "moss"));
+    ok("a theme tried and still listed does not", !L.lost(list("m2"), "moss"));
+    ok("nothing tried, nothing ended", !L.lost([], ""));
+}
+console.log(`themes logic: ${passed} passed, ${fails} failed`);
+process.exit(fails ? 1 : 0);
+JS
+js=$?
+exit $(( py || js ))

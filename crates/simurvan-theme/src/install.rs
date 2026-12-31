@@ -1,10 +1,12 @@
 //! What a theme from elsewhere may bring (ADR 0354): data only.
 //!
 //! `simurvan theme install` copies a folder (or a git repository it
-//! fetched) into one's own themes only after every file in it has been
-//! looked at: no symbolic link, nothing executable, nothing that runs
-//! code, only the files a theme is made of, each small. Nothing in it is
-//! ever run. [`import`] reads each file once, through the handle it
+//! fetched) into one's own themes, which is all an install is: the theme
+//! is in the switcher the moment its folder is there (ADR 0398). Every
+//! file is looked at first, and only the files a theme is made of, each
+//! small, are copied; anything else (a symbolic link, a script, notes, a
+//! JPEG preview) is left out and said, never a reason to refuse the
+//! theme. An executable bit is dropped. Nothing in it is ever run. [`import`] reads each file once, through the handle it
 //! checks, and checks the copy again: the copy is what is kept, so a
 //! source changed after the look cannot bring anything else.
 //!
@@ -152,17 +154,40 @@ fn allowed(rel: &Path, named: &[PathBuf]) -> bool {
     }
 }
 
-/// The files of a theme folder to copy, relative, after checking each one
-/// (a `.git` folder is left behind, unread).
+/// What a look at a theme folder found (ADR 0398): the files a theme is
+/// made of, to copy, and every other file left out, with why. A theme is
+/// never refused for what else its folder holds: notes, a JPEG preview,
+/// a script, a link are simply not copied, and said.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Look {
+    /// The files to copy, relative, sorted.
+    pub files: Vec<PathBuf>,
+    /// What is left out, each as "<file>: <why>", in the order found: the
+    /// first [`MAX_SAID`].
+    pub left_out: Vec<String>,
+    /// How many more were left out, counted only (Greptile on #484): a
+    /// folder of thousands of other files never holds a line for each.
+    pub more_left_out: usize,
+}
+
+/// The most files left out a [`Look`] says by name; the rest are counted.
+pub const MAX_SAID: usize = 64;
+
+/// Look at the theme folder `src` (ADR 0354, 0398): each file checked as
+/// a file of a theme (no symbolic link, nothing that runs code, a name a
+/// theme's file has, within its size, a film's body its ending's
+/// container); what passes is to be copied, the rest is left out and
+/// said. A `.git` folder is passed over unread.
 ///
 /// # Errors
-/// The first file that may not come, and why.
-pub fn check_tree(src: &Path) -> Result<Vec<PathBuf>, String> {
-    let mut out = Vec::new();
+/// The folder cannot be read, it holds no theme file, or it holds more
+/// than [`MAX_FILES`] theme files.
+pub fn look(src: &Path) -> Result<Look, String> {
+    let mut out = Look::default();
     let named = named_films(src);
     walk(src, src, &named, &mut out)?;
-    out.sort();
-    if !out.iter().any(|p| {
+    out.files.sort();
+    if !out.files.iter().any(|p| {
         p == Path::new(THEME_FILE) || p == Path::new(MANIFEST_FILE) || p == Path::new(COLORS_FILE)
     }) {
         return Err(format!(
@@ -173,8 +198,36 @@ pub fn check_tree(src: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(out)
 }
 
-fn walk(root: &Path, dir: &Path, named: &[PathBuf], out: &mut Vec<PathBuf>) -> Result<(), String> {
+/// Why a folder with more theme files than a theme may hold is refused.
+fn too_many() -> String {
+    format!("holds more than {MAX_FILES} files")
+}
+
+/// The files of a theme folder, relative, when it holds nothing else: the
+/// strict look a copy is checked again with (and a theme sent to Simurvan
+/// itself). [`look`] is the one an install uses.
+///
+/// # Errors
+/// The first file that is not a theme's, and why.
+pub fn check_tree(src: &Path) -> Result<Vec<PathBuf>, String> {
+    let l = look(src)?;
+    match l.left_out.first() {
+        Some(why) => Err(why.replacen(": ", ": refused: ", 1)),
+        None => Ok(l.files),
+    }
+}
+
+fn walk(root: &Path, dir: &Path, named: &[PathBuf], out: &mut Look) -> Result<(), String> {
     let rd = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let mut leave = |shown: &str, why: String| {
+        if out.left_out.len() < MAX_SAID {
+            out.left_out.push(format!("{shown}: {why}"));
+        } else {
+            out.more_left_out += 1;
+        }
+    };
+    let mut keep = Vec::new();
+    let mut dirs = Vec::new();
     for e in rd {
         let e = e.map_err(|e| format!("{}: {e}", dir.display()))?;
         let p = e.path();
@@ -182,22 +235,24 @@ fn walk(root: &Path, dir: &Path, named: &[PathBuf], out: &mut Vec<PathBuf>) -> R
         let shown = rel.display().to_string();
         let meta = std::fs::symlink_metadata(&p).map_err(|e| format!("{shown}: {e}"))?;
         if meta.file_type().is_symlink() {
-            return Err(format!(
-                "{shown}: refused: a symbolic link; a theme holds its own files"
-            ));
+            leave(
+                &shown,
+                "a symbolic link; a theme holds its own files".to_owned(),
+            );
+            continue;
         }
         if meta.is_dir() {
-            if rel == Path::new(".git") {
-                continue;
+            if rel != Path::new(".git") {
+                dirs.push(p);
             }
-            walk(root, &p, named, out)?;
             continue;
         }
         if rel == Path::new(".gitignore") || rel == Path::new(".gitattributes") {
             continue;
         }
         if !meta.is_file() {
-            return Err(format!("{shown}: refused: not a regular file"));
+            leave(&shown, "not a regular file".to_owned());
+            continue;
         }
         let ext = p
             .extension()
@@ -205,37 +260,72 @@ fn walk(root: &Path, dir: &Path, named: &[PathBuf], out: &mut Vec<PathBuf>) -> R
             .unwrap_or_default()
             .to_ascii_lowercase();
         if RUNS.contains(&ext.as_str()) {
-            return Err(format!(
-                "{shown}: refused: a .{ext} file runs code; a theme carries data only"
-            ));
-        }
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            if meta.permissions().mode() & 0o111 != 0 {
-                return Err(format!(
-                    "{shown}: refused: executable; a theme carries data only"
-                ));
-            }
+            leave(
+                &shown,
+                format!("a .{ext} file runs code; a theme carries data only"),
+            );
+            continue;
         }
         if !allowed(&rel, named) {
-            return Err(format!(
-                "{shown}: refused: not a file a theme is made of ({THEME_FILE}, {MANIFEST_FILE}, {COLORS_FILE}, preview.png, README.md, LICENSE, wallpapers/<n>-<name>.jpg, override/<app file>, intro and loop films (.mp4, .webm, .mkv), backgrounds/intros|loops/<stem> films, a film the manifest names)"
-            ));
+            leave(
+                &shown,
+                format!(
+                    "not a file a theme is made of ({THEME_FILE}, {MANIFEST_FILE}, {COLORS_FILE}, preview.png, README.md, LICENSE, wallpapers/<n>-<name>.jpg, override/<app file>, intro and loop films (.mp4, .webm, .mkv), backgrounds/intros|loops/<stem> films, a film the manifest names)"
+                ),
+            );
+            continue;
         }
+        // A theme's file with the executable bit (a copy from a stick
+        // that marks every file so) is data all the same: it is copied as
+        // 0644 and never run. One that is no theme's file was left out
+        // above.
         let cap = cap_for(&rel, named);
         if meta.len() > cap {
-            return Err(too_big(&shown, meta.len(), cap));
+            leave(&shown, too_big_why(meta.len(), cap));
+            continue;
         }
-        out.push(rel);
-        if out.len() > MAX_FILES {
-            return Err(format!("holds more than {MAX_FILES} files"));
+        if is_film(&rel, named)
+            && let Err(why) = film_head_ok(&p, &rel)
+        {
+            leave(&shown, why);
+            continue;
         }
+        keep.push(rel);
+        // Counted as each is found (Greptile on #484): a folder of a
+        // thousand pictures is refused at the 65th, never read to its end
+        // nor held whole, and before any folder below is looked into.
+        if out.files.len() + keep.len() > MAX_FILES {
+            return Err(too_many());
+        }
+    }
+    out.files.extend(keep);
+    for d in dirs {
+        walk(root, &d, named, out)?;
     }
     Ok(())
 }
 
-/// The refusal of a file over its cap, in bytes and in MiB.
-fn too_big(shown: &str, len: u64, cap: u64) -> String {
+/// A film's first bytes are the container its ending says (read through
+/// a handle that follows no link), as [`copy_checked`] holds the copy to.
+fn film_head_ok(p: &Path, rel: &Path) -> Result<(), String> {
+    use std::io::Read as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let mut head = [0_u8; 8];
+    let n = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(p)
+        .and_then(|mut f| f.read(&mut head))
+        .map_err(|e| e.to_string())?;
+    film_body_ok(rel, &head[..n]).map_err(|why| {
+        // "<rel>: refused: not an MP4 film" said as its reason alone.
+        why.split_once(": refused: ")
+            .map_or(why.clone(), |(_, w)| w.to_owned())
+    })
+}
+
+/// Why a file over its cap is left out, in bytes and in MiB.
+fn too_big_why(len: u64, cap: u64) -> String {
     // In MiB from one MiB up, else in KiB, so a limit is never said as 0
     // (review on #416).
     let limit = if cap >= 1024 * 1024 {
@@ -243,7 +333,12 @@ fn too_big(shown: &str, len: u64, cap: u64) -> String {
     } else {
         format!("{} KiB", cap / 1024)
     };
-    format!("{shown}: refused: {len} bytes, more than the {limit} a file of its kind may weigh")
+    format!("{len} bytes, more than the {limit} a file of its kind may weigh")
+}
+
+/// The refusal of a file over its cap, in bytes and in MiB.
+fn too_big(shown: &str, len: u64, cap: u64) -> String {
+    format!("{shown}: refused: {}", too_big_why(len, cap))
 }
 
 /// The most the file at `rel` may weigh.
@@ -264,29 +359,31 @@ fn cap_for(rel: &Path, named: &[PathBuf]) -> u64 {
 }
 
 /// Copy the theme folder `src` into the empty folder `dest`, data only
-/// (ADR 0354): the files [`check_tree`] allows, each opened without
+/// (ADR 0354, 0398): the files [`look`] keeps, each opened without
 /// following a link and checked again through that handle (a regular
-/// file, not executable, within its size while it is read), written new
-/// as `0644`; then `dest` itself is checked and must hold exactly those
-/// files. On an error `dest` may hold part of the copy; the caller stages
-/// it and throws it away.
+/// file within its size while it is read, a film's body its container),
+/// written new as `0644`, whatever bits it had; then `dest` itself is
+/// checked and must hold exactly those files and nothing else. What
+/// [`look`] left out is not copied and is returned, to be said. On an
+/// error `dest` may hold part of the copy; the caller stages it and
+/// throws it away.
 ///
 /// # Errors
-/// The first file that may not come, and why.
-pub fn import(src: &Path, dest: &Path) -> Result<Vec<PathBuf>, String> {
-    let files = check_tree(src)?;
+/// The folder holds no theme, or a file changed under the copy.
+pub fn import(src: &Path, dest: &Path) -> Result<Look, String> {
+    let l = look(src)?;
     let named = named_films(src);
-    for rel in &files {
+    for rel in &l.files {
         copy_checked(&src.join(rel), &dest.join(rel), rel, cap_for(rel, &named))?;
     }
     let kept = check_tree(dest)?;
-    if kept != files {
+    if kept != l.files {
         return Err(format!(
             "{}: the copy does not hold the files that were checked",
             dest.display()
         ));
     }
-    Ok(files)
+    Ok(l)
 }
 
 /// A path that is simply not there (or under a file, not a folder): no
@@ -412,11 +509,8 @@ fn copy_checked(from: &Path, to: &Path, rel: &Path, cap: u64) -> Result<(), Stri
     if !meta.is_file() {
         return Err(format!("{shown}: refused: not a regular file"));
     }
-    if meta.permissions().mode() & 0o111 != 0 {
-        return Err(format!(
-            "{shown}: refused: executable; a theme carries data only"
-        ));
-    }
+    // An executable bit is dropped: the copy is written 0644 below and
+    // nothing in a theme is ever run (ADR 0398).
     if meta.len() > cap {
         return Err(too_big(&shown.to_string(), meta.len(), cap));
     }
@@ -456,4 +550,73 @@ fn copy_checked(from: &Path, to: &Path, rel: &Path, cap: u64) -> Result<(), Stri
     out.set_permissions(std::fs::Permissions::from_mode(0o644))
         .and_then(|()| out.sync_all())
         .map_err(|e| format!("{shown}: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// Greptile on #484: the theme files are counted as they are found, so
+    /// a folder with more than a theme may hold is refused at the 65th,
+    /// before a folder below it is looked into or held: what the walk
+    /// holds when it stops is never more than [`MAX_FILES`] (before, it
+    /// held all 65 and then looked through the 200 files below).
+    #[test]
+    fn too_many_theme_files_stop_the_walk_at_the_first_over() {
+        let src = tempfile::tempdir().unwrap();
+        let w = src.path().join("wallpapers");
+        std::fs::create_dir_all(w.join("more")).unwrap();
+        std::fs::write(
+            src.path().join(THEME_FILE),
+            "name = \"many\"\n[seed]\nbase = \"#141A17\"\ntext = \"#E6EEE8\"\naccent = \"#7FD1A0\"\n",
+        )
+        .unwrap();
+        for i in 1..=MAX_FILES + 1 {
+            std::fs::write(w.join(format!("{i}-moss.jpg")), b"jpeg").unwrap();
+        }
+        for i in 1..=200 {
+            std::fs::write(w.join(format!("more/{i}-fern.jpg")), b"jpeg").unwrap();
+        }
+        let mut out = Look::default();
+        let got = walk(src.path(), src.path(), &[], &mut out);
+        assert_eq!(got, Err(too_many()));
+        assert!(
+            out.files.len() <= MAX_FILES,
+            "held {} files when it stopped",
+            out.files.len()
+        );
+        assert!(
+            !out.left_out
+                .iter()
+                .any(|l| l.starts_with("wallpapers/more")),
+            "{:?}",
+            out.left_out.first()
+        );
+        assert_eq!(look(src.path()), Err(too_many()));
+    }
+
+    /// Greptile on #484: a folder with a theme and thousands of other
+    /// files holds a line for the first [`MAX_SAID`] left out and only
+    /// counts the rest, so what a look holds is bounded however much else
+    /// the folder holds (before, every one was kept as a line).
+    #[test]
+    fn files_left_out_beyond_the_first_are_counted_not_held() {
+        let src = tempfile::tempdir().unwrap();
+        std::fs::write(
+            src.path().join(THEME_FILE),
+            "name = \"busy\"\n[seed]\nbase = \"#141A17\"\ntext = \"#E6EEE8\"\naccent = \"#7FD1A0\"\n",
+        )
+        .unwrap();
+        let notes = src.path().join("notes");
+        std::fs::create_dir(&notes).unwrap();
+        for i in 0..2000 {
+            std::fs::write(notes.join(format!("{i}.txt")), b"x").unwrap();
+        }
+        let l = look(src.path()).unwrap();
+        assert_eq!(l.files, [PathBuf::from(THEME_FILE)]);
+        assert_eq!(l.left_out.len(), MAX_SAID);
+        assert_eq!(l.left_out.len() + l.more_left_out, 2000);
+    }
 }

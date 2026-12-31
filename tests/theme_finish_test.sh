@@ -314,17 +314,23 @@ if [[ -x $BIN ]]; then
     mkdir -p "$bad"
     sed 's/^name = "night"/name = "bad"/' "$ROOT/themes/night/colors.toml" >"$bad/colors.toml"
     printf '#!/bin/sh\n' >"$bad/intro.mp4"
+    # ADR 0398: a bad film is left out and said; the theme comes without it.
     out=$("$BIN" theme install "$bad" 2>&1)
-    check "a film that is not one is refused: $out" has "$out" "not an MP4"
-    check "and nothing of it is left" test ! -e "$OWN/bad"
+    check "a film that is not one is left out: $out" has "$out" "not an MP4"
+    check "and not copied" test ! -e "$OWN/bad/intro.mp4"
+    "$BIN" theme remove bad >/dev/null 2>&1
     rm -f "$bad/intro.mp4"
     truncate -s $((128 * 1024 * 1024 + 1)) "$bad/loop.webm"
     out=$("$BIN" theme install "$bad" 2>&1)
-    check "a film over its cap is refused in MiB: $out" has "$out" "MiB"
+    check "a film over its cap is left out, said in MiB: $out" has "$out" "MiB"
+    check "and not copied" test ! -e "$OWN/bad/loop.webm"
+    "$BIN" theme remove bad >/dev/null 2>&1
     rm -f "$bad/loop.webm"
     ln -s /etc/passwd "$bad/intro.mp4"
     out=$("$BIN" theme install "$bad" 2>&1)
-    check "a linked film is refused: $out" has "$out" "symbolic link"
+    check "a linked film is left out: $out" has "$out" "symbolic link"
+    check "and not copied" test ! -L "$OWN/bad/intro.mp4"
+    "$BIN" theme remove bad >/dev/null 2>&1
 
     if command -v ffmpeg >/dev/null && command -v ffprobe >/dev/null; then
         out=$("$BIN" theme check "$OWN/films" 2>&1)

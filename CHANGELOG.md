@@ -5,6 +5,15 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (a theme is just a folder; ADR 0398)
+- Drop a folder in `~/.config/simurvan/themes/` and it's in the switcher: copy it in with the file manager or `cp -r` and it shows in the Themes room at once, even while the room is open, with no command to run. Rename the folder and the theme is renamed; delete it and it is gone. A folder still being copied shows once its `theme.toml` is complete. The switcher keeps following the themes folder even when the folder itself is deleted and made again.
+- The folder's name is the theme's name, whatever `name` its file says, so a renamed folder no longer breaks the theme.
+- A change to a theme shows in the Themes room even when it is one you cannot see on its card, such as how fast its background moves; a theme folder linked in from elsewhere is followed too, and turning `theme.strict` on or off changes the list at once.
+- A theme is no longer refused for what else its folder holds: notes, a JPEG preview, scripts or a picture named otherwise are simply not used. `simurvan theme check` says how to name a picture that is not used, and `simurvan theme list` says when a folder's name cannot be a theme's.
+- `simurvan theme install` is a plain copy into your themes folder: it copies the theme's files, leaves out the rest and says what, and never refuses the theme for it. The theme takes its folder's name, as one copied in by hand does (a git repository's own name). Nothing in a theme is ever run.
+- A film a theme names is at most two folders down in its folder (`films/sea/loop.mp4`), so the Themes room always sees it change; `simurvan theme check` says so of a deeper one.
+- What follows your themes folder for the Themes room ends with the desktop shell that started it, so restarting the shell never leaves one behind.
+
 ### Changed (a theme's checks are notices, never a refusal; ADR 0399)
 - A theme of your own that is hard to read in places is worn with those words lifted until they read, even words set to pure black on a dark background (or white on a light one); its background, surfaces and border stay as you made them. A theme that reads is worn exactly as before.
 - `simurvan theme check` says what it notices and no longer fails for it; only a theme that cannot be read at all fails. `simurvan theme check --strict` fails on any notice, for when you want that.

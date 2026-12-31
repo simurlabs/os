@@ -4,7 +4,9 @@ This is the contract for a Simurvan theme (ADR 0381). The code follows
 this page; when the two disagree, the code is wrong. A theme written to
 schema 1 today reads the same on every Simurvan that reads schema 1.
 
-A theme is a folder named for the theme. One file in it, `theme.toml`,
+A theme is a folder named for the theme, in `~/.config/simurvan/themes/`
+(one's own; in the switcher as soon as it is there, ADR 0398) or among
+the built-in ones. One file in it, `theme.toml`,
 says everything about its colours, its shape and its background. Its
 pictures and films sit beside it. Nothing in a theme runs: it is data.
 [THEMES.md](THEMES.md) shows how to make one, try it and send it in.
@@ -29,7 +31,7 @@ unless it says otherwise, and each adds to what is there.
 | Key | Value | When left out |
 |---|---|---|
 | `schema` | `1` | 1 |
-| `name` | required: a lowercase letter, then lowercase letters, digits and dashes, at most 32; the folder's name | (required) |
+| `name` | required: a lowercase letter, then lowercase letters, digits and dashes, at most 32; in a folder, the folder's name is the theme's whatever this says (ADR 0398) | (required) |
 | `display_name` | plain words, at most 32 characters | the name's words with capitals: `forest-night` is "Forest Night" |
 | `description` | plain words, at most 60: what it looks like ("Moss, amber") | none |
 | `author` | plain words, at most 48 | none |

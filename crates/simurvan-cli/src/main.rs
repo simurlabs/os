@@ -63,6 +63,7 @@ mod sys_cmds;
 mod system_panel;
 mod theme_apply;
 mod theme_films;
+mod theme_list;
 mod theme_manifest;
 mod theme_spec;
 mod theme_still;
@@ -1076,6 +1077,11 @@ enum ThemeCmd {
         /// As JSON, for the Themes room.
         #[arg(long)]
         json: bool,
+        /// With --json: the list again, one line each time a theme folder
+        /// of your own comes, goes, is renamed or changes (ADR 0398); the
+        /// Themes room reads it, so a folder dropped in is there at once.
+        #[arg(long, requires = "json")]
+        watch: bool,
     },
     /// Check themes for contrast (WCAG AA, ADR 0381): every one, or the one
     /// named. Each pair below 4.5:1 is said with the app it is drawn in,
@@ -1246,9 +1252,11 @@ enum ConfigCmd {
 
 fn theme(t: ThemeCmd) -> ExitCode {
     match t {
-        ThemeCmd::List { json } => {
-            if json {
-                theme_list_json()
+        ThemeCmd::List { json, watch } => {
+            if watch {
+                theme_list::watch()
+            } else if json {
+                theme_list::once()
             } else {
                 theme_list()
             }
@@ -1934,78 +1942,18 @@ fn theme_list() -> ExitCode {
             None => {}
         }
     }
+    if let Some(d) = simurvan_theme::own_dir() {
+        for n in simurvan_theme::misnamed_in(&d) {
+            eprintln!(
+                "hint: {n}/ is not used: a theme folder's name is a lowercase letter, then lowercase letters, digits or dashes (at most 32), such as forest-night"
+            );
+        }
+    }
     ExitCode::SUCCESS
 }
 
-/// The themes as the Themes room reads them (ADR 0251): in the room's
-/// order, each with its name, words, dark or light, picture (a full path,
-/// or null) and the colours its card is drawn in.
-fn theme_list_json() -> ExitCode {
-    let mut out = Vec::new();
-    for name in appearance_panel::THEMES {
-        let r = match resolve(name) {
-            Some(Ok(r)) => r,
-            Some(Err(e)) => {
-                eprintln!("error: theme {name} is broken: {e}");
-                return ExitCode::from(EXIT_FAILED);
-            }
-            None => continue,
-        };
-        if let Some(why) = &r.own_error {
-            eprintln!("warning: your {name} is not used, the built-in one is:\n{why}");
-        }
-        let mut card = theme_card(&r.theme);
-        card["over_builtin"] = serde_json::json!(r.over_builtin);
-        card["fallback"] = serde_json::json!(r.own_error);
-        card["notice"] = serde_json::json!(r.notice);
-        out.push(card);
-    }
-    // Then the person's own (ADR 0252), after the built-in ones; one that
-    // does not read is said and left out, so the room never offers a theme
-    // that cannot be kept. One that fails its checks is offered with its
-    // notice (ADR 0381), unless system.toml's `theme.strict` is on.
-    let strict = theme_spec::strict();
-    for name in own_theme_names()
-        .into_iter()
-        .filter(|n| !simurvan_theme::is_builtin(n))
-    {
-        match simurvan_theme::own_dir().and_then(|d| simurvan_theme::own_in(&d, &name)) {
-            Some(Ok(t)) => {
-                let issues = t.check();
-                if issues.is_empty() || !strict {
-                    let notice = (!issues.is_empty()).then(|| {
-                        simurvan_theme::readability::notice(&t)
-                            .unwrap_or_else(|| issues[0].message.clone())
-                    });
-                    let mut card = theme_card(&t);
-                    card["over_builtin"] = serde_json::json!(false);
-                    card["fallback"] = serde_json::Value::Null;
-                    card["notice"] = serde_json::json!(notice);
-                    out.push(card);
-                } else {
-                    for i in issues {
-                        eprintln!("warning: {}", i.message);
-                    }
-                }
-            }
-            Some(Err(e)) => eprintln!("warning: {e}"),
-            None => {}
-        }
-    }
-    match serde_json::to_string(&out) {
-        Ok(text) => match emit(&format!("{text}\n")) {
-            Ok(()) => ExitCode::SUCCESS,
-            Err(code) => code,
-        },
-        Err(e) => {
-            eprintln!("error: {e}");
-            ExitCode::from(EXIT_FAILED)
-        }
-    }
-}
-
 /// One theme as the Themes room draws its card.
-fn theme_card(t: &simurvan_theme::Theme) -> serde_json::Value {
+pub(crate) fn theme_card(t: &simurvan_theme::Theme) -> serde_json::Value {
     let c = &t.colors;
     let hex = |x: simurvan_theme::Rgb| format!("#{}", x.hex());
     serde_json::json!({
@@ -2091,6 +2039,12 @@ fn theme_check(only: Option<&str>, how: CheckHow) -> ExitCode {
             }
         };
         let name = t.name.clone();
+        // What the folder holds that the theme does not use (ADR 0398).
+        if let Some(dir) = t.dir.as_deref().filter(|d| d.is_dir()) {
+            for h in simurvan_theme::passed_over(dir) {
+                eprintln!("hint: {name}: {h}");
+            }
+        }
         // Every pair below 4.5:1, where it is drawn and its nearest fix
         // (ADR 0381); seeds that do nothing, on stderr.
         let (said, passes) = theme_spec::said(&t);

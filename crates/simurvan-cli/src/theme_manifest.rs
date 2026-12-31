@@ -224,6 +224,41 @@ pub fn new_grown(
     }
 }
 
+/// The name a theme is installed under: its folder's, as for a folder
+/// copied in by hand (ADR 0398; for a git URL, the repository's, `.git`
+/// left off). A folder named as no theme can be (`Forest Night`) falls
+/// back to the name its theme file gives, and says so.
+fn install_name(source: &str, src: &Path) -> Result<String, String> {
+    let folder = if fetches(source) {
+        source
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .map(|n| n.strip_suffix(".git").unwrap_or(n).to_owned())
+    } else {
+        std::fs::canonicalize(src)
+            .ok()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+    };
+    if let Some(n) = folder.as_deref().filter(|n| simurvan_theme::own_name_ok(n)) {
+        return Ok(n.to_owned());
+    }
+    let named = name_in(src)?;
+    if !simurvan_theme::own_name_ok(&named) {
+        return Err(format!("`{named}` cannot be a theme's name"));
+    }
+    eprintln!(
+        "note: {} cannot be a theme's name (a lowercase letter, then lowercase letters, digits or dashes); installed as {named}, the name its theme file gives",
+        folder.unwrap_or_default()
+    );
+    Ok(named)
+}
+
+/// Whether `source` is a git URL to fetch rather than a folder.
+fn fetches(source: &str) -> bool {
+    source.starts_with("https://") || source.starts_with("file://")
+}
+
 /// The name a theme folder gives itself, read before anything is copied.
 fn name_in(src: &Path) -> Result<String, String> {
     let spec_file = src.join(THEME_FILE);
@@ -309,7 +344,7 @@ impl Drop for Staging {
 /// The folder to install from: `source` itself, or a git repository
 /// cloned (shallow, no prompts) into `staging`.
 fn fetched(source: &str, staging: &Path) -> Result<PathBuf, ExitCode> {
-    if source.starts_with("https://") || source.starts_with("file://") {
+    if fetches(source) {
         let into = staging.join("fetched");
         let ok = Command::new("git")
             .args([
@@ -363,28 +398,33 @@ pub fn install(source: &str) -> ExitCode {
     if !std::fs::symlink_metadata(&src).is_ok_and(|m| m.is_dir()) {
         return fail(EXIT_USAGE, format!("{source} is not a theme folder"));
     }
-    // A first look, to name the theme and refuse early; the copy below is
-    // checked again as it is made.
-    if let Err(why) = data::check_tree(&src) {
-        return fail(EXIT_FAILED, why);
+    // A first look, to name the theme; the copy below is checked again
+    // as it is made. What is no theme's file is left out and said, never
+    // a reason to refuse the theme (ADR 0398).
+    match data::look(&src) {
+        Ok(l) => {
+            for why in &l.left_out {
+                eprintln!("note: left out {why}");
+            }
+            if l.more_left_out > 0 {
+                eprintln!("note: and {} more files left out", l.more_left_out);
+            }
+        }
+        Err(why) => return fail(EXIT_FAILED, why),
     }
-    let name = match name_in(&src) {
+    // Named by its folder, as a folder copied in by hand is (ADR 0398).
+    let name = match install_name(source, &src) {
         Ok(n) => n,
         Err(why) => return fail(EXIT_FAILED, why),
     };
-    if !simurvan_theme::own_name_ok(&name) {
-        return fail(EXIT_FAILED, format!("`{name}` cannot be a theme's name"));
-    }
     // Copied through checked handles and checked again (data::import),
     // then checked as the theme it will be, inside `place`: a theme that
     // does not pass leaves nothing behind. The copy, not the source, is
     // what is judged and kept (CodeRabbit on #414).
     let copied = place(&dir, &name, &|folder| {
-        data::import(&src, folder)?;
+        data::import(&src, folder).map(|_| ())?;
+        // The copy's folder is `name`, so it is that theme (ADR 0398).
         let t = Theme::from_folder(folder).map_err(|e| e.to_string())?;
-        if t.name != name {
-            return Err(format!("the copy names itself {}, not {name}", t.name));
-        }
         // One that does not read everywhere is installed and said, and
         // worn with its notice (ADR 0381); refused when system.toml's
         // `theme.strict` is on.
@@ -411,7 +451,7 @@ pub fn install(source: &str) -> ExitCode {
         ""
     };
     match emit(&format!(
-        "installed {name} in {}{over}; wear it with `simurvan theme set {name}`\n",
+        "installed {name} in {}{over}; it is in the Themes room now (SUPER+SHIFT+T), or wear it with `simurvan theme set {name}`\n",
         target.display()
     )) {
         Ok(()) => ExitCode::SUCCESS,

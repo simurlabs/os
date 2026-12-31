@@ -41,6 +41,10 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg"]
 # repositories write them, zstd as repo-add can; both pure Rust.
 flate2 = "1"
 ruzstd = "0.9.1"
+# The Themes room's list follows ~/.config/simurvan/themes with inotify
+# (ADR 0398), and ends with the shell that started it (a pidfd, polled):
+# the workspace's rustix, as install-core takes it: no new crate.
+rustix = { workspace = true, features = ["std", "fs", "event", "process"] }
 
 [dev-dependencies]
 tempfile.workspace = true
