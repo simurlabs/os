@@ -1086,7 +1086,9 @@ enum ThemeCmd {
     /// Check themes for contrast (WCAG AA, ADR 0381): every one, or the one
     /// named. Each pair below 4.5:1 is said with the app it is drawn in,
     /// its ratio and the nearest fix in lightness only; body text at 7:1
-    /// earns "high readability".
+    /// earns "high readability". What it finds is a notice, never a
+    /// refusal (ADR 0399): such a theme is still worn, lifted where it
+    /// does not read. Only a theme that cannot be read at all fails.
     Check {
         /// A theme's name, or a theme file's path; without it, every theme.
         theme: Option<String>,
@@ -1096,6 +1098,13 @@ enum ThemeCmd {
         /// With --fix: print the fixed theme.toml, write nothing.
         #[arg(long, requires = "fix")]
         dry_run: bool,
+        /// Fail (exit 1) on any notice too: for a theme's author or a
+        /// pull request that adds a theme.
+        #[arg(long)]
+        strict: bool,
+        /// Also say the hints: seeds that change nothing.
+        #[arg(long, short)]
+        verbose: bool,
     },
     /// Write a theme's colors.toml or theme.json again as theme.toml
     /// (ADR 0381), beside it; written only once every app's file is proven
@@ -1260,10 +1269,15 @@ fn theme(t: ThemeCmd) -> ExitCode {
             theme,
             fix,
             dry_run,
-        } => match theme.as_deref() {
-            Some(t) if fix => theme_spec::fix(t, dry_run, &|p| theme_check(Some(p))),
-            theme => theme_check(theme),
-        },
+            strict,
+            verbose,
+        } => {
+            let how = CheckHow { strict, verbose };
+            match theme.as_deref() {
+                Some(t) if fix => theme_spec::fix(t, dry_run, &|p| theme_check(Some(p), how)),
+                theme => theme_check(theme, how),
+            }
+        }
         ThemeCmd::Migrate { theme, dry_run } => theme_spec::migrate(&theme, dry_run),
         ThemeCmd::Still {
             theme,
@@ -1974,10 +1988,22 @@ pub(crate) fn theme_card(t: &simurvan_theme::Theme) -> serde_json::Value {
     })
 }
 
+/// How `theme check` reports (ADR 0399).
+#[derive(Debug, Clone, Copy, Default)]
+struct CheckHow {
+    /// A notice fails the check too (exit 1).
+    strict: bool,
+    /// Hints are said as well (seeds that change nothing).
+    verbose: bool,
+}
+
 /// Check every theme, built-in and the person's own, or the one named (a
-/// name, or a theme file's path: ADR 0252).
-fn theme_check(only: Option<&str>) -> ExitCode {
+/// name, or a theme file's path: ADR 0252). What it finds is said as a
+/// notice (ADR 0399): the exit is 1 only for a theme that cannot be read,
+/// or, with `strict`, for any notice.
+fn theme_check(only: Option<&str>, how: CheckHow) -> ExitCode {
     let mut failed = false;
+    let mut noticed = false;
     let ffmpeg = std::cell::OnceCell::new();
     let names = match only {
         Some(n) => vec![n.to_owned()],
@@ -2030,7 +2056,7 @@ fn theme_check(only: Option<&str>) -> ExitCode {
         // Every pair below 4.5:1, where it is drawn and its nearest fix
         // (ADR 0381); seeds that do nothing, on stderr.
         let (said, passes) = theme_spec::said(&t);
-        theme_spec::warnings(&t);
+        theme_spec::warnings(&t, how.verbose);
         let badge = theme_spec::badge(&t);
         // A theme with films: proven gapless when ffmpeg is here, said to
         // be skipped when it is not, never ok unchecked (ADR 0357).
@@ -2042,10 +2068,10 @@ fn theme_check(only: Option<&str>) -> ExitCode {
             // Colours pass, films unchecked: said so, never `ok`.
             format!("{name}: colours ok{badge}\n")
         } else if passes {
-            failed = true;
+            noticed = true;
             String::new()
         } else {
-            failed = true;
+            noticed = true;
             said
         };
         if let Some(f) = films {
@@ -2056,7 +2082,13 @@ fn theme_check(only: Option<&str>) -> ExitCode {
             return code;
         }
     }
-    if failed {
+    if noticed && !how.strict {
+        // Worn all the same, lifted where it does not read (ADR 0399).
+        eprintln!(
+            "note: a theme with notices is still worn; Simurvan lifts what does not read (`--fix` writes it into the theme, `--strict` fails on notices)"
+        );
+    }
+    if failed || (noticed && how.strict) {
         ExitCode::from(EXIT_FAILED)
     } else {
         ExitCode::SUCCESS
@@ -2816,6 +2848,26 @@ fn with_theme_lock(f: impl FnOnce() -> ExitCode) -> ExitCode {
     f()
 }
 
+/// `t` as it is worn: dressed with `choice` and settled after it
+/// (ADR 0378), what still does not read said, never hidden; without a
+/// choice, lifted where it does not read (ADR 0399).
+fn worn_as(
+    t: simurvan_theme::Theme,
+    choice: Option<&appearance_panel::Choice>,
+) -> simurvan_theme::Theme {
+    if let Some(c) = choice {
+        let t = appearance_panel::dress(t, c);
+        for i in t.check() {
+            eprintln!("warning: with your Appearance choices, {}", i.message);
+        }
+        t
+    } else {
+        let mut t = t;
+        t.lift_unreadable();
+        t
+    }
+}
+
 /// Apply `name`, dressed with `choice`. The caller holds the lock
 /// ([`hold_theme_apply`]).
 fn theme_apply_named(
@@ -2825,18 +2877,7 @@ fn theme_apply_named(
 ) -> ExitCode {
     let name = name.to_owned();
     let t = match load_theme(&name) {
-        Ok(t) => match choice {
-            Some(c) => {
-                let t = appearance_panel::dress(t, c);
-                // Settled after the choices (ADR 0378); what still does
-                // not read is said, never hidden.
-                for i in t.check() {
-                    eprintln!("warning: with your Appearance choices, {}", i.message);
-                }
-                t
-            }
-            None => t,
-        },
+        Ok(t) => worn_as(t, choice),
         Err(code) => return code,
     };
     let reduced = reduced_motion();

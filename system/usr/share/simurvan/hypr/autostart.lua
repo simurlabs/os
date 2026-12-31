@@ -55,7 +55,7 @@ hl.on("hyprland.start", function()
     hl.exec_cmd("systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE; "
         .. "systemctl --user reset-failed simurvan-hypridle.service; "
         .. "systemctl --user restart simurvan-hypridle.service")
-    hl.exec_cmd(simurvan.client .. "qs -p /usr/share/simurvan/shell")
+    hl.exec_cmd(simurvan.client .. "--shell qs -p /usr/share/simurvan/shell")
     hl.exec_cmd("/usr/share/simurvan/bin/shell-watch")
     if not after_cover then helpers() end
 end)

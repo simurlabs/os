@@ -36,7 +36,7 @@ pub fn note(name: &str, fallback: Option<&str>, notice: Option<&str>) {
         eprintln!("warning: your theme {name} is not used, the built-in {name} is:\n{why}");
     } else if let Some(n) = notice {
         eprintln!(
-            "warning: {n}; your theme is worn as you wrote it (`simurvan theme check {name}` says every pair, `--fix` mends them)"
+            "note: {n}; your theme is worn, with what does not read lifted until it does (`simurvan theme check {name}` says every pair, `--fix` writes the fixes into it)"
         );
     }
     let Some(path) = state_file() else {
@@ -61,8 +61,10 @@ pub fn note(name: &str, fallback: Option<&str>, notice: Option<&str>) {
                 "notice": n,
                 "check": format!("simurvan theme check {name}"),
             }),
-            "Theme hard to read in places".to_owned(),
-            format!("{n}. simurvan theme check --fix {name} mends it."),
+            "Theme lifted to read".to_owned(),
+            format!(
+                "{n}. It is worn lifted where it did not read; simurvan theme check --fix {name} writes that into it."
+            ),
         ),
         (None, None) => {
             let about_it = before

@@ -245,7 +245,9 @@ pub fn failing(t: &Theme) -> Vec<Failing> {
             f.places.push((p.app, p.what));
             continue;
         }
-        let fix = fix_for(fg_slot, bg_slot, p.fg, p.bg).filter(|x| fixed_reads(t, &p, *x));
+        let key = (p.app.clone(), p.what.clone());
+        let fix = fix_for(fg_slot, bg_slot, p.fg, p.bg)
+            .and_then(|x| verified(t, x, std::slice::from_ref(&key)));
         out.push(Failing {
             fg: p.fg,
             bg: p.bg,
@@ -261,17 +263,74 @@ pub fn failing(t: &Theme) -> Vec<Failing> {
     out
 }
 
-/// Whether `fix` makes `p` read as it is drawn: under Glass a window's
-/// words are see-through too (ADR 0378), which the lightness search on
-/// the opaque pair alone does not see. A fix that does not is not said.
-fn fixed_reads(t: &Theme, p: &Pair, fix: Fix) -> bool {
-    let mut q = p.clone();
-    if q.fg == fix.from {
-        q.fg = fix.to;
-    } else {
-        q.bg = fix.to;
+/// Whether some pair is below the bar: [`failing`] without the fixes.
+pub fn any_failing(t: &Theme) -> bool {
+    pairs(t).iter().any(|p| p.contrast(t) < MIN_TEXT_CONTRAST)
+}
+
+/// `t` with `slot` set to `v`, every colour drawn from it drawn again
+/// (a pair's ground may be a mix of its own words, such as Neovim's
+/// `DiffDelete`: danger on a soft fill of danger).
+fn with_slot(t: &Theme, slot: Slot, v: Rgb) -> Theme {
+    let mut u = t.clone();
+    match slot {
+        Slot::Role(r) => {
+            if let Some(i) = ROLES.iter().position(|x| *x == r) {
+                *crate::roles_mut(&mut u.colors)[i] = v;
+            }
+        }
+        Slot::Ansi(i) => {
+            if let Some(a) = u.terminal.ansi.get_mut(i) {
+                *a = v;
+            }
+        }
     }
-    q.contrast(t) >= MIN_TEXT_CONTRAST
+    u
+}
+
+/// Whether every pair named by `keys` (app, what) reads in `t` as it is
+/// drawn, Glass included (ADR 0378).
+fn keys_read(t: &Theme, keys: &[(String, String)]) -> bool {
+    let ps = pairs(t);
+    keys.iter().all(|(app, what)| {
+        ps.iter()
+            .filter(|p| p.app == *app && p.what == *what)
+            .all(|p| p.contrast(t) >= MIN_TEXT_CONTRAST)
+    })
+}
+
+/// `fix`, proven on the theme as it would be drawn with it (ADR 0399):
+/// the pairs named by `keys` read once the colour is changed and every
+/// colour drawn from it is drawn again. The lightness search reads the
+/// pair as it was, so where the ground is drawn from the words (Neovim's
+/// `DiffDelete`, a soft fill of danger under danger) the colour it found
+/// still failed (#FF8298 at 4.43:1); then the search goes on, on the
+/// theme as drawn, to the nearest lightness that does read. `None` when
+/// none does.
+fn verified(t: &Theme, fix: Fix, keys: &[(String, String)]) -> Option<Fix> {
+    if keys_read(&with_slot(t, fix.slot, fix.to), keys) {
+        return Some(fix);
+    }
+    let start = seed::to_oklch(fix.from);
+    let mut best: Option<(f64, Rgb)> = None;
+    for lighter in [true, false] {
+        let mut c = start;
+        for _ in 0..200 {
+            c.l = (c.l + if lighter { 0.005 } else { -0.005 }).clamp(0.0, 1.0);
+            let rgb = seed::from_oklch(c);
+            if keys_read(&with_slot(t, fix.slot, rgb), keys) {
+                let d = (c.l - start.l).abs();
+                if best.is_none_or(|(b, _)| d < b) {
+                    best = Some((d, rgb));
+                }
+                break;
+            }
+            if c.l <= 0.0 || c.l >= 1.0 {
+                break;
+            }
+        }
+    }
+    best.map(|(_, to)| Fix { to, ..fix })
 }
 
 fn is_ground(s: Slot) -> bool {
@@ -309,7 +368,9 @@ pub fn nearest(from: Rgb, others: &[Rgb]) -> Option<Rgb> {
 /// The fixes `simurvan theme check --fix` writes: one per colour, each the
 /// nearest that reads on everything it failed on.
 pub fn fixes(t: &Theme) -> Vec<Fix> {
-    let mut want: Vec<(Slot, Rgb, Vec<Rgb>)> = Vec::new();
+    // (slot, colour now, grounds it failed on, where it was drawn)
+    type Want = (Slot, Rgb, Vec<Rgb>, Vec<(String, String)>);
+    let mut want: Vec<Want> = Vec::new();
     for f in failing(t) {
         let Some(fix) = f.fix else { continue };
         let other = if Some(fix.slot) == f.fg_slot && fix.from == f.fg {
@@ -318,18 +379,22 @@ pub fn fixes(t: &Theme) -> Vec<Fix> {
             f.fg
         };
         match want.iter_mut().find(|w| w.0 == fix.slot) {
-            Some(w) => w.2.push(other),
-            None => want.push((fix.slot, fix.from, vec![other])),
+            Some(w) => {
+                w.2.push(other);
+                w.3.extend(f.places.iter().cloned());
+            }
+            None => want.push((fix.slot, fix.from, vec![other], f.places.clone())),
         }
     }
     want.into_iter()
-        .filter_map(|(slot, from, others)| {
-            nearest(from, &others)
-                .or_else(|| {
-                    // Not one colour for every ground: the worst one's.
-                    others.first().and_then(|o| nearest(from, &[*o]))
-                })
-                .map(|to| Fix { slot, from, to })
+        .filter_map(|(slot, from, others, keys)| {
+            let to = nearest(from, &others).or_else(|| {
+                // Not one colour for every ground: the worst one's.
+                others.first().and_then(|o| nearest(from, &[*o]))
+            })?;
+            // Proven on the theme as drawn with it (ADR 0399); else the
+            // plain answer stays, and the next round of --fix goes on.
+            Some(verified(t, Fix { slot, from, to }, &keys).unwrap_or(Fix { slot, from, to }))
         })
         .filter(|f| f.from != f.to)
         .collect()
@@ -396,4 +461,140 @@ pub fn seed_warnings(t: &Theme) -> Vec<String> {
         ));
     }
     out
+}
+
+#[cfg(test)]
+mod derived_ground_tests {
+    #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
+    use super::*;
+
+    /// Sibling review, 2026-12-31 (ADR 0399): Neovim's `DiffDelete` draws
+    /// danger on a soft fill of danger (danger over surface at 22 %, 14 %
+    /// on a light theme). The fix said for it kept that fill as it was,
+    /// so the colour it gave still failed once drawn (#FF8298 at 4.43:1).
+    /// Every fix said is proven on the theme as drawn with it.
+    #[test]
+    fn a_fix_for_words_on_their_own_fill_reads_once_drawn() {
+        let mut t = crate::builtin("night").unwrap().unwrap();
+        // A danger that fails on its own soft fill.
+        t.colors.danger = "#C0505A".parse().unwrap();
+        let failing = failing(&t);
+        let delete = failing
+            .iter()
+            .find(|f| f.places.iter().any(|p| p.1.contains("DiffDelete")))
+            .expect("DiffDelete fails with a dim danger");
+        // What the search on the pair as it was gives (the fix said before
+        // ADR 0399) does not read once the fill is drawn from it.
+        let plain =
+            fix_for(delete.fg_slot, delete.bg_slot, delete.fg, delete.bg).expect("a plain fix");
+        let drawn = with_slot(&t, plain.slot, plain.to);
+        assert!(
+            pairs(&drawn)
+                .iter()
+                .filter(|p| p.what.contains("DiffDelete"))
+                .any(|p| p.contrast(&drawn) < MIN_TEXT_CONTRAST),
+            "the plain fix {} reads: the case no longer shows the bug",
+            plain.to
+        );
+        let fix = delete.fix.expect("a fix is said");
+        assert_ne!(fix.to, plain.to);
+        let after = with_slot(&t, fix.slot, fix.to);
+        let ps = pairs(&after);
+        for (app, what) in &delete.places {
+            for p in ps.iter().filter(|p| p.app == *app && p.what == *what) {
+                assert!(
+                    p.contrast(&after) >= MIN_TEXT_CONTRAST,
+                    "{app} {what}: {} -> {} is {:.2}:1",
+                    fix.from,
+                    fix.to,
+                    p.contrast(&after)
+                );
+            }
+        }
+        // And --fix's writes read too, wherever danger was failing.
+        let mut fixed = t.clone();
+        for f in fixes(&t) {
+            fixed = with_slot(&fixed, f.slot, f.to);
+        }
+        assert!(
+            !failing_names(&fixed)
+                .iter()
+                .any(|w| w.contains("DiffDelete")),
+            "{:?}",
+            failing_names(&fixed)
+        );
+    }
+
+    fn failing_names(t: &Theme) -> Vec<String> {
+        pairs(t)
+            .into_iter()
+            .filter(|p| p.contrast(t) < MIN_TEXT_CONTRAST)
+            .map(|p| format!("{} {}", p.app, p.what))
+            .collect()
+    }
+
+    /// ADR 0399: a theme whose words do not read is worn lifted until
+    /// they do; one that reads is worn exactly as it is.
+    #[test]
+    fn a_theme_that_does_not_read_is_worn_lifted() {
+        for (name, _) in crate::BUILTIN {
+            let t = crate::builtin(name).unwrap().unwrap();
+            let mut u = t.clone();
+            assert!(!u.lift_unreadable(), "{name} moved");
+            assert_eq!(u.colors, t.colors, "{name}");
+        }
+        let mut t = crate::builtin("night").unwrap().unwrap();
+        t.colors.muted = "#4A524D".parse().unwrap();
+        assert!(any_failing(&t));
+        assert!(t.lift_unreadable());
+        assert!(!any_failing(&t), "{:?}", failing_names(&t));
+        assert_eq!(t.colors.base, "#14171D".parse().unwrap());
+        assert_ne!(t.colors.muted, "#4A524D".parse().unwrap());
+    }
+
+    /// Greptile on #483: words darker than a dark ground cannot be
+    /// darkened to read (black is as dark as it goes), so they are turned
+    /// and lightened until they read; and words lighter than a light
+    /// ground are darkened. Before, Night with black hints was worn with
+    /// them black, though it said they were lifted.
+    #[test]
+    fn words_at_the_end_of_their_way_are_turned_until_they_read() {
+        for (name, muted) in [("night", "#000000"), ("porcelain", "#FFFFFF")] {
+            let mut t = crate::builtin(name).unwrap().unwrap();
+            let base = t.colors.base;
+            t.colors.muted = muted.parse().unwrap();
+            assert!(any_failing(&t), "{name}");
+            assert!(t.lift_unreadable(), "{name}");
+            assert!(!any_failing(&t), "{name}: {:?}", failing_names(&t));
+            assert_eq!(t.colors.base, base, "{name}: the base never moves");
+        }
+    }
+
+    /// Greptile on #483: a fill under words that no colour of the words
+    /// can read on as well as on the surfaces (Night's selection made
+    /// white: light words fail it, dark words fail the raised surface)
+    /// moves itself; before, the words were stepped back and forth and
+    /// the selection stayed unreadable.
+    #[test]
+    fn a_fill_moves_when_its_words_cannot_read_on_both() {
+        for (name, soft) in [("night", "#FFFFFF"), ("porcelain", "#000000")] {
+            let mut t = crate::builtin(name).unwrap().unwrap();
+            let base = t.colors.base;
+            let raised = t.colors.raised;
+            t.colors.accent_soft = soft.parse().unwrap();
+            assert!(any_failing(&t), "{name}");
+            assert!(t.lift_unreadable(), "{name}");
+            assert!(!any_failing(&t), "{name}: {:?}", failing_names(&t));
+            assert_ne!(
+                t.colors.accent_soft,
+                soft.parse().unwrap(),
+                "{name}: the fill moved"
+            );
+            assert_eq!(
+                (t.colors.base, t.colors.raised),
+                (base, raised),
+                "{name}: the surfaces never move"
+            );
+        }
+    }
 }

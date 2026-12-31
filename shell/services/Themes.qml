@@ -142,6 +142,7 @@ Singleton {
     // `theme.strict`), or the name is gone, and rendered again when tried
     // next (ADR 0252, 0354; Greptile on #484). A theme that did not change
     // keeps its render, so a theme copied in never costs the others one.
+    // A theme being tried that is gone ends the trying first (Logic.lost).
     function take(text) {
         try {
             const l = JSON.parse(text);
@@ -150,6 +151,8 @@ Singleton {
             const k = Logic.kept(root.worn, l);
             if (k.dropped)
                 root.worn = k.worn;
+            if (Logic.lost(l, root.wanted))
+                root.putBack();
             root.list = l;
         } catch (e) {
             console.warn("simurvan: themes: the list is not valid JSON:", e);

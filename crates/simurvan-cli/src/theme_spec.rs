@@ -87,11 +87,14 @@ pub fn badge(t: &Theme) -> &'static str {
     }
 }
 
-/// Said on stderr: seeds that do nothing (TH-6, TH-10), and that a file
-/// from before is read as it is.
-pub fn warnings(t: &Theme) {
-    for w in readability::seed_warnings(t) {
-        eprintln!("warning: {w}");
+/// Said on stderr: that a file from before is read as it is; with
+/// `verbose`, seeds that do nothing (TH-6, TH-10) as hints. A seed that
+/// changes nothing is harmless, so it is no warning (ADR 0399).
+pub fn warnings(t: &Theme, verbose: bool) {
+    if verbose {
+        for w in readability::seed_warnings(t) {
+            eprintln!("hint: {w}");
+        }
     }
     if t.spec.is_none() && t.dir.is_some() {
         let file = t.source.as_deref().and_then(Path::file_name).map_or_else(

@@ -20,8 +20,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 /// How deep a theme folder is looked into, for its files and its watches:
-/// `<name>/`, `<name>/wallpapers/`, `<name>/backgrounds/loops/`.
-const DEPTH: usize = 3;
+/// as deep as a theme may name a film ([`simurvan_theme::manifest::FOLDER_DEPTH`]).
+const DEPTH: usize = simurvan_theme::manifest::FOLDER_DEPTH;
 
 /// What a theme folder holds now: each file's and folder's path, size,
 /// time of change of its data (mtime) and of itself (ctime: a chmod, a
@@ -347,12 +347,78 @@ fn watch_above(fd: &rustix::fd::OwnedFd, path: &Path) -> Result<Option<i32>, rus
     }
 }
 
+/// The watches for one round of [`watch`], on an inotify of their own:
+/// the folders above the themes folder and system.toml ([`watch_above`];
+/// their watches returned) and the themes to [`DEPTH`] ([`watch_tree`]).
+/// Made anew each round, so a folder no longer among the themes (a linked
+/// theme whose link was removed, a folder moved away) is no longer
+/// watched once the round before is dropped, and watches never pile up
+/// (Greptile on #484).
+fn rewatch(
+    dir: &Path,
+    config: Option<&Path>,
+) -> Result<(rustix::fd::OwnedFd, Option<i32>, Option<i32>), rustix::io::Errno> {
+    use rustix::fs::inotify::{self, CreateFlags};
+    let fd = inotify::init(CreateFlags::CLOEXEC)?;
+    let above = watch_above(&fd, dir)?;
+    let above_config = match config {
+        Some(c) => watch_above(&fd, c)?,
+        None => None,
+    };
+    watch_tree(&fd, dir, DEPTH + 1)?;
+    Ok((fd, above, above_config))
+}
+
+/// Sleeps until the themes have something to read (`true`) or the shell
+/// that started the watcher is gone (`false`). A line is written only on
+/// a change, so with nothing changing a write never says the reader left;
+/// the shell's own end does: a pidfd that reads once it exits. Without a
+/// pidfd (a kernel before 5.3) the parent is looked at once a minute.
+fn wake(
+    themes: &rustix::fd::OwnedFd,
+    shell: Option<&rustix::fd::OwnedFd>,
+    parent: u32,
+) -> Result<bool, rustix::io::Errno> {
+    use rustix::event::{PollFd, PollFlags, poll};
+    loop {
+        if std::os::unix::process::parent_id() != parent {
+            return Ok(false);
+        }
+        let mut fds = vec![PollFd::new(themes, PollFlags::IN)];
+        if let Some(s) = shell {
+            fds.push(PollFd::new(s, PollFlags::IN));
+        }
+        match poll(&mut fds, if shell.is_some() { -1 } else { 60_000 }) {
+            Ok(_) | Err(rustix::io::Errno::INTR) => {}
+            Err(e) => return Err(e),
+        }
+        if fds.get(1).is_some_and(|f| !f.revents().is_empty()) {
+            return Ok(false);
+        }
+        if fds.first().is_some_and(|f| !f.revents().is_empty()) {
+            return Ok(true);
+        }
+    }
+}
+
 /// `simurvan theme list --json --watch` (ADR 0398): the list, then the
 /// list again each time it changes, one line of JSON each, until the
-/// reader goes away. Started by the shell with the session; it sleeps in
-/// the kernel between changes.
+/// reader goes away or the shell that started it ends. Started by the
+/// shell with the session; it sleeps in the kernel between changes.
 pub(crate) fn watch() -> ExitCode {
-    use rustix::fs::inotify::{self, CreateFlags, ReadFlags};
+    use rustix::fs::inotify;
+    // The shell that started us. When it ends (exits, restarts, is
+    // killed) the watcher ends with it, written to or not: before, one
+    // left over slept on its folders for good (CI's shell_live_test.sh
+    // waited on it until its time ran out).
+    let parent = std::os::unix::process::parent_id();
+    let shell = i32::try_from(parent)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+        .and_then(|p| rustix::process::pidfd_open(p, rustix::process::PidfdFlags::empty()).ok());
+    if std::os::unix::process::parent_id() != parent {
+        return ExitCode::SUCCESS;
+    }
     let Some(dir) = simurvan_theme::own_dir() else {
         return fail("no HOME or XDG_CONFIG_HOME to keep your themes in");
     };
@@ -360,10 +426,6 @@ pub(crate) fn watch() -> ExitCode {
     if let Err(e) = std::fs::create_dir_all(&dir) {
         return fail(format!("{}: {e}", dir.display()));
     }
-    let fd = match inotify::init(CreateFlags::CLOEXEC) {
-        Ok(fd) => fd,
-        Err(e) => return fail(format!("cannot watch {}: {e}", dir.display())),
-    };
     let own_name = dir.file_name().map(std::ffi::OsStr::as_encoded_bytes);
     let config = simurvan_config::default_path();
     let config_name = config
@@ -376,18 +438,8 @@ pub(crate) fn watch() -> ExitCode {
     loop {
         // Watched before the list is read, so nothing that changes while
         // it is read is missed: new folders (a theme copied in, its
-        // wallpapers/) and the themes folder made again after it went; a
-        // watched folder that went is dropped by the kernel.
-        let watched = (|| {
-            let above = watch_above(&fd, &dir)?;
-            let above_config = match config.as_deref() {
-                Some(c) => watch_above(&fd, c)?,
-                None => None,
-            };
-            watch_tree(&fd, &dir, DEPTH + 1)?;
-            Ok::<_, rustix::io::Errno>((above, above_config))
-        })();
-        let (above, above_config) = match watched {
+        // wallpapers/) and the themes folder made again after it went.
+        let (fd, above, above_config) = match rewatch(&dir, config.as_deref()) {
             Ok(w) => w,
             // Ended, so the shell starts it again later (ADR 0398).
             Err(e) => {
@@ -419,24 +471,23 @@ pub(crate) fn watch() -> ExitCode {
         // and system.toml's count (not other settings written beside).
         let mut changed = false;
         while !changed {
+            match wake(&fd, shell.as_ref(), parent) {
+                Ok(true) => {}
+                Ok(false) => return ExitCode::SUCCESS,
+                Err(e) => return fail(format!("watching {}: {e}", dir.display())),
+            }
             let mut reader = inotify::Reader::new(&fd, &mut buf);
             loop {
-                let (wd, flags, name_counts) = match reader.next() {
+                let (wd, name_counts) = match reader.next() {
                     Ok(ev) => {
                         let name = ev.file_name().map(std::ffi::CStr::to_bytes);
                         let name_counts = (name.is_some() && name == own_name)
                             || (name.is_some() && name == config_name);
-                        (ev.wd(), ev.events(), name_counts)
+                        (ev.wd(), name_counts)
                     }
                     Err(rustix::io::Errno::INTR) => continue,
                     Err(e) => return fail(format!("watching {}: {e}", dir.display())),
                 };
-                if flags.contains(ReadFlags::MOVE_SELF) {
-                    // A folder moved: its watch would follow it wherever
-                    // it went; it is watched again where it is now, if
-                    // that is among the themes.
-                    let _ = inotify::remove_watch(&fd, wd);
-                }
                 let is_above = Some(wd) == above || Some(wd) == above_config;
                 changed |= !is_above || name_counts;
                 if reader.is_buffer_empty() {
@@ -472,6 +523,68 @@ mod tests {
         assert_eq!(
             watch_above(&not_a_watcher, &themes),
             Err(rustix::io::Errno::INVAL)
+        );
+    }
+
+    /// Greptile on #484: every film a theme may name is in its stamp and
+    /// in a watched folder, so editing it renders the theme again. Before,
+    /// a film four parts deep (`films/season/day/loop.mp4`) was taken but
+    /// neither stamped nor watched, and the room kept the old render.
+    #[test]
+    fn every_film_a_theme_may_name_is_stamped_and_watched() {
+        use rustix::fs::inotify::{CreateFlags, Reader, init};
+        for parts in 1..=DEPTH + 2 {
+            let rel = (1..parts)
+                .map(|i| format!("d{i}"))
+                .chain(["loop.mp4".to_owned()])
+                .collect::<Vec<_>>()
+                .join("/");
+            if !simurvan_theme::manifest::video_path_ok(&rel) {
+                continue;
+            }
+            let home = tempfile::tempdir().unwrap();
+            let themes = home.path().join("themes");
+            let film = themes.join("moss").join(&rel);
+            std::fs::create_dir_all(film.parent().unwrap()).unwrap();
+            std::fs::write(&film, "a").unwrap();
+            let fd = init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK).unwrap();
+            watch_tree(&fd, &themes, DEPTH + 1).unwrap();
+            let before = stamp(&themes.join("moss"));
+            std::fs::write(&film, "ab").unwrap();
+            assert_ne!(stamp(&themes.join("moss")), before, "{rel} is stamped");
+            let mut buf = vec![std::mem::MaybeUninit::<u8>::uninit(); 4096];
+            assert!(
+                Reader::new(&fd, &mut buf).next().is_ok(),
+                "{rel} is watched"
+            );
+        }
+    }
+
+    /// Greptile on #484: a theme folder linked in and then unlinked is no
+    /// longer watched in the next round, so editing it wakes nothing and
+    /// watches never pile up. Before, every round added to one inotify
+    /// and nothing took the target's watches away.
+    #[test]
+    fn a_theme_unlinked_is_no_longer_watched() {
+        let home = tempfile::tempdir().unwrap();
+        let themes = home.path().join("themes");
+        let kept = home.path().join("elsewhere/moss");
+        std::fs::create_dir_all(&themes).unwrap();
+        std::fs::create_dir_all(&kept).unwrap();
+        std::os::unix::fs::symlink(&kept, themes.join("moss")).unwrap();
+        let first = rewatch(&themes, None).unwrap();
+        std::fs::remove_file(themes.join("moss")).unwrap();
+        let (fd, _, _) = rewatch(&themes, None).unwrap();
+        drop(first);
+        rustix::io::ioctl_fionbio(&fd, true).unwrap();
+        std::fs::write(kept.join("theme.toml"), "name = \"moss\"\n").unwrap();
+        let mut buf = vec![std::mem::MaybeUninit::<u8>::uninit(); 4096];
+        let woke = rustix::fs::inotify::Reader::new(&fd, &mut buf)
+            .next()
+            .is_ok();
+        assert!(
+            !woke,
+            "an edit in a theme no longer linked woke the watcher"
         );
     }
 

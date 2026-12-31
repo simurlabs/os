@@ -371,3 +371,61 @@ fn a_theme_made_readable_again_comes_into_the_list() {
     let after = w.until_cards(|c| stamp_of(c, "moss") != stamp_of(&first, "moss"));
     assert!(card(&after, "moss").is_some());
 }
+
+/// Whether process `pid` has ended (gone, or a zombie no one reaped yet).
+fn ended(pid: u32) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).map_or(true, |s| {
+        s.rsplit_once(") ")
+            .is_some_and(|(_, rest)| rest.starts_with('Z') || rest.starts_with('X'))
+    })
+}
+
+/// CI on #484: the shell killed or restarted while nothing in the themes
+/// changed left its watcher behind, asleep on the folders for good (a line
+/// is written only on a change, so no write ever failed to say the reader
+/// left); under strace, `shell_live_test.sh` waited on it until its time
+/// ran out. The watcher now ends with the process that started it.
+#[test]
+fn the_watcher_ends_with_the_shell_that_started_it() {
+    let home = tempfile::tempdir().unwrap();
+    // A shell standing for the real one: it starts the watcher, says its
+    // number, and stays until it is killed.
+    let mut shell = Command::new("sh")
+        .args([
+            "-c",
+            "\"$0\" theme list --json --watch >/dev/null 2>&1 & echo $!; exec sleep 600",
+            env!("CARGO_BIN_EXE_simurvan"),
+        ])
+        .env("HOME", home.path())
+        .env("XDG_CONFIG_HOME", home.path().join(".config"))
+        .env("XDG_STATE_HOME", home.path().join(".local/state"))
+        .env_remove("WAYLAND_DISPLAY")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("run sh");
+    let mut line = String::new();
+    BufReader::new(shell.stdout.take().expect("stdout"))
+        .read_line(&mut line)
+        .expect("the watcher's number");
+    let watcher: u32 = line.trim().parse().expect("a number");
+    // Up and asleep on the themes folder it made.
+    let start = Instant::now();
+    while !home.path().join(".config/simurvan/themes").is_dir() {
+        assert!(start.elapsed() < BOUND, "the watcher never started");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!ended(watcher), "the watcher stays while the shell does");
+    shell.kill().unwrap();
+    shell.wait().unwrap();
+    let start = Instant::now();
+    while !ended(watcher) && start.elapsed() < BOUND {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let left = !ended(watcher);
+    if left {
+        let _ = Command::new("kill").arg(watcher.to_string()).status();
+    }
+    assert!(!left, "the watcher ended with the shell that started it");
+}

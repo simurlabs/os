@@ -98,8 +98,15 @@ pub enum Background {
 /// The endings a theme's film may have (ADR 0355).
 pub const VIDEO_EXTENSIONS: [&str; 3] = ["mp4", "webm", "mkv"];
 
+/// How deep a theme's folder is looked into, for its files and its
+/// watches (ADR 0398): `<name>/`, `<name>/wallpapers/`,
+/// `<name>/backgrounds/loops/`. A film is named at most this deep, so
+/// every file a theme wears is seen when it changes (Greptile on #484).
+pub const FOLDER_DEPTH: usize = 3;
+
 /// A film path a manifest may name: relative, inside the theme's folder
-/// (no `..`, no leading `/`), plain parts, one of [`VIDEO_EXTENSIONS`].
+/// (no `..`, no leading `/`), plain parts, at most [`FOLDER_DEPTH`] of
+/// them, one of [`VIDEO_EXTENSIONS`].
 pub fn video_path_ok(p: &str) -> bool {
     let Some((_, ext)) = p.rsplit_once('.') else {
         return false;
@@ -107,6 +114,7 @@ pub fn video_path_ok(p: &str) -> bool {
     VIDEO_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str())
         && !p.starts_with('/')
         && p.len() <= 200
+        && p.split('/').count() <= FOLDER_DEPTH
         && p.split('/').all(|part| {
             !part.is_empty()
                 && part != "."
@@ -555,7 +563,9 @@ fn read_video(r: &mut Reader, o: &Map<String, Value>) -> Option<Background> {
             r.err(
                 &format!("background.{key}"),
                 format!(
-                    "must be a file inside the theme's folder ending in .{}, such as {key}.mp4",
+                    "must be a file inside the theme's folder, at most {} folders down, \
+                     ending in .{}, such as {key}.mp4",
+                    FOLDER_DEPTH - 1,
                     VIDEO_EXTENSIONS.join(", .")
                 ),
             );

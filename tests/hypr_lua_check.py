@@ -685,7 +685,8 @@ def main():
 
         # 4. ADR 0076: the shell first; the helpers once the cover has gone
         # (or after its limit), once; at once outside such a session.
-        shell = "/usr/share/simurvan/bin/client-env qs -p /usr/share/simurvan/shell"
+        # ADR 0397: with the shell's own settings (client-env --shell).
+        shell = "/usr/share/simurvan/bin/client-env --shell qs -p /usr/share/simurvan/shell"
         watch = "/usr/share/simurvan/bin/shell-watch"
         # ADR 0132 (audit UI-3): hypridle, the user service, before the
         # shell and never behind the cover.

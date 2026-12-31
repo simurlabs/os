@@ -155,6 +155,36 @@ check "systemd's user manager imports the set" has systemctl "--user import-envi
 check "with its values" has systemctl-env LIBGL_ALWAYS_SOFTWARE=1
 check "D-Bus activation gets it" has dbus "LIBGL_ALWAYS_SOFTWARE=1 QT_QUICK_BACKEND=software GSK_RENDERER=cairo"
 
+# ADR 0397: the shell's own settings, for --shell only.
+SHELL_MALLOC=narenas:2,tcache_max:4096,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0,thp:never
+fresh
+E client-env --shell printenv-all
+check "the shell: two arenas, a second's decay, small caches, no huge pages" has child-env "MALLOC_CONF=$SHELL_MALLOC"
+check "the shell: no file watcher" has child-env QS_DISABLE_FILE_WATCHER=1
+check "the shell: no reload popup" has child-env QS_NO_RELOAD_POPUP=1
+check "the shell: and the machine's set too" has child-env LIBGL_ALWAYS_SOFTWARE=1
+fresh
+E MALLOC_CONF=narenas:8 client-env --shell printenv-all
+check "the shell: a MALLOC_CONF already set wins" has child-env MALLOC_CONF=narenas:8
+fresh
+E MALLOC_CONF= client-env --shell printenv-all
+check "the shell: even an empty one" has child-env MALLOC_CONF=
+fresh
+printf 'MALLOC_CONF=narenas:4\n' >"$work/client.env"
+E client-env --shell printenv-all
+check "the shell: a MALLOC_CONF in the machine's file wins" has child-env MALLOC_CONF=narenas:4
+rm -f -- "$work/client.env"
+fresh
+E client-env printenv-all
+check "an app: none of the shell's settings" bash -c '! grep -qE "^(MALLOC_CONF|QS_DISABLE_FILE_WATCHER|QS_NO_RELOAD_POPUP)=" "$1"' _ "$work/child-env"
+E client-env --shell >/dev/null 2>&1
+check "--shell with no command is a usage error" test $? -eq 2
+check "the allocator line is the one the apps' start takes off (defaults.rs)" \
+    grep -qF "\"$SHELL_MALLOC\";" "$ROOT/crates/simurvan-cli/src/defaults.rs"
+check "client-env holds the same line" grep -qx "SHELL_MALLOC_CONF=$SHELL_MALLOC" "$B/client-env"
+check "the shell watch starts it with --shell" grep -qF '"$CLIENT_ENV" --shell qs -p "$SHELL_DIR"' "$B/shell-watch"
+check "simurvan restart shell starts it with --shell" grep -qF 'detach(CLIENT_ENV, &["--shell", "qs", "-p", SHELL_DIR])' "$ROOT/crates/simurvan-cli/src/system_panel.rs"
+
 printf '# mine\nQT_QUICK_BACKEND=rhi\nnot a line\nMY_VAR=a=b\n' >"$work/client.env"
 check "the admin's file, read as written" test "$(E client-env --print | tr '\n' ' ')" = "QT_QUICK_BACKEND=rhi MY_VAR=a=b "
 check "forced software wins over it, one line per name" \
@@ -323,7 +353,7 @@ W DRAWS_IN_SOFTWARE=1
 check "no island: drew nothing, then drew in software (exit 0)" test $? -eq 0
 check "the journal names the GPU" has journal 'simurvan-shell-watch: the desktop shell drew nothing (GPU: virtio-pci 0x1af4:0x1050); restarting it with software rendering'
 check "the running shell was stopped (that one only)" grep -qx -- "-u $(id -u) -x -f qs -p /usr/share/simurvan/shell" "$work/pkill"
-check "started again through client-env, output to the journal" has restarted "systemd-cat -t simurvan-shell -- $bin/client-env qs -p /usr/share/simurvan/shell"
+check "started again through client-env, output to the journal" has restarted "systemd-cat -t simurvan-shell -- $bin/client-env --shell qs -p /usr/share/simurvan/shell"
 check "in software" has qs-env LIBGL_ALWAYS_SOFTWARE=1
 check "marked as a watchdog's verdict for the shell's Power page (ADR 0243)" has qs-env SIMURVAN_CLIENT_FORCED=1
 check "... and for hypridle, through systemd's user manager" has systemctl-env SIMURVAN_CLIENT_FORCED=1
@@ -424,7 +454,7 @@ count() { [[ -e $work/$1 ]] && wc -l <"$work/$1" || echo 0; }
 up 1
 SW
 check "RX-UI-11: a shell that stops is started again (exit 0 when the session ends)" test $? -eq 0
-check "... once, through client-env, output to the journal" bash -c '[[ $(cat "$1/starts") == "qs -p /usr/share/simurvan/shell" ]] && grep -qx "systemd-cat -t simurvan-shell -- $2/client-env qs -p /usr/share/simurvan/shell" "$1/restarted"' _ "$work" "$bin"
+check "... once, through client-env, output to the journal" bash -c '[[ $(cat "$1/starts") == "qs -p /usr/share/simurvan/shell" ]] && grep -qx "systemd-cat -t simurvan-shell -- $2/client-env --shell qs -p /usr/share/simurvan/shell" "$1/restarted"' _ "$work" "$bin"
 check "... after 1 s, and says so" bash -c '[[ $(grep -vxE "7|3|0\.5" "$1/sleeps") == 1 ]] && grep -qxF "simurvan-shell-watch: the desktop shell stopped; starting it again in 1 s" "$1/journal"' _ "$work"
 check "... with the login's handoff marked done (no second cover)" test -e "$work/run/simurvan-handoff-done"
 check "... and no notification" test ! -e "$work/notified"

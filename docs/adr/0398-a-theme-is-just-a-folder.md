@@ -45,11 +45,23 @@ What stood in the way:
    `theme.strict` decides which themes are offered. Other settings
    written beside them wake nothing. A theme folder kept elsewhere and
    linked in is followed through its link, as it is read through it
-   (three deep, which ends a link that loops).
+   (three deep, which ends a link that loops). A film a theme names is
+   at most that deep (`manifest::FOLDER_DEPTH`, one constant for the
+   validator, the stamp and the watches), so editing any film it wears
+   renders it again (Greptile on #484).
+   The watches are made anew, on an inotify of their own, each time the
+   list is read again, so a theme folder unlinked or moved away is no
+   longer watched and watches never pile up (Greptile on #484). A theme
+   being tried in the Themes room that is removed ends the trying: the
+   theme in use is put back, so Enter never keeps another card's theme.
    A watch the kernel refuses for any reason but the folder going (the
    limit of folders one may watch reached) ends the watcher, so the
    shell starts it again later rather than it sleeping on folders it
-   does not watch.
+   does not watch. The watcher also ends with the shell that started it
+   (a pidfd of its parent, polled with the inotify): it writes only on a
+   change, so a write alone never says the shell left, and one left
+   behind slept on the folders for good (CI on #484, where
+   `shell_live_test.sh` waited on it under strace).
 3. **A copy in progress shows once it reads.** Every change in the
    folder (a file closed after writing, created, moved, removed) makes
    the list again, and a theme is offered only once its theme file
