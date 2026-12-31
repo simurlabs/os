@@ -19,7 +19,8 @@ reloads its files by itself (ADR 0351).
 desktop shell with the machine's client environment plus:
 
 - `MALLOC_CONF=narenas:2,tcache_max:4096,background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0,thp:never`,
-  unless a `MALLOC_CONF` is already set (even empty), which wins;
+  unless a `MALLOC_CONF` is already set (even empty), in the environment
+  or in the machine's `/etc/simurvan/client.env`, which wins;
 - `QS_DISABLE_FILE_WATCHER=1`, `QS_NO_RELOAD_POPUP=1`.
 
 Every start of the shell uses it: Hyprland's autostart, the shell watch

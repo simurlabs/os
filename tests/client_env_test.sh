@@ -170,6 +170,11 @@ fresh
 E MALLOC_CONF= client-env --shell printenv-all
 check "the shell: even an empty one" has child-env MALLOC_CONF=
 fresh
+printf 'MALLOC_CONF=narenas:4\n' >"$work/client.env"
+E client-env --shell printenv-all
+check "the shell: a MALLOC_CONF in the machine's file wins" has child-env MALLOC_CONF=narenas:4
+rm -f -- "$work/client.env"
+fresh
 E client-env printenv-all
 check "an app: none of the shell's settings" bash -c '! grep -qE "^(MALLOC_CONF|QS_DISABLE_FILE_WATCHER|QS_NO_RELOAD_POPUP)=" "$1"' _ "$work/child-env"
 E client-env --shell >/dev/null 2>&1
