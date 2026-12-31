@@ -1940,3 +1940,52 @@ fn an_appearance_change_that_cannot_hold_the_lock_changes_nothing() {
     assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
     assert!(t.path().join(".config/simurvan/appearance.json").is_file());
 }
+
+/// ADR 0398, fast paths: a switch to a theme with a picture does not wait
+/// for the lock screen's still; it is made just after, in a process of
+/// its own, and the lock screen's file names it once it is there (before,
+/// the file kept naming the picture until the next apply).
+#[test]
+fn a_switch_never_waits_for_the_still_and_the_lock_screen_names_it_once_made() {
+    let home = tempfile::tempdir().unwrap();
+    let h = home.path();
+    let big = h.join(".config/simurvan/themes/big");
+    std::fs::create_dir_all(big.join("wallpapers")).unwrap();
+    std::fs::write(
+        big.join("theme.toml"),
+        "name = \"big\"\n\n[seed]\nbase   = \"#141A17\"\ntext   = \"#E6EEE8\"\naccent = \"#7FD1A0\"\n",
+    )
+    .unwrap();
+    image::RgbImage::from_pixel(640, 360, image::Rgb([20, 40, 30]))
+        .save_with_format(big.join("wallpapers/1-big.jpg"), image::ImageFormat::Jpeg)
+        .unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_simurvan"))
+        .args(["theme", "set", "big"])
+        .env("HOME", h)
+        .env("XDG_CONFIG_HOME", h.join(".config"))
+        .env("XDG_STATE_HOME", h.join(".local/state"))
+        .env("XDG_DATA_HOME", h.join(".local/share"))
+        .env("XDG_CACHE_HOME", h.join(".cache"))
+        .env_remove("WAYLAND_DISPLAY")
+        .env_remove("XDG_RUNTIME_DIR")
+        .output()
+        .unwrap();
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let lock = h.join(".config/hypr/simurvan-hyprlock-theme.conf");
+    let still = h.join(".local/state/simurvan/still.png");
+    let line = format!("$simurvan_wallpaper = {}\n", still.display());
+    let start = std::time::Instant::now();
+    loop {
+        let text = std::fs::read_to_string(&lock).unwrap();
+        if text.contains(&line) {
+            break;
+        }
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(20),
+            "the lock screen never named the still:\n{text}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let png = std::fs::read(&still).unwrap();
+    assert!(png.starts_with(b"\x89PNG"), "a whole PNG");
+}

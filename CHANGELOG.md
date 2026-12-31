@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (theme switches never wait for a picture; ADR 0398)
+- Switching to a theme with a large picture is as fast as switching to any other: the lock screen's copy of the picture is made just after the switch, in the background, instead of before it (a 4K picture had held the switch for a moment), and the lock screen uses it as soon as it is made.
+- A theme's film no longer flashes black as it starts: its picture stays until the film's first frame is ready.
+
 ### Changed (a theme is just a folder; ADR 0398)
 - Drop a folder in `~/.config/simurvan/themes/` and it's in the switcher: copy it in with the file manager or `cp -r` and it shows in the Themes room at once, even while the room is open, with no command to run. Rename the folder and the theme is renamed; delete it and it is gone. A folder still being copied shows once its `theme.toml` is complete. The switcher keeps following the themes folder even when the folder itself is deleted and made again.
 - The folder's name is the theme's name, whatever `name` its file says, so a renamed folder no longer breaks the theme.

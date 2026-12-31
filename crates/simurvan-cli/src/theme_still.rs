@@ -318,6 +318,21 @@ fn png_of(source: &Source, bytes: Option<&[u8]>) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
+/// Whether making `t`'s still now would decode a picture (ADR 0398, fast paths): the
+/// cheap look finds a picture, and the still kept is not one made from it.
+/// A cached frame of the shell's is kept byte for byte and the colour is a
+/// small PNG, so only a picture costs time (a 3840x2160 JPEG decoded and
+/// written again as PNG: seconds in a debug build, a large part of a
+/// second in a release one). Read only, without the lock: a wrong guess
+/// costs one still made inline or one look that finds it made.
+pub(crate) fn would_decode(t: &Theme, cache: Option<&Path>, state: &Path) -> bool {
+    let (quick, _) = choose_as(t, cache, false);
+    matches!(quick, Source::Picture(_))
+        && !(std::fs::read_to_string(state.join(STAMP))
+            .is_ok_and(|s| stamp_holds(&s, &t.name, t.colors.base, &quick))
+            && png_size(&state.join(STILL)).is_some())
+}
+
 /// What [`refresh`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Made {
@@ -722,6 +737,41 @@ mod tests {
         assert!(matches!(made.source, Source::Picture(_)), "{made:?}");
         let img = whole_png(&made.path, None).unwrap();
         assert_eq!((img.width(), img.height()), (40, 20));
+    }
+
+    /// ADR 0398, fast paths: only a picture not yet made into the still is decoding
+    /// work, put off the way to the theme; the colour, or a still made
+    /// from the same picture, is not; a picture changed since is again.
+    #[test]
+    fn only_a_picture_not_yet_made_is_put_off() {
+        let own = tempfile::tempdir().unwrap();
+        let src = own.path().join("calm");
+        let night = simurvan_theme::BUILTIN
+            .iter()
+            .find(|(n, _)| *n == "night")
+            .unwrap()
+            .1
+            .replace("name = \"night\"", "name = \"calm\"");
+        std::fs::create_dir_all(src.join("wallpapers")).unwrap();
+        std::fs::write(src.join("colors.toml"), night).unwrap();
+        let pic = src.join("wallpapers/1-calm.jpg");
+        image::RgbImage::from_pixel(40, 20, image::Rgb([200, 10, 10]))
+            .save_with_format(&pic, image::ImageFormat::Jpeg)
+            .unwrap();
+        let t = Theme::from_folder(&src).unwrap();
+        let state = tempfile::tempdir().unwrap();
+        assert!(would_decode(&t, None, state.path()), "a picture, no still");
+        refresh(&t, None, state.path(), &atomic).unwrap();
+        assert!(!would_decode(&t, None, state.path()), "made from it");
+        // The same picture written again later is a change.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        image::RgbImage::from_pixel(40, 20, image::Rgb([10, 200, 10]))
+            .save_with_format(&pic, image::ImageFormat::Jpeg)
+            .unwrap();
+        assert!(would_decode(&t, None, state.path()), "changed since");
+        // No picture: the colour, which costs nothing.
+        let colour = theme("night");
+        assert!(!would_decode(&colour, None, state.path()));
     }
 
     /// Always a whole PNG, written through a rename; asked again with

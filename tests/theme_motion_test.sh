@@ -243,6 +243,9 @@ check "QtMultimedia only through a Loader" bash -c '! grep -q "import QtMultimed
 # Greptile on #415: a new film clears an earlier failure and keeps a pause.
 check "a new film clears the failure" grep -q 'function reset()' "$FILM"
 check "  ... called when intro or loop change" bash -c 'grep -q "onIntroChanged: root.reset()" "$1" && grep -q "onLoopChanged: root.reset()" "$1"' _ "$FILM"
+# ADR 0398, fast paths: shown from its first decoded frame, never from "playing" (a
+# black flash over the still); the frame watch is off once it is there.
+check "a film is shown from its first frame" bash -c 'grep -q "target: out.videoSink" "$1" && grep -q "enabled: !root.started" "$1" && grep -q "function onVideoFrameChanged()" "$1" && ! grep -q "PlayingState" "$1"' _ "$FILM"
 check "  ... and plays only when not paused" grep -q 'if (!root.paused)' "$FILM"
 # Greptile on #415: the still is drawn by its own shader, never by moving
 # the live one, and the cache is tried again until it is saved.

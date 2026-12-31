@@ -14,6 +14,11 @@ Item {
     property string loop: ""
     property bool paused: false
     // Playing (or paused on a frame it has drawn), never failed or ended.
+    // `started` is the first frame the sink was given, not the player's
+    // state (ADR 0398, fast paths): between "playing" and a decoded frame the output
+    // is empty, and the layer over the picture would show it, a black
+    // flash on every film start. Until the frame is there the picture
+    // under it, the film's still, is what is seen.
     readonly property bool playing: !failed && started && !ended
     property bool failed: false
     // An intro with no loop that has played to its end.
@@ -55,8 +60,6 @@ Item {
                 root.ended = true;
             }
         }
-        onPlaybackStateChanged: if (playbackState === MediaPlayer.PlayingState)
-            root.started = true
         onErrorOccurred: (error, errorString) => {
             console.warn("simurvan: the theme's film did not play; the still stays:", errorString);
             root.failed = true;
@@ -68,5 +71,14 @@ Item {
         id: out
         anchors.fill: parent
         fillMode: VideoOutput.PreserveAspectCrop
+    }
+    // The first frame, once per film: then the connection is off, so the
+    // frames after it cost no call into the script.
+    Connections {
+        target: out.videoSink
+        enabled: !root.started
+        function onVideoFrameChanged() {
+            root.started = true;
+        }
     }
 }
