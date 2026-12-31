@@ -5,6 +5,8 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (ADR 0386)
+- The wallpaper motion bench no longer calls a half invalid when the machine's clock is adjusted while it runs: it only counts a screen report that was really written again.
 ### Fixed (ADR 0385)
 - The full install test no longer fails for a change when a newer change was published while it ran: each new change replaces the run before it, so the newest change is always tested in full.
 
