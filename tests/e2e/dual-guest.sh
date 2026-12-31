@@ -226,6 +226,22 @@ stage1() {
         fail "the boot screen held the passphrase prompt" "$agents"
     fi
     systemd-analyze 2>&1 | head -n 1 >>"$STATE/log"
+    # ADR 0390: the package's memory, swap and network settings took on
+    # the installed machine: zswap off, zram as large as the RAM at top
+    # priority, BBR; the boot's swap.target chain is logged beside the
+    # boot time.
+    local zsw cc zline ramkb zkb
+    zsw=$(cat /sys/module/zswap/parameters/enabled 2>&1)
+    cc=$(sysctl -n net.ipv4.tcp_congestion_control 2>&1)
+    zline=$(swapon --show=NAME,SIZE,PRIO --bytes --noheadings 2>&1 | awk '$1 == "/dev/zram0"')
+    ramkb=$(awk '$1 == "MemTotal:" {print $2}' /proc/meminfo)
+    zkb=$(($(awk '{print $2}' <<<"${zline:-x 0}") / 1024))
+    systemd-analyze critical-chain swap.target 2>&1 | head -n 6 >>"$STATE/log"
+    if [[ $zsw == N && $cc == bbr && $(awk '{print $3}' <<<"$zline") == 100 ]] && ((zkb * 100 >= ramkb * 95)); then
+        pass "zswap off, zram the size of the RAM ($zkb of $ramkb KiB) at priority 100, BBR (ADR 0390)"
+    else
+        fail "memory, swap and network settings (ADR 0390)" "zswap=$zsw cc=$cc zram='$zline' ram=${ramkb}KiB"
+    fi
     greeter_login
     # ADR 0032: the disk takes TRIM (discard=unmap), so the header carries
     # allow-discards (and the work-queue flags on a disk that does not

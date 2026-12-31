@@ -2597,13 +2597,7 @@ fn install_steps<E: Exec>(
         "/etc/simurvan/keyboard.lua",
         &regions::keyboard_lua(&xkb, &a.timezone),
     )?;
-    write(
-        m,
-        env,
-        STEPS[7],
-        "/etc/systemd/zram-generator.conf",
-        "[zram0]\nzram-size = min(ram / 2, 8192)\ncompression-algorithm = zstd\n",
-    )?;
+    // zram: the simurvan package's drop-in (ADR 0390).
     chroot(m, env, STEPS[7], &["locale-gen"])?;
     chroot(
         m,
