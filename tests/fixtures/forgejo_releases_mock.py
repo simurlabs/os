@@ -9,7 +9,9 @@ are at /<owner>/<repo>/releases/download/<tag>/<name>.
 
 STATE_DIR/state.json holds the repository; STATE_DIR/blobs the files;
 STATE_DIR/faults one fault per line, consumed when used: "corrupt-upload NAME"
-(stores other bytes), "fail-upload NAME" (a 500, nothing stored). An
+(stores other bytes), "fail-upload NAME" (a 500, nothing stored),
+"too-large NAME" (a 413, as Codeberg answers a file over its size or the
+owner's quota, nothing stored). An
 attachment is renamed with PATCH .../releases/ID/assets/ATTACHMENT_ID
 {"name": ...}, as on Forgejo.
 """
@@ -130,6 +132,8 @@ class H(BaseHTTPRequestHandler):
             name = q.get("name", [part.get_filename()])[0]
             if fault("fail-upload", name):
                 return self.reply(500, {"message": "upload failed"})
+            if fault("too-large", name):
+                return self.reply(413, {"message": "Request Entity Too Large"})
             if fault("corrupt-upload", name):
                 data = data + b"x"
             a = {"id": s["next"], "name": name, "size": len(data)}

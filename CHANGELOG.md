@@ -5,6 +5,10 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (ADR 0391)
+- Publishing no longer stops when the Codeberg mirror refuses a large package: the rest is copied, and that package is served from GitHub.
+- A status test no longer mistakes a new process that got a stopped one's number for the stopped one.
+
 ### Changed (ADR 0390)
 - Faster under load: compressed swap as large as your memory, no double compression, smarter memory and download settings, shutdown no longer waits 90 seconds on a stuck app, and a bounded system log.
 
