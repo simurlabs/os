@@ -546,7 +546,14 @@ check "  ... a run whose screens change mid-half (no report written) prints INVA
     # Still before the run, so the stand-in reports moving only when the
     # bench starts its moving half.
     printf "{\"motion\":\"still\"}\n" >"$1/icfg/simurvan/wallpaper.json"
-    shell() { local was="" m
+    # The still report is written here, before the stand-in starts: a
+    # stand-in that had not written its first report when the bench first
+    # looked left the bench "unverified" (nothing reported), so it measured
+    # at once and the moving report then landed mid-half, read as a state
+    # change (flaky on main 7e7cdf0e and on 3151a314). Now the first
+    # look of the bench always finds a report, and waits for the moving one.
+    printf "{\"screen\":\"eDP-1\",\"kind\":\"shader\",\"mode\":\"still\",\"ticking\":false}\n" >"$s/eDP-1.json"
+    shell() { local was=still m
         while :; do
             m=$(grep -o "\"motion\":\"[a-z]*\"" "$1/icfg/simurvan/wallpaper.json" 2>/dev/null | cut -d\" -f4)
             if [[ -n $m && $m != "$was" ]]; then
