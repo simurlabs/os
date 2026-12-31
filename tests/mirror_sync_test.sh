@@ -197,6 +197,30 @@ check "and the database beside the old signature is still the old one" bash -c "
 check "the next run copies the pair" sync testing
 check "now the new database and its signature" bash -c "curl -fsS http://127.0.0.1:$port/o/r/releases/download/testing/simurvan.db | cmp -s - '$src/simurvan.db' && curl -fsS http://127.0.0.1:$port/o/r/releases/download/testing/simurvan.db.sig | cmp -s - '$src/simurvan.db.sig'"
 
+# A package the mirror refuses as too large (413: Codeberg's size limit
+# for one file, or the owner's quota) is left out, it and its signature,
+# and the run goes on (ADR 0391): the rest of the channel and the
+# database are copied, the run says which files the mirror lacks, and a
+# client reads those from REPO_URL, its first Server. A database the
+# mirror refuses still fails the run.
+make_channel tool-1.10-1 big-9.0-1
+for _ in 1 2 3 4; do printf '%s\n' "too-large big-9.0-1-x86_64.pkg.tar.zst"; done >"$work/fj/faults"
+out=$(sync testing 2>&1)
+rc=$?
+: >"$work/fj/faults"
+check "a package the mirror refuses as too large does not fail the run" test "$rc" = 0
+check "the run names it, as a warning" grep -q '^::warning::.*big-9.0-1-x86_64.pkg.tar.zst' <<<"$out"
+check "neither it nor its signature is on the mirror" fails grep -q 'big-9.0-1' <<<"$(state testing)"
+check "the rest of the channel is" grep -q 'tool-1.10-1-x86_64.pkg.tar.zst tool-1.10-1-x86_64.pkg.tar.zst.sig' <<<"$(state testing)"
+check "and the database is GitHub's" bash -c "curl -fsS http://127.0.0.1:$port/o/r/releases/download/testing/simurvan.db | cmp -s - '$src/simurvan.db'"
+check "the next run, with room, copies it" sync testing
+check "now it is there" grep -q 'big-9.0-1-x86_64.pkg.tar.zst big-9.0-1-x86_64.pkg.tar.zst.sig' <<<"$(state testing)"
+make_channel tool-1.10-1
+for _ in 1 2 3 4; do printf '%s\n' "too-large staged.simurvan.db" "too-large simurvan.db"; done >"$work/fj/faults"
+check "a database the mirror refuses as too large fails the run" fails sync testing
+: >"$work/fj/faults"
+check "and the next run copies it" sync testing
+
 # Run from a directory holding files named like its variables (audit
 # SH-9: "rm -rf -- \"$d\" rel rid n s ..." removed them from $PWD).
 mkdir -p "$work/cwd/n" && for f in rel rid s want name id b sum size f; do echo keep >"$work/cwd/$f"; done

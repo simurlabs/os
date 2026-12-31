@@ -13,6 +13,13 @@
 # missing file), and last the mirror's database must be the same bytes as
 # GitHub's. GitHub is only read.
 #
+# A package file the mirror refuses as too large (413: Codeberg's limit
+# for one file, or the owner's storage quota) is left out with its
+# signature, and the run goes on and ends with a ::warning:: naming it
+# (ADR 0391): clients read REPO_URL first and the mirror only after it, so
+# such a file comes from GitHub; everything else, the databases included,
+# is still copied, and a database the mirror refuses still fails the run.
+#
 # Only free software is copied (ADR 0043: Codeberg's terms, section 2(1)):
 # a -nonfree channel ([simurvan-nonfree], GitHub only) is refused before
 # anything is read, and a channel whose signed database names a package of
@@ -161,16 +168,37 @@ sync_channel() {
     # STAGED for swap. swap NAME: the old NAME is deleted and staged.NAME
     # renamed to NAME. up FILE NAME: both, for a file that moves alone.
     declare -A STAGED=()
+    # post NAME FILE: FILE uploaded as NAME, its attachment's JSON printed;
+    # exit 4 when the mirror refuses it as too large (413), 1 on any other
+    # failure.
+    post() {
+        local code
+        code=$(curl -sS --retry 3 -o "$d/post.json" -w '%{http_code}' -X POST \
+            -H "Authorization: token $MIRROR_TOKEN" -H "Accept: application/json" \
+            -F "attachment=@$2" "$API/releases/$rid/assets?name=$1") || return 1
+        [[ $code != 413 ]] || return 4
+        [[ $code == 2[0-9][0-9] ]] || return 1
+        cat -- "$d/post.json"
+    }
+    # stage FILE NAME (see above). When the mirror refuses FILE as too
+    # large, the mirror is unchanged and $d/refused names it: it returns
+    # 0 either way, so errexit holds inside it (a function called as a
+    # condition runs without errexit).
     stage() {
-        local i new
+        local i new rc=0
+        rm -f -- "$d/refused"
         if [[ -z $(ids "$2") ]]; then
-            fj POST "$API/releases/$rid/assets?name=$2" -F "attachment=@$1" >/dev/null || die "$ch: upload of $2 failed"
+            post "$2" "$1" >/dev/null || rc=$?
+            if ((rc == 4)); then printf '%s\n' "$2" >"$d/refused"; return 0; fi
+            ((rc == 0)) || die "$ch: upload of $2 failed"
             say "$ch: uploaded $2"
             return
         fi
         while read -r i; do fj DELETE "$API/releases/$rid/assets/$i" >/dev/null; done < <(ids "staged.$2")
-        new=$(fj POST "$API/releases/$rid/assets?name=staged.$2" -F "attachment=@$1" | jq -r .id) ||
-            die "$ch: upload of $2 failed (the mirror keeps the one it had)"
+        new=$(post "staged.$2" "$1") || rc=$?
+        if ((rc == 4)); then printf '%s\n' "$2" >"$d/refused"; return 0; fi
+        ((rc == 0)) || die "$ch: upload of $2 failed (the mirror keeps the one it had)"
+        new=$(jq -r .id <<<"$new")
         [[ $new =~ ^[0-9]+$ ]] || die "$ch: no attachment id for the upload of $2"
         STAGED[$2]=$new
     }
@@ -185,11 +213,21 @@ sync_channel() {
         unset 'STAGED[$1]'
         say "$ch: uploaded $1"
     }
-    up() { stage "$1" "$2" && swap "$2"; }
+    refused() { [[ -f $d/refused ]]; }
+    up() {
+        stage "$1" "$2"
+        refused || swap "$2"
+    }
+    # A database or signature the mirror refuses fails the run.
+    must() {
+        stage "$1" "$2"
+        ! refused || die "$ch: the mirror refuses $2 as too large (413)"
+    }
 
     # Packages first. A file of the same name and size is the same file
     # (package names carry their version and are never rebuilt in place).
     local have
+    local -a big=()
     have=$(assets)
     asize() { awk -F'\t' -v n="$1" '$2 == n { print $3; exit }' <<<"$have"; }
     while IFS=$'\t' read -r b sum size; do
@@ -197,8 +235,14 @@ sync_channel() {
         [[ $(asize "$b") == "$size" && $(asize "$b.sig") == "$(stat -c %s "$d/$b.sig")" ]] && continue
         get "$SRC/$ch/$b" "$d/$b" || stale "$b (named by the database)"
         [[ $(sha256sum "$d/$b" | cut -d' ' -f1) == "$sum" ]] || die "$ch: $b does not match the database's SHA-256"
+        # Its signature goes up only beside it, never alone.
         up "$d/$b" "$b"
-        up "$d/$b.sig" "$b.sig"
+        if refused; then
+            big+=("$b ($size bytes)")
+            say "$ch: the mirror refuses $b as too large (413): left out, clients take it from $SRC"
+        else
+            must "$d/$b.sig" "$b.sig"
+        fi
         rm -f -- "$d/$b"
     done <"$d/pkgs.tsv"
     # Then the databases, unless the mirror already has these bytes. Each
@@ -208,7 +252,7 @@ sync_channel() {
     for n in db files; do
         for f in "$n" "$n.sig"; do
             if get "$DL/$ch/$REPO_NAME.$f" "$d/mirror.$f" 2>/dev/null && same "$d/mirror.$f" "$d/$REPO_NAME.$f"; then continue; fi
-            stage "$d/$REPO_NAME.$f" "$REPO_NAME.$f"
+            must "$d/$REPO_NAME.$f" "$REPO_NAME.$f"
         done
         swap "$REPO_NAME.$n"
         swap "$REPO_NAME.$n.sig"
@@ -223,7 +267,13 @@ sync_channel() {
     # Last: what a client reads from the mirror is what GitHub serves.
     get "$DL/$ch/$REPO_NAME.db" "$d/check.db" || die "$ch: the mirror does not serve $REPO_NAME.db"
     same "$d/check.db" "$d/$REPO_NAME.db" || die "$ch: the mirror's database differs from GitHub's"
-    say "$ch: mirror in step ($(wc -l <"$d/pkgs.tsv") packages)"
+    if ((${#big[@]})); then
+        printf '::warning::%s: the mirror refused %d package file(s) as too large (413), served from %s only: %s\n' \
+            "$ch" "${#big[@]}" "$SRC" "$(IFS=,; printf '%s' "${big[*]}")"
+        say "$ch: mirror in step but for ${#big[@]} file(s) too large for it ($(wc -l <"$d/pkgs.tsv") packages)"
+    else
+        say "$ch: mirror in step ($(wc -l <"$d/pkgs.tsv") packages)"
+    fi
 }
 
 TRIES=${MIRROR_TRIES:-10}
