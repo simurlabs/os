@@ -1,30 +1,39 @@
-# ADR 0385: An ISO E2E run a later published commit supersedes is not run
+# ADR 0385: ISO E2E on main: every push, the newest run stands
 
 - Status: proposed
 - Date: 2026-12-31
-- Changes: `.github/workflows/iso-e2e.yml` (install, migrate), `packaging/channel-lock.sh` (`superseded`), `tests/promote_test.sh`
+- Changes: `.github/workflows/iso-e2e.yml` (push trigger, concurrency, install and migrate jobs), `packaging/channel-lock.sh` (`superseded`), `tests/promote_test.sh`, `tests/full_ci_label_test.sh`
+- Supersedes for ISO E2E: ADR 0244's same paths for push and pull request, and its "only a pull request's earlier run is cancelled"
 
 ## Context
 
-ISO E2E runs for every push to main and takes over an hour. Its install
-job freezes the testing channel when the job starts, and the migrate job
-reads it live. When a later commit merges and publishes while a run waits
-or builds, testing serves that later simurvan: the guest's real update
-installs it over the one under test, and the run fails "simurvan under
-test replaced" and "update during the move" (main 5683a09a, whose run took
-27455bf4). Every merge within an hour of another turned the older run red
-for nothing about its own code, which hid real failures.
+ISO E2E ran for pushes to main that touched the ISO's inputs, one run
+after another, each over an hour. Every push to main, docs-only too,
+publishes a new simurvan to testing once its tests pass (its version
+counts main's commits). A run still going when a later commit published
+had its guest's real update install that later simurvan over the one
+under test, and failed "simurvan under test replaced" and "update during
+the move" (main 5683a09a, whose run took 27455bf4). Any two merges within
+about an hour turned the older run red for code that was not its own,
+and hid real failures.
 
 ## Decision
 
-Before its test, each of the two jobs asks `channel-lock.sh superseded DB
-COUNT` whether testing serves a simurvan built from more commits than
-this one (pkgver `...rN.gHASH` counts main's commits). If so the job says
-so in a notice and does not run its test: the later commit's own run tests
-it, with this commit in its history. A run started by hand always runs.
+1. **Every push to main starts ISO E2E**, whatever it changed: the newest
+   push is the one whose simurvan testing will serve.
+2. **A push to main cancels the run before it** (`cancel-in-progress` for
+   main as for pull requests). The later push's run starts before its
+   publish can happen (Tests run first), so an earlier run never meets a
+   later simurvan; the newest run tests the newest commit, with every
+   earlier one in its history.
+3. **A run that still finds a later simurvan in testing stops, saying
+   why** (`channel-lock.sh superseded DB COUNT`, before the install and
+   migrate tests), instead of failing with misleading checks. A run by
+   hand is not asked.
 
 ## Consequences
 
-- A red ISO E2E on main is about the commit it names.
-- The last commit of a burst of merges is always tested in full.
-- A commit whose run is skipped is covered only through the later run.
+- A red ISO E2E on main is about the commit it names; a cancelled one was
+  superseded by a run that tests it.
+- Docs-only pushes cost an ISO E2E run; the price of knowing the newest
+  commit is always tested.

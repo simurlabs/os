@@ -144,8 +144,14 @@ for name, gated in HEAVY.items():
     check(f"{name}: runs by hand", "workflow_dispatch" in on)
     push, pr = on.get("push") or {}, on.get("pull_request") or {}
     check(f"{name}: runs on every push to main", push.get("branches") == ["main"], str(push.get("branches")))
-    check(f"{name}: a push to main has every path a pull request has", push.get("paths") == pr.get("paths") and pr.get("paths"),
-          f"push {push.get('paths')} vs pull_request {pr.get('paths')}")
+    if name == "iso-e2e.yml":
+        # ADR 0385: every push to main, since each publishes a new simurvan
+        # and only the newest push's run can test what testing serves.
+        check(f"{name}: every push to main starts it, whatever it changed", "paths" not in push and pr.get("paths"),
+              f"push {push.get('paths')}")
+    else:
+        check(f"{name}: a push to main has every path a pull request has", push.get("paths") == pr.get("paths") and pr.get("paths"),
+              f"push {push.get('paths')} vs pull_request {pr.get('paths')}")
     check(f"{name}: a pull request starts it on {TYPES}", pr.get("types") == TYPES, str(pr.get("types")))
     check(f"{name}: no other trigger", set(on) == {"workflow_dispatch", "push", "pull_request"}, str(list(on)))
     gate = jobs[gated].get("if", "")
@@ -184,7 +190,12 @@ for name, gated in HEAVY.items():
                   text[:300])
     c = w.get("concurrency") or {}
     grp, cip = str(c.get("group", "")), str(c.get("cancel-in-progress", ""))
-    check(f"{name}: only a pull request's own earlier run is cancelled", cip == "${{ github.event_name == 'pull_request' }}", cip)
+    if name == "iso-e2e.yml":
+        # ADR 0385: main's earlier run too, before the later push publishes
+        # the simurvan its update would install over the commit under test.
+        check(f"{name}: a pull request's earlier run, and main's, is cancelled", cip == "${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' }}", cip)
+    else:
+        check(f"{name}: only a pull request's own earlier run is cancelled", cip == "${{ github.event_name == 'pull_request' }}", cip)
     check(f"{name}: a pull request's runs share a group by its number", "github.event.pull_request.number || github.ref" in grp, grp)
     check(f"{name}: another label's run has a group of its own, so it cancels nothing",
           "github.event.label.name != 'full-ci'" in grp and "github.run_id" in grp, grp)

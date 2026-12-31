@@ -40,23 +40,12 @@ on:
         default: "6"
   # Every merge to main, with the release compression: the ISO a release
   # would ship is tested end to end too (ADR 0037).
+  # Every push to main, whatever it changed (ADR 0385): each one publishes
+  # a new simurvan to testing, and the newest push's run is the one that
+  # stands (the concurrency below cancels the run before it), so the last
+  # commit of any burst of merges, docs-only ones included, is tested.
   push:
     branches: [main]
-    paths:
-      - crates/**
-      - Cargo.toml
-      - Cargo.lock
-      - rust-toolchain.toml
-      - themes/**
-      - config/**
-      - iso/**
-      - installer/**
-      - system/**
-      - packaging/**
-      - shell/**
-      - tests/e2e/**
-      - tests/ci/**
-      - .github/workflows/iso-e2e.yml
   # Every crate goes into the ISO (simurvan links them all, and themes/
   # and config/ are built into it): a change to any of them runs this,
   # on a pull request with the full-ci label (ADR 0244; job "ISO inputs"
@@ -92,7 +81,10 @@ permissions:
 # cancels nothing.
 concurrency:
   group: iso-e2e-${{ github.event.pull_request.number || github.ref }}${{ github.event.action == 'labeled' && github.event.label.name != 'full-ci' && format('-{0}', github.run_id) || '' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # main too (ADR 0385): a later push publishes its simurvan to testing
+  # within minutes, and a run still going would then install that over
+  # the commit under test and fail for code that is not its own.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' }}
 
 jobs:
   iso:
@@ -497,13 +489,11 @@ jobs:
           bash tests/e2e/freeze-repo.sh /tmp/pool/repo
           --without linux-t2 --without linux-t2-headers --without linux-surface --without linux-surface-headers
           --without nvidia-580xx --without nvidia-580xx-utils
-      # A later commit of main already published to testing (a merge
-      # while this run waited or built, an hour and more): the frozen copy
-      # serves its simurvan, the guest's real update would install it over
-      # the one under test, and every check after would test that later
-      # commit (5683a09a's run took 27455bf4 and failed "simurvan under
-      # test replaced"). Its own run tests it, this commit included; this
-      # one says so and stops (ADR 0385). A run by hand always runs.
+      # A later commit of main already in testing: the guest's real update
+      # would install its simurvan over the one under test (5683a09a's run
+      # took 27455bf4). The concurrency cancels this run when that commit is
+      # pushed, so this only stops, saying why, a run that would otherwise
+      # fail with misleading checks (ADR 0385). A run by hand is not asked.
       - name: Is this commit still the newest in testing
         id: newest
         if: github.event_name == 'push'
@@ -512,11 +502,10 @@ jobs:
           bash packaging/fetch-history.sh
           n=$(git rev-list --count HEAD)
           if bash packaging/channel-lock.sh superseded /tmp/pool/repo/testing/simurvan.db "$n"; then
-            echo "::notice::testing already serves a later commit of main than $GITHUB_SHA (commit $n): that commit's own run tests it; this one is not run"
-            echo "superseded=true" >>"$GITHUB_OUTPUT"
+            echo "::error::testing already serves a later commit of main than $GITHUB_SHA (commit $n): its update would replace the simurvan under test; that commit's run, which cancels this one, tests it"
+            exit 1
           fi
       - name: Run the test
-        if: steps.newest.outputs.superseded != 'true'
         timeout-minutes: 40
         run: bash tests/e2e/iso-x86_64.sh iso-out/simurvan-*.iso /tmp/pool /tmp/iso-e2e
       - name: Its seconds, for the speed summary
@@ -762,8 +751,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           ISO_RUN: ${{ needs.iso.outputs.reuse_run || github.run_id }}
         run: bash tests/ci/fetch-artifact.sh iso-under-test "$ISO_RUN" iso-out
-      # As install: a later commit already in testing would be the one this
-      # update installs (ADR 0385). Read live, as this job's guest does.
+      # As install, read live as this job's guest does (ADR 0385).
       - name: Is this commit still the newest in testing
         id: newest
         if: github.event_name == 'push'
@@ -774,11 +762,10 @@ jobs:
           n=$(git rev-list --count HEAD)
           curl -fsSL --retry 5 --retry-delay 2 -o /tmp/testing.db "$REPO_URL/testing/$REPO_NAME.db"
           if bash packaging/channel-lock.sh superseded /tmp/testing.db "$n"; then
-            echo "::notice::testing already serves a later commit of main than $GITHUB_SHA (commit $n): that commit's own run tests it; this one is not run"
-            echo "superseded=true" >>"$GITHUB_OUTPUT"
+            echo "::error::testing already serves a later commit of main than $GITHUB_SHA (commit $n): its update would replace the simurvan under test; that commit's run, which cancels this one, tests it"
+            exit 1
           fi
       - name: Run the test
-        if: steps.newest.outputs.superseded != 'true'
         timeout-minutes: 25
         run: bash tests/e2e/migrate-x86_64.sh iso-out/simurvan-*.iso /tmp/migrate-e2e
       - if: always()
