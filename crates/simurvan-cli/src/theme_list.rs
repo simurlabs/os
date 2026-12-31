@@ -552,9 +552,18 @@ mod tests {
             let before = stamp(&themes.join("moss"));
             std::fs::write(&film, "ab").unwrap();
             assert_ne!(stamp(&themes.join("moss")), before, "{rel} is stamped");
+            // Waited for, bounded: the write's close is queued only once
+            // every copy of the file is closed, and a process another test
+            // is starting holds a copy until it execs (CI on #484, under
+            // load). A folder not watched never wakes this.
+            let mut fds = [rustix::event::PollFd::new(
+                &fd,
+                rustix::event::PollFlags::IN,
+            )];
+            let woke = rustix::event::poll(&mut fds, 10_000).unwrap_or(0);
             let mut buf = vec![std::mem::MaybeUninit::<u8>::uninit(); 4096];
             assert!(
-                Reader::new(&fd, &mut buf).next().is_ok(),
+                woke == 1 && Reader::new(&fd, &mut buf).next().is_ok(),
                 "{rel} is watched"
             );
         }
