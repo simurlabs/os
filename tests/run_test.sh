@@ -63,6 +63,16 @@ check "--lane arch runs only the arch file" bash -c 'cd "$1" && [[ $(bash tests/
 check "three shards hold every host file exactly once" bash -c '
 cd "$1" && diff <(for k in 1 2 3; do bash tests/run --list --shard "$k/3"; done | sort) <(bash tests/run --list | sort) >/dev/null &&
     [[ -z $(for k in 1 2 3; do bash tests/run --list --shard "$k/3"; done | sort | uniq -d) ]]' _ "$W/t"
+# A shard is the same files whatever the worker count (Greptile on #467:
+# --jobs 2 and --jobs 4 dealt the files differently), with recorded times
+# that made it differ before: an exclusive file beside pooled ones.
+printf 'tests/a_ok_test.sh\t30\ntests/b_skip_test.sh\t20\ntests/c_bad_test.sh\t20\ntests/f_alone_test.sh\t40\ntests/g_warn_test.sh\t10\n' >"$W/t/tests/durations.tsv"
+check "--shard K/N lists the same files with --jobs 1, 2, 4 and 8" bash -c '
+cd "$1" && for k in 1 2; do
+    ref=$(bash tests/run --list --shard "$k/2" --jobs 1)
+    for j in 2 4 8; do [[ $(bash tests/run --list --shard "$k/2" --jobs "$j") == "$ref" ]] || exit 1; done
+done' _ "$W/t"
+rm -f -- "$W/t/tests/durations.tsv"
 for bad in "--shard 0/2" "--shard 3/2" "--shard x" "--group slow" "--lane moon" "--jobs 0" "--nope"; do
     # shellcheck disable=SC2086 # the words of a wrong argument
     check "refused with exit 2: $bad" bash -c 'cd "$1" && shift && bash tests/run "$@" >/dev/null 2>&1; [[ $? == 2 ]]' _ "$W/t" $bad
