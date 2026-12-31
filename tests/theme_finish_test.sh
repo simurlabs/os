@@ -343,7 +343,11 @@ if [[ -x $BIN ]]; then
         film "$OWN/films/loop.mp4" red -f lavfi -i anullsrc=r=8000:cl=mono -shortest -c:a aac
         out=$("$BIN" theme check "$OWN/films" 2>&1)
         rc=$?
-        check "a jump fails theme check (status $rc)" test "$rc" -ne 0
+        check "a jump is a notice, never a refusal (ADR 0399; status $rc)" test "$rc" -eq 0
+        check "and the notice is said: $out" has "$out" "the handoff jumps"
+        out=$("$BIN" theme check --strict "$OWN/films" 2>&1)
+        rc=$?
+        check "a jump fails theme check --strict (status $rc)" test "$rc" -ne 0
         check "and says the handoff jumps: $out" has "$out" "the handoff jumps"
         check "and says it is not silent" has "$out" "audio stream"
     else

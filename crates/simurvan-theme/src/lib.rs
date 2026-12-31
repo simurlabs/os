@@ -543,9 +543,33 @@ fn roles_mut(c: &mut Colors) -> [&mut Rgb; 13] {
     ]
 }
 
+/// Which way the colour in `s` steps in [`settle`] (`true`: lighter): the
+/// way its failing pair asks (`asked`), unless it was turned. One at the
+/// end of that way (black, white: white's lightness `l` reads as a hair
+/// under 1 through `OKLab`) with its pair still failing is turned, and keeps
+/// the other way from then on (Greptile on #483): words darker than a dark
+/// ground cannot be darkened to read, so they are lightened. `None` when
+/// it does not step now; with whether it was turned now (a move).
+fn way(turned: &mut Vec<(Slot, bool)>, s: Slot, asked: bool, l: f64) -> (Option<bool>, bool) {
+    let lighter = turned
+        .iter()
+        .find(|(slot, _)| *slot == s)
+        .map_or(asked, |(_, way)| *way);
+    let at_end = if lighter { l >= 1.0 - 1e-4 } else { l <= 1e-4 };
+    if !at_end {
+        return (Some(lighter), false);
+    }
+    if turned.iter().any(|(slot, _)| *slot == s) {
+        return (None, false);
+    }
+    turned.push((s, !lighter));
+    (None, true)
+}
+
 /// A theme settled (ADR 0283, 0378): every pair the check holds it to
 /// that still does not read has the colour in it that may move (the
-/// words, else the ground) moved a step in lightness, away from the other,
+/// words, else the ground; the ground first when it is a fill under words
+/// that a surface holds) moved a step in lightness, away from the other,
 /// until none is left or nothing more can move. First the roles (`fixed`
 /// ones never move), with the terminal grown again from them each step
 /// when `regrow`; then the terminal's own, when `ansi_moves`. The base and
@@ -576,6 +600,8 @@ pub(crate) fn settle(
     // Each moved colour's own OKLCH before its first step, with the
     // lightness it has been stepped to (`anchored` only).
     let mut anchors: Vec<(Slot, seed::Lch)> = Vec::new();
+    // The colours turned at the end of their first way ([`way`]).
+    let mut turned: Vec<(Slot, bool)> = Vec::new();
     // A colour drawn from the terminal's (the editor's diff fills) can
     // still fail once the terminal has moved, after the roles were done:
     // with `anchored`, both are settled again until a round moves nothing.
@@ -588,7 +614,20 @@ pub(crate) fn settle(
                     Slot::Role(i) => *roles_mut(&mut t.colors)[i],
                     Slot::Ansi(i) => t.terminal.ansi[i],
                 };
-                let failing: Vec<(Rgb, Rgb)> = contrast_pairs(t)
+                let pairs = contrast_pairs(t);
+                // Words read on a ground that never moves (a surface) are
+                // what that ground holds them to; a fill under the same
+                // words (a selection) moves itself to read under them,
+                // never the words (Greptile on #483: words that read on
+                // the raised surface and fail a white selection were
+                // stepped back and forth, and the selection stayed
+                // unreadable).
+                let on_surface: Vec<Rgb> = pairs
+                    .iter()
+                    .filter(|(_, b, _)| !slots.iter().any(|s| get(t, *s) == *b))
+                    .map(|(f, _, _)| *f)
+                    .collect();
+                let failing: Vec<(Rgb, Rgb)> = pairs
                     .into_iter()
                     .filter(|(f, b, w)| pair_contrast(t, *f, *b, *w) < MIN_TEXT_CONTRAST)
                     .map(|(f, b, _)| (f, b))
@@ -596,16 +635,19 @@ pub(crate) fn settle(
                 let mut plan: Vec<(Slot, bool)> = Vec::new();
                 for (f, b) in failing {
                     let lighter = f.luminance() >= b.luminance();
-                    let pick = slots
+                    let words = slots
                         .iter()
                         .find(|s| get(t, **s) == f)
-                        .map(|s| (*s, lighter))
-                        .or_else(|| {
-                            slots
-                                .iter()
-                                .find(|s| get(t, **s) == b)
-                                .map(|s| (*s, !lighter))
-                        });
+                        .map(|s| (*s, lighter));
+                    let ground = slots
+                        .iter()
+                        .find(|s| get(t, **s) == b)
+                        .map(|s| (*s, !lighter));
+                    let pick = if ground.is_some() && on_surface.contains(&f) {
+                        ground
+                    } else {
+                        words.or(ground)
+                    };
                     if let Some(p) = pick
                         && !plan.iter().any(|(s, _)| *s == p.0)
                     {
@@ -615,6 +657,13 @@ pub(crate) fn settle(
                 let mut moved = false;
                 for (s, lighter) in plan {
                     let now = get(t, s);
+                    let l_now = anchors
+                        .iter()
+                        .find(|(a, _)| *a == s)
+                        .map_or_else(|| seed::to_oklch(now).l, |(_, lch)| lch.l);
+                    let (lighter, turned_now) = way(&mut turned, s, lighter, l_now);
+                    moved |= turned_now;
+                    let Some(lighter) = lighter else { continue };
                     let step = if lighter { 0.01 } else { -0.01 };
                     let next = if anchored {
                         let i = if let Some(i) = anchors.iter().position(|(a, _)| *a == s) {
@@ -751,6 +800,25 @@ impl Theme {
             }
         }
         settle(self, fixed, glass, false, true);
+    }
+
+    /// A theme worn though some of its words do not read (ADR 0399): every
+    /// word, fill under words and terminal colour that fails its ground is
+    /// stepped in lightness by the settle ADR 0378 uses for the Appearance
+    /// choices, until it reads. The base, the surfaces and the border never
+    /// move, and a theme that reads is left exactly as it is. Whether
+    /// anything moved.
+    pub fn lift_unreadable(&mut self) -> bool {
+        if !readability::any_failing(self) {
+            return false;
+        }
+        let before = (self.colors.clone(), self.terminal.ansi);
+        let mut fixed = [true; 13];
+        for f in fixed.iter_mut().skip(4) {
+            *f = false;
+        }
+        settle(self, fixed, true, false, true);
+        (self.colors.clone(), self.terminal.ansi) != before
     }
 
     /// Check contrast and consistency. An empty result means the theme is

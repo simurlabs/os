@@ -145,7 +145,7 @@ guide = rd("docs/THEMES.md")
 ok("docs/THEMES.md shows how to make, check and send a theme",
    "simurvan theme new" in guide and "simurvan theme check" in guide and "~/.config/simurvan/themes" in guide
    and "themes/<name>/theme.toml" in guide and "[seed]" in guide and "BUILTIN" in guide and "THEMES" in guide)
-ok("the CLI starts, finds and checks your own themes", "fn theme_new(" in main and "simurvan_theme::resolve_with(name, theme_spec::strict())" in main and "fn theme_check(only: Option<&str>)" in main)
+ok("the CLI starts, finds and checks your own themes", "fn theme_new(" in main and "simurvan_theme::resolve_with(name, theme_spec::strict())" in main and "fn theme_check(only: Option<&str>, how: CheckHow)" in main)
 
 # Greptile on #301, CodeRabbit on #414, Greptile on #484 and #486: a
 # render is kept with its theme's stamp (a hash of what the theme is made
