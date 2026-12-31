@@ -532,6 +532,14 @@ pub(crate) fn apply(
     report
 }
 
+/// Whether `t`'s file holds exactly `text` and the record says simurvan
+/// wrote it: what an apply wrote is still in place (ADR 0398, fast paths;
+/// Greptile on #486). The caller holds the apply lock.
+pub(crate) fn holds(t: Target, text: &str, dirs: &Dirs) -> bool {
+    read_record(&dirs.state.join(RECORD)).get(record_key(t)) == Some(&sha256(text.as_bytes()))
+        && std::fs::read(user_path(t, &dirs.config, &dirs.data)).is_ok_and(|b| b == text.as_bytes())
+}
+
 /// The file of `t` written again by simurvan itself from `was` to `now`
 /// (ADR 0398, fast paths: the lock screen's file, once the still it
 /// names is made), and the record with it (Greptile on #486): only while

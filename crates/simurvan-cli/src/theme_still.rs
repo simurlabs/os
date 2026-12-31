@@ -325,9 +325,23 @@ fn png_of(source: &Source, bytes: Option<&[u8]>) -> Result<Vec<u8>, String> {
 /// written again as PNG: seconds in a debug build, a large part of a
 /// second in a release one). Read only, without the lock: a wrong guess
 /// costs one still made inline or one look that finds it made.
+///
+/// A frame of the shell's found by name but cut short is passed over for
+/// the picture when the still is made ([`choose`]), so it counts as the
+/// picture here (Greptile on #486: it was made inline, decoding under the
+/// apply lock, and the next switch waited on it).
 pub(crate) fn would_decode(t: &Theme, cache: Option<&Path>, state: &Path) -> bool {
     let (quick, _) = choose_as(t, cache, false);
-    matches!(quick, Source::Picture(_)) && kept(t, cache, state).is_none()
+    let picture = match quick {
+        Source::Picture(_) => true,
+        Source::Cached(_) => {
+            cache.and_then(|c| best_cached(c, &t.name, true)).is_none()
+                && t.wallpaper_path()
+                    .is_some_and(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file()))
+        }
+        Source::Colour(_) => false,
+    };
+    picture && kept(t, cache, state).is_none()
 }
 
 /// Whether `a` and `b` make the same still: the same theme, base colour
@@ -835,6 +849,53 @@ mod tests {
         // No picture: the colour, which costs nothing.
         let colour = theme("night");
         assert!(!would_decode(&colour, None, state.path()));
+    }
+
+    /// Greptile on #486: a shader theme whose only frame of the shell's is
+    /// cut short makes its still from its picture, so that is put off too;
+    /// before, it was made inline, decoding under the apply lock. A whole
+    /// frame costs nothing and is made inline.
+    #[test]
+    fn a_cut_frame_with_a_picture_behind_it_is_put_off() {
+        let own = tempfile::tempdir().unwrap();
+        let src = own.path().join("calm");
+        let night = simurvan_theme::BUILTIN
+            .iter()
+            .find(|(n, _)| *n == "night")
+            .unwrap()
+            .1
+            .replace("name = \"night\"", "name = \"calm\"");
+        std::fs::create_dir_all(src.join("wallpapers")).unwrap();
+        std::fs::write(src.join("colors.toml"), night).unwrap();
+        // Drawn by night's shader.
+        let manifest = background::BUILTIN_MANIFESTS
+            .iter()
+            .find(|(n, _)| *n == "night")
+            .unwrap()
+            .1
+            .replace("\"name\": \"night\"", "\"name\": \"calm\"");
+        std::fs::write(src.join("theme.json"), manifest).unwrap();
+        image::RgbImage::from_pixel(40, 20, image::Rgb([200, 10, 10]))
+            .save_with_format(src.join("wallpapers/1-calm.jpg"), image::ImageFormat::Jpeg)
+            .unwrap();
+        let t = Theme::from_folder(&src).unwrap();
+        assert!(matches!(background::plan(&t).kind, Kind::Shader { .. }));
+        let cache = tempfile::tempdir().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let cut = cache.path().join("calm-128x72.png");
+        png(&cut, 128, 72, [1, 1, 1]);
+        let bytes = std::fs::read(&cut).unwrap();
+        std::fs::write(&cut, &bytes[..bytes.len() / 2]).unwrap();
+        assert!(
+            matches!(choose(&t, Some(cache.path())).0, Source::Picture(_)),
+            "the cut frame is passed over for the picture"
+        );
+        assert!(would_decode(&t, Some(cache.path()), state.path()));
+        png(&cut, 128, 72, [1, 1, 1]);
+        assert!(
+            !would_decode(&t, Some(cache.path()), state.path()),
+            "a whole frame"
+        );
     }
 
     /// Greptile on #486: a still is decoded holding no lock, so a theme

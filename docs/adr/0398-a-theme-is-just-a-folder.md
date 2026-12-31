@@ -134,9 +134,15 @@ debug build here, against 40 to 60 ms for a theme without a picture).
    touched; the record of what simurvan wrote is written with it, so
    the next switch never takes it for the person's edit. The still is
    decoded holding no lock and written under the apply lock, only while
-   its theme is still the one worn (`theme still` asks again under the
-   lock): a switch meanwhile never waits for the picture, and a still
-   of the theme worn before never replaces the new one's.
+   the lock screen's file is still what the apply wrote for its theme:
+   a switch meanwhile never waits for the picture, and a still of the
+   theme worn before never replaces the new one's. The apply names its
+   theme to the job (`--theme`), so `theme apply --theme X` gets X's
+   still, made from X as it was worn (dressed, or lifted where it does
+   not read). While a still is put off the lock screen never names the
+   one kept from before, even of a theme of the same name whose picture
+   changed; and a frame of the shell's cut short, passed over for the
+   picture, counts as the picture (Greptile on #486).
 2. **A film from its first frame.** A film is shown from the first frame
    its output was given, not from the player's "playing", so the moving
    layer never covers the picture with an empty output (a black flash on
