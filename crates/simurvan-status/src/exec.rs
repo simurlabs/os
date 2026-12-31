@@ -205,22 +205,22 @@ mod tests {
             .expect("pid")
     }
 
-    /// A `/proc/PID/stat` line is the process that started at `start`
+    /// A `/proc/PID/stat` line is the process that started at `born`
     /// (its field 22, in clock ticks since boot) and has not ended (a
     /// zombie has). Another process given the same pid after it ended
     /// started later, so it is not it: on a busy runner a pid is reused
     /// within a second, and a check by pid alone saw the stopped process
     /// "alive" again (Tests, host-1, on b9f4f9fa).
-    fn runs_as(stat: &str, start: &str) -> bool {
-        stat.rsplit_once(") ").is_some_and(|(_, rest)| {
+    fn runs_as(line: &str, born: &str) -> bool {
+        line.rsplit_once(") ").is_some_and(|(_, rest)| {
             let f: Vec<&str> = rest.split_whitespace().collect();
-            f.first().is_some_and(|s| *s != "Z") && f.get(19) == Some(&start)
+            f.first().is_some_and(|s| *s != "Z") && f.get(19) == Some(&born)
         })
     }
 
-    /// The process `pid` that started at `start` still runs.
-    fn alive(pid: u32, start: &str) -> bool {
-        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| runs_as(&stat, start))
+    /// The process `pid` that started at `born` still runs.
+    fn alive(pid: u32, born: &str) -> bool {
+        std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|line| runs_as(&line, born))
     }
 
     #[test]
@@ -269,11 +269,11 @@ mod tests {
     fn a_process_left_holding_the_output_does_not_hold_the_call() {
         let t = tempfile::tempdir().expect("temp dir");
         let pid_file = t.path().join("pid");
-        let start_file = t.path().join("start");
+        let born_file = t.path().join("born");
         let script = format!(
             "sleep 60 & echo $! >'{}'; cut -d' ' -f22 /proc/$!/stat >'{}'; echo hi",
             pid_file.display(),
-            start_file.display()
+            born_file.display()
         );
         let started = Instant::now();
         let got = run_sh(&script, Duration::from_secs(1), Duration::from_secs(15));
@@ -290,14 +290,14 @@ mod tests {
         // still well under the 60 the process would live unstopped, so a
         // call that never stops it still fails here.
         let pid = pid_in(&pid_file);
-        let start = std::fs::read_to_string(&start_file).expect("start file");
-        let start = start.trim();
+        let born = std::fs::read_to_string(&born_file).expect("start file");
+        let born = born.trim();
         let deadline = Instant::now() + Duration::from_secs(30);
-        while alive(pid, start) && Instant::now() < deadline {
+        while alive(pid, born) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(
-            !alive(pid, start),
+            !alive(pid, born),
             "RC-12: the process left behind was stopped ({})",
             std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default()
         );
@@ -309,25 +309,25 @@ mod tests {
     fn a_timeout_stops_everything_the_helper_started() {
         let t = tempfile::tempdir().expect("temp dir");
         let pid_file = t.path().join("pid");
-        let start_file = t.path().join("start");
+        let born_file = t.path().join("born");
         let script = format!(
             "sleep 60 & echo $! >'{}'; cut -d' ' -f22 /proc/$!/stat >'{}'; wait",
             pid_file.display(),
-            start_file.display()
+            born_file.display()
         );
         let got = run_sh(&script, Duration::from_secs(1), Duration::from_secs(15));
         assert!(matches!(got, Some(Err(Error::Timeout { .. }))), "{got:?}");
         let pid = pid_in(&pid_file);
-        let start = std::fs::read_to_string(&start_file).expect("start file");
-        let start = start.trim();
+        let born = std::fs::read_to_string(&born_file).expect("start file");
+        let born = born.trim();
         // SIGKILL is delivered at once, the end is seen a moment later.
         // 30 s, as above: under the 60 an unstopped process lives.
         let deadline = Instant::now() + Duration::from_secs(30);
-        while alive(pid, start) && Instant::now() < deadline {
+        while alive(pid, born) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
         assert!(
-            !alive(pid, start),
+            !alive(pid, born),
             "RC-12: a timeout stopped the helper's own children too ({})",
             std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default()
         );
