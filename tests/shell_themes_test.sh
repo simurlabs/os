@@ -155,7 +155,7 @@ ok("the CLI starts, finds and checks your own themes", "fn theme_new(" in main a
 tl = rd("crates/simurvan-cli/src/theme_list.rs")
 ok("each card carries its theme's stamp", 'c["stamp"] = serde_json::json!(stamp_hash(&now, strict));' in tl)
 ok("the list's renders are kept by ThemesLogic.kept", 'import "ThemesLogic.js" as Logic' in svc
-   and "const k = Logic.kept(root.worn, l); if (k.dropped) root.worn = k.worn; root.list = l;" in svc)
+   and "const k = Logic.kept(root.worn, l); if (k.dropped) root.worn = k.worn; if (Logic.lost(l, root.wanted)) root.putBack(); root.list = l;" in svc)
 ok("a render remembers the stamp it started from", "renderer.stamp = Logic.stampOf(root.list, name); renderer.stale = false;" in svc)
 ok("a render of a theme changed meanwhile is not kept, and is made again",
    "if (!Logic.current(root.list, renderer.name, renderer.stamp)) { renderer.stale = true; return; }" in svc
@@ -181,7 +181,7 @@ let src = "";
 try { src = fs.readFileSync(process.argv[2], "utf8"); } catch (e) { ok("ThemesLogic.js is there", false); }
 const ctx = {};
 vm.createContext(ctx);
-try { vm.runInContext(src.replace(/^\.pragma library\s*$/m, "") + "\nthis.L = { stampOf, kept, current, again };", ctx); }
+try { vm.runInContext(src.replace(/^\.pragma library\s*$/m, "") + "\nthis.L = { stampOf, kept, current, again, lost };", ctx); }
 catch (e) { ok("ThemesLogic.js loads: " + e, false); }
 const L = ctx.L;
 if (L) {
@@ -208,6 +208,11 @@ if (L) {
     ok("another theme wanted meanwhile is rendered", L.again(list("m1"), "night", {}, "moss", false));
     ok("a theme with its render kept is not", !L.again(list("m1"), "night", { night: { d: "N", stamp: "n1" } }, "moss", false));
     ok("nothing wanted, nothing rendered", !L.again(list("m1"), "", {}, "moss", true));
+    // Greptile on #484: the theme being tried, removed meanwhile, ends the
+    // trying (the theme in use is put back), so Enter keeps nothing else.
+    ok("a theme tried and then removed ends the trying", L.lost([{ name: "night", stamp: "n1" }], "moss"));
+    ok("a theme tried and still listed does not", !L.lost(list("m2"), "moss"));
+    ok("nothing tried, nothing ended", !L.lost([], ""));
 }
 console.log(`themes logic: ${passed} passed, ${fails} failed`);
 process.exit(fails ? 1 : 0);

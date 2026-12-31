@@ -43,6 +43,14 @@ function current(list, name, stamp) {
     return stamp !== undefined && stampOf(list, name) === stamp;
 }
 
+// Whether the theme being tried, `wanted`, is gone from `list` (its folder
+// removed or renamed while it was shown): the trying then ends and the
+// theme in use is put back, so Enter never keeps another card's theme
+// while the gone one is still on the desktop (Greptile on #484).
+function lost(list, wanted) {
+    return wanted !== "" && stampOf(list, wanted) === undefined;
+}
+
 // Whether `wanted` is rendered again once a render of `rendered` ended
 // (`stale`: of colours its theme no longer has): it is wanted, has no
 // render kept and is still in the list, and it was not the one just
