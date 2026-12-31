@@ -21,6 +21,9 @@
 #         screen_desktop   Return typed -> the first light screen (the
 #                          desktop showing through the cover's fade), ms
 #         and every key of the guest's E2E-BENCH line (bench-guest.sh)
+#         and of its E2E-PRESSURE line (pressure.sh, ADR 0394: the app
+#         under memory pressure stopped, by whom, and the desktop's round
+#         trips before and during)
 #       Boot 1 of each side is its first boot (the installer's first-boot
 #       work, cold caches): kept, and marked first=1; the summary
 #       (bench_stats.py) reads the later boots.
@@ -68,6 +71,7 @@ serve() { # serve: the guest's files on port 8000
     mkdir -p -- "$WORK/www"
     e2e_live_script bench "$WORK/www/live.sh"
     install -m755 "$HERE/bench-guest.sh" "$WORK/www/bench-guest.sh"
+    install -m755 "$HERE/pressure.sh" "$WORK/www/pressure.sh"
     install -m644 "$HERE/bench-e2e.service" "$WORK/www/bench-e2e.service"
     cat >"$WORK/www/answers" <<ANS
 DISK=/dev/vda
@@ -119,6 +123,15 @@ boot_side() { # boot_side NAME N: one timed boot; its rows into bench.tsv
     vm "$name" "$log" "$BOOT_TIMEOUT"
     wait "$shooter" 2>/dev/null || true
     line=$(tr -d '\r' <"$log" | grep -a -m1 'E2E: E2E-BENCH ' | sed 's/^.*E2E: E2E-BENCH //' || true)
+    # ADR 0394: the memory pressure step after the timed login, its words
+    # as numbers for the table (who stopped the app: 1 systemd-oomd,
+    # 2 the kernel, 0 nobody; the desktop: 1 alive, 0 lost).
+    local press
+    press=$(tr -d '\r' <"$log" | grep -a -m1 'E2E: E2E-PRESSURE ' | sed 's/^.*E2E: E2E-PRESSURE PRESSURE //' || true)
+    say "$name boot $n pressure: ${press:-no E2E-PRESSURE line}"
+    press=$(sed -e 's/p_killer=oomd/p_killer=1/; s/p_killer=kernel/p_killer=2/; s/p_killer=none/p_killer=0/' \
+        -e 's/p_desktop=alive/p_desktop=1/; s/p_desktop=lost/p_desktop=0/' <<<"$press")
+    line+=" $press"
     screens=$(python3 "$HERE/bench_screens.py" "$tsv" 2>&1 || true)
     say "$name boot $n: ${line:-no E2E-BENCH line} | screens: $screens"
     local first=0

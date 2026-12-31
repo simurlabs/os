@@ -10,7 +10,7 @@ e2e_serial
 
 say() { printf 'BENCH-E2E: %s\n' "$*"; }
 B=http://10.0.2.2:8000
-for f in answers bench-guest.sh bench-e2e.service; do
+for f in answers bench-guest.sh pressure.sh bench-e2e.service; do
     e2e_fetch "$B/$f" "/root/$f" || { say "FAIL fetch $f"; e2e_finish; }
 done
 chmod 600 /root/answers
@@ -35,6 +35,7 @@ mkdir -p /mnt/root/e2e /mnt/var/log/e2e
 rm -f /mnt/etc/systemd/system/multi-user.target.wants/simurvan-apps-online.service
 ln -sf /dev/null /mnt/etc/systemd/system/simurvan-apps-online.service
 install -m755 /root/bench-guest.sh /mnt/root/e2e/bench-guest.sh
+install -m755 /root/pressure.sh /mnt/root/e2e/pressure.sh
 install -m644 /root/bench-e2e.service /mnt/etc/systemd/system/bench-e2e.service
 ln -sf ../bench-e2e.service /mnt/etc/systemd/system/multi-user.target.wants/bench-e2e.service
 sync
