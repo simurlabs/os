@@ -12,6 +12,7 @@
 #   PRESSURE p_kill=MS p_killer=oomd|kernel|none p_desktop=alive|lost
 #            p_idle_p50=MS p_idle_max=MS p_lat_p50=MS p_lat_p95=MS
 #            p_lat_max=MS p_stalls=N p_samples=N p_peak_mb=MB
+#            idle_shell_mb=MB idle_hypr_mb=MB idle_used_mb=MB
 #
 #   p_kill      the app started -> the app gone (ms); LIMIT_S*1000 when it
 #               was still there at the limit (and then stopped by this
@@ -22,6 +23,9 @@
 #   p_desktop   alive when Hyprland and the shell are the same processes
 #               after as before (neither was stopped nor restarted)
 #   p_idle_*    `hyprctl version` round trips before the app (ms)
+#   idle_*_mb   memory at idle, before the app (ADR 0396): the shell's and
+#               Hyprland's resident memory (VmRSS), and the machine's used
+#               memory (MemTotal less MemAvailable); - when not readable
 #   p_lat_*     the same round trips while the app ran (ms): what a
 #               person waits for when the desktop is asked anything. A
 #               round trip that failed or took 10 s counts as 10000 ms
@@ -58,6 +62,18 @@ killer() {
         echo none
     fi
 }
+# rss_mb PID: PID's resident memory in MB (VmRSS), or - for none.
+rss_mb() {
+    local kb
+    [[ -n ${1:-} ]] || { echo -; return; }
+    kb=$(awk '$1 == "VmRSS:" { print $2 }' "${PROC:-/proc}/$1/status" 2>/dev/null)
+    [[ $kb =~ ^[0-9]+$ ]] && echo $((kb / 1024)) || echo -
+}
+# used_mb: the machine's used memory in MB (MemTotal less MemAvailable).
+used_mb() {
+    awk '$1 == "MemTotal:" { t = $2 } $1 == "MemAvailable:" { a = $2 }
+         END { if (t && a != "") print int((t - a) / 1024); else print "-" }' "${MEMINFO:-/proc/meminfo}" 2>/dev/null || echo -
+}
 # rt_ms: one hyprctl round trip in ms, or "stall" when it fails or takes
 # 10 s.
 rt_ms() {
@@ -80,6 +96,8 @@ main() {
     shell=$(pgrep -u "$uid" -x quickshell | head -n 1)
     [[ -n $shell ]] || shell=$(pgrep -u "$uid" -x qs | head -n 1)
 
+    local idle_mem
+    idle_mem="idle_shell_mb=$(rss_mb "$shell") idle_hypr_mb=$(rss_mb "$hypr") idle_used_mb=$(used_mb)"
     local idle=() lat=() v i stalls=0
     for ((i = 0; i < 20; i++)); do
         v=$(rt_ms)
@@ -129,7 +147,7 @@ main() {
     echo "PRESSURE p_kill=$kill_ms p_killer=$who p_desktop=$desk" \
         "p_idle_p50=$(pct 50 "${idle[@]}") p_idle_max=$(most "${idle[@]}")" \
         "p_lat_p50=$(pct 50 "${lat[@]}") p_lat_p95=$(pct 95 "${lat[@]}") p_lat_max=$(most "${lat[@]}")" \
-        "p_stalls=$stalls p_samples=${#lat[@]} p_peak_mb=$((peak / 1048576))"
+        "p_stalls=$stalls p_samples=${#lat[@]} p_peak_mb=$((peak / 1048576))" "$idle_mem"
 }
 
 [[ ${BASH_SOURCE[0]} != "$0" ]] || main "$@"
