@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Memory pressure, measured on a real desktop (ADR 0394): an app that keeps
+# taking memory it cannot give back (random bytes, which zram cannot
+# compress) is started where apps run, in a scope under the person's
+# app.slice, and the desktop is asked something the whole time.
+#
+#   pressure.sh USER [LIMIT_S]
+#
+# Run as root on a machine where USER is logged in to Hyprland. It prints
+# one line:
+#
+#   PRESSURE p_kill=MS p_killer=oomd|kernel|none p_desktop=alive|lost
+#            p_idle_p50=MS p_idle_max=MS p_lat_p50=MS p_lat_p95=MS
+#            p_lat_max=MS p_samples=N p_peak_mb=MB
+#
+#   p_kill      the app started -> the app gone (ms); LIMIT_S*1000 when it
+#               was still there at the limit (and then stopped by this
+#               script: p_killer=none)
+#   p_killer    who stopped it: systemd-oomd (its journal names the
+#               scope), the kernel's OOM killer (its "Killed process" for
+#               the app), or nobody within LIMIT_S
+#   p_desktop   alive when Hyprland and the shell are the same processes
+#               after as before (neither was stopped nor restarted)
+#   p_idle_*    `hyprctl version` round trips before the app (ms)
+#   p_lat_*     the same round trips while the app ran (ms): what a
+#               person waits for when the desktop is asked anything
+#   p_peak_mb   the most memory the app's scope held (memory.peak)
+#
+# The same script runs on any systemd machine with Hyprland: the app goes
+# into the person's app.slice the standard way (systemd-run --user
+# --scope), whatever that system then does with it. It never sleeps: each
+# sample is one round trip, back to back. It powers nothing off.
+set -uo pipefail
+
+# pct P VALUES...: the P-th percentile (nearest rank) of VALUES; - for none.
+pct() {
+    local p=$1
+    shift
+    (($# > 0)) || { echo -; return; }
+    printf '%s\n' "$@" | sort -n | awk -v p="$p" '{ v[NR] = $1 } END { r = int((p * NR + 99) / 100); if (r < 1) r = 1; print v[r] }'
+}
+# most VALUES...: the largest; - for none.
+most() { (($# > 0)) && printf '%s\n' "$@" | sort -n | tail -n 1 || echo -; }
+# killer UNIT: who stopped the app, from this boot's journal: systemd-oomd
+# names the scope it stopped; the kernel's oom-kill line names the task's
+# cgroup (task_memcg=...UNIT.scope,task=...).
+killer() {
+    if grep -qF -- "$1" < <(journalctl -b -q --no-pager -o cat -u systemd-oomd.service 2>/dev/null); then
+        echo oomd
+    elif grep -qF -- "$1.scope,task=" < <(journalctl -b -k -q --no-pager -o cat 2>/dev/null); then
+        echo kernel
+    else
+        echo none
+    fi
+}
+# rt_ms: one hyprctl round trip in ms, or - when it fails or takes 10 s.
+rt_ms() {
+    local s e
+    s=$(date +%s%N)
+    XDG_RUNTIME_DIR=$RT HYPRLAND_INSTANCE_SIGNATURE=$SIG timeout 10 hyprctl -j version >/dev/null 2>&1 || { echo -; return; }
+    e=$(date +%s%N)
+    echo $(((e - s) / 1000000))
+}
+
+main() {
+    local user=${1:?usage: pressure.sh USER [LIMIT_S]} limit=${2:-180}
+    local uid
+    uid=$(id -u -- "$user") || { echo "PRESSURE error=no-user"; return 1; }
+    RT=/run/user/$uid
+    SIG=$(find "$RT/hypr" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null | head -n 1)
+    [[ -n $SIG ]] || { echo "PRESSURE error=no-hyprland"; return 1; }
+    local hypr shell
+    hypr=$(pgrep -u "$uid" -x Hyprland | head -n 1)
+    shell=$(pgrep -u "$uid" -x quickshell | head -n 1)
+    [[ -n $shell ]] || shell=$(pgrep -u "$uid" -x qs | head -n 1)
+
+    local idle=() lat=() v i
+    for ((i = 0; i < 20; i++)); do
+        v=$(rt_ms)
+        [[ $v != - ]] && idle+=("$v")
+    done
+
+    local unit=app-simurvan-pressure-$$
+    # 16 MiB of random bytes a step, kept: memory zram cannot shrink.
+    runuser -u "$user" -- env XDG_RUNTIME_DIR="$RT" systemd-run --user --scope --slice=app.slice \
+        --collect --quiet "--unit=$unit" -- \
+        bash -c 'a=(); while :; do a+=("$(head -c 16777216 /dev/urandom | tr -d "\0")"); done' \
+        >/dev/null 2>&1 &
+    local app=$! t0 now peak=0 cg p
+    t0=$(date +%s%N)
+    cg=/sys/fs/cgroup/user.slice/user-$uid.slice/user@$uid.service/app.slice/$unit.scope
+    while kill -0 "$app" 2>/dev/null; do
+        now=$(date +%s%N)
+        (((now - t0) / 1000000000 >= limit)) && break
+        v=$(rt_ms)
+        [[ $v != - ]] && lat+=("$v")
+        p=$(cat -- "$cg/memory.peak" 2>/dev/null || echo 0)
+        ((p > peak)) && peak=$p
+    done
+    now=$(date +%s%N)
+    local kill_ms=$(((now - t0) / 1000000)) who
+    if kill -0 "$app" 2>/dev/null; then
+        who=none
+        runuser -u "$user" -- env XDG_RUNTIME_DIR="$RT" systemctl --user kill -s KILL -- "$unit.scope" >/dev/null 2>&1
+        wait "$app" 2>/dev/null
+    else
+        wait "$app" 2>/dev/null
+        who=$(killer "$unit")
+    fi
+
+    local desk=alive
+    [[ -n $hypr && $(pgrep -u "$uid" -x Hyprland | head -n 1) == "$hypr" ]] || desk=lost
+    [[ -n $shell ]] && ! kill -0 "$shell" 2>/dev/null && desk=lost
+
+    echo "PRESSURE p_kill=$kill_ms p_killer=$who p_desktop=$desk" \
+        "p_idle_p50=$(pct 50 "${idle[@]}") p_idle_max=$(most "${idle[@]}")" \
+        "p_lat_p50=$(pct 50 "${lat[@]}") p_lat_p95=$(pct 95 "${lat[@]}") p_lat_max=$(most "${lat[@]}")" \
+        "p_samples=${#lat[@]} p_peak_mb=$((peak / 1048576))"
+}
+
+[[ ${BASH_SOURCE[0]} != "$0" ]] || main "$@"

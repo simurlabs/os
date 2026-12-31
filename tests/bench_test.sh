@@ -87,7 +87,43 @@ unset -f journalctl jline
 check "guest: no hyprctl, no runuser, no polling sleep" bash -c '! grep -qE "^[^#]*(hyprctl|runuser|sleep )" "$1"' _ "$E/bench-guest.sh"
 check "guest: its unit holds up no target" grep -qx 'Type=exec' "$E/bench-e2e.service"
 check "runner: boots interleaved, the start rotating each round" grep -qF 's=${sides[$(((i + r - 1) % k))]}' "$E/bench-x86_64.sh"
-for f in bench-guest.sh bench-live.sh bench-x86_64.sh; do
+# ADR 0394: memory pressure after the timed login, the same script on any
+# machine. Its arithmetic and its reading of who stopped the app:
+# shellcheck source=tests/e2e/pressure.sh
+source "$E/pressure.sh"
+check "pressure: median of an odd count" test "$(pct 50 30 10 20)" = 20
+check "pressure: 95th percentile by nearest rank" test "$(pct 95 $(seq 1 100))" = 95
+check "pressure: one value is every percentile" test "$(pct 95 7)" = 7
+check "pressure: no value is -" test "$(pct 50)" = -
+check "pressure: the worst" test "$(most 3 41 12)" = 41
+check "pressure: no worst is -" test "$(most)" = -
+journalctl() {
+    case "$*" in
+        *systemd-oomd*) printf '%s\n' "${OOMD_LOG:-}" ;;
+        *" -k "*) printf '%s\n' "${KERNEL_LOG:-}" ;;
+    esac
+}
+OOMD_LOG='Killed /user.slice/user-1000.slice/user@1000.service/app.slice/app-simurvan-pressure-77.scope due to memory pressure for /user.slice/user-1000.slice/user@1000.service/app.slice being 63.10% > 50.00% for > 20s with reclaim activity'
+check "pressure: systemd-oomd's line names the scope it stopped" test "$(killer app-simurvan-pressure-77)" = oomd
+OOMD_LOG='' KERNEL_LOG='oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=/,mems_allowed=0,global_oom,task_memcg=/user.slice/user-1000.slice/user@1000.service/app.slice/app-simurvan-pressure-77.scope,task=bash,pid=4242,uid=1000'
+check "pressure: the kernel's oom-kill line names the app's cgroup" test "$(killer app-simurvan-pressure-77)" = kernel
+KERNEL_LOG='oom-kill:constraint=CONSTRAINT_NONE,task_memcg=/user.slice/user-1000.slice/session-2.scope,task=Hyprland,pid=900,uid=1000'
+check "pressure: another cgroup's kill is not the app's" test "$(killer app-simurvan-pressure-77)" = none
+check "pressure: another scope's oomd kill is not the app's" bash -c 'OOMD_LOG="Killed /x/app-simurvan-pressure-770.scope due to" ; [[ $OOMD_LOG != *"app-simurvan-pressure-77.scope"* ]]'
+unset -f journalctl pct most killer rt_ms main
+check "pressure: it never sleeps" bash -c '! grep -qE "^[^#]*\bsleep\b" "$1"' _ "$E/pressure.sh"
+check "pressure: the app goes where apps go (app.slice scope)" grep -qF 'systemd-run --user --scope --slice=app.slice' "$E/pressure.sh"
+check "guest: pressure only after the timed login's line" bash -c 'awk "/say \"E2E-BENCH /{b=NR} /pressure.sh saman/{p=NR} END{exit !(b && p > b)}" "$1"' _ "$E/bench-guest.sh"
+check "live: the pressure script is fetched and installed" bash -c 'grep -qF "bench-guest.sh pressure.sh bench-e2e.service" "$1" && grep -qF "install -m755 /root/pressure.sh /mnt/root/e2e/pressure.sh" "$1"' _ "$E/bench-live.sh"
+check "runner: serves it and reads its line into the table" bash -c 'grep -qF "\$HERE/pressure.sh" "$1" && grep -qF "E2E: E2E-PRESSURE " "$1"' _ "$E/bench-x86_64.sh"
+{
+    printf 'side\tboot\tfirst\tmetric\tvalue\n'
+    for i in 2 3; do printf 'a\t%s\t0\tp_kill\t2%s000\n' "$i" "$i"; done
+} >"$w/press.tsv"
+python3 "$E/bench_stats.py" "$w/press.tsv" >"$w/press.md"
+check "stats: the pressure rows are named" grep -qF '| p_kill (pressure: the app started -> the app gone (ADR 0394)) | a | 2 | 22500 |' "$w/press.md"
+
+for f in bench-guest.sh bench-live.sh bench-x86_64.sh pressure.sh; do
     check "bash -n $f" bash -n "$E/$f"
 done
 

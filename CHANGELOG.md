@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (ADR 0394)
+- The login bench measures memory pressure on the real desktop: when the app is closed, by whom, and how fast the desktop answers meanwhile.
+
 ### Changed (ADR 0393)
 - When memory runs short, the app using it is closed and the desktop keeps answering.
 

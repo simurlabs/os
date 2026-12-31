@@ -39,6 +39,16 @@ ORDER = [
     ("e_desktop", "Return -> the desktop complete (enter-to-desktop)"),
     ("screen_desktop", "Return typed -> the desktop seen (QEMU's screens)"),
     ("e_shell_watch", "Return -> shell-watch: the shell on the screen"),
+    ("p_kill", "pressure: the app started -> the app gone (ADR 0394)"),
+    ("p_killer", "pressure: who stopped it (1 systemd-oomd, 2 kernel, 0 nobody)"),
+    ("p_desktop", "pressure: the desktop after (1 the same Hyprland and shell, 0 lost)"),
+    ("p_idle_p50", "pressure: desktop round trip before, median"),
+    ("p_idle_max", "pressure: desktop round trip before, worst"),
+    ("p_lat_p50", "pressure: desktop round trip under pressure, median"),
+    ("p_lat_p95", "pressure: desktop round trip under pressure, 95th percentile"),
+    ("p_lat_max", "pressure: desktop round trip under pressure, worst"),
+    ("p_samples", "pressure: round trips measured under pressure (count)"),
+    ("p_peak_mb", "pressure: the most memory the app held (MB)"),
 ]
 
 

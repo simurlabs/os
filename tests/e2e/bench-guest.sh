@@ -15,7 +15,9 @@
 #   3. reads the times of this boot's login path from the journal and from
 #      systemd's own timestamps, all on the kernel's monotonic clock, and
 #      says them as one line: "E2E-BENCH boot=N key=value ...";
-#   4. powers the machine off (the runner's QEMU has -no-reboot).
+#   4. puts the desktop under memory pressure (pressure.sh, ADR 0394),
+#      after the timed login, and says its line: "E2E-PRESSURE ...";
+#   5. powers the machine off (the runner's QEMU has -no-reboot).
 #
 # Keys (ms; "-" when the line or the unit is not there on this system):
 #   k_users        kernel start -> systemd-user-sessions active
@@ -126,4 +128,10 @@ done
 out+=" e_shell_watch=$(diff_ms "$enter" "$watch") limit=$(field limit)"
 say "E2E-BENCH $out"
 say "NOTE speed line: $line"
+# ADR 0394: after the timed login (never while it is timed), memory
+# pressure on this desktop: an app in app.slice that takes memory zram
+# cannot shrink, the desktop asked the whole time; at most 120 s.
+if [[ -x /root/e2e/pressure.sh ]]; then
+    say "E2E-PRESSURE $(/root/e2e/pressure.sh saman 120 2>&1 | tail -n 1)"
+fi
 bye
