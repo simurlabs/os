@@ -429,9 +429,10 @@ for f in sys.argv[1:]:
         groups[str(c["group"]).lower()].append((where, c.get("queue", "single")))
 bad = [f"{w}: group {g} queue {q}" for g, ms in groups.items() if len(ms) > 1 for w, q in ms if q != "max"]
 assert not bad, "\n".join(bad)
-# Packages' publish and hardware-kernels-publish, Promote, Key
-# transition's sign (ADR 0145), and Packages (aarch64)'s publish (RX-CI-9).
-assert len(groups["packages-publish"]) == 5, groups["packages-publish"]
+# Packages' publish, hardware-kernels-publish and pkgs-publish (ADR 0388),
+# Promote, Key transition's sign (ADR 0145), and Packages (aarch64)'s
+# publish (RX-CI-9).
+assert len(groups["packages-publish"]) == 6, groups["packages-publish"]
 PY
 
 # One version of each action across the workflows: two majors of

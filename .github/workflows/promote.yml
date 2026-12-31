@@ -191,9 +191,9 @@ jobs:
           . packaging/repo.conf
           lock=packaging/channels/$CHANNEL.lock
           files=$(bash packaging/channel-lock.sh files "$lock" | sed 's|^|locked/|')
-          # shellcheck disable=SC2086
           # The pinned recipes' names are the channel's too (ADR 0388).
           recipes=$(bash packaging/pkgs-recipes.sh pkgs)
+          # shellcheck disable=SC2086
           PKGS_RECIPES=$recipes EXACT=1 KEEP_SIGS=1 KEY_FPR=$REPO_KEY_FPR bash packaging/publish-github.sh "$CHANNEL" $files
           curl -fsSL -o "$CHANNEL.db" "$REPO_URL/$CHANNEL/$REPO_NAME.db"
           bash packaging/channel-lock.sh same "$lock" "$CHANNEL.db"
