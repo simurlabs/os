@@ -238,10 +238,18 @@ sync_channel() {
         # Its signature goes up only beside it, never alone.
         up "$d/$b" "$b"
         if refused; then
+            # A pair the mirror already holds is not these bytes (or the
+            # size check would have skipped it): it goes, so a client gets
+            # a 404 there and reads the file from REPO_URL, never bytes
+            # that do not match the database.
+            while read -r id; do
+                [[ -n $id ]] && fj DELETE "$API/releases/$rid/assets/$id" >/dev/null
+            done < <(ids "$b"; ids "$b.sig")
             big+=("$b ($size bytes)")
             say "$ch: the mirror refuses $b as too large (413): left out, clients take it from $SRC"
         else
-            must "$d/$b.sig" "$b.sig"
+            up "$d/$b.sig" "$b.sig"
+            ! refused || die "$ch: the mirror refuses $b.sig as too large (413)"
         fi
         rm -f -- "$d/$b"
     done <"$d/pkgs.tsv"

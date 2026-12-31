@@ -23,7 +23,12 @@
    GitHub, as any file is today.
 3. A **database or signature** the mirror refuses still fails the run: the
    mirror must never serve a database without its pair.
-4. The function that uploads returns 0 and names a refused file in a
+4. A pair the mirror already holds with other bytes (the size check
+   started a repair) that the mirror then refuses is deleted, so a client
+   gets a 404 there and reads GitHub, never bytes that do not match the
+   database. A package's signature is staged and swapped like the file,
+   so a wrong signature is repaired, not left beside a staged copy.
+5. The function that uploads returns 0 and names a refused file in a
    marker instead of failing, so errexit keeps holding inside it.
 
 ## Consequences
@@ -39,3 +44,11 @@ stand-in: the run succeeds, warns with the file's name, the mirror holds
 neither the file nor its signature but holds the rest and GitHub's
 database; the next run with room copies it; a refused database fails the
 run.
+
+## Also
+
+`simurvan-status`'s exec tests watched the process they had left behind by
+its pid alone; on a busy runner the pid was given to another process
+within a second and the test saw the stopped process "alive" again (Tests,
+host-1, on this PR's first head). They now watch the pid together with its
+start time (`/proc/PID/stat` field 22), read while it ran.
