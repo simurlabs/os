@@ -27,8 +27,11 @@ every boot unpacks it, and every image rebuild compresses it.
    `/etc/udev/hwdb.d`. It replaces each database the image already holds
    (udev reads `/etc`'s before `/usr`'s), and adds none the image did not
    have.
-2. **Never none:** when the database cannot be built, the image keeps the
-   full one.
+2. **Never none, never less:** the machine's masks (a link to
+   `/dev/null` or an empty file in `/etc/udev/hwdb.d`, which turn the
+   vendor's table of that name off) go into the temporary root as empty
+   files, the same mask there; when any source cannot be copied or the
+   database cannot be built, the image keeps the full one.
 3. **The login bench says it:** `k_initrd` (kernel start to the
    initramfs' systemd: the kernel's start, the image's unpacking among
    it), `k_root` (kernel start to the installed system's systemd: the
@@ -49,7 +52,8 @@ the package that ships it.
 - `tests/initramfs_hwdb_test.sh`: the hook against a stand-in machine and
   a stand-in `systemd-hwdb`: no name table, every other table and the
   machine's own, only the databases the image holds replaced, `/etc`'s
-  too, a failure leaves the full one, no temporary root left, the
-  drop-in, the bench's keys (7 failed before, 12/12 after).
+  too, the machine's masks kept, a failed copy or build leaves the full
+  one, no temporary root left, the drop-in, the bench's keys (7 failed
+  before, 16/16 after).
 - The real image and boot: the login bench, before (main's ISO) and after
   (this branch's), its `initramfs_kb`, `k_initrd` and `k_root` rows.

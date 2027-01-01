@@ -15,12 +15,27 @@ build() {
     local usr=${SIMURVAN_HWDB_USR:-/usr/lib/udev/hwdb.d} etc=${SIMURVAN_HWDB_ETC:-/etc/udev/hwdb.d}
     local root f dest
     root=$(mktemp -d) || return 0
-    mkdir -p "$root/usr/lib/udev/hwdb.d" "$root/etc/udev/hwdb.d"
+    # Every source reaches the temporary root, or the image keeps the full
+    # database: a table lost on the way (a failed copy) would be a
+    # keyboard's keys lost at the passphrase.
+    if ! mkdir -p "$root/usr/lib/udev/hwdb.d" "$root/etc/udev/hwdb.d"; then
+        rm -rf -- "$root"
+        return 0
+    fi
     for f in "$usr"/*.hwdb; do
-        [[ -f $f && ${f##*/} != 20-* ]] && cp -- "$f" "$root/usr/lib/udev/hwdb.d/"
+        [[ -f $f && ${f##*/} != 20-* ]] || continue
+        cp -- "$f" "$root/usr/lib/udev/hwdb.d/" || { rm -rf -- "$root"; return 0; }
     done
+    # The machine's own tables, and its masks: a link to /dev/null or an
+    # empty file there turns the vendor's table of that name off, so it
+    # goes in as an empty file, which systemd-hwdb reads as the same mask
+    # inside any root.
     for f in "$etc"/*.hwdb; do
-        [[ -f $f ]] && cp -- "$f" "$root/etc/udev/hwdb.d/"
+        if [[ -L $f && $(readlink -f -- "$f" || true) == /dev/null ]] || [[ -f $f && ! -s $f ]]; then
+            : >"$root/etc/udev/hwdb.d/${f##*/}" || { rm -rf -- "$root"; return 0; }
+        elif [[ -f $f ]]; then
+            cp -- "$f" "$root/etc/udev/hwdb.d/" || { rm -rf -- "$root"; return 0; }
+        fi
     done
     if systemd-hwdb --root="$root" --usr update && [[ -s $root/usr/lib/udev/hwdb.bin ]]; then
         # udev reads /etc's before /usr's: each the image holds is replaced.
