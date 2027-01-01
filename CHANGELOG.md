@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (the desktop's memory floor no longer shields a runaway app; ADR 0406)
+- The login session no longer has a 2 GB soft memory floor: the part it did not use went to your apps, so a runaway app was reclaimed after the system's own services. The 1 GB hard floor stays.
+
 ### Changed (a smaller boot image; ADR 0408)
 - The boot image no longer carries the hardware database's vendor and model names, which nothing reads before your system starts: a smaller image to unpack on every boot. Your running system still names every device as before.
 

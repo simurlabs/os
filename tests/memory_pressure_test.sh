@@ -38,16 +38,24 @@ ok "the person's apps are watched for pressure" has "$S/user/app.slice.d/simurva
 ok "at 50%" has "$S/user/app.slice.d/simurvan-oomd.conf" Slice ManagedOOMMemoryPressureLimit 50%
 SC=$S/system/session-.scope.d/simurvan-memory.conf
 ok "the session keeps 1 GB whatever the pressure (ADR 0395)" has "$SC" Scope MemoryMin 1G
-ok "and is reclaimed last up to 2 GB" has "$SC" Scope MemoryLow 2G
+# ADR 0406: no soft floor. cgroup v2 as systemd mounts it
+# (memory_recursiveprot) hands the part of a parent's protection its
+# session does not use to the session's siblings: the person's apps. A
+# 2 GB MemoryLow over a session of about 500 MB gave a runaway app some
+# 1.5 GB of protection over the machine's own services (bench run
+# 53074493795: the prober's p95 102 ms with it, 70 ms without).
+ok "no soft floor on the session (ADR 0406)" bash -c "! grep -q '^MemoryLow' '$SC'"
 ok "none of it goes to swap" has "$SC" Scope MemorySwapMax 0
 ok "five times an app's CPU share" has "$SC" Scope CPUWeight 500
 ok "and of the disk" has "$SC" Scope IOWeight 500
 ok "and systemd-oomd avoids it" has "$SC" Scope ManagedOOMPreference avoid
 for p in user-.slice user.slice; do
     ok "$p passes the session's floor down" has "$S/system/$p.d/simurvan-memory.conf" Slice MemoryMin 1G
-    ok "$p passes the session's low down" has "$S/system/$p.d/simurvan-memory.conf" Slice MemoryLow 2G
+    ok "$p hands no soft floor to the apps (ADR 0406)" bash -c "! grep -q '^MemoryLow' '$S/system/$p.d/simurvan-memory.conf'"
 done
 ok "the multi-gen LRU keeps the last second's working set (ADR 0395)" grep -qxF 'w- /sys/kernel/mm/lru_gen/min_ttl_ms - - - - 1000' "$ROOT/system/usr/lib/tmpfiles.d/simurvan-mglru.conf"
+ok "no MemoryLow anywhere in the system's units (ADR 0406)" bash -c "! grep -rq '^MemoryLow' '$S'"
+ok "the record is written and indexed (ADR 0406)" bash -c "[[ -f '$ROOT/docs/adr/0406-no-floor-the-session-does-not-fill.md' ]] && grep -qF '0406-no-floor-the-session-does-not-fill.md' '$ROOT/docs/adr/README.md'"
 # Only the session is protected: no app or service unit is avoided.
 ok "nothing else is avoided by systemd-oomd" bash -c "[[ \$(grep -rl 'ManagedOOMPreference' '$S') == '$S/system/session-.scope.d/simurvan-memory.conf' ]]"
 
