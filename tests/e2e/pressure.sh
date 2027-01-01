@@ -13,6 +13,7 @@
 #            p_idle_p50=MS p_idle_max=MS p_lat_p50=MS p_lat_p95=MS
 #            p_lat_max=MS p_stalls=N p_samples=N p_peak_mb=MB
 #            idle_shell_mb=MB idle_hypr_mb=MB idle_used_mb=MB
+#            idle_desk_mb=MB p_probe_stall_ms=MS p_desk_stall_ms=MS
 #
 #   p_kill      the app started -> the app gone (ms); LIMIT_S*1000 when it
 #               was still there at the limit (and then stopped by this
@@ -34,6 +35,16 @@
 #   p_peak_mb   the most memory the app's scope was seen holding
 #               (memory.peak, read between round trips: a lower bound, the
 #               scope may be gone before a last read)
+#   idle_desk_mb   memory the desktop's cgroup (Hyprland's: the login
+#               session) holds at idle (memory.current, page cache
+#               included), what its memory floor is measured against
+#   p_*_stall_ms   who waited on memory while the app ran (ADR 0406): the
+#               growth of a cgroup's memory stall ("some" in its
+#               memory.pressure: time any of its tasks waited on memory)
+#               from the app's start to the end of its run (read before
+#               the app is stopped or its killer looked up), for this
+#               script's own cgroup (probe: where each round trip starts,
+#               a system service) and the desktop's; - when not readable
 #
 # The same script runs on any systemd machine with Hyprland: the app goes
 # into the person's app.slice the standard way (systemd-run --user
@@ -84,6 +95,28 @@ used_mb() {
     awk '$1 == "MemTotal:" { t = $2 } $1 == "MemAvailable:" { a = $2 }
          END { if (t && a != "") print int((t - a) / 1024); else print "-" }' "${MEMINFO:-/proc/meminfo}" 2>/dev/null || echo -
 }
+# cg_of PID: PID's cgroup directory (cgroup v2), or nothing.
+cg_of() {
+    local p
+    p=$(sed -n 's/^0:://p' "${PROC:-/proc}/$1/cgroup" 2>/dev/null)
+    [[ -n $p ]] && echo "${CGROOT:-/sys/fs/cgroup}$p"
+}
+# stall_us CGDIR: the cgroup's memory stall so far in µs (the total of
+# "some" in its memory.pressure), or nothing.
+stall_us() {
+    awk '$1 == "some" { for (i = 2; i <= NF; i++) if ($i ~ /^total=[0-9]+$/) print substr($i, 7) }' \
+        "$1/memory.pressure" 2>/dev/null
+}
+# stall_ms FROM TO: TO less FROM, µs to ms; - when either is missing.
+stall_ms() {
+    [[ $1 =~ ^[0-9]+$ && $2 =~ ^[0-9]+$ ]] && echo $((($2 - $1) / 1000)) || echo -
+}
+# cg_mb CGDIR: the cgroup's memory.current in MB, or -.
+cg_mb() {
+    local b
+    b=$(cat -- "$1/memory.current" 2>/dev/null)
+    [[ $b =~ ^[0-9]+$ ]] && echo $((b / 1048576)) || echo -
+}
 # rt_ms: one hyprctl round trip in ms, or "stall" when it fails or takes
 # 10 s.
 rt_ms() {
@@ -106,8 +139,11 @@ main() {
     shell=$(pgrep -u "$uid" -x quickshell | head -n 1)
     [[ -n $shell ]] || shell=$(pgrep -u "$uid" -x qs | head -n 1)
 
-    local idle_mem
+    local idle_mem probe desk
+    probe=$(cg_of "$BASHPID")
+    desk=$(cg_of "$hypr")
     idle_mem="idle_shell_mb=$(rss_mb "$shell") idle_hypr_mb=$(rss_mb "$hypr") idle_used_mb=$(used_mb)"
+    idle_mem+=" idle_desk_mb=$(cg_mb "$desk")"
     local idle=() lat=() v i stalls=0
     for ((i = 0; i < 20; i++)); do
         v=$(rt_ms)
@@ -115,6 +151,9 @@ main() {
         idle+=("$v")
     done
 
+    local probe0 desk0
+    probe0=$(stall_us "$probe")
+    desk0=$(stall_us "$desk")
     local unit=app-simurvan-pressure-$$
     runuser -u "$user" -- env XDG_RUNTIME_DIR="$RT" systemd-run --user --scope --slice=app.slice \
         --collect --quiet "--unit=$unit" -- \
@@ -138,6 +177,12 @@ main() {
         ((p > peak)) && peak=$p
     done
     now=$(date +%s%N)
+    # The stalls' end, read as the app's run ends: what this script does
+    # next (stopping the app, reading the journal) waits in its own cgroup
+    # too and is not the app's pressure.
+    local probe1 desk1
+    probe1=$(stall_us "$probe")
+    desk1=$(stall_us "$desk")
     local kill_ms=$(((now - t0) / 1000000)) who
     if kill -0 "$app" 2>/dev/null; then
         who=none
@@ -148,14 +193,18 @@ main() {
         who=$(killer "$unit")
     fi
 
-    local desk=alive
-    [[ -n $hypr && $(pgrep -u "$uid" -x Hyprland | head -n 1) == "$hypr" ]] || desk=lost
-    [[ -n $shell ]] && ! kill -0 "$shell" 2>/dev/null && desk=lost
+    local stalls_mem
+    stalls_mem="p_probe_stall_ms=$(stall_ms "$probe0" "$probe1")"
+    stalls_mem+=" p_desk_stall_ms=$(stall_ms "$desk0" "$desk1")"
 
-    echo "PRESSURE p_kill=$kill_ms p_killer=$who p_desktop=$desk" \
+    local alive=alive
+    [[ -n $hypr && $(pgrep -u "$uid" -x Hyprland | head -n 1) == "$hypr" ]] || alive=lost
+    [[ -n $shell ]] && ! kill -0 "$shell" 2>/dev/null && alive=lost
+
+    echo "PRESSURE p_kill=$kill_ms p_killer=$who p_desktop=$alive" \
         "p_idle_p50=$(pct 50 "${idle[@]}") p_idle_max=$(most "${idle[@]}")" \
         "p_lat_p50=$(pct 50 "${lat[@]}") p_lat_p95=$(pct 95 "${lat[@]}") p_lat_max=$(most "${lat[@]}")" \
-        "p_stalls=$stalls p_samples=${#lat[@]} p_peak_mb=$((peak / 1048576))" "$idle_mem"
+        "p_stalls=$stalls p_samples=${#lat[@]} p_peak_mb=$((peak / 1048576))" "$idle_mem" "$stalls_mem"
 }
 
 [[ ${BASH_SOURCE[0]} != "$0" ]] || main "$@"

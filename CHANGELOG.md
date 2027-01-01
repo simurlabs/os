@@ -8,6 +8,9 @@ versioning: [SemVer](https://semver.org).
 ### Added (a budget for the shell's memory at idle; ADR 0409)
 - Every ISO test run now measures how much memory the desktop's shell holds once it has settled, and its speed summary fails when that grows past 600 MB, so a change that makes the shell heavier is caught before it ships.
 
+### Fixed (the desktop's memory floor no longer shields a runaway app; ADR 0406)
+- The login session no longer has a 2 GB soft memory floor: the part it did not use went to your apps, so a runaway app was reclaimed after the system's own services. The 1 GB hard floor stays.
+
 ### Changed (a smaller boot image; ADR 0408)
 - The boot image no longer carries the hardware database's vendor and model names, which nothing reads before your system starts: a smaller image to unpack on every boot. Your running system still names every device as before.
 
