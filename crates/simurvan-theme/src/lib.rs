@@ -1585,6 +1585,18 @@ impl Theme {
         self.picture_path().filter(|p| safe::path_ok(p))
     }
 
+    /// Every picture of the theme's own, in order, each a path the shell
+    /// may show (the same check as [`Theme::wallpaper_path`]): what the
+    /// wallpaper changer offers for this theme (ADR 0405).
+    #[must_use]
+    pub fn picture_paths(&self) -> Vec<String> {
+        self.pictures
+            .iter()
+            .filter(|p| safe::path_ok(p))
+            .cloned()
+            .collect()
+    }
+
     /// The whole text an override gives for `target` (ADR 0283), if any.
     pub fn override_for(&self, target: Target) -> Option<&str> {
         self.overrides

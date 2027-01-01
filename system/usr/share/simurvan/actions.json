@@ -708,6 +708,21 @@
    "keys": "system"
   },
   {
+   "id": "shell:wallpapers",
+   "title": "Wallpapers",
+   "words": "wallpapers wallpaper background picture pictures photo desktop change switch try",
+   "icon": "image",
+   "group": "style",
+   "key": [
+    "SUPER",
+    "CTRL",
+    "Space"
+   ],
+   "bind": "CTRL + Space",
+   "do": "shell:wallpapers",
+   "keys": "system"
+  },
+  {
    "id": "menu:appearance",
    "title": "Appearance",
    "words": "appearance accent by hour border gaps text size font wallpaper background edge look",

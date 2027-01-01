@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (a wallpaper changer; ADR 0405)
+- `SUPER+CTRL+Space` opens the wallpaper changer: the same row of large cards as the Themes room, for pictures. The theme's own pictures come first, then yours from Pictures/Wallpapers and Pictures, kept apart; type to find one, ←→ tries it on your desktop, Enter keeps it, Esc puts yours back. `simurvan theme list --json` gives each theme's `pictures`.
+
 ### Changed (a new Themes room; ADR 0404)
 - The Themes room (`SUPER+SHIFT+T`) is one row of large cards over your desktop: the theme you are on about half the screen, its name under it, the others smaller round it, each with a strip of its colours, and nothing else on the screen.
 - Type a few letters to find a theme by its name; what you typed shows above the row, Backspace edits, and Esc clears it before it closes the room.

@@ -43,7 +43,8 @@ PanelWindow {
     // colour is the first frame either way, and a change crossfades from
     // the picture shown to the next once that one is decoded (ADR 0404):
     // never the colour between two pictures, never the old picture after.
-    readonly property string picture: Appearance.wallpaper !== "" ? Appearance.wallpaper : Theme.wallpaper
+    // A picture tried in the wallpaper changer (ADR 0405) shows first.
+    readonly property string picture: Ui.wallpaperTried !== "" ? Ui.wallpaperTried : Appearance.wallpaper !== "" ? Appearance.wallpaper : Theme.wallpaper
     WallpaperPicture {
         id: pic
         anchors.fill: parent

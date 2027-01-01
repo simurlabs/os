@@ -1975,6 +1975,8 @@ pub(crate) fn theme_card(t: &simurvan_theme::Theme) -> serde_json::Value {
         },
         "wallpaper": t.wallpaper_path(),
         "preview": t.preview,
+        // The theme's own pictures, for the wallpaper changer (ADR 0405).
+        "pictures": t.picture_paths(),
         "high_readability": simurvan_theme::readability::high_readability(t),
         "colors": {
             "base": hex(c.base),
