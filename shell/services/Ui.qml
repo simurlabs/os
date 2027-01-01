@@ -358,18 +358,6 @@ Singleton {
     // The picture being tried there, shown on the desktop over the one
     // kept; "" when none is.
     property string wallpaperTried: ""
-    // Closed any way at all, the picture in use comes back: the changer's
-    // window is let go as it closes (ADR 0410), so it cannot say so.
-    onWallpapersOpenChanged: {
-        if (!root.wallpapersOpen)
-            root.wallpaperTried = "";
-    }
-    // Whether `screen` is the one in use (the focused monitor; any
-    // screen while none is known), as the rooms read it.
-    function onScreen(screen) {
-        const m = Hyprland.focusedMonitor;
-        return !m || !screen || m.name === screen.name;
-    }
     function wallpapers() {
         root.fingerprintOpen = false;
         root.closeShelf();

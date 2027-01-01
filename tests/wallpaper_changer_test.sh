@@ -79,7 +79,7 @@ ok("  ... in the Keys panel's System group, found by wallpaper words", a.get("ke
 ok("  ... and no other action takes CTRL + Space", sum(1 for x in acts if x.get("bind") == "CTRL + Space") == 1)
 ok("hypr/keys.lua binds every action's key from actions.json, the changer's named", "shell:wallpapers" in rd("system/usr/share/simurvan/hypr/keys.lua") and 'hl.bind(key(a.bind), d' in rd("system/usr/share/simurvan/hypr/keys.lua"))
 shell = rd("shell/shell.qml")
-ok("shell.qml holds the room and answers the IPC call", "WallpaperRoom {" in shell and "function wallpapers(): void { Ui.wallpapers(); }" in shell)
+ok("shell.qml holds the room and answers the IPC call", "WallpaperRoom {}" in shell and "function wallpapers(): void { Ui.wallpapers(); }" in shell)
 ok("the menu opens it", 'name === "wallpapers") Ui.wallpapers();' in rd("shell/services/Menu.qml"))
 ui = rd("shell/services/Ui.qml")
 ok("one room at a time: the changer closes the Themes room, and the other way", "root.themesOpen = false;\n        root.wallpapersOpen = !root.wallpapersOpen;" in ui and "root.wallpapersOpen = false;\n        root.launcherOpen = false;\n        root.themesOpen = !root.themesOpen;" in ui)

@@ -88,21 +88,10 @@ ShellRoot {
         model: shellRoot.rest ? Quickshell.screens : []
         ThemeRoom {}
     }
-    // ADR 0405, 0410: the wallpaper changer, made when it opens, on the
-    // screen in use, and let go when it closes: at rest it holds no
-    // surface and no picture.
+    // ADR 0405: the wallpaper changer, made once per screen like the Themes room.
     Variants {
         model: shellRoot.rest ? Quickshell.screens : []
-        Scope {
-            id: wallpaperScreen
-            required property var modelData
-            LazyLoader {
-                active: Ui.wallpapersOpen && Ui.onScreen(wallpaperScreen.modelData)
-                WallpaperRoom {
-                    modelData: wallpaperScreen.modelData
-                }
-            }
-        }
+        WallpaperRoom {}
     }
     // ADR 0325: the Fingerprint room, made once per screen like the Themes room.
     Variants {
