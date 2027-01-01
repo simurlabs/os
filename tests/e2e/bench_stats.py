@@ -23,6 +23,9 @@ import sys
 ORDER = [
     ("screen_greeter", "power-on -> login screen on the screen (QEMU's screens)"),
     ("k_greeter", "kernel -> the login screen's record (bin/greeter)"),
+    ("k_initrd", "kernel -> the initramfs' systemd (the boot image unpacked; ADR 0408)"),
+    ("k_root", "kernel -> the installed system's systemd (the initramfs done)"),
+    ("initramfs_kb", "the boot image's size (KB)"),
     ("k_users", "kernel -> systemd-user-sessions active"),
     ("users_to_quit", "systemd-user-sessions -> plymouth-quit started"),
     ("k_quit", "kernel -> plymouth-quit done"),
