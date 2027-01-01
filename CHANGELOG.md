@@ -6,7 +6,7 @@ versioning: [SemVer](https://semver.org).
 ## [Unreleased]
 
 ### Changed (one window for the Themes room and the wallpaper changer; ADR 0413)
-- The Themes room and the wallpaper changer share one window per screen instead of one each, so at rest the desktop carries one clear surface for them, not two; both open as fast as before, with their pictures on the first frame.
+- The Themes room and the wallpaper changer share one window per screen instead of one each, so at rest the desktop carries one clear surface for them, not two: about 30 MB less for the shell and 37 MB less in use on the machine at idle (bench run 53106693316); both open as fast as before, with their pictures on the first frame.
 
 ### Fixed (a room opens with its pictures; ADR 0412)
 - The Themes room and the wallpaper changer show every card's picture on the first frame when they open again, instead of bare cards whose pictures fade in; a room left after moving along the row opens on the one in use with its pictures ready.

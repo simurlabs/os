@@ -43,10 +43,35 @@ next first frame draws (ADR 0412), so they stay.
    whether it is open, with its own veil, row, keys and probe, unchanged
    otherwise: a closed room still keeps its next first frame (ADR 0412),
    and opening a room makes nothing, so its first frame costs what it did.
-3. **The saving is claimed only from its own bench**: an A/B of this
-   branch's ISO against main's on the login bench, the same measures as
-   above; the live speed test still says each room's open to first frame
-   on every run (ADR 0407).
+3. **The saving is claimed only from its own bench** (Measured, below):
+   an A/B of this branch's ISO against main's on the login bench, the same
+   measures as above; the live speed test still says each room's open to
+   first frame on every run (ADR 0407).
+
+## Measured
+
+Run 53106693316: this branch's ISO (7438c642 with this change) against
+main's ISO of 7438c642 (run 53099728140), 8 boots a side on one runner;
+over the 7 warm boots of each side (median, then the bench's interval of
+the difference):
+
+| measure at idle | main | one window | difference |
+|---|---|---|---|
+| the shell's resident memory | 498 MB | 468 MB | −30 MB [−45, −6], beyond noise |
+| the machine's used memory | 1054 MB | 1017 MB | −37 MB [−67, −10], beyond noise |
+| Hyprland's resident memory | 244 MB | 236 MB | −8 MB [−16, −7], beyond noise |
+| the desktop's cgroup | 537 MB | 505 MB | −32 MB [−48, −10], beyond noise |
+
+Boot 1 alone: the shell 557 against 469 MB. The boot, the login and the
+desktop's round trips, before and under pressure, moved within noise. The
+pressure test's app grew 47 MB further (2951 to 2998 MB) and lived 1.2 s
+longer before systemd-oomd stopped it, beyond noise: the memory given
+back is what it took; the desktop's round trip under pressure stayed
+within noise (p95 40 against 42 ms).
+
+The live speed test on this branch (Tests on 485c3050, arch-1) read the
+Themes room at p50 33 / p95 36 ms and the changer at p50 33 / p95 35 ms
+over 10 opens each: no added open time.
 
 ## Consequences
 
