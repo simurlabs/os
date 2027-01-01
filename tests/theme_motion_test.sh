@@ -89,18 +89,37 @@ ok("stem: 1-forest.jpg is forest", ctx.stem("/x/wallpapers/1-forest.jpg") === "f
 ok("stem: 12-sea-cliff.jpg is sea-cliff", ctx.stem("/x/12-sea-cliff.jpg") === "sea-cliff");
 ok("stem: an installed forest.jpg is forest", ctx.stem("/usr/share/simurvan/wallpapers/forest.jpg") === "forest");
 // The films chosen for the picture shown.
-const bg = { kind: "video", films: { intro: "/t/intro.mp4", loop: "/t/loop.mp4" },
+const bg = { kind: "video", picture: "/t/wallpapers/2-sea.jpg", films: { intro: "/t/intro.mp4", loop: "/t/loop.mp4" },
              films_by_stem: { forest: { intro: "", loop: "/t/backgrounds/loops/forest.mp4" } } };
 ok("films: the picture's own first", ctx.films(bg, "/t/wallpapers/1-forest.jpg").loop === "/t/backgrounds/loops/forest.mp4");
 ok("films: ... its intro only when it has one", ctx.films(bg, "/t/wallpapers/1-forest.jpg").intro === "");
-ok("films: else the theme's own", ctx.films(bg, "/t/wallpapers/2-sea.jpg").intro === "/t/intro.mp4");
+ok("films: else the theme's own, over the theme's own picture", ctx.films(bg, "/t/wallpapers/2-sea.jpg").intro === "/t/intro.mp4");
+// ADR 0414 (Saman, 2027-01-01, on his own Tokyo Night with loop.mp4 in
+// its folder): the theme's own film or shader plays over the theme's own
+// picture alone. A picture the person chose or is trying on, another of
+// the theme's or one of their own, is shown still, never covered by it.
+const mine = { kind: "video", picture: "/h/themes/tokyo-night/wallpapers/1-moonlit-canal.jpg",
+               films: { intro: "/h/themes/tokyo-night/intro.mp4", loop: "/h/themes/tokyo-night/loop.mp4" },
+               films_by_stem: { "lantern-lane": { intro: "", loop: "/h/themes/tokyo-night/backgrounds/loops/lantern-lane.mp4" } } };
+ok("chosen: the theme's film plays over its own picture", (ctx.films(mine, mine.picture) || {}).loop === "/h/themes/tokyo-night/loop.mp4");
+ok("chosen: ... and when no picture is named (the theme's own)", (ctx.films(mine, "") || {}).loop === "/h/themes/tokyo-night/loop.mp4");
+ok("chosen: another of the theme's pictures is not covered by the theme's film", ctx.films(mine, "/h/themes/tokyo-night/wallpapers/3-snow-gate.jpg") === null);
+ok("chosen: ... it is drawn still", ctx.kind(mine, "/h/themes/tokyo-night/wallpapers/3-snow-gate.jpg") === "still");
+ok("chosen: one's own picture is drawn still", ctx.kind(mine, "/h/Pictures/Wallpapers/sea.jpg") === "still");
+ok("chosen: a picture's own film still plays", (ctx.films(mine, "/h/themes/tokyo-night/wallpapers/4-lantern-lane.jpg") || {}).loop === "/h/themes/tokyo-night/backgrounds/loops/lantern-lane.mp4");
+ok("chosen: ... as a film", ctx.kind(mine, "/h/themes/tokyo-night/wallpapers/4-lantern-lane.jpg") === "video");
+const shaderTheme = { kind: "shader", shader: "lajvard-night", picture: "/usr/share/simurvan/themes/lapis/wallpapers/1-lapis.jpg" };
+ok("chosen: a shader plays over the theme's own picture", ctx.kind(shaderTheme, shaderTheme.picture) === "shader");
+ok("chosen: ... never over a chosen picture", ctx.kind(shaderTheme, "/h/Pictures/Wallpapers/sea.jpg") === "still");
+ok("chosen: ... nor over another theme's picture", ctx.kind(shaderTheme, "/usr/share/simurvan/themes/dawn/wallpapers/1-dawn.jpg") === "still");
+ok("chosen: a shader theme with no picture plays over its colour", ctx.kind({ kind: "shader", shader: "lajvard-night", picture: "" }, "") === "shader");
 // CodeRabbit on #416: a stem that names an inherited property (constructor,
 // toString, __proto__) is no film of its own; the theme's own plays, as
 // background::Plan::films_for chooses.
 const parsed = JSON.parse(JSON.stringify(bg));
-ok("films: a picture named constructor plays the theme's own", (ctx.films(parsed, "/t/wallpapers/2-constructor.jpg") || {}).loop === "/t/loop.mp4");
-ok("films: ... and toString too", (ctx.films(parsed, "/t/wallpapers/toString.jpg") || {}).loop === "/t/loop.mp4");
-ok("films: ... and __proto__ too", (ctx.films(parsed, "/t/wallpapers/__proto__.jpg") || {}).loop === "/t/loop.mp4");
+ok("films: a picture named constructor plays the theme's own", (ctx.films(Object.assign({}, parsed, { picture: "/t/wallpapers/2-constructor.jpg" }), "/t/wallpapers/2-constructor.jpg") || {}).loop === "/t/loop.mp4");
+ok("films: ... and toString too", (ctx.films(Object.assign({}, parsed, { picture: "/t/wallpapers/toString.jpg" }), "/t/wallpapers/toString.jpg") || {}).loop === "/t/loop.mp4");
+ok("films: ... and __proto__ too", (ctx.films(Object.assign({}, parsed, { picture: "/t/wallpapers/__proto__.jpg" }), "/t/wallpapers/__proto__.jpg") || {}).loop === "/t/loop.mp4");
 ok("films: none for a shader", ctx.films({ kind: "shader", shader: "chini-tiles" }, "") === null);
 // CodeRabbit on #421: what a film does when it reaches its end. An intro
 // with a loop goes on to the loop; an intro with no loop has ended, and
@@ -208,6 +227,8 @@ if [[ -x $BIN ]]; then
     : >"$own/stems/backgrounds/loops/forest.mkv"
     check "backgrounds/loops/<stem>.mkv is matched to its picture" \
         test "$(render stems | field 'background.films_by_stem.forest.loop')" = "$own/stems/backgrounds/loops/forest.mkv"
+    check "the plan names the theme's own picture (ADR 0414)" \
+        test "$(render stems | field 'background.picture')" = "$own/stems/wallpapers/1-forest.jpg"
     mk named '{"kind":"video","loop":"films/sea.mp4"}'
     mkdir -p "$own/named/films"
     : >"$own/named/films/sea.mp4"
