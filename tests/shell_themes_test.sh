@@ -143,7 +143,7 @@ ok("a card shows the theme's preview, else its wallpaper", "pictureOf: t => t.pr
 ok("a card's strip is its theme's seven colours, never the shell's", "return [c.base, c.surface, c.accent, c.turquoise, c.success, c.warning, c.danger].filter(x => !!x);" in room
    and "color: colours.length > 0 ? colours[0] : Theme.surface" in row and "Theme.base" not in row)
 ok("a card's picture is decoded at the card's size, off the engine's cache, only near the chosen one",
-   "sourceSize.width: row.cardWidth" in row and "cache: false" in row and "asynchronous: true" in row and "source: card.keepsPicture && path !== \"\" ? \"file://\" + path : \"\"" in row and "readonly property bool keepsPicture: row.visible && (pos >= 0 ? nearAt(pos) : holding)" in row)
+   "sourceSize.width: row.cardWidth" in row and "cache: false" in row and "asynchronous: true" in row and "source: card.keepsPicture && path !== \"\" ? \"file://\" + path : \"\"" in row and "readonly property bool keepsPicture: row.visible ? (pos >= 0 ? nearAt(pos) : holding) : pos >= 0 && d === 0" in row)
 ok("the chosen card about half the screen, 16:10, the others smaller by distance", "const w = Math.round(Math.min(sw * 880 / 1920, sh * 550 / 1080 * 1.6));" in rd("shell/services/CardsLogic.js")
    and "const scales = [1, 0.56, 0.44, 0.36];" in rd("shell/services/CardsLogic.js") and "Cards.cardSize(stage.width, stage.height)" in stage)
 # Saman (2027-01-01): nothing but the cards and the chosen one's name.
@@ -161,7 +161,7 @@ ok("motion is render-thread animators only",
    re.search(r'\b(NumberAnimation|PropertyAnimation|SmoothedAnimation|SpringAnimation|ColorAnimation)\b', parts) is None
    and "ScaleAnimator" in room and "OpacityAnimator" in room)
 ok("no animator runs where it cannot land: reduced motion and a hidden row set at once",
-   "const live = card.placed && row.visible && !Theme.reducedMotion;" in row and "enabled: !Theme.reducedMotion && row.visible" in row and "if (Theme.reducedMotion || !row.visible) opacity = 1;" in row
+   "const live = card.placed && row.visible && !Theme.reducedMotion;" in row and "enabled: !Theme.reducedMotion && row.visible" in row and "if (Theme.reducedMotion || !row.visible || glimpse.current) opacity = 1;" in row
    and "row.settle();" in stage)
 ok("no blur and no script on a timer", re.search(r'MultiEffect|FastBlur|GaussianBlur|blurEnabled|ShaderEffect|Timer \{', parts) is None)
 ok("square corners", re.search(r'\bradius:', parts) is None)
@@ -261,7 +261,7 @@ vm.createContext(ctx);
 let C = null;
 try {
     vm.runInContext(strip(process.argv[2]) + "\nthis.MenuText = { fold, score };", ctx);
-    vm.runInContext(strip(process.argv[3]) + "\nthis.C = { filtered, positions, distance, step, slides, scaleAt, shadeAt, offset, cardSize, farthest };", ctx);
+    vm.runInContext(strip(process.argv[3]) + "\nthis.C = { filtered, positions, distance, step, slides, scaleAt, shadeAt, offset, onScreen, cardSize, farthest };", ctx);
     C = ctx.C;
 } catch (e) { ok("CardsLogic.js loads: " + e, false); }
 if (C) {
@@ -304,6 +304,13 @@ if (C) {
     ok("twice that on twice the screen", s2.w === 1760 && s2.h === 1100);
     ok("never taller than about half a wide screen", s3.h <= 1440 * 0.51 && Math.abs(s3.w / s3.h - 1.6) < 0.01);
     ok("and about half a narrow one's width", s4.w === Math.round(1280 * 880 / 1920));
+    // ADR 0412: which cards a closed room keeps a copy of, those on the
+    // screen when it opens: on a 16:9 screen the chosen one and one each
+    // side; on a wide one, two each side.
+    const seen = (sw, sh) => { const c = C.cardSize(sw, sh); return [-3, -2, -1, 0, 1, 2, 3].filter(d => C.onScreen(d, c.w, Math.round(c.w * 0.03), sw)).join(); };
+    ok("on the screen at 1920 by 1080: the chosen card and one each side", seen(1920, 1080) === "-1,0,1");
+    ok("the same at twice the size", seen(3840, 2160) === "-1,0,1");
+    ok("two each side on a wide screen", seen(3440, 1440) === "-2,-1,0,1,2");
 }
 console.log(`cards logic: ${passed} passed, ${fails} failed`);
 process.exit(fails ? 1 : 0);

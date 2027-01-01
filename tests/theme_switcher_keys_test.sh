@@ -17,7 +17,9 @@
 #    smaller, dimmer and in order by distance; only the chosen one says
 #    its name; each card has its palette strip, and its picture decoded
 #    at the card's size;
-#  - a closed room (the stage hidden) holds no picture (ADR 0410).
+#  - a closed room (the stage hidden) keeps only what its next first
+#    frame draws, resting on the one in use; opened again, every card on
+#    the screen has its picture on that first frame (ADR 0410, 0412).
 #
 #   tests/theme_switcher_keys_test.sh
 #
@@ -118,6 +120,8 @@ Item {
     }
     property var themes: [theme("tokyo-night", "Tokyo Night", 0), theme("rose-pine", "Ros\u00e9 Pine", 1), theme("nord", "Nord", 2),
         theme("gruvbox", "Gruvbox", 3), theme("everforest", "Everforest", 4), theme("catppuccin-latte", "Catppuccin Latte", 5)]
+    // The one in use: where a closed room rests (ADR 0412).
+    property string inUse: "tokyo-night"
     property var tried: []
     property var kept: []
     property int lefts: 0
@@ -127,6 +131,7 @@ Item {
         id: stage
         anchors.fill: parent
         items: host.themes
+        restKey: host.inUse
         keyOf: t => t.name
         words: t => [t.display_name, t.name]
         nameOf: t => t.display_name
@@ -347,21 +352,147 @@ Item {
             verify(cl.x < c0.x && c0.x < cr.x, "in order along the row");
             verify(cl.opacity < 1 && cl.opacity > 0, "and dimmer");
         }
-        // ADR 0410: a closed room holds no picture. The stage hidden (the
-        // room closed, as the rooms hide it) lets every card's picture go;
-        // shown again, the cards near the chosen one decode theirs again.
-        function test_10_a_closed_room_holds_no_picture() {
+        // ADR 0410, 0412: a closed room keeps only what its next first
+        // frame draws: the chosen card's picture, and a small copy of each
+        // other card on the screen. Every other picture is let go.
+        function test_10_a_closed_room_keeps_only_its_first_frame() {
             open("tokyo-night");
             const near = [cardOf("tokyo-night"), cardOf("rose-pine"), cardOf("catppuccin-latte")];
             for (const c of near)
                 tryCompare(findChild(c, "picture"), "status", Image.Ready, 2000, "open: a card near the chosen one has its picture");
             stage.visible = false;
-            for (const c of rowItem().children)
-                if (c.modelData)
-                    compare(findChild(c, "picture").status, Image.Null, "closed: " + c.modelData.name + "'s picture is let go");
+            for (const c of rowItem().children) {
+                if (!c.modelData)
+                    continue;
+                const full = findChild(c, "picture"), small = findChild(c, "glimpse");
+                if (c.d === 0) {
+                    compare(full.status, Image.Ready, "closed: the chosen card keeps its picture");
+                    compare(small.source.toString(), "", "and no copy of it");
+                } else {
+                    compare(full.status, Image.Null, "closed: " + c.modelData.name + "'s picture is let go");
+                    if (Math.abs(c.d) === 1) {
+                        tryCompare(small, "status", Image.Ready, 2000, "closed: a small copy of " + c.modelData.name + ", on the screen when it opens");
+                        compare(small.sourceSize.width, Math.round(880 * 0.56), "at the size it is drawn");
+                    } else {
+                        compare(small.source.toString(), "", "closed: no copy of " + c.modelData.name + ", off the screen when it opens");
+                    }
+                }
+            }
             stage.visible = true;
             for (const c of near)
                 tryCompare(findChild(c, "picture"), "status", Image.Ready, 2000, "open again: decoded again");
+        }
+        // What a card shows on the frame drawn now: its picture, or the
+        // small copy a closed room keeps (ADR 0412); "" for neither.
+        function shows(c) {
+            const full = findChild(c, "picture");
+            if (full.status === Image.Ready && full.visible && full.opacity === 1)
+                return "picture";
+            const small = findChild(c, "glimpse");
+            if (small !== null && small.status === Image.Ready && small.visible)
+                return "glimpse";
+            return "";
+        }
+        // The cards some of which is on the screen.
+        function onScreen() {
+            return rowItem().children.filter(c => {
+                if (!c.modelData || !c.shown || Math.abs(c.d) > 3)
+                    return false;
+                const a = c.mapToItem(host, 0, 0), b = c.mapToItem(host, c.width, c.height);
+                return b.x > 0 && a.x < host.width;
+            });
+        }
+        // The card's colour on the frame drawn now, at its centre.
+        function centre(img, c) {
+            const p = c.mapToItem(host, c.width / 2, c.height / 2);
+            return img.pixel(Math.round(p.x), Math.round(p.y));
+        }
+        // ADR 0412 (Saman: never a flash, a stale picture or an empty
+        // card): a room opened again draws every card it shows with its
+        // picture on its very first frame. The frame is grabbed at once,
+        // before the engine runs again, so a picture decoded after the
+        // room came on the screen is not in it.
+        function test_11_a_room_opened_again_draws_its_pictures_on_the_first_frame() {
+            open("tokyo-night");
+            const drawn = onScreen();
+            compare(drawn.map(c => c.modelData.name).sort().join(), "catppuccin-latte,rose-pine,tokyo-night", "three cards are on the screen");
+            for (const c of drawn)
+                tryCompare(findChild(c, "picture"), "status", Image.Ready, 2000, "open: " + c.modelData.name + " decoded");
+            stage.visible = false;
+            stage.visible = true;
+            stage.begin("tokyo-night");
+            for (const c of drawn)
+                verify(c.d === 0 ? shows(c) === "picture" : shows(c) !== "", "first frame: " + c.modelData.name + " shows its picture (" + shows(c) + "), never an empty card");
+            const img = grabImage(host);
+            const mid = centre(img, cardOf("tokyo-night"));
+            compare([Math.round(mid.r * 255), Math.round(mid.g * 255), Math.round(mid.b * 255)], [40, 60, 120], "first frame: the chosen card is its picture, at its centre");
+            const next = centre(img, cardOf("rose-pine"));
+            verify(next.r * 255 > 60, "first frame: the next card is its picture too, not its bare colour (red " + Math.round(next.r * 255) + ")");
+        }
+        // ADR 0412: the list read again as a room opens (the same themes,
+        // parsed anew) keeps every card and its picture: nothing is made
+        // or decoded again, so nothing blinks.
+        function test_12_the_same_list_read_again_keeps_every_picture() {
+            open("tokyo-night");
+            const before = cardOf("tokyo-night");
+            tryCompare(findChild(before, "picture"), "status", Image.Ready, 2000);
+            host.themes = JSON.parse(JSON.stringify(host.themes));
+            const after = cardOf("tokyo-night");
+            verify(after === before, "the same card, not made again");
+            compare(shows(after), "picture", "and its picture on the frame drawn at once");
+            const mid = centre(grabImage(host), after);
+            compare([Math.round(mid.r * 255), Math.round(mid.g * 255), Math.round(mid.b * 255)], [40, 60, 120]);
+        }
+        // ADR 0412: moved along the row and left (Esc or a click
+        // elsewhere), the room opens again on the one in use: its closed
+        // row rests there, so that is the first frame it kept.
+        // Closed, the cards that will be on the screen when it opens (the
+        // chosen one and one each side at 1920 wide).
+        function onScreenAtRest() {
+            return rowItem().children.filter(c => c.modelData && c.shown && Math.abs(c.d) <= 1);
+        }
+        function firstFrameOn(name, rgb) {
+            for (const c of onScreenAtRest()) {
+                tryCompare(c.d === 0 ? findChild(c, "picture") : findChild(c, "glimpse"), "status", Image.Ready, 2000, "closed: ready for the next first frame");
+            }
+            stage.visible = true;
+            stage.begin(name);
+            compare(chosen(), name);
+            const drawn = onScreen();
+            compare(drawn.length, 3, "three cards on the screen");
+            for (const c of drawn)
+                verify(c.d === 0 ? shows(c) === "picture" : shows(c) !== "", "first frame: " + c.modelData.name + " shows its picture");
+            const mid = centre(grabImage(host), cardOf(name));
+            compare([Math.round(mid.r * 255), Math.round(mid.g * 255), Math.round(mid.b * 255)], rgb, "first frame: " + name + "'s picture in the chosen card");
+        }
+        function test_13_left_after_moving_it_opens_again_on_the_one_in_use() {
+            open("tokyo-night");
+            keyClick(Qt.Key_Right);
+            keyClick(Qt.Key_Right);
+            keyClick("g");
+            compare(chosen(), "gruvbox");
+            stage.visible = false;
+            compare(stage.typed, "", "closed: the letters are gone");
+            compare(chosen(), "tokyo-night", "closed: the row rests on the one in use");
+            firstFrameOn("tokyo-night", [40, 60, 120]);
+        }
+        // With motion on: a neighbour's picture that arrives after the
+        // first frame takes its copy's place at once, with no fade over
+        // a bare card.
+        function test_14_the_one_in_use_changed_while_closed() {
+            Theme.reducedMotion = false;
+            Theme.motionFast = 120;
+            Theme.motionSlow = 180;
+            open("tokyo-night");
+            stage.visible = false;
+            host.inUse = "everforest";
+            compare(chosen(), "everforest", "closed: the row rests on the new one in use");
+            firstFrameOn("everforest", [90, 90, 140]);
+            const next = cardOf("catppuccin-latte"), full = findChild(next, "picture");
+            tryCompare(full, "status", Image.Ready, 2000, "open: the next card's picture arrives");
+            compare(full.opacity, 1, "and is whole at once, over its copy");
+            verify(!findChild(next, "glimpse").visible, "the copy no longer drawn");
+            host.inUse = "tokyo-night";
         }
         function cleanup() {
             Theme.reducedMotion = true;
