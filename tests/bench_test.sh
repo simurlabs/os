@@ -133,7 +133,23 @@ check "idle: no process is -" test "$(PROC=$w/proc rss_mb '')" = -
 check "idle: a gone process is -" test "$(PROC=$w/proc rss_mb 43)" = -
 check "idle: used memory is total less available" test "$(MEMINFO=$w/meminfo used_mb)" = 899
 check "idle: the line carries memory at idle" grep -qF 'idle_shell_mb=$(rss_mb "$shell") idle_hypr_mb=$(rss_mb "$hypr") idle_used_mb=$(used_mb)' "$E/pressure.sh"
-unset -f journalctl pct most killer rt_ms main rss_mb used_mb
+# Who waited on memory (ADR 0406), from stand-in cgroup files.
+mkdir -p "$w/proc/44" "$w/cg/user.slice/user-1000.slice/session-2.scope"
+printf '0::/user.slice/user-1000.slice/session-2.scope\n' >"$w/proc/44/cgroup"
+check "stall: a process's cgroup directory" test "$(PROC=$w/proc CGROOT=$w/cg cg_of 44)" = "$w/cg/user.slice/user-1000.slice/session-2.scope"
+check "stall: a gone process has none" test -z "$(PROC=$w/proc CGROOT=$w/cg cg_of 45)"
+D=$w/cg/user.slice/user-1000.slice/session-2.scope
+printf 'some avg10=1.00 avg60=0.50 avg300=0.10 total=7340123\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1200\n' >"$D/memory.pressure"
+check "stall: the cgroup's memory stall is some's total (µs), never full's" test "$(stall_us "$D")" = 7340123
+check "stall: no pressure file, no stall" test -z "$(stall_us "$w/cg/none")"
+check "stall: the growth in ms" test "$(stall_ms 1000000 7340123)" = 6340
+check "stall: a missing reading is -" test "$(stall_ms '' 7340123)" = -
+printf '1073741824\n' >"$D/memory.current"
+check "stall: a cgroup's memory in MB" test "$(cg_mb "$D")" = 1024
+check "stall: no cgroup's memory is -" test "$(cg_mb "$w/cg/none")" = -
+check "stall: the line carries the desktop's memory and who waited" bash -c 'grep -qF "idle_desk_mb=\$(cg_mb \"\$desk\")" "$1" && grep -qF "p_probe_stall_ms=\$(stall_ms \"\$probe0\" \"\$(stall_us \"\$probe\")\")" "$1" && grep -qF "p_desk_stall_ms=\$(stall_ms \"\$desk0\" \"\$(stall_us \"\$desk\")\")" "$1"' _ "$E/pressure.sh"
+check "stall: the summary names them" bash -c 'for k in idle_desk_mb p_probe_stall_ms p_desk_stall_ms; do grep -qF "(\"$k\"," "$1" || exit 1; done' _ "$E/bench_stats.py"
+unset -f journalctl pct most killer rt_ms main rss_mb used_mb cg_of stall_us stall_ms cg_mb
 check "pressure: it never sleeps" bash -c '! grep -qE "^[^#]*\bsleep\b" "$1"' _ "$E/pressure.sh"
 check "pressure: the app goes where apps go (app.slice scope)" grep -qF 'systemd-run --user --scope --slice=app.slice' "$E/pressure.sh"
 check "guest: pressure only after the timed login's line" bash -c 'awk "/say \"E2E-BENCH /{b=NR} /pressure.sh saman/{p=NR} END{exit !(b && p > b)}" "$1"' _ "$E/bench-guest.sh"

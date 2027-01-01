@@ -51,6 +51,9 @@ ORDER = [
     ("p_stalls", "pressure: round trips that failed or took 10 s (count)"),
     ("p_samples", "pressure: round trips measured under pressure (count)"),
     ("p_peak_mb", "pressure: the most memory the app was seen holding (MB, lower bound)"),
+    ("idle_desk_mb", "memory at idle: the desktop's cgroup, page cache included (MB, ADR 0406)"),
+    ("p_probe_stall_ms", "pressure: time the prober (a system service) waited on memory (ADR 0406)"),
+    ("p_desk_stall_ms", "pressure: time the desktop's cgroup waited on memory (ADR 0406)"),
 ]
 
 # Outcomes, never a median: how many boots of each side ended each way.

@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (the desktop's memory floor no longer shields a runaway app; ADR 0406)
+- The login session no longer has a 2 GB soft memory floor: the part it did not use went to your apps, so a runaway app was reclaimed after the system's own services. The 1 GB hard floor stays.
+
 ### Changed (every room says its speed; ADR 0407)
 - The live speed check now times the wallpaper changer too, and says how fast the menu, the Themes room and the wallpaper changer open (median and 95th percentile) on every run, not only when it fails.
 
