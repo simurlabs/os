@@ -100,6 +100,10 @@ def png(path, rgb, w=64, h=36):
     open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
 for i, rgb in enumerate([(40, 60, 120), (120, 60, 90), (60, 110, 80), (140, 110, 60), (90, 90, 140), (170, 150, 120)]):
     png(f"{sys.argv[1]}/{i}.png", rgb)
+    # The same pictures under other names: a card whose picture is new
+    # has no copy of it yet, whatever the tests before did.
+    png(f"{sys.argv[1]}/new-{i}.png", rgb)
+    png(f"{sys.argv[1]}/fade-{i}.png", rgb)
 PY
 
 cat >"$work/tst_theme_switcher.qml" <<EOF
@@ -510,18 +514,24 @@ Item {
         }
         function test_15_kept_another_and_opened_again_at_once() {
             open("tokyo-night");
+            // New pictures while it is open: no copy of them is made.
+            const all = host.themes;
+            host.themes = all.map((t, i) => Object.assign({}, t, { wallpaper: host.pics + "/new-" + i + ".png" }));
             keyClick(Qt.Key_Right);
             keyClick(Qt.Key_Right);
             for (const c of onScreen())
                 tryCompare(findChild(c, "picture"), "status", Image.Ready, 2000, "open: " + c.modelData.name + " decoded");
             host.inUse = "nord";
             stage.visible = false;
-            const uncopied = onScreenAtRest().filter(c => c.d !== 0 && !findChild(c, "glimpse").current);
-            verify(uncopied.length > 0, "a card on the screen whose copy is not ready yet");
+            // Its pictures are new, so no copy of them is ready yet.
+            const uncopied = onScreenAtRest().filter(c => c.d !== 0);
+            for (const c of uncopied)
+                verify(!findChild(c, "glimpse").current, c.modelData.name + ": no copy ready as it closes");
             openAtOnce("nord");
             for (const c of uncopied)
                 compare(shows(c), "picture", c.modelData.name + ": its picture kept until its copy was ready, so nothing is decoded as it opens");
             host.inUse = "tokyo-night";
+            host.themes = all;
         }
         function test_16_changed_while_closed_and_opened_at_once() {
             open("tokyo-night");
@@ -531,6 +541,27 @@ Item {
             host.inUse = "gruvbox";
             openAtOnce("gruvbox");
             host.inUse = "tokyo-night";
+        }
+        // A picture's fade cut short by the room closing is put whole: a
+        // room opened again never shows a picture at the start of a fade
+        // (an animator on a hidden row never lands). The fade is made
+        // longer than the test, so it cannot land by itself meanwhile.
+        function test_17_a_fade_cut_short_by_closing_is_put_whole() {
+            Theme.reducedMotion = false;
+            Theme.motionFast = 600000;
+            Theme.motionSlow = 600000;
+            open("tokyo-night");
+            const all = host.themes;
+            host.themes = all.map((t, i) => Object.assign({}, t, { wallpaper: host.pics + "/fade-" + i + ".png" }));
+            const next = cardOf("rose-pine"), full = findChild(next, "picture");
+            tryCompare(full, "status", Image.Ready, 2000, "a new picture decoded while open");
+            verify(full.opacity < 1, "and fading in");
+            stage.visible = false;
+            stage.visible = true;
+            stage.begin("tokyo-night");
+            compare(full.opacity, 1, "opened again: the picture whole, not at the start of a fade");
+            compare(shows(next), "picture");
+            host.themes = all;
         }
         function cleanup() {
             Theme.reducedMotion = true;

@@ -90,7 +90,9 @@ ones.
   picture and the copies on the screen, a neighbour's picture let go
   once its copy is ready), `test_15` (kept another and opened again at
   once: the neighbours whose copies were not ready show their own
-  pictures, and no picture at the start of a fade), `test_16` (what is in
+  pictures, new under other names so no copy of them can be ready),
+  `test_17` (a fade cut short by closing, made longer than the test, is
+  whole when the room opens again), `test_16` (what is in
   use changed while closed and the room opened at once: every card on
   the screen drawn with a picture).
 - `tests/shell_themes_test.sh`: `CardsLogic.onScreen` (which cards are on
