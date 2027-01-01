@@ -5,6 +5,13 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (a new Themes room; ADR 0404)
+- The Themes room (`SUPER+SHIFT+T`) is one row of large cards over your desktop: the theme you are on about half the screen, its name under it, the others smaller round it, each with a strip of its colours, and nothing else on the screen.
+- Type a few letters to find a theme by its name; what you typed shows above the row, Backspace edits, and Esc clears it before it closes the room.
+- A theme's card shows its `preview.png` (or `.jpg`, `.jpeg`, `.webp`) when it has one, else its picture; `simurvan theme list --json` gives it as `preview`.
+- The accent and By hour are now on the Appearance page.
+- Changing the theme or the wallpaper crossfades from the old picture to the new one, with no flash of plain colour between them.
+
 ### Changed (new themes reach Edge by themselves; ADR 0403)
 - New themes that pass their checks now reach Edge on their own: the pull request that brings them merges itself once every check passes, and only when it changes nothing but which themes are pinned.
 

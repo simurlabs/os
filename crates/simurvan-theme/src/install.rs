@@ -5,7 +5,7 @@
 //! is in the switcher the moment its folder is there (ADR 0398). Every
 //! file is looked at first, and only the files a theme is made of, each
 //! small, are copied; anything else (a symbolic link, a script, notes, a
-//! JPEG preview) is left out and said, never a reason to refuse the
+//! GIF preview) is left out and said, never a reason to refuse the
 //! theme. An executable bit is dropped. Nothing in it is ever run. [`import`] reads each file once, through the handle it
 //! checks, and checks the copy again: the copy is what is kept, so a
 //! source changed after the look cannot bring anything else.
@@ -139,15 +139,17 @@ fn allowed(rel: &Path, named: &[PathBuf]) -> bool {
         return false;
     };
     match parts.as_slice() {
-        [f] => [
-            THEME_FILE,
-            MANIFEST_FILE,
-            COLORS_FILE,
-            "preview.png",
-            "README.md",
-            "LICENSE",
-        ]
-        .contains(f),
+        [f] => {
+            crate::preview_rank(f).is_some()
+                || [
+                    THEME_FILE,
+                    MANIFEST_FILE,
+                    COLORS_FILE,
+                    "README.md",
+                    "LICENSE",
+                ]
+                .contains(f)
+        }
         ["wallpapers", f] => safe::picture_file(f).is_some(),
         ["override", f] => OVERRIDABLE.iter().any(|(_, o)| o == f),
         _ => false,
@@ -156,7 +158,7 @@ fn allowed(rel: &Path, named: &[PathBuf]) -> bool {
 
 /// What a look at a theme folder found (ADR 0398): the files a theme is
 /// made of, to copy, and every other file left out, with why. A theme is
-/// never refused for what else its folder holds: notes, a JPEG preview,
+/// never refused for what else its folder holds: notes, a GIF preview,
 /// a script, a link are simply not copied, and said.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Look {
@@ -270,7 +272,7 @@ fn walk(root: &Path, dir: &Path, named: &[PathBuf], out: &mut Look) -> Result<()
             leave(
                 &shown,
                 format!(
-                    "not a file a theme is made of ({THEME_FILE}, {MANIFEST_FILE}, {COLORS_FILE}, preview.png, README.md, LICENSE, wallpapers/<n>-<name>.jpg, override/<app file>, intro and loop films (.mp4, .webm, .mkv), backgrounds/intros|loops/<stem> films, a film the manifest names)"
+                    "not a file a theme is made of ({THEME_FILE}, {MANIFEST_FILE}, {COLORS_FILE}, preview.png|jpg|jpeg|webp, README.md, LICENSE, wallpapers/<n>-<name>.jpg, override/<app file>, intro and loop films (.mp4, .webm, .mkv), backgrounds/intros|loops/<stem> films, a film the manifest names)"
                 ),
             );
             continue;
@@ -351,7 +353,10 @@ fn cap_for(rel: &Path, named: &[PathBuf]) -> u64 {
         .and_then(|x| x.to_str())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    if ext == "jpg" || ext == "png" {
+    let preview = rel
+        .to_str()
+        .is_some_and(|f| crate::preview_rank(f).is_some());
+    if ext == "jpg" || ext == "png" || preview {
         MAX_PICTURE
     } else {
         MAX_FILE
@@ -595,6 +600,39 @@ mod tests {
             out.left_out.first()
         );
         assert_eq!(look(src.path()), Err(too_many()));
+    }
+
+    /// ADR 0404: a theme's preview travels with it whatever its ending
+    /// (PNG, JPEG or WebP, in any case), with a picture's room; another
+    /// file named preview is still left out.
+    #[test]
+    fn a_preview_in_png_jpeg_or_webp_is_copied_with_a_pictures_room() {
+        let src = tempfile::tempdir().unwrap();
+        std::fs::write(
+            src.path().join(THEME_FILE),
+            "name = \"moss\"\n[seed]\nbase = \"#141A17\"\ntext = \"#E6EEE8\"\naccent = \"#7FD1A0\"\n",
+        )
+        .unwrap();
+        for f in ["Preview.JPG", "preview.webp", "preview.gif"] {
+            std::fs::write(src.path().join(f), b"img").unwrap();
+        }
+        let l = look(src.path()).unwrap();
+        assert_eq!(
+            l.files,
+            [
+                PathBuf::from("Preview.JPG"),
+                PathBuf::from("preview.webp"),
+                PathBuf::from(THEME_FILE),
+            ]
+        );
+        assert!(
+            l.left_out.iter().any(|x| x.starts_with("preview.gif:")),
+            "{:?}",
+            l.left_out
+        );
+        for f in ["Preview.JPG", "preview.webp", "preview.jpeg", "PREVIEW.PNG"] {
+            assert_eq!(cap_for(Path::new(f), &[]), MAX_PICTURE, "{f}");
+        }
     }
 
     /// Greptile on #484: a folder with a theme and thousands of other

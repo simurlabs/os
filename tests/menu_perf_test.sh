@@ -19,7 +19,8 @@
 #     software rendering, the menu opened and closed 20 times through IPC:
 #     the time from the call to the menu's first drawn frame (the shell
 #     logs it with SIMURVAN_PERF=1); the median within a fixed budget
-#     (100 ms, the menu and the Wi-Fi panel alike; ADR 0266), the 95th
+#     (100 ms, the menu, the Wi-Fi panel and the Themes room alike; ADR
+#     0266, 0404), the 95th
 #     percentile said, not gated; and the shell's memory growth over the 20
 #     cycles (at most 12 MiB). Software rendering is not a GPU: these are
 #     gates against regressions, not the design targets of ADR 0245.
@@ -424,6 +425,8 @@ if [[ ${MENU_PERF_LIVE:-0} == 1 ]]; then
         [[ $page == wifi ]] && continue
         measure "page-$page" panel 10 toggle "$page"
     done
+    # ADR 0404: the Themes room, 10 opens, by the same rule and budget.
+    measure themes themes 10 themes
     grim -o HEADLESS-1 "$work/last.png" 2>/dev/null || true
     for name in menu panel; do
         live=$(python3 - "$work/opens-$name" "$before" "$after" "$BASE" "${MENU_PERF_RECORD:-0}" "$name" <<'PY'
@@ -477,6 +480,10 @@ PY
         check "$page panel: open to first frame p50 ${p50} ms within the budget ${budget} ms" test "$p50" -le "$budget"
     done
     check "every panel the shell has is measured ($npages besides Wi-Fi)" test "$npages" -ge 15
+    read -r n p50 p95 < <(opens_stats "$work/opens-themes")
+    echo "info: the Themes room: p50 ${p50} ms, p95 ${p95} ms (not gated) over $n opens"
+    check "the Themes room drew on all 10 opens ($n)" test "$n" = 10
+    check "the Themes room: open to first frame p50 ${p50} ms within the budget ${budget} ms (ADR 0404)" test "$p50" -le "$budget"
     # The menu is built once: 20 opens add next to nothing. A panel builds
     # its page on every open and lets it go on close (ADR 0246); what the
     # engine keeps of a page it let go is bounded here, far under what

@@ -89,8 +89,8 @@ FocusScope {
             Layout.preferredHeight: 150
         }
 
-        // The theme, its accent and By hour live in the Themes room (ADR
-        // 0251), where each is tried on the whole desktop first.
+        // The theme is chosen in the Themes room (ADR 0251, 0404), where
+        // each is tried on the whole desktop first.
         RowLayout {
             Layout.fillWidth: true
             spacing: 10
@@ -109,6 +109,33 @@ FocusScope {
                 text: "Open Themes"
                 label: "Open the Themes room (SUPER+SHIFT+T)"
                 onClicked: Ui.themes()
+            }
+        }
+
+        // The accent and By hour (ADR 0404): here, beside the theme, since
+        // the Themes room shows only the themes. An accent is kept at once,
+        // for the theme in use; By hour picks Porcelain and Night by the
+        // clock.
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 6
+                SectionTitle {
+                    Layout.fillWidth: true
+                    text: "Accent"
+                    note: accents.title(root.accent)
+                }
+                AccentSwatches {
+                    id: accents
+                }
+            }
+            PageSwitch {
+                title: "By hour"
+                note: "Porcelain from " + (root.ch.day_from || "07:00") + ", Night from " + (root.ch.night_from || "19:00")
+                on: root.byHour
+                onFlipped: Themes.toggleByHour()
             }
         }
 
@@ -333,6 +360,102 @@ FocusScope {
                 Repeater { model: 5; Rectangle { required property int index; width: 8; height: 8; color: index === 0 ? root.ink : "transparent"; border.color: root.t.border; border.width: 1 } }
             }
             Rectangle { anchors.centerIn: parent; width: 36; height: 5; color: root.t.text }
+        }
+    }
+
+    // The accents: the theme's own, then the ones `simurvan appearance get`
+    // offers (appearance_panel.rs ACCENTS, ADR 0378), each a square in its
+    // colour (the dark or light one, as the theme is). Left and Right
+    // choose; a click chooses. Through
+    // Themes.chooseAccent, so the accent is kept for the theme in use.
+    component AccentSwatches: FocusScope {
+        id: sw
+        readonly property var list: [{
+                id: "theme",
+                title: "The theme\u2019s",
+                color: sw.themeAccent
+            }].concat((Appearance.accents || []).map(a => ({
+                    id: a.id,
+                    title: a.id.charAt(0).toUpperCase() + a.id.slice(1),
+                    color: Theme.dark ? a.dark : a.light
+                })))
+        // The theme's own accent, as its card has it (the shell wears the
+        // chosen one).
+        readonly property color themeAccent: {
+            const i = Themes.indexOf(root.byHour ? Appearance.showing : root.theme);
+            const c = i >= 0 ? Themes.list[i].colors : null;
+            return c && c.accent ? c.accent : Theme.accent;
+        }
+        readonly property int at: Math.max(0, list.findIndex(a => a.id === root.accent))
+        function title(id) {
+            const a = list.find(x => x.id === id);
+            return a ? a.title : "";
+        }
+        function choose(i) {
+            if (i >= 0 && i < list.length && list[i].id !== root.accent)
+                Themes.chooseAccent(Appearance.choice.theme, list[i].id);
+        }
+        Layout.fillWidth: true
+        implicitHeight: 36
+        activeFocusOnTab: true
+        Accessible.role: Accessible.List
+        Accessible.name: "Accent"
+        Keys.onPressed: event => {
+            Ui.key(event);
+            const k = event.key;
+            if (k === Qt.Key_Left)
+                sw.choose(sw.at - 1);
+            else if (k === Qt.Key_Right)
+                sw.choose(sw.at + 1);
+            else
+                return;
+            event.accepted = true;
+        }
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -4
+            radius: Theme.radiusSmall
+            color: Theme.cursorFill
+            visible: sw.activeFocus && Ui.keysShown
+        }
+        Row {
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: 10
+            Repeater {
+                model: sw.list
+                Item {
+                    id: chip
+                    required property var modelData
+                    required property int index
+                    readonly property bool on: chip.modelData.id === root.accent
+                    width: 28
+                    height: 28
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: "Accent: " + chip.modelData.title
+                    Accessible.checked: chip.on
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: -4
+                        color: "transparent"
+                        radius: Theme.radiusSmall
+                        border.color: Theme.text
+                        border.width: 2
+                        visible: chip.on
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: Theme.radiusSmall
+                        color: chip.modelData.color
+                        border.color: Theme.border
+                        border.width: 1
+                    }
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: sw.choose(chip.index)
+                    }
+                }
+            }
         }
     }
 

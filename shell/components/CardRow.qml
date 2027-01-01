@@ -1,0 +1,308 @@
+import QtQuick
+import qs.services
+import "../services/CardsLogic.js" as Cards
+
+// One endless row of cards across the screen (ADR 0404): the Themes room's
+// themes and the wallpaper room's pictures. The chosen card is about half
+// the screen, whole and ringed in the accent; the others, smaller and
+// dimmer the farther they are, go round it. Only the chosen card says its
+// name, under it. Square, a hairline round each picture, and, when a card
+// has colours, a thin strip of them along its bottom edge.
+//
+// Every card is made once for its item and only moved: a key turns the
+// row, and each card slides, scales and fades to its new place by
+// render-thread animators (x, scale, opacity), never by layout. The
+// letters typed keep some cards and drop the rest (`order`): a card
+// dropped fades where it is, and no picture is decoded again.
+Item {
+    id: row
+
+    // Every item, as the room has them; each gets one card.
+    property var items: []
+    // The cards shown, in order, as indexes into `items` (CardsLogic.filtered).
+    property var order: []
+    // The chosen card's position in `order`.
+    property int at: 0
+    // How far the row turned last (CardsLogic.step): the cards that went
+    // with it slide; 0 when the order changed instead, and they are put
+    // in place at once.
+    property int turned: 0
+    // What each item shows: its picture's path, its colours (none for no
+    // strip) and its name.
+    property var pictureOf: item => ""
+    property var paletteOf: item => []
+    property var nameOf: item => ""
+    // The chosen card's size (CardsLogic.cardSize), and the gap between
+    // cards as drawn.
+    property int cardWidth: 880
+    property int cardHeight: 550
+    readonly property real gap: Math.round(cardWidth * 0.03)
+    // The ring round the chosen card, outside it: its width and the room
+    // between it and the picture.
+    readonly property int ringWidth: 2
+    readonly property int ringGap: 7
+
+    signal picked(int pos)
+    signal kept(int pos)
+    // Every card put in its place at once (settle()).
+    signal settled
+
+    readonly property var where: Cards.positions(items.length, order)
+    readonly property var chosen: order.length > 0 ? items[order[Math.max(0, Math.min(at, order.length - 1))]] : null
+
+    // Turn the row to `pos` (wrapped round), the short way.
+    function turnTo(pos) {
+        const n = row.order.length;
+        if (n === 0)
+            return;
+        const to = ((pos % n) + n) % n;
+        row.turned = Cards.step(row.at, to, n);
+        row.at = to;
+    }
+    // Put the row on `pos` at once: on opening, or when the order changed.
+    function setAt(pos) {
+        row.turned = 0;
+        row.at = Math.max(0, Math.min(pos, row.order.length - 1));
+    }
+    // Every card in its place at once, with nothing moving: when the row
+    // comes on the screen.
+    function settle() {
+        row.turned = 0;
+        row.settled();
+    }
+
+    Repeater {
+        model: row.items
+
+        Item {
+            id: card
+            required property var modelData
+            required property int index
+
+            readonly property int pos: row.where[index] ?? -1
+            readonly property bool shown: pos >= 0
+            readonly property int d: Cards.distance(pos, row.at, row.order.length)
+            readonly property bool isChosen: shown && d === 0
+            // Drawn: kept and near enough to be on the screen; decoded a
+            // card before that, so a card turning in is never empty.
+            readonly property bool near: shown && Math.abs(d) <= Cards.farthest + 1
+            readonly property real targetScale: Cards.scaleAt(d)
+
+            width: row.cardWidth
+            height: row.cardHeight
+            y: Math.round((row.height - height) / 2)
+            z: 10 - Math.min(Math.abs(d), 9)
+            transformOrigin: Item.Center
+            opacity: 0
+            scale: 1
+            // A card dropped stays drawn until it has faded.
+            visible: shown || fade.running
+
+            Accessible.role: Accessible.RadioButton
+            Accessible.name: row.nameOf(card.modelData) || ""
+            Accessible.checked: card.isChosen
+
+            // Where the card goes for its distance, and whether it slides
+            // there (it went with the row) or is put there at once. Nothing
+            // moves by an animator unless the row is on the screen and the
+            // card was put in place there (settle): an animator started on
+            // a hidden row is never drawn, and its card would keep its old
+            // place.
+            property int lastD: 0
+            property bool placed: false
+            function fadeTo(v, ms) {
+                fade.stop();
+                if (ms <= 0) {
+                    card.opacity = v;
+                    return;
+                }
+                fade.to = v;
+                fade.duration = ms;
+                fade.start();
+            }
+            function place() {
+                const live = card.placed && row.visible && !Theme.reducedMotion;
+                if (!card.shown) {
+                    // Dropped by the letters typed: it fades where it is.
+                    card.fadeTo(0, live ? Theme.motionFast : 0);
+                    card.placed = false;
+                    return;
+                }
+                const x = Math.round(row.width / 2 - width / 2 + Cards.offset(d, row.cardWidth, row.gap));
+                const shade = Math.abs(d) <= Cards.farthest ? Cards.shadeAt(d) : 0;
+                // Read from d itself: a binding on d may not have followed
+                // it yet when this runs.
+                const size = Cards.scaleAt(d);
+                const slide = live && Cards.slides(card.lastD, d, row.turned);
+                move.stop();
+                grow.stop();
+                if (slide) {
+                    move.to = x;
+                    move.start();
+                    grow.to = size;
+                    grow.start();
+                    card.fadeTo(shade, Theme.motionSlow);
+                } else {
+                    card.x = x;
+                    card.scale = size;
+                    card.fadeTo(shade, live && card.opacity === 0 ? Theme.motionFast : 0);
+                }
+                card.lastD = d;
+                card.placed = true;
+            }
+            onDChanged: place()
+            onShownChanged: place()
+            Connections {
+                target: row
+                function onWidthChanged() {
+                    card.placed = false;
+                    card.place();
+                }
+                function onCardWidthChanged() {
+                    card.placed = false;
+                    card.place();
+                }
+                function onSettled() {
+                    card.placed = false;
+                    card.place();
+                }
+            }
+            Component.onCompleted: place()
+
+            XAnimator {
+                id: move
+                target: card
+                duration: Theme.motionSlow
+                easing.type: Theme.curve
+            }
+            ScaleAnimator {
+                id: grow
+                target: card
+                duration: Theme.motionSlow
+                easing.type: Theme.curve
+            }
+            OpacityAnimator {
+                id: fade
+                target: card
+                easing.type: Theme.curve
+            }
+
+            // The ring round the chosen card, outside it, so the picture
+            // stays whole.
+            Rectangle {
+                anchors.fill: face
+                anchors.margins: -(row.ringGap + row.ringWidth)
+                color: "transparent"
+                border.color: Theme.accent
+                border.width: row.ringWidth
+                opacity: card.isChosen ? 1 : 0
+                // An animator of no length never lands: reduced motion, or
+                // a row not on the screen, sets it at once.
+                Behavior on opacity {
+                    enabled: !Theme.reducedMotion && row.visible
+                    OpacityAnimator {
+                        duration: Theme.motionFast
+                    }
+                }
+            }
+
+            Rectangle {
+                id: face
+                anchors.fill: parent
+                readonly property var colours: row.paletteOf(card.modelData) || []
+                color: colours.length > 0 ? colours[0] : Theme.surface
+                clip: true
+
+                Image {
+                    id: picture
+                    objectName: "picture"
+                    anchors.fill: parent
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    // A large picture is decoded at the card's size and not
+                    // kept in the engine's cache: each card holds its own.
+                    cache: false
+                    mipmap: true
+                    sourceSize.width: row.cardWidth
+                    sourceSize.height: row.cardHeight
+                    readonly property string path: row.pictureOf(card.modelData) || ""
+                    source: card.near && path !== "" ? "file://" + path : ""
+                    opacity: 0
+                    visible: status === Image.Ready
+                    onStatusChanged: {
+                        if (status === Image.Ready) {
+                            show.stop();
+                            if (Theme.reducedMotion || !row.visible)
+                                opacity = 1;
+                            else
+                                show.restart();
+                        } else if (status !== Image.Loading) {
+                            show.stop();
+                            opacity = 0;
+                        }
+                    }
+                    OpacityAnimator {
+                        id: show
+                        target: picture
+                        from: 0
+                        to: 1
+                        duration: Theme.motionFast
+                    }
+                }
+
+                // The colours, a thin strip along the bottom edge.
+                Row {
+                    objectName: "strip"
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: Math.max(3, Math.round(row.cardHeight * 0.0145))
+                    visible: face.colours.length > 0
+                    Repeater {
+                        model: face.colours
+                        Rectangle {
+                            required property var modelData
+                            required property int index
+                            // Whole pixels, the last one taking what is left.
+                            readonly property int each: Math.floor(face.width / face.colours.length)
+                            width: index === face.colours.length - 1 ? face.width - each * index : each
+                            height: parent.height
+                            color: modelData
+                        }
+                    }
+                }
+
+                // The hairline, over the picture, a pixel on the screen
+                // at every size the card is drawn.
+                Rectangle {
+                    anchors.fill: parent
+                    color: "transparent"
+                    border.color: Qt.alpha(Theme.text, 0.16)
+                    border.width: 1 / Math.max(0.2, card.targetScale)
+                }
+            }
+
+            MouseArea {
+                anchors.fill: parent
+                enabled: card.shown
+                cursorShape: Qt.PointingHandCursor
+                onClicked: row.picked(card.pos)
+                onDoubleClicked: row.kept(card.pos)
+            }
+        }
+    }
+
+    // The chosen card's name, under it; nothing else is said.
+    Label {
+        id: name
+        objectName: "cardName"
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.round(row.height / 2 + row.cardHeight / 2 + row.ringGap + row.ringWidth + Math.max(18, row.cardHeight * 0.05))
+        width: Math.min(row.cardWidth, implicitWidth)
+        horizontalAlignment: Text.AlignHCenter
+        text: row.chosen ? row.nameOf(row.chosen) || "" : ""
+        visible: text !== ""
+        font.pixelSize: Math.round(Math.max(18, row.cardHeight * 0.042) * Appearance.textScale)
+        font.weight: Font.Medium
+    }
+}

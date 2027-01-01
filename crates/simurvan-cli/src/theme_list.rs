@@ -597,6 +597,63 @@ mod tests {
         );
     }
 
+    /// ADR 0404: the switcher shows a theme's `preview` when its folder
+    /// has one (any of PNG, JPEG, WebP), else its wallpaper, with the
+    /// palette strip's colours; adding, changing or removing the preview
+    /// gives the theme a new stamp, so the switcher shows the new picture.
+    #[test]
+    fn a_card_carries_its_preview_and_palette_and_a_new_preview_is_a_new_stamp() {
+        let home = tempfile::tempdir().unwrap();
+        let themes = home.path().join("themes");
+        let moss = themes.join("moss");
+        std::fs::create_dir_all(&moss).unwrap();
+        std::fs::write(
+            moss.join("theme.toml"),
+            "name = \"moss\"\n[seed]\nbase = \"#141A17\"\ntext = \"#E6EEE8\"\naccent = \"#7FD1A0\"\nmode = \"dark\"\n",
+        )
+        .unwrap();
+        let card = || own_card(Some(&themes), "moss", false, false).unwrap();
+        let hash = || stamp_hash(&own_stamp(&themes, "moss"), false);
+        let none = card();
+        assert!(none["preview"].is_null(), "{none}");
+        for k in [
+            "base",
+            "surface",
+            "accent",
+            "turquoise",
+            "success",
+            "warning",
+            "danger",
+        ] {
+            let c = none["colors"][k].as_str().unwrap_or_default();
+            assert!(c.len() == 7 && c.starts_with('#'), "colors.{k}: {c:?}");
+        }
+        let before = hash();
+
+        std::fs::write(moss.join("Preview.WEBP"), b"webp").unwrap();
+        assert_eq!(
+            card()["preview"],
+            moss.join("Preview.WEBP").display().to_string()
+        );
+        let with = hash();
+        assert_ne!(with, before, "a preview added is a new stamp");
+
+        std::fs::write(moss.join("Preview.WEBP"), b"webp, again").unwrap();
+        let changed = hash();
+        assert_ne!(changed, with, "a preview changed is a new stamp");
+
+        std::fs::write(moss.join("preview.png"), b"png").unwrap();
+        assert_eq!(
+            card()["preview"],
+            moss.join("preview.png").display().to_string(),
+            "PNG comes first"
+        );
+        std::fs::remove_file(moss.join("preview.png")).unwrap();
+        std::fs::remove_file(moss.join("Preview.WEBP")).unwrap();
+        assert!(card()["preview"].is_null());
+        assert_ne!(hash(), changed, "a preview removed is a new stamp");
+    }
+
     /// A folder that went, or is no folder, is not watched and is no
     /// error: it is tried again after the next change.
     #[test]

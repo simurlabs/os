@@ -39,25 +39,21 @@ PanelWindow {
 
     // The picture: the one chosen on the Appearance page, else the
     // theme's own (ADR 0231), over the theme's colour; decoded once at the
-    // screen's size, never kept larger. It fades in once decoded (at once
-    // with reduced motion), so the colour is the first frame either way.
+    // screen's size, never kept larger. It fades in once decoded, so the
+    // colour is the first frame either way, and a change crossfades from
+    // the picture shown to the next once that one is decoded (ADR 0404):
+    // never the colour between two pictures, never the old picture after.
     readonly property string picture: Appearance.wallpaper !== "" ? Appearance.wallpaper : Theme.wallpaper
-    Image {
+    WallpaperPicture {
         id: pic
         anchors.fill: parent
+        live: win.shown
+        picture: win.picture
         // Not drawn while the moving wallpaper covers it (ADR 0363): a full
         // screen of texture under an opaque layer, every frame, for nothing.
-        visible: win.shown && win.picture !== "" && status === Image.Ready && !moving.covering
-        // Fades in once decoded, never for being uncovered: when the moving
-        // wallpaper goes, the picture is there at once (Greptile on #421).
-        opacity: win.shown && win.picture !== "" && status === Image.Ready ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: Theme.reducedMotion ? 0 : 420; easing.type: Easing.OutCubic } }
-        source: win.picture !== "" ? "file://" + win.picture : ""
-        fillMode: Image.PreserveAspectCrop
-        asynchronous: true
-        cache: false
-        sourceSize.width: width
-        sourceSize.height: height
+        // Uncovered, the picture is there at once, never faded in again
+        // (Greptile on #421).
+        visible: !moving.covering
     }
 
     // The moving wallpaper (ADR 0355) over the picture and the colour,

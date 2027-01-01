@@ -54,9 +54,11 @@ ok("nothing on the page opens a file or a terminal", not re.search(r'xdg-open|fo
 rs = rd("crates/simurvan-cli/src/appearance_panel.rs")
 acc = dict((a, (d.upper(), l.upper())) for a, d, l in re.findall(r'\("([a-z]+)", "(#[0-9A-Fa-f]{6})", "(#[0-9A-Fa-f]{6})"\)', rs))
 ok("the backend has six accents", len(acc) == 6)
-# ADR 0378: the room keeps no copy; it shows what `appearance get` sends.
-ok("the Themes room shows the backend's accents, dark and light (ADR 0251, 0378)",
-   acc and not re.search(r'#[0-9A-Fa-f]{6}', room) and ").map(a => ({ id: a.id" in room and "Appearance.accents || []" in room and "color: a.dark" in room and "light: a.light" in room
+# ADR 0378: the page keeps no copy; it shows what `appearance get` sends.
+# ADR 0404: the accents are on the Appearance page, no longer in the room.
+vw = re.sub(r"\s+", " ", view)
+ok("the Appearance page shows the backend's accents, dark and light (ADR 0378, 0404)",
+   acc and not re.search(r'#[0-9A-Fa-f]{6}', view + room) and ").map(a => ({ id: a.id" in vw and "(Appearance.accents || [])" in vw and "color: Theme.dark ? a.dark : a.light" in vw
    and "root.accents = j.accents || []" in ap and "accents: ACCENTS" in rs and "Accent { id, dark, light }" in rs)
 # ADR 0231: the page's theme squares are the backend's themes, by their
 # names now (a square named by an earlier name showed it and previewed the
@@ -88,7 +90,7 @@ guarded = "id: reveal" not in la \
 ok("every animation in the menu stops with reduced motion", guarded and durs and all(d.strip() in ("Theme.motionFast", "Theme.motionSlow") for d in durs))
 _hl = re.search(r"highlight: (?:Rectangle|Item) \{(.*?)\n                    \}", la, re.S)
 ok("rows glide one light, no accent edge", _hl is not None and "color: Theme.cursorFill" in _hl.group(1) and "border.color: Theme.cursorEdge" in _hl.group(1) and not re.search(r'width: [23]\s*;?\s*color: Theme\.accent', la))
-ok("the wallpaper picture is decoded at the screen's size", "sourceSize.width: width" in rd("shell/bar/Wallpaper.qml"))
+ok("the wallpaper picture is decoded at the screen's size", "WallpaperPicture {" in rd("shell/bar/Wallpaper.qml") and "img.sourceSize = Qt.size(Math.max(1, Math.round(root.width)), Math.max(1, Math.round(root.height)));" in rd("shell/bar/WallpaperPicture.qml"))
 
 # ---- ADR 0371: Glass and Rounded corners, two switches
 surf = rd("shell/components/Surface.qml")

@@ -55,9 +55,9 @@ accent = "#D8A657"   # what is chosen
 mode   = "dark"      # light words on a dark base; "light" for the other way
 ```
 
-Save it. Press `SUPER+SHIFT+T`, move to Forest with the arrows, and the
-whole desktop tries it on; Enter keeps it, Esc puts yours back. Your own
-themes come after the built-in ones and say "Yours".
+Save it. Press `SUPER+SHIFT+T`, move to Forest with the arrows (or type
+`for`), and the whole desktop tries it on; Enter keeps it, Esc puts yours
+back. Your own themes come after the built-in ones.
 
 That is a whole theme. Simurvan grows the other ten roles and the
 terminal's sixteen colours from your three seeds:
@@ -126,7 +126,7 @@ forest/
   wallpapers/          optional
     1-forest.jpg       the theme's own picture: the first one
     2-mist.jpg         more, in the order of their numbers
-  preview.png          optional: how the theme looks
+  preview.png          optional: the theme's card in the Themes room
   override/            optional: whole files for a few apps (see below)
 ```
 
@@ -136,7 +136,12 @@ forest/
   says to rename it. `name` in the file need not match; the folder wins,
   so a renamed folder is the renamed theme at once. A built-in theme's
   name makes yours worn over the built-in.
-- **Anything else** in the folder (notes, a JPEG preview, scripts, the
+- **The preview** is the picture on the theme's card in the Themes room:
+  `preview.png`, `preview.jpg`, `preview.jpeg` or `preview.webp`, in any
+  case (`Preview.JPG` too); PNG first when there are several. Without
+  one, the card shows the theme's own picture. A landscape picture at
+  16:10 or 16:9 shows whole; it is cut to the card otherwise (ADR 0404).
+- **Anything else** in the folder (notes, a GIF preview, scripts, the
   sources of your pictures) is simply not used. A picture in
   `wallpapers/` named otherwise than below is not used either, and
   `simurvan theme check` says how to name it.
@@ -147,8 +152,9 @@ forest/
   the base colour; `wallpaper = "valley.jpg"` in your theme's file wears
   one of the built-in themes' pictures instead, found in its theme's
   folder.
-- **Words.** `display_name` (at most 32 characters) and `description` (a
-  few words under the name in the Themes room, at most 60) are plain
+- **Words.** `display_name` (at most 32 characters: the name under the
+  theme's card, and what typing in the Themes room finds) and
+  `description` (a few words, at most 60) are plain
   words: letters and digits of any script, spaces and `- , . ( ) ! ?`.
 - **Older themes.** A single file, `~/.config/simurvan/themes/<name>.toml`,
   still works. A folder of the same name comes first.
@@ -372,7 +378,7 @@ checks yours as it is.
   theme. `simurvan theme install <folder>` or `simurvan theme install
   https://example.org/you/forest.git` is a plain copy into that folder,
   for a theme you fetch: it copies the files a theme is made of
-  (`theme.toml`, `theme.json`, `colors.toml`, `preview.png`, `README.md`,
+  (`theme.toml`, `theme.json`, `colors.toml`, its preview, `README.md`,
   `LICENSE`, `wallpapers/<n>-<name>.jpg`, `override/` data files and its
   films: `intro.*`, `loop.*`, `backgrounds/intros|loops/<stem>.*`, any the
   manifest names, `.mp4`, `.webm` or `.mkv`, really that kind of file, at

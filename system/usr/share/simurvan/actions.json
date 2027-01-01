@@ -695,7 +695,7 @@
   {
    "id": "shell:themes",
    "title": "Themes",
-   "words": "themes theme dark light night day by hour accent colour color palette try look",
+   "words": "themes theme dark light night day colour color palette try look switch",
    "icon": "brush",
    "group": "style",
    "key": [
@@ -710,7 +710,7 @@
   {
    "id": "menu:appearance",
    "title": "Appearance",
-   "words": "appearance border gaps text size font wallpaper background edge look",
+   "words": "appearance accent by hour border gaps text size font wallpaper background edge look",
    "icon": "brush",
    "group": "style"
   },

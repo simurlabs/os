@@ -1984,6 +1984,11 @@ pub(crate) fn theme_card(t: &simurvan_theme::Theme) -> serde_json::Value {
             "text": hex(c.text),
             "muted": hex(c.muted),
             "accent": hex(c.accent),
+            // The rest of the palette strip on the switcher's cards (ADR 0404).
+            "turquoise": hex(c.turquoise),
+            "success": hex(c.success),
+            "warning": hex(c.warning),
+            "danger": hex(c.danger),
         },
     })
 }
