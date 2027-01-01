@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (switching theme shows its own picture; ADR 0415)
+- Switching theme now shows the new theme's own picture and its moving wallpaper, instead of keeping the picture chosen on the theme before.
+
 ### Fixed (a chosen picture is never covered; ADR 0414)
 - A wallpaper chosen in the wallpaper changer or on the Appearance page now shows at once, instead of staying hidden under the theme's moving wallpaper; the theme's film or shader plays over the theme's own picture only.
 

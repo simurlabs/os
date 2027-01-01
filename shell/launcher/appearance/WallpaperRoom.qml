@@ -30,7 +30,7 @@ Item {
     readonly property var themePictures: themeCard ? themeCard.pictures || [] : []
     readonly property string themeName: themeCard ? themeCard.display_name || themeCard.name : themeInUse
     // The picture on the desktop now, as the wallpaper draws it.
-    readonly property string inUse: Appearance.wallpaper !== "" ? Appearance.wallpaper : Theme.wallpaper
+    readonly property string inUse: Appearance.picture
     // The cards: the theme's pictures, then one's own.
     readonly property var cards: Cards.cards(room.themePictures, Appearance.ownPictures, room.themeName)
     // A picture being tried whose card went is put back, so the desktop
