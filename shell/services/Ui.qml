@@ -254,6 +254,7 @@ Singleton {
         root.barMode = false;
         root.switcher = false;
         root.parentPage = from || "";
+        root.wallpapersOpen = false;
         root.themesOpen = false;
         root.page = name;
     }
@@ -327,8 +328,10 @@ Singleton {
         root.fingerprintOpen = false;
         root.shelfOpen = false;
         root.shelfByKey = false;
+        root.wallpapersOpen = false;
     }
     function launcher() {
+        root.wallpapersOpen = false;
         root.themesOpen = false;
         root.page = "";
         root.switcher = false;
@@ -344,8 +347,26 @@ Singleton {
         root.page = "";
         root.switcher = false;
         root.barMode = false;
+        root.wallpapersOpen = false;
         root.launcherOpen = false;
         root.themesOpen = !root.themesOpen;
+    }
+    // The wallpaper changer (ADR 0405): SUPER+CTRL+Space or the menu's
+    // Wallpapers, the Themes room's row of cards for pictures. One room
+    // at a time, like the Themes room.
+    property bool wallpapersOpen: false
+    // The picture being tried there, shown on the desktop over the one
+    // kept; "" when none is.
+    property string wallpaperTried: ""
+    function wallpapers() {
+        root.fingerprintOpen = false;
+        root.closeShelf();
+        root.page = "";
+        root.switcher = false;
+        root.barMode = false;
+        root.launcherOpen = false;
+        root.themesOpen = false;
+        root.wallpapersOpen = !root.wallpapersOpen;
     }
     // The Fingerprint room (ADR 0325), from the menu's System group: one
     // surface at a time, like the Themes room.
@@ -358,6 +379,7 @@ Singleton {
             root.barMode = false;
             root.launcherOpen = false;
             root.themesOpen = false;
+            root.wallpapersOpen = false;
         }
         root.fingerprintOpen = on;
     }

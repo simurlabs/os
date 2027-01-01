@@ -73,6 +73,7 @@ section, `~/.config/simurvan/apps.lua`, e.g. `simurvan.apps.browser =
 | `SUPER+M` | `focus.mode` | focus mode picker |
 | `SUPER+X` | `bar.mode` | bar mode: every bar cell shows its letter; press it to run it, 1-9 a workspace, Space the menu, Esc leaves |
 | `SUPER+SHIFT+T` | `themes.room` | the Themes room: ←→ (H L) tries each theme on the whole shell, typing finds one by its name, Enter keeps it, Esc clears what was typed, then puts yours back (ADR 0251, 0404) |
+| `SUPER+CTRL+Space` | `shell:wallpapers` | the wallpaper changer, the same row of cards for pictures: the theme's own pictures, then yours (Pictures/Wallpapers, then Pictures); ←→ (H L) tries each picture on the desktop, typing finds one by its name, Enter keeps it, Esc clears what was typed, then puts yours back (ADR 0405) |
 | `SUPER+SHIFT+S` | `screenshot.region` | screenshot a region |
 | `SUPER+SHIFT+R` | `screen.record` | toggle screen recording (planned) |
 

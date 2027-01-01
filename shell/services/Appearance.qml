@@ -18,6 +18,9 @@ Singleton {
         glass: false, rounded: false })
     property string showing: "sunset"
     property var pictures: []
+    // One's own pictures only, apart from the themes' (ADR 0405): the
+    // wallpaper changer's Yours.
+    property var ownPictures: []
     property string error: ""
     property bool busy: false
 
@@ -106,6 +109,7 @@ Singleton {
                     if (Object.keys(root.pending).length === 0 && !setter.running && root.readAt === root.changes) root.choice = j.choice || j;
                     root.showing = j.showing;
                     root.pictures = j.pictures || [];
+                    root.ownPictures = j.own_pictures || [];
                     root.glassHere = j.glass_here !== false;
                     if (j.corner > 0) root.cornerSize = j.corner;
                     root.accents = j.accents || [];

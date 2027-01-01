@@ -88,6 +88,11 @@ ShellRoot {
         model: shellRoot.rest ? Quickshell.screens : []
         ThemeRoom {}
     }
+    // ADR 0405: the wallpaper changer, made once per screen like the Themes room.
+    Variants {
+        model: shellRoot.rest ? Quickshell.screens : []
+        WallpaperRoom {}
+    }
     // ADR 0325: the Fingerprint room, made once per screen like the Themes room.
     Variants {
         model: shellRoot.rest ? Quickshell.screens : []
@@ -210,6 +215,8 @@ ShellRoot {
         function projects(): void { Ui.toggleSwitcher(); }
         // The Themes room (ADR 0251).
         function themes(): void { Ui.themes(); }
+        // The wallpaper changer (ADR 0405).
+        function wallpapers(): void { Ui.wallpapers(); }
         // The notification centre (ADR 0194).
         function notifications(): void { Ui.toggle("notifications"); Ui.keysShown = true; }
         function focus(): void { Focus.toggle(); }

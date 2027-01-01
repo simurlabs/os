@@ -410,11 +410,7 @@ pub fn pictures() -> Vec<String> {
             }
         }
     };
-    if let Some(h) = std::env::var_os("HOME").map(PathBuf::from) {
-        for d in [h.join("Pictures/Wallpapers"), h.join("Pictures")] {
-            add(pictures_in(&d));
-        }
-    }
+    add(own_pictures());
     if let Some(own) = simurvan_theme::own_dir() {
         for name in simurvan_theme::own_names_in(&own) {
             add(simurvan_theme::read_pictures(&own.join(&name)).unwrap_or_default());
@@ -423,6 +419,32 @@ pub fn pictures() -> Vec<String> {
     let share = simurvan_theme::background::share_themes();
     for name in THEMES {
         add(simurvan_theme::read_pictures(&share.join(name)).unwrap_or_default());
+    }
+    out
+}
+
+/// One's own pictures, never a theme's (ADR 0405): those in `$HOME`'s
+/// Pictures/Wallpapers, then Pictures, at most [`OWN_PICTURES`].
+pub fn own_pictures() -> Vec<String> {
+    std::env::var_os("HOME")
+        .map(|h| own_pictures_in(Path::new(&h)))
+        .unwrap_or_default()
+}
+
+/// The most own pictures offered: the changer shows every one as a card,
+/// and only names are read, never a picture.
+const OWN_PICTURES: usize = 200;
+
+/// [`own_pictures`] under the home folder `home`: Pictures/Wallpapers,
+/// then Pictures, each by name, each picture once.
+fn own_pictures_in(home: &Path) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for d in [home.join("Pictures/Wallpapers"), home.join("Pictures")] {
+        for f in pictures_in(&d) {
+            if out.len() < OWN_PICTURES && !out.contains(&f) {
+                out.push(f);
+            }
+        }
     }
     out
 }
@@ -456,6 +478,8 @@ struct Got {
     /// The theme showing now.
     showing: String,
     pictures: Vec<String>,
+    /// One's own pictures only, apart from the themes' (ADR 0405).
+    own_pictures: Vec<String>,
     /// Whether Glass can show on this machine (ADR 0371): not where every
     /// GPU draws in software, where the desktop goes without blur.
     glass_here: bool,
@@ -503,6 +527,7 @@ pub fn get() -> ExitCode {
         choice,
         showing,
         pictures: pictures(),
+        own_pictures: own_pictures(),
         glass_here: glass_here(&sys_root()),
         corner: ROUNDING,
         accents: ACCENTS
@@ -645,6 +670,35 @@ mod tests {
         reason = "a test fails loudly on a broken fixture"
     )]
     use super::*;
+
+    /// ADR 0405: the wallpaper changer keeps one's own pictures apart from
+    /// the themes': `own_pictures` is ~/Pictures/Wallpapers, then
+    /// ~/Pictures, by name, each once, pictures only, never a theme's.
+    #[test]
+    fn own_pictures_are_the_home_pictures_only_wallpapers_first() {
+        let home = tempfile::tempdir().unwrap();
+        let h = home.path();
+        std::fs::create_dir_all(h.join("Pictures/Wallpapers")).unwrap();
+        for f in [
+            "Pictures/b.jpg",
+            "Pictures/a.PNG",
+            "Pictures/notes.txt",
+            "Pictures/Wallpapers/z.webp",
+        ] {
+            std::fs::write(h.join(f), b"x").unwrap();
+        }
+        let got = own_pictures_in(h);
+        let want: Vec<String> = [
+            "Pictures/Wallpapers/z.webp",
+            "Pictures/a.PNG",
+            "Pictures/b.jpg",
+        ]
+        .iter()
+        .map(|f| h.join(f).display().to_string())
+        .collect();
+        assert_eq!(got, want);
+        assert_eq!(own_pictures_in(&h.join("nobody")), Vec::<String>::new());
+    }
 
     #[test]
     fn every_accent_reads_on_every_builtin_theme() {

@@ -597,6 +597,35 @@ mod tests {
         );
     }
 
+    /// ADR 0405: a card carries its theme's own `pictures`, in order, for
+    /// the wallpaper changer; a theme with none carries an empty list, and
+    /// a built-in's are its shipped pictures.
+    #[test]
+    fn a_card_carries_its_themes_pictures_in_order() {
+        let home = tempfile::tempdir().unwrap();
+        let themes = home.path().join("themes");
+        let moss = themes.join("moss");
+        std::fs::create_dir_all(moss.join("wallpapers")).unwrap();
+        std::fs::write(
+            moss.join("theme.toml"),
+            "name = \"moss\"\n[seed]\nbase = \"#141A17\"\ntext = \"#E6EEE8\"\naccent = \"#7FD1A0\"\nmode = \"dark\"\n",
+        )
+        .unwrap();
+        let card = || own_card(Some(&themes), "moss", false, false).unwrap();
+        assert_eq!(card()["pictures"], serde_json::json!([]));
+        for f in ["2-fern.jpg", "1-moss.jpg"] {
+            std::fs::write(moss.join("wallpapers").join(f), b"jpeg").unwrap();
+        }
+        let want: Vec<String> = ["1-moss.jpg", "2-fern.jpg"]
+            .iter()
+            .map(|f| moss.join("wallpapers").join(f).display().to_string())
+            .collect();
+        assert_eq!(card()["pictures"], serde_json::json!(want));
+        let night = simurvan_theme::builtin("night").unwrap().unwrap();
+        let shown = crate::theme_card(&night);
+        assert_eq!(shown["pictures"], serde_json::json!(night.picture_paths()));
+    }
+
     /// ADR 0404: the switcher shows a theme's `preview` when its folder
     /// has one (any of PNG, JPEG, WebP), else its wallpaper, with the
     /// palette strip's colours; adding, changing or removing the preview

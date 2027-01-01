@@ -5,8 +5,10 @@
 --   SUPER+ALT is yours: Simurvan never binds it.
 -- Every key that does one thing is in /usr/share/simurvan/actions.json
 -- (ADR 0196), the same list the Simurvan menu, the Keys panel and the key
--- chips read, so a key shown is always the key bound. Only the keys bound
--- in loops (focus, move, workspaces, the mouse, hardware keys) are here,
+-- chips read, so a key shown is always the key bound (SUPER+CTRL+Space,
+-- the wallpaper changer, is shell:wallpapers there, ADR 0405). Only the
+-- keys bound in loops (focus, move, workspaces, the mouse, hardware keys)
+-- are here,
 -- and actions.json names each of them once as a family.
 -- Your keys go in ~/.config/simurvan/keys.lua (hl.unbind first to take
 -- over one of these).
