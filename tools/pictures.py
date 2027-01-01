@@ -233,11 +233,13 @@ def wallpapers():
 def changed_since(base):
     """The wallpapers added or changed since `base` (deleted ones are gone)."""
     out = subprocess.run(
-        ["git", "-C", ROOT, "diff", "--name-only", "--diff-filter=AMR", f"{base}...HEAD", "--", "themes/"],
+        ["git", "-C", ROOT, "diff", "--name-only", "-z", "--diff-filter=AMR", f"{base}...HEAD", "--", "themes/"],
         capture_output=True, text=True, check=False)
     if out.returncode != 0:
         raise SystemExit(f"pictures: cannot diff against {base}: {out.stderr.strip()}")
-    return [os.path.join(ROOT, p) for p in out.stdout.split()
+    # -z: every name as it is, NUL between them, so a name git would quote
+    # (a tab, a quote) or one with a space is checked, and fails its name.
+    return [os.path.join(ROOT, p) for p in out.stdout.split("\0")
             if re.fullmatch(r"themes/[^/]+/wallpapers/[^/]+", p)]
 
 

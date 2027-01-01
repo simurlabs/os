@@ -14,7 +14,7 @@
 #    every quality;
 #  - a new or changed picture is held to the bar: quality 92 or more,
 #    4:4:4; --changed BASE holds exactly the wallpapers
-#    added or changed since BASE to it;
+#    added or changed since BASE to it, a name git quotes or with a space too;
 #  - `make` measures a source after its orientation is applied, and never
 #    makes a picture larger by plain resizing: too small and
 #    no upscaler is a refusal; through an upscaler, 4x with Real-ESRGAN's
@@ -124,6 +124,15 @@ subprocess.run(git + ["add", "-A"], check=True)
 subprocess.run(git + ["commit", "-qm", "half"], check=True)
 r = subprocess.run(chk[:-1] + ["HEAD~1"], capture_output=True, text=True)
 ok("--changed fails a new 4:2:0 picture", r.returncode != 0 and "2-half.jpg" in r.stdout)
+for odd in ("3-tab\there.jpg", "4-two words.jpg"):
+    shutil.copy(good, os.path.join(repo, "themes/new/wallpapers", odd))
+subprocess.run(git + ["add", "-A"], check=True)
+subprocess.run(git + ["commit", "-qm", "odd names"], check=True)
+r = subprocess.run(chk[:-1] + ["HEAD~1"], capture_output=True, text=True)
+ok("--changed checks a picture whose name git quotes (a tab) or that has a space, and fails its name",
+   r.returncode != 0 and "3-tab\there.jpg: its name" in r.stdout and "4-two words.jpg: its name" in r.stdout)
+for odd in ("3-tab\there.jpg", "4-two words.jpg"):
+    os.remove(os.path.join(repo, "themes/new/wallpapers", odd))
 plain = [sys.executable, os.path.join(repo, "tools/pictures.py"), "check"]
 os.remove(os.path.join(repo, "themes/old/wallpapers/1-old.jpg"))
 calm = os.path.join(repo, "themes/calm/wallpapers/1-calm.jpg")
