@@ -108,6 +108,13 @@ function offset(d, w, gap) {
     return d < 0 ? -x : x;
 }
 
+// Whether the card at distance `d` is, at rest, on a screen `sw` wide
+// (some of it inside the screen): what a closed room keeps a copy of
+// (ADR 0412).
+function onScreen(d, w, gap, sw) {
+    return Math.abs(offset(d, w, gap)) - w * scaleAt(d) / 2 < sw / 2;
+}
+
 // The chosen card's size on a screen `sw` by `sh`: about half the screen,
 // 880 by 550 on 1920 by 1080, 16:10, never taller than half the screen.
 function cardSize(sw, sh) {

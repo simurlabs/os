@@ -147,6 +147,9 @@ PanelWindow {
         id: stage
         anchors.fill: parent
         visible: win.open
+        // Closed, the row rests on the one in use, so the pictures it keeps
+        // are the ones its next first frame draws (ADR 0412).
+        restKey: win.inUse
         focus: win.open
         opacity: 0
         items: win.cards

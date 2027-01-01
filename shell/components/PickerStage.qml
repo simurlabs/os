@@ -59,9 +59,14 @@ FocusScope {
         return -1;
     }
 
-    // Opening, on the item known by `key` (the one in use), nothing
-    // typed: nothing is tried until the person moves.
-    function begin(key) {
+    // The key of the item the room will open on next (the one in use).
+    // While the stage is hidden the row rests there, nothing typed, so
+    // what a closed room keeps decoded (ADR 0412) is what its next first
+    // frame draws, even after the person moved or typed and left.
+    property string restKey: ""
+
+    // On the item known by `key`, nothing typed, nothing tried.
+    function seat(key) {
         stage.resetting = true;
         stage.startKey = key;
         stage.moved = false;
@@ -69,7 +74,20 @@ FocusScope {
         stage.order = Cards.filtered(stage.items, "", stage.words);
         row.setAt(Math.max(0, stage.posOf(key)));
         stage.resetting = false;
+    }
+    function rest() {
+        if (!stage.visible && stage.restKey !== "")
+            stage.seat(stage.restKey);
+    }
+    onVisibleChanged: rest()
+    onRestKeyChanged: rest()
+
+    // Opening, on the item known by `key` (the one in use), nothing
+    // typed: nothing is tried until the person moves.
+    function begin(key) {
+        stage.seat(key);
         row.settle();
+        row.drawNow();
         stage.forceActiveFocus();
     }
 

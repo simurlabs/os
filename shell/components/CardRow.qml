@@ -71,7 +71,29 @@ Item {
         row.settled();
     }
 
+    // Every card on the screen drawn with a picture, before the first
+    // frame (Card.drawNow): as the row comes on the screen and as it opens.
+    function drawNow() {
+        for (let i = 0; i < cards.count; i++) {
+            const c = cards.itemAt(i);
+            if (c)
+                c.drawNow();
+        }
+    }
+    onVisibleChanged: {
+        if (visible) {
+            drawNow();
+            return;
+        }
+        for (let i = 0; i < cards.count; i++) {
+            const c = cards.itemAt(i);
+            if (c)
+                c.whole();
+        }
+    }
+
     Repeater {
+        id: cards
         model: row.items
 
         Item {
@@ -90,10 +112,11 @@ Item {
             // dropped, when it was drawn then: it fades out whole and comes
             // back with no new decode (Greptile on #498), never a card that
             // was far when dropped. Read from `pos` alone, so the picture
-            // never blinks out between two bindings. Every picture only
-            // while the row is on the screen (ADR 0410): a closed room
-            // holds none, and opening decodes them again, off the thread
-            // that draws, so the first frame never waits on a picture.
+            // never blinks out between two bindings. A closed room (ADR
+            // 0410, 0412) keeps only what its first frame draws: the
+            // chosen card's picture, and a small copy (`glimpse`) of each
+            // other card on the screen; the rest decode again as it
+            // opens, off the thread that draws, behind those copies.
             property bool holding: false
             function nearAt(p) {
                 return p >= 0 && Math.abs(Cards.distance(p, row.at, row.order.length)) <= Cards.farthest + 1;
@@ -103,8 +126,44 @@ Item {
                     card.holding = card.nearAt(card.pos);
             }
             onNearChanged: hold()
-            readonly property bool keepsPicture: row.visible && (pos >= 0 ? nearAt(pos) : holding)
+            // Closed, a card on the screen keeps the picture it has until
+            // its small copy is ready, so a room opened again at once
+            // never finds neither (Greptile on #506).
+            readonly property bool keepsPicture: row.visible ? (pos >= 0 ? nearAt(pos) : holding) : pos >= 0 && (d === 0 || (wantsGlimpse && !glimpse.current && picture.status !== Image.Null))
+            // A small copy while the room is closed, for each card on the
+            // screen but the chosen one (one each side on a 16:9 screen):
+            // at the size the nearest of them is drawn (Cards.scaleAt(1)),
+            // so it is as sharp as the card drawn from it. Made while the
+            // room is closed and left as it is while it is open, so
+            // turning the row decodes no copy.
+            readonly property bool wantsGlimpse: pos >= 0 && d !== 0 && Math.abs(d) <= Cards.farthest && Cards.onScreen(d, row.cardWidth, row.gap, row.width)
             readonly property real targetScale: Cards.scaleAt(d)
+            // A picture's fade cut short by the row leaving the screen (an
+            // animator on a hidden row is never drawn, so it never lands)
+            // is put whole: a room opened again never shows a picture at
+            // the start of a fade.
+            function whole() {
+                if (picture.status === Image.Ready && (show.running || picture.opacity !== 1)) {
+                    show.stop();
+                    picture.opacity = 1;
+                }
+            }
+            // Opening with a card on the screen that has neither its
+            // picture nor its copy ready (what is in use changed a moment
+            // before): its copy is decoded now, before the first frame,
+            // so no card is ever drawn bare. Only then does opening wait
+            // on a picture.
+            function drawNow() {
+                card.whole();
+                if (!card.shown || Math.abs(card.d) > Cards.farthest || !Cards.onScreen(card.d, row.cardWidth, row.gap, row.width))
+                    return;
+                if (picture.path === "" || picture.status === Image.Ready || glimpse.current)
+                    return;
+                glimpse.asynchronous = false;
+                glimpse.source = "";
+                glimpse.source = "file://" + picture.path;
+                glimpse.asynchronous = true;
+            }
 
             width: row.cardWidth
             height: row.cardHeight
@@ -235,6 +294,29 @@ Item {
                 clip: true
 
                 Image {
+                    id: glimpse
+                    objectName: "glimpse"
+                    anchors.fill: parent
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    cache: false
+                    mipmap: true
+                    sourceSize.width: Math.round(row.cardWidth * Cards.scaleAt(1))
+                    sourceSize.height: Math.round(row.cardHeight * Cards.scaleAt(1))
+                    // Only ever this card's own picture as it is now, and
+                    // only until the picture itself is drawn.
+                    readonly property bool current: status === Image.Ready && picture.path !== "" && source.toString() === "file://" + picture.path
+                    visible: current && picture.status !== Image.Ready
+                }
+                Binding {
+                    target: glimpse
+                    property: "source"
+                    when: !row.visible
+                    value: card.wantsGlimpse && picture.path !== "" ? "file://" + picture.path : ""
+                    restoreMode: Binding.RestoreNone
+                }
+
+                Image {
                     id: picture
                     objectName: "picture"
                     anchors.fill: parent
@@ -253,7 +335,9 @@ Item {
                     onStatusChanged: {
                         if (status === Image.Ready) {
                             show.stop();
-                            if (Theme.reducedMotion || !row.visible)
+                            // Over its small copy it takes the copy's place
+                            // at once: a fade would show the bare card.
+                            if (Theme.reducedMotion || !row.visible || glimpse.current)
                                 opacity = 1;
                             else
                                 show.restart();
