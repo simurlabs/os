@@ -6,8 +6,9 @@
 # keeps it, Esc puts the one in use back.
 #  - WallpaperCards.js under node: the theme's own pictures and one's own
 #    pictures are separate groups, never mixed and each picture once; the
-#    names cards are found by; what Enter keeps
-#    (the theme's own picture follows the theme, any other is pinned);
+#    names cards are found by; what Enter keeps (the theme's own picture
+#    follows the theme, any other is pinned); a picture tried whose card
+#    went is lost;
 #  - the wiring: the key in actions.json (read by hypr/keys.lua and the
 #    Keys panel), the IPC call, the menu, one surface at a time, the
 #    desktop showing a picture tried before the one kept, and the docs.
@@ -28,7 +29,7 @@ let src = "";
 try { src = fs.readFileSync(process.argv[2], "utf8"); } catch (e) { ok("WallpaperCards.js is there", false); }
 const ctx = {};
 vm.createContext(ctx);
-try { vm.runInContext(src.replace(/^\.pragma library\s*$/m, "") + "\nthis.W = { cards, title, words, keptValue };", ctx); }
+try { vm.runInContext(src.replace(/^\.pragma library\s*$/m, "") + "\nthis.W = { cards, title, words, keptValue, lost };", ctx); }
 catch (e) { ok("WallpaperCards.js loads: " + e, false); }
 const W = ctx.W;
 if (W) {
@@ -47,6 +48,8 @@ if (W) {
     ok("no theme pictures: only one's own, still Yours", W.cards(undefined, [own[0]], "Moss").map(x => x.from).join() === "own");
     ok("Enter on the theme's own picture follows the theme (kept as empty)", W.keptValue(themed[0], themed[0]) === "");
     ok("Enter on any other picture pins it", W.keptValue(own[0], themed[0]) === own[0] && W.keptValue(themed[1], themed[0]) === themed[1]);
+    ok("a picture tried whose card went is lost", W.lost(c.slice(1), themed[0]) === true && W.lost([], own[0]) === true);
+    ok("  ... one still there, or none tried, is not", W.lost(c, own[1]) === false && W.lost(c, "") === false && W.lost([], "") === false);
 }
 console.log(`wallpaper cards: ${passed} passed, ${fails} failed`);
 process.exit(fails ? 1 : 0);
@@ -86,7 +89,9 @@ room = rd("shell/launcher/appearance/WallpaperRoom.qml")
 ok("the room is the shared stage (same look, same keys)", "PickerStage {" in room and "import \"../../services/WallpaperCards.js\" as Cards" in room)
 ok("  ... it opens on the picture in use, by its path", "keyOf: c => c.path" in room and "stage.begin(win.inUse);" in room)
 ok("  ... arrows try on, Enter keeps, Esc puts back", "onTried: i => Ui.wallpaperTried = stage.items[i].path" in room and "onKept: i => win.keep(i)" in room and "onPutBack: win.leave()" in room)
-ok("  ... the theme's pictures and one's own, apart", "Cards.cards(win.themePictures, Appearance.ownPictures, win.themeName)" in room)
+ok("  ... the theme's pictures and one's own, apart", "readonly property var cards: Cards.cards(win.themePictures, Appearance.ownPictures, win.themeName)" in room and "items: win.cards" in room)
+ok("  ... of the theme on the desktop (the applied file), the choice only until it is read", "readonly property string themeInUse: Theme.data.name || (Appearance.choice.by_hour ? Appearance.showing : Appearance.choice.theme)" in room)
+ok("  ... a picture tried whose card went is put back", "onCardsChanged: {" in room and "if (Cards.lost(win.cards, Ui.wallpaperTried))" in room)
 ok("  ... a picture tried is put back however the room closes", "Ui.wallpaperTried = \"\";" in room)
 ok("Appearance reads one's own pictures apart from the themes'", "root.ownPictures = j.own_pictures || [];" in rd("shell/services/Appearance.qml"))
 kb = rd("docs/KEYBINDINGS.md")

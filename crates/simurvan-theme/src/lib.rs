@@ -1587,14 +1587,18 @@ impl Theme {
 
     /// Every picture of the theme's own, in order, each a path the shell
     /// may show (the same check as [`Theme::wallpaper_path`]): what the
-    /// wallpaper changer offers for this theme (ADR 0405).
+    /// wallpaper changer offers for this theme (ADR 0405). The picture it
+    /// shows comes first even when its file names it (beside the file, or
+    /// a built-in's) rather than its folder holding it, and only once.
     #[must_use]
     pub fn picture_paths(&self) -> Vec<String> {
-        self.pictures
-            .iter()
-            .filter(|p| safe::path_ok(p))
-            .cloned()
-            .collect()
+        let mut out: Vec<String> = self.wallpaper_path().into_iter().collect();
+        for p in &self.pictures {
+            if safe::path_ok(p) && !out.contains(p) {
+                out.push(p.clone());
+            }
+        }
+        out
     }
 
     /// The whole text an override gives for `target` (ADR 0283), if any.
@@ -1728,6 +1732,54 @@ mod tests {
             "/usr/share/simurvan/themes/sunset/wallpapers/1-sunset.jpg"
         );
         assert_eq!(builtin("night").unwrap().unwrap().wallpaper_path(), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    // ADR 0405: the pictures the wallpaper changer offers for a theme hold
+    // the one it shows even when its file names it (beside the file, or a
+    // built-in's), first and only once; a folder's are its own, in order.
+    #[test]
+    fn a_themes_pictures_hold_the_one_it_shows_once() {
+        let src = BUILTIN.iter().find(|(n, _)| *n == "night").unwrap().1;
+        let with = |w: &str| {
+            renamed(src, "mine").replace(
+                "variant = \"dark\"",
+                &format!("variant = \"dark\"\nwallpaper = \"{w}\""),
+            )
+        };
+        let dir = own_dir_with(&[
+            ("mine.toml", &with("mine.jpg")),
+            ("mine.jpg", "jpeg"),
+            ("forest/colors.toml", &renamed(src, "forest")),
+            ("forest/wallpapers/2-mist.jpg", "jpeg"),
+            ("forest/wallpapers/1-forest.jpg", "jpeg"),
+        ]);
+        let mine = own_in(&dir, "mine").unwrap().unwrap();
+        assert_eq!(
+            mine.picture_paths(),
+            [dir.join("mine.jpg").display().to_string()]
+        );
+        std::fs::write(dir.join("mine.toml"), with("valley.jpg")).unwrap();
+        let mine = own_in(&dir, "mine").unwrap().unwrap();
+        assert_eq!(
+            mine.picture_paths(),
+            ["/usr/share/simurvan/themes/valley/wallpapers/1-valley.jpg"]
+        );
+        let forest = own_in(&dir, "forest").unwrap().unwrap();
+        let pics: Vec<String> = ["1-forest.jpg", "2-mist.jpg"]
+            .iter()
+            .map(|f| dir.join("forest/wallpapers").join(f).display().to_string())
+            .collect();
+        assert_eq!(forest.picture_paths(), pics);
+        for name in ["sunset", "valley"] {
+            let b = builtin(name).unwrap().unwrap();
+            let shown = b.wallpaper_path().unwrap();
+            let p = b.picture_paths();
+            assert_eq!(p.first(), Some(&shown), "{name}");
+            assert_eq!(p.iter().filter(|x| **x == shown).count(), 1, "{name}");
+        }
+        let night = builtin("night").unwrap().unwrap();
+        assert_eq!(night.picture_paths(), Vec::<String>::new());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

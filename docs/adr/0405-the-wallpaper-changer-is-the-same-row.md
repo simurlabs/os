@@ -27,8 +27,11 @@ on by moving, kept with Enter.
    the desktop at once; Enter keeps it; Esc clears the letters, then puts
    the picture in use back. A card shows the picture itself and says its
    name and group under it; there is no palette strip.
-3. **Two groups that never mix.** The theme in use's own pictures come
-   first, in the theme's order, named for the theme; then one's own,
+3. **Two groups that never mix.** The theme on the desktop (the one the
+   applied theme file names) gives its own pictures first: the picture
+   it shows, even one its file names beside it or borrows from a
+   built-in, then the rest of its folder's, in order, named for the
+   theme; then one's own,
    ~/Pictures/Wallpapers then ~/Pictures, named Yours. A picture is in
    one group only, and once (`WallpaperCards.js`). For that,
    `simurvan theme list --json` gives each theme its `pictures`, and
@@ -40,7 +43,9 @@ on by moving, kept with Enter.
 5. **Trying is the desktop's, not a copy.** The picture tried is
    `Ui.wallpaperTried`, which the desktop draws over the one kept, with
    the crossfade of ADR 0404. It is emptied however the room closes, so
-   nothing tried outlives the room.
+   nothing tried outlives the room, and when its card goes while the
+   room is open (a theme folder removed or renamed), as the Themes room
+   does for a theme that went.
 
 ## Consequences
 

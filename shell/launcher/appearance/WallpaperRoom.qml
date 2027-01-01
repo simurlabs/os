@@ -47,14 +47,23 @@ PanelWindow {
     WlrLayershell.layer: open ? WlrLayer.Overlay : WlrLayer.Background
     WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
 
-    // The theme showing now, as the Themes room has it, and its card in
-    // `theme list`: its own pictures and its name.
-    readonly property string themeInUse: Appearance.choice.by_hour ? Appearance.showing : Appearance.choice.theme
+    // The theme on the desktop now, as the applied theme file names it
+    // (the choice only until that file is read), and its card in `theme
+    // list`: its own pictures and its name.
+    readonly property string themeInUse: Theme.data.name || (Appearance.choice.by_hour ? Appearance.showing : Appearance.choice.theme)
     readonly property var themeCard: Themes.list[Themes.indexOf(themeInUse)] ?? null
     readonly property var themePictures: themeCard ? themeCard.pictures || [] : []
     readonly property string themeName: themeCard ? themeCard.display_name || themeCard.name : themeInUse
     // The picture on the desktop now, as the wallpaper draws it.
     readonly property string inUse: Appearance.wallpaper !== "" ? Appearance.wallpaper : Theme.wallpaper
+    // The cards: the theme's pictures, then one's own.
+    readonly property var cards: Cards.cards(win.themePictures, Appearance.ownPictures, win.themeName)
+    // A picture being tried whose card went is put back, so the desktop
+    // never shows a picture the row no longer holds.
+    onCardsChanged: {
+        if (Cards.lost(win.cards, Ui.wallpaperTried))
+            Ui.wallpaperTried = "";
+    }
 
     function keep(i) {
         const card = stage.items[i];
@@ -140,7 +149,7 @@ PanelWindow {
         visible: win.open
         focus: win.open
         opacity: 0
-        items: Cards.cards(win.themePictures, Appearance.ownPictures, win.themeName)
+        items: win.cards
         keyOf: c => c.path
         words: c => Cards.words(c)
         nameOf: c => Cards.title(c)
