@@ -1,0 +1,29 @@
+# Imported: one-dark-pro (test fixture)
+# Made by the import (docs/THEMES.md); `simurvan theme update` leaves it be once changed.
+
+schema = 1
+name = "one-dark-pro"
+variant = "dark"
+
+[seed]
+base   = "#282C34"
+text   = "#ABB2BF"
+accent = "#61AFEF"
+second = "#56B6C2"
+danger = "#E06C75"
+
+[colors]
+base        = "#282C34"
+text        = "#ABB2BF"
+accent      = "#61AFEF"
+accent_soft = "#3E4451"
+turquoise   = "#56B6C2"
+success     = "#98C379"
+warning     = "#E5C07B"
+danger      = "#E06C75"
+
+[terminal]
+ansi = [
+    "#282C34", "#E06C75", "#98C379", "#E5C07B", "#61AFEF", "#C678DD", "#56B6C2", "#ABB2BF",
+    "#5C6370", "#E06C75", "#98C379", "#E5C07B", "#61AFEF", "#C678DD", "#56B6C2", "#C8CCD4",
+]

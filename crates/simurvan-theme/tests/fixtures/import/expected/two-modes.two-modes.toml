@@ -1,0 +1,32 @@
+# Imported: two-modes (test fixture)
+# Made by the import (docs/THEMES.md); `simurvan theme update` leaves it be once changed.
+
+schema = 1
+name = "two-modes"
+display_name = "Night and Day"
+description = "A synthetic two-mode theme.toml"
+author = "fixture"
+variant = "dark"
+
+[seed]
+base   = "#1A1B26"
+text   = "#C0CAF5"
+accent = "#7AA2F7"
+second = "#7DCFFF"
+danger = "#F7768E"
+
+[colors]
+base        = "#1A1B26"
+text        = "#C0CAF5"
+accent      = "#7AA2F7"
+accent_soft = "#283457"
+turquoise   = "#7DCFFF"
+success     = "#9ECE6A"
+warning     = "#E0AF68"
+danger      = "#F7768E"
+
+[terminal]
+ansi = [
+    "#1A1B26", "#F7768E", "#9ECE6A", "#E0AF68", "#7AA2F7", "#BB9AF7", "#7DCFFF", "#C0CAF5",
+    "#565F89", "#FF899D", "#9FE044", "#FABA4A", "#8DB0FF", "#C7A9FF", "#A4DAFF", "#E0E6FF",
+]

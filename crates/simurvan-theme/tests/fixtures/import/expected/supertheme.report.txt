@@ -1,0 +1,48 @@
+supertheme (dark)
+
+Kept:
+  background: base #121212
+  foreground: text #D4D4D4
+  accent: accent #C73838
+  selection: accent_soft #6B3510
+  cyan: turquoise #2F8383
+  green: success #277D46
+  yellow: warning #A85511
+  red: danger #B83232
+  background, foreground and accent: surface, raised, border, subtext, muted grown from them in OKLCH
+  the terminal's 16 colours: [terminal] ansi, as written
+  preview.png: preview.png
+  README.md: README.md
+  backgrounds/3-tape.jpg: wallpapers/1-tape.jpg
+
+Left out:
+  [bar]: the bar and desktop keep Simurvan's own layout
+  [browser]: every app's colours are written from the roles
+  [cursors]: icon, cursor and logo sets are chosen on the Appearance page
+  [desktop]: the bar and desktop keep Simurvan's own layout
+  [hyprland]: window layout, corners, borders, gaps and motion are Simurvan's own
+  [icons]: icon, cursor and logo sets are chosen on the Appearance page
+  [lock]: the lock screen keeps Simurvan's own, drawn from the picture and roles
+  [shell]: the shell is drawn from the 13 roles
+  [terminal]: the terminal's glass, blur and font are set on the Appearance page
+  [windows]: windows keep Simurvan's own frames
+  backgrounds/1-tape.png: a PNG, WebP, GIF or SVG picture; Simurvan's pictures are JPEG and a theme's art is never converted
+  backgrounds/2-tape.png: a PNG, WebP, GIF or SVG picture; Simurvan's pictures are JPEG and a theme's art is never converted
+  backgrounds/4-elsewhere.jpg: a link; never followed
+  colors.toml: theme.toml is the palette read
+  cursors/left_ptr.png: icon and cursor sets are chosen on the Appearance page
+  fonts/Tape.ttf: fonts are not installed from a theme
+  icons/apps/terminal.svg: icon and cursor sets are chosen on the Appearance page
+  neovim.lua: code; nothing in a theme is run
+  screensaver/screensaver.frag: a shader; Simurvan never takes GPU code from a theme
+  screensaver/screensaver.toml: no screensaver or splash is taken from a theme
+  shell.toml: another app's file; Simurvan writes every app's file from the roles
+  splash/unlock.png: no screensaver or splash is taken from a theme
+  startup.ogg: sounds are not taken from a theme
+  vendor/plugin: another repository; never fetched
+  vscode.json: another app's file; Simurvan writes every app's file from the roles
+  backgrounds/3-tape.jpg: its executable bit (written 0644)
+
+Readability:
+  worn lifted in lightness so every pair reads; before, Tape Deck: danger on raised is 2.7:1 in the shell, needs 4.5:1
+

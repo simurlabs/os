@@ -1,0 +1,28 @@
+# Imported: aetheria (test fixture)
+# Made by the import (docs/THEMES.md); `simurvan theme update` leaves it be once changed.
+
+schema = 1
+name = "aetheria"
+variant = "dark"
+
+[seed]
+base   = "#0E091D"
+text   = "#14B9B5"
+accent = "#BE3F50"
+second = "#FF7F41"
+danger = "#C8E967"
+
+[colors]
+base        = "#0E091D"
+text        = "#14B9B5"
+accent      = "#BE3F50"
+turquoise   = "#FF7F41"
+success     = "#E20342"
+warning     = "#7CD699"
+danger      = "#C8E967"
+
+[terminal]
+ansi = [
+    "#0E091D", "#C8E967", "#E20342", "#7CD699", "#BE3F50", "#9147A8", "#FF7F41", "#14B9B5",
+    "#C53253", "#CE4F48", "#F93D3B", "#FD3E6A", "#04C5F0", "#6C032C", "#FFBE74", "#11AEB3",
+]

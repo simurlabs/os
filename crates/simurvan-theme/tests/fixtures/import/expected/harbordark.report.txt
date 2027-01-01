@@ -1,0 +1,17 @@
+harbordark (dark)
+
+Kept:
+  background: base #1B1B1B
+  foreground: text #EFEBDC
+  accent: accent #E75A50
+  selection: accent_soft #323232
+  cyan: turquoise #6D6D6D
+  green: success #E75A50
+  yellow: warning #A99B7A
+  red: danger #F44336
+  background, foreground and accent: surface, raised, border, subtext, muted grown from them in OKLCH
+  the terminal's 16 colours: [terminal] ansi, as written
+
+Readability:
+  worn lifted in lightness so every pair reads; before, Harbordark: turquoise on raised is 2.8:1 in the shell, needs 4.5:1
+

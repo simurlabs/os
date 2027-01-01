@@ -1,0 +1,29 @@
+# Imported: blackturq (test fixture)
+# Made by the import (docs/THEMES.md); `simurvan theme update` leaves it be once changed.
+
+schema = 1
+name = "blackturq"
+variant = "dark"
+
+[seed]
+base   = "#0A0A0A"
+text   = "#C8DCDC"
+accent = "#ADF0E9"
+second = "#5A676B"
+danger = "#D35F5F"
+
+[colors]
+base        = "#0A0A0A"
+text        = "#C8DCDC"
+accent      = "#ADF0E9"
+accent_soft = "#182826"
+turquoise   = "#5A676B"
+success     = "#8FECD5"
+warning     = "#A9D1D7"
+danger      = "#D35F5F"
+
+[terminal]
+ansi = [
+    "#0A0A0A", "#D35F5F", "#8FECD5", "#A9D1D7", "#ADF0E9", "#485362", "#5A676B", "#C8DCDC",
+    "#647F7F", "#D35F5F", "#8FECD5", "#A9D1D7", "#ADF0E9", "#485362", "#5A676B", "#D2D9DB",
+]

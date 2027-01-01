@@ -1,0 +1,17 @@
+one-dark-pro (dark)
+
+Kept:
+  background: base #282C34
+  foreground: text #ABB2BF
+  accent: accent #61AFEF
+  selection: accent_soft #3E4451
+  cyan: turquoise #56B6C2
+  green: success #98C379
+  yellow: warning #E5C07B
+  red: danger #E06C75
+  background, foreground and accent: surface, raised, border, subtext, muted grown from them in OKLCH
+  the terminal's 16 colours: [terminal] ansi, as written
+
+Readability:
+  worn lifted in lightness so every pair reads; before, One Dark Pro: ansi 8 on raised is 1.8:1 in the terminal, needs 4.5:1
+

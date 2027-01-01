@@ -1,0 +1,29 @@
+# Imported: harbordark (test fixture)
+# Made by the import (docs/THEMES.md); `simurvan theme update` leaves it be once changed.
+
+schema = 1
+name = "harbordark"
+variant = "dark"
+
+[seed]
+base   = "#1B1B1B"
+text   = "#EFEBDC"
+accent = "#E75A50"
+second = "#6D6D6D"
+danger = "#F44336"
+
+[colors]
+base        = "#1B1B1B"
+text        = "#EFEBDC"
+accent      = "#E75A50"
+accent_soft = "#323232"
+turquoise   = "#6D6D6D"
+success     = "#E75A50"
+warning     = "#A99B7A"
+danger      = "#F44336"
+
+[terminal]
+ansi = [
+    "#1B1B1B", "#F44336", "#E75A50", "#A99B7A", "#E58980", "#77838A", "#6D6D6D", "#EFEBDC",
+    "#89856B", "#E75A50", "#77838A", "#A99B7A", "#E58980", "#9BA2A6", "#888888", "#EFEBDC",
+]

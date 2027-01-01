@@ -1,0 +1,17 @@
+forest-night (dark)
+
+Kept:
+  background: base #1A2125
+  foreground: text #C9D1D9
+  accent: accent #8FBC8F
+  selection: accent_soft #3A4A55
+  cyan: turquoise #4ECDC4
+  green: success #8FBC8F
+  yellow: warning #F39C12
+  red: danger #E91E63
+  background, foreground and accent: surface, raised, border, subtext, muted grown from them in OKLCH
+  the terminal's 16 colours: [terminal] ansi, as written
+
+Readability:
+  worn lifted in lightness so every pair reads; before, Forest Night: ansi 8 on raised is 1.7:1 in the terminal, needs 4.5:1
+

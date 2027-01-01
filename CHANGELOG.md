@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (community themes, as Simurvan themes; ADR 0420)
+- Simurvan can now read themes from the public theme registry of another desktop's community: each theme's colours become a Simurvan theme, grown and checked like Simurvan's own, so every one is readable; its pictures and films come as they are, and its author, licence and repository stay with it. Your bar, windows, lock screen and the rest of the desktop keep their own look, only recoloured. Installing them and the "More themes" catalog in the menu follow in the next changes.
+
 ### Fixed (every installed theme is in the switcher; ADR 0418)
 - Themes installed with the themes package, such as Everforest, Nord and Tokyo Night, now appear in the Themes room after the built-in ones and can be chosen; a theme installed or updated appears at once, with no restart.
 

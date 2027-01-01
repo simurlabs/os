@@ -1,0 +1,31 @@
+blackturq (dark)
+
+Kept:
+  background: base #0A0A0A
+  foreground: text #C8DCDC
+  accent: accent #ADF0E9
+  selection: accent_soft #182826
+  cyan: turquoise #5A676B
+  green: success #8FECD5
+  yellow: warning #A9D1D7
+  red: danger #D35F5F
+  background, foreground and accent: surface, raised, border, subtext, muted grown from them in OKLCH
+  the terminal's 16 colours: [terminal] ansi, as written
+  LICENSE: LICENSE
+  preview.png: preview.png
+  backgrounds/BG1.jpg: wallpapers/1-bg1.jpg
+  backgrounds/BG2.jpg: wallpapers/2-bg2.jpg
+  backgrounds/BG3.jpg: wallpapers/3-bg3.jpg
+  backgrounds/BG4.jpg: wallpapers/4-bg4.jpg
+  backgrounds/BG5.jpg: wallpapers/5-bg5.jpg
+  backgrounds/BG6.jpg: wallpapers/6-bg6.jpg
+
+Left out:
+  backgrounds/blackturq-motion-loop.mp4: a film outside backgrounds/intros and backgrounds/loops, tied to no picture
+  backgrounds/mark-wp.png: a PNG, WebP, GIF or SVG picture; Simurvan's pictures are JPEG and a theme's art is never converted
+  docs/blackturq-motion-preview.jpg: not a kind of file the import takes
+  shell.toml: another app's file; Simurvan writes every app's file from the roles
+
+Readability:
+  worn lifted in lightness so every pair reads; before, Blackturq: ansi 5 on raised is 2.2:1 in the terminal, needs 4.5:1
+

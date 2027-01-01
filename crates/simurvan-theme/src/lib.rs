@@ -18,6 +18,7 @@ pub mod apps;
 pub mod background;
 pub mod generate;
 pub mod greeter_accent;
+pub mod import;
 pub mod install;
 pub mod manifest;
 pub mod motion;
@@ -197,7 +198,7 @@ impl Rgb {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, PartialOrd, Ord)]
 #[serde(rename_all = "lowercase")]
 pub enum Variant {
     Light,

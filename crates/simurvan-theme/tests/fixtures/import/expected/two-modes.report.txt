@@ -1,0 +1,51 @@
+two-modes (dark)
+
+Kept:
+  background: base #1A1B26
+  foreground: text #C0CAF5
+  accent: accent #7AA2F7
+  selection: accent_soft #283457
+  cyan: turquoise #7DCFFF
+  green: success #9ECE6A
+  yellow: warning #E0AF68
+  red: danger #F7768E
+  background, foreground and accent: surface, raised, border, subtext, muted grown from them in OKLCH
+  the terminal's 16 colours: [terminal] ansi, as written
+  preview.png: preview.png
+  LICENSE: LICENSE
+  backgrounds/dark/night.jpg: wallpapers/1-night.jpg
+  backgrounds/intros/night.mp4: backgrounds/intros/night.mp4
+  backgrounds/loops/night.mp4: backgrounds/loops/night.mp4
+  backgrounds/shared-hills.jpg: wallpapers/2-shared-hills.jpg
+
+Left out:
+  [hyprland]: window layout, corners, borders, gaps and motion are Simurvan's own
+
+Readability:
+  worn lifted in lightness so every pair reads; before, Night and Day: ansi 8 on raised is 2.3:1 in the terminal, needs 4.5:1
+
+two-modes-light (light)
+
+Kept:
+  background: base #E1E2E7
+  foreground: text #3760BF
+  accent: accent #2E7DE9
+  selection: accent_soft #B7C1E3
+  cyan: turquoise #007197
+  green: success #587539
+  yellow: warning #8C6C3E
+  red: danger #F52A65
+  background, foreground and accent: surface, raised, border, subtext, muted grown from them in OKLCH
+  the terminal's 16 colours: [terminal] ansi, as written
+  preview.png: preview.png
+  LICENSE: LICENSE
+  backgrounds/light/morning.jpg: wallpapers/1-morning.jpg
+  backgrounds/shared-hills.jpg: wallpapers/2-shared-hills.jpg
+
+Left out:
+  [hyprland]: window layout, corners, borders, gaps and motion are Simurvan's own
+  [light.terminal]: the terminal's glass, blur and font are set on the Appearance page
+
+Readability:
+  worn lifted in lightness so every pair reads; before, Night and Day Light: ansi 8 on raised is 1.9:1 in the terminal, needs 4.5:1
+

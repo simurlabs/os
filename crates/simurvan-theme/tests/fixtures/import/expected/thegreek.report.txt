@@ -1,0 +1,17 @@
+thegreek (light)
+
+Kept:
+  background: base #D0D0C8
+  foreground: text #242424
+  accent: accent #DE6A41
+  selection: accent_soft #DFDDEB
+  cyan: turquoise #6B1F2F
+  green: success #2E3125
+  yellow: warning #51573B
+  red: danger #DB0030
+  background, foreground and accent: surface, raised, border, subtext, muted grown from them in OKLCH
+  the terminal's 16 colours: [terminal] ansi, as written
+
+Readability:
+  worn lifted in lightness so every pair reads; before, Thegreek: accent on raised is 1.7:1 in the shell, needs 4.5:1
+

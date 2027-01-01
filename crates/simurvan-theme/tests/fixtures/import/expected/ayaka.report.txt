@@ -1,0 +1,17 @@
+ayaka (dark)
+
+Kept:
+  background: base #000000
+  foreground: text #E6E6E6
+  color4: accent #6699FF
+  selection: accent_soft #2A2A2A
+  color6: turquoise #66CCCC
+  color2: success #66CC66
+  color3: warning #FFCC66
+  color1: danger #E65C5C
+  background, foreground and accent: surface, raised, border, subtext, muted grown from them in OKLCH
+  the terminal's 16 colours: [terminal] ansi, as written
+
+Readability:
+  worn lifted in lightness so every pair reads; before, Ayaka: ansi 8 on raised is 2.0:1 in the terminal, needs 4.5:1
+

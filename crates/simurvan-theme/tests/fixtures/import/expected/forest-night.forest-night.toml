@@ -1,0 +1,29 @@
+# Imported: forest-night (test fixture)
+# Made by the import (docs/THEMES.md); `simurvan theme update` leaves it be once changed.
+
+schema = 1
+name = "forest-night"
+variant = "dark"
+
+[seed]
+base   = "#1A2125"
+text   = "#C9D1D9"
+accent = "#8FBC8F"
+second = "#4ECDC4"
+danger = "#E91E63"
+
+[colors]
+base        = "#1A2125"
+text        = "#C9D1D9"
+accent      = "#8FBC8F"
+accent_soft = "#3A4A55"
+turquoise   = "#4ECDC4"
+success     = "#8FBC8F"
+warning     = "#F39C12"
+danger      = "#E91E63"
+
+[terminal]
+ansi = [
+    "#1A2125", "#E91E63", "#8FBC8F", "#F39C12", "#4ECDC4", "#9B59B6", "#4ECDC4", "#C9D1D9",
+    "#4A5568", "#C78A7A", "#8FBC8F", "#FFB74D", "#66D9EF", "#9B59B6", "#66D9EF", "#FFFFFF",
+]

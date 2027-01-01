@@ -1,0 +1,66 @@
+[theme]
+name = "Night and Day"
+author = "fixture"
+description = "A synthetic two-mode theme.toml"
+mode = "dark"
+
+[colors]
+magenta = "#bb9af7"
+cyan = "#7dcfff"
+
+[dark.colors]
+accent = "#7aa2f7"
+selection = "#283457"
+muted = "#565f89"
+background = "#1a1b26"
+dark_background = "#16161e"
+darker_background = "#101014"
+lighter_background = "#24283b"
+foreground = "#c0caf5"
+dark_foreground = "#a9b1d6"
+light_foreground = "#cfd6fa"
+bright_foreground = "#e0e6ff"
+red = "#f7768e"
+green = "#9ece6a"
+yellow = "#e0af68"
+blue = "#7aa2f7"
+orange = "#ff9e64"
+brown = "#a08060"
+bright_red = "#ff899d"
+bright_green = "#9fe044"
+bright_yellow = "#faba4a"
+bright_blue = "#8db0ff"
+bright_magenta = "#c7a9ff"
+bright_cyan = "#a4daff"
+
+[light.colors]
+accent = "#2e7de9"
+selection = "#b7c1e3"
+muted = "#8990b3"
+background = "#e1e2e7"
+dark_background = "#d5d6db"
+darker_background = "#c8c9ce"
+lighter_background = "#eaebf0"
+foreground = "#3760bf"
+dark_foreground = "#4c5a8a"
+light_foreground = "#2a4a99"
+bright_foreground = "#1f3a7a"
+red = "#f52a65"
+green = "#587539"
+yellow = "#8c6c3e"
+blue = "#2e7de9"
+magenta = "#9854f1"
+cyan = "#007197"
+bright_red = "#d41d54"
+bright_green = "#4a6530"
+bright_yellow = "#7a5c30"
+bright_blue = "#1f6ad6"
+bright_magenta = "#7f3de0"
+bright_cyan = "#005f80"
+
+[hyprland]
+rounding = 12
+gaps_out = 12
+
+[light.terminal]
+opacity = 0.98
