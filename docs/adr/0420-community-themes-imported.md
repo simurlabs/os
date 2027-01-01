@@ -6,7 +6,7 @@
 
 ## Context
 
-Saman, 2027-01-01: the public theme registry of the Omarchy community (themes.omarchy.org)
+Saman, 2027-01-01: the public theme registry of another desktop's community
 lists 1,191 themes, each made by its own author in their own repository,
 each checked by the registry at one commit. He wants them usable on
 Simurvan, done properly: an import layer, not a second format; Simurvan's

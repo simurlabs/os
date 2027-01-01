@@ -2,7 +2,7 @@
 //! filtered and sorted, each with how it will read once imported.
 //!
 //! The catalog is one JSON file (`catalog.json` under
-//! [`super::source::CATALOG_BASE`]): every theme's name, artist, tags,
+//! [`super::source::catalog_base`]): every theme's name, artist, tags,
 //! palette, preview addresses, the repository and the commit the catalog
 //! checked. An entry that is not as it must be (a slug or commit of the
 //! wrong form, a repository not on GitHub over https) is left out, never
@@ -270,7 +270,7 @@ fn entry(v: &Value, base: &str) -> Option<Entry> {
 }
 
 /// Reads the catalog's JSON; `base` is the address its previews must be
-/// under ([`super::source::CATALOG_BASE`], or the stand-in tests use).
+/// under ([`super::source::catalog_base`], or the stand-in tests use).
 ///
 /// # Errors
 /// It is not JSON, says a schema other than

@@ -86,21 +86,6 @@ ALLOW = [
     ("crates/simurvan-system/src/limine.rs", r'pub const MICROSOFT_TITLE: &str = "Windows";'),  # the title Limine's menu shows for Microsoft's boot manager, asked by Saman (ADR 0178)
     ("packaging/yaru-icon-theme/PKGBUILD", r"^url='https://github\.com/ubuntu/yaru'$"),  # the Yaru icon theme's upstream project, where its release tarball is fetched from (ADR 0236)
 ]
-# ADR 0420: themes from the public theme registry of another desktop's
-# community are imported. The registry is named in three verbatim forms
-# only, each its real address or a citation of it: the catalog's address
-# (one line of the one import module), the repositories the import test
-# fixtures cite for their licences, and one credit in the docs. The name is
-# assembled from hex as above; anything else on those lines still fails.
-_REG = bytes.fromhex("6f6d6172636879").decode()
-ALLOW += [
-    ("crates/simurvan-theme/src/import/source.rs",
-     r'^pub const CATALOG_BASE: &str = "https://cdn\.themes\.' + _REG + r'\.org/v1";$'),  # the catalog's address, read verbatim
-    ("crates/simurvan-theme/tests/fixtures/import/README.md",
-     r"https://github\.com/[A-Za-z0-9_.-]+/" + _REG + r"-[a-z0-9-]+-theme\b"),  # a fixture's source repository, cited for its licence
-    ("docs/THEMES.md", "the " + _REG.capitalize() + r" community \(themes\." + _REG + r"\.org\)"),  # the registry credited by name
-    ("docs/adr/0420-*.md", "the " + _REG.capitalize() + r" community \(themes\." + _REG + r"\.org\)"),
-]
 ALLOW_PATHS = {
     "packaging/broadcom-wl-dkms/005-debian-fix-kernel-warnings.patch",  # Arch's file name, as above
 }
@@ -152,9 +137,6 @@ for path in filter(None, files):
         for label in hits(allowed_rest(path, norm(line))):
             bad.append(f"{path}:{n}: names {label}")
 
-assert hits(allowed_rest("crates/simurvan-theme/src/import/source.rs", 'pub const LABEL: &str = "From ' + _REG + '";')) == ["the third-party distro"]
-assert not hits(allowed_rest("docs/THEMES.md", "made in the " + _REG.capitalize() + " community (themes." + _REG + ".org) by its authors"))
-assert hits(allowed_rest("docs/THEMES.md", "an " + _REG.capitalize() + " theme")) == ["the third-party distro"]
 # The guard itself: a planted name fails, an allowed identifier passes,
 # and prose beside an allowed identifier still fails.
 planted = bytes.fromhex("6f6d6172636879").decode().capitalize() + "-like"

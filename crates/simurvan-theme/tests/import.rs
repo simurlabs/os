@@ -264,7 +264,7 @@ fn a_film_tied_to_no_picture_is_said() {
 fn catalog_tally() {
     let path = std::env::var("SIMURVAN_CATALOG_JSON").expect("SIMURVAN_CATALOG_JSON");
     let json = std::fs::read_to_string(path).unwrap();
-    let c = catalog::parse(&json, simurvan_theme::import::source::CATALOG_BASE).unwrap();
+    let c = catalog::parse(&json, &simurvan_theme::import::source::catalog_base()).unwrap();
     let mut tally: BTreeMap<(&str, &str), usize> = BTreeMap::new();
     for e in &c.entries {
         let mode = match e.mode {

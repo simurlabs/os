@@ -243,11 +243,11 @@ with it tried on.
 ## Community themes (ADR 0420)
 
 Simurvan can wear the themes of the public theme registry of another
-desktop's community: the Omarchy community (themes.omarchy.org), whose theme authors make
-each theme in their own repository. They are credited, never copied:
-each is fetched from its author's repository to your machine only, at the
-commit the registry checked, and its author, repository and licence stay
-with it ("No licence stated" when the repository states none).
+desktop's community, whose theme authors make each theme in their own
+repository. They are credited, never copied: each is fetched from its
+author's repository to your machine only, at the commit the registry
+checked, and its author, repository and licence stay with it ("No
+licence stated" when the repository states none).
 
 An imported theme brings its **colours, pictures and films**, and nothing
 else: your bar, windows, lock screen, menu, fonts, icons, corners and
