@@ -410,6 +410,7 @@ jobs:
       timings: ${{ steps.speed.outputs.timings }}
       installed: ${{ steps.speed.outputs.installed }}
       login_shell_ms: ${{ steps.speed.outputs.login_shell_ms }}
+      shell_idle_mb: ${{ steps.speed.outputs.shell_idle_mb }}
       steps: ${{ steps.speed.outputs.steps }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -524,6 +525,7 @@ jobs:
             cat /tmp/iso-e2e/install-steps.tsv 2>/dev/null || true
             echo 'SPEED_EOF'
             echo "login_shell_ms=$(cat /tmp/iso-e2e/login-shell-ms 2>/dev/null)"
+            echo "shell_idle_mb=$(cat /tmp/iso-e2e/shell-idle-mb 2>/dev/null)"
           } >>"$GITHUB_OUTPUT"
       # Each job's logs and screens are its artifacts, kept 90 days (the
       # longest GitHub keeps one). No job pushes them to a branch: one root
@@ -538,6 +540,7 @@ jobs:
             /tmp/iso-e2e/*.tsv
             /tmp/iso-e2e/install-events.jsonl
             /tmp/iso-e2e/login-shell-ms
+            /tmp/iso-e2e/shell-idle-mb
           if-no-files-found: ignore
           retention-days: 90
       - if: always()
@@ -1058,6 +1061,7 @@ jobs:
           TIMINGS: ${{ needs.install.outputs.timings }}
           INSTALLED: ${{ needs.install.outputs.installed }}
           LOGIN_SHELL_MS: ${{ needs.install.outputs.login_shell_ms }}
+          SHELL_IDLE_MB: ${{ needs.install.outputs.shell_idle_mb }}
           STEPS: ${{ needs.install.outputs.steps }}
           ISO_BYTES: ${{ needs.build.outputs.iso_bytes }}
           COMPRESSION: ${{ needs.build.outputs.compression }}
@@ -1079,6 +1083,7 @@ jobs:
             if python3 tests/ci/speed-summary.py --jobs "$RUNNER_TEMP/jobs.json" --runs "$RUNNER_TEMP/runs.json" \
               --run-id "$GITHUB_RUN_ID" --timings "$RUNNER_TEMP/timings.tsv" --iso-bytes "${ISO_BYTES:-0}" \
               --compression "$COMPRESSION" --installed-seconds "$INSTALLED" --login-shell-ms "$LOGIN_SHELL_MS" \
+              --shell-idle-mb "$SHELL_IDLE_MB" \
               --steps "$RUNNER_TEMP/steps.tsv" \
               >"$RUNNER_TEMP/speed.md" 2>"$RUNNER_TEMP/over.txt"; then
               rc=0

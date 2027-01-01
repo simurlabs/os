@@ -71,6 +71,29 @@ run "" ""
 exits "nothing measured" 0
 has "install not measured" "| Install (the installer's own count) | not measured | $IB s (any CPU class) | not checked |"
 has "login not measured" "| Login to the shell's layers | not measured | $LB ms | not checked |"
+# ADR 0409: the shell's resident memory at idle on boot 1, held to its
+# budget like the login: within, over (exit 3, a line naming it), not
+# measured (never counted), and said in the timings.
+SB=$(budget SHELL_IDLE_BUDGET_MB)
+ok "the shell's idle memory budget is set ('$SB' MB)" positive "$SB"
+idle() { # idle MB: the summary with the shell's idle memory MB
+    out=$(python3 "$ROOT/tests/ci/speed-summary.py" --jobs "$F/jobs.json" --runs "$F/runs.json" --run-id 2 \
+        --timings "$F/timings.tsv" --installed-seconds "$IB" --login-shell-ms "$LB" --shell-idle-mb "$1" 2>"$ERR")
+    rc=$? err=$(cat "$ERR")
+}
+idle "$SB"
+exits "shell idle on its budget" 0
+has "shell idle within" "| The shell's memory at idle (resident) | $SB MB | $SB MB | within |"
+has "shell idle said" "The shell's resident memory at idle on boot 1: $SB MB (VmRSS, the desktop complete and 10 s drawn)."
+idle "$((SB + 1))"
+exits "shell idle over" 3
+has "shell idle over" "| The shell's memory at idle (resident) | $((SB + 1)) MB | $SB MB | **over** |"
+ok "shell idle over: the error line" grep -qxF "over budget: The shell's memory at idle (resident): $((SB + 1)) MB, over its budget of $SB MB (tests/ci/speed-summary.py)" <<<"$err"
+idle ""
+exits "shell idle not measured" 0
+has "shell idle not measured" "| The shell's memory at idle (resident) | not measured | $SB MB | not checked |"
+lacks() { ! grep -qF -- "$1" <<<"$out"; }
+ok "shell idle not measured: not said" lacks "resident memory at idle on boot 1"
 # R3 (ADR 0051): the install's budget is its runner
 # CPU class's, never over the 90 s target; a run over it names its slowest
 # step; a class with no budget, or no CPU row, gets the target.
@@ -152,7 +175,7 @@ GH
 chmod +x "$STEP/bin/gh"
 step() { # step INSTALLED: the step's output in $out, its exit in $rc
     out=$(cd "$ROOT" && env PATH="$STEP/bin:$PATH" RUNNER_TEMP="$STEP" GITHUB_STEP_SUMMARY="$STEP/summary.md" \
-        GITHUB_REPOSITORY=simurlabs/os GITHUB_RUN_ID=2 HEAD_SHA=0 ISO_BYTES=0 COMPRESSION=release LOGIN_SHELL_MS=2000 \
+        GITHUB_REPOSITORY=simurlabs/os GITHUB_RUN_ID=2 HEAD_SHA=0 ISO_BYTES=0 COMPRESSION=release LOGIN_SHELL_MS=2000 SHELL_IDLE_MB=450 \
         TIMINGS="$(printf 'cpu\tINTEL XEON PLATINUM 8573C\t4\tmodel\ninstall\t430\tended')" \
         STEPS="$(cat "$F/steps.tsv")" INSTALLED="$1" bash --noprofile --norc -e -o pipefail "$STEP/step.sh" 2>&1)
     rc=$?
@@ -164,6 +187,7 @@ has "the workflow step: the reason is an error line" "::error::over budget: Inst
 ok "the workflow step: the summary is in the job's summary" grep -qF "| 99 s | 85 s (INTEL XEON PLATINUM 8573C) | **over** |" "$STEP/summary.md"
 step 70
 exits "the workflow step: within its budget" 0
+ok "the workflow step: the shell's idle memory reaches the summary (ADR 0409)" grep -qF "| The shell's memory at idle (resident) | 450 MB |" "$STEP/summary.md"
 rm -rf -- "$STEP"
 echo "speed-summary: $PASS passed, $FAIL failed"
 ((FAIL == 0))
