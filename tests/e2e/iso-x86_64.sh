@@ -439,6 +439,14 @@ if [[ -n $idle_mb ]]; then
     printf '%s\n' "$idle_mb" >"$WORK/shell-idle-mb"
     say "boot 1: the shell held $idle_mb MB resident at idle"
 fi
+# ADR 0411: boot 1's kernel to greetd (iso-guest.sh, E2E-TIME),
+# for the run's speed summary; said, no budget yet, never stops this
+# script (e2e_boot_time always succeeds).
+greetd_ms=$(e2e_boot_time "$WORK/boot1.log" kernel-to-greetd-ms)
+if [[ -n $greetd_ms ]]; then
+    printf '%s\n' "$greetd_ms" >"$WORK/kernel-to-greetd-ms"
+    say "boot 1: greetd (the login screen's service) $greetd_ms ms after the kernel's start"
+fi
 # A step of the desktop stage that failed left the screen as it was then.
 for f in "$WORK"/shots/desktop-fail-*.png; do
     if [[ -e $f ]]; then

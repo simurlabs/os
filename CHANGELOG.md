@@ -8,6 +8,9 @@ versioning: [SemVer](https://semver.org).
 ### Fixed (a room opens with its pictures; ADR 0412)
 - The Themes room and the wallpaper changer show every card's picture on the first frame when they open again, instead of bare cards whose pictures fade in; a room left after moving along the row opens on the one in use with its pictures ready.
 
+### Added (boot time in every ISO run's speed summary; ADR 0411)
+- Every ISO test run now says how long its first boot took from the kernel to the login screen's service, so a slower boot shows on the change that causes it.
+
 ### Fixed (a closed room holds no picture; ADR 0410)
 - The Themes room and the wallpaper changer let their pictures go when they close, instead of holding them for the rest of the session.
 
