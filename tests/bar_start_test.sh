@@ -36,7 +36,7 @@ U=$ROOT/shell/services/Ui.qml
 B=$ROOT/shell/bar/Bar.qml
 
 # ---- 1. The sources
-for comp in Panel Launcher ThemeRoom FingerprintRoom; do
+for comp in Panel Launcher PickerRooms FingerprintRoom; do
     check "$comp is made with the rest, after the bar" bash -c 'grep -B1 -xF "        $2 {}" "$1" | grep -qF "model: shellRoot.rest ? Quickshell.screens : []"' _ "$S" "$comp"
 done
 for comp in Osd Toasts DriveAsk; do

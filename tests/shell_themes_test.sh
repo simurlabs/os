@@ -68,11 +68,15 @@ ok("one surface at a time: the room closes the menu and a panel, and they close 
 
 # Made once, shown.
 # ADR 0333: on every screen, once the bar has drawn (shellRoot.rest).
-ok("the room is made once on every screen", re.search(r'Variants \{\s*model: shellRoot\.rest \? Quickshell\.screens : \[\]\s*ThemeRoom \{\}', shell) is not None)
+# ADR 0413: in the window it shares with the wallpaper changer.
+rooms = n(rd("shell/launcher/appearance/PickerRooms.qml"))
+ok("the room is made once on every screen", re.search(r'Variants \{\s*model: shellRoot\.rest \? Quickshell\.screens : \[\]\s*PickerRooms \{\}', shell) is not None
+   and "ThemeRoom { anchors.fill: parent open: Ui.themesOpen && win.onThisScreen }" in rooms)
 ok("closed, it is clear, under every window and takes no keys",
-   "visible: true" in room and "mask: open ? null : closedMask" in room
-   and "layer: open ? WlrLayer.Overlay : WlrLayer.Background" in room
-   and "keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None" in room)
+   "visible: true" in rooms and "mask: open ? null : closedMask" in rooms
+   and "layer: open ? WlrLayer.Overlay : WlrLayer.Background" in rooms
+   and "keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None" in rooms
+   and "visible: room.open" in room)
 
 # Greptile on #300: every other surface closes the room, however it opens
 # (bar mode, the switcher, the menu by IPC, a panel, the keyboard page).
@@ -88,10 +92,10 @@ ok("Theme wears a theme tried on and keeps the one in use to put back",
    "property var worn: null" in theme and "function tryOn(d)" in theme and "function putBack()" in theme
    and "if (root.worn !== null) root.worn = d;" in theme)
 ok("moving along the row tries the theme on", "stage.go(row.at + 1);" in stage and "row.turnTo(pos); stage.tried(stage.order[row.at]);" in stage and "onTried: i => Themes.tryOn(Themes.list[i].name)" in room)
-ok("Enter keeps it, through simurvan appearance", "if (stage.order.length > 0) stage.kept(stage.order[row.at]);" in stage and "onKept: i => win.keep(i)" in room and "if (t) Themes.keep(t.name); Ui.themesOpen = false;" in room
+ok("Enter keeps it, through simurvan appearance", "if (stage.order.length > 0) stage.kept(stage.order[row.at]);" in stage and "onKept: i => room.keep(i)" in room and "if (t) Themes.keep(t.name); Ui.themesOpen = false;" in room
    and "Appearance.set({ theme: name, by_hour: false })" in svc and "Theme.keepWearing();" in svc)
 ok("Esc clears the letters typed, then puts the theme in use back", re.search(r'Key_Escape\) \{\s*if \(stage\.typed !== ""\) stage\.typed = ""; else stage\.putBack\(\);', stage) is not None
-   and "onPutBack: win.leave()" in room and "Themes.putBack(); Ui.themesOpen = false;" in room)
+   and "onPutBack: room.leave()" in room and "Themes.putBack(); Ui.themesOpen = false;" in room)
 ok("closed any other way, the theme in use comes back", re.search(r'\} else \{ // Closed any way but Enter.{0,80}?Themes\.putBack\(\);', room) is not None)
 # Greptile on #300: Enter on the theme in use after trying others puts
 # the theme in use back (with its chosen accent), never the tried copy.
@@ -106,7 +110,7 @@ ok("an accent chosen while trying keeps the theme tried, with it", "function cho
 # Greptile on #300: with nothing tried, an accent is only an accent: By
 # hour and the theme stay as they are.
 ok("with nothing picked, an accent leaves the theme and By hour alone, and no late render follows", re.search(r'function chooseAccent\(name, accent\) \{ const picked = root\.picked; root\.wanted = ""; if \(!picked\) \{ Appearance\.set\(\{ accent: accent \}\); return; \}', svc) is not None)
-ok("with By hour on, the room opens on the theme showing", "inUse: Appearance.choice.by_hour ? Appearance.showing : Appearance.choice.theme" in room and "stage.begin(win.inUse);" in room)
+ok("with By hour on, the room opens on the theme showing", "inUse: Appearance.choice.by_hour ? Appearance.showing : Appearance.choice.theme" in room and "stage.begin(room.inUse);" in room)
 ok("By hour ends the trying first", "function toggleByHour() { root.putBack(); Appearance.set({ by_hour: !Appearance.choice.by_hour });" in svc
    and "Appearance.set({ by_hour" not in apv + room and "onFlipped: Themes.toggleByHour()" in apv)
 # Greptile on #300: the list read again keeps the card the person moved
@@ -166,7 +170,7 @@ ok("no animator runs where it cannot land: reduced motion and a hidden row set a
 ok("no blur and no script on a timer", re.search(r'MultiEffect|FastBlur|GaussianBlur|blurEnabled|ShaderEffect|Timer \{', parts) is None)
 ok("square corners", re.search(r'\bradius:', parts) is None)
 ok("the room's words name no other system", "Themes" in room)
-ok("the room says when its first frame is on the screen (SIMURVAN_PERF only)", 'PerfProbe { name: "themes" armed: win.open }' in room)
+ok("the room says when its first frame is on the screen (SIMURVAN_PERF only)", 'PerfProbe { name: "themes" armed: room.open }' in room)
 
 # ADR 0252: your own themes are in the row like any other, with no line
 # on how to start one (ADR 0389).

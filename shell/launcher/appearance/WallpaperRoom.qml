@@ -1,7 +1,4 @@
 import QtQuick
-import Quickshell
-import Quickshell.Wayland
-import Quickshell.Hyprland
 import qs.services
 import qs.components
 import "../../services/WallpaperCards.js" as Cards
@@ -17,35 +14,13 @@ import "../../services/WallpaperCards.js" as Cards
 // one's own (~/Pictures/Wallpapers, then ~/Pictures), each card named
 // with its group (WallpaperCards.js).
 //
-// Made once per screen and only shown, like the Themes room; moving along
-// the row moves no layout.
-PanelWindow {
-    id: win
-    required property var modelData
-    screen: modelData
-
-    readonly property bool onThisScreen: {
-        const m = Hyprland.focusedMonitor;
-        return !m || !modelData || m.name === modelData.name;
-    }
-    readonly property bool open: Ui.wallpapersOpen && onThisScreen
-
-    visible: true
-    color: "transparent"
-    exclusionMode: ExclusionMode.Ignore
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
-    }
-    mask: open ? null : closedMask
-    Region {
-        id: closedMask
-    }
-    WlrLayershell.namespace: "simurvan-wallpapers"
-    WlrLayershell.layer: open ? WlrLayer.Overlay : WlrLayer.Background
-    WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+// A part of the rooms' window, which it shares with the Themes room
+// (PickerRooms.qml, ADR 0413): made once per screen and only shown.
+// Moving along the row moves no layout.
+Item {
+    id: room
+    // Whether it shows, on this screen (PickerRooms.qml).
+    property bool open: false
 
     // The theme on the desktop now, as the applied theme file names it
     // (the choice only until that file is read), and its card in `theme
@@ -57,11 +32,11 @@ PanelWindow {
     // The picture on the desktop now, as the wallpaper draws it.
     readonly property string inUse: Appearance.wallpaper !== "" ? Appearance.wallpaper : Theme.wallpaper
     // The cards: the theme's pictures, then one's own.
-    readonly property var cards: Cards.cards(win.themePictures, Appearance.ownPictures, win.themeName)
+    readonly property var cards: Cards.cards(room.themePictures, Appearance.ownPictures, room.themeName)
     // A picture being tried whose card went is put back, so the desktop
     // never shows a picture the row no longer holds.
     onCardsChanged: {
-        if (Cards.lost(win.cards, Ui.wallpaperTried))
+        if (Cards.lost(room.cards, Ui.wallpaperTried))
             Ui.wallpaperTried = "";
     }
 
@@ -88,7 +63,7 @@ PanelWindow {
         if (open) {
             Themes.load();
             Appearance.refresh();
-            stage.begin(win.inUse);
+            stage.begin(room.inUse);
             if (Theme.reducedMotion) {
                 stage.opacity = 1;
                 veil.opacity = 1;
@@ -134,39 +109,39 @@ PanelWindow {
     Rectangle {
         id: veil
         anchors.fill: parent
-        visible: win.open
+        visible: room.open
         opacity: 0
         color: Qt.rgba(Theme.base.r, Theme.base.g, Theme.base.b, Theme.dark ? 0.6 : 0.5)
         MouseArea {
             anchors.fill: parent
-            onClicked: win.leave()
+            onClicked: room.leave()
         }
     }
 
     PickerStage {
         id: stage
         anchors.fill: parent
-        visible: win.open
+        visible: room.open
         // Closed, the row rests on the one in use, so the pictures it keeps
         // are the ones its next first frame draws (ADR 0412).
-        restKey: win.inUse
-        focus: win.open
+        restKey: room.inUse
+        focus: room.open
         opacity: 0
-        items: win.cards
+        items: room.cards
         keyOf: c => c.path
         words: c => Cards.words(c)
         nameOf: c => Cards.title(c)
         pictureOf: c => c.path
         paletteOf: c => []
         onTried: i => Ui.wallpaperTried = stage.items[i].path
-        onKept: i => win.keep(i)
-        onPutBack: win.leave()
+        onKept: i => room.keep(i)
+        onPutBack: room.leave()
     }
 
     // No pictures anywhere: say where they come from, in place of the row.
     Text {
         anchors.centerIn: parent
-        visible: win.open && stage.items.length === 0
+        visible: room.open && stage.items.length === 0
         text: "No pictures yet: put some in Pictures/Wallpapers"
         color: Theme.text
         font.family: Theme.font
@@ -175,6 +150,6 @@ PanelWindow {
 
     PerfProbe {
         name: "wallpapers"
-        armed: win.open
+        armed: room.open
     }
 }
