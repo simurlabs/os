@@ -19,7 +19,12 @@
 #    at the card's size;
 #  - a closed room (the stage hidden) keeps only what its next first
 #    frame draws, resting on the one in use; opened again, every card on
-#    the screen has its picture on that first frame (ADR 0410, 0412).
+#    the screen has its picture on that first frame (ADR 0410, 0412);
+#  - the pointer moved over a card chooses it and tries it on, as a key
+#    does, one chosen card for both; a still pointer never chooses: not
+#    when the keys turn the row or letters drop cards under it, not when
+#    the room opens under it; where the room says so (the wallpaper
+#    changer), a click keeps a card, once (ADR 0419).
 #
 #   tests/theme_switcher_keys_test.sh
 #
@@ -567,6 +572,87 @@ Item {
             Theme.reducedMotion = true;
             Theme.motionFast = 0;
             Theme.motionSlow = 0;
+        }
+
+        // The place on the host of the middle of the card of the theme named.
+        function middleOf(name) {
+            const c = cardOf(name);
+            return c.mapToItem(host, c.width / 2, c.height / 2);
+        }
+        // The room closed and opened again on the one given, the pointer where it is.
+        function reopen(key) {
+            stage.visible = false;
+            stage.visible = true;
+            open(key);
+        }
+
+        // ADR 0419: the pointer moved over a card chooses it, as a key
+        // would, and the room tries it on; a key moves on from it.
+        function test_18_the_pointer_chooses_the_card_under_it() {
+            Theme.reducedMotion = true;
+            reopen("tokyo-night");
+            mouseMove(host, 20, 20);
+            mouseMove(host, 30, 24);
+            compare(chosen(), "tokyo-night", "the pointer over the room around the cards chooses nothing");
+            compare(host.tried, []);
+            const p = middleOf("rose-pine");
+            mouseMove(host, p.x, p.y);
+            compare(chosen(), "rose-pine", "moved over a card: it is chosen");
+            compare(host.tried, ["rose-pine"], "and tried on, as a key tries it");
+            const q = middleOf("rose-pine");
+            mouseMove(host, q.x + 5, q.y);
+            compare(host.tried, ["rose-pine"], "moving over the chosen card tries nothing again");
+            keyClick(Qt.Key_Right);
+            compare(chosen(), "nord", "a key moves on from the card the pointer chose: one chosen card");
+            const r = middleOf("gruvbox");
+            mouseMove(host, r.x, r.y);
+            compare(chosen(), "gruvbox", "and the pointer moves on from the card a key chose");
+            keyClick(Qt.Key_Return);
+            compare(host.kept, ["gruvbox"], "Enter keeps the card the pointer chose");
+        }
+
+        // ADR 0419: only the pointer's own moves choose. The keys turning
+        // the row, or letters dropping cards, under a still pointer choose
+        // nothing; nor does the room opening under it.
+        function test_19_a_still_pointer_never_chooses() {
+            Theme.reducedMotion = true;
+            reopen("tokyo-night");
+            const p = middleOf("rose-pine");
+            mouseMove(host, p.x - 4, p.y);
+            mouseMove(host, p.x, p.y);
+            compare(chosen(), "rose-pine");
+            keyClick(Qt.Key_Right);
+            keyClick(Qt.Key_Right);
+            compare(chosen(), "gruvbox");
+            mouseMove(host, p.x, p.y);
+            compare(chosen(), "gruvbox", "cards turned under a still pointer: nothing chosen");
+            keyClick(Qt.Key_N);
+            const chosenTyped = chosen();
+            mouseMove(host, p.x, p.y);
+            compare(chosen(), chosenTyped, "letters dropped cards under a still pointer: nothing chosen");
+            keyClick(Qt.Key_Escape);
+            reopen("everforest");
+            mouseMove(host, p.x, p.y);
+            compare(chosen(), "everforest", "opened under a still pointer: on the one in use");
+            compare(host.tried, [], "and nothing tried");
+            mouseMove(host, p.x + 6, p.y);
+            compare(chosen(), "catppuccin-latte", "the pointer moved: the card under it is chosen");
+            compare(host.tried, ["catppuccin-latte"]);
+        }
+
+        // ADR 0419: where the room says so (the wallpaper changer), one
+        // click keeps a card, and a double click keeps it once.
+        function test_20_a_click_keeps_where_the_room_says_so() {
+            Theme.reducedMotion = true;
+            stage.keepOnClick = true;
+            reopen("tokyo-night");
+            mouseClick(cardOf("nord"));
+            compare(chosen(), "nord");
+            compare(host.kept, ["nord"], "one click keeps the card clicked");
+            reopen("tokyo-night");
+            mouseDoubleClickSequence(cardOf("rose-pine"));
+            compare(host.kept, ["rose-pine"], "a double click keeps it once");
+            stage.keepOnClick = false;
         }
 
         function test_6_a_list_read_again_keeps_the_card_chosen() {
