@@ -72,8 +72,8 @@ section, `~/.config/simurvan/apps.lua`, e.g. `simurvan.apps.browser =
 | — | `notifications.center` | notification center (planned; its chord is chosen when it exists, `SUPER+N` is the editor) |
 | `SUPER+M` | `focus.mode` | focus mode picker |
 | `SUPER+X` | `bar.mode` | bar mode: every bar cell shows its letter; press it to run it, 1-9 a workspace, Space the menu, Esc leaves |
-| `SUPER+SHIFT+T` | `themes.room` | the Themes room: ←→ (H L) tries each theme on the whole shell, typing finds one by its name, Enter keeps it, Esc clears what was typed, then puts yours back (ADR 0251, 0404) |
-| `SUPER+CTRL+Space` | `shell:wallpapers` | the wallpaper changer, the same row of cards for pictures: the theme's own pictures, then yours (Pictures/Wallpapers, then Pictures); ←→ (H L) choose a picture (the desktop stays as it is), typing finds one by its name, Enter sets it (or a double click), Esc clears what was typed, then closes with nothing changed (ADR 0405, ADR 0416) |
+| `SUPER+SHIFT+T` | `themes.room` | the Themes room: ←→ (H L), or the pointer moved over a card, tries each theme on the whole shell, typing finds one by its name, Enter keeps it, Esc clears what was typed, then puts yours back (ADR 0251, 0404, 0419) |
+| `SUPER+CTRL+Space` | `shell:wallpapers` | the wallpaper changer, the same row of cards for pictures: the theme's own pictures, then yours (Pictures/Wallpapers, then Pictures); ←→ (H L), or the pointer moved over a card, choose a picture (the desktop stays as it is), typing finds one by its name, Enter sets it (or a click on a picture), Esc clears what was typed, then closes with nothing changed (ADR 0405, ADR 0416, ADR 0419) |
 | `SUPER+SHIFT+S` | `screenshot.region` | screenshot a region |
 | `SUPER+SHIFT+R` | `screen.record` | toggle screen recording (planned) |
 

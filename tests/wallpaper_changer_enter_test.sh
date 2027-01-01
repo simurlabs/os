@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The wallpaper changer sets the desktop only on Enter (ADR 0416, Saman
 # 2027-01-01): moving along the row (arrows, H L, Home End, letters typed,
-# a click) changes only the chosen card; Enter or a double click sets the
+# the pointer) changes only the chosen card; Enter or a click sets the
 # picture, with the desktop's plain crossfade (instant with reduced
 # motion); Esc closes with nothing changed. The Themes room still tries a
 # theme on as it moves (ADR 0404).
@@ -57,13 +57,14 @@ shell_files = [f for f in subprocess.run(["git", "-C", root, "ls-files", "shell"
 ok("no trying state for the wallpaper anywhere in the shell", not any("wallpaperTried" in rd(f) for f in shell_files))
 room = rd("shell/launcher/appearance/WallpaperRoom.qml")
 ok("the room does nothing when the chosen card moves", "onTried" not in room)
-ok("  ... Enter (or a double click) keeps, Esc leaves", "onKept: i => room.keep(i)" in room and "onPutBack: room.leave()" in room)
+ok("  ... Enter (or a click, ADR 0419) keeps, Esc leaves", "onKept: i => room.keep(i)" in room and "onPutBack: room.leave()" in room and "keepOnClick: true" in room)
 ok("  ... keeping sets the Appearance wallpaper, once, when it differs", re.search(r"function keep\(i\) \{.*?if \(value !== Appearance\.wallpaper\)\s*Appearance\.set\(\{\s*wallpaper: value\s*\}\);", room, re.S) is not None)
 ok("  ... the big card still shows the chosen picture", "pictureOf: c => c.path" in room)
 pic = rd("shell/bar/WallpaperPicture.qml")
 ok("the set picture crossfades (150 ms), instant with reduced motion", "readonly property int changeFade: 150" in pic and "Theme.reducedMotion ||" in pic)
 themes = rd("shell/launcher/appearance/ThemeRoom.qml")
 ok("the Themes room still tries a theme on as it moves", "onTried:" in themes)
+ok("  ... and a click there still only chooses (ADR 0419)", "keepOnClick" not in themes)
 kb = rd("docs/KEYBINDINGS.md")
 ok("KEYBINDINGS.md: arrows choose, Enter sets", re.search(r"`SUPER\+CTRL\+Space` \| `shell:wallpapers` \|[^\n]*Enter sets it[^\n]*ADR 0416", kb) is not None and "tries each picture on the desktop" not in kb)
 ok("ADR 0416 is written and indexed", rd("docs/adr/0416-the-wallpaper-changer-sets-on-enter.md") != "" and "[0416](0416-the-wallpaper-changer-sets-on-enter.md)" in rd("docs/adr/README.md"))
