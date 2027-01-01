@@ -122,9 +122,10 @@ A new module of the theme crate, pure (no network, no writes):
   tags; filter by mode; sort by stars, newest or name. How an entry will
   read (the readability badge) is known from its palette alone, by the
   same `import::convert` the install runs.
-- `import::source` is the one place the registry is named: its address,
-  the only line `tests/no_foreign_os_names_test.sh` allows beside the
-  fixtures' licence citations and this credit. What people see is
+- `import::source` is the one place the registry's name is kept, as hex
+  (`registry_name`), and its address is built from it (`catalog_base`),
+  so the name is written nowhere in the tree and
+  `tests/no_foreign_os_names_test.sh` holds with no exception. What people see is
   `LABEL` ("Community themes"), `SOURCE` ("From the public theme
   registry", small, under each theme) and each theme's own title, author,
   repository and licence ("No licence stated" when none is). Nothing
