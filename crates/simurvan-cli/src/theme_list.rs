@@ -1,6 +1,7 @@
-//! The themes as the Themes room reads them (ADR 0251, 0398): `simurvan
-//! theme list --json`, once, or with `--watch` again each time a theme
-//! folder of one's own comes, goes, is renamed or changes.
+//! The themes as the Themes room reads them (ADR 0251, 0398, 0418):
+//! `simurvan theme list --json`, once, or with `--watch` again each time a
+//! theme folder of one's own or an installed one comes, goes, is renamed
+//! or changes.
 //!
 //! A theme of one's own is any folder in `~/.config/simurvan/themes/`
 //! that holds a theme file which reads (ADR 0398): nothing to install, no
@@ -12,12 +13,18 @@
 //! one read of the theme. A theme folder kept elsewhere and linked into the
 //! themes folder is followed as one kept there is; so is system.toml, whose
 //! `theme.strict` decides which themes are offered.
+//!
+//! The themes a package installs beside the built-in ones
+//! (`/usr/share/simurvan/themes/`, simurvan-themes; ADR 0418) are followed
+//! the same way, so a theme installed or updated is in the room at once.
 
-use crate::{EXIT_FAILED, appearance_panel, theme_spec};
+use crate::{EXIT_FAILED, theme_spec};
 use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+use simurvan_theme::Roots;
 
 /// How deep a theme folder is looked into, for its files and its watches:
 /// as deep as a theme may name a film ([`simurvan_theme::manifest::FOLDER_DEPTH`]).
@@ -121,23 +128,29 @@ pub(crate) struct Cards {
 }
 
 impl Cards {
-    /// The card for `name`, made again only when its folder changed.
+    /// The card for `name`, made again only when its folder changed: one's
+    /// own, and the installed one of its name (ADR 0418).
     fn card(
         &mut self,
-        own: Option<&Path>,
+        roots: &Roots,
         name: &str,
         strict: bool,
         say: bool,
     ) -> Result<Option<serde_json::Value>, String> {
-        let now = own.map_or_else(Vec::new, |d| own_stamp(d, name));
+        let own = roots.own.as_deref();
+        let installed = simurvan_theme::is_installed_in(&roots.share, name);
+        let mut now = own.map_or_else(Vec::new, |d| own_stamp(d, name));
+        if installed {
+            now.extend(stamp(&roots.share.join(name)));
+        }
         if let Some((s, st, card)) = self.kept.get(name)
             && *s == now
             && *st == strict
         {
             return Ok(card.clone());
         }
-        let mut card = if simurvan_theme::is_builtin(name) {
-            builtin_slot(own, name, strict, say)?
+        let mut card = if roots.ships(name) {
+            shipped_slot(roots, name, strict, say)?
         } else {
             own_card(own, name, strict, say)
         };
@@ -153,28 +166,23 @@ impl Cards {
         Ok(card)
     }
 
-    /// Every card, in the room's order: the built-in themes (one's own of
-    /// a built-in's name worn over it, ADR 0354), then one's own.
+    /// Every card, in the room's order, of every theme `roots` names
+    /// ([`Roots::names`], the one list the CLI reads too): the built-in
+    /// themes, then the installed ones (one's own of a shipped theme's
+    /// name worn over it, ADR 0354, 0418), then one's own.
     ///
     /// # Errors
     /// A built-in theme does not read (a broken build).
-    pub(crate) fn list(&mut self, say: bool) -> Result<Vec<serde_json::Value>, String> {
-        let own = simurvan_theme::own_dir();
+    pub(crate) fn list(
+        &mut self,
+        roots: &Roots,
+        say: bool,
+    ) -> Result<Vec<serde_json::Value>, String> {
         let strict = theme_spec::strict();
+        let names = roots.names();
         let mut out = Vec::new();
-        let mut names: Vec<String> = appearance_panel::THEMES
-            .iter()
-            .map(|n| (*n).to_owned())
-            .collect();
-        if let Some(d) = &own {
-            names.extend(
-                simurvan_theme::own_names_in(d)
-                    .into_iter()
-                    .filter(|n| !simurvan_theme::is_builtin(n)),
-            );
-        }
         for name in &names {
-            if let Some(card) = self.card(own.as_deref(), name, strict, say)? {
+            if let Some(card) = self.card(roots, name, strict, say)? {
                 out.push(card);
             }
         }
@@ -196,22 +204,36 @@ fn own_stamp(dir: &Path, name: &str) -> Stamp {
     }
 }
 
-/// A built-in theme's card, or one's own of its name worn over it.
-fn builtin_slot(
-    own: Option<&Path>,
+/// A shipped theme's card, built-in or installed (ADR 0418), or one's own
+/// of its name worn over it. An installed theme that does not read is
+/// said and left out, so it never costs the room the others; a built-in
+/// one that does not read is a broken build.
+fn shipped_slot(
+    roots: &Roots,
     name: &str,
     strict: bool,
     say: bool,
 ) -> Result<Option<serde_json::Value>, String> {
-    let r = match simurvan_theme::resolve_in_with(own, name, strict) {
+    let builtin = simurvan_theme::is_builtin(name);
+    let r = match roots.resolve(name, strict) {
         Some(Ok(r)) => r,
-        Some(Err(e)) => return Err(format!("theme {name} is broken: {e}")),
+        Some(Err(e)) if builtin => return Err(format!("theme {name} is broken: {e}")),
+        Some(Err(e)) => {
+            if say {
+                eprintln!("warning: theme {name} is not offered: {e}");
+            }
+            return Ok(None);
+        }
         None => return Ok(None),
     };
     if say && let Some(why) = &r.own_error {
-        eprintln!("warning: your {name} is not used, the built-in one is:\n{why}");
+        let shipped = if builtin { "built-in" } else { "installed" };
+        eprintln!("warning: your {name} is not used, the {shipped} one is:\n{why}");
     }
     let mut card = crate::theme_card(&r.theme);
+    // One's own only when it is worn over the shipped one: an installed
+    // theme has a folder too, but it is not the person's.
+    card["own"] = serde_json::json!(r.over_builtin);
     card["over_builtin"] = serde_json::json!(r.over_builtin);
     card["fallback"] = serde_json::json!(r.own_error);
     card["notice"] = serde_json::json!(r.notice);
@@ -257,7 +279,7 @@ fn own_card(own: Option<&Path>, name: &str, strict: bool, say: bool) -> Option<s
 
 /// `simurvan theme list --json`.
 pub(crate) fn once() -> ExitCode {
-    match Cards::default().list(true) {
+    match Cards::default().list(&Roots::here(), true) {
         Ok(cards) => match serde_json::to_string(&cards) {
             Ok(text) => {
                 crate::emit(&format!("{text}\n")).map_or_else(|c| c, |()| ExitCode::SUCCESS)
@@ -325,13 +347,20 @@ fn watch_tree(fd: &rustix::fd::OwnedFd, dir: &Path, depth: usize) -> Result<(), 
     Ok(())
 }
 
-/// Watch the folder that holds `path` for `path` itself coming, going
-/// and being written: the themes folder (removed and made again, moved
-/// away and back), so it is followed whatever happens to it, and
-/// system.toml (Greptile on #484: its `theme.strict` decides which themes
-/// the room offers). Its watch, or none when that folder is gone too. One
-/// folder watched for both is one watch, so its flags are added to.
-fn watch_above(fd: &rustix::fd::OwnedFd, path: &Path) -> Result<Option<i32>, rustix::io::Errno> {
+/// A folder watched for one name in it only ([`watch_above`]): its
+/// watch, and the name whose comings, goings and writes count there.
+type Above = (i32, Vec<u8>);
+
+/// Watch the nearest folder above `path` that is there, for the next part
+/// of the way down to `path` coming, going and being written: a themes
+/// folder removed and made again, moved away and back, or not made yet
+/// (ADR 0418), so it is followed whatever happens to it; and system.toml
+/// (Greptile on #484: its `theme.strict` decides which themes the room
+/// offers). Once that part is made, the next round watches the part after
+/// it, down to `path`. Its watch and the name that counts there, or none
+/// when no folder above it can be watched. One folder watched for two
+/// names is one watch, so its flags are added to.
+fn watch_above(fd: &rustix::fd::OwnedFd, path: &Path) -> Result<Option<Above>, rustix::io::Errno> {
     use rustix::fs::inotify::WatchFlags;
     let flags = WatchFlags::CREATE
         | WatchFlags::DELETE
@@ -341,32 +370,45 @@ fn watch_above(fd: &rustix::fd::OwnedFd, path: &Path) -> Result<Option<i32>, rus
         | WatchFlags::ATTRIB
         | WatchFlags::ONLYDIR
         | WatchFlags::MASK_ADD;
-    match path.parent() {
-        Some(up) => add(fd, up, flags),
-        None => Ok(None),
+    let mut below = path;
+    while let Some(up) = below.parent() {
+        if up.is_dir() {
+            let name = below.file_name().map(|n| n.as_encoded_bytes().to_vec());
+            return Ok(add(fd, up, flags)?.zip(name));
+        }
+        below = up;
     }
+    Ok(None)
 }
 
 /// The watches for one round of [`watch`], on an inotify of their own:
-/// the folders above the themes folder and system.toml ([`watch_above`];
-/// their watches returned) and the themes to [`DEPTH`] ([`watch_tree`]).
-/// Made anew each round, so a folder no longer among the themes (a linked
-/// theme whose link was removed, a folder moved away) is no longer
-/// watched once the round before is dropped, and watches never pile up
-/// (Greptile on #484).
+/// above every themes root and system.toml ([`watch_above`]; returned
+/// with the name that counts in each) and every themes root to [`DEPTH`]
+/// ([`watch_tree`]): one's own folder and the installed themes' folder
+/// ([`Roots`], ADR 0418). Made anew each round, so a folder no longer
+/// among the themes (a linked theme whose link was removed, a folder
+/// moved away) is no longer watched once the round before is dropped, and
+/// watches never pile up (Greptile on #484).
 fn rewatch(
-    dir: &Path,
+    roots: &Roots,
     config: Option<&Path>,
-) -> Result<(rustix::fd::OwnedFd, Option<i32>, Option<i32>), rustix::io::Errno> {
+) -> Result<(rustix::fd::OwnedFd, Vec<Above>), rustix::io::Errno> {
     use rustix::fs::inotify::{self, CreateFlags};
     let fd = inotify::init(CreateFlags::CLOEXEC)?;
-    let above = watch_above(&fd, dir)?;
-    let above_config = match config {
-        Some(c) => watch_above(&fd, c)?,
-        None => None,
-    };
-    watch_tree(&fd, dir, DEPTH + 1)?;
-    Ok((fd, above, above_config))
+    let themes: Vec<&Path> = roots
+        .own
+        .as_deref()
+        .into_iter()
+        .chain([roots.share.as_path()])
+        .collect();
+    let mut above = Vec::new();
+    for p in themes.iter().copied().chain(config) {
+        above.extend(watch_above(&fd, p)?);
+    }
+    for t in themes {
+        watch_tree(&fd, t, DEPTH + 1)?;
+    }
+    Ok((fd, above))
 }
 
 /// Sleeps until the themes have something to read (`true`) or the shell
@@ -419,19 +461,15 @@ pub(crate) fn watch() -> ExitCode {
     if std::os::unix::process::parent_id() != parent {
         return ExitCode::SUCCESS;
     }
-    let Some(dir) = simurvan_theme::own_dir() else {
+    let roots = Roots::here();
+    let Some(dir) = roots.own.clone() else {
         return fail("no HOME or XDG_CONFIG_HOME to keep your themes in");
     };
     // The folder is made, empty, so a theme dropped in later is seen.
     if let Err(e) = std::fs::create_dir_all(&dir) {
         return fail(format!("{}: {e}", dir.display()));
     }
-    let own_name = dir.file_name().map(std::ffi::OsStr::as_encoded_bytes);
     let config = simurvan_config::default_path();
-    let config_name = config
-        .as_deref()
-        .and_then(Path::file_name)
-        .map(std::ffi::OsStr::as_encoded_bytes);
     let mut cards = Cards::default();
     let mut last = String::new();
     let mut buf = vec![std::mem::MaybeUninit::<u8>::uninit(); 64 * 1024];
@@ -439,7 +477,7 @@ pub(crate) fn watch() -> ExitCode {
         // Watched before the list is read, so nothing that changes while
         // it is read is missed: new folders (a theme copied in, its
         // wallpapers/) and the themes folder made again after it went.
-        let (fd, above, above_config) = match rewatch(&dir, config.as_deref()) {
+        let (fd, above) = match rewatch(&roots, config.as_deref()) {
             Ok(w) => w,
             // Ended, so the shell starts it again later (ADR 0398).
             Err(e) => {
@@ -451,7 +489,7 @@ pub(crate) fn watch() -> ExitCode {
             }
         };
         let text = match cards
-            .list(false)
+            .list(&roots, false)
             .and_then(|c| serde_json::to_string(&c).map_err(|e| e.to_string()))
         {
             Ok(t) => t,
@@ -467,7 +505,7 @@ pub(crate) fn watch() -> ExitCode {
         }
         // Sleep until something in the themes changes, then take every
         // change already queued before the list is made again. In the
-        // folders above, only the themes folder's own comings and goings
+        // folders above, only the themes folders' own comings and goings
         // and system.toml's count (not other settings written beside).
         let mut changed = false;
         while !changed {
@@ -478,18 +516,20 @@ pub(crate) fn watch() -> ExitCode {
             }
             let mut reader = inotify::Reader::new(&fd, &mut buf);
             loop {
-                let (wd, name_counts) = match reader.next() {
+                match reader.next() {
                     Ok(ev) => {
                         let name = ev.file_name().map(std::ffi::CStr::to_bytes);
-                        let name_counts = (name.is_some() && name == own_name)
-                            || (name.is_some() && name == config_name);
-                        (ev.wd(), name_counts)
+                        let wd = ev.wd();
+                        // One folder watched for two names is one watch.
+                        let is_above = above.iter().any(|(w, _)| *w == wd);
+                        let counts = above
+                            .iter()
+                            .any(|(w, n)| *w == wd && name == Some(n.as_slice()));
+                        changed |= !is_above || counts;
                     }
                     Err(rustix::io::Errno::INTR) => continue,
                     Err(e) => return fail(format!("watching {}: {e}", dir.display())),
-                };
-                let is_above = Some(wd) == above || Some(wd) == above_config;
-                changed |= !is_above || name_counts;
+                }
                 if reader.is_buffer_empty() {
                     break;
                 }
@@ -581,9 +621,13 @@ mod tests {
         std::fs::create_dir_all(&themes).unwrap();
         std::fs::create_dir_all(&kept).unwrap();
         std::os::unix::fs::symlink(&kept, themes.join("moss")).unwrap();
-        let first = rewatch(&themes, None).unwrap();
+        let roots = Roots {
+            own: Some(themes.clone()),
+            share: home.path().join("share"),
+        };
+        let first = rewatch(&roots, None).unwrap();
         std::fs::remove_file(themes.join("moss")).unwrap();
-        let (fd, _, _) = rewatch(&themes, None).unwrap();
+        let (fd, _) = rewatch(&roots, None).unwrap();
         drop(first);
         rustix::io::ioctl_fionbio(&fd, true).unwrap();
         std::fs::write(kept.join("theme.toml"), "name = \"moss\"\n").unwrap();
@@ -697,6 +741,78 @@ mod tests {
         let file = home.path().join("theme.toml");
         std::fs::write(&file, "").unwrap();
         assert_eq!(watch_tree(&fd, &file, DEPTH + 1), Ok(()));
-        assert!(watch_above(&fd, &home.path().join("gone/themes")).is_ok_and(|w| w.is_none()));
+    }
+
+    /// ADR 0418: a themes root that is not there yet is waited for at the
+    /// nearest folder above it that is, for the next part of its way: the
+    /// installed themes' folder before the first package makes it.
+    #[test]
+    fn a_root_not_made_yet_is_watched_from_the_nearest_folder_there() {
+        use rustix::fs::inotify::{CreateFlags, init};
+        let home = tempfile::tempdir().unwrap();
+        let fd = init(CreateFlags::CLOEXEC).unwrap();
+        let (_, name) = watch_above(&fd, &home.path().join("gone/simurvan/themes"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(name, b"gone");
+        std::fs::create_dir_all(home.path().join("gone/simurvan")).unwrap();
+        let (_, name) = watch_above(&fd, &home.path().join("gone/simurvan/themes"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(name, b"themes");
+    }
+
+    /// ADR 0418: every installed theme that reads is in the list, each
+    /// once, after the built-in ones and before one's own, whatever its
+    /// name: the list is [`Roots::names`], the one the CLI reads, never a
+    /// list of its own. One that does not read is left out.
+    #[test]
+    fn every_installed_theme_that_reads_is_in_the_list() {
+        let home = tempfile::tempdir().unwrap();
+        let roots = Roots {
+            own: Some(home.path().join("own")),
+            share: home.path().join("share"),
+        };
+        let seed = "[seed]\nbase = \"#2D353B\"\ntext = \"#EBDEC1\"\naccent = \"#A7C080\"\nmode = \"dark\"\n";
+        let installed = [
+            "catppuccin",
+            "catppuccin-latte",
+            "everforest",
+            "gruvbox",
+            "nord",
+            "rose-pine",
+            "tokyo-night",
+        ];
+        for (root, name) in installed.iter().map(|n| (&roots.share, *n)).chain([
+            (&roots.share, "night"),
+            (roots.own.as_ref().unwrap(), "moss"),
+        ]) {
+            std::fs::create_dir_all(root.join(name)).unwrap();
+            std::fs::write(
+                root.join(name).join("theme.toml"),
+                format!("name = \"{name}\"\n{seed}"),
+            )
+            .unwrap();
+        }
+        std::fs::create_dir_all(roots.share.join("broken")).unwrap();
+        std::fs::write(roots.share.join("broken/theme.toml"), "name =\n").unwrap();
+        let listed: Vec<String> = Cards::default()
+            .list(&roots, false)
+            .unwrap()
+            .iter()
+            .map(|c| c["name"].as_str().unwrap().to_owned())
+            .collect();
+        let mut want: Vec<String> = simurvan_theme::ROOM_ORDER
+            .iter()
+            .chain(installed.iter())
+            .map(|n| (*n).to_owned())
+            .collect();
+        want.push("moss".to_owned());
+        assert_eq!(listed, want);
+        for name in roots.installed() {
+            if simurvan_theme::installed_in(&roots.share, &name).is_some_and(|t| t.is_ok()) {
+                assert!(listed.contains(&name), "{name} is installed and reads");
+            }
+        }
     }
 }

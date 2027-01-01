@@ -63,12 +63,16 @@ ok("the Appearance page shows the backend's accents, dark and light (ADR 0378, 0
 # ADR 0231: the page's theme squares are the backend's themes, by their
 # names now (a square named by an earlier name showed it and previewed the
 # first theme in its place).
-blk = rs[rs.find("pub const THEMES"):]
+lib = rd("crates/simurvan-theme/src/lib.rs")
+blk = lib[lib.find("pub const ROOM_ORDER"):]
 themes_rs = re.findall(r'"([a-z]+)"', blk[:blk.find("];")])
-# ADR 0251: the Themes room holds no list of its own: it reads the
-# backend's, in the backend's order.
+# ADR 0251, 0418: the Themes room holds no list of its own: it reads the
+# backend's, in the backend's order, and the backend's is the one list of
+# every theme (Roots::names), the page's built-in ones its ROOM_ORDER.
 ok("the room's themes are the backend's, in its order", themes_rs and '["simurvan", "theme", "list", "--json", "--watch"]' in themes_svc
-   and "appearance_panel::THEMES" in rd("crates/simurvan-cli/src/theme_list.rs") and not re.search(r'id: "(night|sunset)", title:', view + room))
+   and "let names = roots.names();" in rd("crates/simurvan-cli/src/theme_list.rs")
+   and "pub const THEMES: [&str; 10] = simurvan_theme::ROOM_ORDER;" in rs
+   and not re.search(r'id: "(night|sunset)", title:', view + room))
 
 main = rd("crates/simurvan-cli/src/main.rs")
 sent = set(re.findall(r'(--[a-z-]+)"', ap))

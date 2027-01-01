@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (every installed theme is in the switcher; ADR 0418)
+- Themes installed with the themes package, such as Everforest, Nord and Tokyo Night, now appear in the Themes room after the built-in ones and can be chosen; a theme installed or updated appears at once, with no restart.
+
 ### Changed (the wallpaper changer sets on Enter; ADR 0416)
 - In the wallpaper changer, moving between pictures no longer changes the desktop; the desktop changes when you press Enter (or double-click a picture), and Esc closes with nothing changed.
 

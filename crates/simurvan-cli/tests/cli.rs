@@ -2353,7 +2353,10 @@ fn every_installed_theme_is_in_the_list_and_can_be_worn() {
     assert_eq!(everforest["own"], false);
     assert_eq!(
         everforest["wallpaper"],
-        share.join("everforest/wallpapers/1-glade.jpg").display().to_string()
+        share
+            .join("everforest/wallpapers/1-glade.jpg")
+            .display()
+            .to_string()
     );
     assert!(everforest["stamp"].as_str().is_some_and(|s| s.len() == 16));
     let err = String::from_utf8_lossy(&o.stderr);
@@ -2368,5 +2371,10 @@ fn every_installed_theme_is_in_the_list_and_can_be_worn() {
     let o = run(&["theme", "render", "quickshell", "--theme", "everforest"]);
     assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
     let o = run(&["theme", "check", "everforest"]);
-    assert_ne!(code(&o), 2, "a known theme: {}", String::from_utf8_lossy(&o.stderr));
+    assert_ne!(
+        code(&o),
+        2,
+        "a known theme: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
 }

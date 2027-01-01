@@ -343,17 +343,19 @@ fn a_linked_theme_folder_is_followed_like_one_kept_there() {
 }
 
 /// ADR 0418: a theme a package installs beside the built-in ones is in
-/// the list at once, with no restart, as one of one's own is; updated,
-/// its card is new; the package removed, it leaves the list.
+/// the list at once, with no restart, as one of one's own is, even when
+/// its folder was not there when the watcher started (made with its
+/// parents, as the first package makes it); updated, its card is new; the
+/// package removed, it leaves the list.
 #[test]
 fn a_theme_a_package_installs_is_in_the_list_at_once() {
     let home = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
     let share = home.path().join("share/simurvan/themes");
-    std::fs::create_dir_all(&share).unwrap();
     let w = Watch::start(home.path());
     let first = w.cards();
     assert!(card(&first, "glade").is_none());
+    std::fs::create_dir_all(&share).unwrap();
 
     let src = made(outside.path(), "glade");
     let ok = Command::new("cp")

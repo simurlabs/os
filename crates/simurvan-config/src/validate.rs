@@ -198,17 +198,14 @@ impl SystemConfig {
         // The theme setup-user renders (ADR 0064): a typo must not quietly
         // become the default theme.
         let theme = simurvan_theme::canonical(&a.theme);
-        // One of the person's own themes counts too (ADR 0252).
-        if !simurvan_theme::BUILTIN
-            .iter()
-            .any(|(name, _)| *name == theme)
-            && !own.has(theme)
-        {
+        // An installed theme counts too (ADR 0418), and one of the
+        // person's own (ADR 0252).
+        if !simurvan_theme::Roots::here().ships(theme) && !own.has(theme) {
             let names: Vec<&str> = simurvan_theme::BUILTIN.iter().map(|(n, _)| *n).collect();
             out.push(Diagnostic::error(
                 "appearance.theme",
                 format!(
-                    "`{}` is neither a built-in theme (have: {}) nor one of your own",
+                    "`{}` is neither a built-in theme (have: {}), an installed one, nor one of your own",
                     a.theme,
                     names.join(", ")
                 ),
