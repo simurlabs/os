@@ -14,6 +14,12 @@ import "../services/CardsLogic.js" as Cards
 // render-thread animators (x, scale, opacity), never by layout. The
 // letters typed keep some cards and drop the rest (`order`): a card
 // dropped fades where it is, and no picture is decoded again.
+//
+// The pointer chooses as the keys do (ADR 0419): moved over a card, that
+// card is chosen, the one chosen card and its one ring shared by keys and
+// pointer. Only the pointer's own moves count: a card sliding under a
+// still pointer (the keys turned the row, letters were typed) or the row
+// coming on the screen under it chooses nothing.
 Item {
     id: row
 
@@ -41,6 +47,12 @@ Item {
     // between it and the picture.
     readonly property int ringWidth: 2
     readonly property int ringGap: 7
+    // A click keeps a card (the wallpaper changer, ADR 0419); else a
+    // click chooses it and a double click keeps it.
+    property bool keepOnClick: false
+    // Where the pointer was last seen over the row, in the row; null since
+    // the row came on the screen (ADR 0419).
+    property var pointer: null
 
     signal picked(int pos)
     signal kept(int pos)
@@ -49,6 +61,18 @@ Item {
 
     readonly property var where: Cards.positions(items.length, order)
     readonly property var chosen: order.length > 0 ? items[order[Math.max(0, Math.min(at, order.length - 1))]] : null
+
+    // The pointer seen at `p`, in the row: when it moved (CardsLogic.moved),
+    // the card under it is chosen, as a key would choose it.
+    function pointed(p) {
+        const was = row.pointer;
+        row.pointer = Qt.point(p.x, p.y);
+        if (!Cards.moved(was, p))
+            return;
+        const card = row.childAt(p.x, p.y);
+        if (card && card.shown === true && card.pos !== row.at)
+            row.picked(card.pos);
+    }
 
     // Turn the row to `pos` (wrapped round), the short way.
     function turnTo(pos) {
@@ -81,6 +105,7 @@ Item {
         }
     }
     onVisibleChanged: {
+        row.pointer = null;
         if (visible) {
             drawNow();
             return;
@@ -391,9 +416,22 @@ Item {
                 anchors.fill: parent
                 enabled: card.shown
                 cursorShape: Qt.PointingHandCursor
-                onClicked: row.picked(card.pos)
-                onDoubleClicked: row.kept(card.pos)
+                onClicked: row.keepOnClick ? row.kept(card.pos) : row.picked(card.pos)
+                onDoubleClicked: {
+                    if (!row.keepOnClick)
+                        row.kept(card.pos);
+                }
             }
+        }
+    }
+
+    // Where the pointer is over the row, cards and the room around them
+    // alike, taking nothing from the cards' clicks (ADR 0348).
+    HoverHandler {
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+        onPointChanged: {
+            if (hovered)
+                row.pointed(point.position);
         }
     }
 

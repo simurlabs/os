@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (the rooms follow the mouse; ADR 0419)
+- In the Themes room and the wallpaper changer, moving the mouse over a card chooses it, as the arrow keys do (the Themes room shows that theme); a card never changes by itself under a mouse that is not moving. In the wallpaper changer, one click on a picture sets it.
+
 ### Changed (the wallpaper changer sets on Enter; ADR 0416)
 - In the wallpaper changer, moving between pictures no longer changes the desktop; the desktop changes when you press Enter (or double-click a picture), and Esc closes with nothing changed.
 
