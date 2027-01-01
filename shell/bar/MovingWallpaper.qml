@@ -19,11 +19,13 @@ import "../services/MotionLogic.js" as Logic
 Item {
     id: root
     required property var screen
-    // The picture shown under it (films are matched to its stem).
+    // The picture shown under it (films are matched to its stem). The
+    // theme's own film or shader plays over the theme's own picture alone;
+    // a picture chosen or tried is left still, never covered (ADR 0414).
     property string picture: ""
     readonly property var bg: Theme.data.background || ({})
-    readonly property string kind: Logic.kind(root.bg, root.picture)
-    readonly property var films: Logic.films(root.bg, root.picture)
+    readonly property string kind: Logic.kind(root.bg, root.picture, Theme.wallpaper)
+    readonly property var films: Logic.films(root.bg, root.picture, Theme.wallpaper)
 
     readonly property var decision: root.kind === "video" ? Motion.filmDecision(root.screen) : Motion.decision(root.screen)
     readonly property bool moving: root.decision.mode === "moving"

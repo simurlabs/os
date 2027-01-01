@@ -597,8 +597,8 @@ mod tests {
 
     /// Greptile on #416: a film's posters are the pictures that play it,
     /// chosen as the wallpaper layer chooses (`Plan::films_for`): the
-    /// theme's own film is checked against every picture without a film
-    /// of its own, and never against a picture that has one.
+    /// theme's own film is checked against the theme's own picture alone
+    /// (ADR 0399, 0414), and never against a picture that has one.
     #[test]
     fn each_film_is_checked_against_the_pictures_that_play_it() {
         let (_tmp, dir) = folder();

@@ -156,6 +156,9 @@ pub struct Plan {
     pub films: Films,
     /// Films for one picture, by its stem.
     pub films_by_stem: BTreeMap<String, Films>,
+    /// The theme's own picture ([`Theme::wallpaper_path`]), the one its
+    /// own film or shader plays over (ADR 0414); `None` is its colour.
+    pub picture: Option<String>,
     pub motion: MotionPrefs,
 }
 
@@ -216,6 +219,7 @@ pub fn plan_in(t: &Theme, share: Option<&Path>) -> Plan {
         kind,
         films,
         films_by_stem,
+        picture: t.wallpaper_path(),
         motion: m.map(|m| m.motion).unwrap_or_default(),
     }
 }
@@ -238,13 +242,24 @@ pub fn share_themes() -> PathBuf {
 impl Plan {
     /// The films `picture` plays, chosen as the shell's
     /// `MotionLogic.films()` chooses them (ADR 0355, 0357): the picture's
-    /// own (by its stem), else the theme's own; `None` when neither has a
-    /// film. Every check of what plays uses this one choice.
+    /// own (by its stem), else the theme's own, but only over the theme's
+    /// own picture (ADR 0414: a picture chosen or tried is shown still,
+    /// never covered by the theme's film); `None` when none plays.
+    /// `picture` `None` is the theme's own. Every check of what plays uses
+    /// this one choice.
     pub fn films_for(&self, picture: Option<&str>) -> Option<&Films> {
         let own = picture
             .and_then(picture_stem)
             .and_then(|s| self.films_by_stem.get(&s));
-        own.or(Some(&self.films)).filter(|f| !f.is_empty())
+        own.or_else(|| self.is_own_picture(picture).then_some(&self.films))
+            .filter(|f| !f.is_empty())
+    }
+
+    /// `picture` is the theme's own (ADR 0414): `None`, or the theme's
+    /// picture itself. Only there does the theme's own film or shader
+    /// play; any other picture is shown still.
+    pub fn is_own_picture(&self, picture: Option<&str>) -> bool {
+        picture.is_none_or(|p| self.picture.as_deref() == Some(p))
     }
 
     /// The plan as the shell reads it: `background` and `motion`.
@@ -270,6 +285,7 @@ impl Plan {
             }),
         };
         b["films"] = self.films.to_json();
+        b["picture"] = Value::from(self.picture.clone().unwrap_or_default());
         b["films_by_stem"] = Value::Object(
             self.films_by_stem
                 .iter()
