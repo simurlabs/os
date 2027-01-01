@@ -65,10 +65,15 @@ Singleton {
     property int changes: 0
     property int readAt: 0
     property bool readAgain: false
+    // A time's minute after midnight: what By hour and a theme switch read.
+    function minutesOf(d) {
+        return d.getHours() * 60 + d.getMinutes();
+    }
     function set(change) {
         root.changes++;
-        // Another theme lets go of the picture chosen before (ADR 0415).
-        const next = Logic.changed(root.choice, change);
+        // A theme other than the one showing lets go of the picture chosen
+        // before (ADR 0415).
+        const next = Logic.changed(root.choice, change, root.minutesOf(new Date()));
         root.pending = Object.assign({}, root.pending, change, next.wallpaper !== root.choice.wallpaper ? { wallpaper: next.wallpaper } : {});
         root.choice = next;
         root.error = "";
@@ -156,7 +161,7 @@ Singleton {
         if (root.choice.by_hour !== true || !Theme.ready)
             return;
         const d = new Date();
-        const now = d.getHours() * 60 + d.getMinutes();
+        const now = root.minutesOf(d);
         const applied = Theme.data.name || "";
         const want = Logic.themeAt(root.choice, now);
         if (want === applied) {

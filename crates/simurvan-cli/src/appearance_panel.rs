@@ -573,7 +573,7 @@ pub struct Change {
 pub fn changed(mut c: Choice, ch: Change, now: u32) -> Choice {
     if let Some(v) = ch.theme {
         let theme = simurvan_theme::canonical(&v).to_string();
-        if theme != simurvan_theme::canonical(&c.theme) {
+        if theme != simurvan_theme::canonical(theme_at(&c, now)) {
             c.wallpaper = String::new();
         }
         c.theme = theme;

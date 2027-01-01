@@ -97,8 +97,8 @@ def ok(name, cond):
     else: failed += 1
 
 app = rd("shell/services/Appearance.qml")
-ok("Appearance.set goes through the switch rule, at this minute", "const next = Logic.changed(root.choice, change, root.minutesNow());" in app)
-ok("  ... the minute By hour reads too", "const now = root.minutesNow();" in app)
+ok("Appearance.set goes through the switch rule, at this minute", "const next = Logic.changed(root.choice, change, root.minutesOf(new Date()));" in app)
+ok("  ... the minute By hour reads too", "const d = new Date();\n        const now = root.minutesOf(d);" in app)
 ok("  ... and what it lets go of is kept too", "root.pending = Object.assign({}, root.pending, change, next.wallpaper !== root.choice.wallpaper ? { wallpaper: next.wallpaper } : {});" in app)
 ok("Appearance.picture: the picture the desktop shows, by the rule", re.search(r"readonly property string picture: Logic\.picture\(root\.wallpaper, Theme\.data\.name \|\| \"\", Theme\.wallpaper, Theme\.trying && Theme\.worn !== null && Theme\.worn\.name !== Theme\.data\.name\)", app) is not None)
 ok("the desktop shows Appearance.picture", "Appearance.picture" in rd("shell/bar/Wallpaper.qml") and "Appearance.wallpaper" not in rd("shell/bar/Wallpaper.qml"))

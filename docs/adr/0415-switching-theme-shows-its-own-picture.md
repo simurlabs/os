@@ -24,11 +24,15 @@ asks only for a full path), so that check played no part.
 
 ## Decision
 
-1. Choosing another theme lets go of the picture chosen before: the new
-   theme's own picture shows, with its moving wallpaper when it has one.
-   A picture chosen in the same change is kept, and choosing the same
-   theme again (an earlier name of it too) keeps the picture. One rule in
-   both languages: `AppearanceLogic.changed` and `appearance_panel::changed`.
+1. Choosing a theme other than the one showing lets go of the picture
+   chosen before: the new theme's own picture shows, with its moving
+   wallpaper when it has one. With By hour on, the theme showing is By
+   hour's (Night at night), the same one the Themes room tries a theme
+   against, so Enter keeps the picture the room showed (Greptile on
+   #509). A picture chosen in the same change is kept, and choosing the
+   theme showing (an earlier name of it too) keeps the picture. One rule
+   in both languages, given the minute: `AppearanceLogic.changed` and
+   `appearance_panel::changed`.
 2. A picture in another theme's folder (`.../simurvan/themes/<name>/
    wallpapers/`, one's own themes' or the built-in ones') is never the
    desktop's, whatever the file still holds: a file kept from before this
@@ -39,8 +43,9 @@ asks only for a full path), so that check played no part.
    will show once kept.
 4. The desktop, the wallpaper changer's picture in use and the Display
    page's small picture all read `Appearance.picture`. Held by
-   `tests/theme_switch_picture_test.sh` and the unit test
-   `choosing_another_theme_lets_go_of_the_picture`.
+   `tests/theme_switch_picture_test.sh` and the unit tests
+   `choosing_another_theme_lets_go_of_the_picture` and
+   `with_by_hour_on_the_theme_switched_from_is_the_one_showing`.
 
 ## Consequences
 

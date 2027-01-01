@@ -60,17 +60,18 @@ function retryWait(previousMs) {
     return previousMs > 0 ? Math.min(previousMs * 2, 3600000) : 120000;
 }
 
-// The choice with a change on it, as `changed` in appearance_panel.rs
-// makes it (ADR 0415): choosing another theme lets go of the picture
-// chosen before, so the new theme's own picture (and its moving
-// wallpaper) shows; a picture chosen in the same change is kept, and the
-// same theme again keeps the picture. A new object; `choice` is left as
-// it is.
-function changed(choice, change) {
+// The choice with a change on it at `now` (minutes after midnight), as
+// `changed` in appearance_panel.rs makes it (ADR 0415): choosing a theme
+// other than the one showing at `now` (By hour's, when it is on) lets go
+// of the picture chosen before, so the new theme's own picture (and its
+// moving wallpaper) shows; a picture chosen in the same change is kept,
+// and the theme showing chosen again keeps the picture. A new object;
+// `choice` is left as it is.
+function changed(choice, change, now) {
     var c = choice || {};
     var ch = change || {};
     var next = Object.assign({}, c, ch);
-    if (typeof ch.theme === "string" && ch.theme !== c.theme && !Object.prototype.hasOwnProperty.call(ch, "wallpaper"))
+    if (typeof ch.theme === "string" && ch.theme !== themeAt(c, now) && !Object.prototype.hasOwnProperty.call(ch, "wallpaper"))
         next.wallpaper = "";
     return next;
 }
