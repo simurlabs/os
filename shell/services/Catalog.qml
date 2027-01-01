@@ -30,8 +30,12 @@ Singleton {
     // the catalog.
     property bool unreachable: false
 
-    // The chosen card's large preview (1200 px), by its name.
+    // The chosen card's large preview (1200 px), by its name: only what
+    // was fetched, so one that failed is asked again when chosen again.
     property var previews: ({})
+    // The card whose preview was asked last: fetched once the one being
+    // fetched is done, so moving on mid-download never loses it.
+    property string wantPreview: ""
 
     // One install at a time: its name, its job (installing, wearing,
     // done, failed), its share of the download, the theme's name once
@@ -52,7 +56,7 @@ Singleton {
         settle.restart();
     }
     function open() {
-        if (!root.loaded && !lister.running)
+        if (!root.loaded && !lister.running && !settle.running)
             root.fetch(0);
     }
     function fetch(offset) {
@@ -70,6 +74,7 @@ Singleton {
     }
 
     function preview(slug) {
+        root.wantPreview = slug || "";
         if (!slug || root.previews[slug] !== undefined || previewer.running)
             return;
         previewer.slug = slug;
@@ -77,15 +82,25 @@ Singleton {
         previewer.running = true;
     }
 
-    function install(slug) {
+    // `installed`: the card's installed theme's name, when it is; that
+    // one is worn as it is, not installed again.
+    function install(slug, installed) {
         if (!slug || installer.running || setter.running)
             return;
         root.installing = slug;
-        root.job = "installing";
         root.share = -1;
         root.worn = "";
         root.failure = "";
-        installer.command = ["simurvan", "theme", "install", slug, "--progress"];
+        const cmd = Logic.wearCommand(slug, installed);
+        if (cmd[2] === "set") {
+            root.worn = installed;
+            root.job = "wearing";
+            setter.command = cmd;
+            setter.running = true;
+            return;
+        }
+        root.job = "installing";
+        installer.command = cmd;
         installer.running = true;
     }
 
@@ -141,10 +156,17 @@ Singleton {
         stdout: StdioCollector {
             onStreamFinished: {
                 const p = text.trim();
-                const m = Object.assign({}, root.previews);
-                m[previewer.slug] = p.startsWith("/") ? p : "";
-                root.previews = m;
+                if (p.startsWith("/")) {
+                    const m = Object.assign({}, root.previews);
+                    m[previewer.slug] = p;
+                    root.previews = m;
+                }
             }
+        }
+        // The card chosen meanwhile, now.
+        onExited: (code, status) => {
+            if (root.wantPreview !== "" && root.wantPreview !== previewer.slug)
+                Qt.callLater(() => root.preview(root.wantPreview));
         }
     }
 

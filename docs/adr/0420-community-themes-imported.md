@@ -263,7 +263,8 @@ hides while it shows. Each page of 60 is read first from the disk
 (`--previews`), so the page opens fast and works offline; the next page
 is read when the choice nears the end. Words from the catalog are drawn
 as plain text. Keys: typing searches, arrows choose, Enter installs and
-wears (`theme install <name> --progress`, then `theme set <name>`), Tab
+wears (`theme install <name> --progress`, then `theme set <name>`;
+a theme installed already is worn as it is, never fetched again), Tab
 and Shift+Tab go through All, Dark and Light, Ctrl+S changes the sort,
 Esc clears the words then closes, Backspace with no words goes back. The
 Themes room adds " · Community themes" under such a theme's name.

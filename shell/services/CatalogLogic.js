@@ -55,7 +55,9 @@ function page(text) {
 // is added once (a slug never twice).
 function merged(have, pg, offset) {
     const base = offset > 0 ? have.slice(0, offset) : [];
-    const seen = {};
+    // No prototype: a slug such as "constructor" or "__proto__" is a
+    // theme's name like any other (Greptile on #520).
+    const seen = Object.create(null);
     for (const e of base)
         seen[e.slug] = true;
     for (const e of pg.entries)
@@ -64,6 +66,16 @@ function merged(have, pg, offset) {
             base.push(e);
         }
     return base;
+}
+
+// What Enter runs for a card: a theme installed already is worn as it
+// is (`theme set <name>`), never fetched again, so it wears offline and
+// after one's own edits; any other is installed first, with its progress
+// (Greptile on #520).
+function wearCommand(slug, installed) {
+    if (typeof installed === "string" && installed !== "")
+        return ["simurvan", "theme", "set", installed];
+    return ["simurvan", "theme", "install", slug, "--progress"];
 }
 
 // `progress <done> <total>` from `theme install --progress`, as a share

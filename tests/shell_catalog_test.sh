@@ -97,10 +97,25 @@ ok("the service reads the backend, offline first then online with previews",
    and 'Logic.args(root.query, root.mode, root.sort, lister.offset, false)' in svc)
 ok("a stale answer (the ask changed meanwhile) is dropped", svc.count('lister.want !== [root.query, root.mode, root.sort].join("\\u0001")') == 2)
 ok("install with --progress, then wear with theme set",
-   '["simurvan", "theme", "install", slug, "--progress"]' in svc and '["simurvan", "theme", "set", name]' in svc
+   '["simurvan", "theme", "install", slug, "--progress"]' in logic and '["simurvan", "theme", "set", name]' in svc
+   and "Logic.wearCommand(slug, installed)" in svc
    and "Logic.progressOf(line)" in svc and "Logic.installedName(said.text)" in svc)
 ok("the large preview through theme catalog --preview", '["simurvan", "theme", "catalog", "--preview", slug]' in svc)
 ok("one install at a time", "if (!slug || installer.running || setter.running)" in svc)
+# Greptile on #520.
+ok("an installed theme is worn as it is, never installed again",
+   'Catalog.install(root.cur.slug, root.cur.installed || "")' in view
+   and 'if (cmd[2] === "set") {' in svc and "setter.command = cmd;" in svc)
+ok("the page opens with the words it was left with",
+   re.search(r'Component\.onCompleted: \{\s*if \(Catalog\.query !== ""\)\s*field\.text = Catalog\.query;\s*Catalog\.open\(\);', view) is not None)
+ok("a preview asked mid-download is fetched after it",
+   "root.wantPreview = slug" in svc
+   and "Qt.callLater(() => root.preview(root.wantPreview))" in svc)
+ok("only a fetched preview is kept, so a failed one is asked again",
+   'm[previewer.slug] = p.startsWith("/") ? p : ""' not in svc
+   and re.search(r'if \(p\.startsWith\("/"\)\) \{\s*const m = Object\.assign\(\{\}, root\.previews\);\s*m\[previewer\.slug\] = p;', svc) is not None)
+ok("the large preview gives way to the details on a short screen",
+   "side.height - details.height - details.anchors.topMargin" in view and "id: details" in view)
 
 # The Themes room.
 ok("the Themes room says Community themes under a community theme's name",
@@ -121,7 +136,7 @@ let src = "";
 try { src = fs.readFileSync(process.argv[2], "utf8"); } catch (e) { ok("CatalogLogic.js is there", false); }
 const ctx = {};
 vm.createContext(ctx);
-try { vm.runInContext(src.replace(/^\.pragma library\s*$/m, "") + "\nthis.L = { PAGE, modes, sorts, nextMode, nextSort, labelOf, args, page, merged, progressOf, installedName, sizeText, badgeText, strip, columns, move, wantsMore, stateText };", ctx); }
+try { vm.runInContext(src.replace(/^\.pragma library\s*$/m, "") + "\nthis.L = { PAGE, modes, sorts, nextMode, nextSort, labelOf, args, page, merged, wearCommand, progressOf, installedName, sizeText, badgeText, strip, columns, move, wantsMore, stateText };", ctx); }
 catch (e) { ok("CatalogLogic.js loads: " + e, false); }
 const L = ctx.L;
 if (L) {
@@ -137,6 +152,12 @@ if (L) {
     ok("the first page stands alone", j(L.merged(a, { entries: [{ slug: "c" }] }, 0)) === j([{ slug: "c" }]));
     ok("a later page is added once, never twice", j(L.merged(a, { entries: [{ slug: "b" }, { slug: "c" }] }, 2).map(e => e.slug)) === j(["a", "b", "c"]));
     ok("the same page again (online after offline) replaces it", j(L.merged([{ slug: "a" }, { slug: "x" }], { entries: [{ slug: "y" }] }, 1).map(e => e.slug)) === j(["a", "y"]));
+    ok("a slug named like an object's own property is a theme like any other (Greptile on #520)",
+       j(L.merged([], { entries: [{ slug: "constructor" }, { slug: "__proto__" }, { slug: "toString" }, { slug: "constructor" }] }, 0).map(e => e.slug)) === j(["constructor", "__proto__", "toString"]));
+    ok("Enter wears an installed theme as it is and installs any other (Greptile on #520)",
+       j(L.wearCommand("nord", "nord-imported")) === j(["simurvan", "theme", "set", "nord-imported"])
+       && j(L.wearCommand("nord", "")) === j(["simurvan", "theme", "install", "nord", "--progress"])
+       && j(L.wearCommand("nord", null)) === j(["simurvan", "theme", "install", "nord", "--progress"]));
     ok("progress lines are a share of one", L.progressOf("progress 50 200") === 0.25 && L.progressOf("progress 9 0") === 0 && L.progressOf("progress 300 200") === 1 && L.progressOf("note: x") === -1);
     ok("the installed name is the first theme's", L.installedName("installed sunset-imported by someone (MIT); reads\ninstalled sunset-imported-light by someone") === "sunset-imported" && L.installedName("error: x") === "");
     ok("size in MB", L.sizeText(12) === "12 MB" && L.sizeText(0.4) === "Under 1 MB" && L.sizeText(0) === "" && L.sizeText(undefined) === "");

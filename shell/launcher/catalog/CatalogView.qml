@@ -45,7 +45,7 @@ FocusScope {
     }
     function wear() {
         if (root.cur && !root.busy)
-            Catalog.install(root.cur.slug);
+            Catalog.install(root.cur.slug, root.cur.installed || "");
     }
     function ask() {
         root.sel = 0;
@@ -53,7 +53,13 @@ FocusScope {
         Catalog.ask(field.text, Catalog.mode, Catalog.sort);
     }
 
-    Component.onCompleted: Catalog.open()
+    // The words asked before, back in the field the page opens with, so
+    // the cards shown and the words shown agree (Greptile on #520).
+    Component.onCompleted: {
+        if (Catalog.query !== "")
+            field.text = Catalog.query;
+        Catalog.open();
+    }
     onCurChanged: if (root.cur)
         Catalog.preview(root.cur.slug)
 
@@ -308,12 +314,15 @@ FocusScope {
         anchors.topMargin: 12
         anchors.bottom: foot.top
         visible: root.cur !== null
+        clip: true
         Rectangle {
             id: big
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: parent.top
-            height: Math.round(width * 9 / 16)
+            // 16:9, but never so tall that the details and the button
+            // below it leave the card on a short screen (Greptile on #520).
+            height: Math.max(0, Math.min(Math.round(width * 9 / 16), side.height - details.height - details.anchors.topMargin))
             radius: Theme.radiusInner
             color: root.cur && root.cur.colors && root.cur.colors.base ? root.cur.colors.base : Theme.raised
             clip: true
@@ -327,6 +336,7 @@ FocusScope {
             }
         }
         Column {
+            id: details
             anchors.left: parent.left
             anchors.right: parent.right
             anchors.top: big.bottom
