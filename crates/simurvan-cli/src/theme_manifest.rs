@@ -8,8 +8,8 @@ use simurvan_theme::{COLORS_FILE, Rgb, THEME_FILE, Theme, Variant, generate, ins
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-/// Where the reason a theme of one's own was not worn is kept, for the
-/// shell to show: `$XDG_STATE_HOME/simurvan/theme-error.json`.
+/// Where the notes about themes of one's own are kept, one per theme, for
+/// the shell to show: `$XDG_STATE_HOME/simurvan/theme-error.json`.
 pub fn state_file() -> Option<PathBuf> {
     let state = std::env::var_os("XDG_STATE_HOME")
         .map(PathBuf::from)
@@ -23,13 +23,66 @@ pub fn state_file() -> Option<PathBuf> {
     Some(state.join("simurvan").join("theme-error.json"))
 }
 
+/// The notes kept in `text`, by theme (ADR 0417). A file from before held
+/// one note, the last theme's, and is read as that theme's.
+fn notes_in(text: Option<&str>) -> serde_json::Map<String, serde_json::Value> {
+    match text.and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok()) {
+        Some(serde_json::Value::Object(m)) => match m.get("theme").and_then(|v| v.as_str()) {
+            Some(theme) if m.contains_key("using") => {
+                let mut one = serde_json::Map::new();
+                one.insert(theme.to_owned(), serde_json::Value::Object(m));
+                one
+            }
+            _ => m,
+        },
+        _ => serde_json::Map::new(),
+    }
+}
+
+/// Change the notes kept at `path` with `change`, which says whether it
+/// changed them, and keep what it leaves; none left is no file. The lock
+/// beside the file is held from the read to the write, so two commands at
+/// once never drop each other's note (review on #511). Says whether the
+/// notes changed.
+fn change_notes(
+    path: &Path,
+    change: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> bool,
+) -> bool {
+    let _held = match crate::layouts::lock(path) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!(
+                "warning: {}: {e}",
+                crate::layouts::lock_path(path).display()
+            );
+            return false;
+        }
+    };
+    let before = std::fs::read_to_string(path).ok();
+    let mut notes = notes_in(before.as_deref());
+    if !change(&mut notes) {
+        return false;
+    }
+    if notes.is_empty() {
+        let _ = std::fs::remove_file(path);
+    } else {
+        let text = serde_json::Value::Object(notes).to_string() + "\n";
+        if let Err(e) = write_atomic(path, text.as_bytes(), false) {
+            eprintln!("warning: {}: {e}", path.display());
+        }
+    }
+    true
+}
+
 /// Say, and keep for the shell, what is true of one's own `name` now: it
 /// gave way to the built-in one (`fallback`, ADR 0354), or it is worn
-/// although it fails the check (`notice`, ADR 0381); with neither, clear a
-/// note about `name`. The note is about the theme, so an earlier name is
-/// kept and cleared as its name now (review on #414). The warning is
-/// always said; only keeping it needs a state location. A note that is
-/// new is also shown on the desktop, once, as a notification.
+/// although it fails the check (`notice`, ADR 0381); with neither, clear
+/// its note. The note is about the theme, so an earlier name is kept and
+/// cleared as its name now (review on #414). The warning is always said;
+/// only keeping it needs a state location. Each theme has its own note
+/// (ADR 0417): a note that is new for its theme is shown on the desktop,
+/// once, as a notification, so switching between themes never shows one
+/// again.
 pub fn note(name: &str, fallback: Option<&str>, notice: Option<&str>) {
     let name = simurvan_theme::canonical(name);
     if let Some(why) = fallback {
@@ -42,9 +95,8 @@ pub fn note(name: &str, fallback: Option<&str>, notice: Option<&str>) {
     let Some(path) = state_file() else {
         return;
     };
-    let before = std::fs::read_to_string(&path).ok();
-    let (text, title, body) = match (fallback, notice) {
-        (Some(why), _) => (
+    let said = match (fallback, notice) {
+        (Some(why), _) => Some((
             serde_json::json!({
                 "theme": name,
                 "using": "built-in",
@@ -53,8 +105,8 @@ pub fn note(name: &str, fallback: Option<&str>, notice: Option<&str>) {
             }),
             format!("Your theme {name} is not worn"),
             format!("The built-in {name} is. simurvan theme check {name} says why."),
-        ),
-        (None, Some(n)) => (
+        )),
+        (None, Some(n)) => Some((
             serde_json::json!({
                 "theme": name,
                 "using": "yours",
@@ -65,31 +117,24 @@ pub fn note(name: &str, fallback: Option<&str>, notice: Option<&str>) {
             format!(
                 "{n}. It is worn lifted where it did not read; simurvan theme check --fix {name} writes that into it."
             ),
-        ),
-        (None, None) => {
-            let about_it = before
-                .as_deref()
-                .and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok())
-                .is_some_and(|v| v["theme"] == name);
-            if about_it {
-                let _ = std::fs::remove_file(&path);
-            }
-            return;
-        }
+        )),
+        (None, None) => None,
     };
-    let text = text.to_string() + "\n";
-    if before.as_deref() == Some(text.as_str()) {
-        return;
-    }
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    if let Err(e) = write_atomic(&path, text.as_bytes(), false) {
-        eprintln!("warning: {}: {e}", path.display());
-    }
+    let (value, shown) = said.map(|(v, title, body)| (v, (title, body))).unzip();
+    let changed = change_notes(&path, |notes| match value {
+        Some(value) if notes.get(name) != Some(&value) => {
+            notes.insert(name.to_owned(), value);
+            true
+        }
+        Some(_) => false,
+        None => notes.remove(name).is_some(),
+    });
+    let shown = shown.filter(|_| changed);
     // Shown once, on the desktop the person is at; the shell is the
     // notification service. Never waited on: a login is not held up.
-    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+    if let Some((title, body)) = shown
+        && std::env::var_os("WAYLAND_DISPLAY").is_some()
+    {
         let _ = Command::new("notify-send")
             .args(["-a", "Simurvan", &title, &body])
             .spawn();
@@ -512,4 +557,60 @@ pub fn remove(name: &str, worn: Option<&str>, reapply: &dyn Fn() -> ExitCode) ->
         return reapply();
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod notes_tests {
+    #![allow(clippy::expect_used)]
+    use super::{change_notes, notes_in};
+
+    /// ADR 0417: a note kept before, the last theme's alone, is read as
+    /// that theme's; one per theme is read as it is.
+    #[test]
+    fn a_note_from_before_is_its_themes() {
+        let old = r#"{"theme":"tokyo-night","using":"yours","notice":"n","check":"c"}"#;
+        let n = notes_in(Some(old));
+        assert_eq!(n.len(), 1);
+        assert_eq!(n["tokyo-night"]["using"], "yours");
+        let now = r#"{"night":{"theme":"night","using":"yours"},"mire":{"theme":"mire","using":"built-in"}}"#;
+        let n = notes_in(Some(now));
+        assert_eq!(n.len(), 2);
+        assert_eq!(n["mire"]["using"], "built-in");
+        assert!(notes_in(Some("not json")).is_empty());
+        assert!(notes_in(None).is_empty());
+    }
+
+    /// Review on #511: the lock beside the notes is held from the read to
+    /// the write, so a second command waits and reads what the first kept;
+    /// each theme's note stays, and the last one cleared takes the file.
+    #[test]
+    fn notes_are_changed_one_command_at_a_time() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("simurvan").join("theme-error.json");
+        let lock = crate::layouts::lock_path(&path);
+        let held = change_notes(&path, |n| {
+            let other = std::fs::OpenOptions::new()
+                .write(true)
+                .open(&lock)
+                .expect("lock file");
+            assert!(matches!(
+                other.try_lock(),
+                Err(std::fs::TryLockError::WouldBlock)
+            ));
+            n.insert("night".into(), serde_json::json!({"theme": "night"}));
+            true
+        });
+        assert!(held);
+        assert!(change_notes(&path, |n| {
+            n.insert("mire".into(), serde_json::json!({"theme": "mire"}));
+            true
+        }));
+        let kept = std::fs::read_to_string(&path).expect("kept");
+        let n = notes_in(Some(&kept));
+        assert_eq!(n.len(), 2, "{kept}");
+        assert!(!change_notes(&path, |_| false));
+        assert!(change_notes(&path, |n| n.remove("night").is_some()));
+        assert!(change_notes(&path, |n| n.remove("mire").is_some()));
+        assert!(!path.exists());
+    }
 }

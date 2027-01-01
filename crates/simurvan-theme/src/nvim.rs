@@ -13,7 +13,7 @@
 //! editor, the key guide, the debugger, tests, diffs), Simurvan's own
 //! statusline and start screen, and the terminal's 16 colours.
 
-use crate::render::{mix, on_accent, soft};
+use crate::render::{mix, on_accent, soft, soft_under_text, strong};
 use crate::{Issue, MIN_TEXT_CONTRAST, Rgb, Theme, Variant};
 use std::borrow::Cow;
 use std::fmt::Write as _;
@@ -65,29 +65,10 @@ pub(crate) fn on(t: &Theme, bg: Rgb) -> Rgb {
     }
 }
 
-/// A tint of `c` under text in `c` (a diagnostic's message beside its
-/// line): the update's soft tint, made fainter until `c` reads on it.
-pub fn tint(t: &Theme, c: Rgb) -> Rgb {
-    let mut alpha = match t.variant {
-        Variant::Light => 0.14,
-        Variant::Dark => 0.22,
-    };
-    let mut bg = mix(c, t.colors.surface, alpha);
-    while c.contrast(bg) < MIN_TEXT_CONTRAST && alpha > 0.04 {
-        alpha -= 0.02;
-        bg = mix(c, t.colors.surface, alpha);
-    }
-    bg
-}
-
 /// The scheme's roles for `t`.
 pub fn palette(t: &Theme) -> Palette {
     let c = &t.colors;
     let a = &t.terminal.ansi;
-    let strong = match t.variant {
-        Variant::Light => 0.26,
-        Variant::Dark => 0.34,
-    };
     Palette {
         bg: c.surface,
         bg_float: c.base,
@@ -111,11 +92,11 @@ pub fn palette(t: &Theme) -> Palette {
         info: a[4],
         hint: c.turquoise,
         ok: c.success,
-        diff_add: soft(t, c.success),
-        diff_change: soft(t, a[4]),
+        diff_add: soft_under_text(t, c.success),
+        diff_change: soft_under_text(t, a[4]),
         diff_delete: soft(t, c.danger),
-        diff_text: mix(a[4], c.surface, strong),
-        search: mix(c.warning, c.surface, strong),
+        diff_text: strong(t, a[4]),
+        search: strong(t, c.warning),
     }
 }
 
@@ -490,11 +471,11 @@ pub fn groups(t: &Theme) -> Vec<(Cow<'static, str>, Spec)> {
     // Diagnostics: the sign, the word underlined, and the message beside
     // the line on a tint of its own colour.
     for (name, c, soft_bg) in [
-        ("Error", p.error, tint(t, p.error)),
-        ("Warn", p.warn, tint(t, p.warn)),
-        ("Info", p.info, tint(t, p.info)),
-        ("Hint", p.hint, tint(t, p.hint)),
-        ("Ok", p.ok, tint(t, p.ok)),
+        ("Error", p.error, soft(t, p.error)),
+        ("Warn", p.warn, soft(t, p.warn)),
+        ("Info", p.info, soft(t, p.info)),
+        ("Hint", p.hint, soft(t, p.hint)),
+        ("Ok", p.ok, soft(t, p.ok)),
     ] {
         add(&format!("Diagnostic{name}"), fg(c));
         add(&format!("DiagnosticVirtualText{name}"), fg(c).on(soft_bg));
@@ -686,7 +667,7 @@ pub fn groups(t: &Theme) -> Vec<(Cow<'static, str>, Spec)> {
     add("DapBreakpointRejected", fg(p.muted));
     add("DapLogPoint", fg(p.info));
     add("DapStopped", fg(p.ok));
-    add("DapStoppedLine", bg(soft(t, p.ok)));
+    add("DapStoppedLine", bg(soft_under_text(t, p.ok)));
     add("DapUIScope", fg(p.accent).bold());
     add("DapUIType", fg(p.types));
     add("DapUIValue", fg(p.fg));
@@ -1040,9 +1021,9 @@ mod tests {
                 c.warning,
                 c.danger,
             ]);
-            known.push(soft(&th, p.ok));
+            known.push(soft_under_text(&th, p.ok));
             for c in [p.error, p.warn, p.info, p.hint, p.ok] {
-                known.push(tint(&th, c));
+                known.push(soft(&th, c));
             }
             for c in &colours {
                 let rgb: Rgb = c.parse().expect("a colour");
