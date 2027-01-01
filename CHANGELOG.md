@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (PNG and WebP pictures in themes; ADR 0421)
+- A theme's pictures can now be PNG or WebP as well as JPEG: they show on the desktop, under the lock screen and in the wallpaper changer, and community themes made with PNG or WebP art now bring their pictures instead of only their colours. An animated picture or one far larger than any screen is not used, and `simurvan theme check` says why; JPEG pictures work exactly as before.
+
 ### Added (install community themes; ADR 0420)
 - `simurvan theme install <name>` installs a theme from the public theme registry: it is fetched from its author's own repository at the version the registry checked, only its colours, JPEG pictures, films, preview and licence are kept, and it becomes a normal theme of your own, listed last in the Themes room under "Community themes" with its author and licence. `simurvan theme update` keeps them current without ever replacing one you changed; `simurvan theme catalog` lists the registry for the menu.
 

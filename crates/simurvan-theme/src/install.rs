@@ -272,7 +272,7 @@ fn walk(root: &Path, dir: &Path, named: &[PathBuf], out: &mut Look) -> Result<()
             leave(
                 &shown,
                 format!(
-                    "not a file a theme is made of ({THEME_FILE}, {MANIFEST_FILE}, {COLORS_FILE}, preview.png|jpg|jpeg|webp, README.md, LICENSE, wallpapers/<n>-<name>.jpg, override/<app file>, intro and loop films (.mp4, .webm, .mkv), backgrounds/intros|loops/<stem> films, a film the manifest names)"
+                    "not a file a theme is made of ({THEME_FILE}, {MANIFEST_FILE}, {COLORS_FILE}, preview.png|jpg|jpeg|webp, README.md, LICENSE, wallpapers/<n>-<name>.jpg|png|webp, override/<app file>, intro and loop films (.mp4, .webm, .mkv), backgrounds/intros|loops/<stem> films, a film the manifest names)"
                 ),
             );
             continue;
@@ -290,6 +290,14 @@ fn walk(root: &Path, dir: &Path, named: &[PathBuf], out: &mut Look) -> Result<()
             && let Err(why) = film_head_ok(&p, &rel)
         {
             leave(&shown, why);
+            continue;
+        }
+        // A PNG or WebP picture is a still within its caps (ADR 0421); a
+        // JPEG is taken by its name, as before.
+        if is_picture(&rel)
+            && let Err(why) = crate::still::check_file(&p)
+        {
+            leave(&shown, why.to_string());
             continue;
         }
         keep.push(rel);
@@ -356,7 +364,7 @@ fn cap_for(rel: &Path, named: &[PathBuf]) -> u64 {
     let preview = rel
         .to_str()
         .is_some_and(|f| crate::preview_rank(f).is_some());
-    if ext == "jpg" || ext == "png" || preview {
+    if matches!(ext.as_str(), "jpg" | "png" | "webp") || preview {
         MAX_PICTURE
     } else {
         MAX_FILE
@@ -501,6 +509,30 @@ fn film_body_ok(rel: &Path, head: &[u8]) -> Result<(), String> {
     }
 }
 
+/// Whether `rel` is a picture in `wallpapers/` ([`crate::safe::picture_file`]).
+fn is_picture(rel: &Path) -> bool {
+    let mut parts = rel.iter().map(|p| p.to_str());
+    matches!(
+        (parts.next(), parts.next(), parts.next()),
+        (Some(Some("wallpapers")), Some(Some(f)), None) if safe::picture_file(f).is_some()
+    )
+}
+
+/// A PNG or WebP picture's bytes, as copied, are still a still within its
+/// caps (ADR 0421): what [`look`] read may have been changed under it.
+fn picture_body_ok(rel: &Path, body: &[u8]) -> Result<(), String> {
+    let Some((_, ending)) = rel
+        .file_name()
+        .and_then(|f| f.to_str())
+        .and_then(crate::still::split)
+    else {
+        return Ok(());
+    };
+    crate::still::check(ending, body)
+        .map(|_| ())
+        .map_err(|why| format!("{}: refused: {why}", rel.display()))
+}
+
 fn copy_checked(from: &Path, to: &Path, rel: &Path, cap: u64) -> Result<(), String> {
     use std::io::{Read as _, Write as _};
     use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
@@ -534,6 +566,8 @@ fn copy_checked(from: &Path, to: &Path, rel: &Path, cap: u64) -> Result<(), Stri
     let mut input = f.take(cap + 1);
     let mut buf = vec![0_u8; 64 * 1024];
     let mut total: u64 = 0;
+    // A picture's first bytes, up to its header's reach, checked once read.
+    let mut head: Option<Vec<u8>> = is_picture(rel).then(Vec::new);
     loop {
         let n = input.read(&mut buf).map_err(|e| format!("{shown}: {e}"))?;
         if n == 0 {
@@ -546,8 +580,17 @@ fn copy_checked(from: &Path, to: &Path, rel: &Path, cap: u64) -> Result<(), Stri
         if total > cap {
             return Err(too_big(&shown.to_string(), total, cap));
         }
+        if let Some(h) = head.as_mut()
+            && (h.len() as u64) < crate::still::HEAD
+        {
+            let room = usize::try_from(crate::still::HEAD).unwrap_or(usize::MAX) - h.len();
+            h.extend_from_slice(&buf[..n.min(room)]);
+        }
         out.write_all(&buf[..n])
             .map_err(|e| format!("{shown}: {e}"))?;
+    }
+    if let Some(h) = &head {
+        picture_body_ok(rel, h)?;
     }
     if total == 0 {
         film_body_ok(rel, &[])?;
@@ -633,6 +676,97 @@ mod tests {
         for f in ["Preview.JPG", "preview.webp", "preview.jpeg", "PREVIEW.PNG"] {
             assert_eq!(cap_for(Path::new(f), &[]), MAX_PICTURE, "{f}");
         }
+    }
+
+    /// ADR 0421: a PNG or WebP still in `wallpapers/` is installed byte for
+    /// byte like a JPEG; one that moves, is over its caps or is not its
+    /// kind is left out and said; a JPEG is taken by its name as before.
+    #[test]
+    fn png_and_webp_stills_are_installed_as_they_are_and_bad_ones_left_out() {
+        use crate::still::tests::{png_of, webp_extended, webp_lossy};
+        let src = tempfile::tempdir().unwrap();
+        std::fs::write(
+            src.path().join(THEME_FILE),
+            "name = \"moss\"\n[seed]\nbase = \"#141A17\"\ntext = \"#E6EEE8\"\naccent = \"#7FD1A0\"\n",
+        )
+        .unwrap();
+        let w = src.path().join("wallpapers");
+        std::fs::create_dir_all(&w).unwrap();
+        let sea = png_of(3840, 2160, &[(b"iCCP", &[7; 100])]);
+        let dune = webp_lossy(1920, 1080);
+        std::fs::write(w.join("1-moss.jpg"), b"any jpeg bytes").unwrap();
+        std::fs::write(w.join("2-sea.png"), &sea).unwrap();
+        std::fs::write(w.join("3-dune.webp"), &dune).unwrap();
+        std::fs::write(w.join("4-spin.png"), png_of(9, 9, &[(b"acTL", &[0; 8])])).unwrap();
+        std::fs::write(w.join("5-spin.webp"), webp_extended(9, 9, true)).unwrap();
+        std::fs::write(w.join("6-wide.webp"), webp_extended(20_000, 10, false)).unwrap();
+        std::fs::write(w.join("7-fake.png"), b"GIF89a, not a PNG at all").unwrap();
+        let dest = tempfile::tempdir().unwrap();
+        let out = dest.path().join("moss");
+        std::fs::create_dir(&out).unwrap();
+        let l = import(src.path(), &out).unwrap();
+        assert_eq!(
+            l.files,
+            [
+                PathBuf::from(THEME_FILE),
+                PathBuf::from("wallpapers/1-moss.jpg"),
+                PathBuf::from("wallpapers/2-sea.png"),
+                PathBuf::from("wallpapers/3-dune.webp"),
+            ]
+        );
+        assert_eq!(
+            std::fs::read(out.join("wallpapers/2-sea.png")).unwrap(),
+            sea
+        );
+        assert_eq!(
+            std::fs::read(out.join("wallpapers/3-dune.webp")).unwrap(),
+            dune
+        );
+        for (f, why) in [
+            ("4-spin.png", "moving PNG"),
+            ("5-spin.webp", "moving WebP"),
+            ("6-wide.webp", "20000x10"),
+            ("7-fake.png", "not a PNG"),
+        ] {
+            assert!(
+                l.left_out
+                    .iter()
+                    .any(|x| x.starts_with(&format!("wallpapers/{f}:")) && x.contains(why)),
+                "{f}: {:?}",
+                l.left_out
+            );
+            assert!(!out.join("wallpapers").join(f).exists(), "{f}");
+        }
+        assert_eq!(
+            cap_for(Path::new("wallpapers/3-dune.webp"), &[]),
+            MAX_PICTURE
+        );
+    }
+
+    /// A picture changed between the look and the copy is checked again
+    /// through the copy's own bytes (ADR 0421).
+    #[test]
+    fn a_picture_body_is_checked_as_copied() {
+        use crate::still::tests::png_of;
+        let rel = Path::new("wallpapers/2-sea.png");
+        assert!(picture_body_ok(rel, &png_of(10, 10, &[])).is_ok());
+        let moving = png_of(10, 10, &[(b"acTL", &[0; 8])]);
+        let why = picture_body_ok(rel, &moving).unwrap_err();
+        assert!(
+            why.contains("refused") && why.contains("moving PNG"),
+            "{why}"
+        );
+        assert!(picture_body_ok(Path::new("wallpapers/1-x.jpg"), b"x").is_ok());
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("in.png"), &moving).unwrap();
+        let err = copy_checked(
+            &d.path().join("in.png"),
+            &d.path().join("out.png"),
+            rel,
+            MAX_PICTURE,
+        )
+        .unwrap_err();
+        assert!(err.contains("moving PNG"), "{err}");
     }
 
     /// Greptile on #484: a folder with a theme and thousands of other

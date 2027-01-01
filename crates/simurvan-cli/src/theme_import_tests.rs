@@ -7,6 +7,29 @@ use std::os::unix::fs::PermissionsExt as _;
 
 const PALETTE: &str = "mode = \"dark\"\naccent = \"#7aa2f7\"\nselection = \"#283457\"\nmuted = \"#565f89\"\nbackground = \"#1a1b26\"\nforeground = \"#c0caf5\"\nbright_foreground = \"#e0e6ff\"\nred = \"#f7768e\"\ngreen = \"#9ece6a\"\nyellow = \"#e0af68\"\nblue = \"#7aa2f7\"\nmagenta = \"#bb9af7\"\ncyan = \"#7dcfff\"\nbright_red = \"#ff899d\"\nbright_green = \"#9fe044\"\nbright_yellow = \"#faba4a\"\nbright_blue = \"#8db0ff\"\nbright_magenta = \"#c7a9ff\"\nbright_cyan = \"#a4daff\"\n";
 
+/// A PNG still's header of 64x36 (signature, IHDR, IDAT, IEND; ADR 0421).
+fn png_still() -> Vec<u8> {
+    let chunk = |kind: &[u8], data: &[u8]| {
+        let mut c = u32::try_from(data.len()).unwrap().to_be_bytes().to_vec();
+        c.extend_from_slice(kind);
+        c.extend_from_slice(data);
+        c.extend_from_slice(&[0; 4]);
+        c
+    };
+    let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
+    b.extend(chunk(b"IHDR", &[0, 0, 0, 64, 0, 0, 0, 36, 8, 6, 0, 0, 0]));
+    b.extend(chunk(b"IDAT", &[0; 4]));
+    b.extend(chunk(b"IEND", &[]));
+    b
+}
+
+/// An animated WebP's header (VP8X with its animation flag; ADR 0421).
+fn webp_moving() -> Vec<u8> {
+    let mut b = b"RIFF\x16\0\0\0WEBPVP8X\x0a\0\0\0".to_vec();
+    b.extend_from_slice(&[0x12, 0, 0, 0, 63, 0, 0, 35, 0, 0]);
+    b
+}
+
 fn sh(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .arg("-C")
@@ -45,9 +68,11 @@ fn repo(dir: &Path) -> String {
         b"\xff\xd8\xff\xe0jpeg-bytes",
     )
     .unwrap();
+    std::fs::write(dir.join("backgrounds/02-poster.png"), png_still()).unwrap();
+    std::fs::write(dir.join("backgrounds/05-spin.webp"), webp_moving()).unwrap();
     std::fs::write(
-        dir.join("backgrounds/02-poster.png"),
-        b"\x89PNG\r\n\x1a\nart",
+        dir.join("backgrounds/intros/05-spin.mp4"),
+        b"\0\0\0\x18ftypmp42spin",
     )
     .unwrap();
     std::fs::write(
@@ -86,7 +111,7 @@ fn entry(repo_dir: &Path, commit: &str) -> Entry {
         commit: commit.to_owned(),
         license: Some("MIT".into()),
         pictures: 4,
-        jpeg_pictures: Some(2),
+        still_pictures: Some(2),
         bytes: 100,
         has_film: true,
         supertheme: false,
@@ -162,8 +187,15 @@ fn a_theme_is_installed_as_a_plain_folder_of_ones_own_with_its_origin() {
             "preview.png",
             "theme.toml",
             "wallpapers/1-harbor-dusk.jpg",
-            "wallpapers/2-run.jpg",
+            "wallpapers/2-poster.png",
+            "wallpapers/3-run.jpg",
         ]
+    );
+    // A PNG still comes byte for byte (ADR 0421); the moving WebP and its
+    // film are left out, below.
+    assert_eq!(
+        std::fs::read(t.join("wallpapers/2-poster.png")).unwrap(),
+        png_still()
     );
     // Every file 0644, the art byte for byte.
     for f in &files {
@@ -186,7 +218,8 @@ fn a_theme_is_installed_as_a_plain_folder_of_ones_own_with_its_origin() {
     let report = std::fs::read_to_string(t.join(".import/report.txt")).unwrap();
     for left in [
         "neovim.lua",
-        "backgrounds/02-poster.png",
+        "backgrounds/05-spin.webp: a moving WebP picture",
+        "backgrounds/intros/05-spin.mp4: the film of a picture left out",
         "backgrounds/04-elsewhere.jpg",
         "its executable bit",
     ] {

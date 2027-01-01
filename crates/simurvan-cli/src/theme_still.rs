@@ -192,15 +192,26 @@ fn choose_as(t: &Theme, cache: Option<&Path>, whole: bool) -> (Source, Option<Ch
             if std::fs::metadata(&p).is_ok_and(|m| m.is_file()) {
                 return (Source::Picture(p), None);
             }
-        } else if let Some(bytes) = read_once(&p).filter(|(b, _)| picture_ok(b)) {
+        } else if let Some(bytes) = read_once(&p).filter(|(b, _)| picture_ok(&p, b)) {
             return (Source::Picture(p), Some(bytes));
         }
     }
     (Source::Colour(t.colors.base), None)
 }
 
-/// The bytes are a picture of a sane size (its header read).
-fn picture_ok(bytes: &[u8]) -> bool {
+/// The bytes are a picture of a sane size (its header read); a PNG or
+/// WebP also one still within its caps, as a theme folder holds it
+/// (ADR 0421), so a moving one is never the lock screen's still.
+fn picture_ok(p: &Path, bytes: &[u8]) -> bool {
+    let ending = p
+        .file_name()
+        .and_then(|f| f.to_str())
+        .and_then(|f| f.rsplit_once('.'))
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    if simurvan_theme::still::check(&ending, bytes).is_err() {
+        return false;
+    }
     image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .ok()
@@ -839,6 +850,59 @@ mod tests {
         assert!(matches!(made.source, Source::Picture(_)), "{made:?}");
         let img = whole_png(&made.path, None).unwrap();
         assert_eq!((img.width(), img.height()), (40, 20));
+    }
+
+    /// ADR 0421: a theme whose picture is a PNG or WebP still has it as the
+    /// lock screen's still; a moving PNG in its place is never decoded and
+    /// the still is the theme's colour.
+    #[test]
+    fn a_png_or_webp_picture_is_the_still_and_a_moving_one_is_the_colour() {
+        let night = simurvan_theme::BUILTIN
+            .iter()
+            .find(|(n, _)| *n == "night")
+            .unwrap()
+            .1
+            .replace("name = \"night\"", "name = \"calm\"");
+        for (file, format) in [
+            ("1-calm.webp", image::ImageFormat::WebP),
+            ("1-calm.png", image::ImageFormat::Png),
+        ] {
+            let own = tempfile::tempdir().unwrap();
+            let src = own.path().join("calm");
+            std::fs::create_dir_all(src.join("wallpapers")).unwrap();
+            std::fs::write(src.join("colors.toml"), &night).unwrap();
+            image::RgbImage::from_pixel(40, 20, image::Rgb([200, 10, 10]))
+                .save_with_format(src.join("wallpapers").join(file), format)
+                .unwrap();
+            let t = Theme::from_folder(&src).unwrap();
+            let state = tempfile::tempdir().unwrap();
+            let made = refresh(&t, None, state.path(), &atomic).unwrap();
+            assert!(
+                matches!(made.source, Source::Picture(_)),
+                "{file}: {made:?}"
+            );
+            let img = whole_png(&made.path, None).unwrap();
+            assert_eq!((img.width(), img.height()), (40, 20), "{file}");
+        }
+        // A moving PNG (an acTL chunk before its data): not the theme's
+        // picture at all, so the still is its colour.
+        let own = tempfile::tempdir().unwrap();
+        let src = own.path().join("calm");
+        std::fs::create_dir_all(src.join("wallpapers")).unwrap();
+        std::fs::write(src.join("colors.toml"), &night).unwrap();
+        let mut png = Vec::new();
+        image::RgbImage::from_pixel(40, 20, image::Rgb([200, 10, 10]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let actl = [
+            0, 0, 0, 8, b'a', b'c', b'T', b'L', 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        png.splice(33..33, actl);
+        std::fs::write(src.join("wallpapers/1-calm.png"), &png).unwrap();
+        let t = Theme::from_folder(&src).unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let made = refresh(&t, None, state.path(), &atomic).unwrap();
+        assert!(matches!(made.source, Source::Colour(_)), "{made:?}");
     }
 
     /// ADR 0398, fast paths: only a picture not yet made into the still is decoding

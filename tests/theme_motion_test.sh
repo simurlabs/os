@@ -88,6 +88,8 @@ ok("coverage: no screen size is 0", ctx.coverage([{ x: 0, y: 0, w: 10, h: 10 }],
 ok("stem: 1-forest.jpg is forest", ctx.stem("/x/wallpapers/1-forest.jpg") === "forest");
 ok("stem: 12-sea-cliff.jpg is sea-cliff", ctx.stem("/x/12-sea-cliff.jpg") === "sea-cliff");
 ok("stem: an installed forest.jpg is forest", ctx.stem("/usr/share/simurvan/wallpapers/forest.jpg") === "forest");
+ok("stem: 2-sea.png is sea (ADR 0421)", ctx.stem("/x/wallpapers/2-sea.png") === "sea");
+ok("stem: 3-dune.webp is dune (ADR 0421)", ctx.stem("/x/wallpapers/3-dune.webp") === "dune");
 // The films chosen for the picture shown.
 const bg = { kind: "video", picture: "/t/wallpapers/2-sea.jpg", films: { intro: "/t/intro.mp4", loop: "/t/loop.mp4" },
              films_by_stem: { forest: { intro: "", loop: "/t/backgrounds/loops/forest.mp4" } } };

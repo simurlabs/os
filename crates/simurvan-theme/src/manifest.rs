@@ -346,7 +346,8 @@ pub fn version_ok(v: &str) -> bool {
         && build.is_none_or(|b| b.split('.').all(ident))
 }
 
-/// A still picture's path: `wallpapers/<n>-<name>.jpg` inside the folder.
+/// A still picture's path: `wallpapers/<n>-<name>.jpg` (`.png`, `.webp`;
+/// ADR 0421) inside the folder.
 fn still_path_ok(p: &str) -> bool {
     p.strip_prefix("wallpapers/")
         .is_some_and(|f| !f.contains('/') && safe::picture_file(f).is_some())
@@ -533,7 +534,7 @@ fn read_background(r: &mut Reader, v: Option<&Value>) -> Background {
                 Some(_) => {
                     r.err(
                         "background.path",
-                        "must be wallpapers/<n>-<name>.jpg inside the theme's folder, such as wallpapers/1-forest.jpg",
+                        "must be wallpapers/<n>-<name>.jpg (or .png, .webp) inside the theme's folder, such as wallpapers/1-forest.jpg",
                     );
                     None
                 }
@@ -580,7 +581,7 @@ fn read_video(r: &mut Reader, o: &Map<String, Value>) -> Option<Background> {
         Some(_) => {
             r.err(
                 "background.path",
-                "must be wallpapers/<n>-<name>.jpg inside the theme's folder, such as wallpapers/1-forest.jpg",
+                "must be wallpapers/<n>-<name>.jpg (or .png, .webp) inside the theme's folder, such as wallpapers/1-forest.jpg",
             );
             None
         }

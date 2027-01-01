@@ -112,12 +112,15 @@ fn every_theme_picture_is_shipped_at_4k_and_every_shipped_picture_is_a_themes() 
 }
 
 #[test]
-fn a_wallpaper_that_is_not_a_plain_jpg_name_is_refused() {
-    // ADR 0283: refused when the theme is read, not only by the check.
+fn a_wallpaper_that_is_not_a_plain_picture_name_is_refused() {
+    // ADR 0283: refused when the theme is read, not only by the check;
+    // `.jpg`, `.png` and `.webp` are picture names (ADR 0421).
     for bad in [
         "../etc/passwd.jpg",
         "/usr/share/x.jpg",
-        "soar.png",
+        "soar.gif",
+        "soar.jpeg",
+        "../soar.png",
         "",
         ".jpg",
         "a b.jpg",
@@ -129,12 +132,14 @@ fn a_wallpaper_that_is_not_a_plain_jpg_name_is_refused() {
         let e = Theme::from_toml_str(&src).expect_err(bad).to_string();
         assert!(e.contains("wallpaper"), "{bad:?}: {e}");
     }
-    let src = porcelain_src().replace(
-        "variant = \"light\"",
-        "variant = \"light\"\nwallpaper = \"porcelain-2.jpg\"",
-    );
-    let issues = Theme::from_toml_str(&src).expect("parses").check();
-    assert_eq!(issues, Vec::new());
+    for good in ["porcelain-2.jpg", "porcelain-2.png", "porcelain-2.webp"] {
+        let src = porcelain_src().replace(
+            "variant = \"light\"",
+            &format!("variant = \"light\"\nwallpaper = \"{good}\""),
+        );
+        let issues = Theme::from_toml_str(&src).expect(good).check();
+        assert_eq!(issues, Vec::new(), "{good}");
+    }
 }
 
 #[test]

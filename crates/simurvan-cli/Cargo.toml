@@ -35,8 +35,10 @@ futures-lite = "2"
 unicode-normalization = "0.1"
 any_ascii = "0.3"
 xkeysym = "0.2"
-# A theme grown from a picture (ADR 0354): PNG and JPEG only.
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# A theme grown from a picture (ADR 0354), and the lock screen's still
+# from a theme's picture: PNG, JPEG and WebP (ADR 0421; image-webp, pure
+# Rust, the image crate's own).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 # pacman's synced databases read directly (ADR 0362): gzip as Arch's
 # repositories write them, zstd as repo-add can; both pure Rust.
 flate2 = "1"

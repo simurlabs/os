@@ -39,10 +39,10 @@ pub struct Entry {
     pub license: Option<String>,
     /// How many pictures and what they weigh, as the catalog says.
     pub pictures: u64,
-    /// How many of them are JPEG, the pictures an import takes as they are
-    /// (the rest are left out, never converted); `None` when the catalog
-    /// does not list the files.
-    pub jpeg_pictures: Option<u64>,
+    /// How many of them are JPEG, PNG or WebP, the pictures an import takes
+    /// as they are (ADR 0421; the rest are left out, never converted);
+    /// `None` when the catalog does not list the files.
+    pub still_pictures: Option<u64>,
     pub bytes: u64,
     pub has_film: bool,
     pub supertheme: bool,
@@ -207,7 +207,7 @@ fn entry(v: &Value, base: &str) -> Option<Entry> {
             })
         })
         .map(str::to_owned);
-    let jpeg_pictures = v.get("installed_files").and_then(Value::as_array).map(|a| {
+    let still_pictures = v.get("installed_files").and_then(Value::as_array).map(|a| {
         a.iter()
             .filter_map(Value::as_str)
             .filter(|f| {
@@ -220,7 +220,8 @@ fn entry(v: &Value, base: &str) -> Option<Entry> {
                 shallow
                     && std::path::Path::new(&l)
                         .extension()
-                        .is_some_and(|e| e == "jpg" || e == "jpeg")
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| matches!(e, "jpg" | "jpeg" | "png" | "webp"))
             })
             .count() as u64
     });
@@ -248,7 +249,7 @@ fn entry(v: &Value, base: &str) -> Option<Entry> {
             .and_then(|b| b.get("count"))
             .and_then(Value::as_u64)
             .unwrap_or(0),
-        jpeg_pictures,
+        still_pictures,
         bytes: bg
             .and_then(|b| b.get("total_bytes"))
             .and_then(Value::as_u64)

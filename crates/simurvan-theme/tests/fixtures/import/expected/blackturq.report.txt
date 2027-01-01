@@ -19,10 +19,10 @@ Kept:
   backgrounds/BG4.jpg: wallpapers/4-bg4.jpg
   backgrounds/BG5.jpg: wallpapers/5-bg5.jpg
   backgrounds/BG6.jpg: wallpapers/6-bg6.jpg
+  backgrounds/mark-wp.png: wallpapers/7-mark-wp.png
 
 Left out:
   backgrounds/blackturq-motion-loop.mp4: a film outside backgrounds/intros and backgrounds/loops, tied to no picture
-  backgrounds/mark-wp.png: a PNG, WebP, GIF or SVG picture; Simurvan's pictures are JPEG and a theme's art is never converted
   docs/blackturq-motion-preview.jpg: not a kind of file the import takes
   shell.toml: another app's file; Simurvan writes every app's file from the roles
 
