@@ -1,7 +1,6 @@
 import QtQuick
 import Quickshell
 import Quickshell.Wayland
-import Quickshell.Hyprland
 import qs.services
 import qs.components
 import "../../services/WallpaperCards.js" as Cards
@@ -17,17 +16,15 @@ import "../../services/WallpaperCards.js" as Cards
 // one's own (~/Pictures/Wallpapers, then ~/Pictures), each card named
 // with its group (WallpaperCards.js).
 //
-// Made once per screen and only shown, like the Themes room; moving along
-// the row moves no layout.
+// Made when it opens, on the screen in use, and let go when it closes
+// (shell.qml, ADR 0410): at rest the desktop carries no surface and no
+// picture for it. Moving along the row moves no layout.
 PanelWindow {
     id: win
     required property var modelData
     screen: modelData
 
-    readonly property bool onThisScreen: {
-        const m = Hyprland.focusedMonitor;
-        return !m || !modelData || m.name === modelData.name;
-    }
+    readonly property bool onThisScreen: Ui.onScreen(modelData)
     readonly property bool open: Ui.wallpapersOpen && onThisScreen
 
     visible: true
@@ -84,19 +81,28 @@ PanelWindow {
         Ui.wallpapersOpen = false;
     }
 
+    // Opening: the lists read, the row on the picture in use, then in.
+    function arrive_() {
+        Themes.load();
+        Appearance.refresh();
+        stage.begin(win.inUse);
+        if (Theme.reducedMotion) {
+            stage.opacity = 1;
+            veil.opacity = 1;
+        } else
+            arrive.restart();
+        // Once the layer holds the keyboard (it asks for it as it opens).
+        Qt.callLater(() => stage.forceActiveFocus());
+    }
+    // Made as it opens (ADR 0410): no change of `open` announces it.
+    Component.onCompleted: {
+        if (open)
+            win.arrive_();
+    }
     onOpenChanged: {
-        if (open) {
-            Themes.load();
-            Appearance.refresh();
-            stage.begin(win.inUse);
-            if (Theme.reducedMotion) {
-                stage.opacity = 1;
-                veil.opacity = 1;
-            } else
-                arrive.restart();
-            // Once the layer holds the keyboard (it asks for it as it opens).
-            Qt.callLater(() => stage.forceActiveFocus());
-        } else {
+        if (open)
+            win.arrive_();
+        else {
             // Closed any way but Enter (a click elsewhere, another
             // surface): the picture in use comes back.
             Ui.wallpaperTried = "";

@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (a closed room holds nothing; ADR 0410)
+- The wallpaper changer no longer keeps a full-screen window open on every screen while closed, and the Themes room and the wallpaper changer let their pictures go when they close.
+
 ### Fixed (the desktop's memory floor no longer shields a runaway app; ADR 0406)
 - The login session no longer has a 2 GB soft memory floor: the part it did not use went to your apps, so a runaway app was reclaimed after the system's own services. The 1 GB hard floor stays.
 
