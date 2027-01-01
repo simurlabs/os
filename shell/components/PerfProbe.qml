@@ -16,6 +16,9 @@ Item {
     width: 0
     height: 0
     onArmedChanged: waiting = armed && on
+    // A window made already open (ADR 0410) arms its probe from the
+    // start, which no change announces.
+    Component.onCompleted: waiting = armed && on
     Connections {
         target: root.waiting ? root.Window.window : null
         ignoreUnknownSignals: true
