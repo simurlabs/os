@@ -69,7 +69,9 @@ note and a new notification.
    of one's own, by name. A note is shown as a notification when it is
    new or changed for its theme, never again on a switch; it is cleared
    when its theme reads or is gone. A file from before (one note) is read
-   as its theme's.
+   as its theme's. A command changes the file holding `theme-error.lock`
+   beside it from the read to the write, so two at once (`theme render`
+   and `theme still`) never drop each other's note.
 
 ## Consequences
 
