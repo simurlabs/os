@@ -150,11 +150,11 @@ Item {
                     return c;
             return null;
         }
-        function open(at) {
+        function open(key) {
             host.tried = [];
             host.kept = [];
             host.lefts = 0;
-            stage.begin(at);
+            stage.begin(key);
             tryVerify(() => stage.activeFocus, 2000, "the stage takes the keys");
         }
         function shot(name) {
@@ -165,7 +165,7 @@ Item {
         }
 
         function test_1_arrows_turn_the_row_and_try_each_theme_on() {
-            open(0);
+            open("tokyo-night");
             compare(chosen(), "tokyo-night", "it opens on the theme in use");
             compare(host.tried, [], "and tries nothing until the person moves");
             keyClick(Qt.Key_Right);
@@ -189,7 +189,7 @@ Item {
         }
 
         function test_2_letters_find_a_theme_and_esc_clears_them_first() {
-            open(0);
+            open("tokyo-night");
             verify(!typedLabel().visible, "nothing typed: nothing above the row");
             keyClick(Qt.Key_R);
             keyClick(Qt.Key_O);
@@ -218,14 +218,14 @@ Item {
         }
 
         function test_3_h_and_l_are_letters_once_something_is_typed() {
-            open(0);
+            open("tokyo-night");
             keyClick(Qt.Key_N);
             keyClick(Qt.Key_O);
             compare(chosen(), "nord");
             keyClick(Qt.Key_R);
             keyClick(Qt.Key_D);
             compare(stage.typed, "nord");
-            open(0);
+            open("tokyo-night");
             keyClick(Qt.Key_T);
             keyClick(Qt.Key_L);
             compare(stage.typed, "tl", "L after a letter is a letter");
@@ -245,13 +245,8 @@ Item {
             compare(stage.order.length, 6);
         }
 
-        function test_0_debug() {
-            open(0);
-            wait(300);
-            for (const c of rowItem().children) if (c.modelData) console.log("DBG", c.modelData.name, c.opacity, c.x, c.scale, c.visible, c.shown, c.d);
-        }
         function test_4_a_click_chooses_a_double_click_keeps() {
-            open(0);
+            open("tokyo-night");
             const next = cardOf("rose-pine");
             verify(next !== null && next.visible, "the next theme's card is on the screen");
             mouseClick(next);
@@ -263,7 +258,7 @@ Item {
         }
 
         function test_5_the_row_as_drawn() {
-            open(0);
+            open("tokyo-night");
             keyClick(Qt.Key_Right);
             const row = rowItem();
             const c0 = cardOf("rose-pine"), c1 = cardOf("nord"), cb = cardOf("tokyo-night"), c2 = cardOf("gruvbox");
@@ -289,8 +284,76 @@ Item {
             shot("row");
         }
 
+        // Greptile on #498: closing on letters that found nothing and
+        // opening again opens on the theme in use, and tries nothing.
+        function test_7_reopening_after_letters_that_found_nothing_tries_nothing() {
+            open("tokyo-night");
+            keyClick("z");
+            keyClick("q");
+            compare(stage.order.length, 0, "letters that find nothing keep no card");
+            open("nord");
+            compare(chosen(), "nord", "opened again: on the theme in use");
+            compare(host.tried, [], "and nothing tried, so the card and the desktop agree");
+        }
+
+        // Greptile on #498: a list that comes after the room opened still
+        // opens on the theme in use, until the person moves.
+        function test_8_a_list_that_comes_late_opens_on_the_one_in_use() {
+            const all = host.themes;
+            host.themes = [];
+            open("gruvbox");
+            compare(stage.order.length, 0);
+            host.themes = all;
+            compare(chosen(), "gruvbox", "the list came: the theme in use is chosen");
+            compare(host.tried, [], "untried");
+            keyClick(Qt.Key_Right);
+            compare(chosen(), "everforest");
+            host.themes = all.slice();
+            compare(chosen(), "everforest", "once moved, a list read again keeps the card moved to");
+        }
+
+        // Greptile on #498: with motion on, quick keys and letters typed
+        // mid-slide end in the same row as with none; a card the letters
+        // drop keeps its picture through its fade and comes back decoded.
+        function test_9_with_motion_the_row_ends_where_it_should() {
+            Theme.reducedMotion = false;
+            Theme.motionFast = 120;
+            Theme.motionSlow = 180;
+            open("tokyo-night");
+            const row = rowItem();
+            const gone = cardOf("rose-pine");
+            tryCompare(findChild(gone, "picture"), "status", Image.Ready, 2000, "the next card's picture is decoded");
+            keyClick(Qt.Key_Right);
+            keyClick(Qt.Key_Right);
+            keyClick(Qt.Key_Left);
+            keyClick("n");
+            keyClick("o");
+            compare(chosen(), "nord", "letters typed mid-slide choose the theme they find");
+            verify(!gone.shown, "the card the letters dropped");
+            compare(findChild(gone, "picture").status, Image.Ready, "keeps its picture while it fades");
+            tryCompare(gone, "visible", false, 2000, "and is gone once faded");
+            keyClick(Qt.Key_Backspace);
+            keyClick(Qt.Key_Backspace);
+            verify(gone.shown, "letters cleared: it is back");
+            compare(findChild(gone, "picture").status, Image.Ready, "with its picture, not decoded again");
+            const c0 = cardOf("nord"), cl = cardOf("rose-pine"), cr = cardOf("gruvbox");
+            tryCompare(c0, "scale", 1, 2000, "the chosen card ends whole");
+            tryCompare(c0, "opacity", 1, 2000);
+            tryCompare(cl, "scale", 0.56, 2000, "its neighbours smaller");
+            tryCompare(cr, "scale", 0.56, 2000);
+            const left = Math.round(row.width / 2 - row.cardWidth / 2);
+            tryCompare(c0, "x", left, 2000, "centred");
+            verify(cl.x < c0.x && c0.x < cr.x, "in order along the row");
+            verify(cl.opacity < 1 && cl.opacity > 0, "and dimmer");
+        }
+        function cleanup() {
+            Theme.reducedMotion = true;
+            Theme.motionFast = 0;
+            Theme.motionSlow = 0;
+        }
+
         function test_6_a_list_read_again_keeps_the_card_chosen() {
-            open(0);
+            open("tokyo-night");
             keyClick(Qt.Key_Right);
             keyClick(Qt.Key_Right);
             compare(chosen(), "nord");
