@@ -8,9 +8,14 @@
 ## Context
 
 The login bench of run 53077823541 read the shell's resident memory at
-idle 16 MB higher and Hyprland's 8 MB higher on an ISO with the themes
-row (#498) and the wallpaper changer (#499) than on main's ISO from
-before them. Reading the two rooms closed:
+idle 16 MB higher [+5, +33] and Hyprland's 8 MB higher [+2, +22] on an
+ISO with the themes row (#498) and the wallpaper changer (#499) than on
+main's ISO from before them (run 53039727158). The next bench, run
+53082966869, did not repeat it: the same ISO against a later branch with
+both rooms read the shell's median 493 to 476 MB (that side's boots
+430-553) and Hyprland's 239 to 232 MB (219-268). So the rise is not
+established. Reading
+the two rooms closed still found two things they keep alive:
 
 1. **The wallpaper changer kept a full-screen window on every screen at
    rest.** Like the Themes room, it was made once per screen and only
@@ -18,11 +23,8 @@ before them. Reading the two rooms closed:
    every window, with no input. Transparent or not, the shell renders
    and commits its buffers and the compositor keeps a copy of what it
    was given. One more such surface per screen is the only part of
-   #498/#499 alive at idle before anything opens, and its size matches
-   the rise at the bench's screen (one 32-bit full-screen buffer in the
-   compositor; the shell's buffers for the same window). The rise is
-   measured; which part of it this surface is, is what the bench below
-   measures.
+   #498/#499 alive at idle before anything opens. What it costs at idle
+   is what the bench below measures; nothing is claimed before.
 2. **Both rooms kept their pictures after closing.** A card near the
    chosen one decoded its picture at the card's size (about 880x550 at
    1080p, some 1.9 MB each, up to nine cards a room) whether the room was
