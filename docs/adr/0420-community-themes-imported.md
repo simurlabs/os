@@ -174,8 +174,9 @@ of text in pictures:
   is the brand. Over the survey, the 66 centred wordmarks came within
   17, and every other picture, named or not, stayed beyond 95; a
   picture of flat colour is as far as a mark has bits, and every mark
-  has more than 120. A picture that does not decode is judged by name
-  and sum alone.
+  has more than 120. A picture that does not decode, or is larger
+  than a still may be (ADR 0421's caps, held by the decoder for a JPEG
+  too), is judged by name and sum alone.
 
 The theme's preview is judged the same way, and last, after its
 pictures: a preview that is a brand file by sum or likeness is left out

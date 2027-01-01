@@ -683,9 +683,22 @@ fn is_preview(dst: &str) -> bool {
     !dst.contains('/') && simurvan_theme::preview_rank(dst).is_some()
 }
 
-/// The band hash of a still's pixels ([`brand::Hash`]).
+/// The band hash of a still's pixels ([`brand::Hash`]); `None` for one
+/// that does not decode or is larger than a still may be (ADR 0421: at
+/// most `MAX_SIDE` a side, `MAX_PIXELS` in all), so a JPEG, whose size
+/// the still check does not read, is never decoded past those caps.
 fn band_hash(bytes: &[u8]) -> Option<brand::Hash> {
-    let img = image::load_from_memory(bytes).ok()?.to_rgb8();
+    use simurvan_theme::still::{MAX_PIXELS, MAX_SIDE};
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    // Four bytes a pixel: the largest a decoder's picture may be.
+    limits.max_alloc = Some(MAX_PIXELS * 4);
+    reader.limits(limits);
+    let img = reader.decode().ok()?.to_rgb8();
     let (w, h) = (
         usize::try_from(img.width()).ok()?,
         usize::try_from(img.height()).ok()?,

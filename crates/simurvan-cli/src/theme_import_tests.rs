@@ -525,3 +525,20 @@ fn a_preview_of_a_theme_with_a_brand_wallpaper_is_left_out() {
         assert!(report.contains(&left), "{left} not said:\n{report}");
     }
 }
+
+/// Greptile on #519: a JPEG wider than a still may be (ADR 0421) is never
+/// decoded for its band hash; one within the caps is.
+#[test]
+fn a_jpeg_over_the_still_caps_is_not_decoded_for_its_band_hash() {
+    let jpeg = |w: u32, h: u32| {
+        let img = image::RgbImage::from_fn(w, h, |x, _| {
+            image::Rgb([u8::try_from(x % 251).unwrap(), 90, 160])
+        });
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, image::ImageFormat::Jpeg).unwrap();
+        out.into_inner()
+    };
+    assert!(band_hash(&jpeg(400, 200)).is_some());
+    let wide = jpeg(simurvan_theme::still::MAX_SIDE + 1, 64);
+    assert!(band_hash(&wide).is_none());
+}
