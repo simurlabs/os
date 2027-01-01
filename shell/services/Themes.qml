@@ -30,11 +30,14 @@ Singleton {
     // The theme to show next: a key held down skips the ones between.
     property string wanted: ""
 
-    // The list is followed, not asked for (ADR 0398): `theme list --json
-    // --watch` writes it once, then again each time a theme folder of
-    // one's own comes, goes, is renamed or changes, so a folder dropped
-    // into ~/.config/simurvan/themes/ is here at once, with nothing to
-    // run. Opening the room only makes sure the watcher is up.
+    // The list is followed, not asked for (ADR 0398, 0418): `theme list
+    // --json --watch` writes it once, then again each time a theme folder
+    // comes, goes, is renamed or changes in any themes root (one's own,
+    // ~/.config/simurvan/themes/, and the installed themes',
+    // /usr/share/simurvan/themes/), so a theme dropped in or installed is
+    // here at once, with nothing to run. It is the one list: nothing here
+    // looks for themes itself. Opening the room only makes sure the
+    // watcher is up.
     function load() {
         if (!lister.running)
             lister.running = true;

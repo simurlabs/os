@@ -508,7 +508,8 @@ pub fn install(source: &str) -> ExitCode {
 /// lookup reads ([`simurvan_theme::own_source`]), taken out of the themes
 /// in one rename before it is deleted, so no half theme is ever looked up.
 /// When it was the theme being worn, `reapply` puts on what stands behind
-/// it now (the built-in of its name, or the configured fallback).
+/// it now (the built-in or installed one of its name, or the configured
+/// fallback).
 pub fn remove(name: &str, worn: Option<&str>, reapply: &dyn Fn() -> ExitCode) -> ExitCode {
     if !simurvan_theme::own_name_ok(name) {
         return fail(EXIT_USAGE, format!("`{name}` is not a theme's name"));
@@ -517,14 +518,23 @@ pub fn remove(name: &str, worn: Option<&str>, reapply: &dyn Fn() -> ExitCode) ->
         Ok(d) => d,
         Err(code) => return code,
     };
+    // The theme the system ships of its name (ADR 0418), which stands
+    // behind one's own.
+    let shipped = if simurvan_theme::is_builtin(name) {
+        Some(("a", "built-in"))
+    } else if simurvan_theme::is_installed_in(&simurvan_theme::Roots::here().share, name) {
+        Some(("an", "installed"))
+    } else {
+        None
+    };
     let Some(source) = simurvan_theme::own_source(&dir, name) else {
-        if simurvan_theme::is_builtin(name) {
-            return fail(
+        return match shipped {
+            Some((a, kind)) => fail(
                 EXIT_USAGE,
-                format!("{name} is a built-in theme; only your own can be removed"),
-            );
-        }
-        return fail(EXIT_USAGE, format!("you have no theme called {name}"));
+                format!("{name} is {a} {kind} theme; only your own can be removed"),
+            ),
+            None => fail(EXIT_USAGE, format!("you have no theme called {name}")),
+        };
     };
     let (path, folder) = match &source {
         simurvan_theme::OwnSource::Folder(p) => (p, true),
@@ -545,11 +555,9 @@ pub fn remove(name: &str, worn: Option<&str>, reapply: &dyn Fn() -> ExitCode) ->
         // Already out of the themes; only the hidden leftover remains.
         eprintln!("warning: {}: {e}", trash.display());
     }
-    let back = if simurvan_theme::is_builtin(name) {
-        "; the built-in one of its name is back"
-    } else {
-        ""
-    };
+    let back = shipped.map_or_else(String::new, |(_, kind)| {
+        format!("; the {kind} one of its name is back")
+    });
     if let Err(code) = emit(&format!("removed your {name}{back}\n")) {
         return code;
     }

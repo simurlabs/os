@@ -1878,38 +1878,32 @@ fn load_theme(name: &str) -> Result<simurvan_theme::Theme, ExitCode> {
     }
 }
 
-/// A person's own themes, by name (ADR 0252).
-fn own_theme_names() -> Vec<String> {
-    simurvan_theme::own_dir()
-        .map(|d| simurvan_theme::own_names_in(&d))
-        .unwrap_or_default()
-}
-
-/// Every theme's name: the built-in ones in the Themes room's order, then
-/// the person's own.
+/// Every theme's name, in the Themes room's order: the built-in ones, the
+/// installed ones, then the person's own (ADR 0418, [`simurvan_theme::Roots`]).
 fn all_theme_names() -> Vec<String> {
-    let mut names: Vec<String> = appearance_panel::THEMES
-        .iter()
-        .map(|n| (*n).to_owned())
-        .collect();
-    for n in own_theme_names() {
-        if !names.contains(&n) {
-            names.push(n);
-        }
-    }
-    names
+    simurvan_theme::Roots::here().names()
 }
 
+/// `simurvan theme list`: every theme [`simurvan_theme::Roots`] names, in
+/// the room's order. One's own of a shipped theme's name wears over it
+/// (ADR 0354, 0418) and one's own is marked as theirs; an installed theme
+/// or one's own that does not read is said and left out, never stopping
+/// the list; a built-in one that does not read is a broken build.
 fn theme_list() -> ExitCode {
-    for (name, _) in simurvan_theme::BUILTIN {
-        // One's own of a built-in's name wears over it (ADR 0354).
-        let (t, mark) = match resolve(name) {
+    let roots = simurvan_theme::Roots::here();
+    for name in roots.names() {
+        let builtin = simurvan_theme::is_builtin(&name);
+        let shipped = roots.ships(&name);
+        let (t, mark) = match roots.resolve(&name, theme_spec::strict()) {
             Some(Ok(r)) => {
                 if let Some(why) = &r.own_error {
-                    eprintln!("warning: your {name} is not used, the built-in one is:\n{why}");
+                    let kind = if builtin { "built-in" } else { "installed" };
+                    eprintln!("warning: your {name} is not used, the {kind} one is:\n{why}");
                 }
-                let mark = if r.over_builtin {
-                    simurvan_theme::builtin(name)
+                let mark = if !shipped {
+                    "\tyours".to_owned()
+                } else if r.over_builtin {
+                    simurvan_theme::shipped_in(Some(&roots.share), &name)
                         .and_then(Result::ok)
                         .map(|b| format!("\tyours, over {}", b.display_name))
                         .unwrap_or_default()
@@ -1918,9 +1912,13 @@ fn theme_list() -> ExitCode {
                 };
                 (r.theme, mark)
             }
-            Some(Err(e)) => {
+            Some(Err(e)) if builtin => {
                 eprintln!("error: theme {name} is broken: {e}");
                 return ExitCode::from(EXIT_FAILED);
+            }
+            Some(Err(e)) => {
+                eprintln!("warning: theme {name} is not offered: {e}");
+                continue;
             }
             None => continue,
         };
@@ -1931,27 +1929,8 @@ fn theme_list() -> ExitCode {
             return code;
         }
     }
-    // A person's own (ADR 0252), marked as theirs; a broken one is said
-    // and left out, never stopping the list.
-    for name in own_theme_names()
-        .into_iter()
-        .filter(|n| !simurvan_theme::is_builtin(n))
-    {
-        match simurvan_theme::own_dir().and_then(|d| simurvan_theme::own_in(&d, &name)) {
-            Some(Ok(t)) => {
-                if let Err(code) = emit(&format!(
-                    "{name}\t{:?}\t{}\tyours\n",
-                    t.variant, t.display_name
-                )) {
-                    return code;
-                }
-            }
-            Some(Err(e)) => eprintln!("warning: {e}"),
-            None => {}
-        }
-    }
-    if let Some(d) = simurvan_theme::own_dir() {
-        for n in simurvan_theme::misnamed_in(&d) {
+    if let Some(d) = &roots.own {
+        for n in simurvan_theme::misnamed_in(d) {
             eprintln!(
                 "hint: {n}/ is not used: a theme folder's name is a lowercase letter, then lowercase letters, digits or dashes (at most 32), such as forest-night"
             );

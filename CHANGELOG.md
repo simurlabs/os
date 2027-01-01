@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (every installed theme is in the switcher; ADR 0418)
+- Themes installed with the themes package, such as Everforest, Nord and Tokyo Night, now appear in the Themes room after the built-in ones and can be chosen; a theme installed or updated appears at once, with no restart.
+
 ### Fixed (a theme whose colours read passes everywhere; ADR 0417)
 - A theme of your own no longer fails in the editor because of the colour behind a deleted line or a search match: that background now fades until the words on it read, so a palette whose colours read on its background, like Tokyo Night's, passes `simurvan theme check` and brings no "Theme lifted to read" notification. A theme whose own colours do not read is now said once, not again on every theme switch.
 
