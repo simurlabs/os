@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 LIMIT=$((1024 * 1024))
 # path patterns, e.g. 'docs/assets/*'
 # - a theme's wallpapers: held to their own size, at most 4 MiB, by
-#   tools/pictures.py (ADR 0418), so they can be saved at quality 92+ with
+#   tools/pictures.py (ADR 0422), so they can be saved at quality 92+ with
 #   full-resolution colour (tests/pictures_test.sh); only the names that
 #   check reads as pictures (<n>-<name>.jpg), so a hidden or stray copy
 #   keeps the 1 MiB

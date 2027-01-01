@@ -390,7 +390,7 @@ fn a_theme_that_does_not_read_is_worn_with_a_notice_unless_strict() {
         "pale/theme.toml",
         &faint().replace("forest-night", "pale"),
     );
-    let r = simurvan_theme::resolve_in(Some(own.path()), "night")
+    let r = simurvan_theme::resolve_in(Some(own.path()), None, "night")
         .unwrap()
         .unwrap();
     assert!(r.theme.spec.is_some(), "yours, as you wrote it");
@@ -399,17 +399,17 @@ fn a_theme_that_does_not_read_is_worn_with_a_notice_unless_strict() {
     let n = r.notice.unwrap();
     assert!(n.contains("muted on"), "{n}");
     // Strict: today's behaviour, the built-in one with the reason.
-    let r = simurvan_theme::resolve_in_with(Some(own.path()), "night", true)
+    let r = simurvan_theme::resolve_in_with(Some(own.path()), None, "night", true)
         .unwrap()
         .unwrap();
     assert!(r.theme.dir.is_none() && r.notice.is_none());
     assert!(r.own_error.unwrap().contains("muted"));
     assert!(
-        simurvan_theme::resolve_in_with(Some(own.path()), "pale", true)
+        simurvan_theme::resolve_in_with(Some(own.path()), None, "pale", true)
             .unwrap()
             .is_err()
     );
-    let r = simurvan_theme::resolve_in(Some(own.path()), "pale")
+    let r = simurvan_theme::resolve_in(Some(own.path()), None, "pale")
         .unwrap()
         .unwrap();
     assert!(r.notice.is_some());
@@ -420,7 +420,7 @@ fn a_theme_that_does_not_read_is_worn_with_a_notice_unless_strict() {
         &LEVEL_1.replace("forest-night", "fine"),
     );
     for strict in [false, true] {
-        let r = simurvan_theme::resolve_in_with(Some(own.path()), "fine", strict)
+        let r = simurvan_theme::resolve_in_with(Some(own.path()), None, "fine", strict)
             .unwrap()
             .unwrap();
         assert!(r.notice.is_none() && r.own_error.is_none());

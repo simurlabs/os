@@ -5,8 +5,14 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
-### Added (a theme's pictures made and checked sharp; ADR 0418)
+### Added (a theme's pictures made and checked sharp; ADR 0422)
 - `tools/pictures.py make` turns your artwork into a wallpaper with no soft edges, blocks or bands: a small source is enlarged only through Real-ESRGAN, never stretched, the picture is scaled in linear light, a fine grain keeps dark skies smooth, and it is saved at quality 94 with full-resolution colour. `tools/pictures.py check` says whether a picture is at the bar, and `tools/pictures.py shot` takes a screenshot at the screen's own pixels, refusing a fractional scale. A picture sent in for a built-in theme is now held to that bar (up to 4 MiB, was 1 MiB).
+
+### Changed (the rooms follow the mouse; ADR 0419)
+- In the Themes room and the wallpaper changer, moving the mouse over a card chooses it, as the arrow keys do (the Themes room shows that theme); a card never changes by itself under a mouse that is not moving, a slow mouse still counts, and moving the mouse while cards slide chooses the card that lands under it. In the wallpaper changer, one click on a picture sets it.
+
+### Fixed (every installed theme is in the switcher; ADR 0418)
+- Themes installed with the themes package, such as Everforest, Nord and Tokyo Night, now appear in the Themes room after the built-in ones and can be chosen; a theme installed or updated appears at once, with no restart.
 
 ### Fixed (a theme whose colours read passes everywhere; ADR 0417)
 - A theme of your own no longer fails in the editor because of the colour behind a deleted line or a search match: that background now fades until the words on it read, so a palette whose colours read on its background, like Tokyo Night's, passes `simurvan theme check` and brings no "Theme lifted to read" notification. A theme whose own colours do not read is now said once, not again on every theme switch.

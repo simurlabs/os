@@ -208,7 +208,7 @@ fn named(name: &str, display: &str) -> String {
 fn a_persons_theme_of_a_built_in_name_wears_over_it() {
     let own = tempfile::tempdir().unwrap();
     write(own.path(), "night/theme.json", &named("night", "My Night"));
-    let r = simurvan_theme::resolve_in(Some(own.path()), "night")
+    let r = simurvan_theme::resolve_in(Some(own.path()), None, "night")
         .unwrap()
         .unwrap();
     assert_eq!(r.theme.display_name, "My Night");
@@ -222,7 +222,7 @@ fn a_broken_override_falls_back_to_the_built_in_and_says_why() {
     let own = tempfile::tempdir().unwrap();
     let broken = with_src(&named("night", "My Night"), "background.params.speed", "9");
     write(own.path(), "night/theme.json", &broken);
-    let r = simurvan_theme::resolve_in(Some(own.path()), "night")
+    let r = simurvan_theme::resolve_in(Some(own.path()), None, "night")
         .unwrap()
         .unwrap();
     assert_eq!(r.theme.display_name, "Night");
@@ -242,7 +242,7 @@ fn a_broken_theme_of_ones_own_without_a_built_in_is_an_error() {
         "forest/theme.json",
         &with_src(&named("forest", "Forest"), "version", "\"x\""),
     );
-    let r = simurvan_theme::resolve_in(Some(own.path()), "forest").unwrap();
+    let r = simurvan_theme::resolve_in(Some(own.path()), None, "forest").unwrap();
     assert!(r.is_err());
 }
 
@@ -256,14 +256,14 @@ fn colors_toml_themes_keep_working_beside_manifests() {
         .1
         .replace("name = \"sunset\"", "name = \"dusk\"");
     write(own.path(), "dusk/colors.toml", &src);
-    let r = simurvan_theme::resolve_in(Some(own.path()), "dusk")
+    let r = simurvan_theme::resolve_in(Some(own.path()), None, "dusk")
         .unwrap()
         .unwrap();
     assert_eq!(r.theme.name, "dusk");
     assert!(!r.over_builtin);
     // A folder with both reads theme.json.
     write(own.path(), "dusk/theme.json", &named("dusk", "Dusk Two"));
-    let r = simurvan_theme::resolve_in(Some(own.path()), "dusk")
+    let r = simurvan_theme::resolve_in(Some(own.path()), None, "dusk")
         .unwrap()
         .unwrap();
     assert_eq!(r.theme.display_name, "Dusk Two");
@@ -275,12 +275,12 @@ fn colors_toml_themes_keep_working_beside_manifests() {
 fn a_manifest_named_otherwise_than_its_folder_takes_the_folders_name() {
     let own = tempfile::tempdir().unwrap();
     write(own.path(), "forest/theme.json", &named("other", "Other"));
-    let r = simurvan_theme::resolve_in(Some(own.path()), "forest")
+    let r = simurvan_theme::resolve_in(Some(own.path()), None, "forest")
         .unwrap()
         .unwrap();
     assert_eq!(r.theme.name, "forest");
     assert_eq!(r.theme.display_name, "Other");
-    assert!(simurvan_theme::resolve_in(Some(own.path()), "other").is_none());
+    assert!(simurvan_theme::resolve_in(Some(own.path()), None, "other").is_none());
 }
 
 fn lcg(state: &mut u64) -> u8 {
@@ -491,7 +491,7 @@ fn a_still_without_a_path_is_the_base_colour() {
         ),
     );
     write(own.path(), "forest/wallpapers/1-forest.jpg", "x");
-    let t = simurvan_theme::resolve_in(Some(own.path()), "forest")
+    let t = simurvan_theme::resolve_in(Some(own.path()), None, "forest")
         .unwrap()
         .unwrap()
         .theme;
@@ -508,7 +508,7 @@ fn a_still_without_a_path_is_the_base_colour() {
             r#"{"kind":"still","path":"wallpapers/1-forest.jpg"}"#,
         ),
     );
-    let t = simurvan_theme::resolve_in(Some(own.path()), "forest")
+    let t = simurvan_theme::resolve_in(Some(own.path()), None, "forest")
         .unwrap()
         .unwrap()
         .theme;
@@ -525,7 +525,7 @@ fn a_still_without_a_path_is_the_base_colour() {
 fn an_earlier_name_finds_ones_own_over_the_built_in() {
     let own = tempfile::tempdir().unwrap();
     write(own.path(), "night/theme.json", &named("night", "My Night"));
-    let r = simurvan_theme::resolve_in(Some(own.path()), "shab")
+    let r = simurvan_theme::resolve_in(Some(own.path()), None, "shab")
         .unwrap()
         .unwrap();
     assert_eq!(r.theme.display_name, "My Night");

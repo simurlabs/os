@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A theme's pictures, made and checked sharp (ADR 0418).
+"""A theme's pictures, made and checked sharp (ADR 0422).
 
 A wallpaper goes wrong in four ways: it was made larger by plain
 resizing (soft, smeared), it was saved with too little quality or with
@@ -58,7 +58,7 @@ NEW_QUALITY = 92
 # lets themes/*/wallpapers/*.jpg past its 1 MiB because this holds them).
 MAX_BYTES = 4 * 1024 * 1024
 MAKE_QUALITY = 94
-# The built-in wallpapers from before the bar (ADR 0418), each tied to the
+# The built-in wallpapers from before the bar (ADR 0422), each tied to the
 # SHA-256 of the file it was: held to the rules, not yet to the bar. A
 # file at one of these paths with other bytes is a new picture and is
 # held to the bar. Each leaves this list when it is made again from its

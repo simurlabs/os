@@ -11,7 +11,11 @@ the terminal, the editor and the other apps. Its pictures sit beside it.
 Nothing in a theme runs: it is data. (ADR 0252, ADR 0283, ADR 0381.)
 The built-in themes are folders laid out the same way, one each in
 `/usr/share/simurvan/themes/<name>/`, read by the same loader: copy one
-into your own folder and it is yours to change. (ADR 0400.)
+into your own folder and it is yours to change. (ADR 0400.) The themes a
+package installs there beside them (simurvan-themes: Everforest, Nord and
+the rest) are in the switcher too, after the built-in ones, the moment
+they are installed; your own theme of one's name is worn over it, as over
+a built-in. (ADR 0418.)
 
 Every key `theme.toml` takes, and the promise that a theme written today
 keeps reading the same, are in [THEME-SPEC.md](THEME-SPEC.md). A name and
@@ -186,7 +190,7 @@ never carries anything that runs.
 A picture goes soft, blocky or banded in four ways: made larger by plain
 resizing, saved at low quality or with its colour at half resolution,
 cut to 8 bits with nothing over a smooth sky's steps, or screenshotted at
-a fractional scale. `tools/pictures.py` closes each (ADR 0418):
+a fractional scale. `tools/pictures.py` closes each (ADR 0422):
 
 ```sh
 # a wallpaper from your source, 3840x2160 (or --size 5120x2880, 6144x3456)

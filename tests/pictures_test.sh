@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # simurvan:lane arch
-# A theme's pictures, made and checked sharp (ADR 0418), tools/pictures.py:
+# A theme's pictures, made and checked sharp (ADR 0422), tools/pictures.py:
 #  - every built-in wallpaper holds the rules all pictures hold (a JPEG
 #    of 8 bits in YCbCr, 16:9, 3840 x 2160 to 6144 wide, at most 4 MiB,
 #    <n>-<name>.jpg; tests/repo_hygiene_test.sh lets wallpapers past its

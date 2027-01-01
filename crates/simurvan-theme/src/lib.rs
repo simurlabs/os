@@ -55,6 +55,21 @@ pub const BUILTIN: [(&str, &str); 10] = [
     ("lagoon", include_str!("../../../themes/lagoon/theme.toml")),
 ];
 
+/// The built-in themes in the order the Themes room and the Appearance
+/// page offer them (a test holds it to [`BUILTIN`]).
+pub const ROOM_ORDER: [&str; 10] = [
+    "night",
+    "porcelain",
+    "lapis",
+    "soar",
+    "calm",
+    "sunrise",
+    "lagoon",
+    "valley",
+    "dawn",
+    "sunset",
+];
+
 /// The pictures in each built-in theme's `wallpapers/`, in their order
 /// (ADR 0283); a test holds this to the folders. The package installs
 /// them in the theme's own folder,
@@ -1071,6 +1086,98 @@ pub fn own_names_in(dir: &Path) -> Vec<String> {
     names
 }
 
+/// Whether `share` holds an installed theme `name` (ADR 0418): a theme
+/// folder a package put beside the built-in ones, of a name a theme may
+/// have and no built-in's (the built-in themes' own folders are installed
+/// there too, and stay the built-in ones).
+pub fn is_installed_in(share: &Path, name: &str) -> bool {
+    own_name_ok(name) && !is_builtin(name) && is_theme_folder(&share.join(name))
+}
+
+/// The names of the installed themes in `share` ([`is_installed_in`]),
+/// sorted: those of simurvan-themes in `/usr/share/simurvan/themes/`.
+pub fn installed_names_in(share: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(share) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .filter_map(Result::ok)
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|n| is_installed_in(share, n))
+        .collect();
+    names.sort();
+    names
+}
+
+/// An installed theme from `share` by name (ADR 0418), read as a theme
+/// folder is; `None` when `share` has none of that name.
+pub fn installed_in(share: &Path, name: &str) -> Option<Result<Theme, ThemeError>> {
+    is_installed_in(share, name).then(|| Theme::from_folder(&share.join(name)))
+}
+
+/// Every place a theme is (ADR 0418), the one answer the CLI and the
+/// shell's list (`theme list --json --watch`) read: one's own folder
+/// ([`own_dir`]: folders dropped in, `theme new`, `theme install`) and
+/// the installed themes' folder ([`background::share_themes`]: the
+/// built-in themes' folders and every theme a package installs beside
+/// them), with the built-in themes embedded in the program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Roots {
+    /// One's own themes, when there is a home to keep them in.
+    pub own: Option<PathBuf>,
+    /// The installed themes.
+    pub share: PathBuf,
+}
+
+impl Roots {
+    /// The roots of this session: `$XDG_CONFIG_HOME/simurvan/themes` and
+    /// `SIMURVAN_SHARE_THEMES`, else `/usr/share/simurvan/themes`.
+    pub fn here() -> Self {
+        Self {
+            own: own_dir(),
+            share: background::share_themes(),
+        }
+    }
+
+    /// The installed themes' names ([`installed_names_in`]).
+    pub fn installed(&self) -> Vec<String> {
+        installed_names_in(&self.share)
+    }
+
+    /// Every theme's name, each once, in the room's order: the built-in
+    /// themes ([`ROOM_ORDER`]), then the installed ones, then one's own
+    /// (one's own of a shipped theme's name is worn in that theme's place,
+    /// ADR 0354).
+    pub fn names(&self) -> Vec<String> {
+        let mut names: Vec<String> = ROOM_ORDER.iter().map(|n| (*n).to_owned()).collect();
+        names.extend(self.installed());
+        if let Some(own) = &self.own {
+            for n in own_names_in(own) {
+                if !names.contains(&n) {
+                    names.push(n);
+                }
+            }
+        }
+        names
+    }
+
+    /// Whether `name` is a theme the system ships: built in, or installed.
+    pub fn ships(&self, name: &str) -> bool {
+        is_builtin(name) || is_installed_in(&self.share, name)
+    }
+
+    /// A theme by name as it is worn ([`resolve_in_with`]).
+    pub fn resolve(&self, name: &str, strict: bool) -> Option<Result<Resolved, ThemeError>> {
+        resolve_in_with(self.own.as_deref(), Some(&self.share), name, strict)
+    }
+}
+
+/// A theme the system ships, by name (ADR 0418): the built-in one (an
+/// earlier name too), else the one installed in `share`.
+pub fn shipped_in(share: Option<&Path>, name: &str) -> Option<Result<Theme, ThemeError>> {
+    builtin(name).or_else(|| share.and_then(|s| installed_in(s, name)))
+}
+
 /// Folders in `dir` that hold a theme but whose name a theme cannot have
 /// (`Forest Night/`): passed over by [`own_names_in`], said by `theme list`
 /// so the person knows to rename the folder (ADR 0398).
@@ -1450,10 +1557,11 @@ pub fn find(name: &str) -> Option<Result<Theme, ThemeError>> {
 #[derive(Debug, Clone)]
 pub struct Resolved {
     pub theme: Theme,
-    /// The person's own theme, worn over the built-in one of its name.
+    /// The person's own theme, worn over the one the system ships of its
+    /// name (built-in or installed, ADR 0418).
     pub over_builtin: bool,
-    /// Why the person's theme of a built-in's name was not used, when it
-    /// was not: the built-in one is, never a broken desktop.
+    /// Why the person's theme of a shipped theme's name was not used, when
+    /// it was not: the shipped one is, never a broken desktop.
     pub own_error: Option<String>,
     /// The person's theme is worn although it fails the check (ADR 0381):
     /// its worst pair, to be shown ("Forest Night: muted on raised is
@@ -1462,7 +1570,8 @@ pub struct Resolved {
 }
 
 /// A theme by name, in `$XDG_CONFIG_HOME/simurvan/themes` first, worn even
-/// when it fails the check ([`resolve_in`]).
+/// when it fails the check, else the one the system ships: built in, or
+/// installed in [`background::share_themes`] ([`resolve_in`]).
 pub fn resolve(name: &str) -> Option<Result<Resolved, ThemeError>> {
     resolve_with(name, false)
 }
@@ -1470,28 +1579,35 @@ pub fn resolve(name: &str) -> Option<Result<Resolved, ThemeError>> {
 /// [`resolve`], strictly when `strict` (system.toml `theme.strict`,
 /// ADR 0381): a theme of one's own that fails the check is not worn.
 pub fn resolve_with(name: &str, strict: bool) -> Option<Result<Resolved, ThemeError>> {
-    resolve_in_with(own_dir().as_deref(), name, strict)
+    Roots::here().resolve(name, strict)
 }
 
-/// A theme by name (ADR 0354, 0381): the person's own in `own` first when
-/// it reads, worn even when it fails the check, with a notice naming its
-/// worst pair; else the built-in one of that name (an earlier name too).
-pub fn resolve_in(own: Option<&Path>, name: &str) -> Option<Result<Resolved, ThemeError>> {
-    resolve_in_with(own, name, false)
+/// A theme by name (ADR 0354, 0381, 0418): the person's own in `own` first
+/// when it reads, worn even when it fails the check, with a notice naming
+/// its worst pair; else the one the system ships of that name
+/// ([`shipped_in`]: the built-in one, an earlier name too, else the one
+/// installed in `share`).
+pub fn resolve_in(
+    own: Option<&Path>,
+    share: Option<&Path>,
+    name: &str,
+) -> Option<Result<Resolved, ThemeError>> {
+    resolve_in_with(own, share, name, false)
 }
 
 /// [`resolve_in`]; when `strict`, a theme of one's own that fails the
-/// check is not worn either: the built-in one of its name is, with the
+/// check is not worn either: the shipped one of its name is, with the
 /// reason the person's was not used. A broken theme of one's own that no
-/// built-in stands behind is an error.
+/// shipped theme stands behind is an error.
 pub fn resolve_in_with(
     own: Option<&Path>,
+    share: Option<&Path>,
     name: &str,
     strict: bool,
 ) -> Option<Result<Resolved, ThemeError>> {
     let name = canonical(name);
     let mine = own.and_then(|d| own_in(d, name));
-    let builtin_too = is_builtin(name);
+    let shipped_too = is_builtin(name) || share.is_some_and(|s| is_installed_in(s, name));
     let why = match mine {
         None => None,
         Some(Ok(t)) => {
@@ -1508,7 +1624,7 @@ pub fn resolve_in_with(
                 });
                 return Some(Ok(Resolved {
                     theme: t,
-                    over_builtin: builtin_too,
+                    over_builtin: shipped_too,
                     own_error: None,
                     notice,
                 }));
@@ -1518,7 +1634,7 @@ pub fn resolve_in_with(
                 .map(|i| i.message)
                 .collect::<Vec<_>>()
                 .join("\n");
-            if !builtin_too {
+            if !shipped_too {
                 return Some(Err(ThemeError::Read {
                     path: t
                         .source
@@ -1529,13 +1645,13 @@ pub fn resolve_in_with(
             Some(text)
         }
         Some(Err(e)) => {
-            if !builtin_too {
+            if !shipped_too {
                 return Some(Err(e));
             }
             Some(e.to_string())
         }
     };
-    builtin(name).map(|r| {
+    shipped_in(share, name).map(|r| {
         r.map(|theme| Resolved {
             theme,
             over_builtin: false,
@@ -2049,6 +2165,9 @@ mod tests {
             folders, built,
             "add each themes/<name>/ to BUILTIN and BUILTIN_PICTURES (docs/THEMES.md)"
         );
+        let mut order: Vec<String> = ROOM_ORDER.iter().map(|n| (*n).to_owned()).collect();
+        order.sort();
+        assert_eq!(order, built, "ROOM_ORDER names every built-in theme once");
         let mut stems = Vec::new();
         for (n, files) in BUILTIN_PICTURES {
             let folder = dir.join(n);
