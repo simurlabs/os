@@ -34,7 +34,7 @@ const load = (file, names) => {
     } catch (e) { ok(file + " loads: " + e, false); return null; }
     return ctx.X;
 };
-const A = load(process.argv[2], ["changed", "themeOf", "picture"]);
+const A = load(process.argv[2], ["changed", "themeOf", "picture", "themeAt"]);
 const M = load(process.argv[3], ["films", "kind"]);
 const gruvbox = "/home/s/.config/simurvan/themes/gruvbox/wallpapers/1-forest.jpg";
 const snow = "/home/s/.config/simurvan/themes/tokyo-night/wallpapers/3-snow-gate.jpg";
@@ -43,15 +43,21 @@ const soar = "/usr/share/simurvan/themes/soar/wallpapers/1-soar.jpg";
 const mine = "/home/s/Pictures/Wallpapers/dune.webp";
 if (A) {
     const kept = { theme: "gruvbox", by_hour: false, wallpaper: gruvbox, accent: "theme" };
-    const sw = A.changed(kept, { theme: "tokyo-night", by_hour: false });
+    const noon = 12 * 60, late = 23 * 60;
+    const sw = A.changed(kept, { theme: "tokyo-night", by_hour: false }, noon);
     ok("choosing another theme lets go of the picture chosen before", sw.theme === "tokyo-night" && sw.wallpaper === "");
-    ok("  ... one's own picture too: the new theme's own picture shows", A.changed(Object.assign({}, kept, { wallpaper: mine }), { theme: "tokyo-night" }).wallpaper === "");
+    ok("  ... one's own picture too: the new theme's own picture shows", A.changed(Object.assign({}, kept, { wallpaper: mine }), { theme: "tokyo-night" }, noon).wallpaper === "");
     ok("  ... the rest of the choice stays", sw.accent === "theme" && sw.by_hour === false);
     ok("  ... the choice it came from is not changed", kept.wallpaper === gruvbox && kept.theme === "gruvbox");
-    ok("the same theme again keeps the picture", A.changed(kept, { theme: "gruvbox", by_hour: false }).wallpaper === gruvbox);
-    ok("a theme and a picture chosen together keep that picture", A.changed(kept, { theme: "tokyo-night", wallpaper: snow }).wallpaper === snow);
-    ok("a change with no theme keeps the picture", A.changed(kept, { accent: "teal" }).wallpaper === gruvbox);
-    ok("a picture chosen alone is kept", A.changed(kept, { wallpaper: mine }).wallpaper === mine);
+    ok("the same theme again keeps the picture", A.changed(kept, { theme: "gruvbox", by_hour: false }, noon).wallpaper === gruvbox);
+    ok("a theme and a picture chosen together keep that picture", A.changed(kept, { theme: "tokyo-night", wallpaper: snow }, noon).wallpaper === snow);
+    ok("a change with no theme keeps the picture", A.changed(kept, { accent: "teal" }, noon).wallpaper === gruvbox);
+    // Greptile on #509: with By hour on, the theme switched from is the
+    // one showing (Night at night), as the Themes room shows while trying.
+    const byHour = { theme: "sunset", by_hour: true, day_from: "07:00", night_from: "19:00", wallpaper: mine };
+    ok("with By hour on, Night showing: choosing Sunset lets go of the picture (as tried)", A.themeAt(byHour, late) === "night" && A.changed(byHour, { theme: "sunset", by_hour: false }, late).wallpaper === "");
+    ok("  ... choosing Night, the theme showing, keeps it (as tried)", A.changed(byHour, { theme: "night", by_hour: false }, late).wallpaper === mine);
+    ok("a picture chosen alone is kept", A.changed(kept, { wallpaper: mine }, noon).wallpaper === mine);
 
     ok("a theme's picture is known by its folder, one's own or built in", A.themeOf(gruvbox) === "gruvbox" && A.themeOf(soar) === "soar");
     ok("  ... one's own picture is no theme's", A.themeOf(mine) === "" && A.themeOf("") === "" && A.themeOf("/x/themes/a/b.jpg") === "");
@@ -91,7 +97,8 @@ def ok(name, cond):
     else: failed += 1
 
 app = rd("shell/services/Appearance.qml")
-ok("Appearance.set goes through the switch rule", "const next = Logic.changed(root.choice, change);" in app)
+ok("Appearance.set goes through the switch rule, at this minute", "const next = Logic.changed(root.choice, change, root.minutesNow());" in app)
+ok("  ... the minute By hour reads too", "const now = root.minutesNow();" in app)
 ok("  ... and what it lets go of is kept too", "root.pending = Object.assign({}, root.pending, change, next.wallpaper !== root.choice.wallpaper ? { wallpaper: next.wallpaper } : {});" in app)
 ok("Appearance.picture: the picture the desktop shows, by the rule", re.search(r"readonly property string picture: Logic\.picture\(root\.wallpaper, Theme\.data\.name \|\| \"\", Theme\.wallpaper, Theme\.trying && Theme\.worn !== null && Theme\.worn\.name !== Theme\.data\.name\)", app) is not None)
 ok("the desktop shows Appearance.picture", "Appearance.picture" in rd("shell/bar/Wallpaper.qml") and "Appearance.wallpaper" not in rd("shell/bar/Wallpaper.qml"))

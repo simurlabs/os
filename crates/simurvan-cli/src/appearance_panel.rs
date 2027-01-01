@@ -564,12 +564,13 @@ pub struct Change {
     pub rounded: Option<bool>,
 }
 
-/// The choice with the change on it. Choosing another theme lets go of
-/// the picture chosen before, so the new theme's own picture (and its
-/// moving wallpaper) shows (ADR 0415); a picture chosen in the same
-/// change is kept, and the same theme again keeps the picture. The
-/// shell's `AppearanceLogic.changed` is the same rule.
-pub fn changed(mut c: Choice, ch: Change) -> Choice {
+/// The choice with the change on it, at `now` (minutes after midnight).
+/// Choosing a theme other than the one showing at `now` (By hour's, when
+/// it is on) lets go of the picture chosen before, so the new theme's own
+/// picture (and its moving wallpaper) shows (ADR 0415); a picture chosen
+/// in the same change is kept, and the theme showing chosen again keeps
+/// the picture. The shell's `AppearanceLogic.changed` is the same rule.
+pub fn changed(mut c: Choice, ch: Change, now: u32) -> Choice {
     if let Some(v) = ch.theme {
         let theme = simurvan_theme::canonical(&v).to_string();
         if theme != simurvan_theme::canonical(&c.theme) {
@@ -627,7 +628,8 @@ pub fn set(ch: Change, apply_theme: &dyn Fn(&str, &Choice) -> ExitCode) -> ExitC
     let glass_off_asked = ch.glass == Some(false);
     // A theme chosen now must be wearable; a kept one is left as it is.
     let theme_chosen = ch.theme.is_some();
-    let new = changed(old.clone(), ch);
+    let now = now_minutes();
+    let new = changed(old.clone(), ch, now);
     let checked = if theme_chosen {
         check(&new)
     } else {
@@ -659,7 +661,7 @@ pub fn set(ch: Change, apply_theme: &dyn Fn(&str, &Choice) -> ExitCode) -> ExitC
         // Now, too; without a desktop (a test, a TTY) the file is enough.
         let _ = hyprctl(&["eval", &live(&old, &new, glass_off_asked)]);
     }
-    apply_theme(theme_at(&new, now_minutes()), &new)
+    apply_theme(theme_at(&new, now), &new)
 }
 
 /// `simurvan appearance tick`: with By hour on, the theme for this minute.
@@ -678,6 +680,9 @@ mod tests {
         reason = "a test fails loudly on a broken fixture"
     )]
     use super::*;
+
+    /// Midday, a time for `changed` where By hour is off.
+    const NOON: u32 = 12 * 60;
 
     /// ADR 0405: the wallpaper changer keeps one's own pictures apart from
     /// the themes': `own_pictures` is ~/Pictures/Wallpapers, then
@@ -855,6 +860,7 @@ mod tests {
                 theme: Some("lajvard".into()),
                 ..Change::default()
             },
+            NOON,
         );
         assert_eq!(n.theme, "lapis");
         assert!(check(&n).is_ok());
@@ -872,6 +878,7 @@ mod tests {
                 theme: Some("lapis".into()),
                 ..Change::default()
             },
+            NOON,
         );
         assert!(!n.by_hour);
         assert_eq!(n.theme, "lapis");
@@ -894,31 +901,67 @@ mod tests {
             theme: Some(t.into()),
             ..Change::default()
         };
-        assert_eq!(changed(kept.clone(), theme("tokyo-night")).wallpaper, "");
+        assert_eq!(
+            changed(kept.clone(), theme("tokyo-night"), NOON).wallpaper,
+            ""
+        );
         let mine = Choice {
             wallpaper: "/home/s/Pictures/dune.webp".into(),
             ..kept.clone()
         };
-        assert_eq!(changed(mine, theme("tokyo-night")).wallpaper, "");
-        assert_eq!(changed(kept.clone(), theme("gruvbox")).wallpaper, forest);
+        assert_eq!(changed(mine, theme("tokyo-night"), NOON).wallpaper, "");
+        assert_eq!(
+            changed(kept.clone(), theme("gruvbox"), NOON).wallpaper,
+            forest
+        );
         let both = Change {
             theme: Some("tokyo-night".into()),
             wallpaper: Some(snow.into()),
             ..Change::default()
         };
-        assert_eq!(changed(kept.clone(), both).wallpaper, snow);
+        assert_eq!(changed(kept.clone(), both, NOON).wallpaper, snow);
         let accent = Change {
             accent: Some("teal".into()),
             ..Change::default()
         };
-        assert_eq!(changed(kept.clone(), accent).wallpaper, forest);
+        assert_eq!(changed(kept.clone(), accent, NOON).wallpaper, forest);
         // An earlier name of the same theme is the same theme.
         let night = Choice {
             theme: "night".into(),
             wallpaper: forest.into(),
             ..Choice::default()
         };
-        assert_eq!(changed(night, theme("shab")).wallpaper, forest);
+        assert_eq!(changed(night, theme("shab"), NOON).wallpaper, forest);
+    }
+
+    /// ADR 0415 (Greptile on #509): with By hour on, the theme a choice
+    /// is switched from is the one showing (Night at night), not the one
+    /// saved: choosing Sunset at night lets go of the picture, choosing
+    /// Night at night keeps it, as the Themes room showed while trying.
+    #[test]
+    fn with_by_hour_on_the_theme_switched_from_is_the_one_showing() {
+        let mine = "/home/s/Pictures/dune.webp";
+        let by_hour = Choice {
+            theme: "sunset".into(),
+            by_hour: true,
+            wallpaper: mine.into(),
+            ..Choice::default()
+        };
+        let theme = |t: &str| Change {
+            theme: Some(t.into()),
+            ..Change::default()
+        };
+        let night = 23 * 60;
+        assert_eq!(theme_at(&by_hour, night), "night");
+        assert_eq!(
+            changed(by_hour.clone(), theme("sunset"), night).wallpaper,
+            ""
+        );
+        assert_eq!(
+            changed(by_hour.clone(), theme("night"), night).wallpaper,
+            mine
+        );
+        assert_eq!(changed(by_hour, theme("porcelain"), NOON).wallpaper, mine);
     }
 
     #[test]
@@ -1015,6 +1058,7 @@ mod tests {
                     accent: Some(old.into()),
                     ..Change::default()
                 },
+                NOON,
             );
             assert_eq!(n.accent, new);
         }
@@ -1034,6 +1078,7 @@ mod tests {
                 edge: Some("window".into()),
                 ..Change::default()
             },
+            NOON,
         );
         assert_eq!(n.edge, "window");
         assert_eq!(n.border, 3, "the edge leaves the windows' border alone");
@@ -1055,6 +1100,7 @@ mod tests {
                 rounded: Some(true),
                 ..Change::default()
             },
+            NOON,
         );
         assert!(n.glass && n.rounded);
         assert_eq!(n.edge, "window", "the switches leave the rest alone");
@@ -1064,6 +1110,7 @@ mod tests {
                 glass: Some(false),
                 ..Change::default()
             },
+            NOON,
         );
         assert!(!back.glass && back.rounded);
     }
