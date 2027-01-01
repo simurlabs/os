@@ -24,7 +24,10 @@
 #    does, one chosen card for both; a still pointer never chooses: not
 #    when the keys turn the row or letters drop cards under it, not when
 #    the room opens under it; where the room says so (the wallpaper
-#    changer), a click keeps a card, once (ADR 0419).
+#    changer), a click keeps a card, once (ADR 0419);
+#  - pointer moves of less than a pixel add up, and the pointer moved
+#    while cards slide chooses the card under it once they are in place,
+#    never a card by where it stood before the slide (ADR 0419).
 #
 #   tests/theme_switcher_keys_test.sh
 #
@@ -653,6 +656,53 @@ Item {
             mouseDoubleClickSequence(cardOf("rose-pine"));
             compare(host.kept, ["rose-pine"], "a double click keeps it once");
             stage.keepOnClick = false;
+        }
+
+        // ADR 0419 (Greptile on #514): slow pointer moves add up. Moves of
+        // less than a pixel each (a scaled screen, a touchpad) are held
+        // against where the pointer was last counted, not the last event,
+        // so a pointer crossing onto a card by them chooses it.
+        function test_21_slow_pointer_moves_add_up() {
+            Theme.reducedMotion = true;
+            reopen("tokyo-night");
+            const row = rowItem(), c = cardOf("rose-pine");
+            const edge = c.mapToItem(row, 0, c.height / 2);
+            row.pointed(Qt.point(edge.x - 0.6, edge.y));
+            row.pointed(Qt.point(edge.x - 0.2, edge.y));
+            row.pointed(Qt.point(edge.x + 0.2, edge.y));
+            compare(chosen(), "tokyo-night", "less than a pixel in all: no move yet");
+            row.pointed(Qt.point(edge.x + 0.6, edge.y));
+            compare(chosen(), "rose-pine", "a pixel and more in all, over the card: it is chosen");
+            compare(host.tried, ["rose-pine"]);
+        }
+
+        // ADR 0419 (Greptile on #514): while cards slide, where they are
+        // drawn is not where they stand, so the pointer moved then chooses
+        // nothing; once they are in place the card under where the pointer
+        // went is chosen. The slide is made longer than the test, and the
+        // row is put in place by settle(), so nothing waits on a clock.
+        function test_22_the_pointer_during_a_slide_chooses_where_cards_land() {
+            Theme.reducedMotion = false;
+            Theme.motionSlow = 600000;
+            open("tokyo-night");
+            const row = rowItem();
+            const p = middleOf("rose-pine");
+            mouseMove(host, p.x - 4, p.y);
+            mouseMove(host, p.x, p.y);
+            compare(chosen(), "rose-pine", "moved over a card: it is chosen, and the row slides");
+            verify(row.sliding > 0, "the cards are sliding");
+            mouseMove(host, host.width / 2, host.height / 2);
+            compare(chosen(), "rose-pine", "moved toward it while it slides: no jump back to the card it left");
+            mouseMove(host, p.x + 3, p.y);
+            compare(chosen(), "rose-pine", "still sliding: nothing chosen yet");
+            row.settle();
+            compare(chosen(), "nord", "in place: the card now under where the pointer went is chosen");
+            compare(host.tried, ["rose-pine", "nord"]);
+            verify(row.sliding > 0, "and the row slides to it");
+            keyClick(Qt.Key_Right);
+            row.settle();
+            compare(chosen(), "gruvbox", "a key after: the key's card, nothing left over from the pointer");
+            compare(host.tried, ["rose-pine", "nord", "gruvbox"]);
         }
 
         function test_6_a_list_read_again_keeps_the_card_chosen() {

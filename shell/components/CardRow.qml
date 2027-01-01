@@ -19,7 +19,12 @@ import "../services/CardsLogic.js" as Cards
 // card is chosen, the one chosen card and its one ring shared by keys and
 // pointer. Only the pointer's own moves count: a card sliding under a
 // still pointer (the keys turned the row, letters were typed) or the row
-// coming on the screen under it chooses nothing.
+// coming on the screen under it chooses nothing. Moves of less than a
+// pixel add up, held against where the pointer was last counted (ADR
+// 0419). While cards slide, where a card is drawn is not where it stands
+// (the animators draw it on the render thread and set its place when they
+// land), so the pointer moved then chooses nothing at once: once every
+// card is in place, the card under where it went is chosen (ADR 0419).
 Item {
     id: row
 
@@ -53,6 +58,13 @@ Item {
     // Where the pointer was last seen over the row, in the row; null since
     // the row came on the screen (ADR 0419).
     property var pointer: null
+    // How many slides and scalings are running now (ADR 0419).
+    property int sliding: 0
+    // The pointer moved while cards slid: choose under it once they land.
+    property bool pending: false
+    // Every card being put in place at once (settle()): a slide stopped
+    // then is not yet a row in place.
+    property bool settling: false
 
     signal picked(int pos)
     signal kept(int pos)
@@ -65,14 +77,33 @@ Item {
     // The pointer seen at `p`, in the row: when it moved (CardsLogic.moved),
     // the card under it is chosen, as a key would choose it.
     function pointed(p) {
-        const was = row.pointer;
-        row.pointer = Qt.point(p.x, p.y);
-        if (!Cards.moved(was, p))
+        if (row.pointer === null) {
+            row.pointer = Qt.point(p.x, p.y);
             return;
+        }
+        if (!Cards.moved(row.pointer, p))
+            return;
+        row.pointer = Qt.point(p.x, p.y);
+        if (row.sliding > 0) {
+            row.pending = true;
+            return;
+        }
+        chooseAt(row.pointer);
+    }
+    // The card at `p` as it stands (every card in place) chosen, as a key
+    // would choose it.
+    function chooseAt(p) {
+        row.pending = false;
         const card = row.childAt(p.x, p.y);
         if (card && card.shown === true && card.pos !== row.at)
             row.picked(card.pos);
     }
+    // Every card in place after the pointer moved while they slid.
+    function landed() {
+        if (row.sliding === 0 && !row.settling && row.pending && row.pointer !== null && row.visible)
+            chooseAt(row.pointer);
+    }
+    onSlidingChanged: landed()
 
     // Turn the row to `pos` (wrapped round), the short way.
     function turnTo(pos) {
@@ -80,11 +111,13 @@ Item {
         if (n === 0)
             return;
         const to = ((pos % n) + n) % n;
+        row.pending = false;
         row.turned = Cards.step(row.at, to, n);
         row.at = to;
     }
     // Put the row on `pos` at once: on opening, or when the order changed.
     function setAt(pos) {
+        row.pending = false;
         row.turned = 0;
         row.at = Math.max(0, Math.min(pos, row.order.length - 1));
     }
@@ -92,7 +125,10 @@ Item {
     // comes on the screen.
     function settle() {
         row.turned = 0;
+        row.settling = true;
         row.settled();
+        row.settling = false;
+        row.landed();
     }
 
     // Every card on the screen drawn with a picture, before the first
@@ -106,6 +142,7 @@ Item {
     }
     onVisibleChanged: {
         row.pointer = null;
+        row.pending = false;
         if (visible) {
             drawNow();
             return;
@@ -279,12 +316,14 @@ Item {
                 target: card
                 duration: Theme.motionSlow
                 easing.type: Theme.curve
+                onRunningChanged: row.sliding += running ? 1 : -1
             }
             ScaleAnimator {
                 id: grow
                 target: card
                 duration: Theme.motionSlow
                 easing.type: Theme.curve
+                onRunningChanged: row.sliding += running ? 1 : -1
             }
             OpacityAnimator {
                 id: fade

@@ -36,10 +36,22 @@ never take the selection.
    where it was in the row, so it chooses nothing; the row forgets the
    place when it leaves the screen, so a room opened under the pointer
    only learns where it is and chooses nothing until it moves.
-3. **One light.** There is no hover light of its own: the card under the
+   The place kept is where the pointer was last counted, not the last
+   event, so moves of less than a pixel each (a scaled screen, a slow
+   touchpad) add up until they make a pixel (Greptile on #514).
+3. **Cards sliding choose by where they land.** A card slides and
+   scales by render-thread animators, which set its place only when
+   they land: while they run, where a card is drawn is not where it
+   stands, and `childAt` would read the place it left. So the row counts
+   the slides running (`sliding`); the pointer moved while any runs only
+   marks a choice owed (`pending`), and when the last one lands, or the
+   row is put in place at once (`settle`), the card under where the
+   pointer went is chosen. A key turning the row drops a choice owed:
+   the latest act wins (Greptile on #514).
+4. **One light.** There is no hover light of its own: the card under the
    pointer becomes the chosen card, with its one ring. A key then moves
    the choice on from it, and the pointer moved again takes it back.
-4. **One click sets a picture in the changer.** `PickerStage.keepOnClick`
+5. **One click sets a picture in the changer.** `PickerStage.keepOnClick`
    (set by the wallpaper changer only) makes a click keep the card: the
    picture is set and the room closes. A double click there keeps it
    once. In the Themes room a click still chooses and a double click
@@ -53,6 +65,8 @@ never take the selection.
   and `CardRow` under a real pointer: the pointer chooses and tries, a
   key moves on from it, a still pointer never chooses as the row turns,
   letters drop cards or the room opens, a click keeps where the room says
-  so) and `tests/wallpaper_changer_enter_test.sh` (the wiring).
+  so, moves of less than a pixel add up, the pointer moved while cards
+  slide chooses by where they land, never where they stood) and
+  `tests/wallpaper_changer_enter_test.sh` (the wiring).
 - Not checked here: the rooms on real hardware with a real mouse (the
   tests drive Qt's own pointer offscreen).
