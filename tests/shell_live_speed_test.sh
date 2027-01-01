@@ -13,6 +13,10 @@
 # ADR 0359: the QML errors the live run saw are a fact, not a time, so they
 # fail a pull request too (a missing Wi-Fi widget reached main that way). No
 # record of them means the run never got as far as looking: a failure.
+# ADR 0407: each room's open to first frame (the menu, the Themes room, the
+# wallpaper changer), its median and its tail, is said on every run, a pass
+# too: a line each, and one notice the test runner replays on the pull
+# request. A run that measured no room never got that far: a failure.
 set -uo pipefail
 ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 BIN=${SIMURVAN_BIN:-$ROOT/target/debug/simurvan}
@@ -20,9 +24,10 @@ BIN=${SIMURVAN_BIN:-$ROOT/target/debug/simurvan}
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 errors=$work/menu-qml-errors.txt
+rooms=$work/menu-rooms.txt
 
 slow=0
-MENU_PERF_QML_ERRORS=$errors MENU_PERF_LIVE=1 bash "$ROOT/tests/menu_perf_test.sh" "$BIN" || slow=1
+MENU_PERF_ROOMS=$rooms MENU_PERF_QML_ERRORS=$errors MENU_PERF_LIVE=1 bash "$ROOT/tests/menu_perf_test.sh" "$BIN" || slow=1
 BAR_START_LIVE=1 BAR_START_TIME_ONLY=1 bash "$ROOT/tests/bar_start_test.sh" "$BIN" || slow=1
 
 fails=0
@@ -32,6 +37,28 @@ elif [[ -s $errors ]]; then
     cat "$errors"; echo "FAIL QML errors while the menu and the panels opened"; fails=1
 else
     echo "ok   no QML errors while the menu and the panels opened"
+fi
+if [[ -s $rooms ]]; then
+    said=()
+    while read -r room n p50 p95; do
+        case $room in
+            menu) label="the menu" ;;
+            themes) label="the Themes room" ;;
+            wallpapers) label="the wallpaper changer" ;;
+            *) label=$room ;;
+        esac
+        if [[ $n =~ ^[1-9][0-9]*$ ]]; then
+            echo "speed: $label: open to first frame p50 $p50 ms, p95 $p95 ms over $n opens"
+            said+=("$label p50 $p50 ms, p95 $p95 ms ($n opens)")
+        else
+            echo "speed: $label: no frame drawn"
+            said+=("$label: no frame drawn")
+        fi
+    done <"$rooms"
+    line=$(printf '; %s' "${said[@]}")
+    echo "::notice title=Open to first frame::${line#; }"
+else
+    echo "FAIL the menu's live run measured no room"; fails=1
 fi
 if ((slow)); then
     if [[ ${GITHUB_EVENT_NAME:-} == pull_request ]]; then
