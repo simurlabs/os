@@ -72,7 +72,7 @@ section, `~/.config/simurvan/apps.lua`, e.g. `simurvan.apps.browser =
 | — | `notifications.center` | notification center (planned; its chord is chosen when it exists, `SUPER+N` is the editor) |
 | `SUPER+M` | `focus.mode` | focus mode picker |
 | `SUPER+X` | `bar.mode` | bar mode: every bar cell shows its letter; press it to run it, 1-9 a workspace, Space the menu, Esc leaves |
-| `SUPER+SHIFT+T` | `themes.room` | the Themes room: ←→ tries each theme on the whole shell, Enter keeps it, Esc puts yours back (ADR 0251) |
+| `SUPER+SHIFT+T` | `themes.room` | the Themes room: ←→ (H L) tries each theme on the whole shell, typing finds one by its name, Enter keeps it, Esc clears what was typed, then puts yours back (ADR 0251, 0404) |
 | `SUPER+SHIFT+S` | `screenshot.region` | screenshot a region |
 | `SUPER+SHIFT+R` | `screen.record` | toggle screen recording (planned) |
 

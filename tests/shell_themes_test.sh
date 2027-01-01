@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Themes room (ADR 0251), read from the files themselves:
+# The Themes room (ADR 0251, 0404), read from the files themselves:
 #  - SUPER+SHIFT+T, the menu's Themes and the menu's theme tile open it;
 #    the shell answers `themes` over IPC;
 #  - it is made once per screen and only shown, like the menu;
@@ -8,10 +8,15 @@
 #    the theme in use back;
 #  - the themes come from `simurvan theme list --json`, never a list of
 #    its own; a theme's shell colours are rendered once and kept;
+#  - the row (shell/components/CardRow.qml, PickerStage.qml) shows each
+#    theme's preview, else its wallpaper, with its palette strip, and only
+#    the chosen card's name: no header, words, key hints, accents or By
+#    hour; letters typed find a theme (CardsLogic.js, run under node);
 #  - its motion is render-thread animators only, no blur, no script on a
-#    timer; its outer corners are square;
-#  - Appearance no longer chooses the theme, the accent or By hour; it
-#    opens the room.
+#    timer; its corners are square;
+#  - Appearance chooses the accent and By hour (through Themes, never
+#    Appearance.set itself) and opens the room for the theme.
+# The keys themselves are driven in tests/theme_switcher_keys_test.sh.
 set -uo pipefail
 ROOT=${THEMES_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 
@@ -38,9 +43,10 @@ ui = n(rd("shell/services/Ui.qml"))
 menu = n(rd("shell/services/Menu.qml"))
 la = n(rd("shell/launcher/Launcher.qml"))
 room = n(rd("shell/launcher/appearance/ThemeRoom.qml"))
+stage = n(rd("shell/components/PickerStage.qml"))
+row = n(rd("shell/components/CardRow.qml"))
 svc = n(rd("shell/services/Themes.qml"))
 theme = n(rd("shell/services/Theme.qml"))
-card = n(rd("shell/components/ThemeCard.qml"))
 apv = n(rd("shell/launcher/appearance/AppearanceView.qml"))
 main = rd("crates/simurvan-cli/src/main.rs")
 try:
@@ -81,9 +87,11 @@ ok("any other surface opening closes the room",
 ok("Theme wears a theme tried on and keeps the one in use to put back",
    "property var worn: null" in theme and "function tryOn(d)" in theme and "function putBack()" in theme
    and "if (root.worn !== null) root.worn = d;" in theme)
-ok("moving along the row tries the theme on", "win.tried = Themes.list[row.currentIndex].name; Themes.tryOn(win.tried);" in room)
-ok("Enter keeps it, through simurvan appearance", "else win.keep();" in room and "Appearance.set({ theme: name, by_hour: false })" in svc and "Theme.keepWearing();" in svc)
-ok("Esc puts the theme in use back", re.search(r'Key_Escape\) \{\s*win\.leave\(\);', room) is not None and "Themes.putBack(); Ui.themesOpen = false;" in room)
+ok("moving along the row tries the theme on", "stage.go(row.at + 1);" in stage and "row.turnTo(pos); stage.tried(stage.order[row.at]);" in stage and "onTried: i => Themes.tryOn(Themes.list[i].name)" in room)
+ok("Enter keeps it, through simurvan appearance", "if (stage.order.length > 0) stage.kept(stage.order[row.at]);" in stage and "onKept: i => win.keep(i)" in room and "if (t) Themes.keep(t.name); Ui.themesOpen = false;" in room
+   and "Appearance.set({ theme: name, by_hour: false })" in svc and "Theme.keepWearing();" in svc)
+ok("Esc clears the letters typed, then puts the theme in use back", re.search(r'Key_Escape\) \{\s*if \(stage\.typed !== ""\) stage\.typed = ""; else stage\.putBack\(\);', stage) is not None
+   and "onPutBack: win.leave()" in room and "Themes.putBack(); Ui.themesOpen = false;" in room)
 ok("closed any other way, the theme in use comes back", re.search(r'\} else \{ // Closed any way but Enter.{0,80}?Themes\.putBack\(\);', room) is not None)
 # Greptile on #300: Enter on the theme in use after trying others puts
 # the theme in use back (with its chosen accent), never the tried copy.
@@ -94,17 +102,17 @@ ok("a theme still rendering counts as picked", 'readonly property bool picked: w
 # Greptile on #300: an accent chosen while a theme is tried keeps that
 # theme with the accent; By hour ends the trying first. Both show at once.
 ok("an accent chosen while trying keeps the theme tried, with it", "function chooseAccent(name, accent)" in svc and "Appearance.set({ theme: name, by_hour: false, accent: accent })" in svc
-   and "Appearance.set({ accent" not in room and room.count("Themes.chooseAccent(win.current.name") >= 3)
+   and "Appearance.set({ accent" not in apv and "Themes.chooseAccent(Appearance.choice.theme, list[i].id);" in apv)
 # Greptile on #300: with nothing tried, an accent is only an accent: By
 # hour and the theme stay as they are.
 ok("with nothing picked, an accent leaves the theme and By hour alone, and no late render follows", re.search(r'function chooseAccent\(name, accent\) \{ const picked = root\.picked; root\.wanted = ""; if \(!picked\) \{ Appearance\.set\(\{ accent: accent \}\); return; \}', svc) is not None)
-ok("with By hour on, the room opens on the theme showing", "inUse: Appearance.choice.by_hour ? Appearance.showing : Appearance.choice.theme" in room and "Themes.indexOf(win.inUse)" in room)
+ok("with By hour on, the room opens on the theme showing", "inUse: Appearance.choice.by_hour ? Appearance.showing : Appearance.choice.theme" in room and "stage.begin(win.inUse);" in room)
 ok("By hour ends the trying first", "function toggleByHour() { root.putBack(); Appearance.set({ by_hour: !Appearance.choice.by_hour });" in svc
-   and "Appearance.set({ by_hour" not in room and room.count("Themes.toggleByHour()") >= 2)
-# Greptile on #300: the list read again on a later visit keeps the card
-# the person moved to.
-ok("a list read again keeps the theme the person moved to", "property string tried: \"\"" in room and "Themes.indexOf(win.tried !== \"\" ? win.tried : win.inUse)" in room
-   and "win.tried = Themes.list[row.currentIndex].name;" in room)
+   and "Appearance.set({ by_hour" not in apv + room and "onFlipped: Themes.toggleByHour()" in apv)
+# Greptile on #300: the list read again keeps the card the person moved
+# to, by its key (ADR 0404: PickerStage).
+ok("a list read again keeps the theme the person moved to", "keyOf: t => t.name" in room and "onChosenChanged: stage.chosenKey = stage.chosen ? stage.keyOf(stage.chosen) : \"\"" in stage
+   and "if (stage.keyOf(stage.items[stage.order[p]]) === key) return p;" in stage and "pos = stage.posOf(stage.chosenKey);" in stage)
 ok("a theme is rendered for the shell once and kept", '["simurvan", "theme", "render", "quickshell", "--theme", name, "--chosen"]' in svc and "w[renderer.name] = { d: d, stamp: renderer.stamp };" in svc and "const r = root.worn[name]; if (r) { root.wear(r.d); return; }" in svc)
 # Greptile on #465 (ADR 0378): a theme tried on wears the Appearance
 # choices, settled as it will be kept, and its render is made again when
@@ -128,19 +136,41 @@ ok("the room follows the list, line by line, and restarts its watcher",
 ok("no list of themes is written in QML", not re.search(r'id: "(night|porcelain|sunset)"', room + apv + svc))
 ok("every built-in theme has a few words for the room",
    all(re.search(r'^description = "[^"]+"$', rd("themes/" + f + "/theme.toml"), re.M) for f in os.listdir(os.path.join(root, "themes"))))
-ok("a card is drawn in its theme's colours, never the shell's", "root.c.base" in card and "root.c.accent" in card and "Theme.base" not in card)
+# ADR 0404: a card is the theme's preview, else its wallpaper, and its
+# colours: a strip of base, surface, accent, turquoise, success, warning
+# and danger, from its card, never the shell's.
+ok("a card shows the theme's preview, else its wallpaper", "pictureOf: t => t.preview || t.wallpaper || \"\"" in room)
+ok("a card's strip is its theme's seven colours, never the shell's", "return [c.base, c.surface, c.accent, c.turquoise, c.success, c.warning, c.danger].filter(x => !!x);" in room
+   and "color: colours.length > 0 ? colours[0] : Theme.surface" in row and "Theme.base" not in row)
+ok("a card's picture is decoded at the card's size, off the engine's cache, only near the chosen one",
+   "sourceSize.width: row.cardWidth" in row and "cache: false" in row and "asynchronous: true" in row and "source: card.keepsPicture && path !== \"\" ? \"file://\" + path : \"\"" in row and "readonly property bool keepsPicture: pos >= 0 ? nearAt(pos) : holding && row.visible" in row)
+ok("the chosen card about half the screen, 16:10, the others smaller by distance", "const w = Math.round(Math.min(sw * 880 / 1920, sh * 550 / 1080 * 1.6));" in rd("shell/services/CardsLogic.js")
+   and "const scales = [1, 0.56, 0.44, 0.36];" in rd("shell/services/CardsLogic.js") and "Cards.cardSize(stage.width, stage.height)" in stage)
+# Saman (2027-01-01): nothing but the cards and the chosen one's name.
+ok("nothing else on the screen: no header, words, key hints, accents or By hour",
+   not re.search(r'text: "Themes"|description|Yours|In use|"Try on"|"Put back"|Toggle|accents|Appearance\.error', room + stage + row)
+   and stage.count("Label {") == 1 and row.count("Label {") == 1)
+ok("the letters typed show only while something is typed; no search field", "text: stage.typed visible: stage.typed !== \"\"" in stage and "TextInput" not in stage + row and "TextField" not in stage + row)
+ok("the veil is the theme's base, the desktop seen through it", "color: Qt.rgba(Theme.base.r, Theme.base.g, Theme.base.b, Theme.dark ? 0.6 : 0.5)" in room)
 
 # The look and the motion.
-ok("the row turns under the theme tried, which stays in the middle", "PathView {" in room and "preferredHighlightBegin: 0.5" in room and "highlightMoveDuration: 0" in room)
+parts = room + stage + row
+ok("the row turns by sliding each card: x, scale and opacity by animators",
+   "XAnimator {" in row and "ScaleAnimator {" in row and "OpacityAnimator {" in row and "Behavior on x" not in row and "Behavior on width" not in row)
 ok("motion is render-thread animators only",
-   re.search(r'\b(NumberAnimation|PropertyAnimation|SmoothedAnimation|SpringAnimation)\b', room + card) is None
+   re.search(r'\b(NumberAnimation|PropertyAnimation|SmoothedAnimation|SpringAnimation|ColorAnimation)\b', parts) is None
    and "ScaleAnimator" in room and "OpacityAnimator" in room)
-ok("no blur and no script on a timer", re.search(r'MultiEffect|FastBlur|GaussianBlur|blurEnabled|Timer \{', room + card) is None)
-ok("square outer corners", re.search(r'\bradius:', room + card) is None)
+ok("no animator runs where it cannot land: reduced motion and a hidden row set at once",
+   "const live = card.placed && row.visible && !Theme.reducedMotion;" in row and "enabled: !Theme.reducedMotion && row.visible" in row and "if (Theme.reducedMotion || !row.visible) opacity = 1;" in row
+   and "row.settle();" in stage)
+ok("no blur and no script on a timer", re.search(r'MultiEffect|FastBlur|GaussianBlur|blurEnabled|ShaderEffect|Timer \{', parts) is None)
+ok("square corners", re.search(r'\bradius:', parts) is None)
 ok("the room's words name no other system", "Themes" in room)
+ok("the room says when its first frame is on the screen (SIMURVAN_PERF only)", 'PerfProbe { name: "themes" armed: win.open }' in room)
 
-# ADR 0252: your own themes.
-ok("the room marks your own themes, with no line on how to start one (ADR 0389)", "win.current.own ? \" · Yours\"" in room and "simurvan theme new <name>" not in room)
+# ADR 0252: your own themes are in the row like any other, with no line
+# on how to start one (ADR 0389).
+ok("no line on how to start a theme in the room", "simurvan theme new <name>" not in parts)
 guide = rd("docs/THEMES.md")
 ok("docs/THEMES.md shows how to make, check and send a theme",
    "simurvan theme new" in guide and "simurvan theme check" in guide and "~/.config/simurvan/themes" in guide
@@ -162,7 +192,7 @@ ok("a render of a theme changed meanwhile is not kept, and is made again",
    and "if (Logic.again(root.list, root.wanted, root.worn, renderer.name, renderer.stale)) root.render(root.wanted);" in svc)
 
 # Appearance.
-ok("Appearance no longer chooses the theme, the accent or By hour", "component Swatch" not in apv and "Appearance.set({ by_hour" not in apv and "Appearance.set({ accent" not in apv)
+ok("Appearance chooses the accent and By hour through Themes, never the theme itself", "component AccentSwatches" in apv and "Appearance.set({ by_hour" not in apv and "Appearance.set({ accent" not in apv and "Appearance.set({ theme" not in apv)
 ok("Appearance opens the Themes room", "onClicked: Ui.themes()" in apv)
 
 print(f"shell themes: {passed[0]} passed, {len(fails)} failed")
@@ -218,4 +248,65 @@ console.log(`themes logic: ${passed} passed, ${fails} failed`);
 process.exit(fails ? 1 : 0);
 JS
 js=$?
-exit $(( py || js ))
+
+# CardsLogic.js under node (ADR 0404): which cards the letters keep, how
+# far each is round the endless row, whether it slides, where it sits.
+node - "$ROOT/shell/services/MenuText.js" "$ROOT/shell/services/CardsLogic.js" <<'JS'
+const fs = require("fs"), vm = require("vm");
+let fails = 0, passed = 0;
+const ok = (name, cond) => { console.log((cond ? "ok   " : "FAIL ") + name); if (cond) passed++; else fails++; };
+const strip = f => fs.readFileSync(f, "utf8").replace(/^\.pragma library\s*$/m, "").replace(/^\.import .*$/mg, "");
+const ctx = {};
+vm.createContext(ctx);
+let C = null;
+try {
+    vm.runInContext(strip(process.argv[2]) + "\nthis.MenuText = { fold, score };", ctx);
+    vm.runInContext(strip(process.argv[3]) + "\nthis.C = { filtered, positions, distance, step, slides, scaleAt, shadeAt, offset, cardSize, farthest };", ctx);
+    C = ctx.C;
+} catch (e) { ok("CardsLogic.js loads: " + e, false); }
+if (C) {
+    const themes = [["Tokyo Night", "tokyo-night"], ["Ros\u00e9 Pine", "rose-pine"], ["Nord", "nord"], ["Gruvbox", "gruvbox"],
+        ["Everforest", "everforest"], ["Catppuccin", "catppuccin"], ["Catppuccin Latte", "catppuccin-latte"]].map(([d, n]) => ({ display_name: d, name: n }));
+    const w = t => [t.display_name, t.name];
+    const names = o => o.map(i => themes[i].name).join(",");
+    ok("nothing typed keeps every card, in order", names(C.filtered(themes, "", w)) === themes.map(t => t.name).join(","));
+    ok("spaces alone are nothing typed", C.filtered(themes, "  ", w).length === themes.length);
+    ok("letters together keep only the names that hold them (ro: Ros\u00e9 Pine)", names(C.filtered(themes, "ro", w)) === "rose-pine");
+    ok("in any case, accents folded (ROSE: Ros\u00e9 Pine)", names(C.filtered(themes, "ROSE", w)) === "rose-pine");
+    ok("a name's start first, then a word's start (cat: Catppuccin, Catppuccin Latte)", names(C.filtered(themes, "cat", w)) === "catppuccin,catppuccin-latte");
+    ok("a word's start inside the name (latte: Catppuccin Latte)", names(C.filtered(themes, "latte", w)) === "catppuccin-latte");
+    ok("the folder's name finds it too (tokyo-n)", names(C.filtered(themes, "tokyo-n", w)) === "tokyo-night");
+    ok("letters in order only when no name holds them together (tkn: Tokyo Night)", names(C.filtered(themes, "tkn", w)) === "tokyo-night");
+    ok("letters no name has keep none", C.filtered(themes, "zzz", w).length === 0);
+    ok("a card with no names is passed over", C.filtered([{}, themes[2]], "nord", t => t.name ? [t.name] : []).join() === "1");
+    const pos = C.positions(5, [3, 1]);
+    ok("positions: where each card is in the order, -1 when dropped", pos.join() === "-1,1,-1,0,-1");
+    ok("distance: the chosen card is 0", C.distance(2, 2, 7) === 0);
+    ok("distance: after and before it, the short way round", C.distance(3, 2, 7) === 1 && C.distance(1, 2, 7) === -1 && C.distance(6, 0, 7) === -1 && C.distance(0, 6, 7) === 1);
+    ok("distance: as many on each side as fit (7: three each)", [0, 1, 2, 3, 4, 5, 6].map(p => C.distance(p, 0, 7)).join() === "0,1,2,3,-3,-2,-1");
+    ok("distance: an even row's one left over goes after", [0, 1, 2, 3].map(p => C.distance(p, 0, 4)).join() === "0,1,2,-1");
+    ok("distance: a card dropped, or no cards, is 0", C.distance(-1, 0, 4) === 0 && C.distance(0, 0, 0) === 0);
+    ok("step: the short way round", C.step(0, 6, 7) === -1 && C.step(6, 0, 7) === 1 && C.step(1, 3, 7) === 2);
+    // A turn by one: every card moves one place the other way and slides,
+    // but the one that comes round from the far end is put there at once.
+    const before = [0, 1, 2, 3, 4, 5, 6].map(p => C.distance(p, 0, 7)), after = [0, 1, 2, 3, 4, 5, 6].map(p => C.distance(p, 1, 7));
+    const slid = before.map((b, i) => C.slides(b, after[i], C.step(0, 1, 7)));
+    ok("a turn slides every card but the one that came round", slid.filter(x => !x).length === 1 && !slid[4]);
+    ok("a click two along slides them too", C.slides(2, 0, 2) && C.slides(0, -2, 2));
+    ok("letters typed (no turn) slide nothing", !C.slides(1, 0, 0) && !C.slides(0, 0, 0));
+    ok("sizes by distance: whole, 56%, 44%, 36%, and no smaller", [0, 1, -1, 2, 3, 5].map(C.scaleAt).join() === "1,0.56,0.56,0.44,0.36,0.36");
+    ok("brightness by distance: whole, dimmer, none past the farthest drawn", C.shadeAt(0) === 1 && C.shadeAt(1) < 1 && C.shadeAt(2) < C.shadeAt(1) && C.shadeAt(3) < C.shadeAt(2) && C.shadeAt(4) === 0);
+    const o1 = C.offset(1, 880, 26), o2 = C.offset(2, 880, 26);
+    ok("places: equal gaps between the cards as drawn", Math.abs((o1 - 880 * 0.56 / 2) - (880 / 2) - 26) < 1e-9 && Math.abs((o2 - 880 * 0.44 / 2) - (o1 + 880 * 0.56 / 2) - 26) < 1e-9);
+    ok("places: the same on each side", C.offset(-2, 880, 26) === -o2 && C.offset(0, 880, 26) === 0);
+    const s1 = C.cardSize(1920, 1080), s2 = C.cardSize(3840, 2160), s3 = C.cardSize(3440, 1440), s4 = C.cardSize(1280, 1024);
+    ok("the chosen card is 880 by 550 on 1920 by 1080", s1.w === 880 && s1.h === 550);
+    ok("twice that on twice the screen", s2.w === 1760 && s2.h === 1100);
+    ok("never taller than about half a wide screen", s3.h <= 1440 * 0.51 && Math.abs(s3.w / s3.h - 1.6) < 0.01);
+    ok("and about half a narrow one's width", s4.w === Math.round(1280 * 880 / 1920));
+}
+console.log(`cards logic: ${passed} passed, ${fails} failed`);
+process.exit(fails ? 1 : 0);
+JS
+cards=$?
+exit $(( py || js || cards ))

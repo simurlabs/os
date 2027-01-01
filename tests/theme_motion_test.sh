@@ -226,7 +226,7 @@ WP=$ROOT/shell/bar/Wallpaper.qml
 MQ=$ROOT/shell/services/Motion.qml
 FILM=$ROOT/shell/bar/MovingFilm.qml
 check "the wallpaper holds the moving layer" grep -q 'MovingWallpaper {' "$WP"
-check "  ... over the picture, which stays as the still" grep -q 'Image {' "$WP"
+check "  ... over the picture, which stays as the still" grep -q 'WallpaperPicture {' "$WP"
 check "frames are paced by a Timer" grep -q 'id: pacing' "$MW"
 check "  ... at the decision's fps" grep -q 'interval: Math.round(1000 / Logic.paceFps(root.decision.fps' "$MW"
 check "  ... and only while moving and seen" grep -q 'running: root.visible && root.moving' "$MW"
@@ -315,7 +315,7 @@ check "the Timer paces the intro and the loop apart" grep -q 'interval: Math.rou
 check "Motion says when the battery rules slow it" grep -q 'readonly property bool slowed: root.onBattery && root.reduceOnBattery' "$MQ"
 check "the layer only below the screen's size" grep -q 'layer.enabled: root.kind === "shader" && shaderLoader.ready && Logic.useLayer(root.drawScale)' "$MW"
 check "the moving layer says when it covers the picture" grep -q 'readonly property bool covering: root.drawn && root.opacity === 1' "$MW"
-check "  ... and the picture is not drawn under it" grep -q 'visible: win.shown && win.picture !== "" && status === Image.Ready && !moving.covering' "$WP"
+check "  ... and the picture is not drawn under it" grep -q 'visible: !moving.covering' "$WP"
 check "the still's grab is tried a bounded number of times" grep -q 'root.grabTries < Logic.STILL_TRIES' "$MW"
 # CodeRabbit on #421: the shot stays loaded through the fifth try's grab.
 check "  ... the shot stays loaded while a grab runs" grep -q '(root.grabbing || root.grabTries < Logic.STILL_TRIES)' "$MW"
@@ -635,8 +635,9 @@ check "  ... a run with no report says UNVERIFIED" bash -c 'grep -q UNVERIFIED "
 check "  ... and says rc6 busy is not render load, and how to get Render/3D" bash -c 'grep -q "not render load" "$1/out" && grep -q "intel-gpu-tools" "$1/out"' _ "$bh"
 rm -rf -- "$bh"
 # Greptile on #421: the picture comes back at once when the moving layer
-# goes (its fade is only for its first decode, not for being uncovered).
-check "the picture's fade does not follow the cover" grep -q 'opacity: win.shown && win.picture !== "" && status === Image.Ready ? 1 : 0' "$WP"
+# goes (its fade is only for a picture decoded, not for being uncovered;
+# ADR 0404: a fade while covered lands at once, never later).
+check "the picture's fade does not follow the cover" bash -c '! grep -q covering "$1" && grep -qF "onVisibleChanged: settle()" "$1" && grep -qF "return Theme.reducedMotion || !root.visible ? 0 : ms;" "$1"' _ "$ROOT/shell/bar/WallpaperPicture.qml"
 
 echo "theme motion: $PASS passed, $FAIL failed"
 ((FAIL == 0))

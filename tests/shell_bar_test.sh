@@ -237,7 +237,7 @@ ok("0231: Theme.qml reads the theme's picture", 'property string wallpaper: data
 ok("0231: the desktop's picture is the chosen one, else the theme's",
    'Appearance.wallpaper !== "" ? Appearance.wallpaper : Theme.wallpaper' in wp)
 ok("0231: the theme's colour is still the first frame", "color: shown ? Theme.base" in wp)
-ok("0231: the picture's fade follows reduced motion", "Theme.reducedMotion ? 0" in wp)
+ok("0231: the picture's fade follows reduced motion", "Theme.reducedMotion ||" in open(os.path.join(shell, "bar/WallpaperPicture.qml")).read())
 
 sys.exit(1 if fails else 0)
 PY

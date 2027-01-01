@@ -260,9 +260,10 @@ fn a_film_folder_that_cannot_be_read_is_said() {
 }
 
 /// ADR 0398 (Saman, 2026-12-31): an install never refuses a theme for what
-/// else its folder holds. Notes, a JPEG preview, a script, a link and a
-/// picture named otherwise are left out and said; the theme's own files
-/// are copied, an executable bit dropped, and nothing is ever run.
+/// else its folder holds. Notes, a GIF preview, a script, a link and a
+/// picture named otherwise are left out and said; the theme's own files,
+/// a JPEG preview among them (ADR 0404), are copied, an executable bit
+/// dropped, and nothing is ever run.
 #[test]
 fn an_install_copies_the_theme_and_leaves_out_the_rest() {
     use std::os::unix::fs::PermissionsExt as _;
@@ -276,6 +277,7 @@ fn an_install_copies_the_theme_and_leaves_out_the_rest() {
     put(src.path(), "wallpapers/moss-big.jpg", b"jpeg");
     put(src.path(), "NOTES.md", b"my notes");
     put(src.path(), "preview.jpg", b"jpeg");
+    put(src.path(), "preview.gif", b"gif");
     put(src.path(), "tools/make.sh", b"#!/bin/sh\necho hi\n");
     put(src.path(), "README.md", b"words");
     std::os::unix::fs::symlink("/etc/passwd", src.path().join("LICENSE")).unwrap();
@@ -293,6 +295,7 @@ fn an_install_copies_the_theme_and_leaves_out_the_rest() {
         l.files,
         [
             PathBuf::from("README.md"),
+            PathBuf::from("preview.jpg"),
             PathBuf::from("theme.toml"),
             PathBuf::from("wallpapers/1-moss.jpg"),
         ]
@@ -300,7 +303,7 @@ fn an_install_copies_the_theme_and_leaves_out_the_rest() {
     let said = l.left_out.join("\n");
     for f in [
         "NOTES.md",
-        "preview.jpg",
+        "preview.gif",
         "tools/make.sh",
         "LICENSE",
         "wallpapers/moss-big.jpg",
@@ -320,4 +323,8 @@ fn an_install_copies_the_theme_and_leaves_out_the_rest() {
     let t = simurvan_theme::Theme::from_folder(&dest).unwrap();
     assert_eq!(t.name, "moss");
     assert_eq!(t.pictures.len(), 1);
+    assert_eq!(
+        t.preview,
+        Some(dest.join("preview.jpg").display().to_string())
+    );
 }

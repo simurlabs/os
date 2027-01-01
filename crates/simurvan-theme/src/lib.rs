@@ -303,7 +303,8 @@ pub struct Theme {
     /// folder's `wallpapers/` in order.
     #[serde(skip)]
     pub pictures: Vec<String>,
-    /// The folder's `preview.png`, a full path, when it has one.
+    /// The folder's preview (`preview.png`, `.jpg`, `.jpeg` or `.webp`,
+    /// ADR 0404), a full path, when it has one.
     #[serde(skip)]
     pub preview: Option<String>,
     /// Files from the folder's `override/` (ADR 0283), each the whole
@@ -1268,11 +1269,47 @@ pub fn passed_over(folder: &Path) -> Vec<String> {
     out
 }
 
+/// The endings a theme's preview may have (ADR 0404), in the order one is
+/// taken when a folder holds several.
+pub const PREVIEW_ENDINGS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
+
+/// Whether `name` is a preview's file name: `preview.<ending>` with an
+/// ending from [`PREVIEW_ENDINGS`], in any case (ADR 0404). The rank of
+/// its ending, PNG first, when it is.
+#[must_use]
+pub fn preview_rank(name: &str) -> Option<usize> {
+    let (stem, ending) = name.rsplit_once('.')?;
+    if !stem.eq_ignore_ascii_case("preview") {
+        return None;
+    }
+    PREVIEW_ENDINGS
+        .iter()
+        .position(|e| ending.eq_ignore_ascii_case(e))
+}
+
+/// The preview in a theme `folder` (ADR 0404): the file (never a link or
+/// a folder) named `preview.png`, `.jpg`, `.jpeg` or `.webp` in any case,
+/// PNG first when there are several, then by name, so the same folder
+/// always gives the same picture.
+#[must_use]
+pub fn preview_in(folder: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(folder)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .filter_map(|e| {
+            let name = e.file_name().into_string().ok()?;
+            Some((preview_rank(&name)?, name))
+        })
+        .min()
+        .map(|(_, name)| folder.join(name))
+}
+
 impl Theme {
     /// A theme folder (ADR 0283): `theme.toml` (ADR 0381), else
-    /// `theme.json`, else `colors.toml`; its pictures, its `preview.png`
-    /// and its `override/`. The folder's name is the theme's, whatever
-    /// `name` its file says (ADR 0398).
+    /// `theme.json`, else `colors.toml`; its pictures, its preview
+    /// ([`preview_in`]) and its `override/`. The folder's name is the
+    /// theme's, whatever `name` its file says (ADR 0398).
     ///
     /// # Errors
     /// The folder cannot be read, or anything in it is not as it must be.
@@ -1346,10 +1383,7 @@ impl Theme {
             t.pictures.insert(0, first);
         }
 
-        let preview = folder.join("preview.png");
-        if std::fs::symlink_metadata(&preview).is_ok_and(|m| m.is_file()) {
-            t.preview = Some(preview.display().to_string());
-        }
+        t.preview = preview_in(folder).map(|p| p.display().to_string());
         t.overrides = read_overrides(folder)?;
         t.dir = Some(PathBuf::from(shown));
         t.source = Some(file);
@@ -1722,6 +1756,55 @@ mod tests {
         // ADR 0398: a folder's name is its theme's, whatever its file says.
         assert_eq!(own_in(&dir, "misnamed").unwrap().unwrap().name, "misnamed");
         assert!(own_in(&dir, "empty").is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// ADR 0404: a theme's picture in the switcher is its `preview` when it
+    /// has one: `preview.png`, `.jpg`, `.jpeg` or `.webp`, in any case,
+    /// PNG first when there are several; a link or a folder of that name,
+    /// or any other ending, is none.
+    #[test]
+    fn a_preview_is_png_jpeg_or_webp_in_any_case_png_first() {
+        let src = BUILTIN.iter().find(|(n, _)| *n == "night").unwrap().1;
+        let cases: [(&[&str], Option<&str>); 7] = [
+            (&["preview.png"], Some("preview.png")),
+            (&["Preview.JPG"], Some("Preview.JPG")),
+            (&["PREVIEW.jpeg"], Some("PREVIEW.jpeg")),
+            (&["preview.webp"], Some("preview.webp")),
+            (
+                &["preview.webp", "preview.jpg", "Preview.png"],
+                Some("Preview.png"),
+            ),
+            (&["preview.webp", "preview.JPEG"], Some("preview.JPEG")),
+            (&["preview.gif", "preview.png.txt", "my-preview.png"], None),
+        ];
+        for (files, want) in cases {
+            let mut all = vec![("forest/colors.toml".to_owned(), renamed(src, "forest"))];
+            all.extend(
+                files
+                    .iter()
+                    .map(|f| (format!("forest/{f}"), "img".to_owned())),
+            );
+            let refs: Vec<(&str, &str)> =
+                all.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+            let dir = own_dir_with(&refs);
+            let t = own_in(&dir, "forest").unwrap().unwrap();
+            assert_eq!(
+                t.preview,
+                want.map(|w| dir.join("forest").join(w).display().to_string()),
+                "{files:?}"
+            );
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        // A folder, or a link, named like a preview is none.
+        let dir = own_dir_with(&[
+            ("forest/colors.toml", &renamed(src, "forest")),
+            ("forest/preview.png/x", "x"),
+            ("elsewhere.png", "img"),
+        ]);
+        std::os::unix::fs::symlink(dir.join("elsewhere.png"), dir.join("forest/preview.jpg"))
+            .unwrap();
+        assert_eq!(own_in(&dir, "forest").unwrap().unwrap().preview, None);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

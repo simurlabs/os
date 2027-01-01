@@ -45,6 +45,15 @@ unless it says otherwise, and each adds to what is there.
 | `[background]` | what is behind the windows | the folder's first picture, else the base colour |
 | `[motion]` | how fast a moving background moves | 15 frames a second at half size |
 
+Beside `theme.toml`, a theme's folder may hold its preview (ADR 0404):
+`preview.png`, `preview.jpg`, `preview.jpeg` or `preview.webp`, the name
+in any case, PNG first when there are several. It is the picture on the
+theme's card in the Themes room; without one the card shows the theme's
+own picture. `simurvan theme list --json` gives it as `preview`, a full
+path or `null`, and each theme's card carries the colours of its palette
+strip (`colors`: `base`, `surface`, `raised`, `border`, `text`, `muted`,
+`accent`, `turquoise`, `success`, `warning`, `danger`).
+
 Plain words are letters and digits of any script, spaces and
 `- , . ( ) ! ?`. Any other key is an error, so a typo never quietly does
 nothing. Every error names its key, such as
