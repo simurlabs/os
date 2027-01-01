@@ -357,7 +357,9 @@ type Above = (i32, Vec<u8>);
 /// (ADR 0418), so it is followed whatever happens to it; and system.toml
 /// (Greptile on #484: its `theme.strict` decides which themes the room
 /// offers). Once that part is made, the next round watches the part after
-/// it, down to `path`. Its watch and the name that counts there, or none
+/// it, down to `path`. The folder itself removed or moved away counts too
+/// (Greptile on #512): the next round watches the one put in its place,
+/// never the one moved away. Its watch and the name that counts there, or none
 /// when no folder above it can be watched. One folder watched for two
 /// names is one watch, so its flags are added to.
 fn watch_above(fd: &rustix::fd::OwnedFd, path: &Path) -> Result<Option<Above>, rustix::io::Errno> {
@@ -368,6 +370,8 @@ fn watch_above(fd: &rustix::fd::OwnedFd, path: &Path) -> Result<Option<Above>, r
         | WatchFlags::MOVED_TO
         | WatchFlags::CLOSE_WRITE
         | WatchFlags::ATTRIB
+        | WatchFlags::DELETE_SELF
+        | WatchFlags::MOVE_SELF
         | WatchFlags::ONLYDIR
         | WatchFlags::MASK_ADD;
     let mut below = path;
@@ -505,8 +509,9 @@ pub(crate) fn watch() -> ExitCode {
         }
         // Sleep until something in the themes changes, then take every
         // change already queued before the list is made again. In the
-        // folders above, only the themes folders' own comings and goings
-        // and system.toml's count (not other settings written beside).
+        // folders above, only the themes folders' own comings and goings,
+        // system.toml's, and the folder above itself going count (not
+        // other settings written beside).
         let mut changed = false;
         while !changed {
             match wake(&fd, shell.as_ref(), parent) {
@@ -525,7 +530,10 @@ pub(crate) fn watch() -> ExitCode {
                         let counts = above
                             .iter()
                             .any(|(w, n)| *w == wd && name == Some(n.as_slice()));
-                        changed |= !is_above || counts;
+                        let gone = ev.events().intersects(
+                            inotify::ReadFlags::DELETE_SELF | inotify::ReadFlags::MOVE_SELF,
+                        );
+                        changed |= !is_above || counts || gone;
                     }
                     Err(rustix::io::Errno::INTR) => continue,
                     Err(e) => return fail(format!("watching {}: {e}", dir.display())),

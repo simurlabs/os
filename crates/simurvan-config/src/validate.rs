@@ -65,17 +65,26 @@ pub enum OwnThemes<'a> {
 }
 
 impl OwnThemes<'_> {
-    fn has(self, name: &str) -> bool {
+    /// Whether `name` is a theme `roots` can wear besides a built-in one.
+    /// With the reader's own rights: one that reads, of one's own or
+    /// installed ([`simurvan_theme::Roots::resolve`], ADR 0418), so an
+    /// installed theme that does not read is no theme (Greptile on #512).
+    /// For another account: an installed theme's folder is there, and
+    /// nothing of it read, as for the owner's own.
+    fn has(self, roots: &simurvan_theme::Roots, name: &str) -> bool {
         match self {
-            Self::Reader => matches!(simurvan_theme::find(name), Some(Ok(_))),
+            Self::Reader => matches!(roots.resolve(name, false), Some(Ok(_))),
             Self::Beside(config) => {
-                Self::Reader.has(name)
+                Self::Reader.has(roots, name)
                     || config.parent().is_some_and(|d| {
                         matches!(simurvan_theme::own_in(&d.join("themes"), name), Some(Ok(_)))
                     })
             }
             Self::OwnedBy(config, uid) => {
                 use std::os::unix::fs::MetadataExt as _;
+                if simurvan_theme::is_installed_in(&roots.share, name) {
+                    return true;
+                }
                 simurvan_theme::own_name_ok(name)
                     && config.parent().is_some_and(|d| {
                         let dir = d.join("themes");
@@ -133,7 +142,7 @@ impl SystemConfig {
         }
 
         self.validate_system(&mut out);
-        self.validate_appearance(&mut out, own);
+        self.validate_appearance(&mut out, own, &simurvan_theme::Roots::here());
         self.validate_keybindings(&mut out);
         self.validate_apps(&mut out);
         validate_update(&self.update, &mut out);
@@ -181,7 +190,12 @@ impl SystemConfig {
         }
     }
 
-    fn validate_appearance(&self, out: &mut Vec<Diagnostic>, own: OwnThemes<'_>) {
+    fn validate_appearance(
+        &self,
+        out: &mut Vec<Diagnostic>,
+        own: OwnThemes<'_>,
+        roots: &simurvan_theme::Roots,
+    ) {
         let a = &self.appearance;
         if !(6..=32).contains(&a.font_size) {
             out.push(Diagnostic::error(
@@ -198,9 +212,9 @@ impl SystemConfig {
         // The theme setup-user renders (ADR 0064): a typo must not quietly
         // become the default theme.
         let theme = simurvan_theme::canonical(&a.theme);
-        // An installed theme counts too (ADR 0418), and one of the
-        // person's own (ADR 0252).
-        if !simurvan_theme::Roots::here().ships(theme) && !own.has(theme) {
+        // One of the person's own (ADR 0252) or an installed one (ADR
+        // 0418) counts too.
+        if !simurvan_theme::is_builtin(theme) && !own.has(roots, theme) {
             let names: Vec<&str> = simurvan_theme::BUILTIN.iter().map(|(n, _)| *n).collect();
             out.push(Diagnostic::error(
                 "appearance.theme",
@@ -578,6 +592,53 @@ fn normalize_chord(chord: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ADR 0418, Greptile on #512: an installed theme is a valid
+    /// `appearance.theme` when it reads; one whose file does not read is
+    /// an error with the reader's own rights, as it is left out of the
+    /// list and cannot be worn. Read for another account, an installed
+    /// theme counts when its folder is there, nothing of it read, as for
+    /// the owner's own themes.
+    #[test]
+    #[allow(clippy::expect_used)]
+    fn an_installed_theme_counts_only_when_it_reads() {
+        use std::os::unix::fs::MetadataExt as _;
+        let dir = tempfile::tempdir().expect("tmp");
+        let roots = simurvan_theme::Roots {
+            own: Some(dir.path().join("own")),
+            share: dir.path().join("share"),
+        };
+        let glade = roots.share.join("glade");
+        std::fs::create_dir_all(&glade).expect("dir");
+        std::fs::write(
+            glade.join("theme.toml"),
+            "name = \"glade\"\n[seed]\nbase = \"#2D353B\"\ntext = \"#EBDEC1\"\naccent = \"#A7C080\"\nmode = \"dark\"\n",
+        )
+        .expect("write");
+        std::fs::create_dir_all(roots.share.join("broken")).expect("dir");
+        std::fs::write(roots.share.join("broken/theme.toml"), "name =\n").expect("write");
+        let path = dir.path().join("system.toml");
+        std::fs::write(&path, "").expect("write");
+        let uid = std::fs::metadata(&path).expect("meta").uid();
+        let theme_errors = |theme: &str, own: OwnThemes<'_>| {
+            let c = SystemConfig::from_toml_str(&format!(
+                "schema_version = 1\n[appearance]\ntheme = \"{theme}\"\n"
+            ))
+            .expect("parse");
+            let mut out = Vec::new();
+            c.validate_appearance(&mut out, own, &roots);
+            out.iter().filter(|d| d.field == "appearance.theme").count()
+        };
+        for own in [OwnThemes::Reader, OwnThemes::Beside(&path)] {
+            assert_eq!(theme_errors("glade", own), 0, "{own:?}");
+            assert_eq!(theme_errors("broken", own), 1, "{own:?}");
+            assert_eq!(theme_errors("gone", own), 1, "{own:?}");
+        }
+        let owned = OwnThemes::OwnedBy(&path, uid);
+        assert_eq!(theme_errors("glade", owned), 0);
+        assert_eq!(theme_errors("broken", owned), 0);
+        assert_eq!(theme_errors("gone", owned), 1);
+    }
 
     fn not_applied_fields(c: &SystemConfig) -> Vec<String> {
         c.validate()
