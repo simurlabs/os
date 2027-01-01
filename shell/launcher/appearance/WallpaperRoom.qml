@@ -79,7 +79,7 @@ PanelWindow {
         if (open) {
             Themes.load();
             Appearance.refresh();
-            stage.begin(Cards.startAt(stage.items, win.inUse));
+            stage.begin(win.inUse);
             if (Theme.reducedMotion) {
                 stage.opacity = 1;
                 veil.opacity = 1;

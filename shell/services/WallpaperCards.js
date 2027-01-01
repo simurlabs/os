@@ -53,14 +53,6 @@ function words(card) {
     return [card.name, card.group, fileOf(card.path)];
 }
 
-// The card the room opens on: the picture in use, else the first.
-function startAt(list, inUse) {
-    for (let i = 0; i < list.length; i++)
-        if (list[i].path === inUse)
-            return i;
-    return 0;
-}
-
 // What Enter keeps as the Appearance wallpaper: the theme's own picture
 // is kept as none (it follows the theme from then on); any other picture
 // is pinned by its path.
