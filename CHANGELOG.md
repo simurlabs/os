@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Fixed (a theme whose colours read passes everywhere; ADR 0417)
+- A theme of your own no longer fails in the editor because of the colour behind a deleted line or a search match: that background now fades until the words on it read, so a palette whose colours read on its background, like Tokyo Night's, passes `simurvan theme check` and brings no "Theme lifted to read" notification. A theme whose own colours do not read is now said once, not again on every theme switch.
+
 ### Fixed (a chosen picture is never covered; ADR 0414)
 - A wallpaper chosen in the wallpaper changer or on the Appearance page now shows at once, instead of staying hidden under the theme's moving wallpaper; the theme's film or shader plays over the theme's own picture only.
 

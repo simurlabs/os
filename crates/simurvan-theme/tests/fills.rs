@@ -1,13 +1,15 @@
 //! ADR 0417: a fill drawn from a colour under words (a deleted line in
 //! the editor's diff, a search match, a diagnostic's message, the shell's
 //! danger and turquoise tiles) never makes words that read on the buffer
-//! fail. Saman's Tokyo Night was told "DiffDelete is 4.0:1 in Neovim,
+//! fail. Saman's Tokyo Night was told "`DiffDelete` is 4.0:1 in Neovim,
 //! needs 4.5:1" although its red reads at 5.8:1 on its buffer: the fill
 //! under it was 22 % of that red, whatever the red.
 
 #![allow(clippy::expect_used, clippy::panic, clippy::unwrap_used)]
 
-use simurvan_theme::{BUILTIN, MIN_TEXT_CONTRAST, Rgb, Theme, builtin, drawn_contrast, nvim, render};
+use simurvan_theme::{
+    BUILTIN, MIN_TEXT_CONTRAST, Rgb, Theme, builtin, drawn_contrast, nvim, render,
+};
 
 /// A theme of one's own with Tokyo Night's own palette: every colour
 /// reads on its buffer; only the fills drawn from them did not.
@@ -81,8 +83,16 @@ fn a_fill_never_makes_words_that_read_on_the_buffer_fail() {
                     ("DiffChange", p.fg, p.diff_change),
                     ("DiffText", p.fg, p.diff_text),
                     ("Search", p.fg, p.search),
-                    ("shell danger tile", t.colors.danger, render::soft(&t, t.colors.danger)),
-                    ("text on the danger tile", t.colors.text, render::soft(&t, t.colors.danger)),
+                    (
+                        "shell danger tile",
+                        t.colors.danger,
+                        render::soft(&t, t.colors.danger),
+                    ),
+                    (
+                        "text on the danger tile",
+                        t.colors.text,
+                        render::soft(&t, t.colors.danger),
+                    ),
                 ] {
                     if drawn_contrast(&t, words, p.bg) < MIN_TEXT_CONTRAST {
                         continue;

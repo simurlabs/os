@@ -322,13 +322,59 @@ pub fn on_accent(t: &Theme) -> crate::Rgb {
     }
 }
 
-/// Soft (tinted) backgrounds for status colors, opaque.
+/// How much of a colour a soft fill takes over the surface, in hundredths.
+fn soft_share(t: &Theme) -> u8 {
+    match t.variant {
+        Variant::Light => 14,
+        Variant::Dark => 22,
+    }
+}
+
+/// A fill of `hue` under `words` (ADR 0417): `hue` over the surface at
+/// `share` hundredths, fainter two hundredths at a time until every one of
+/// `words` reads on it as drawn. With none of `hue` left it is the surface
+/// itself, so words that read on the surface read on their fill: a fill
+/// never makes them fail. A fill whose words read is drawn as it always
+/// was.
+pub fn fill(t: &Theme, hue: crate::Rgb, words: &[crate::Rgb], share: u8) -> crate::Rgb {
+    let mut share = share.min(100);
+    loop {
+        let bg = mix(hue, t.colors.surface, f64::from(share) / 100.0);
+        let reads = words
+            .iter()
+            .all(|w| crate::drawn_contrast(t, *w, bg) >= crate::MIN_TEXT_CONTRAST);
+        if reads || share == 0 {
+            return bg;
+        }
+        share = share.saturating_sub(2);
+    }
+}
+
+/// The soft fill of a status colour, under words in that colour and in
+/// the theme's text (the shell's danger and turquoise tiles, a deleted
+/// line in the editor, a diagnostic's message): 22 % of it (14 % on a light theme) where those
+/// read, fainter where they would not ([`fill`]).
 pub fn soft(t: &Theme, color: crate::Rgb) -> crate::Rgb {
-    let alpha = match t.variant {
-        Variant::Light => 0.14,
-        Variant::Dark => 0.22,
+    fill(t, color, &[color, t.colors.text], soft_share(t))
+}
+
+/// The soft fill of `color` under the theme's text alone (an added or
+/// changed line in a diff, a finished download, Zed's status fills): 22 %
+/// of it (14 % on a light theme) where the text reads, fainter where it
+/// would not ([`fill`]).
+pub fn soft_under_text(t: &Theme, color: crate::Rgb) -> crate::Rgb {
+    fill(t, color, &[t.colors.text], soft_share(t))
+}
+
+/// The strong fill of `hue` under the theme's text (a search match, the
+/// changed words in a diff line): 34 % of it (26 % on a light theme)
+/// where the text reads, fainter where it would not ([`fill`]).
+pub fn strong(t: &Theme, hue: crate::Rgb) -> crate::Rgb {
+    let share = match t.variant {
+        Variant::Light => 26,
+        Variant::Dark => 34,
     };
-    mix(color, t.colors.surface, alpha)
+    fill(t, hue, &[t.colors.text], share)
 }
 
 /// `text` as a JSON string literal: a theme name with a quote or a
