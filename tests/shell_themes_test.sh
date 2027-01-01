@@ -143,7 +143,7 @@ ok("a card shows the theme's preview, else its wallpaper", "pictureOf: t => t.pr
 ok("a card's strip is its theme's seven colours, never the shell's", "return [c.base, c.surface, c.accent, c.turquoise, c.success, c.warning, c.danger].filter(x => !!x);" in room
    and "color: colours.length > 0 ? colours[0] : Theme.surface" in row and "Theme.base" not in row)
 ok("a card's picture is decoded at the card's size, off the engine's cache, only near the chosen one",
-   "sourceSize.width: row.cardWidth" in row and "cache: false" in row and "asynchronous: true" in row and "source: card.keepsPicture && path !== \"\" ? \"file://\" + path : \"\"" in row and "readonly property bool keepsPicture: pos >= 0 ? nearAt(pos) : holding && row.visible" in row)
+   "sourceSize.width: row.cardWidth" in row and "cache: false" in row and "asynchronous: true" in row and "source: card.keepsPicture && path !== \"\" ? \"file://\" + path : \"\"" in row and "readonly property bool keepsPicture: row.visible && (pos >= 0 ? nearAt(pos) : holding)" in row)
 ok("the chosen card about half the screen, 16:10, the others smaller by distance", "const w = Math.round(Math.min(sw * 880 / 1920, sh * 550 / 1080 * 1.6));" in rd("shell/services/CardsLogic.js")
    and "const scales = [1, 0.56, 0.44, 0.36];" in rd("shell/services/CardsLogic.js") and "Cards.cardSize(stage.width, stage.height)" in stage)
 # Saman (2027-01-01): nothing but the cards and the chosen one's name.

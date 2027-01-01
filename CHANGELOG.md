@@ -8,6 +8,9 @@ versioning: [SemVer](https://semver.org).
 ### Added (boot time in every ISO run's speed summary; ADR 0411)
 - Every ISO test run now says how long its first boot took from the kernel to the login screen's service, so a slower boot shows on the change that causes it.
 
+### Fixed (a closed room holds no picture; ADR 0410)
+- The Themes room and the wallpaper changer let their pictures go when they close, instead of holding them for the rest of the session.
+
 ### Added (a budget for the shell's memory at idle; ADR 0409)
 - Every ISO test run now measures how much memory the desktop's shell holds once it has settled, and its speed summary fails when that grows past 600 MB, so a change that makes the shell heavier is caught before it ships.
 
