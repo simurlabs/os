@@ -47,7 +47,11 @@ themes folders, but every list still started from the compiled-in names.
    `Roots::ships()` says whether the system ships it. The room's list,
    `theme list`, `theme check`, the Appearance page's pictures and
    `config check` all read it; nothing else lists themes. The shell keeps
-   no list of its own: it follows `theme list --json --watch`.
+   no list of its own: it follows `theme list --json --watch`. `config
+   check` takes an installed theme, as one of one's own, only when it
+   reads; reading another account's file (root under `sudo`) it takes one
+   whose folder is there, nothing of it read, as for that account's own.
+   `theme remove` says the installed theme of its name is back.
 2. **An installed theme** is a theme folder in the installed themes'
    folder whose name a theme may have and is no built-in's (the built-in
    themes' own folders are there too and stay the built-in ones):
@@ -67,7 +71,8 @@ themes folders, but every list still started from the compiled-in names.
    the nearest folder above it that is there, for the next part of the
    way down: a root removed and made again, moved, or not made yet (the
    installed themes' folder before the first package makes it) is
-   followed, each part as it is made. A theme added, installed, updated,
+   followed, each part as it is made; that folder above removed or moved
+   away and another put in its place, the new one is watched. A theme added, installed, updated,
    renamed or removed is in the list, or gone, at once, with no restart.
    At idle it sleeps in the kernel: no timer, no polling.
 6. **A theme that does not read never vanishes in silence, and never
@@ -81,7 +86,10 @@ themes folders, but every list still started from the compiled-in names.
    holds every installed theme that reads),
    `every_installed_theme_is_in_the_list_and_can_be_worn` (the CLI end to
    end), `a_theme_a_package_installs_is_in_the_list_at_once` (the watcher,
-   its folder made after it started), `tests/installed.rs` (the lookup).
+   its folder made after it started),
+   `a_theme_one_builds_and_drops_in_is_in_the_list_at_once` (a folder of
+   one's own made then filled, moved in, or dropped after
+   ~/.config/simurvan/ is made again), `tests/installed.rs` (the lookup).
 
 ## Consequences
 
