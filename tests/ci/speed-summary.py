@@ -10,6 +10,7 @@ budget (below); any other failure is the summary's own.
                    [--timings TIMINGS.tsv] [--iso-bytes N]
                    [--compression NAME] [--installed-seconds N]
                    [--login-shell-ms N] [--shell-idle-mb N]
+                   [--kernel-to-graphical-ms N]
                    [--steps STEPS.tsv] [--now ISO8601]
 
 JOBS.json   GET /repos/O/R/actions/runs/ID/jobs (this run)
@@ -26,6 +27,9 @@ N (login)   milliseconds from the login to the shell's layers on boot 1
 N (idle)    the shell's resident memory in MB on boot 1, the desktop
             complete and 10 s drawn (iso-guest.sh, E2E-TIME
             shell-idle-rss-mb; ADR 0409)
+N (boot)    milliseconds from the kernel's start to graphical.target on
+            boot 1, systemd's own stamp (iso-guest.sh, E2E-TIME
+            kernel-to-graphical-ms; ADR 0411): said, no budget yet
 """
 
 import argparse
@@ -202,7 +206,7 @@ def cpu_line(cpu):
     return f"Runner CPU class: **{cls}**" + (f" ({', '.join(extra)})" if extra else "") + "."
 
 
-def timings_part(path, installed, login_ms="", idle_mb=""):
+def timings_part(path, installed, login_ms="", idle_mb="", graphical_ms=""):
     rows, chains, cpu = [], {"canary": 0, "kernel": 0}, None
     with open(path) as f:
         for line in f:
@@ -233,6 +237,9 @@ def timings_part(path, installed, login_ms="", idle_mb=""):
     if str(idle_mb).isdigit():
         out.append(f"The shell's resident memory at idle on boot 1: {int(idle_mb)} MB "
                    "(VmRSS, the desktop complete and 10 s drawn).")
+    if str(graphical_ms).isdigit():
+        out.append(f"Boot 1, the kernel to graphical.target: {int(graphical_ms)} ms "
+                   "(systemd's own stamp, initrd included; said, no budget yet, ADR 0411).")
     return out
 
 
@@ -292,6 +299,7 @@ def main(argv=None):
     p.add_argument("--installed-seconds", default="")
     p.add_argument("--login-shell-ms", default="")
     p.add_argument("--shell-idle-mb", default="")
+    p.add_argument("--kernel-to-graphical-ms", default="")
     p.add_argument("--steps")
     p.add_argument("--now")
     a = p.parse_args(argv)
@@ -308,7 +316,8 @@ def main(argv=None):
     over = []
     if a.timings:
         try:
-            part = timings_part(a.timings, a.installed_seconds, a.login_shell_ms, a.shell_idle_mb)
+            part = timings_part(a.timings, a.installed_seconds, a.login_shell_ms, a.shell_idle_mb,
+                                a.kernel_to_graphical_ms)
         except OSError:
             part = ["The install job left no timings."]
         else:
