@@ -20,6 +20,12 @@
 #   5. powers the machine off (the runner's QEMU has -no-reboot).
 #
 # Keys (ms; "-" when the line or the unit is not there on this system):
+#   k_initrd       kernel start -> the initramfs' systemd started (the
+#                  kernel's own start, unpacking the boot image among it;
+#                  ADR 0408)
+#   k_root         kernel start -> the installed system's systemd started
+#                  (the initramfs done)
+#   initramfs_kb   the boot image's size (KB, /boot/initramfs-linux.img)
 #   k_users        kernel start -> systemd-user-sessions active
 #   users_to_quit  systemd-user-sessions active -> plymouth-quit started
 #                  (what waits between them on the way to the login screen)
@@ -88,6 +94,11 @@ jline() {
 ms() { [[ -n ${1:-} && ${1:-0} != 0 ]] && echo $(($1 / 1000)) || echo -; }
 diff_ms() { [[ -n ${1:-} && -n ${2:-} && ${1:-0} != 0 && ${2:-0} != 0 ]] && echo $((($2 - $1) / 1000)) || echo -; }
 
+initrd=$(systemctl show -P InitRDTimestampMonotonic 2>/dev/null)
+root=$(systemctl show -P UserspaceTimestampMonotonic 2>/dev/null)
+image_b=$(stat -c %s /boot/initramfs-linux.img 2>/dev/null)
+image_kb=-
+[[ $image_b =~ ^[0-9]+$ ]] && image_kb=$((image_b / 1024))
 users=$(prop systemd-user-sessions.service ActiveEnterTimestampMonotonic)
 quit_start=$(prop plymouth-quit.service InactiveExitTimestampMonotonic)
 quit_done=$(prop plymouth-quit.service InactiveEnterTimestampMonotonic)
@@ -113,7 +124,7 @@ hyprland=$(jline simurvan-session 'Welcome to Hyprland' | cut -f1)
 watch=$(jline simurvan-shell-watch 'the shell is on the screen' | cut -f1)
 
 field() { sed -n "s/.*[ ]$1=\([^ ]*\).*/\1/p" <<<" $line"; }
-out="boot=$n k_users=$(ms "$users") users_to_quit=$(diff_ms "$users" "$quit_start") k_quit=$(ms "$quit_done")"
+out="boot=$n k_initrd=$(ms "$initrd") k_root=$(ms "$root") initramfs_kb=$image_kb k_users=$(ms "$users") users_to_quit=$(diff_ms "$users" "$quit_start") k_quit=$(ms "$quit_done")"
 out+=" k_greetd=$(ms "$greetd") k_greeter=$(ms "$greeter")"
 out+=" e_session=$(diff_ms "$enter" "$session") e_manager=$(diff_ms "$enter" "$manager") e_hyprland=$(diff_ms "$enter" "$hyprland")"
 first=$(field first)
