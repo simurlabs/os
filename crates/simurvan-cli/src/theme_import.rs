@@ -23,7 +23,7 @@ use sha2::{Digest, Sha256};
 use simurvan_theme::import::catalog::{self, Catalog, Entry, Sort};
 use simurvan_theme::import::plan::{self, Kind};
 use simurvan_theme::import::{
-    self, Contrast, ORIGIN_DIR, ORIGIN_FILE, Origin, REPORT_FILE, palette, source,
+    self, Contrast, ORIGIN_DIR, ORIGIN_FILE, Origin, REPORT_FILE, brand, palette, source,
 };
 use simurvan_theme::{Roots, Variant};
 use std::collections::BTreeMap;
@@ -598,18 +598,28 @@ fn stage_all(
                 cache.insert(t.src.clone(), bytes.clone());
                 bytes
             };
-            if let Some(file) = t.dst.strip_prefix("wallpapers/")
+            let sum = sha256(&bytes);
+            let refused = if let Some(file) = t.dst.strip_prefix("wallpapers/")
                 && let Some((_, ending)) = simurvan_theme::still::split(file)
                 && let Err(why) = simurvan_theme::still::check(ending, &bytes)
             {
-                if let Some((_, stem)) = simurvan_theme::safe::picture_file(file) {
+                Some(why.to_string())
+            } else if is_brand(&t.dst, &bytes, &sum) {
+                Some(brand::WHY.to_owned())
+            } else {
+                None
+            };
+            if let Some(why) = refused {
+                if let Some(file) = t.dst.strip_prefix("wallpapers/")
+                    && let Some((_, stem)) = simurvan_theme::safe::picture_file(file)
+                {
                     refused_stems.push(stem.to_owned());
                 }
-                drop_take(&mut plan, a.mode, t, why.to_string());
+                drop_take(&mut plan, a.mode, t, why);
                 continue;
             }
             put(&folder, &t.dst, &bytes)?;
-            files.insert(t.dst.clone(), sha256(&bytes));
+            files.insert(t.dst.clone(), sum);
         }
         let origin = Origin {
             slug: e.slug.clone(),
@@ -642,6 +652,29 @@ fn stage_all(
         names.push(a.name.clone());
     }
     Ok(names)
+}
+
+/// Whether a fetched picture or film is another desktop's brand under
+/// another name (ADR 0420): a byte copy of a known brand file, or a still
+/// whose band hash is near a known wordmark's. Nothing is read from the
+/// network; a still that does not decode is judged by its sum alone.
+fn is_brand(dst: &str, bytes: &[u8], sum: &str) -> bool {
+    let hash = if dst.starts_with("wallpapers/") {
+        band_hash(bytes)
+    } else {
+        None
+    };
+    brand::Marks::known().matches(sum, hash.as_ref())
+}
+
+/// The band hash of a still's pixels ([`brand::Hash`]).
+fn band_hash(bytes: &[u8]) -> Option<brand::Hash> {
+    let img = image::load_from_memory(bytes).ok()?.to_rgb8();
+    let (w, h) = (
+        usize::try_from(img.width()).ok()?,
+        usize::try_from(img.height()).ok()?,
+    );
+    brand::Hash::of_rgb(w, h, img.as_raw())
 }
 
 /// The picture stem of `backgrounds/<intros|loops>/<stem>.<ending>`, a

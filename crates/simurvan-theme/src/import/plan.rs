@@ -263,6 +263,13 @@ pub fn plan(entries: &[Entry], modes: &[Variant]) -> Result<Plan, ImportError> {
         };
         let e_end = ending(p).unwrap_or_default();
         let parts: Vec<&str> = p.split('/').collect();
+        // A picture or film named for another desktop's brand is left out
+        // before a byte of it is fetched (ADR 0420); copies under other
+        // names are found once fetched (`brand::Marks`).
+        if parts.first() == Some(&"backgrounds") && parts.len() > 1 && super::brand::named(p) {
+            left_out.push((p.to_owned(), super::brand::WHY.to_owned()));
+            continue;
+        }
         let mut keep = false;
         match parts.as_slice() {
             [f] if PALETTE_FILES.contains(f) || *f == LIGHT_MARKER => {
@@ -482,6 +489,43 @@ mod tests {
 
     fn dsts(p: &Plan, m: Variant) -> Vec<String> {
         p.takes[&m].iter().map(|t| t.dst.clone()).collect()
+    }
+
+    /// A picture or film named for another desktop's brand is left out
+    /// before it is fetched, said as a brand wallpaper; the others are
+    /// numbered as if it were never there. The name is built from hex,
+    /// as the check keeps it.
+    #[test]
+    fn a_picture_named_for_the_brand_is_left_out_before_it_is_fetched() {
+        let n: String = [0x6f_u8, 0x6d, 0x61, 0x72, 0x63, 0x68, 0x79]
+            .iter()
+            .map(|b| char::from(*b))
+            .collect();
+        let entries = [
+            f("colors.toml", 900),
+            f(&format!("backgrounds/1-{n}.png"), 4000),
+            f("backgrounds/2-dawn.jpg", 3000),
+            f(
+                &format!("backgrounds/dark/{}-styled.webp", n.to_uppercase()),
+                5000,
+            ),
+            f(&format!("backgrounds/intros/1-{n}.mp4"), 6000),
+        ];
+        let p = plan(&entries, &[Variant::Dark]).unwrap();
+        assert_eq!(dsts(&p, Variant::Dark), ["wallpapers/1-dawn.jpg"]);
+        for path in [
+            format!("backgrounds/1-{n}.png"),
+            format!("backgrounds/dark/{}-styled.webp", n.to_uppercase()),
+            format!("backgrounds/intros/1-{n}.mp4"),
+        ] {
+            assert!(
+                p.left_out
+                    .contains(&(path.clone(), super::super::brand::WHY.to_owned())),
+                "{path}: {:?}",
+                p.left_out
+            );
+        }
+        assert_eq!(p.download, 900 + 3000);
     }
 
     #[test]

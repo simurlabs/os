@@ -345,3 +345,100 @@ fn a_file_larger_than_its_tree_says_is_refused() {
     b.entry.size -= 1;
     assert!(blob(&git_dir, b).unwrap_err().contains("not the size"));
 }
+
+/// A picture made from a shipped wordmark's hash alone (ADR 0420): grey
+/// blocks stepping lighter or darker where the hash says, nothing of the
+/// picture it came from. Its band hash is that mark's, so the install
+/// must take it for the brand, as it would the real picture.
+fn picture_of(mark: &brand::Hash) -> Vec<u8> {
+    let (w, h) = (400u32, 200u32);
+    let bit = |words: &[u64; 3], i: usize| words[i / 64] >> (63 - i % 64) & 1 == 1;
+    let mut img = image::RgbImage::from_pixel(w, h, image::Rgb([128, 128, 128]));
+    let (x0, x1, y0, y1) = (100u32, 300u32, 76u32, 124u32);
+    for r in 0..8u32 {
+        let mut v: i32 = 128;
+        for c in 0..25u32 {
+            if c > 0 {
+                let i = usize::try_from(r * 24 + c - 1).unwrap();
+                if bit(&mark.up, i) {
+                    v += 5;
+                } else if bit(&mark.down, i) {
+                    v -= 5;
+                }
+            }
+            let g = u8::try_from(v).unwrap();
+            for y in y0 + (y1 - y0) * r / 8..y0 + (y1 - y0) * (r + 1) / 8 {
+                for x in x0 + (x1 - x0) * c / 25..x0 + (x1 - x0) * (c + 1) / 25 {
+                    img.put_pixel(x, y, image::Rgb([g, g, g]));
+                }
+            }
+        }
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+/// ADR 0420: a picture named for another desktop's brand, and one that is
+/// its wordmark under another name, are left out whole and said as brand
+/// wallpapers (with the film of the second); a theme left with no picture
+/// installs all the same and wears its palette's background.
+#[test]
+fn brand_wallpapers_are_left_out_and_the_theme_keeps_its_colours() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("repo");
+    let n: String = [0x6f_u8, 0x6d, 0x61, 0x72, 0x63, 0x68, 0x79]
+        .iter()
+        .map(|b| char::from(*b))
+        .collect();
+    let mark = brand::Marks::known().hashes[0];
+    let quiet = picture_of(&mark);
+    let img = image::load_from_memory(&quiet).unwrap().to_rgb8();
+    let h = brand::Hash::of_rgb(400, 200, img.as_raw()).unwrap();
+    assert!(
+        h.distance(&mark) <= brand::MAX_DISTANCE,
+        "{}",
+        h.distance(&mark)
+    );
+    std::fs::create_dir_all(dir.join("backgrounds/intros")).unwrap();
+    std::fs::write(dir.join("colors.toml"), PALETTE).unwrap();
+    std::fs::write(dir.join(format!("backgrounds/1-{n}.png")), png_still()).unwrap();
+    std::fs::write(dir.join("backgrounds/2-quiet.png"), &quiet).unwrap();
+    std::fs::write(
+        dir.join("backgrounds/intros/2-quiet.mp4"),
+        b"\0\0\0\x18ftypmp42film",
+    )
+    .unwrap();
+    sh(&dir, &["init", "-q"]);
+    sh(&dir, &["add", "-A"]);
+    sh(&dir, &["commit", "-q", "-m", "theme"]);
+    let commit = sh(&dir, &["rev-parse", "HEAD"]);
+    let own = tmp.path().join("themes");
+    let roots = Roots {
+        own: Some(own.clone()),
+        share: tmp.path().join("share"),
+    };
+    let said = install_into(
+        &entry(&dir, &commit),
+        &roots,
+        &own,
+        &tmp.path().join("cache"),
+        false,
+        false,
+    )
+    .unwrap();
+    assert!(said.contains("installed harbor-dusk"), "{said}");
+    let t = own.join("harbor-dusk");
+    assert!(!t.join("wallpapers").exists());
+    assert!(!t.join("backgrounds").exists());
+    let theme = simurvan_theme::Theme::from_folder(&t).unwrap();
+    assert_eq!(theme.display_name, "Harbor Dusk");
+    let report = std::fs::read_to_string(t.join(".import/report.txt")).unwrap();
+    for left in [
+        format!("backgrounds/1-{n}.png: brand wallpaper"),
+        "backgrounds/2-quiet.png: brand wallpaper".to_owned(),
+        "backgrounds/intros/2-quiet.mp4: the film of a picture left out".to_owned(),
+    ] {
+        assert!(report.contains(&left), "{left} not said:\n{report}");
+    }
+}

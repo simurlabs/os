@@ -12,6 +12,7 @@
 //! Everything here is pure: the CLI fetches, writes and asks.
 
 pub mod adapt;
+pub mod brand;
 pub mod catalog;
 pub mod palette;
 pub mod plan;
