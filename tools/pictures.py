@@ -12,8 +12,9 @@ This tool closes each of them.
       Every picture holds the rules all pictures hold: a JPEG of 8 bits
       and three colour channels, 16:9, at least 3840 x 2160 and at most
       6144 wide, at most 4 MiB, named <n>-<name>.jpg. Without FILE: every
-      themes/*/wallpapers/*.jpg, each also held to the bar below unless
-      it is one of the pictures from before it (BEFORE_BAR).
+      entry of every themes/*/wallpapers/, each also held to the bar
+      below unless it is one of the pictures from before it, byte for
+      byte (BEFORE_BAR).
   tools/pictures.py check --new FILE...
   tools/pictures.py check --changed BASE
       Also the bar for a picture that is new or changed: quality 92 or
@@ -39,6 +40,7 @@ This tool closes each of them.
 headers. `make` needs ImageMagick 7 (`magick`), `shot` Hyprland and
 grim.
 """
+import hashlib
 import json
 import os
 import re
@@ -56,18 +58,34 @@ NEW_QUALITY = 92
 # lets themes/*/wallpapers/*.jpg past its 1 MiB because this holds them).
 MAX_BYTES = 4 * 1024 * 1024
 MAKE_QUALITY = 94
-# The built-in wallpapers from before the bar (ADR 0418): held to the
-# rules, not yet to the bar. Each leaves this list when it is made again
-# from its source with `make`; none is ever added.
-BEFORE_BAR = frozenset({
-    "themes/calm/wallpapers/1-calm.jpg",
-    "themes/dawn/wallpapers/1-dawn.jpg",
-    "themes/lagoon/wallpapers/1-lagoon.jpg",
-    "themes/soar/wallpapers/1-soar.jpg",
-    "themes/sunrise/wallpapers/1-sunrise.jpg",
-    "themes/sunset/wallpapers/1-sunset.jpg",
-    "themes/valley/wallpapers/1-valley.jpg",
-})
+# The built-in wallpapers from before the bar (ADR 0418), each tied to the
+# SHA-256 of the file it was: held to the rules, not yet to the bar. A
+# file at one of these paths with other bytes is a new picture and is
+# held to the bar. Each leaves this list when it is made again from its
+# source with `make`; none is ever added.
+BEFORE_BAR = {
+    "themes/calm/wallpapers/1-calm.jpg": "0fdac3ed10112c1a13f0a30286d17a0dafeab5899007747feee2505a79e28bb2",
+    "themes/dawn/wallpapers/1-dawn.jpg": "0cc0fae179be373e882c10a96d8b3ee3f9265a76834bbb029f9898978f5e1bb8",
+    "themes/lagoon/wallpapers/1-lagoon.jpg": "ab42edb91886ad00318eacc84388a1c70ca13b1928baa2ed65af3e405ff33055",
+    "themes/soar/wallpapers/1-soar.jpg": "7bf3f21d86c7d93f1dc489eff45541e7cc5c2c763930966175dfbfd370d0f039",
+    "themes/sunrise/wallpapers/1-sunrise.jpg": "9117f6446878f896a68c11f2c117336e73bb19a3582e74597b41fe67380e9724",
+    "themes/sunset/wallpapers/1-sunset.jpg": "8256614d08f9dbbf65e145f3dd69581fda3efa57f554720c92ac2a622a34693a",
+    "themes/valley/wallpapers/1-valley.jpg": "98fdcdd081dd06eec4ce69427a07ee44140a4a6bdf7a4795990c7516de767f24",
+}
+
+
+def before_bar(path):
+    """Whether `path` is one of the pictures from before the bar, unchanged."""
+    want = BEFORE_BAR.get(os.path.relpath(os.path.abspath(path), ROOT))
+    if want is None:
+        return False
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest() == want
+    except OSError:
+        return False
+
+
 NAME = re.compile(r"[0-9]+-[a-z0-9]+(?:-[a-z0-9]+)*\.jpg")
 
 # The IJG's luminance table at quality 50 (JPEG Annex K, zig-zag order as
@@ -133,6 +151,8 @@ def read_jpeg(data):
                 pq, tq = seg[j] >> 4, seg[j] & 15
                 size = 128 if pq else 64
                 raw = seg[j + 1:j + 1 + size]
+                if len(raw) != size:
+                    raise PictureError("a quantization table is cut short")
                 if pq:
                     vals = tuple(int.from_bytes(raw[k:k + 2], "big") for k in range(0, 128, 2))
                 else:
@@ -142,13 +162,15 @@ def read_jpeg(data):
         elif marker == 0xEE and seg[:5] == b"Adobe" and len(seg) >= 12:
             info["adobe_transform"] = seg[11]
         elif 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+            if len(seg) < 6 or len(seg) < 6 + 3 * seg[5] or seg[5] == 0:
+                raise PictureError("its frame header is cut short")
             info["precision"] = seg[0]
             info["height"] = int.from_bytes(seg[1:3], "big")
             info["width"] = int.from_bytes(seg[3:5], "big")
             n = seg[5]
             info["components"] = [(seg[6 + 3 * k + 1] >> 4, seg[6 + 3 * k + 1] & 15) for k in range(n)]
             info["progressive"] = marker in (0xC2, 0xC6, 0xCA, 0xCE)
-            info["luma_table"] = seg[6 + 2] if n else 0
+            info["luma_table"] = seg[6 + 2]
         elif marker == 0xDA:
             break
         i += 2 + length
@@ -201,7 +223,10 @@ def wallpapers():
         for theme in sorted(os.listdir(base)):
             d = os.path.join(base, theme, "wallpapers")
             if os.path.isdir(d):
-                found += [os.path.join(d, n) for n in sorted(os.listdir(d)) if not n.startswith(".")]
+                # Every entry, hidden ones and folders too: each is held to
+                # the rules (a folder or a hidden file fails its name), so
+                # nothing in a wallpapers folder escapes the size rule.
+                found += [os.path.join(d, n) for n in sorted(os.listdir(d))]
     return found
 
 
@@ -238,8 +263,7 @@ def cmd_check(args):
         files = wallpapers()
     bad = 0
     for path in files:
-        rel_root = os.path.relpath(path, ROOT)
-        problems = faults(path, new=new or (builtin and rel_root not in BEFORE_BAR))
+        problems = faults(path, new=new or (builtin and not before_bar(path)))
         rel = os.path.relpath(path, ROOT) if os.path.isabs(path) else path
         if problems:
             bad += 1
@@ -310,17 +334,19 @@ def cmd_make(args):
     if not os.path.isfile(src):
         raise SystemExit(f"pictures: no such file: {src}")
 
-    fmt = run([magick, "identify", "-format", "%w %h %[profile:icc]\n", src]).splitlines()[0].split(" ", 2)
-    sw, sh = int(fmt[0]), int(fmt[1])
-    icc = fmt[2] if len(fmt) > 2 else ""
+    icc = run([magick, "identify", "-format", "%[profile:icc]\n", src]).splitlines()
+    icc = icc[0].strip() if icc else ""
     if icc and "srgb" not in icc.lower().replace(" ", ""):
         raise SystemExit(f"pictures: {src} carries the colour profile {icc!r}; convert it to sRGB first "
                          "(it would look different once its profile is dropped)")
-    need = max(w / sw, h / sh)
 
     with tempfile.TemporaryDirectory(prefix="pictures-") as tmp:
         base = os.path.join(tmp, "source.png")
         run([magick, src, "-auto-orient", "-colorspace", "sRGB", "-depth", "16", base])
+        # Measured as it will be drawn: after its orientation is applied,
+        # so a portrait photo stored sideways is seen as portrait.
+        sw, sh = (int(v) for v in run([magick, "identify", "-format", "%w %h", base]).split())
+        need = max(w / sw, h / sh)
         if need > 1:
             up = opts["--upscaler"] or shutil.which("realesrgan-ncnn-vulkan") or ""
             if not up:

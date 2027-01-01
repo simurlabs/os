@@ -5,13 +5,18 @@
 #    of 8 bits in YCbCr, 16:9, 3840 x 2160 to 6144 wide, at most 4 MiB,
 #    <n>-<name>.jpg; tests/repo_hygiene_test.sh lets wallpapers past its
 #    1 MiB for that),
-#    and every one but the seven from before the bar (BEFORE_BAR) the bar;
+#    and every one but the seven from before the bar, unchanged byte for
+#    byte (BEFORE_BAR, by SHA-256), the bar: a new picture at one of their
+#    paths is held to it; every entry of a wallpapers folder is checked,
+#    hidden files and folders too; a damaged header is a fault, not a
+#    crash, and the check goes on;
 #  - the quality read from a JPEG's luminance table is libjpeg's own, at
 #    every quality;
 #  - a new or changed picture is held to the bar: quality 92 or more,
 #    4:4:4; --changed BASE holds exactly the wallpapers
 #    added or changed since BASE to it;
-#  - `make` never makes a picture larger by plain resizing: too small and
+#  - `make` measures a source after its orientation is applied, and never
+#    makes a picture larger by plain resizing: too small and
 #    no upscaler is a refusal; through an upscaler, 4x with Real-ESRGAN's
 #    model; what it writes passes the bar, and its grain is there;
 #  - `shot` refuses a screen at a fractional scale and leaves the pointer
@@ -58,10 +63,10 @@ def write(name, data):
 # ---- the rules every picture holds
 walls = P.wallpapers()
 ok("every built-in wallpaper holds the rules all pictures hold", bool(walls) and all(P.faults(w) == [] for w in walls))
-ok("every built-in wallpaper made since the bar passes it (only those from before are in BEFORE_BAR)",
-   all(P.faults(w, new=True) == [] for w in walls if os.path.relpath(w, root) not in P.BEFORE_BAR))
-ok("BEFORE_BAR names only wallpapers that are still there, so it only shrinks",
-   all(os.path.isfile(os.path.join(root, p)) for p in P.BEFORE_BAR) and len(P.BEFORE_BAR) <= 7)
+ok("every built-in wallpaper but the unchanged ones from before passes the bar",
+   all(P.faults(w, new=True) == [] for w in walls if not P.before_bar(w)))
+ok("every BEFORE_BAR entry is its file byte for byte (a picture made again leaves the list), and none is added",
+   all(P.before_bar(os.path.join(root, p)) for p in P.BEFORE_BAR) and len(P.BEFORE_BAR) <= 7)
 ok("tools/pictures.py check passes on the built-in wallpapers",
    subprocess.run([sys.executable, os.path.join(root, "tools/pictures.py"), "check"], capture_output=True).returncode == 0)
 ok("the quality read from a luminance table is libjpeg's, at every quality 1-100",
@@ -79,6 +84,12 @@ ok("CMYK fails", says(write("1-cmyk.jpg", header(sampling=(0x11,) * 4, adobe=2))
 ok("RGB stored without YCbCr fails", says(write("1-rgb.jpg", header(adobe=0)), "three colour channels"))
 ok("a name not <n>-<name>.jpg fails", says(write("Dawn.jpg", header()), "its name"))
 ok("a PNG is not read as a JPEG", says(write("1-png.jpg", b"\x89PNG\r\n\x1a\n" + b"\x00" * 64), "cannot be read"))
+cut = write("1-cut.jpg", bytes.fromhex("ffd8ffc200040800"))
+ok("a frame header cut short is a fault, not a crash", says(cut, "cut short"))
+dqt = write("1-dqt.jpg", bytes.fromhex("ffd8ffdb0014") + b"\x00" * 18 + bytes.fromhex("ffd9"))
+ok("a quantization table cut short is a fault, not a crash", says(dqt, "cut short"))
+r = subprocess.run([sys.executable, os.path.join(root, "tools/pictures.py"), "check", cut, good], capture_output=True, text=True)
+ok("one damaged file does not stop the check: the next one is still read", r.returncode == 1 and "ok   " in r.stdout and "1-good.jpg" in r.stdout)
 
 # ---- the bar for a new picture
 low = write("1-low.jpg", header(q=86))
@@ -113,6 +124,27 @@ subprocess.run(git + ["add", "-A"], check=True)
 subprocess.run(git + ["commit", "-qm", "half"], check=True)
 r = subprocess.run(chk[:-1] + ["HEAD~1"], capture_output=True, text=True)
 ok("--changed fails a new 4:2:0 picture", r.returncode != 0 and "2-half.jpg" in r.stdout)
+plain = [sys.executable, os.path.join(repo, "tools/pictures.py"), "check"]
+os.remove(os.path.join(repo, "themes/old/wallpapers/1-old.jpg"))
+calm = os.path.join(repo, "themes/calm/wallpapers/1-calm.jpg")
+os.makedirs(os.path.dirname(calm))
+shutil.copy(os.path.join(root, "themes/calm/wallpapers/1-calm.jpg"), calm)
+os.remove(os.path.join(repo, "themes/new/wallpapers/2-half.jpg"))
+r = subprocess.run(plain, capture_output=True, text=True)
+ok("check keeps a picture from before the bar, unchanged, to the rules only", r.returncode == 0 and "1-calm.jpg" in r.stdout)
+shutil.copy(half, calm)
+r = subprocess.run(plain, capture_output=True, text=True)
+ok("check holds a new picture put at a BEFORE_BAR path to the bar, and fails a 4:2:0 one there",
+   r.returncode != 0 and "FAIL themes/calm/wallpapers/1-calm.jpg" in r.stdout and "half resolution" in r.stdout)
+shutil.copy(os.path.join(root, "themes/calm/wallpapers/1-calm.jpg"), calm)
+shutil.copy(good, os.path.join(repo, "themes/new/wallpapers/.backup.jpg"))
+r = subprocess.run(plain, capture_output=True, text=True)
+ok("check holds a hidden file in a wallpapers folder too, and fails its name", r.returncode != 0 and ".backup.jpg: its name" in r.stdout)
+os.remove(os.path.join(repo, "themes/new/wallpapers/.backup.jpg"))
+os.makedirs(os.path.join(repo, "themes/new/wallpapers/more"))
+r = subprocess.run(plain, capture_output=True, text=True)
+ok("check fails a folder inside a wallpapers folder", r.returncode != 0 and "more: cannot be read" in r.stdout)
+os.rmdir(os.path.join(repo, "themes/new/wallpapers/more"))
 
 # ---- make
 magick = shutil.which("magick")
@@ -147,6 +179,16 @@ if magick:
     args = open(os.path.join(tmp, "up.args")).read().split() if os.path.exists(os.path.join(tmp, "up.args")) else []
     ok("make enlarges through the upscaler at 4x with realesrgan-x4plus, and the result passes the bar",
        r.returncode == 0 and args[-4:] == ["-s", "4", "-n", "realesrgan-x4plus"] and P.faults(up, new=True) == [])
+    turned = os.path.join(tmp, "turned.jpg")
+    subprocess.run([magick, "-size", "4032x3024", "gradient:", "-quality", "90", turned], check=True)
+    # Its EXIF orientation: 6, turn 90 degrees clockwise to draw (one IFD entry).
+    tiff = b"MM\x00\x2a" + (8).to_bytes(4, "big") + (1).to_bytes(2, "big") + bytes.fromhex("0112000300000001") + bytes.fromhex("00060000") + bytes(4)
+    app1 = b"Exif\x00\x00" + tiff
+    body = open(turned, "rb").read()
+    open(turned, "wb").write(body[:2] + b"\xff\xe1" + (len(app1) + 2).to_bytes(2, "big") + app1 + body[2:])
+    r = subprocess.run([sys.executable, tool, "make", turned, os.path.join(tmp, "3-turned.jpg")], capture_output=True, text=True, env=env)
+    ok("make measures a photo as it is drawn: 4032 x 3024 stored sideways is 3024 x 4032, too small, refused without an upscaler",
+       r.returncode != 0 and "3024 x 4032" in (r.stderr + r.stdout) and not os.path.exists(os.path.join(tmp, "3-turned.jpg")))
     r = subprocess.run([sys.executable, tool, "make", src, os.path.join(tmp, "Sky.jpg")], capture_output=True, text=True)
     ok("make refuses an output not named <n>-<name>.jpg", r.returncode != 0)
 else:

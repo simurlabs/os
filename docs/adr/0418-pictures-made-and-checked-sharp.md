@@ -8,8 +8,8 @@
 
 ## Context
 
-Saman, 2027-01-01: every picture Simurvan ships should be as clean as
-Omarchy's, with no soft edges, no blocks and no bands in a smooth sky.
+Saman, 2027-01-01: every picture Simurvan ships should be clean, with no
+soft edges, no blocks and no bands in a smooth sky.
 
 A wallpaper goes wrong in four ways, and nothing in the repository held
 any of them:
@@ -32,11 +32,10 @@ any of them:
 4. **Screenshots at a fractional scale.** At 1.25 or 1.5 every letter is
    resampled by the compositor before the shot is taken.
 
-Omarchy's backgrounds repository holds the same ideas as rules
-(downscale in linear light with Lanczos3, a long edge of at most 6144,
-colour kept sharp on saturated edges); the community themes that look
-best (OldJobobo's, yamz8's) add an upscaler for small sources and a fine
-grain before the final cut.
+The careful practice for desktop backgrounds answers each of these:
+downscale in linear light with Lanczos, a long edge of at most 6144,
+colour kept sharp on saturated edges, an upscaler (not a resize) for a
+small source, and a fine grain before the final cut to 8 bits.
 
 ## Decision
 
@@ -48,13 +47,21 @@ grain before the final cut.
    - **The bar for a new or changed picture**: quality 92 or more (the
      libjpeg quality whose luminance table is nearest the file's, exact
      at every quality) and colour at full resolution (4:4:4). `check --new FILE` and `check --changed BASE` apply it.
-   - `check` with no files holds every built-in wallpaper to the rules,
-     and every one to the bar except those in `BEFORE_BAR`: the seven
-     from before this decision. A picture leaves that list when it is
-     made again from its source; none is ever added. A new built-in
-     picture therefore fails CI unless it meets the bar.
+   - `check` with no files holds every entry of every built-in
+     `wallpapers/` folder to the rules (hidden files and folders too, so
+     nothing there escapes the size rule), and every one to the bar
+     except those in `BEFORE_BAR`: the seven from before this decision,
+     each tied to the SHA-256 of the file it was. A file at one of those
+     paths with other bytes is a new picture and is held to the bar. A
+     picture leaves the list when it is made again from its source; none
+     is ever added. A new or replaced built-in picture therefore fails CI
+     unless it meets the bar.
+   - A damaged header (a frame or quantization table cut short) is a
+     fault of that file, reported, and the check goes on to the next.
 2. **`make SOURCE OUT.jpg`** (ImageMagick 7):
-   - never makes a picture larger by plain resizing: a source smaller
+   - measures the source as it will be drawn, after its EXIF
+     orientation is applied (a portrait photo stored sideways is
+     portrait), and never makes a picture larger by plain resizing: a source smaller
      than the target is enlarged only through an upscaler
      (`realesrgan-ncnn-vulkan`, `-s 4 -n realesrgan-x4plus` by default,
      `--model` for another), at most 4x, or refused; `--detail P` keeps
@@ -70,8 +77,9 @@ grain before the final cut.
 3. **`shot OUT.png`** takes one screen with grim at its own pixels,
    without the pointer, and refuses a screen at a fractional scale.
 4. The 1 MiB in *Send one in* becomes the bar above (at most 4 MiB), and
-   `tests/repo_hygiene_test.sh` lets `themes/*/wallpapers/*.jpg` past its
-   1 MiB, because decision 1 holds them to 4 MiB. Every other tracked
+   `tests/repo_hygiene_test.sh` lets `themes/*/wallpapers/[0-9]*.jpg` (the
+   names `check` reads as pictures) past its 1 MiB, because decision 1
+   holds them to 4 MiB; a hidden or stray copy keeps the 1 MiB. Every other tracked
    file keeps ADR 0027's 1 MiB.
 
 ## Consequences
@@ -91,5 +99,7 @@ grain before the final cut.
   they do runs on anyone's system, and nothing in a theme runs (ADR
   0252 holds).
 - `tests/pictures_test.sh` (Arch lane, where ImageMagick is) holds every
-  decision above with made-up headers, a throwaway git repository, fake
-  `hyprctl`, `grim` and upscaler, and the built-in wallpapers themselves.
+  decision above with made-up and damaged headers, a photo stored
+  sideways, a throwaway git repository (a replaced picture, a hidden
+  file, a folder), fake `hyprctl`, `grim` and upscaler, and the built-in
+  wallpapers themselves.
