@@ -274,8 +274,21 @@ e2e_rss_mb() { # e2e_rss_mb PID: MB, or 1
 # shell to read) leaves the measure unchecked instead of stopping the
 # runner (set -Eeuo pipefail).
 e2e_boot_idle_mb() { # e2e_boot_idle_mb LOG: MB, or nothing
+    e2e_boot_time "$1" shell-idle-rss-mb
+}
+
+# The first "E2E-TIME NAME N" reading in a boot log, or nothing; always
+# succeeds, like e2e_boot_idle_mb (ADR 0409, 0411).
+e2e_boot_time() { # e2e_boot_time LOG NAME: N, or nothing
     [[ -r $1 ]] || return 0
-    awk '{ sub(/\r+$/, ""); for (i = 1; i + 2 <= NF; i++) if ($i == "E2E-TIME" && $(i + 1) == "shell-idle-rss-mb" && $(i + 2) ~ /^[0-9]+$/) { print $(i + 2); exit } }' "$1"
+    awk -v name="$2" '{ sub(/\r+$/, ""); for (i = 1; i + 2 <= NF; i++) if ($i == "E2E-TIME" && $(i + 1) == name && $(i + 2) ~ /^[0-9]+$/) { print $(i + 2); exit } }' "$1"
+}
+
+# ADR 0411: a systemd monotonic stamp (µs from the kernel's start) in ms,
+# rounded down; nothing and 1 for 0 (never reached) or anything else.
+e2e_us_to_ms() { # e2e_us_to_ms US: ms, or 1
+    [[ $1 =~ ^[1-9][0-9]*$ ]] || return 1
+    echo $(($1 / 1000))
 }
 
 e2e_user_layers() { # e2e_user_layers USER: what USER's newest Hyprland lists (hyprctl layers), or 1
