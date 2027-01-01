@@ -26,6 +26,10 @@ Singleton {
 
     readonly property real textScale: choice.text === "small" ? 0.9 : choice.text === "large" ? 1.15 : 1
     readonly property string wallpaper: choice.wallpaper || ""
+    // The picture the desktop shows when none is being tried (ADR 0415):
+    // the one chosen, never another theme's, else the theme's own; a
+    // theme tried in the Themes room shows its own.
+    readonly property string picture: Logic.picture(root.wallpaper, Theme.data.name || "", Theme.wallpaper, Theme.trying && Theme.worn !== null && Theme.worn.name !== Theme.data.name)
     // The menu's and panels' edge (ADR 0249): the windows' own border
     // (the accent at its width) when chosen, else the theme's hairline.
     readonly property bool edgeLikeWindows: choice.edge === "window"
@@ -61,11 +65,17 @@ Singleton {
     property int changes: 0
     property int readAt: 0
     property bool readAgain: false
+    // A time's minute after midnight: what By hour and a theme switch read.
+    function minutesOf(d) {
+        return d.getHours() * 60 + d.getMinutes();
+    }
     function set(change) {
         root.changes++;
-        const next = Object.assign({}, root.choice, change);
+        // A theme other than the one showing lets go of the picture chosen
+        // before (ADR 0415).
+        const next = Logic.changed(root.choice, change, root.minutesOf(new Date()));
+        root.pending = Object.assign({}, root.pending, change, next.wallpaper !== root.choice.wallpaper ? { wallpaper: next.wallpaper } : {});
         root.choice = next;
-        root.pending = Object.assign({}, root.pending, change);
         root.error = "";
         if (!setter.running) flush();
     }
@@ -151,7 +161,7 @@ Singleton {
         if (root.choice.by_hour !== true || !Theme.ready)
             return;
         const d = new Date();
-        const now = d.getHours() * 60 + d.getMinutes();
+        const now = root.minutesOf(d);
         const applied = Theme.data.name || "";
         const want = Logic.themeAt(root.choice, now);
         if (want === applied) {

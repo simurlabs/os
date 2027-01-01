@@ -355,9 +355,6 @@ Singleton {
     // Wallpapers, the Themes room's row of cards for pictures. One room
     // at a time, like the Themes room.
     property bool wallpapersOpen: false
-    // The picture being tried there, shown on the desktop over the one
-    // kept; "" when none is.
-    property string wallpaperTried: ""
     function wallpapers() {
         root.fingerprintOpen = false;
         root.closeShelf();

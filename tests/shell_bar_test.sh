@@ -234,8 +234,8 @@ ok("0231: the shell's fallback theme is the default, Sunset", 'themes/sunset.jso
 # picture was chosen; the chosen one still wins, and the colour stays under.
 wp = open(os.path.join(shell, "bar/Wallpaper.qml")).read()
 ok("0231: Theme.qml reads the theme's picture", 'property string wallpaper: data.wallpaper || ""' in theme)
-ok("0231: the desktop's picture is the chosen one, else the theme's",
-   'Appearance.wallpaper !== "" ? Appearance.wallpaper : Theme.wallpaper' in wp)
+ok("0231: the desktop's picture is the chosen one, else the theme's (ADR 0415: never another theme's)",
+   "Appearance.picture" in wp and 'readonly property string picture: Logic.picture(root.wallpaper, Theme.data.name || "", Theme.wallpaper' in open(os.path.join(shell, "services/Appearance.qml")).read())
 ok("0231: the theme's colour is still the first frame", "color: shown ? Theme.base" in wp)
 ok("0231: the picture's fade follows reduced motion", "Theme.reducedMotion ||" in open(os.path.join(shell, "bar/WallpaperPicture.qml")).read())
 

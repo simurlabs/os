@@ -59,11 +59,3 @@ function words(card) {
 function keptValue(path, themeWallpaper) {
     return path === themeWallpaper ? "" : path;
 }
-
-// Whether the picture being tried (`tried`, a path; "" when none) has no
-// card any more: its theme folder went or was renamed, or the file left
-// one's Pictures. The room then puts the picture in use back, as the
-// Themes room does for a theme that went.
-function lost(list, tried) {
-    return tried !== "" && !list.some(c => c.path === tried);
-}

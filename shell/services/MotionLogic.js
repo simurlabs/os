@@ -135,7 +135,7 @@ function stem(path) {
 // The picture shown is the theme's own (ADR 0414): the plan's `picture`
 // (the theme's, "" for its colour), or none named. Only over it does the
 // theme's own film or shader play; a picture chosen on the Appearance page
-// or tried in the wallpaper changer is shown still, never covered. A theme
+// or in the wallpaper changer is shown still, never covered. A theme
 // file written before the plan named its picture has none: the theme's
 // picture the shell already has (`themePicture`, Theme.wallpaper) stands
 // in until the theme is applied again (Greptile on #508).
