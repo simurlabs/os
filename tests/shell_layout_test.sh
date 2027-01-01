@@ -44,6 +44,7 @@ PANELS = ["about", "battery", "bluetooth", "calendar", "display", "firmware",
 LAUNCHER = {
     "appearance": ("AppearanceView.qml", ["ThemeRoom.qml"]),
     "bar": ("BarView.qml", []),
+    "catalog": ("CatalogView.qml", []),
     "channel": ("ChannelView.qml", []),
     "clipboard": ("ClipboardView.qml", ["KindTile.qml"]),
     "defaults": ("DefaultsView.qml", []),

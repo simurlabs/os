@@ -8,6 +8,7 @@ import qs.services
 import qs.components
 import qs.launcher.appearance
 import qs.launcher.bar
+import qs.launcher.catalog
 import qs.launcher.channel
 import qs.launcher.clipboard
 import qs.launcher.defaults
@@ -278,7 +279,7 @@ PanelWindow {
     }
     // The page open inside the card, if any.
     function pageItem() {
-        return Ui.menuPage === "clipboard" ? clipboardView.item : Ui.menuPage === "emoji" ? emojiView.item : Ui.menuPage === "symbols" ? symbolsView.item : Ui.menuPage === "settings" ? systemView.item : Ui.menuPage === "bar" ? barView.item : Ui.menuPage === "fonts" ? fontsView.item : Ui.menuPage.startsWith("syslist:") ? sysListView.item : Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "pointer" ? pointerView.item : Ui.menuPage === "channel" ? channelView.item : Ui.menuPage === "layouts" ? layoutsView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
+        return Ui.menuPage === "catalog" ? catalogView.item : Ui.menuPage === "clipboard" ? clipboardView.item : Ui.menuPage === "emoji" ? emojiView.item : Ui.menuPage === "symbols" ? symbolsView.item : Ui.menuPage === "settings" ? systemView.item : Ui.menuPage === "bar" ? barView.item : Ui.menuPage === "fonts" ? fontsView.item : Ui.menuPage.startsWith("syslist:") ? sysListView.item : Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "pointer" ? pointerView.item : Ui.menuPage === "channel" ? channelView.item : Ui.menuPage === "layouts" ? layoutsView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
     }
     // The keys go to a place of the menu (ADR 0255).
     function goZone(z) {
@@ -563,9 +564,39 @@ PanelWindow {
         }
     }
 
+    // More themes (ADR 0420): a card of its own, about three quarters of
+    // the screen it opens on, never smaller than the menu nor larger than
+    // a wide screen needs; the menu's own card keeps its size.
+    Surface {
+        id: catalogCard
+        visible: win.open && Ui.menuPage === "catalog"
+        PointerWatch {}
+        width: Math.max(Math.min(980, win.width - 64), Math.min(Math.round(win.width * 0.75), 1760))
+        height: Math.max(Math.min(600, win.height - 96), Math.min(Math.round(win.height * 0.75), 1100))
+        anchors.centerIn: parent
+        LayoutMirroring.enabled: Ui.rightToLeft
+        LayoutMirroring.childrenInherit: true
+        MouseArea {
+            anchors.fill: parent
+        }
+        Loader {
+            id: catalogView
+            anchors.fill: parent
+            anchors.margins: 28
+            active: Ui.menuPage === "catalog" && win.onThisScreen
+            visible: active
+            sourceComponent: CatalogView {
+                focus: true
+                avail: catalogView.height
+                onBack: win.closePage()
+                Component.onCompleted: focusField()
+            }
+        }
+    }
+
     Surface {
         id: card
-        visible: win.open
+        visible: win.open && Ui.menuPage !== "catalog"
         // ADR 0346: a real pointer move hands the light back.
         PointerWatch {}
         // Alone (SUPER+V, SUPER+.), the page without the strip of tabs.

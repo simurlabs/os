@@ -251,6 +251,23 @@ all, dark and light; a key cycles the sort. The data comes from one
 backend, `simurvan theme catalog --json` (filters, sort, the badge, each
 entry's preview paths), so any shell can use it.
 
+As built (2027-01-02): `menu:catalog` follows Themes in the Style
+group; the page is `shell/launcher/catalog/CatalogView.qml`, its data
+`services/Catalog.qml` with its sums and words in
+`services/CatalogLogic.js` (tests/shell_catalog_test.sh runs them under
+node). Its card is `catalogCard` in Launcher.qml: three quarters of the
+screen it opens on, never smaller than the menu's card (980 by 600) nor
+larger than 1760 by 1100; the menu's own card keeps its one size and
+hides while it shows. Each page of 60 is read first from the disk
+(`--offline`), at once, then from the network with its previews
+(`--previews`), so the page opens fast and works offline; the next page
+is read when the choice nears the end. Words from the catalog are drawn
+as plain text. Keys: typing searches, arrows choose, Enter installs and
+wears (`theme install <name> --progress`, then `theme set <name>`), Tab
+and Shift+Tab go through All, Dark and Light, Ctrl+S changes the sort,
+Esc clears the words then closes, Backspace with no words goes back. The
+Themes room adds " · Community themes" under such a theme's name.
+
 ### 4. The switcher
 
 An imported theme is a theme of one's own; `theme list --json` says so

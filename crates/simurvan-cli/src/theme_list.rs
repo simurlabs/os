@@ -169,7 +169,8 @@ impl Cards {
     /// Every card, in the room's order, of every theme `roots` names
     /// ([`Roots::names`], the one list the CLI reads too): the built-in
     /// themes, then the installed ones (one's own of a shipped theme's
-    /// name worn over it, ADR 0354, 0418), then one's own.
+    /// name worn over it, ADR 0354, 0418), then one's own, then the
+    /// community themes one installed (ADR 0420).
     ///
     /// # Errors
     /// A built-in theme does not read (a broken build).
@@ -186,6 +187,10 @@ impl Cards {
                 out.push(card);
             }
         }
+        // Community themes last, under their own section, after every
+        // theme of Simurvan's and one's own (ADR 0420): a stable sort, so
+        // each group keeps its order and Simurvan's own stay first.
+        out.sort_by_key(|c| !c["community"].is_null());
         // Forget the themes that are gone.
         let keep: std::collections::BTreeSet<&String> = names.iter().collect();
         self.kept.retain(|n, _| keep.contains(n));
@@ -822,5 +827,60 @@ mod tests {
                 assert!(listed.contains(&name), "{name} is installed and reads");
             }
         }
+    }
+
+    /// ADR 0420: a community theme one installed (a folder of one's own
+    /// with `.import/origin.toml`) is listed after every other theme, one's
+    /// own too, and its card carries its section, source line and credits;
+    /// a theme of one's own has none.
+    #[test]
+    fn community_themes_come_last_with_their_section() {
+        let home = tempfile::tempdir().unwrap();
+        let roots = Roots {
+            own: Some(home.path().join("own")),
+            share: home.path().join("share"),
+        };
+        let own = roots.own.clone().unwrap();
+        let seed = "[seed]\nbase = \"#2D353B\"\ntext = \"#EBDEC1\"\naccent = \"#A7C080\"\nmode = \"dark\"\n";
+        for name in ["aaa-harbor", "moss", "zzz-fern"] {
+            std::fs::create_dir_all(own.join(name)).unwrap();
+            std::fs::write(
+                own.join(name).join("theme.toml"),
+                format!("name = \"{name}\"\n{seed}"),
+            )
+            .unwrap();
+        }
+        let origin = simurvan_theme::import::Origin {
+            slug: "harbor".into(),
+            repo: "https://github.com/someone/harbor".into(),
+            commit: "0".repeat(40),
+            title: Some("Harbor".into()),
+            author: Some("someone".into()),
+            author_url: None,
+            license: None,
+            palette: "colors.toml".into(),
+            files: std::collections::BTreeMap::new(),
+        };
+        std::fs::create_dir_all(own.join("aaa-harbor/.import")).unwrap();
+        std::fs::write(
+            own.join("aaa-harbor/.import/origin.toml"),
+            origin.to_toml().unwrap(),
+        )
+        .unwrap();
+        let cards = Cards::default().list(&roots, false).unwrap();
+        let names: Vec<&str> = cards.iter().map(|c| c["name"].as_str().unwrap()).collect();
+        let n = names.len();
+        assert_eq!(&names[n - 3..], ["moss", "zzz-fern", "aaa-harbor"]);
+        assert_eq!(
+            &names[..simurvan_theme::ROOM_ORDER.len()],
+            simurvan_theme::ROOM_ORDER,
+            "Simurvan's own stay first"
+        );
+        let c = &cards[n - 1]["community"];
+        assert_eq!(c["section"], "Community themes");
+        assert_eq!(c["source"], "From the public theme registry");
+        assert_eq!(c["license"], "No licence stated");
+        assert_eq!(c["author"], "someone");
+        assert!(cards[n - 2]["community"].is_null());
     }
 }

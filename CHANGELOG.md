@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (More themes in the menu; ADR 0420)
+- The menu has "More themes" under Style: a large window of community themes to search by name, artist, colour or tag, filter by dark or light and sort by stars, newest or name. Choosing a theme shows its big preview, whether it reads as written or was adjusted to read, its size, licence and author's repository; Enter installs it and puts it on at once, with its progress shown. It works offline from what was seen before, and installed themes appear in the Themes room after Simurvan's own, marked "Community themes".
+
 ### Changed (community themes leave out brand wallpapers; ADR 0420)
 - A community theme no longer brings wallpapers that show another desktop's name or logo: those pictures are simply left out, untouched, and the theme's import report lists each one as "brand wallpaper". A theme left with no pictures shows its own background colour instead. The theme's preview is left out the same way when it is such a picture, or when one of the theme's pictures was left out as a brand wallpaper (the preview would show it); the Themes room then shows the theme's own picture, as it does for Simurvan's themes.
 

@@ -1,0 +1,188 @@
+pragma Singleton
+
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import "CatalogLogic.js" as Logic
+
+// "More themes" (ADR 0420 section 3): the community themes' catalog, as
+// `simurvan theme catalog --json` gives it, page by page, and installing
+// one with `simurvan theme install <name> --progress`, then wearing it
+// with `simurvan theme set`. The network is asked only while the page is
+// open and only by the backend (at most once an hour); each page shows
+// first from what is kept on disk, so it opens at once, offline too.
+// Nothing here looks at files itself.
+Singleton {
+    id: root
+
+    // What is asked: words, All/Dark/Light, the sort.
+    property string query: ""
+    property string mode: ""
+    property string sort: "stars"
+    // What came: the cards so far, how many the catalog has for the ask,
+    // and whether the copy is older than an hour (the network failed).
+    property var entries: []
+    property int total: 0
+    property bool stale: false
+    property bool loaded: false
+    property bool loading: false
+    // The backend failed with nothing kept: the page says it cannot reach
+    // the catalog.
+    property bool unreachable: false
+
+    // The chosen card's large preview (1200 px), by its name.
+    property var previews: ({})
+
+    // One install at a time: its name, its job (installing, wearing,
+    // done, failed), its share of the download, the theme's name once
+    // installed.
+    property string installing: ""
+    property string job: ""
+    property real share: -1
+    property string worn: ""
+    property string failure: ""
+
+    // The ask changed: from the first page again, after the typing rests.
+    function ask(q, m, s) {
+        if (q === root.query && m === root.mode && s === root.sort && root.loaded)
+            return;
+        root.query = q;
+        root.mode = m;
+        root.sort = s;
+        settle.restart();
+    }
+    function open() {
+        if (!root.loaded && !lister.running)
+            root.fetch(0);
+    }
+    function fetch(offset) {
+        lister.offset = offset;
+        lister.phase = "offline";
+        lister.want = [root.query, root.mode, root.sort].join("\u0001");
+        lister.command = Logic.args(root.query, root.mode, root.sort, offset, true);
+        root.loading = true;
+        lister.running = true;
+    }
+    // Two rows from the end: the next page.
+    function more() {
+        if (!lister.running && root.entries.length < root.total)
+            root.fetch(root.entries.length);
+    }
+
+    function preview(slug) {
+        if (!slug || root.previews[slug] !== undefined || previewer.running)
+            return;
+        previewer.slug = slug;
+        previewer.command = ["simurvan", "theme", "catalog", "--preview", slug];
+        previewer.running = true;
+    }
+
+    function install(slug) {
+        if (!slug || installer.running || setter.running)
+            return;
+        root.installing = slug;
+        root.job = "installing";
+        root.share = -1;
+        root.worn = "";
+        root.failure = "";
+        installer.command = ["simurvan", "theme", "install", slug, "--progress"];
+        installer.running = true;
+    }
+
+    Timer {
+        id: settle
+        interval: 160
+        onTriggered: root.fetch(0)
+    }
+
+    Process {
+        id: lister
+        property int offset: 0
+        // offline: the copy kept on disk; online: the same page asked of
+        // the network with its previews.
+        property string phase: "offline"
+        property string want: ""
+        stdout: StdioCollector {
+            onStreamFinished: {
+                // The ask changed meanwhile: not this one's cards.
+                if (lister.want !== [root.query, root.mode, root.sort].join("\u0001"))
+                    return;
+                const pg = Logic.page(text);
+                if (!pg)
+                    return;
+                root.entries = Logic.merged(root.entries, pg, lister.offset);
+                root.total = pg.total || 0;
+                root.stale = pg.stale === true;
+                root.loaded = true;
+                root.unreachable = false;
+            }
+        }
+        onExited: (code, status) => {
+            if (lister.want !== [root.query, root.mode, root.sort].join("\u0001")) {
+                root.fetch(0);
+                return;
+            }
+            if (lister.phase === "offline") {
+                // Then the network, for this page and its previews.
+                lister.phase = "online";
+                lister.command = Logic.args(root.query, root.mode, root.sort, lister.offset, false);
+                lister.running = true;
+                return;
+            }
+            root.loading = false;
+            if (code !== 0 && root.entries.length === 0)
+                root.unreachable = true;
+        }
+    }
+
+    Process {
+        id: previewer
+        property string slug: ""
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const p = text.trim();
+                const m = Object.assign({}, root.previews);
+                m[previewer.slug] = p.startsWith("/") ? p : "";
+                root.previews = m;
+            }
+        }
+    }
+
+    Process {
+        id: installer
+        stdout: StdioCollector {
+            id: said
+        }
+        stderr: SplitParser {
+            onRead: line => {
+                const s = Logic.progressOf(line);
+                if (s >= 0)
+                    root.share = s;
+                else if (line.startsWith("error: "))
+                    root.failure = line.slice(7);
+            }
+        }
+        onExited: (code, status) => {
+            const name = Logic.installedName(said.text);
+            if (code !== 0 || name === "") {
+                root.job = "failed";
+                return;
+            }
+            root.worn = name;
+            root.job = "wearing";
+            setter.command = ["simurvan", "theme", "set", name];
+            setter.running = true;
+        }
+    }
+
+    Process {
+        id: setter
+        onExited: (code, status) => {
+            root.job = code === 0 ? "done" : "failed";
+            // The card says it is installed now.
+            root.entries = root.entries.map(e => e.slug === root.installing ? Object.assign({}, e, {
+                installed: root.worn
+            }) : e);
+        }
+    }
+}
