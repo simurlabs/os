@@ -336,7 +336,8 @@ fn films_for_one_picture_match_its_stem() {
 
 /// Greptile on #416: the films a picture plays, chosen once in Rust as the
 /// shell's `MotionLogic.films()` chooses them: the picture's own (by its
-/// stem), else the theme's own, else none.
+/// stem), else the theme's own over the theme's own picture (ADR 0414),
+/// else none.
 #[test]
 fn the_film_a_picture_plays_is_chosen_as_the_shell_chooses_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -357,10 +358,13 @@ fn the_film_a_picture_plays_is_chosen_as_the_shell_chooses_it() {
     assert_eq!(plan.films_for(None), None);
     touch(&folder.join("intro.mp4"));
     let plan = background::plan_in(&Theme::from_folder(&folder).unwrap(), None);
+    // This theme's still has no path: its own picture is its colour, so
+    // its film plays there, and never over a picture chosen (ADR 0414).
+    assert_eq!(plan.picture, None);
     assert_eq!(
         plan.films_for(sea.to_str()),
-        Some(&plan.films),
-        "else the theme's own"
+        None,
+        "the theme's own plays over the theme's own picture alone"
     );
     assert_eq!(plan.films_for(None), Some(&plan.films));
     assert_eq!(
@@ -368,6 +372,51 @@ fn the_film_a_picture_plays_is_chosen_as_the_shell_chooses_it() {
         plan.films_by_stem.get("forest"),
         "the theme's own never covers a picture with its own"
     );
+}
+
+/// ADR 0414 (Saman, 2027-01-01, on his own Tokyo Night): a theme's own
+/// film plays over the theme's own picture alone. Another of its pictures,
+/// chosen on the Appearance page or in the wallpaper changer, is shown
+/// still; a picture with a film of its own still plays that.
+#[test]
+fn the_theme_film_plays_over_its_own_picture_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("mine");
+    for f in [
+        "wallpapers/1-moonlit-canal.jpg",
+        "wallpapers/3-snow-gate.jpg",
+        "wallpapers/4-lantern-lane.jpg",
+        "backgrounds/loops/lantern-lane.mp4",
+        "loop.mp4",
+    ] {
+        touch(&folder.join(f));
+    }
+    std::fs::write(
+        folder.join("theme.json"),
+        video_manifest(r#"{"kind":"still","path":"wallpapers/1-moonlit-canal.jpg"}"#),
+    )
+    .unwrap();
+    let t = Theme::from_folder(&folder).unwrap();
+    let plan = background::plan_in(&t, None);
+    let canal = folder.join("wallpapers/1-moonlit-canal.jpg");
+    let snow = folder.join("wallpapers/3-snow-gate.jpg");
+    let lantern = folder.join("wallpapers/4-lantern-lane.jpg");
+    assert_eq!(plan.picture.as_deref(), canal.to_str());
+    assert_eq!(plan.films_for(canal.to_str()), Some(&plan.films));
+    assert_eq!(plan.films_for(None), Some(&plan.films));
+    assert_eq!(
+        plan.films_for(snow.to_str()),
+        None,
+        "a chosen picture is still"
+    );
+    assert_eq!(plan.films_for(Some("/home/u/Pictures/sea.jpg")), None);
+    assert_eq!(
+        plan.films_for(lantern.to_str()),
+        plan.films_by_stem.get("lantern-lane"),
+        "a picture's own film still plays"
+    );
+    let (bg, _) = plan.to_json();
+    assert_eq!(bg["picture"].as_str(), canal.to_str(), "the shell is told");
 }
 
 #[test]
