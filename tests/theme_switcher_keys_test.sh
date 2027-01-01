@@ -369,11 +369,12 @@ Item {
                     compare(full.status, Image.Ready, "closed: the chosen card keeps its picture");
                     compare(small.source.toString(), "", "and no copy of it");
                 } else {
-                    compare(full.status, Image.Null, "closed: " + c.modelData.name + "'s picture is let go");
                     if (Math.abs(c.d) === 1) {
                         tryCompare(small, "status", Image.Ready, 2000, "closed: a small copy of " + c.modelData.name + ", on the screen when it opens");
                         compare(small.sourceSize.width, Math.round(880 * 0.56), "at the size it is drawn");
+                        compare(full.status, Image.Null, "closed: " + c.modelData.name + "'s picture is let go once its copy is ready");
                     } else {
+                        compare(full.status, Image.Null, "closed: " + c.modelData.name + "'s picture is let go");
                         compare(small.source.toString(), "", "closed: no copy of " + c.modelData.name + ", off the screen when it opens");
                     }
                 }
@@ -492,6 +493,43 @@ Item {
             tryCompare(full, "status", Image.Ready, 2000, "open: the next card's picture arrives");
             compare(full.opacity, 1, "and is whole at once, over its copy");
             verify(!findChild(next, "glimpse").visible, "the copy no longer drawn");
+            host.inUse = "tokyo-night";
+        }
+        // Opened at once, before anything decoded while closed could be
+        // ready (Greptile on #506): every card on the screen still has a
+        // picture on the first frame.
+        function openAtOnce(name) {
+            stage.visible = true;
+            stage.begin(name);
+            const drawn = onScreen();
+            compare(drawn.length, 3, "three cards on the screen");
+            for (const c of drawn)
+                verify(shows(c) !== "", "first frame, opened at once: " + c.modelData.name + " shows its picture");
+            const mid = centre(grabImage(host), cardOf(name));
+            verify(mid.r * 255 > 60 || mid.b * 255 > 100, "first frame: the chosen card is a picture, not its bare colour");
+        }
+        function test_15_kept_another_and_opened_again_at_once() {
+            open("tokyo-night");
+            keyClick(Qt.Key_Right);
+            keyClick(Qt.Key_Right);
+            for (const c of onScreen())
+                tryCompare(findChild(c, "picture"), "status", Image.Ready, 2000, "open: " + c.modelData.name + " decoded");
+            host.inUse = "nord";
+            stage.visible = false;
+            const uncopied = onScreenAtRest().filter(c => c.d !== 0 && !findChild(c, "glimpse").current);
+            verify(uncopied.length > 0, "a card on the screen whose copy is not ready yet");
+            openAtOnce("nord");
+            for (const c of uncopied)
+                compare(shows(c), "picture", c.modelData.name + ": its picture kept until its copy was ready, so nothing is decoded as it opens");
+            host.inUse = "tokyo-night";
+        }
+        function test_16_changed_while_closed_and_opened_at_once() {
+            open("tokyo-night");
+            stage.visible = false;
+            for (const c of onScreenAtRest())
+                tryCompare(c.d === 0 ? findChild(c, "picture") : findChild(c, "glimpse"), "status", Image.Ready, 2000);
+            host.inUse = "gruvbox";
+            openAtOnce("gruvbox");
             host.inUse = "tokyo-night";
         }
         function cleanup() {

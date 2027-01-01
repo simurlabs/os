@@ -30,8 +30,8 @@ def ok(name, cond):
         print("FAIL " + name)
 
 row = rd("shell/components/CardRow.qml")
-ok("a closed row keeps only the chosen card's picture (ADR 0412)",
-   "readonly property bool keepsPicture: row.visible ? (pos >= 0 ? nearAt(pos) : holding) : pos >= 0 && d === 0" in row)
+ok("a closed row keeps the chosen card's picture, and the others' only until their copies are ready (ADR 0412)",
+   "readonly property bool keepsPicture: row.visible ? (pos >= 0 ? nearAt(pos) : holding) : pos >= 0 && (d === 0 || (wantsGlimpse && !glimpse.current && picture.status !== Image.Null))" in row)
 ok("  ... and the picture is let go with it (the source follows keepsPicture)",
    "source: card.keepsPicture && path !== \"\" ? \"file://\" + path : \"\"" in row)
 
@@ -45,6 +45,8 @@ ok("a hidden stage seats its row on restKey, and again when it changes",
 ok("closed, a small copy of each other card on the screen, made only while closed",
    "Cards.onScreen(d, row.cardWidth, row.gap, row.width)" in row and "when: !row.visible" in row
    and "restoreMode: Binding.RestoreNone" in row)
+ok("opening draws every card on the screen with a picture first (Greptile on #506)",
+   "row.drawNow();" in stage and "glimpse.asynchronous = false;" in row and "function whole()" in row)
 ok("ADR 0412 is written and indexed",
    rd("docs/adr/0412-a-room-opens-with-its-pictures.md") != ""
    and "[0412](0412-a-room-opens-with-its-pictures.md)" in rd("docs/adr/README.md"))

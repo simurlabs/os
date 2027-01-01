@@ -87,6 +87,7 @@ FocusScope {
     function begin(key) {
         stage.seat(key);
         row.settle();
+        row.drawNow();
         stage.forceActiveFocus();
     }
 

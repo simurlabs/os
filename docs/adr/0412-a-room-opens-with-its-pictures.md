@@ -39,6 +39,9 @@ ones.
      (`Cards.scaleAt(1)`, 56%), so the copy is as sharp as the card
      drawn from it;
    - nothing else: every other picture is let go, as ADR 0410 decided.
+     A card on the screen keeps the picture it has until its copy is
+     ready, so a room opened again at once never finds neither
+     (Greptile on #506).
 3. **Opening adds nothing to the first frame.** The copies are made while
    the room is closed, asynchronously, and left as they are while it is
    open (a `Binding` active only while the row is hidden), so turning the
@@ -47,6 +50,15 @@ ones.
    over its copy is whole at once, since a fade would show the bare card.
    A copy is drawn only while it is of the card's picture as it is now,
    and only until the picture itself is ready.
+4. **No card is ever drawn bare, even opened at once.** If a card on the
+   screen has neither its picture nor its copy ready as the room opens
+   (what is in use changed a moment before, and its copies are still
+   decoding), its copy is decoded then, on the thread that draws, before
+   the first frame (`Card.drawNow`, from `begin` and as the row comes on
+   the screen). Only in that case does opening wait on a picture, and
+   only for a copy at 56%. A picture fade cut short by the room closing
+   (an animator on a hidden row never lands) is put whole, so a room
+   opened again never shows a picture at the start of a fade.
 
 ## Consequences
 
@@ -63,7 +75,7 @@ ones.
   rooms made and closed.
 - The first frame times of both rooms are still said by the live speed
   check (ADR 0407) and held to its budget; this change moves no work into
-  the opening.
+  an ordinary opening (only the rare one of decision 4 decodes a copy).
 
 ## Tests
 
@@ -75,7 +87,12 @@ ones.
   changed while closed; with motion on, a picture arriving over its copy
   is whole at once), `test_12` (the same list read again as a room opens
   keeps every card and its picture), `test_10` (closed: only the chosen
-  picture and the copies on the screen).
+  picture and the copies on the screen, a neighbour's picture let go
+  once its copy is ready), `test_15` (kept another and opened again at
+  once: the neighbours whose copies were not ready show their own
+  pictures, and no picture at the start of a fade), `test_16` (what is in
+  use changed while closed and the room opened at once: every card on
+  the screen drawn with a picture).
 - `tests/shell_themes_test.sh`: `CardsLogic.onScreen` (which cards are on
   the screen at 1920x1080, 3840x2160 and 3440x1440).
 - `tests/closed_rooms_hold_nothing_test.sh`: the wiring and the record.

@@ -71,7 +71,29 @@ Item {
         row.settled();
     }
 
+    // Every card on the screen drawn with a picture, before the first
+    // frame (Card.drawNow): as the row comes on the screen and as it opens.
+    function drawNow() {
+        for (let i = 0; i < cards.count; i++) {
+            const c = cards.itemAt(i);
+            if (c)
+                c.drawNow();
+        }
+    }
+    onVisibleChanged: {
+        if (visible) {
+            drawNow();
+            return;
+        }
+        for (let i = 0; i < cards.count; i++) {
+            const c = cards.itemAt(i);
+            if (c)
+                c.whole();
+        }
+    }
+
     Repeater {
+        id: cards
         model: row.items
 
         Item {
@@ -104,7 +126,10 @@ Item {
                     card.holding = card.nearAt(card.pos);
             }
             onNearChanged: hold()
-            readonly property bool keepsPicture: row.visible ? (pos >= 0 ? nearAt(pos) : holding) : pos >= 0 && d === 0
+            // Closed, a card on the screen keeps the picture it has until
+            // its small copy is ready, so a room opened again at once
+            // never finds neither (Greptile on #506).
+            readonly property bool keepsPicture: row.visible ? (pos >= 0 ? nearAt(pos) : holding) : pos >= 0 && (d === 0 || (wantsGlimpse && !glimpse.current && picture.status !== Image.Null))
             // A small copy while the room is closed, for each card on the
             // screen but the chosen one (one each side on a 16:9 screen):
             // at the size the nearest of them is drawn (Cards.scaleAt(1)),
@@ -113,6 +138,32 @@ Item {
             // turning the row decodes no copy.
             readonly property bool wantsGlimpse: pos >= 0 && d !== 0 && Math.abs(d) <= Cards.farthest && Cards.onScreen(d, row.cardWidth, row.gap, row.width)
             readonly property real targetScale: Cards.scaleAt(d)
+            // A picture's fade cut short by the row leaving the screen (an
+            // animator on a hidden row is never drawn, so it never lands)
+            // is put whole: a room opened again never shows a picture at
+            // the start of a fade.
+            function whole() {
+                if (picture.status === Image.Ready && (show.running || picture.opacity !== 1)) {
+                    show.stop();
+                    picture.opacity = 1;
+                }
+            }
+            // Opening with a card on the screen that has neither its
+            // picture nor its copy ready (what is in use changed a moment
+            // before): its copy is decoded now, before the first frame,
+            // so no card is ever drawn bare. Only then does opening wait
+            // on a picture.
+            function drawNow() {
+                card.whole();
+                if (!card.shown || Math.abs(card.d) > Cards.farthest || !Cards.onScreen(card.d, row.cardWidth, row.gap, row.width))
+                    return;
+                if (picture.path === "" || picture.status === Image.Ready || glimpse.current)
+                    return;
+                glimpse.asynchronous = false;
+                glimpse.source = "";
+                glimpse.source = "file://" + picture.path;
+                glimpse.asynchronous = true;
+            }
 
             width: row.cardWidth
             height: row.cardHeight
