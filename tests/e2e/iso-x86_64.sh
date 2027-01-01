@@ -432,8 +432,9 @@ if [[ -n $login_ms ]]; then
     say "boot 1: the shell's layers were up $login_ms ms after the login"
 fi
 # ADR 0409: boot 1's shell memory at idle (iso-guest.sh, E2E-TIME), for
-# the run's speed summary and its budget; a missing one is not checked.
-idle_mb=$(grep -aoE 'E2E-TIME shell-idle-rss-mb [0-9]+' "$WORK/boot1.log" 2>/dev/null | grep -oE '[0-9]+$' | head -n1)
+# the run's speed summary and its budget; a missing one is not checked
+# and never stops this script (e2e_boot_idle_mb always succeeds).
+idle_mb=$(e2e_boot_idle_mb "$WORK/boot1.log")
 if [[ -n $idle_mb ]]; then
     printf '%s\n' "$idle_mb" >"$WORK/shell-idle-mb"
     say "boot 1: the shell held $idle_mb MB resident at idle"

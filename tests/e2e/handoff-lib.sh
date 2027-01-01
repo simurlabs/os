@@ -269,6 +269,15 @@ e2e_rss_mb() { # e2e_rss_mb PID: MB, or 1
     echo $((kb / 1024))
 }
 
+# ADR 0409: the first E2E-TIME shell-idle-rss-mb reading in a boot log,
+# or nothing; it always succeeds, so a log without it (the guest found no
+# shell to read) leaves the measure unchecked instead of stopping the
+# runner (set -Eeuo pipefail).
+e2e_boot_idle_mb() { # e2e_boot_idle_mb LOG: MB, or nothing
+    [[ -r $1 ]] || return 0
+    awk '{ sub(/\r+$/, ""); for (i = 1; i + 2 <= NF; i++) if ($i == "E2E-TIME" && $(i + 1) == "shell-idle-rss-mb" && $(i + 2) ~ /^[0-9]+$/) { print $(i + 2); exit } }' "$1"
+}
+
 e2e_user_layers() { # e2e_user_layers USER: what USER's newest Hyprland lists (hyprctl layers), or 1
     local user=$1 run sig
     run=/run/user/$(id -u "$user" 2>/dev/null) || return 1

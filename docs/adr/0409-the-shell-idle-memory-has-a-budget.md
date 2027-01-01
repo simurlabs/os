@@ -22,7 +22,9 @@ holds to a budget.
    reads the shell's `VmRSS` (`e2e_rss_mb` in `handoff-lib.sh`; the
    shell's process found as the login bench finds it, `quickshell`, else
    `qs`) and says `E2E-TIME shell-idle-rss-mb N`. The runner
-   (`iso-x86_64.sh`) writes it to `shell-idle-mb`; the install job gives
+   (`iso-x86_64.sh`) takes it with `e2e_boot_idle_mb`, which always
+   succeeds (a log without it is not checked, never a stopped runner),
+   and writes it to `shell-idle-mb`; the install job gives
    it as `shell_idle_mb` and keeps the file with its logs.
 2. **Held to a budget:** `tests/ci/speed-summary.py` says it with the
    timings and checks it against `SHELL_IDLE_BUDGET_MB` = 600 like the
@@ -53,5 +55,7 @@ whether the budget sits where the bench put it.
   summary (10 failed before).
 - `tests/shell_idle_memory_gate_test.sh`: `e2e_rss_mb` from stand-in
   `/proc` files (a reading, under a MB, no `VmRSS`, a gone process, no
-  PID); the guest's line after the shell has drawn; the runner's file; the
+  PID); `e2e_boot_idle_mb` from stand-in boot logs (a reading, CR LF, no
+  line and no log under `set -Eeuo pipefail`); the guest's line after the
+  shell has drawn; the runner's file; the
   workflow's output, artifact, env and argument; the record indexed.

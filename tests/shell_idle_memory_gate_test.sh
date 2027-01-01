@@ -39,9 +39,18 @@ ok "guest: read with e2e_rss_mb from the shell's process" grep -qF 'idle_mb=$(e2
 ok "guest: the shell's process, as the login bench finds it" grep -qF 'qs_pid=$(pgrep -u saman -x quickshell | head -n 1)' "$G"
 ok "guest: read after the shell has drawn (its 10 s)" bash -c 'awk "/sleep 10   # the shell draws/{d=NR} /E2E-TIME shell-idle-rss-mb/{m=NR} END{exit !(d && m > d)}" "$1"' _ "$G"
 
-# The runner: the reading into its own file, for the job's output.
+# The runner: the reading into its own file, for the job's output. A
+# boot log without the line (the guest found no shell) leaves nothing and
+# never stops the runner, which runs under set -Eeuo pipefail.
+printf 'x\nE2E-TIME login-to-shell-layers 2840\nE2E-TIME shell-idle-rss-mb 461\nE2E-TIME shell-idle-rss-mb 999\n' >"$w/boot1.log"
+printf 'x\nNOTE the shell'"'"'s memory at idle: no shell process to read (none)\n' >"$w/none.log"
+ok "runner: the first reading from the boot log" test "$(e2e_boot_idle_mb "$w/boot1.log")" = 461
+printf '[  12.3] E2E-TIME shell-idle-rss-mb 470\r\n' >"$w/crlf.log"
+ok "runner: a serial console's line ending (CR LF)" test "$(e2e_boot_idle_mb "$w/crlf.log")" = 470
+ok "runner: a log without it gives nothing and succeeds under set -Eeuo pipefail" bash -c 'set -Eeuo pipefail; source "$1"; out=$(e2e_boot_idle_mb "$2"); [[ -z $out ]]' _ "$E/handoff-lib.sh" "$w/none.log"
+ok "runner: no log at all gives nothing and succeeds" bash -c 'set -Eeuo pipefail; source "$1"; out=$(e2e_boot_idle_mb "$2/gone.log"); [[ -z $out ]]' _ "$E/handoff-lib.sh" "$w"
 R=$E/iso-x86_64.sh
-ok "runner: takes the guest's line from boot 1" grep -qF "grep -aoE 'E2E-TIME shell-idle-rss-mb [0-9]+' \"\$WORK/boot1.log\"" "$R"
+ok "runner: takes the guest's line from boot 1 with it" grep -qF 'idle_mb=$(e2e_boot_idle_mb "$WORK/boot1.log")' "$R"
 ok "runner: writes shell-idle-mb" grep -qF '>"$WORK/shell-idle-mb"' "$R"
 
 # The workflow: the install job's output, kept with its logs, and the
