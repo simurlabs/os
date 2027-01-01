@@ -92,7 +92,8 @@ ok "shell idle over: the error line" grep -qxF "over budget: The shell's memory 
 idle ""
 exits "shell idle not measured" 0
 has "shell idle not measured" "| The shell's memory at idle (resident) | not measured | $SB MB | not checked |"
-ok "shell idle not measured: not said" bash -c '! grep -q "resident memory at idle on boot 1" <<<"$1"' _ "$out"
+lacks() { ! grep -qF -- "$1" <<<"$out"; }
+ok "shell idle not measured: not said" lacks "resident memory at idle on boot 1"
 # R3 (ADR 0051): the install's budget is its runner
 # CPU class's, never over the 90 s target; a run over it names its slowest
 # step; a class with no budget, or no CPU row, gets the target.
