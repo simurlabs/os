@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# The initramfs' hardware database without the name tables (ADR 0408).
+# mkinitcpio's systemd hook copies the machine's whole hwdb.bin into
+# every boot image; most of it is the vendor and model names
+# of the 20-*.hwdb sources (USB, PCI, OUI, ACPI, Bluetooth, SDIO), which
+# nothing in the initramfs reads. Run after that hook
+# (/etc/mkinitcpio.conf.d/zz-simurvan-hwdb.conf appends it), this builds a
+# database from every other table, the keyboard's keys, input devices,
+# TPM, block devices and sensors among them, and the machine's own
+# /etc/udev/hwdb.d, and puts it where the image holds one. When it cannot
+# be built the image keeps the full one. Here, not in /usr/lib/initcpio: a
+# file there rebuilds every image on each upgrade of the package that
+# ships it.
+build() {
+    local usr=${SIMURVAN_HWDB_USR:-/usr/lib/udev/hwdb.d} etc=${SIMURVAN_HWDB_ETC:-/etc/udev/hwdb.d}
+    local root f dest
+    root=$(mktemp -d) || return 0
+    # Every source reaches the temporary root, or the image keeps the full
+    # database: a table lost on the way (a failed copy) would be a
+    # keyboard's keys lost at the passphrase.
+    if ! mkdir -p "$root/usr/lib/udev/hwdb.d" "$root/etc/udev/hwdb.d"; then
+        rm -rf -- "$root"
+        return 0
+    fi
+    for f in "$usr"/*.hwdb; do
+        [[ -f $f && ${f##*/} != 20-* ]] || continue
+        cp -- "$f" "$root/usr/lib/udev/hwdb.d/" || { rm -rf -- "$root"; return 0; }
+    done
+    # The machine's own tables, and its masks: a link to /dev/null or an
+    # empty file there turns the vendor's table of that name off, so it
+    # goes in as an empty file, which systemd-hwdb reads as the same mask
+    # inside any root.
+    for f in "$etc"/*.hwdb; do
+        if [[ -L $f && $(readlink -f -- "$f" || true) == /dev/null ]] || [[ -f $f && ! -s $f ]]; then
+            : >"$root/etc/udev/hwdb.d/${f##*/}" || { rm -rf -- "$root"; return 0; }
+        elif [[ -f $f ]]; then
+            cp -- "$f" "$root/etc/udev/hwdb.d/" || { rm -rf -- "$root"; return 0; }
+        fi
+    done
+    if systemd-hwdb --root="$root" --usr update && [[ -s $root/usr/lib/udev/hwdb.bin ]]; then
+        # udev reads /etc's before /usr's: each the image holds is replaced.
+        for dest in /usr/lib/udev/hwdb.bin /etc/udev/hwdb.bin; do
+            [[ -f $BUILDROOT$dest ]] && add_file "$root/usr/lib/udev/hwdb.bin" "$dest"
+        done
+    fi
+    rm -rf -- "$root"
+    return 0
+}
+
+help() {
+    cat <<HELPEOF
+Replaces the image's hardware database with one built without the vendor
+and model name tables (20-*.hwdb), which the initramfs never reads.
+HELPEOF
+}
