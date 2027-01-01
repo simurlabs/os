@@ -493,14 +493,11 @@ mod tests {
 
     /// A picture or film named for another desktop's brand is left out
     /// before it is fetched, said as a brand wallpaper; the others are
-    /// numbered as if it were never there. The name is built from hex,
-    /// as the check keeps it.
+    /// numbered as if it were never there. The name is read from
+    /// `import::source`, the one place it is kept.
     #[test]
     fn a_picture_named_for_the_brand_is_left_out_before_it_is_fetched() {
-        let n: String = [0x6f_u8, 0x6d, 0x61, 0x72, 0x63, 0x68, 0x79]
-            .iter()
-            .map(|b| char::from(*b))
-            .collect();
+        let n = super::super::source::registry_name();
         let entries = [
             f("colors.toml", 900),
             f(&format!("backgrounds/1-{n}.png"), 4000),

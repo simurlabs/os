@@ -160,7 +160,8 @@ of text in pictures:
 
 - by name, in `import::plan`, before a byte is fetched: a file under
   `backgrounds/` whose file name holds the name, in any case (the name is
-  kept as hex in `brand.rs`, so it is written nowhere in the tree);
+  kept as hex in `import::source` only, with the catalog's address, so
+  it is written nowhere in the tree);
 - by sum, once fetched: the SHA-256 of each of the 206 named files
   (pictures and films), `brand-marks.txt`;
 - by likeness, once fetched, for a still under another name: a band

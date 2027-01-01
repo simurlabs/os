@@ -7,8 +7,9 @@
 //!
 //! Three checks, none of them on the network and none reading text in a
 //! picture:
-//! - [`named`]: the file's name carries the brand's name (kept as hex
-//!   here, so the name is written nowhere in the tree);
+//! - [`named`]: the file's name carries the brand's name (the registry's
+//!   project name, kept as hex in `import::source` only, so it is written
+//!   nowhere in the tree);
 //! - [`Marks::matches`] by SHA-256: a byte copy of a known brand file,
 //!   under any name (pictures and films);
 //! - [`Marks::matches`] by [`Hash`]: a still whose middle band reads like
@@ -31,9 +32,6 @@ pub const WHY: &str = "brand wallpaper";
 /// ships no preview (ADR 0404).
 pub const PREVIEW_WHY: &str = "a preview of a brand wallpaper left out";
 
-/// The brand's name, lowercase, as hex.
-const NAME_HEX: &str = "6f6d6172636879";
-
 /// The known brand files' hashes, one per line: `dhash <96 hex>` or
 /// `sha256 <64 hex>`; `#` starts a comment.
 pub const MARKS: &str = include_str!("brand-marks.txt");
@@ -52,19 +50,13 @@ const STEP: u32 = 2000;
 /// is as far as a mark has bits, and every mark has more than 120.
 pub const MAX_DISTANCE: u32 = 44;
 
-fn name() -> String {
-    (0..NAME_HEX.len() / 2)
-        .filter_map(|i| u8::from_str_radix(NAME_HEX.get(2 * i..2 * i + 2)?, 16).ok())
-        .map(char::from)
-        .collect()
-}
-
 /// Whether the file name of `path` (not its folders) carries the brand's
 /// name, in any case.
 #[must_use]
 pub fn named(path: &str) -> bool {
     let file = path.rsplit('/').next().unwrap_or(path);
-    file.to_ascii_lowercase().contains(&name())
+    file.to_ascii_lowercase()
+        .contains(&super::source::registry_name())
 }
 
 /// A still's band hash: where, along each row of the middle band (x 25 to
@@ -240,7 +232,7 @@ mod tests {
 
     #[test]
     fn the_name_is_matched_in_the_file_name_in_any_case_never_a_folder() {
-        let n = name();
+        let n = super::super::source::registry_name();
         assert_eq!(n.len(), 7);
         let up = n.to_ascii_uppercase();
         assert!(named(&format!("backgrounds/{n}.png")));

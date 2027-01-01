@@ -387,10 +387,7 @@ fn picture_of(mark: &brand::Hash) -> Vec<u8> {
 fn brand_wallpapers_are_left_out_and_the_theme_keeps_its_colours() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("repo");
-    let n: String = [0x6f_u8, 0x6d, 0x61, 0x72, 0x63, 0x68, 0x79]
-        .iter()
-        .map(|b| char::from(*b))
-        .collect();
+    let n = source::registry_name();
     let mark = brand::Marks::known().hashes[0];
     let quiet = picture_of(&mark);
     let img = image::load_from_memory(&quiet).unwrap().to_rgb8();
@@ -501,10 +498,7 @@ fn a_brand_preview_is_left_out_and_the_card_shows_the_theme_picture() {
 fn a_preview_of_a_theme_with_a_brand_wallpaper_is_left_out() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("repo");
-    let n: String = [0x6f_u8, 0x6d, 0x61, 0x72, 0x63, 0x68, 0x79]
-        .iter()
-        .map(|b| char::from(*b))
-        .collect();
+    let n = source::registry_name();
     std::fs::create_dir_all(dir.join("backgrounds")).unwrap();
     std::fs::write(dir.join("colors.toml"), PALETTE).unwrap();
     std::fs::write(dir.join(format!("backgrounds/1-{n}.png")), png_still()).unwrap();
