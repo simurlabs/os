@@ -40,10 +40,14 @@ every boot unpacks it, and every image rebuild compresses it.
 
 ## Consequences
 
-The boot image is smaller by most of the database and the initramfs
-starts sooner by what unpacking it cost; the installed system's udev
-still reads the full database after the switch to the real root, so
-device names in the running system are unchanged. Here, not in
+The boot image is smaller by most of the database. The login bench
+(run 53077823541: six boots a side, interleaved, the first of each
+reported apart and five in the medians; main's ISO of run 53039727158
+against this change's) measured `initramfs_kb` 14697 to 12452 (-2245 KB,
+15%, the same on every boot); `k_initrd` -21 ms [-34, +23] and `k_root`
+-10 ms [-51, +19], both within the runner's noise, so no change in boot
+time is claimed. The installed system's udev still reads the full
+database after the switch to the real root, so device names in the running system are unchanged. Here, not in
 `/usr/lib/initcpio`: a file there rebuilds every image on each upgrade of
 the package that ships it.
 
