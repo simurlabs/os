@@ -83,15 +83,11 @@ ShellRoot {
         model: shellRoot.rest ? Quickshell.screens : []
         Launcher {}
     }
-    // ADR 0251: the Themes room, made once per screen like the menu.
+    // ADR 0251, 0405, 0413: the Themes room and the wallpaper changer, in
+    // one window made once per screen like the menu.
     Variants {
         model: shellRoot.rest ? Quickshell.screens : []
-        ThemeRoom {}
-    }
-    // ADR 0405: the wallpaper changer, made once per screen like the Themes room.
-    Variants {
-        model: shellRoot.rest ? Quickshell.screens : []
-        WallpaperRoom {}
+        PickerRooms {}
     }
     // ADR 0325: the Fingerprint room, made once per screen like the Themes room.
     Variants {

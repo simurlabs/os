@@ -1,7 +1,4 @@
 import QtQuick
-import Quickshell
-import Quickshell.Wayland
-import Quickshell.Hyprland
 import qs.services
 import qs.components
 
@@ -17,36 +14,14 @@ import qs.components
 // A card shows the theme's preview when its folder has one, else its
 // wallpaper, with its colours in a strip along the bottom.
 //
-// Made once per screen and only shown, like the menu (ADR 0245); moving
-// along the row moves no layout: the cards slide, scale and fade by
-// render-thread animators.
-PanelWindow {
-    id: win
-    required property var modelData
-    screen: modelData
-
-    readonly property bool onThisScreen: {
-        const m = Hyprland.focusedMonitor;
-        return !m || !modelData || m.name === modelData.name;
-    }
-    readonly property bool open: Ui.themesOpen && onThisScreen
-
-    visible: true
-    color: "transparent"
-    exclusionMode: ExclusionMode.Ignore
-    anchors {
-        top: true
-        bottom: true
-        left: true
-        right: true
-    }
-    mask: open ? null : closedMask
-    Region {
-        id: closedMask
-    }
-    WlrLayershell.namespace: "simurvan-themes"
-    WlrLayershell.layer: open ? WlrLayer.Overlay : WlrLayer.Background
-    WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+// A part of the rooms' window, which it shares with the wallpaper
+// changer (PickerRooms.qml, ADR 0413): made once per screen and only
+// shown, like the menu (ADR 0245). Moving along the row moves no layout:
+// the cards slide, scale and fade by render-thread animators.
+Item {
+    id: room
+    // Whether it shows, on this screen (PickerRooms.qml).
+    property bool open: false
 
     // The theme showing now: By hour's pick while it is on (ADR 0251).
     readonly property string inUse: Appearance.choice.by_hour ? Appearance.showing : Appearance.choice.theme
@@ -65,7 +40,7 @@ PanelWindow {
     onOpenChanged: {
         if (open) {
             Themes.load();
-            stage.begin(win.inUse);
+            stage.begin(room.inUse);
             if (Theme.reducedMotion) {
                 stage.opacity = 1;
                 veil.opacity = 1;
@@ -111,23 +86,23 @@ PanelWindow {
     Rectangle {
         id: veil
         anchors.fill: parent
-        visible: win.open
+        visible: room.open
         opacity: 0
         color: Qt.rgba(Theme.base.r, Theme.base.g, Theme.base.b, Theme.dark ? 0.6 : 0.5)
         MouseArea {
             anchors.fill: parent
-            onClicked: win.leave()
+            onClicked: room.leave()
         }
     }
 
     PickerStage {
         id: stage
         anchors.fill: parent
-        visible: win.open
+        visible: room.open
         // Closed, the row rests on the one in use, so the pictures it keeps
         // are the ones its next first frame draws (ADR 0412).
-        restKey: win.inUse
-        focus: win.open
+        restKey: room.inUse
+        focus: room.open
         opacity: 0
         items: Themes.list
         keyOf: t => t.name
@@ -140,12 +115,12 @@ PanelWindow {
             return [c.base, c.surface, c.accent, c.turquoise, c.success, c.warning, c.danger].filter(x => !!x);
         }
         onTried: i => Themes.tryOn(Themes.list[i].name)
-        onKept: i => win.keep(i)
-        onPutBack: win.leave()
+        onKept: i => room.keep(i)
+        onPutBack: room.leave()
     }
 
     PerfProbe {
         name: "themes"
-        armed: win.open
+        armed: room.open
     }
 }

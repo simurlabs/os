@@ -4,8 +4,9 @@
 # 0405) keeps, closed, only the chosen card's picture and a small copy of
 # each other card on the screen; the rest are let go. The behaviour itself is tested in the real CardRow by
 # tests/theme_switcher_keys_test.sh (test_10); here, the wiring and the
-# record. Both rooms stay made once per screen and only shown (ADR 0410
-# says why the changer is not made on open).
+# record. Both rooms stay made once per screen and only shown, in one
+# window (ADR 0410 says why the changer is not made on open, ADR 0413 why
+# they share it).
 #
 #   tests/closed_rooms_hold_nothing_test.sh
 set -uo pipefail
@@ -37,7 +38,7 @@ ok("  ... and the picture is let go with it (the source follows keepsPicture)",
 
 for room in ("ThemeRoom", "WallpaperRoom"):
     ok(room + ": closed, its row rests on the one in use (ADR 0412)",
-       "restKey: win.inUse" in rd(f"shell/launcher/appearance/{room}.qml"))
+       "restKey: room.inUse" in rd(f"shell/launcher/appearance/{room}.qml"))
 stage = rd("shell/components/PickerStage.qml")
 ok("a hidden stage seats its row on restKey, and again when it changes",
    "onVisibleChanged: rest()" in stage and "onRestKeyChanged: rest()" in stage
