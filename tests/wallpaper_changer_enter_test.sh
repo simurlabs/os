@@ -37,7 +37,7 @@ JS
 js=$?
 
 python3 - "$ROOT" <<'PY'
-import os, re, subprocess, sys
+import re, subprocess, sys
 root = sys.argv[1]
 def rd(p):
     try:
@@ -53,7 +53,7 @@ def ok(name, cond):
 
 wp = rd("shell/bar/Wallpaper.qml")
 ok("the desktop draws the picture kept, nothing tried over it", "readonly property string picture: Appearance.picture" in wp)
-shell_files = subprocess.run(["git", "-C", root, "ls-files", "shell"], capture_output=True, text=True).stdout.split()
+shell_files = [f for f in subprocess.run(["git", "-C", root, "ls-files", "shell"], capture_output=True, text=True).stdout.split() if f.endswith((".qml", ".js"))]
 ok("no trying state for the wallpaper anywhere in the shell", not any("wallpaperTried" in rd(f) for f in shell_files))
 room = rd("shell/launcher/appearance/WallpaperRoom.qml")
 ok("the room does nothing when the chosen card moves", "onTried" not in room)

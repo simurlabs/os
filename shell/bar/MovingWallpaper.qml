@@ -21,7 +21,7 @@ Item {
     required property var screen
     // The picture shown under it (films are matched to its stem). The
     // theme's own film or shader plays over the theme's own picture alone;
-    // a picture chosen or tried is left still, never covered (ADR 0414).
+    // any other picture chosen is left still, never covered (ADR 0414).
     property string picture: ""
     readonly property var bg: Theme.data.background || ({})
     readonly property string kind: Logic.kind(root.bg, root.picture, Theme.wallpaper)

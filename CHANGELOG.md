@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (the wallpaper changer sets on Enter; ADR 0416)
+- In the wallpaper changer, moving between pictures no longer changes the desktop; the desktop changes when you press Enter (or double-click a picture), and Esc closes with nothing changed.
+
 ### Fixed (switching theme shows its own picture; ADR 0415)
 - Switching theme now shows the new theme's own picture and its moving wallpaper, instead of keeping the picture chosen on the theme before.
 

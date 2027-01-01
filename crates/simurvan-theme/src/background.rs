@@ -243,7 +243,7 @@ impl Plan {
     /// The films `picture` plays, chosen as the shell's
     /// `MotionLogic.films()` chooses them (ADR 0355, 0357): the picture's
     /// own (by its stem), else the theme's own, but only over the theme's
-    /// own picture (ADR 0414: a picture chosen or tried is shown still,
+    /// own picture (ADR 0414: any other picture chosen is shown still,
     /// never covered by the theme's film); `None` when none plays.
     /// `picture` `None` is the theme's own. Every check of what plays uses
     /// this one choice.

@@ -3,8 +3,8 @@ import qs.services
 
 // The desktop's picture (ADR 0231, 0404), changed by a plain crossfade: the
 // picture on the screen stays, whole, until the next one is decoded; the
-// next one then fades in over it, and the old one is let go. So a theme or
-// a wallpaper tried on never shows the colour under it between two
+// next one then fades in over it, and the old one is let go. So a theme
+// tried on or a wallpaper set never shows the colour under it between two
 // pictures, nor a picture that is no longer the one chosen, and every
 // picture is decoded at this screen's size.
 //
