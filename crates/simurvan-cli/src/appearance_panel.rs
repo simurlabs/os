@@ -869,6 +869,50 @@ mod tests {
         assert_eq!(n.theme, "lapis");
     }
 
+    /// ADR 0415: choosing another theme lets go of the picture chosen
+    /// before, so the new theme's own picture (and its moving wallpaper)
+    /// shows; the same theme again, or a picture chosen with the theme,
+    /// keeps the picture.
+    #[test]
+    fn choosing_another_theme_lets_go_of_the_picture() {
+        let forest = "/home/s/.config/simurvan/themes/gruvbox/wallpapers/1-forest.jpg";
+        let snow = "/home/s/.config/simurvan/themes/tokyo-night/wallpapers/3-snow-gate.jpg";
+        let kept = Choice {
+            theme: "gruvbox".into(),
+            wallpaper: forest.into(),
+            ..Choice::default()
+        };
+        let theme = |t: &str| Change {
+            theme: Some(t.into()),
+            ..Change::default()
+        };
+        assert_eq!(changed(kept.clone(), theme("tokyo-night")).wallpaper, "");
+        let mine = Choice {
+            wallpaper: "/home/s/Pictures/dune.webp".into(),
+            ..kept.clone()
+        };
+        assert_eq!(changed(mine, theme("tokyo-night")).wallpaper, "");
+        assert_eq!(changed(kept.clone(), theme("gruvbox")).wallpaper, forest);
+        let both = Change {
+            theme: Some("tokyo-night".into()),
+            wallpaper: Some(snow.into()),
+            ..Change::default()
+        };
+        assert_eq!(changed(kept.clone(), both).wallpaper, snow);
+        let accent = Change {
+            accent: Some("teal".into()),
+            ..Change::default()
+        };
+        assert_eq!(changed(kept.clone(), accent).wallpaper, forest);
+        // An earlier name of the same theme is the same theme.
+        let night = Choice {
+            theme: "night".into(),
+            wallpaper: forest.into(),
+            ..Choice::default()
+        };
+        assert_eq!(changed(night, theme("shab")).wallpaper, forest);
+    }
+
     #[test]
     fn check_refuses_what_the_page_never_offers() {
         let ok = Choice::default();
