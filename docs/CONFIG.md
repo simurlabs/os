@@ -34,7 +34,7 @@ name where that setting lives today (audit RC-5, audit RX-CL-3).
 | `system.timezone` | string | unset | IANA zone (`Asia/Tehran`, `UTC`, `CET`); **not applied yet**: `sudo timedatectl set-timezone <zone>` |
 | `system.locale` | string | `en_US.UTF-8` | non-empty; **not applied yet**: `sudo localectl set-locale LANG=<locale>` |
 | `system.keyboard_layouts` | [string] | `["us"]` | ≥1, XKB names; duplicates warn; **not applied yet**: the `input` section below |
-| `appearance.theme` | string | `sunset` | a built-in theme (`simurvan theme list`); applied at the next login (ADR 0080), or at once by `setup-user` (ADR 0064) |
+| `appearance.theme` | string | `sunset` | a theme `simurvan theme list` gives (built-in, installed or your own, ADR 0418); applied at the next login (ADR 0080), or at once by `setup-user` (ADR 0064) |
 | `appearance.font` | string | `JetBrains Mono` | non-empty; **not applied yet**: the terminal's font is in `~/.config/foot/foot.ini` |
 | `appearance.font_size` | int | `11` | 6–32; **not applied yet**: `~/.config/foot/foot.ini` |
 | `appearance.gaps` | int | `6` | 0–64; **not applied yet**: the `look` section below |
@@ -103,12 +103,12 @@ boot with internet; until then `MOD+B` shows a notification.
   contract in docs/THEME-SPEC.md; `theme.json` or `colors.toml` from
   before still read). A folder with a built-in theme's name is worn in its
   place; when it does not read the built-in one is worn and the reason is
-  kept in `~/.local/state/simurvan/theme-error.json` (`theme`, `using`,
-  `error`, `check`).
+  kept in `~/.local/state/simurvan/theme-error.json`, one note per theme
+  by its name (`theme`, `using`, `error`, `check`).
 - `[theme] strict` (ADR 0381, default `false`): a theme of your own that
   reads but fails `simurvan theme check` is worn, its faint words lifted
   until they read (ADR 0399), and its worst pair is said and kept in `theme-error.json` (`"using": "yours"`,
-  `notice`) and shown once as a notification. `strict = true` wears the
+  `notice`; one note per theme, by name, ADR 0417) and shown once as a notification. `strict = true` wears the
   built-in theme of its name instead (or refuses one with no built-in
   behind it), as before.
 - Reserved: `~/.config/simurvan/plugins/<id>/` (ADR 0355, not read yet).

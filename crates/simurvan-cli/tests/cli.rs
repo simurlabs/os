@@ -2279,3 +2279,174 @@ fn the_lock_screen_named_after_an_apply_is_not_taken_for_an_edit() {
         "plain's lock screen"
     );
 }
+
+/// A theme folder as a themes package installs it beside the built-in
+/// ones (`/usr/share/simurvan/themes/<name>/`): its theme file and a
+/// picture.
+fn installed_theme(share: &std::path::Path, name: &str, shown: &str) {
+    let dir = share.join(name);
+    std::fs::create_dir_all(dir.join("wallpapers")).unwrap();
+    std::fs::write(
+        dir.join("theme.toml"),
+        format!(
+            "schema = 1\nname = \"{name}\"\ndisplay_name = \"{shown}\"\ndescription = \"Installed\"\n\n[seed]\nbase = \"#2D353B\"\ntext = \"#EBDEC1\"\naccent = \"#A7C080\"\nmode = \"dark\"\n"
+        ),
+    )
+    .unwrap();
+    std::fs::write(dir.join("wallpapers/1-glade.jpg"), b"jpeg").unwrap();
+}
+
+/// ADR 0418: `theme remove` of one's own theme of an installed theme's
+/// name says the installed one is back, as it says of a built-in's; an
+/// installed theme is no theme of one's own to remove.
+#[test]
+fn theme_remove_says_the_installed_theme_of_its_name_is_back() {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path();
+    let share = config.join("share/simurvan/themes");
+    installed_theme(&share, "everforest", "Everforest");
+    installed_theme(&share, "tokyo-night", "Tokyo Night");
+    installed_theme(&config.join("simurvan/themes"), "everforest", "Mine");
+    let remove = |name: &str| {
+        Command::new(env!("CARGO_BIN_EXE_simurvan"))
+            .args(["theme", "remove", name])
+            .env("XDG_CONFIG_HOME", config)
+            .env("XDG_STATE_HOME", config.join(".state"))
+            .env("SIMURVAN_SHARE_THEMES", &share)
+            .output()
+            .expect("run simurvan")
+    };
+    let o = remove("everforest");
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout),
+        "removed your everforest; the installed one of its name is back\n"
+    );
+    assert!(share.join("everforest/theme.toml").is_file());
+    let o = remove("tokyo-night");
+    assert_eq!(code(&o), 2);
+    assert_eq!(
+        String::from_utf8_lossy(&o.stderr),
+        "error: tokyo-night is an installed theme; only your own can be removed\n"
+    );
+}
+
+/// ADR 0418, Greptile on #512: `config check` takes an installed theme
+/// only when it reads, as `theme list` and wearing it do; one whose file
+/// does not read is an error, not a default quietly worn instead.
+#[test]
+fn config_check_takes_an_installed_theme_only_when_it_reads() {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path();
+    let share = config.join("share/simurvan/themes");
+    installed_theme(&share, "everforest", "Everforest");
+    std::fs::create_dir_all(share.join("broken")).unwrap();
+    std::fs::write(share.join("broken/theme.toml"), "schema = 1\nname = \n").unwrap();
+    let check = |theme: &str| {
+        let file = config.join(format!("{theme}.toml"));
+        std::fs::write(
+            &file,
+            format!("schema_version = 1\n[appearance]\ntheme = \"{theme}\"\n"),
+        )
+        .unwrap();
+        Command::new(env!("CARGO_BIN_EXE_simurvan"))
+            .args(["config", "check", "--file", file.to_str().unwrap()])
+            .env("XDG_CONFIG_HOME", config)
+            .env("XDG_STATE_HOME", config.join(".state"))
+            .env("SIMURVAN_SHARE_THEMES", &share)
+            .output()
+            .expect("run simurvan")
+    };
+    let o = check("everforest");
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let o = check("broken");
+    assert_eq!(code(&o), 1, "a broken installed theme passed");
+    assert!(
+        String::from_utf8_lossy(&o.stdout).contains("appearance.theme"),
+        "{}",
+        String::from_utf8_lossy(&o.stdout)
+    );
+}
+
+/// ADR 0418 (Saman on his machine, 2027-01-01): a theme a package installs
+/// beside the built-in ones, Everforest and the rest of simurvan-themes,
+/// is in the switcher's list after the built-in ones and before one's own,
+/// is no theme of one's own, and is worn like any other. A built-in's own
+/// installed folder is still that built-in, listed once; an installed
+/// theme that does not read is left out of the list and said on stderr,
+/// never costing the room the others.
+#[test]
+fn every_installed_theme_is_in_the_list_and_can_be_worn() {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path();
+    let share = config.join("share/simurvan/themes");
+    installed_theme(&share, "everforest", "Everforest");
+    installed_theme(&share, "tokyo-night", "Tokyo Night");
+    installed_theme(&share, "night", "Night");
+    std::fs::create_dir_all(share.join("broken")).unwrap();
+    std::fs::write(share.join("broken/theme.toml"), "schema = 1\nname = \n").unwrap();
+    let mine = simurvan_in(config, &["theme", "new", "forest-night", "--from", "night"]);
+    assert_eq!(code(&mine), 0, "{}", String::from_utf8_lossy(&mine.stderr));
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_simurvan"))
+            .args(args)
+            .env("XDG_CONFIG_HOME", config)
+            .env("XDG_STATE_HOME", config.join(".state"))
+            .env("SIMURVAN_SHARE_THEMES", &share)
+            .output()
+            .expect("run simurvan")
+    };
+
+    let o = run(&["theme", "list", "--json"]);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("json");
+    let list = v.as_array().expect("a list");
+    let names: Vec<&str> = list.iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(
+        names,
+        [
+            "night",
+            "porcelain",
+            "lapis",
+            "soar",
+            "calm",
+            "sunrise",
+            "lagoon",
+            "valley",
+            "dawn",
+            "sunset",
+            "everforest",
+            "tokyo-night",
+            "forest-night"
+        ]
+    );
+    let everforest = list.iter().find(|t| t["name"] == "everforest").unwrap();
+    assert_eq!(everforest["display_name"], "Everforest");
+    assert_eq!(everforest["own"], false);
+    assert_eq!(
+        everforest["wallpaper"],
+        share
+            .join("everforest/wallpapers/1-glade.jpg")
+            .display()
+            .to_string()
+    );
+    assert!(everforest["stamp"].as_str().is_some_and(|s| s.len() == 16));
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("broken"), "the broken one is said: {err}");
+
+    let o = run(&["theme", "list"]);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let text = String::from_utf8_lossy(&o.stdout);
+    assert!(text.contains("everforest\tDark\tEverforest\n"), "{text}");
+    assert!(text.contains("tokyo-night\tDark\tTokyo Night\n"), "{text}");
+
+    let o = run(&["theme", "render", "quickshell", "--theme", "everforest"]);
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let o = run(&["theme", "check", "everforest"]);
+    assert_ne!(
+        code(&o),
+        2,
+        "a known theme: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+}

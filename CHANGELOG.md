@@ -8,6 +8,12 @@ versioning: [SemVer](https://semver.org).
 ### Changed (the rooms follow the mouse; ADR 0419)
 - In the Themes room and the wallpaper changer, moving the mouse over a card chooses it, as the arrow keys do (the Themes room shows that theme); a card never changes by itself under a mouse that is not moving. In the wallpaper changer, one click on a picture sets it.
 
+### Fixed (every installed theme is in the switcher; ADR 0418)
+- Themes installed with the themes package, such as Everforest, Nord and Tokyo Night, now appear in the Themes room after the built-in ones and can be chosen; a theme installed or updated appears at once, with no restart.
+
+### Fixed (a theme whose colours read passes everywhere; ADR 0417)
+- A theme of your own no longer fails in the editor because of the colour behind a deleted line or a search match: that background now fades until the words on it read, so a palette whose colours read on its background, like Tokyo Night's, passes `simurvan theme check` and brings no "Theme lifted to read" notification. A theme whose own colours do not read is now said once, not again on every theme switch.
+
 ### Changed (the wallpaper changer sets on Enter; ADR 0416)
 - In the wallpaper changer, moving between pictures no longer changes the desktop; the desktop changes when you press Enter (or double-click a picture), and Esc closes with nothing changed.
 

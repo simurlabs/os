@@ -28,19 +28,8 @@ pub const BEGIN: &str =
     "-- simurvan: Appearance (written by the Appearance page; change it there) begin";
 pub const END: &str = "-- simurvan: Appearance end";
 
-/// The built-in themes the page offers.
-pub const THEMES: [&str; 10] = [
-    "night",
-    "porcelain",
-    "lapis",
-    "soar",
-    "calm",
-    "sunrise",
-    "lagoon",
-    "valley",
-    "dawn",
-    "sunset",
-];
+/// The built-in themes the page offers, in its order.
+pub const THEMES: [&str; 10] = simurvan_theme::ROOM_ORDER;
 /// By hour: this theme by day, that one by night.
 pub const DAY_THEME: &str = "porcelain";
 pub const NIGHT_THEME: &str = "night";
@@ -139,12 +128,13 @@ pub fn minutes(hhmm: &str) -> Option<u32> {
 }
 
 /// What is wrong with a choice, if anything, its theme included: a
-/// built-in theme, or one of the person's own that reads (ADR 0252).
+/// built-in theme, or an installed one or one of the person's own that
+/// reads (ADR 0252, 0418).
 pub fn check(c: &Choice) -> Result<(), String> {
     if !THEMES.contains(&c.theme.as_str()) && !matches!(simurvan_theme::find(&c.theme), Some(Ok(_)))
     {
         return Err(format!(
-            "theme is one of {}, or one of your own in ~/.config/simurvan/themes",
+            "theme is one of {}, an installed one, or one of your own in ~/.config/simurvan/themes",
             THEMES.join(", ")
         ));
     }
@@ -398,9 +388,10 @@ pub fn configured() -> Option<(String, Choice)> {
 /// Pictures to offer as wallpaper: ~/Pictures/Wallpapers, then ~/Pictures,
 /// then every theme's own pictures, read from its folder (ADR 0400): one's
 /// own themes' (`~/.config/simurvan/themes/<name>/wallpapers/`), then the
-/// built-in ones' (`/usr/share/simurvan/themes/<name>/wallpapers/`); at
-/// most 24. Only names are read here, never a picture: the page decodes
-/// the one it shows, at its size.
+/// built-in ones' and the installed ones' (ADR 0418;
+/// `/usr/share/simurvan/themes/<name>/wallpapers/`); at most 24. Only
+/// names are read here, never a picture: the page decodes the one it
+/// shows, at its size.
 pub fn pictures() -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut add = |found: Vec<String>| {
@@ -411,14 +402,14 @@ pub fn pictures() -> Vec<String> {
         }
     };
     add(own_pictures());
-    if let Some(own) = simurvan_theme::own_dir() {
-        for name in simurvan_theme::own_names_in(&own) {
+    let roots = simurvan_theme::Roots::here();
+    if let Some(own) = &roots.own {
+        for name in simurvan_theme::own_names_in(own) {
             add(simurvan_theme::read_pictures(&own.join(&name)).unwrap_or_default());
         }
     }
-    let share = simurvan_theme::background::share_themes();
-    for name in THEMES {
-        add(simurvan_theme::read_pictures(&share.join(name)).unwrap_or_default());
+    for name in roots.names().iter().filter(|n| roots.ships(n)) {
+        add(simurvan_theme::read_pictures(&roots.share.join(name)).unwrap_or_default());
     }
     out
 }
