@@ -84,7 +84,7 @@ ok("the menu opens it", 'name === "wallpapers") Ui.wallpapers();' in rd("shell/s
 ui = rd("shell/services/Ui.qml")
 ok("one room at a time: the changer closes the Themes room, and the other way", "root.themesOpen = false;\n        root.wallpapersOpen = !root.wallpapersOpen;" in ui and "root.wallpapersOpen = false;\n        root.launcherOpen = false;\n        root.themesOpen = !root.themesOpen;" in ui)
 ok("  ... and any other surface closes it", re.search(r"function closeRooms\(\) \{[^}]*root\.wallpapersOpen = false;", ui) is not None)
-ok("the desktop shows a picture tried before the one kept", "Ui.wallpaperTried !== \"\" ? Ui.wallpaperTried : Appearance.wallpaper !== \"\" ? Appearance.wallpaper : Theme.wallpaper" in rd("shell/bar/Wallpaper.qml"))
+ok("the desktop shows a picture tried before the one kept", "Ui.wallpaperTried !== \"\" ? Ui.wallpaperTried : Appearance.picture" in rd("shell/bar/Wallpaper.qml"))
 room = rd("shell/launcher/appearance/WallpaperRoom.qml")
 ok("the room is the shared stage (same look, same keys)", "PickerStage {" in room and "import \"../../services/WallpaperCards.js\" as Cards" in room)
 ok("  ... it opens on the picture in use, by its path", "keyOf: c => c.path" in room and "stage.begin(room.inUse);" in room)

@@ -564,10 +564,18 @@ pub struct Change {
     pub rounded: Option<bool>,
 }
 
-/// The choice with the change on it.
+/// The choice with the change on it. Choosing another theme lets go of
+/// the picture chosen before, so the new theme's own picture (and its
+/// moving wallpaper) shows (ADR 0415); a picture chosen in the same
+/// change is kept, and the same theme again keeps the picture. The
+/// shell's `AppearanceLogic.changed` is the same rule.
 pub fn changed(mut c: Choice, ch: Change) -> Choice {
     if let Some(v) = ch.theme {
-        c.theme = simurvan_theme::canonical(&v).to_string();
+        let theme = simurvan_theme::canonical(&v).to_string();
+        if theme != simurvan_theme::canonical(&c.theme) {
+            c.wallpaper = String::new();
+        }
+        c.theme = theme;
         // Choosing a theme is choosing it at every hour.
         c.by_hour = false;
     }

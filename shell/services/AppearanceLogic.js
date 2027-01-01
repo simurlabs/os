@@ -4,7 +4,8 @@
 // changes starts nothing (ADR 0332). The same rule as `theme_at` in
 // crates/simurvan-cli/src/appearance_panel.rs: Porcelain from the day's
 // time, Night from the night's, across midnight either way. Tested under
-// node by tests/shell_idle_test.sh.
+// node by tests/shell_idle_test.sh (the picture rule, ADR 0415, by
+// tests/theme_switch_picture_test.sh).
 
 var DAY_THEME = "porcelain";
 var NIGHT_THEME = "night";
@@ -57,4 +58,40 @@ function tickDue(choice, applied, now, askedFor, nowMs, retryAt) {
 // twice as long each time, up to an hour.
 function retryWait(previousMs) {
     return previousMs > 0 ? Math.min(previousMs * 2, 3600000) : 120000;
+}
+
+// The choice with a change on it, as `changed` in appearance_panel.rs
+// makes it (ADR 0415): choosing another theme lets go of the picture
+// chosen before, so the new theme's own picture (and its moving
+// wallpaper) shows; a picture chosen in the same change is kept, and the
+// same theme again keeps the picture. A new object; `choice` is left as
+// it is.
+function changed(choice, change) {
+    var c = choice || {};
+    var ch = change || {};
+    var next = Object.assign({}, c, ch);
+    if (typeof ch.theme === "string" && ch.theme !== c.theme && !Object.prototype.hasOwnProperty.call(ch, "wallpaper"))
+        next.wallpaper = "";
+    return next;
+}
+
+// The theme whose folder a picture is in (`.../simurvan/themes/<name>/
+// wallpapers/<file>`, one's own themes' or the built-in ones'), or ""
+// for a picture of one's own.
+function themeOf(path) {
+    var m = /\/simurvan\/themes\/([^\/]+)\/wallpapers\/[^\/]+$/.exec(String(path || ""));
+    return m ? m[1] : "";
+}
+
+// The picture the desktop shows (ADR 0415): the one chosen, unless it is
+// another theme's picture (a file kept from before a switch, or from a
+// By hour swap), else the theme's own (`themePicture`, "" for its
+// colour). A theme tried in the Themes room (`themeTried`) shows its own
+// picture, the one it will show once kept.
+function picture(kept, theme, themePicture, themeTried) {
+    var k = String(kept || "");
+    if (themeTried || k === "")
+        return themePicture || "";
+    var of = themeOf(k);
+    return of !== "" && of !== theme ? themePicture || "" : k;
 }

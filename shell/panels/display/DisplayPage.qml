@@ -1253,7 +1253,7 @@ FocusScope {
             Image {
                 id: pic
                 anchors.fill: parent
-                readonly property string picture: Appearance.wallpaper !== "" ? Appearance.wallpaper : Theme.wallpaper
+                readonly property string picture: Appearance.picture
                 source: picture !== "" ? "file://" + picture : ""
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true

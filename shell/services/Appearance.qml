@@ -26,6 +26,10 @@ Singleton {
 
     readonly property real textScale: choice.text === "small" ? 0.9 : choice.text === "large" ? 1.15 : 1
     readonly property string wallpaper: choice.wallpaper || ""
+    // The picture the desktop shows when none is being tried (ADR 0415):
+    // the one chosen, never another theme's, else the theme's own; a
+    // theme tried in the Themes room shows its own.
+    readonly property string picture: Logic.picture(root.wallpaper, Theme.data.name || "", Theme.wallpaper, Theme.trying && Theme.worn !== null && Theme.worn.name !== Theme.data.name)
     // The menu's and panels' edge (ADR 0249): the windows' own border
     // (the accent at its width) when chosen, else the theme's hairline.
     readonly property bool edgeLikeWindows: choice.edge === "window"
@@ -63,9 +67,10 @@ Singleton {
     property bool readAgain: false
     function set(change) {
         root.changes++;
-        const next = Object.assign({}, root.choice, change);
+        // Another theme lets go of the picture chosen before (ADR 0415).
+        const next = Logic.changed(root.choice, change);
+        root.pending = Object.assign({}, root.pending, change, next.wallpaper !== root.choice.wallpaper ? { wallpaper: next.wallpaper } : {});
         root.choice = next;
-        root.pending = Object.assign({}, root.pending, change);
         root.error = "";
         if (!setter.running) flush();
     }
