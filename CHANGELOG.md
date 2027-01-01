@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Changed (every room says its speed; ADR 0407)
+- The live speed check now times the wallpaper changer too, and says how fast the menu, the Themes room and the wallpaper changer open (median and 95th percentile) on every run, not only when it fails.
+
 ### Added (a wallpaper changer; ADR 0405)
 - `SUPER+CTRL+Space` opens the wallpaper changer: the same row of large cards as the Themes room, for pictures. The theme's own pictures come first, then yours from Pictures/Wallpapers and Pictures, kept apart; type to find one, ←→ tries it on your desktop, Enter keeps it, Esc puts yours back. `simurvan theme list --json` gives each theme's `pictures`.
 

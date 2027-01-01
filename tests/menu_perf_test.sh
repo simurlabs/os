@@ -19,8 +19,8 @@
 #     software rendering, the menu opened and closed 20 times through IPC:
 #     the time from the call to the menu's first drawn frame (the shell
 #     logs it with SIMURVAN_PERF=1); the median within a fixed budget
-#     (100 ms, the menu, the Wi-Fi panel and the Themes room alike; ADR
-#     0266, 0404), the 95th
+#     (100 ms, the menu, the Wi-Fi panel, the Themes room and the
+#     wallpaper changer alike; ADR 0266, 0404, 0407), the 95th
 #     percentile said, not gated; and the shell's memory growth over the 20
 #     cycles (at most 12 MiB). Software rendering is not a GPU: these are
 #     gates against regressions, not the design targets of ADR 0245.
@@ -427,6 +427,9 @@ if [[ ${MENU_PERF_LIVE:-0} == 1 ]]; then
     done
     # ADR 0404: the Themes room, 10 opens, by the same rule and budget.
     measure themes themes 10 themes
+    # ADR 0407: the wallpaper changer (ADR 0405), the same row for
+    # pictures, by the same rule and budget.
+    measure wallpapers wallpapers 10 wallpapers
     grim -o HEADLESS-1 "$work/last.png" 2>/dev/null || true
     for name in menu panel; do
         live=$(python3 - "$work/opens-$name" "$before" "$after" "$BASE" "${MENU_PERF_RECORD:-0}" "$name" <<'PY'
@@ -484,6 +487,17 @@ PY
     echo "info: the Themes room: p50 ${p50} ms, p95 ${p95} ms (not gated) over $n opens"
     check "the Themes room drew on all 10 opens ($n)" test "$n" = 10
     check "the Themes room: open to first frame p50 ${p50} ms within the budget ${budget} ms (ADR 0404)" test "$p50" -le "$budget"
+    read -r n p50 p95 < <(opens_stats "$work/opens-wallpapers")
+    echo "info: the wallpaper changer: p50 ${p50} ms, p95 ${p95} ms (not gated) over $n opens"
+    check "the wallpaper changer drew on all 10 opens ($n)" test "$n" = 10
+    check "the wallpaper changer: open to first frame p50 ${p50} ms within the budget ${budget} ms (ADR 0407)" test "$p50" -le "$budget"
+    # ADR 0407: each room's "NAME N P50 P95" (opens_stats), for
+    # shell_live_speed_test.sh to say on a pass too.
+    if [[ -n ${MENU_PERF_ROOMS:-} ]]; then
+        for room in menu themes wallpapers; do
+            printf '%s %s\n' "$room" "$(opens_stats "$work/opens-$room")"
+        done >"$MENU_PERF_ROOMS"
+    fi
     # The menu is built once: 20 opens add next to nothing. A panel builds
     # its page on every open and lets it go on close (ADR 0246); what the
     # engine keeps of a page it let go is bounded here, far under what
