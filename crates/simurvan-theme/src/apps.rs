@@ -895,7 +895,10 @@ fn zed_style(t: &Theme) -> Vec<(String, Rgb)> {
     }
     for (k, col) in zed_status(t) {
         v.push((k.to_owned(), col));
-        v.push((format!("{k}.background"), crate::render::soft(t, col)));
+        v.push((
+            format!("{k}.background"),
+            crate::render::soft_under_text(t, col),
+        ));
         v.push((format!("{k}.border"), col));
     }
     v
@@ -1135,7 +1138,7 @@ fn qute_colors(t: &Theme) -> Vec<(&'static str, Rgb, Option<Rgb>)> {
     let sel = c.accent_soft;
     let bar = g.headerbar;
     let pop = g.popover;
-    let dl_done = crate::render::soft(t, c.success);
+    let dl_done = crate::render::soft_under_text(t, c.success);
     vec![
         ("statusbar.normal.bg", bar, None),
         ("statusbar.normal.fg", c.text, Some(bar)),
@@ -1772,11 +1775,11 @@ mod tests {
                 g.on_error,
             ]);
             // Zed's status backgrounds and qutebrowser's finished
-            // download: the soft tints the shell uses too.
+            // download: soft fills under the text (ADR 0417).
             for x in [
                 c.success, c.warning, c.danger, c.muted, c.accent, p.hint, p.info,
             ] {
-                known.push(crate::render::soft(&th, x));
+                known.push(crate::render::soft_under_text(&th, x));
             }
             // Qt's bevels (not text).
             known.extend(qt_roles(&th).iter().flat_map(|r| [r.1, r.2]));

@@ -269,8 +269,8 @@ pub fn any_failing(t: &Theme) -> bool {
 }
 
 /// `t` with `slot` set to `v`, every colour drawn from it drawn again
-/// (a pair's ground may be a mix of its own words, such as Neovim's
-/// `DiffDelete`: danger on a soft fill of danger).
+/// (a pair's ground may be a fill of its own words, such as Neovim's
+/// `DiffDelete`: danger on a fill of danger, ADR 0417).
 fn with_slot(t: &Theme, slot: Slot, v: Rgb) -> Theme {
     let mut u = t.clone();
     match slot {
@@ -302,11 +302,10 @@ fn keys_read(t: &Theme, keys: &[(String, String)]) -> bool {
 /// `fix`, proven on the theme as it would be drawn with it (ADR 0399):
 /// the pairs named by `keys` read once the colour is changed and every
 /// colour drawn from it is drawn again. The lightness search reads the
-/// pair as it was, so where the ground is drawn from the words (Neovim's
-/// `DiffDelete`, a soft fill of danger under danger) the colour it found
-/// still failed (#FF8298 at 4.43:1); then the search goes on, on the
-/// theme as drawn, to the nearest lightness that does read. `None` when
-/// none does.
+/// pair as it was, plainly; where the pair is drawn otherwise (under
+/// Glass, or on a ground drawn from the colour changed) the colour it
+/// found may still fail, and then the search goes on, on the theme as
+/// drawn, to the nearest lightness that does read. `None` when none does.
 fn verified(t: &Theme, fix: Fix, keys: &[(String, String)]) -> Option<Fix> {
     if keys_read(&with_slot(t, fix.slot, fix.to), keys) {
         return Some(fix);
@@ -469,35 +468,24 @@ mod derived_ground_tests {
     use super::*;
 
     /// Sibling review, 2026-12-31 (ADR 0399): Neovim's `DiffDelete` draws
-    /// danger on a soft fill of danger (danger over surface at 22 %, 14 %
-    /// on a light theme). The fix said for it kept that fill as it was,
-    /// so the colour it gave still failed once drawn (#FF8298 at 4.43:1).
-    /// Every fix said is proven on the theme as drawn with it.
+    /// danger on a fill of danger. The fix said for it kept that fill as it
+    /// was, so the colour it gave still failed once drawn (#FF8298 at
+    /// 4.43:1). Since ADR 0417 the fill is drawn so that danger reads on it
+    /// whenever danger reads on the buffer, so a dim danger fails only as
+    /// the buffer's words do, and every fix said is proven on the theme as
+    /// drawn with it.
     #[test]
     fn a_fix_for_words_on_their_own_fill_reads_once_drawn() {
         let mut t = crate::builtin("night").unwrap().unwrap();
-        // A danger that fails on its own soft fill.
+        // A danger that does not read on the buffer, nor on its fill.
         t.colors.danger = "#C0505A".parse().unwrap();
+        assert!(t.colors.danger.contrast(t.colors.surface) < MIN_TEXT_CONTRAST);
         let failing = failing(&t);
         let delete = failing
             .iter()
             .find(|f| f.places.iter().any(|p| p.1.contains("DiffDelete")))
             .expect("DiffDelete fails with a dim danger");
-        // What the search on the pair as it was gives (the fix said before
-        // ADR 0399) does not read once the fill is drawn from it.
-        let plain =
-            fix_for(delete.fg_slot, delete.bg_slot, delete.fg, delete.bg).expect("a plain fix");
-        let drawn = with_slot(&t, plain.slot, plain.to);
-        assert!(
-            pairs(&drawn)
-                .iter()
-                .filter(|p| p.what.contains("DiffDelete"))
-                .any(|p| p.contrast(&drawn) < MIN_TEXT_CONTRAST),
-            "the plain fix {} reads: the case no longer shows the bug",
-            plain.to
-        );
         let fix = delete.fix.expect("a fix is said");
-        assert_ne!(fix.to, plain.to);
         let after = with_slot(&t, fix.slot, fix.to);
         let ps = pairs(&after);
         for (app, what) in &delete.places {

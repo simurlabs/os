@@ -8,9 +8,9 @@
 #     and the nearest lightness-only fix; `--fix` writes it into the
 #     author's theme.toml (comments kept), `--dry-run` writes nothing
 #   - a theme that does not read is worn (lifted where it does not read,
-#     ADR 0399), with a notice kept for the shell; `theme check` says it as
-#     a notice and fails only with --strict; `theme.strict` in system.toml
-#     wears the built-in instead
+#     ADR 0399), with a notice kept for the shell and shown once per theme
+#     (ADR 0417); `theme check` says it as a notice and fails only with
+#     --strict; `theme.strict` in system.toml wears the built-in instead
 #   - `theme migrate` writes a theme.json theme as theme.toml, the same
 #     nineteen files after it; a built-in only with --dry-run
 set -uo pipefail
@@ -99,14 +99,33 @@ check "--fix never says ok with films unchecked: $out" lacks_line "$out" "filmy:
 same=$(SIMURVAN_FFMPEG=$TMP/no-ffmpeg "$BIN" theme check filmy 2>&1)
 check "--fix's last word is theme check's" test "$(tail -n 2 <<<"$out")" = "$(tail -n 2 <<<"$same")"
 
-# Worn as written, with a notice; strict wears the built-in.
-mkdir -p "$OWN/night"
+# A theme whose own colours do not read is worn, lifted, said and kept
+# for the shell, and shown once: switching between two such themes, trying
+# each on and choosing it again and again, never raises its notification
+# again (ADR 0417: one note per theme). Strict wears the built-in.
+mkdir -p "$OWN/night" "$OWN/mire"
 { level1 night; printf '\n[colors]\nmuted = "#4A524D"\n'; } >"$OWN/night/theme.toml"
-err=$("$BIN" theme render quickshell --theme night 2>&1 >"$TMP/qs")
+{ level1 mire; printf '\n[colors]\nmuted = "#3E4642"\n'; } >"$OWN/mire/theme.toml"
+stub=$TMP/stub
+mkdir -p "$stub"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >>"%s"\n' "$TMP/notified" >"$stub/notify-send"
+chmod +x "$stub/notify-send"
+desk() { WAYLAND_DISPLAY=wayland-test PATH="$stub:$PATH" "$BIN" "$@"; }
+note=$XDG_STATE_HOME/simurvan/theme-error.json
+err=$(desk theme render quickshell --theme night 2>&1 >"$TMP/qs")
 check "a theme that does not read is worn" grep -qF '"muted": "#4A524D"' "$TMP/qs"
 check "and said: $err" has "$err" "muted on "
-note=$XDG_STATE_HOME/simurvan/theme-error.json
 check "the notice is kept for the shell" grep -qF '"using":"yours"' "$note"
+for t in mire night mire night; do
+    desk theme render quickshell --theme "$t" --chosen >/dev/null 2>&1
+    desk theme apply "$t" >/dev/null 2>&1
+done
+shown=$(wc -l <"$TMP/notified" 2>/dev/null || echo 0)
+check "each theme's notice is shown once, never again on a switch ($shown): $(cat "$TMP/notified" 2>/dev/null)" test "$shown" -eq 2
+check "both themes' notices are kept" python3 -c '
+import json,sys
+n=json.load(open(sys.argv[1]))
+assert sorted(n) == ["mire","night"] and all(v["using"]=="yours" for v in n.values()), n' "$note"
 # ADR 0399: worn, and lifted where it does not read.
 "$BIN" theme apply night >/dev/null 2>&1
 check "theme apply wears it" test -s "$XDG_CONFIG_HOME/simurvan/theme.json"
@@ -123,7 +142,7 @@ printf 'schema_version = 1\n[theme]\nstrict = true\n' >"$XDG_CONFIG_HOME/simurva
 check "strict wears the built-in Night" grep -qF '"base": "#14171D"' "$TMP/qs"
 check "and keeps why" grep -qF '"using":"built-in"' "$note"
 rm -f "$XDG_CONFIG_HOME/simurvan/system.toml"
-rm -rf "$OWN/night"
+rm -rf "$OWN/night" "$OWN/mire"
 
 # Migrate a theme.json theme: the same files after it.
 mkdir -p "$OWN/dusk"
