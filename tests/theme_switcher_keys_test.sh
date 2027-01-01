@@ -16,7 +16,8 @@
 #  - the chosen card is about half the screen and ringed, the others
 #    smaller, dimmer and in order by distance; only the chosen one says
 #    its name; each card has its palette strip, and its picture decoded
-#    at the card's size.
+#    at the card's size;
+#  - a closed room (the stage hidden) holds no picture (ADR 0410).
 #
 #   tests/theme_switcher_keys_test.sh
 #
@@ -345,6 +346,22 @@ Item {
             tryCompare(c0, "x", left, 2000, "centred");
             verify(cl.x < c0.x && c0.x < cr.x, "in order along the row");
             verify(cl.opacity < 1 && cl.opacity > 0, "and dimmer");
+        }
+        // ADR 0410: a closed room holds no picture. The stage hidden (the
+        // room closed, as the rooms hide it) lets every card's picture go;
+        // shown again, the cards near the chosen one decode theirs again.
+        function test_10_a_closed_room_holds_no_picture() {
+            open("tokyo-night");
+            const near = [cardOf("tokyo-night"), cardOf("rose-pine"), cardOf("catppuccin-latte")];
+            for (const c of near)
+                tryCompare(findChild(c, "picture"), "status", Image.Ready, 2000, "open: a card near the chosen one has its picture");
+            stage.visible = false;
+            for (const c of rowItem().children)
+                if (c.modelData)
+                    compare(findChild(c, "picture").status, Image.Null, "closed: " + c.modelData.name + "'s picture is let go");
+            stage.visible = true;
+            for (const c of near)
+                tryCompare(findChild(c, "picture"), "status", Image.Ready, 2000, "open again: decoded again");
         }
         function cleanup() {
             Theme.reducedMotion = true;

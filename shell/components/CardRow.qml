@@ -88,10 +88,12 @@ Item {
             readonly property bool near: shown && Math.abs(d) <= Cards.farthest + 1
             // A card the letters drop keeps its picture while it is
             // dropped, when it was drawn then: it fades out whole and comes
-            // back with no new decode (Greptile on #498). Only while the row
-            // is on the screen, so a closed room holds no dropped picture,
-            // and never a card that was far when dropped. Read from `pos`
-            // alone, so the picture never blinks out between two bindings.
+            // back with no new decode (Greptile on #498), never a card that
+            // was far when dropped. Read from `pos` alone, so the picture
+            // never blinks out between two bindings. Every picture only
+            // while the row is on the screen (ADR 0410): a closed room
+            // holds none, and opening decodes them again, off the thread
+            // that draws, so the first frame never waits on a picture.
             property bool holding: false
             function nearAt(p) {
                 return p >= 0 && Math.abs(Cards.distance(p, row.at, row.order.length)) <= Cards.farthest + 1;
@@ -101,7 +103,7 @@ Item {
                     card.holding = card.nearAt(card.pos);
             }
             onNearChanged: hold()
-            readonly property bool keepsPicture: pos >= 0 ? nearAt(pos) : holding && row.visible
+            readonly property bool keepsPicture: row.visible && (pos >= 0 ? nearAt(pos) : holding)
             readonly property real targetScale: Cards.scaleAt(d)
 
             width: row.cardWidth
