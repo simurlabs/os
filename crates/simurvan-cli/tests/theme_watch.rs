@@ -191,6 +191,42 @@ fn a_folder_still_being_copied_shows_once_its_theme_file_reads() {
     assert_eq!(names, ["probe", "slow"]);
 }
 
+/// Saman (2027-01-01): a theme one builds oneself and drops as a folder
+/// into ~/.config/simurvan/themes/ is in the room's list at once, however
+/// it arrives: a folder made empty and filled after (its theme file
+/// written last, as one writes it by hand), a folder built elsewhere and
+/// moved in (`mv`), and a folder dropped in after ~/.config/simurvan/
+/// itself was removed and made again with `mkdir -p`.
+#[test]
+fn a_theme_one_builds_and_drops_in_is_in_the_list_at_once() {
+    let home = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let own = home.path().join(".config/simurvan/themes");
+    let w = Watch::start(home.path());
+    assert_eq!(w.next(), Vec::<String>::new());
+
+    // Made empty, then filled: listed once its theme file is there.
+    let mine = own.join("mine");
+    std::fs::create_dir(&mine).unwrap();
+    std::fs::create_dir(mine.join("wallpapers")).unwrap();
+    std::fs::write(mine.join("wallpapers/1-mine.jpg"), b"jpeg").unwrap();
+    std::fs::write(mine.join("theme.toml"), theme_toml("mine")).unwrap();
+    assert_eq!(w.until(|n| has(n, "mine")), ["mine"]);
+
+    // Built elsewhere and moved in.
+    let built = made(outside.path(), "built");
+    std::fs::rename(&built, own.join("built")).unwrap();
+    assert_eq!(w.until(|n| has(n, "built")), ["built", "mine"]);
+
+    // ~/.config/simurvan/ removed whole, made again, a theme dropped in.
+    std::fs::remove_dir_all(home.path().join(".config/simurvan")).unwrap();
+    w.until(<[String]>::is_empty);
+    std::fs::create_dir_all(&own).unwrap();
+    let again = made(outside.path(), "again");
+    std::fs::rename(&again, own.join("again")).unwrap();
+    assert_eq!(w.until(|n| has(n, "again")), ["again"]);
+}
+
 /// The themes folder itself removed and made again (a theme collection
 /// put back from a backup), or moved away and another put in its place:
 /// the watcher still follows the folder at its name.
@@ -383,6 +419,26 @@ fn a_theme_a_package_installs_is_in_the_list_at_once() {
 
     std::fs::remove_dir_all(share.join("glade")).unwrap();
     w.until_cards(|c| card(c, "glade").is_none());
+}
+
+/// Greptile on #512: the folder watched above the installed themes'
+/// folder while that is not made yet, moved away and another put in its
+/// place holding a theme, is followed: the theme is in the list at once.
+/// Before, the watch stayed on the folder moved away and nothing woke.
+#[test]
+fn a_folder_above_the_installed_themes_replaced_is_followed() {
+    let home = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let above = home.path().join("share");
+    std::fs::create_dir(&above).unwrap();
+    let w = Watch::start(home.path());
+    assert!(card(&w.cards(), "glade").is_none());
+    std::fs::rename(&above, home.path().join("share.old")).unwrap();
+    let set = outside.path().join("share");
+    made(&set.join("simurvan/themes"), "glade");
+    std::fs::rename(&set, &above).unwrap();
+    let cards = w.until_cards(|c| card(c, "glade").is_some());
+    assert_eq!(card(&cards, "glade").unwrap()["own"], false);
 }
 
 /// One's own themes among `cards`.

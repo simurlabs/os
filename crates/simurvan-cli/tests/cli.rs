@@ -2296,6 +2296,78 @@ fn installed_theme(share: &std::path::Path, name: &str, shown: &str) {
     std::fs::write(dir.join("wallpapers/1-glade.jpg"), b"jpeg").unwrap();
 }
 
+/// ADR 0418: `theme remove` of one's own theme of an installed theme's
+/// name says the installed one is back, as it says of a built-in's; an
+/// installed theme is no theme of one's own to remove.
+#[test]
+fn theme_remove_says_the_installed_theme_of_its_name_is_back() {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path();
+    let share = config.join("share/simurvan/themes");
+    installed_theme(&share, "everforest", "Everforest");
+    installed_theme(&share, "tokyo-night", "Tokyo Night");
+    installed_theme(&config.join("simurvan/themes"), "everforest", "Mine");
+    let remove = |name: &str| {
+        Command::new(env!("CARGO_BIN_EXE_simurvan"))
+            .args(["theme", "remove", name])
+            .env("XDG_CONFIG_HOME", config)
+            .env("XDG_STATE_HOME", config.join(".state"))
+            .env("SIMURVAN_SHARE_THEMES", &share)
+            .output()
+            .expect("run simurvan")
+    };
+    let o = remove("everforest");
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    assert_eq!(
+        String::from_utf8_lossy(&o.stdout),
+        "removed your everforest; the installed one of its name is back\n"
+    );
+    assert!(share.join("everforest/theme.toml").is_file());
+    let o = remove("tokyo-night");
+    assert_eq!(code(&o), 2);
+    assert_eq!(
+        String::from_utf8_lossy(&o.stderr),
+        "error: tokyo-night is an installed theme; only your own can be removed\n"
+    );
+}
+
+/// ADR 0418, Greptile on #512: `config check` takes an installed theme
+/// only when it reads, as `theme list` and wearing it do; one whose file
+/// does not read is an error, not a default quietly worn instead.
+#[test]
+fn config_check_takes_an_installed_theme_only_when_it_reads() {
+    let home = tempfile::tempdir().unwrap();
+    let config = home.path();
+    let share = config.join("share/simurvan/themes");
+    installed_theme(&share, "everforest", "Everforest");
+    std::fs::create_dir_all(share.join("broken")).unwrap();
+    std::fs::write(share.join("broken/theme.toml"), "schema = 1\nname = \n").unwrap();
+    let check = |theme: &str| {
+        let file = config.join(format!("{theme}.toml"));
+        std::fs::write(
+            &file,
+            format!("schema_version = 1\n[appearance]\ntheme = \"{theme}\"\n"),
+        )
+        .unwrap();
+        Command::new(env!("CARGO_BIN_EXE_simurvan"))
+            .args(["config", "check", "--file", file.to_str().unwrap()])
+            .env("XDG_CONFIG_HOME", config)
+            .env("XDG_STATE_HOME", config.join(".state"))
+            .env("SIMURVAN_SHARE_THEMES", &share)
+            .output()
+            .expect("run simurvan")
+    };
+    let o = check("everforest");
+    assert_eq!(code(&o), 0, "{}", String::from_utf8_lossy(&o.stderr));
+    let o = check("broken");
+    assert_eq!(code(&o), 1, "a broken installed theme passed");
+    assert!(
+        String::from_utf8_lossy(&o.stdout).contains("appearance.theme"),
+        "{}",
+        String::from_utf8_lossy(&o.stdout)
+    );
+}
+
 /// ADR 0418 (Saman on his machine, 2027-01-01): a theme a package installs
 /// beside the built-in ones, Everforest and the rest of simurvan-themes,
 /// is in the switcher's list after the built-in ones and before one's own,
