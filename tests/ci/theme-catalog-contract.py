@@ -26,13 +26,21 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 SOURCE = os.path.join(ROOT, "crates/simurvan-theme/src/import/source.rs")
 
 
+def address(text):
+    """The catalog's address as source.rs builds it (catalog_base): its
+    format string with the hex name (NAME_HEX) in it. The name is written
+    nowhere in the tree, here neither."""
+    name = re.search(r'const NAME_HEX: &str = "([0-9a-f]+)";', text)
+    fmt = re.search(r'format!\("(https://[^"{}]*\{\}[^"{}]*)", registry_name\(\)\)', text)
+    if not name or not fmt:
+        raise SystemExit("the catalog address (NAME_HEX, catalog_base) not found in source.rs")
+    return fmt.group(1).replace("{}", bytes.fromhex(name.group(1)).decode())
+
+
 def base():
     text = open(SOURCE, encoding="utf-8").read()
-    m = re.search(r'pub const CATALOG_BASE: &str = "([^"]+)";', text)
-    if not m:
-        raise SystemExit("CATALOG_BASE not found in source.rs")
     schema = re.search(r"pub const CATALOG_SCHEMA: u64 = (\d+);", text)
-    return m.group(1), int(schema.group(1)) if schema else 1
+    return address(text), int(schema.group(1)) if schema else 1
 
 
 def get(url, token=None, raw=False):

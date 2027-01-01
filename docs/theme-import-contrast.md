@@ -31,8 +31,8 @@ for byte; the others (PNG, WebP, GIF, SVG) are left out, never converted.
 Made with (a downloaded catalog, never in CI):
 
 ```
-curl -o catalog.json <CATALOG_BASE>/catalog.json
+curl -o catalog.json "$(python3 -c 'import sys; sys.path.insert(0, "tests/ci"); m = __import__("theme-catalog-contract"); print(m.base()[0])')/catalog.json"
 SIMURVAN_CATALOG_JSON=catalog.json cargo test --release -p simurvan-theme --test import -- --ignored --nocapture
 ```
 
-`<CATALOG_BASE>` is `crates/simurvan-theme/src/import/source.rs`'s.
+The address is `catalog_base()` in `crates/simurvan-theme/src/import/source.rs`.

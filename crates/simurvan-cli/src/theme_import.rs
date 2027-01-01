@@ -48,10 +48,7 @@ pub(crate) fn base() -> String {
     std::env::var("SIMURVAN_THEME_CATALOG_URL")
         .ok()
         .filter(|u| u.starts_with("https://") || u.starts_with("file://"))
-        .map_or_else(
-            || source::CATALOG_BASE.to_owned(),
-            |u| u.trim_end_matches('/').to_owned(),
-        )
+        .map_or_else(source::catalog_base, |u| u.trim_end_matches('/').to_owned())
 }
 
 /// `$XDG_CACHE_HOME/simurvan/theme-catalog`, else `~/.cache/...`.
