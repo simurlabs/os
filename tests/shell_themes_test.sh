@@ -106,13 +106,13 @@ ok("an accent chosen while trying keeps the theme tried, with it", "function cho
 # Greptile on #300: with nothing tried, an accent is only an accent: By
 # hour and the theme stay as they are.
 ok("with nothing picked, an accent leaves the theme and By hour alone, and no late render follows", re.search(r'function chooseAccent\(name, accent\) \{ const picked = root\.picked; root\.wanted = ""; if \(!picked\) \{ Appearance\.set\(\{ accent: accent \}\); return; \}', svc) is not None)
-ok("with By hour on, the room opens on the theme showing", "inUse: Appearance.choice.by_hour ? Appearance.showing : Appearance.choice.theme" in room and "stage.begin(Themes.indexOf(win.inUse));" in room)
+ok("with By hour on, the room opens on the theme showing", "inUse: Appearance.choice.by_hour ? Appearance.showing : Appearance.choice.theme" in room and "stage.begin(win.inUse);" in room)
 ok("By hour ends the trying first", "function toggleByHour() { root.putBack(); Appearance.set({ by_hour: !Appearance.choice.by_hour });" in svc
    and "Appearance.set({ by_hour" not in apv + room and "onFlipped: Themes.toggleByHour()" in apv)
 # Greptile on #300: the list read again keeps the card the person moved
 # to, by its key (ADR 0404: PickerStage).
 ok("a list read again keeps the theme the person moved to", "keyOf: t => t.name" in room and "onChosenChanged: stage.chosenKey = stage.chosen ? stage.keyOf(stage.chosen) : \"\"" in stage
-   and "if (stage.keyOf(stage.items[stage.order[p]]) === key) pos = p;" in stage)
+   and "if (stage.keyOf(stage.items[stage.order[p]]) === key) return p;" in stage and "pos = stage.posOf(stage.chosenKey);" in stage)
 ok("a theme is rendered for the shell once and kept", '["simurvan", "theme", "render", "quickshell", "--theme", name, "--chosen"]' in svc and "w[renderer.name] = { d: d, stamp: renderer.stamp };" in svc and "const r = root.worn[name]; if (r) { root.wear(r.d); return; }" in svc)
 # Greptile on #465 (ADR 0378): a theme tried on wears the Appearance
 # choices, settled as it will be kept, and its render is made again when
@@ -143,7 +143,7 @@ ok("a card shows the theme's preview, else its wallpaper", "pictureOf: t => t.pr
 ok("a card's strip is its theme's seven colours, never the shell's", "return [c.base, c.surface, c.accent, c.turquoise, c.success, c.warning, c.danger].filter(x => !!x);" in room
    and "color: colours.length > 0 ? colours[0] : Theme.surface" in row and "Theme.base" not in row)
 ok("a card's picture is decoded at the card's size, off the engine's cache, only near the chosen one",
-   "sourceSize.width: row.cardWidth" in row and "cache: false" in row and "asynchronous: true" in row and "source: card.near && path !== \"\" ? \"file://\" + path : \"\"" in row)
+   "sourceSize.width: row.cardWidth" in row and "cache: false" in row and "asynchronous: true" in row and "source: card.keepsPicture && path !== \"\" ? \"file://\" + path : \"\"" in row and "readonly property bool keepsPicture: pos >= 0 ? nearAt(pos) : holding && row.visible" in row)
 ok("the chosen card about half the screen, 16:10, the others smaller by distance", "const w = Math.round(Math.min(sw * 880 / 1920, sh * 550 / 1080 * 1.6));" in rd("shell/services/CardsLogic.js")
    and "const scales = [1, 0.56, 0.44, 0.36];" in rd("shell/services/CardsLogic.js") and "Cards.cardSize(stage.width, stage.height)" in stage)
 # Saman (2027-01-01): nothing but the cards and the chosen one's name.

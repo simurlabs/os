@@ -65,7 +65,7 @@ PanelWindow {
     onOpenChanged: {
         if (open) {
             Themes.load();
-            stage.begin(Themes.indexOf(win.inUse));
+            stage.begin(win.inUse);
             if (Theme.reducedMotion) {
                 stage.opacity = 1;
                 veil.opacity = 1;

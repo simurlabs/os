@@ -39,12 +39,36 @@ FocusScope {
     // Esc with nothing typed: the room puts back what was in use and closes.
     signal putBack
 
-    // Opening, on the item at `index` (the one in use), nothing typed:
-    // nothing is tried until the person moves.
-    function begin(index) {
+    // The key of the item the room opened on (the one in use), kept
+    // until the person moves: a list that arrives after the room opened
+    // still opens on it (Greptile on #498).
+    property string startKey: ""
+    // The person moved along the row (keys, a click, letters typed).
+    property bool moved: false
+    // The stage being reset to open: nothing is tried meanwhile, so the
+    // card chosen and what is worn never differ (Greptile on #498).
+    property bool resetting: false
+
+    // Where the item known by `key` is in the row now; -1 when it is not.
+    function posOf(key) {
+        if (key === "")
+            return -1;
+        for (let p = 0; p < stage.order.length; p++)
+            if (stage.keyOf(stage.items[stage.order[p]]) === key)
+                return p;
+        return -1;
+    }
+
+    // Opening, on the item known by `key` (the one in use), nothing
+    // typed: nothing is tried until the person moves.
+    function begin(key) {
+        stage.resetting = true;
+        stage.startKey = key;
+        stage.moved = false;
         stage.typed = "";
         stage.order = Cards.filtered(stage.items, "", stage.words);
-        row.setAt(Math.max(0, stage.order.indexOf(index)));
+        row.setAt(Math.max(0, stage.posOf(key)));
+        stage.resetting = false;
         row.settle();
         stage.forceActiveFocus();
     }
@@ -52,6 +76,7 @@ FocusScope {
     function go(pos) {
         if (stage.order.length === 0)
             return;
+        stage.moved = true;
         row.turnTo(pos);
         stage.tried(stage.order[row.at]);
     }
@@ -59,6 +84,10 @@ FocusScope {
     // The letters typed changed: the best card they keep is chosen and
     // tried; with none typed again, the card chosen stays chosen.
     function refilter() {
+        if (stage.resetting)
+            return;
+        if (stage.typed !== "")
+            stage.moved = true;
         const was = stage.chosenIndex;
         stage.order = Cards.filtered(stage.items, stage.typed, stage.words);
         if (stage.order.length === 0) {
@@ -75,17 +104,16 @@ FocusScope {
     // The list read again (a theme folder added or removed): the card
     // chosen stays chosen by its key; one that is gone gives its place
     // to the card now there, untried (the room ends the trying of a card
-    // that went).
+    // that went). Until the person moves, the card opened on is sought
+    // first, so a list that comes late still opens on the one in use.
     property string chosenKey: ""
     onChosenChanged: stage.chosenKey = stage.chosen ? stage.keyOf(stage.chosen) : ""
     onItemsChanged: {
-        const key = stage.chosenKey;
         const at = row.at;
         stage.order = Cards.filtered(stage.items, stage.typed, stage.words);
-        let pos = -1;
-        for (let p = 0; p < stage.order.length && key !== ""; p++)
-            if (stage.keyOf(stage.items[stage.order[p]]) === key)
-                pos = p;
+        let pos = stage.moved ? -1 : stage.posOf(stage.startKey);
+        if (pos < 0)
+            pos = stage.posOf(stage.chosenKey);
         row.setAt(pos >= 0 ? pos : Math.min(at, stage.order.length - 1));
     }
 
