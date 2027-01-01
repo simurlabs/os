@@ -586,6 +586,18 @@ login_screen() {
     else
         fail "desktop on screen" "$mons; $(tail -n 30 "$run/hypr/$sig/hyprland.log" 2>&1); $(journalctl -b -t simurvan-session --no-pager 2>&1 | tail -n 20)"
     fi
+    # ADR 0409: the shell's resident memory once the desktop is complete
+    # and has drawn its 10 s, for the run's speed summary and its budget
+    # (E2E-TIME shell-idle-rss-mb). The shell's process as the login bench
+    # finds it (tests/e2e/pressure.sh).
+    local qs_pid idle_mb
+    qs_pid=$(pgrep -u saman -x quickshell | head -n 1)
+    [[ -n $qs_pid ]] || qs_pid=$(pgrep -u saman -x qs | head -n 1)
+    if idle_mb=$(e2e_rss_mb "$qs_pid"); then
+        say "E2E-TIME shell-idle-rss-mb $idle_mb"
+    else
+        say "NOTE the shell's memory at idle: no shell process to read (${qs_pid:-none})"
+    fi
     local kb
     kb=$(runuser -u saman -- env XDG_RUNTIME_DIR="$run" HYPRLAND_INSTANCE_SIGNATURE="$sig" hyprctl getoption input:kb_layout 2>&1)
     grep -qE '(^|[^,[:alnum:]])de([^,[:alnum:]]|$)' <<<"$kb" && ! grep -qE 'de,|,de' <<<"$kb" && pass "the desktop types with the keyboard chosen at install (de alone)" ||

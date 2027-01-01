@@ -431,6 +431,13 @@ if [[ -n $login_ms ]]; then
     printf '%s\n' "$login_ms" >"$WORK/login-shell-ms"
     say "boot 1: the shell's layers were up $login_ms ms after the login"
 fi
+# ADR 0409: boot 1's shell memory at idle (iso-guest.sh, E2E-TIME), for
+# the run's speed summary and its budget; a missing one is not checked.
+idle_mb=$(grep -aoE 'E2E-TIME shell-idle-rss-mb [0-9]+' "$WORK/boot1.log" 2>/dev/null | grep -oE '[0-9]+$' | head -n1)
+if [[ -n $idle_mb ]]; then
+    printf '%s\n' "$idle_mb" >"$WORK/shell-idle-mb"
+    say "boot 1: the shell held $idle_mb MB resident at idle"
+fi
 # A step of the desktop stage that failed left the screen as it was then.
 for f in "$WORK"/shots/desktop-fail-*.png; do
     if [[ -e $f ]]; then

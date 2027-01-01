@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (a budget for the shell's memory at idle; ADR 0409)
+- Every ISO test run now measures how much memory the desktop's shell holds once it has settled, and its speed summary fails when that grows past 600 MB, so a change that makes the shell heavier is caught before it ships.
+
 ### Changed (every room says its speed; ADR 0407)
 - The live speed check now times the wallpaper changer too, and says how fast the menu, the Themes room and the wallpaper changer open (median and 95th percentile) on every run, not only when it fails.
 

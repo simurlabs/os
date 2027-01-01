@@ -9,7 +9,8 @@ budget (below); any other failure is the summary's own.
   speed-summary.py --jobs JOBS.json --runs RUNS.json [--run-id ID]
                    [--timings TIMINGS.tsv] [--iso-bytes N]
                    [--compression NAME] [--installed-seconds N]
-                   [--login-shell-ms N] [--steps STEPS.tsv] [--now ISO8601]
+                   [--login-shell-ms N] [--shell-idle-mb N]
+                   [--steps STEPS.tsv] [--now ISO8601]
 
 JOBS.json   GET /repos/O/R/actions/runs/ID/jobs (this run)
 RUNS.json   GET /repos/O/R/actions/runs?head_sha=SHA (every workflow run)
@@ -22,6 +23,9 @@ STEPS.tsv   tests/e2e/install_timeline.py's seconds of each install step:
             NUMBER, NAME, SECONDS (ADR 0039)
 N (login)   milliseconds from the login to the shell's layers on boot 1
             (tests/e2e/iso-guest.sh, E2E-TIME login-to-shell-layers)
+N (idle)    the shell's resident memory in MB on boot 1, the desktop
+            complete and 10 s drawn (iso-guest.sh, E2E-TIME
+            shell-idle-rss-mb; ADR 0409)
 """
 
 import argparse
@@ -60,6 +64,13 @@ INSTALL_BUDGETS_S = {
 # this budget holds, with room for the runners' spread; one D-Bus timeout
 # (25 s) or a restart by the shell's watchdog (30 s) is far over it.
 LOGIN_SHELL_BUDGET_MS = 6000
+# The shell's resident memory (VmRSS) on boot 1, the desktop complete and
+# drawn 10 s (ADR 0409). Set from the login bench's reading of the same
+# shell at idle on the same VM class: 440 to 483 MB over 17 boots of main's
+# ISO (run 53074493795, idle_shell_mb), software rendering. About a fifth
+# above the highest, so a leak or a new resident part of 100 MB or more is
+# over it and the runners' spread is not.
+SHELL_IDLE_BUDGET_MB = 600
 
 
 def install_budget(cpu_class):
@@ -80,7 +91,7 @@ def slowest_step(steps):
     return f"{n} {name} {float(secs):.1f} s"
 
 
-def budgets_part(installed, login_ms, cpu_class=None, steps=None):
+def budgets_part(installed, login_ms, cpu_class=None, steps=None, idle_mb=""):
     """The budget lines, and the names of the measures over budget. A
     measure that is missing is said, never counted as within or over: its
     job has failed already. The install is held to its CPU class's budget,
@@ -90,6 +101,7 @@ def budgets_part(installed, login_ms, cpu_class=None, steps=None):
     for name, value, budget, unit, why in (
         ("Install (the installer's own count)", installed, ib, "s", f" for {ifor}"),
         ("Login to the shell's layers", login_ms, LOGIN_SHELL_BUDGET_MS, "ms", ""),
+        ("The shell's memory at idle (resident)", idle_mb, SHELL_IDLE_BUDGET_MB, "MB", ""),
     ):
         shown = f"{budget} {unit}" + (f" ({ifor})" if why else "")
         if not str(value).isdigit():
@@ -190,7 +202,7 @@ def cpu_line(cpu):
     return f"Runner CPU class: **{cls}**" + (f" ({', '.join(extra)})" if extra else "") + "."
 
 
-def timings_part(path, installed, login_ms=""):
+def timings_part(path, installed, login_ms="", idle_mb=""):
     rows, chains, cpu = [], {"canary": 0, "kernel": 0}, None
     with open(path) as f:
         for line in f:
@@ -218,6 +230,9 @@ def timings_part(path, installed, login_ms=""):
     if str(login_ms).isdigit():
         out.append(f"Login to the shell's layers on boot 1: {int(login_ms)} ms "
                    "(logind's session of the user to the island and the rail in hyprctl layers).")
+    if str(idle_mb).isdigit():
+        out.append(f"The shell's resident memory at idle on boot 1: {int(idle_mb)} MB "
+                   "(VmRSS, the desktop complete and 10 s drawn).")
     return out
 
 
@@ -276,6 +291,7 @@ def main(argv=None):
     p.add_argument("--compression", default="")
     p.add_argument("--installed-seconds", default="")
     p.add_argument("--login-shell-ms", default="")
+    p.add_argument("--shell-idle-mb", default="")
     p.add_argument("--steps")
     p.add_argument("--now")
     a = p.parse_args(argv)
@@ -292,12 +308,13 @@ def main(argv=None):
     over = []
     if a.timings:
         try:
-            part = timings_part(a.timings, a.installed_seconds, a.login_shell_ms)
+            part = timings_part(a.timings, a.installed_seconds, a.login_shell_ms, a.shell_idle_mb)
         except OSError:
             part = ["The install job left no timings."]
         else:
             budgets, over = budgets_part(a.installed_seconds, a.login_shell_ms,
-                                         read_cpu(a.timings), steps_rows(a.steps))
+                                         read_cpu(a.timings), steps_rows(a.steps),
+                                         a.shell_idle_mb)
             part += [""] + budgets
         out += part + [""]
     if a.steps:

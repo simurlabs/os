@@ -259,6 +259,16 @@ e2e_desktop_complete() { # e2e_desktop_complete LAYERS RUNDIR: 0 when the island
         [[ -e $run/simurvan-handoff-done ]]
 }
 
+# ADR 0409: a process's resident memory in MB (VmRSS in its status, kB,
+# rounded down); nothing and 1 when the process is gone or has none.
+e2e_rss_mb() { # e2e_rss_mb PID: MB, or 1
+    [[ $1 =~ ^[0-9]+$ ]] || return 1
+    local kb
+    kb=$(awk '$1 == "VmRSS:" { print $2 }' "${E2E_PROC:-/proc}/$1/status" 2>/dev/null)
+    [[ $kb =~ ^[0-9]+$ ]] || return 1
+    echo $((kb / 1024))
+}
+
 e2e_user_layers() { # e2e_user_layers USER: what USER's newest Hyprland lists (hyprctl layers), or 1
     local user=$1 run sig
     run=/run/user/$(id -u "$user" 2>/dev/null) || return 1
