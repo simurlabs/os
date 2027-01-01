@@ -7,6 +7,7 @@
 # ADR 0407: each room's open to first frame (the menu, the Themes room, the
 # wallpaper changer) is said on every run, a pass too, as a notice the test
 # runner replays on the pull request; a run that measured no room fails.
+# shellcheck disable=SC2016  # literal $ in the bash -c checks
 set -uo pipefail
 ROOT=${SHELL_TEST_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}
 
