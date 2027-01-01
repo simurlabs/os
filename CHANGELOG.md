@@ -7,6 +7,7 @@ versioning: [SemVer](https://semver.org).
 
 ### Fixed (a theme whose colours read passes everywhere; ADR 0417)
 - A theme of your own no longer fails in the editor because of the colour behind a deleted line or a search match: that background now fades until the words on it read, so a palette whose colours read on its background, like Tokyo Night's, passes `simurvan theme check` and brings no "Theme lifted to read" notification. A theme whose own colours do not read is now said once, not again on every theme switch.
+
 ### Changed (the wallpaper changer sets on Enter; ADR 0416)
 - In the wallpaper changer, moving between pictures no longer changes the desktop; the desktop changes when you press Enter (or double-click a picture), and Esc closes with nothing changed.
 
