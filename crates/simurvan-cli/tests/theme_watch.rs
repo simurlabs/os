@@ -32,6 +32,9 @@ impl Watch {
             .env("HOME", home)
             .env("XDG_CONFIG_HOME", home.join(".config"))
             .env("XDG_STATE_HOME", home.join(".local/state"))
+            // The installed themes (ADR 0418) are the home's own copy,
+            // never the machine's.
+            .env("SIMURVAN_SHARE_THEMES", home.join("share/simurvan/themes"))
             .env_remove("WAYLAND_DISPLAY")
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -337,6 +340,56 @@ fn a_linked_theme_folder_is_followed_like_one_kept_there() {
     std::fs::write(kept.join("theme.toml"), text.replace("#7FD1A0", "#D1A07F")).unwrap();
     let after = w.until_cards(|c| card(c, "moss").is_some_and(|m| m["colors"]["accent"] != accent));
     assert_ne!(stamp_of(&after, "moss"), stamp_of(&before, "moss"));
+}
+
+/// ADR 0418: a theme a package installs beside the built-in ones is in
+/// the list at once, with no restart, as one of one's own is; updated,
+/// its card is new; the package removed, it leaves the list.
+#[test]
+fn a_theme_a_package_installs_is_in_the_list_at_once() {
+    let home = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let share = home.path().join("share/simurvan/themes");
+    std::fs::create_dir_all(&share).unwrap();
+    let w = Watch::start(home.path());
+    let first = w.cards();
+    assert!(card(&first, "glade").is_none());
+
+    let src = made(outside.path(), "glade");
+    let ok = Command::new("cp")
+        .arg("-r")
+        .arg(&src)
+        .arg(&share)
+        .status()
+        .unwrap();
+    assert!(ok.success());
+    let before = w.until_cards(|c| card(c, "glade").is_some());
+    let glade = card(&before, "glade").unwrap();
+    assert_eq!(glade["own"], false);
+    assert_eq!(own_among(&before), Vec::<String>::new());
+
+    let text = std::fs::read_to_string(share.join("glade/theme.toml")).unwrap();
+    std::fs::write(
+        share.join("glade/theme.toml"),
+        text.replace("#7FD1A0", "#D1A07F"),
+    )
+    .unwrap();
+    let accent = glade["colors"]["accent"].clone();
+    let after =
+        w.until_cards(|c| card(c, "glade").is_some_and(|g| g["colors"]["accent"] != accent));
+    assert_ne!(stamp_of(&after, "glade"), stamp_of(&before, "glade"));
+
+    std::fs::remove_dir_all(share.join("glade")).unwrap();
+    w.until_cards(|c| card(c, "glade").is_none());
+}
+
+/// One's own themes among `cards`.
+fn own_among(cards: &[serde_json::Value]) -> Vec<String> {
+    cards
+        .iter()
+        .filter(|t| t["own"] == true)
+        .map(|t| t["name"].as_str().unwrap_or_default().to_owned())
+        .collect()
 }
 
 /// Greptile on #484: a theme that could not be read for its permissions
