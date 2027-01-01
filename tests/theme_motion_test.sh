@@ -112,6 +112,16 @@ const shaderTheme = { kind: "shader", shader: "lajvard-night", picture: "/usr/sh
 ok("chosen: a shader plays over the theme's own picture", ctx.kind(shaderTheme, shaderTheme.picture) === "shader");
 ok("chosen: ... never over a chosen picture", ctx.kind(shaderTheme, "/h/Pictures/Wallpapers/sea.jpg") === "still");
 ok("chosen: ... nor over another theme's picture", ctx.kind(shaderTheme, "/usr/share/simurvan/themes/dawn/wallpapers/1-dawn.jpg") === "still");
+// Greptile on #508: a theme file written before the plan named its
+// picture (no background.picture, until the theme is applied again) takes
+// the theme's picture the shell already has (Theme.wallpaper), so its own
+// film and shader keep playing over it, and still never over another.
+const older = { kind: "video", films: { intro: "", loop: "/t/loop.mp4" }, films_by_stem: {} };
+ok("older file: the theme's film plays over the theme's picture", (ctx.films(older, "/t/wallpapers/1-canal.jpg", "/t/wallpapers/1-canal.jpg") || {}).loop === "/t/loop.mp4");
+ok("older file: ... never over another", ctx.films(older, "/t/wallpapers/3-snow-gate.jpg", "/t/wallpapers/1-canal.jpg") === null);
+ok("older file: a shader plays over the theme's picture", ctx.kind({ kind: "shader", shader: "lajvard-night" }, "/t/1.jpg", "/t/1.jpg") === "shader");
+ok("older file: ... never over another", ctx.kind({ kind: "shader", shader: "lajvard-night" }, "/t/2.jpg", "/t/1.jpg") === "still");
+ok("older file: the plan's own picture wins over the one passed", ctx.kind(shaderTheme, shaderTheme.picture, "/t/other.jpg") === "shader");
 ok("chosen: a shader theme with no picture plays over its colour", ctx.kind({ kind: "shader", shader: "lajvard-night", picture: "" }, "") === "shader");
 // CodeRabbit on #416: a stem that names an inherited property (constructor,
 // toString, __proto__) is no film of its own; the theme's own plays, as
@@ -248,6 +258,7 @@ MQ=$ROOT/shell/services/Motion.qml
 FILM=$ROOT/shell/bar/MovingFilm.qml
 check "the wallpaper holds the moving layer" grep -q 'MovingWallpaper {' "$WP"
 check "  ... over the picture, which stays as the still" grep -q 'WallpaperPicture {' "$WP"
+check "  ... told the theme's picture for an older theme file (Greptile on #508)" grep -q 'Logic.kind(root.bg, root.picture, Theme.wallpaper)' "$MW"
 check "frames are paced by a Timer" grep -q 'id: pacing' "$MW"
 check "  ... at the decision's fps" grep -q 'interval: Math.round(1000 / Logic.paceFps(root.decision.fps' "$MW"
 check "  ... and only while moving and seen" grep -q 'running: root.visible && root.moving' "$MW"
