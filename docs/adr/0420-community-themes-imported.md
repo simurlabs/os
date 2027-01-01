@@ -177,12 +177,23 @@ of text in pictures:
   has more than 120. A picture that does not decode is judged by name
   and sum alone.
 
+The theme's preview is judged the same way, and last, after its
+pictures: a preview that is a brand file by sum or likeness is left out
+as `brand wallpaper`; and a preview of a theme one of whose pictures or
+films was left out as a brand wallpaper is left out too, as
+`a preview of a brand wallpaper left out`, whatever its own pixels,
+since a preview is a picture of the desktop and would show it. No
+preview is drawn in its place: the switcher's card then shows the
+theme's own first picture, or its palette strip when it has none (ADR
+0404), exactly as for Simurvan's own themes, which ship no preview.
+
 The tests hold this on pictures made in the test, never the real ones:
 a wordmark-like pattern hashes as the survey's prototype hashed it, a
 copy of it larger, in other colours or inverted is caught, a flat
 picture and a gradient are not; and a picture drawn from a shipped
 hash alone is left out by the install, with its film, leaving a theme
-that reads with its colours.
+that reads with its colours; the same picture as the preview is left
+out, and so is an ordinary preview beside a brand-named picture.
 
 ### 2. Install and update (`simurvan theme install <slug>`, `theme update`)
 

@@ -24,6 +24,13 @@ use std::sync::OnceLock;
 /// What the report says of a picture left out here.
 pub const WHY: &str = "brand wallpaper";
 
+/// What the report says of a theme's preview left out because a picture
+/// of the same theme was left out as [`WHY`]: a preview is a picture of
+/// the desktop, so it would show that wallpaper. The switcher then shows
+/// the theme's own picture instead, as for a theme of Simurvan's, which
+/// ships no preview (ADR 0404).
+pub const PREVIEW_WHY: &str = "a preview of a brand wallpaper left out";
+
 /// The brand's name, lowercase, as hex.
 const NAME_HEX: &str = "6f6d6172636879";
 

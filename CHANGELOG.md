@@ -6,7 +6,7 @@ versioning: [SemVer](https://semver.org).
 ## [Unreleased]
 
 ### Changed (community themes leave out brand wallpapers; ADR 0420)
-- A community theme no longer brings wallpapers that show another desktop's name or logo: those pictures are simply left out, untouched, and the theme's import report lists each one as "brand wallpaper". A theme left with no pictures shows its own background colour instead.
+- A community theme no longer brings wallpapers that show another desktop's name or logo: those pictures are simply left out, untouched, and the theme's import report lists each one as "brand wallpaper". A theme left with no pictures shows its own background colour instead. The theme's preview is left out the same way when it is such a picture, or when one of the theme's pictures was left out as a brand wallpaper (the preview would show it); the Themes room then shows the theme's own picture, as it does for Simurvan's themes.
 
 ### Added (PNG and WebP pictures in themes; ADR 0421)
 - A theme's pictures can now be PNG or WebP as well as JPEG: they show on the desktop, under the lock screen and in the wallpaper changer, and community themes made with PNG or WebP art now bring their pictures instead of only their colours. An animated picture or one far larger than any screen is not used, and `simurvan theme check` says why; JPEG pictures work exactly as before.

@@ -442,3 +442,86 @@ fn brand_wallpapers_are_left_out_and_the_theme_keeps_its_colours() {
         assert!(report.contains(&left), "{left} not said:\n{report}");
     }
 }
+
+/// Installs the theme committed in `dir` into a fresh `own` folder of
+/// `tmp`; the installed folder and its report.
+fn install_repo(tmp: &Path, dir: &Path) -> (std::path::PathBuf, String) {
+    sh(dir, &["init", "-q"]);
+    sh(dir, &["add", "-A"]);
+    sh(dir, &["commit", "-q", "-m", "theme"]);
+    let commit = sh(dir, &["rev-parse", "HEAD"]);
+    let own = tmp.join("themes");
+    let roots = Roots {
+        own: Some(own.clone()),
+        share: tmp.join("share"),
+    };
+    let said = install_into(
+        &entry(dir, &commit),
+        &roots,
+        &own,
+        &tmp.join("cache"),
+        false,
+        false,
+    )
+    .unwrap();
+    assert!(said.contains("installed harbor-dusk"), "{said}");
+    let t = own.join("harbor-dusk");
+    let report = std::fs::read_to_string(t.join(".import/report.txt")).unwrap();
+    (t, report)
+}
+
+/// ADR 0420: a preview that is a brand wordmark (its band hash near a
+/// known mark's) is left out as a brand wallpaper, as a wallpaper would
+/// be; the theme keeps its own picture, which the switcher shows instead
+/// (ADR 0404), as for a theme of Simurvan's, which ships no preview.
+#[test]
+fn a_brand_preview_is_left_out_and_the_card_shows_the_theme_picture() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("repo");
+    std::fs::create_dir_all(dir.join("backgrounds")).unwrap();
+    std::fs::write(dir.join("colors.toml"), PALETTE).unwrap();
+    std::fs::write(dir.join("backgrounds/1-quiet.png"), png_still()).unwrap();
+    let mark = brand::Marks::known().hashes[0];
+    std::fs::write(dir.join("preview.png"), picture_of(&mark)).unwrap();
+    let (t, report) = install_repo(tmp.path(), &dir);
+    assert!(!t.join("preview.png").exists(), "the brand preview is kept");
+    assert!(t.join("wallpapers/1-quiet.png").is_file());
+    assert!(
+        report.contains("preview.png: brand wallpaper"),
+        "not said:\n{report}"
+    );
+    assert_eq!(simurvan_theme::preview_in(&t), None);
+}
+
+/// ADR 0420: a theme one of whose pictures is left out as a brand
+/// wallpaper (here by its name, never fetched) loses its preview too,
+/// however ordinary the preview's own pixels: a preview is a picture of
+/// the desktop and would show that wallpaper. Its other picture stays.
+#[test]
+fn a_preview_of_a_theme_with_a_brand_wallpaper_is_left_out() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("repo");
+    let n: String = [0x6f_u8, 0x6d, 0x61, 0x72, 0x63, 0x68, 0x79]
+        .iter()
+        .map(|b| char::from(*b))
+        .collect();
+    std::fs::create_dir_all(dir.join("backgrounds")).unwrap();
+    std::fs::write(dir.join("colors.toml"), PALETTE).unwrap();
+    std::fs::write(dir.join(format!("backgrounds/1-{n}.png")), png_still()).unwrap();
+    std::fs::write(dir.join("backgrounds/2-quiet.jpg"), b"\xff\xd8\xff\xe0jpeg").unwrap();
+    std::fs::write(dir.join("preview.png"), png_still()).unwrap();
+    let (t, report) = install_repo(tmp.path(), &dir);
+    assert!(!t.join("preview.png").exists(), "the preview is kept");
+    let kept: Vec<_> = std::fs::read_dir(t.join("wallpapers"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert!(kept[0].ends_with("-quiet.jpg"), "{kept:?}");
+    for left in [
+        format!("backgrounds/1-{n}.png: brand wallpaper"),
+        format!("preview.png: {}", brand::PREVIEW_WHY),
+    ] {
+        assert!(report.contains(&left), "{left} not said:\n{report}");
+    }
+}

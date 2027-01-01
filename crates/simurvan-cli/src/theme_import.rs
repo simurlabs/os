@@ -575,7 +575,17 @@ fn stage_all(
         // films, and said in the report as the plan's other refusals are.
         let mut plan = p.plan.clone();
         let mut refused_stems: Vec<String> = Vec::new();
-        for t in p.plan.takes.get(&a.mode).into_iter().flatten() {
+        // The preview last: it is judged by what the pictures turned out
+        // to be. A preview of a theme one of whose pictures or films is a
+        // brand wallpaper would show it, so it is left out too (ADR 0420).
+        let mut takes: Vec<&plan::Take> = p.plan.takes.get(&a.mode).into_iter().flatten().collect();
+        takes.sort_by_key(|t| is_preview(&t.dst));
+        let mut brand_left = p.plan.left_out.iter().any(|(_, why)| why == brand::WHY);
+        for t in takes {
+            if is_preview(&t.dst) && brand_left {
+                drop_take(&mut plan, a.mode, t, brand::PREVIEW_WHY.to_owned());
+                continue;
+            }
             if film_stem(&t.dst).is_some_and(|stem| refused_stems.iter().any(|s| s == stem)) {
                 drop_take(
                     &mut plan,
@@ -605,6 +615,7 @@ fn stage_all(
             {
                 Some(why.to_string())
             } else if is_brand(&t.dst, &bytes, &sum) {
+                brand_left = true;
                 Some(brand::WHY.to_owned())
             } else {
                 None
@@ -654,17 +665,22 @@ fn stage_all(
     Ok(names)
 }
 
-/// Whether a fetched picture or film is another desktop's brand under
-/// another name (ADR 0420): a byte copy of a known brand file, or a still
-/// whose band hash is near a known wordmark's. Nothing is read from the
+/// Whether a fetched picture, film or preview is another desktop's brand
+/// under another name (ADR 0420): a byte copy of a known brand file, or a
+/// still (a wallpaper or the preview) whose band hash is near a known wordmark's. Nothing is read from the
 /// network; a still that does not decode is judged by its sum alone.
 fn is_brand(dst: &str, bytes: &[u8], sum: &str) -> bool {
-    let hash = if dst.starts_with("wallpapers/") {
+    let hash = if dst.starts_with("wallpapers/") || is_preview(dst) {
         band_hash(bytes)
     } else {
         None
     };
     brand::Marks::known().matches(sum, hash.as_ref())
+}
+
+/// Whether `dst` is the theme's preview (`preview.<ending>`, ADR 0404).
+fn is_preview(dst: &str) -> bool {
+    !dst.contains('/') && simurvan_theme::preview_rank(dst).is_some()
 }
 
 /// The band hash of a still's pixels ([`brand::Hash`]).
