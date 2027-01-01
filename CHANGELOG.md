@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (a theme's pictures made and checked sharp; ADR 0418)
+- `tools/pictures.py make` turns your artwork into a wallpaper with no soft edges, blocks or bands: a small source is enlarged only through Real-ESRGAN, never stretched, the picture is scaled in linear light, a fine grain keeps dark skies smooth, and it is saved at quality 94 with full-resolution colour. `tools/pictures.py check` says whether a picture is at the bar, and `tools/pictures.py shot` takes a screenshot at the screen's own pixels, refusing a fractional scale. A picture sent in for a built-in theme is now held to that bar (up to 4 MiB, was 1 MiB).
+
 ### Fixed (a theme whose colours read passes everywhere; ADR 0417)
 - A theme of your own no longer fails in the editor because of the colour behind a deleted line or a search match: that background now fades until the words on it read, so a palette whose colours read on its background, like Tokyo Night's, passes `simurvan theme check` and brings no "Theme lifted to read" notification. A theme whose own colours do not read is now said once, not again on every theme switch.
 

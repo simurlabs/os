@@ -181,6 +181,40 @@ LazyGit's, lazydocker's, mpv's and imv's can run commands, qutebrowser's is
 Python, and the shell's colours are only ever made by Simurvan. A theme
 never carries anything that runs.
 
+## Pictures that stay sharp
+
+A picture goes soft, blocky or banded in four ways: made larger by plain
+resizing, saved at low quality or with its colour at half resolution,
+cut to 8 bits with nothing over a smooth sky's steps, or screenshotted at
+a fractional scale. `tools/pictures.py` closes each (ADR 0418):
+
+```sh
+# a wallpaper from your source, 3840x2160 (or --size 5120x2880, 6144x3456)
+tools/pictures.py make ~/art/dusk.png themes/forest/wallpapers/2-dusk.jpg
+
+# is it at the bar?
+tools/pictures.py check --new themes/forest/wallpapers/2-dusk.jpg
+
+# a screenshot of the screen you are on, at its own pixels
+tools/pictures.py shot ~/Pictures/forest.png
+```
+
+- **Larger only through an upscaler.** A source smaller than the screen
+  is enlarged with Real-ESRGAN (`realesrgan-ncnn-vulkan`, at 4x; `--model
+  realesrgan-x4plus-anime` for flat illustration), or refused; it is
+  never stretched. `--detail 60` keeps 60 % of the upscaler's texture
+  when it looks painted.
+- **Scaled in linear light** with Lanczos at 16 bits, cropped to 16:9
+  from the centre (`--gravity north` keeps the top).
+- **A fine grain before 8 bits** (`--grain 0.6` levels by default, `0`
+  for none) so a dark sky has no bands; invisible at a normal distance.
+- **Saved at quality 94, 4:4:4**, progressive, with no metadata. The bar
+  for a picture you send in is quality 92 or more, 4:4:4, at most 4 MiB.
+- **A source in Display P3 or Adobe RGB** is refused: convert it to sRGB
+  in your editor first, where you can see the result.
+- **Screenshots**: `shot` refuses a screen at 1.25 or 1.5; set it to 1, 2
+  or 3 for the shot. The pointer is left out.
+
 ## Contrast
 
 Colours are roles, not places. Every role used for words must reach 4.5:1
@@ -214,9 +248,10 @@ A theme you like can become one everyone gets, through a pull request:
    `themes/<name>/theme.toml`, its `wallpapers/`, its films and
    `preview.png` if it has them. A built-in theme is the same folder as
    yours, and the package installs it whole. A picture is a
-   3840x2160 landscape `.jpg` under 1 MiB that you made or may share
-   under the project's licence, and its name after the number is no other
-   theme's.
+   3840x2160 landscape `.jpg` at the bar in *Pictures that stay sharp*
+   (quality 92 or more, 4:4:4, at most 4 MiB; `tools/pictures.py make`
+   writes it so) that you made or may share under the project's licence,
+   and its name after the number is no other theme's.
 2. A built-in theme names every colour, so what it looks like never
    changes when Simurvan's seeds do: run `simurvan theme render
    quickshell --theme <name>` and copy the colours into `[colors]`, and
