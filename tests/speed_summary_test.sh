@@ -175,7 +175,7 @@ GH
 chmod +x "$STEP/bin/gh"
 step() { # step INSTALLED: the step's output in $out, its exit in $rc
     out=$(cd "$ROOT" && env PATH="$STEP/bin:$PATH" RUNNER_TEMP="$STEP" GITHUB_STEP_SUMMARY="$STEP/summary.md" \
-        GITHUB_REPOSITORY=simurlabs/os GITHUB_RUN_ID=2 HEAD_SHA=0 ISO_BYTES=0 COMPRESSION=release LOGIN_SHELL_MS=2000 SHELL_IDLE_MB=450 KERNEL_TO_GRAPHICAL_MS=7431 \
+        GITHUB_REPOSITORY=simurlabs/os GITHUB_RUN_ID=2 HEAD_SHA=0 ISO_BYTES=0 COMPRESSION=release LOGIN_SHELL_MS=2000 SHELL_IDLE_MB=450 KERNEL_TO_GREETD_MS=7431 \
         TIMINGS="$(printf 'cpu\tINTEL XEON PLATINUM 8573C\t4\tmodel\ninstall\t430\tended')" \
         STEPS="$(cat "$F/steps.tsv")" INSTALLED="$1" bash --noprofile --norc -e -o pipefail "$STEP/step.sh" 2>&1)
     rc=$?
@@ -188,7 +188,7 @@ ok "the workflow step: the summary is in the job's summary" grep -qF "| 99 s | 8
 step 70
 exits "the workflow step: within its budget" 0
 ok "the workflow step: the shell's idle memory reaches the summary (ADR 0409)" grep -qF "| The shell's memory at idle (resident) | 450 MB |" "$STEP/summary.md"
-ok "the workflow step: boot 1's time reaches the summary (ADR 0411)" grep -qF "Boot 1, the kernel to graphical.target: 7431 ms" "$STEP/summary.md"
+ok "the workflow step: boot 1's time reaches the summary (ADR 0411)" grep -qF "Boot 1, the kernel to greetd (the login screen's service): 7431 ms" "$STEP/summary.md"
 rm -rf -- "$STEP"
 echo "speed-summary: $PASS passed, $FAIL failed"
 ((FAIL == 0))

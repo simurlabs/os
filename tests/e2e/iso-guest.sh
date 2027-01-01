@@ -598,14 +598,16 @@ login_screen() {
     else
         say "NOTE the shell's memory at idle: no shell process to read (${qs_pid:-none})"
     fi
-    # ADR 0411: boot 1 from the kernel's start to graphical.target, as
-    # systemd stamped it (initrd included), for the run's speed summary
-    # (E2E-TIME kernel-to-graphical-ms); said, not yet held to a budget.
-    local graphical_ms
-    if graphical_ms=$(e2e_us_to_ms "$(systemctl show -P ActiveEnterTimestampMonotonic graphical.target 2>/dev/null)"); then
-        say "E2E-TIME kernel-to-graphical-ms $graphical_ms"
+    # ADR 0411: boot 1 from the kernel's start to greetd (the login
+    # screen's service), as systemd stamped it (initrd included); not
+    # graphical.target, which this test's own oneshot unit holds until it
+    # ends, for the run's speed summary
+    # (E2E-TIME kernel-to-greetd-ms); said, not yet held to a budget.
+    local greetd_ms
+    if greetd_ms=$(e2e_us_to_ms "$(systemctl show -P ActiveEnterTimestampMonotonic greetd.service 2>/dev/null)"); then
+        say "E2E-TIME kernel-to-greetd-ms $greetd_ms"
     else
-        say "NOTE boot 1: graphical.target has no stamp"
+        say "NOTE boot 1: greetd.service has no stamp"
     fi
     local kb
     kb=$(runuser -u saman -- env XDG_RUNTIME_DIR="$run" HYPRLAND_INSTANCE_SIGNATURE="$sig" hyprctl getoption input:kb_layout 2>&1)

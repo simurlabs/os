@@ -13,18 +13,23 @@ reads it (`k_greeter`, `k_greetd`), so a change that slows the boot is
 seen only if someone runs the bench. A budget is set from what CI
 measured on the same job (ADR 0037's rule); no ISO run measures the boot
 yet, and the bench's VM is not the install job's, so its numbers (first
-boots 6823 to 8075 ms to the login screen in runs 53077823541 and
+boots reached greetd at 4598 to 5356 ms and the login screen at 6823
+to 8075 ms in runs 53077823541 and
 53082966869) cannot set it.
 
 ## Decision
 
 1. **Boot 1 of every ISO E2E install run says its boot time**: the
-   guest reads systemd's own stamp of graphical.target
-   (`ActiveEnterTimestampMonotonic`, µs from the kernel's start, the
-   initrd included; what `systemd-analyze` reports) once the desktop is
-   complete, and says `E2E-TIME kernel-to-graphical-ms N`.
+   guest reads systemd's own stamp of greetd.service, the login screen's
+   service (`ActiveEnterTimestampMonotonic`, µs from the kernel's start,
+   the initrd included; the login bench's `k_greetd`) once the desktop is
+   complete, and says `E2E-TIME kernel-to-greetd-ms N`. Not
+   graphical.target, what `systemd-analyze` reports: the test itself
+   runs as a oneshot unit wanted by multi-user.target, which holds both
+   targets until it ends, so their stamp is still 0 when it reads
+   (Greptile on #505).
 2. The runner takes the first reading from boot 1's log into
-   `kernel-to-graphical-ms` (a log without it leaves nothing and never
+   `kernel-to-greetd-ms` (a log without it leaves nothing and never
    stops the runner); the install job outputs it and keeps it with its
    logs; the speed summary says it in its install section.
 3. **No budget yet.** The line says so. The budget follows from these
