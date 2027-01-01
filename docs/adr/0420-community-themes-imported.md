@@ -134,7 +134,7 @@ A new module of the theme crate, pure (no network, no writes):
 ### 2. Install and update (`simurvan theme install <slug>`, `theme update`)
 
 Plugs into the install that exists (`crates/simurvan-cli/src/theme_manifest.rs`):
-a bare word (no `/`, no `:`) is a catalog slug; a folder or git URL
+a bare word (no `/`, no `:`, not starting with `.`) is a catalog slug; a folder or git URL
 installs as before. The theme is fetched from the author's own
 repository, never from the registry, at the commit the registry checked:
 `git fetch --depth 1 --filter=blob:none <repo> <commit>` (git verifies
@@ -161,7 +161,11 @@ section.
 - An imported theme never takes a shipped theme's name (`-imported` is
   added: `sunset-imported`), so it never wears over one of Simurvan's.
 - `--dry-run` for both prints what would be fetched, written and left out,
-  and writes nothing. Each file is written atomically (`write_atomic`).
+  and writes nothing in one's themes. Each theme is staged beside them
+  (every file new, 0644, never through a link) and published by one
+  rename; an unchanged imported theme is swapped, the old kept aside until
+  the new is in place. `--progress` says `progress <done> <total>` in
+  bytes on stderr, for the menu.
 
 ### 3. The catalog in the menu ("More themes")
 
@@ -195,7 +199,7 @@ changes.
 Only on a person's action: opening "More themes", `theme install`,
 `theme update`. Nothing in the background. `catalog.json` and the
 previews are kept in `~/.cache/simurvan/theme-catalog/`, asked again with
-`If-None-Match`/`If-Modified-Since` at most once an hour; previews once
+its `ETag` (`If-None-Match`) at most once an hour; previews once
 ever (their address holds the commit). At most four downloads at a time,
 with a User-Agent naming Simurvan, its version and its project address.
 On any failure the copy on disk is used; with none, the menu says it

@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (install community themes; ADR 0420)
+- `simurvan theme install <name>` installs a theme from the public theme registry: it is fetched from its author's own repository at the version the registry checked, only its colours, JPEG pictures, films, preview and licence are kept, and it becomes a normal theme of your own, listed last in the Themes room under "Community themes" with its author and licence. `simurvan theme update` keeps them current without ever replacing one you changed; `simurvan theme catalog` lists the registry for the menu.
+
 ### Added (community themes, as Simurvan themes; ADR 0420)
 - Simurvan can now read themes from the public theme registry of another desktop's community: each theme's colours become a Simurvan theme, grown and checked like Simurvan's own, so every one is readable; its pictures and films come as they are, and its author, licence and repository stay with it. Your bar, windows, lock screen and the rest of the desktop keep their own look, only recoloured. Installing them and the "More themes" catalog in the menu follow in the next changes.
 

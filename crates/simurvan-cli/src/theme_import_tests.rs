@@ -1,0 +1,314 @@
+//! ADR 0420: installing a community theme from a real git repository
+//! (made here, fetched over file://), with no network.
+#![allow(clippy::unwrap_used, clippy::panic, clippy::expect_used)]
+
+use super::*;
+use std::os::unix::fs::PermissionsExt as _;
+
+const PALETTE: &str = "mode = \"dark\"\naccent = \"#7aa2f7\"\nselection = \"#283457\"\nmuted = \"#565f89\"\nbackground = \"#1a1b26\"\nforeground = \"#c0caf5\"\nbright_foreground = \"#e0e6ff\"\nred = \"#f7768e\"\ngreen = \"#9ece6a\"\nyellow = \"#e0af68\"\nblue = \"#7aa2f7\"\nmagenta = \"#bb9af7\"\ncyan = \"#7dcfff\"\nbright_red = \"#ff899d\"\nbright_green = \"#9fe044\"\nbright_yellow = \"#faba4a\"\nbright_blue = \"#8db0ff\"\nbright_magenta = \"#c7a9ff\"\nbright_cyan = \"#a4daff\"\n";
+
+fn sh(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_owned()
+}
+
+/// A theme repository as authors make them, committed; its commit id.
+fn repo(dir: &Path) -> String {
+    std::fs::create_dir_all(dir.join("backgrounds/intros")).unwrap();
+    std::fs::write(dir.join("colors.toml"), PALETTE).unwrap();
+    std::fs::write(
+        dir.join("LICENSE"),
+        "MIT License\nCopyright (c) 2026 Someone\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("preview.png"), b"\x89PNG\r\n\x1a\npreview").unwrap();
+    std::fs::write(
+        dir.join("backgrounds/01-Harbor_Dusk.jpg"),
+        b"\xff\xd8\xff\xe0jpeg-bytes",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("backgrounds/02-poster.png"),
+        b"\x89PNG\r\n\x1a\nart",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("backgrounds/intros/01-Harbor_Dusk.mp4"),
+        b"\0\0\0\x18ftypmp42film",
+    )
+    .unwrap();
+    std::fs::write(dir.join("neovim.lua"), "os.execute('boom')").unwrap();
+    std::fs::write(dir.join("backgrounds/03-run.jpg"), b"\xff\xd8\xffrun").unwrap();
+    std::fs::set_permissions(
+        dir.join("backgrounds/03-run.jpg"),
+        std::fs::Permissions::from_mode(0o755),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink("/etc/passwd", dir.join("backgrounds/04-elsewhere.jpg")).unwrap();
+    sh(dir, &["init", "-q"]);
+    sh(dir, &["add", "-A"]);
+    sh(dir, &["commit", "-q", "-m", "theme"]);
+    sh(dir, &["rev-parse", "HEAD"])
+}
+
+fn entry(repo_dir: &Path, commit: &str) -> Entry {
+    let p = palette::read("colors.toml", PALETTE, false).unwrap();
+    Entry {
+        slug: "harbor-dusk".into(),
+        title: "Harbor Dusk".into(),
+        artist: "someone".into(),
+        artist_url: Some("https://github.com/someone".into()),
+        description: Some("A harbour at dusk".into()),
+        mode: Variant::Dark,
+        hue: "blue".into(),
+        tags: vec![],
+        stars: 1,
+        added: "2026-12-01".into(),
+        repo: format!("file://{}", repo_dir.display()),
+        commit: commit.to_owned(),
+        license: Some("MIT".into()),
+        pictures: 4,
+        jpeg_pictures: Some(2),
+        bytes: 100,
+        has_film: true,
+        supertheme: false,
+        thumb: None,
+        preview: None,
+        palette: p.palettes[0].clone(),
+    }
+}
+
+struct Here {
+    _tmp: tempfile::TempDir,
+    repo: PathBuf,
+    own: PathBuf,
+    cache: PathBuf,
+    share: PathBuf,
+    commit: String,
+}
+
+fn here() -> Here {
+    let tmp = tempfile::tempdir().unwrap();
+    let repo_dir = tmp.path().join("repo");
+    let commit = repo(&repo_dir);
+    Here {
+        repo: repo_dir,
+        own: tmp.path().join("themes"),
+        cache: tmp.path().join("cache"),
+        share: tmp.path().join("share"),
+        commit,
+        _tmp: tmp,
+    }
+}
+
+fn roots(h: &Here) -> Roots {
+    Roots {
+        own: Some(h.own.clone()),
+        share: h.share.clone(),
+    }
+}
+
+fn install(h: &Here, dry_run: bool) -> Result<String, String> {
+    install_into(
+        &entry(&h.repo, &h.commit),
+        &roots(h),
+        &h.own,
+        &h.cache,
+        dry_run,
+        false,
+    )
+}
+
+#[test]
+fn a_theme_is_installed_as_a_plain_folder_of_ones_own_with_its_origin() {
+    let h = here();
+    let said = install(&h, false).unwrap();
+    assert!(
+        said.contains("installed harbor-dusk by someone (MIT)"),
+        "{said}"
+    );
+    let t = h.own.join("harbor-dusk");
+    let mut files: Vec<String> = Vec::new();
+    for e in walk(&t) {
+        files.push(e.strip_prefix(&t).unwrap().display().to_string());
+    }
+    files.sort();
+    assert_eq!(
+        files,
+        [
+            ".import/colors.toml",
+            ".import/origin.toml",
+            ".import/report.txt",
+            "LICENSE",
+            "backgrounds/intros/harbor-dusk.mp4",
+            "preview.png",
+            "theme.toml",
+            "wallpapers/1-harbor-dusk.jpg",
+            "wallpapers/2-run.jpg",
+        ]
+    );
+    // Every file 0644, the art byte for byte.
+    for f in &files {
+        let m = std::fs::symlink_metadata(t.join(f)).unwrap();
+        assert!(m.is_file(), "{f}");
+        assert_eq!(m.permissions().mode() & 0o777, 0o644, "{f}");
+    }
+    assert_eq!(
+        std::fs::read(t.join("wallpapers/1-harbor-dusk.jpg")).unwrap(),
+        std::fs::read(h.repo.join("backgrounds/01-Harbor_Dusk.jpg")).unwrap()
+    );
+    // A theme like any other: read, with its picture and film.
+    let theme = simurvan_theme::Theme::from_folder(&t).unwrap();
+    assert_eq!(theme.display_name, "Harbor Dusk");
+    let o = import::origin_of(&t).unwrap();
+    assert_eq!(
+        (o.slug.as_str(), o.commit.as_str()),
+        ("harbor-dusk", h.commit.as_str())
+    );
+    let report = std::fs::read_to_string(t.join(".import/report.txt")).unwrap();
+    for left in [
+        "neovim.lua",
+        "backgrounds/02-poster.png",
+        "backgrounds/04-elsewhere.jpg",
+        "its executable bit",
+    ] {
+        assert!(report.contains(left), "{left} not said:\n{report}");
+    }
+    // Nothing left behind beside it.
+    let hidden: Vec<_> = std::fs::read_dir(&h.own)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.file_name().to_string_lossy().starts_with('.'))
+        .collect();
+    assert!(hidden.is_empty(), "{hidden:?}");
+}
+
+fn walk(d: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in std::fs::read_dir(d).unwrap().filter_map(Result::ok) {
+        let p = e.path();
+        if e.file_type().unwrap().is_dir() {
+            out.extend(walk(&p));
+        } else {
+            out.push(p);
+        }
+    }
+    out
+}
+
+#[test]
+fn simurvans_own_themes_come_first_and_stay_the_default() {
+    let h = here();
+    install(&h, false).unwrap();
+    // A theme of one's own, named after the imported one alphabetically.
+    std::fs::create_dir_all(h.own.join("zeta")).unwrap();
+    std::fs::write(
+        h.own.join("zeta/theme.toml"),
+        "name = \"zeta\"\n[seed]\nbase = \"#101010\"\ntext = \"#eeeeee\"\naccent = \"#88aaff\"\n",
+    )
+    .unwrap();
+    let r = roots(&h);
+    let names = r.names();
+    let pos = |n: &str| names.iter().position(|x| x == n).unwrap();
+    for b in simurvan_theme::ROOM_ORDER {
+        assert!(pos(b) < pos("zeta"), "{b} after one's own");
+    }
+    assert!(pos("zeta") < pos("harbor-dusk"), "{names:?}");
+    assert_eq!(names.last().map(String::as_str), Some("harbor-dusk"));
+    assert!(r.is_imported("harbor-dusk") && !r.is_imported("zeta"));
+    // The default theme, first run and reset, is a built-in one.
+    let default = simurvan_config::Appearance::default().theme;
+    assert!(simurvan_theme::is_builtin(&default) && !r.is_imported(&default));
+}
+
+#[test]
+fn an_import_never_takes_a_shipped_name_nor_replaces_ones_own() {
+    let h = here();
+    let mut e = entry(&h.repo, &h.commit);
+    e.slug = "sunset".into();
+    install_into(&e, &roots(&h), &h.own, &h.cache, false, false).unwrap();
+    assert!(h.own.join("sunset-imported/theme.toml").is_file());
+    assert!(!h.own.join("sunset").exists());
+
+    // One's own folder of the import's name: refused, untouched.
+    let h = here();
+    std::fs::create_dir_all(h.own.join("harbor-dusk")).unwrap();
+    std::fs::write(h.own.join("harbor-dusk/theme.toml"), "mine").unwrap();
+    let e = install(&h, false).unwrap_err();
+    assert!(e.contains("never replaced"), "{e}");
+    assert_eq!(
+        std::fs::read_to_string(h.own.join("harbor-dusk/theme.toml")).unwrap(),
+        "mine"
+    );
+}
+
+#[test]
+fn an_imported_theme_changed_by_its_person_is_never_replaced() {
+    let h = here();
+    install(&h, false).unwrap();
+    // Unchanged: installed again (the same commit) by one swap.
+    install(&h, false).unwrap();
+    let t = h.own.join("harbor-dusk/theme.toml");
+    std::fs::write(
+        &t,
+        format!("{}\n# mine\n", std::fs::read_to_string(&t).unwrap()),
+    )
+    .unwrap();
+    let e = install(&h, false).unwrap_err();
+    assert!(e.contains("changed since it was imported"), "{e}");
+    assert!(std::fs::read_to_string(&t).unwrap().contains("# mine"));
+    // A file added counts as a change too.
+    let h = here();
+    install(&h, false).unwrap();
+    std::fs::write(h.own.join("harbor-dusk/wallpapers/9-mine.jpg"), b"x").unwrap();
+    assert!(install(&h, false).is_err());
+}
+
+#[test]
+fn a_commit_the_repository_does_not_have_installs_nothing() {
+    let h = here();
+    let e = entry(&h.repo, "0123456789abcdef0123456789abcdef01234567");
+    let err = install_into(&e, &roots(&h), &h.own, &h.cache, false, false).unwrap_err();
+    assert!(err.contains("could not fetch"), "{err}");
+    assert!(!h.own.join("harbor-dusk").exists());
+}
+
+#[test]
+fn a_dry_run_says_everything_and_writes_nothing() {
+    let h = here();
+    let said = install(&h, true).unwrap();
+    assert!(said.starts_with("would install harbor-dusk"), "{said}");
+    assert!(said.contains("neovim.lua"), "{said}");
+    assert!(!h.own.exists() || std::fs::read_dir(&h.own).unwrap().next().is_none());
+}
+
+#[test]
+fn a_file_larger_than_its_tree_says_is_refused() {
+    let h = here();
+    let git_dir = h.cache.join("g");
+    let mut blobs = tree(&git_dir, &format!("file://{}", h.repo.display()), &h.commit).unwrap();
+    let b = blobs
+        .iter_mut()
+        .find(|b| b.entry.path == "colors.toml")
+        .unwrap();
+    b.entry.size -= 1;
+    assert!(blob(&git_dir, b).unwrap_err().contains("not the size"));
+}

@@ -63,6 +63,7 @@ mod sys_cmds;
 mod system_panel;
 mod theme_apply;
 mod theme_films;
+mod theme_import;
 mod theme_list;
 mod theme_manifest;
 mod theme_spec;
@@ -1149,10 +1150,57 @@ enum ThemeCmd {
     },
     /// Copy a theme into your own themes (ADR 0354) from a folder or a git
     /// repository (https:// or file://), after checking every file: data
-    /// only, nothing that runs, no links. Nothing in it is run.
+    /// only, nothing that runs, no links. Nothing in it is run. A bare name
+    /// is a community theme (ADR 0420): fetched from its author's repository
+    /// at the commit the catalog checked and made a Simurvan theme; its
+    /// colours, JPEG pictures and films only.
     Install {
-        /// A theme folder, or a git URL.
+        /// A theme folder, a git URL, or a community theme's name.
         source: String,
+        /// A community theme: say what would be fetched, written and left
+        /// out, and write nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// A community theme: say `progress <done> <total>` (bytes) on
+        /// stderr as it downloads, for the menu.
+        #[arg(long)]
+        progress: bool,
+    },
+    /// Move each community theme you installed to the commit the catalog
+    /// lists now (ADR 0420); one you changed, or no longer listed, is kept
+    /// as it is and said.
+    Update {
+        /// Say what would change; write nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// The community themes' catalog (ADR 0420), for the menu's "More
+    /// themes": a page of it as JSON, searched, filtered and sorted, each
+    /// with its readability badge and previews as kept on disk. The
+    /// catalog is fetched only now, at most once an hour.
+    Catalog {
+        /// Words to find in the name, artist, colour or tags.
+        #[arg(long, default_value = "")]
+        query: String,
+        /// dark or light.
+        #[arg(long)]
+        mode: Option<String>,
+        /// stars, newest or name.
+        #[arg(long, default_value = "stars")]
+        sort: String,
+        #[arg(long, default_value_t = 0)]
+        offset: usize,
+        #[arg(long, default_value_t = 60)]
+        limit: usize,
+        /// Use only what is kept on disk; fetch nothing.
+        #[arg(long)]
+        offline: bool,
+        /// Fetch the page's 480 px previews not kept yet.
+        #[arg(long)]
+        previews: bool,
+        /// Instead: fetch and keep one theme's 1200 px preview; print its path.
+        #[arg(long, value_name = "NAME")]
+        preview: Option<String>,
     },
     /// Make the lock screen's still (ADR 0357): the worn theme's frame
     /// (a shader's frame the shell drew, else its picture, else its
@@ -1254,6 +1302,7 @@ enum ConfigCmd {
     },
 }
 
+#[allow(clippy::too_many_lines)]
 fn theme(t: ThemeCmd) -> ExitCode {
     match t {
         ThemeCmd::List { json, watch } => {
@@ -1302,7 +1351,56 @@ fn theme(t: ThemeCmd) -> ExitCode {
             ),
         },
         ThemeCmd::Set { name } => with_theme_lock(|| theme_manifest::set(&name, &apply_choice)),
-        ThemeCmd::Install { source } => theme_manifest::install(&source),
+        ThemeCmd::Install {
+            source,
+            dry_run,
+            progress,
+        } => {
+            // Every folder or git address has a slash or a colon; anything
+            // else is a community theme's name (ADR 0420).
+            if source.contains(['/', ':']) || source.starts_with('.') {
+                theme_manifest::install(&source)
+            } else {
+                theme_import::install(&source, dry_run, progress)
+            }
+        }
+        ThemeCmd::Update { dry_run } => theme_import::update(dry_run),
+        ThemeCmd::Catalog {
+            query,
+            mode,
+            sort,
+            offset,
+            limit,
+            offline,
+            previews,
+            preview,
+        } => {
+            if let Some(slug) = preview {
+                return theme_import::preview_cmd(&slug, offline);
+            }
+            let mode = match mode.as_deref() {
+                None => None,
+                Some("dark") => Some(simurvan_theme::Variant::Dark),
+                Some("light") => Some(simurvan_theme::Variant::Light),
+                Some(m) => {
+                    eprintln!("error: --mode is dark or light, not {m}");
+                    return ExitCode::from(EXIT_USAGE);
+                }
+            };
+            let Some(sort) = simurvan_theme::import::catalog::Sort::from_word(&sort) else {
+                eprintln!("error: --sort is stars, newest or name, not {sort}");
+                return ExitCode::from(EXIT_USAGE);
+            };
+            theme_import::catalog_cmd(&theme_import::Ask {
+                query,
+                mode,
+                sort,
+                offset,
+                limit: limit.min(500),
+                offline,
+                previews,
+            })
+        }
         ThemeCmd::Remove { name } => {
             // The theme worn now, by the same choice `theme apply` makes,
             // read before the removal changes it.
@@ -1941,6 +2039,28 @@ fn theme_list() -> ExitCode {
 
 /// One theme as the Themes room draws its card.
 pub(crate) fn theme_card(t: &simurvan_theme::Theme) -> serde_json::Value {
+    let mut card = theme_card_colours(t);
+    // A community theme (ADR 0420): its section, source line and credits,
+    // and whether the catalog still lists it. Nothing else differs.
+    if let Some(o) = t.dir.as_deref().and_then(simurvan_theme::import::origin_of) {
+        use simurvan_theme::import::source;
+        card["community"] = serde_json::json!({
+            "section": source::LABEL,
+            "source": source::SOURCE,
+            "author": o.author,
+            "author_url": o.author_url,
+            "repo": o.repo,
+            "license": o.license.clone().unwrap_or_else(|| source::NO_LICENCE.to_owned()),
+            "slug": o.slug,
+            "listed": theme_import::listed(&o.slug),
+        });
+    } else {
+        card["community"] = serde_json::Value::Null;
+    }
+    card
+}
+
+fn theme_card_colours(t: &simurvan_theme::Theme) -> serde_json::Value {
     let c = &t.colors;
     let hex = |x: simurvan_theme::Rgb| format!("#{}", x.hex());
     serde_json::json!({

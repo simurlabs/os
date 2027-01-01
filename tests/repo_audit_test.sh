@@ -634,7 +634,8 @@ PY
 # exactly the jobs that write, each with why: ISO's publish job on a v*
 # tag (it builds nothing), Move snapshot's move and Promote's branch
 # and release (their branches, pull requests and the checks they start,
-# audit SH-13, ADR 0375, 0383).
+# audit SH-13, ADR 0375, 0383), and the weekly theme catalog check's one
+# issue (ADR 0420; it checks out no token and builds nothing).
 # Every other job reads at most (audit SH-7).
 check "only the jobs that publish hold a write token; ISO's build reads, its publish job writes on a tag (audit SH-7)" python3 - "$ROOT"/.github/workflows/*.yml <<'PY'
 import sys, yaml
@@ -643,6 +644,7 @@ WRITERS = {
     ("move-snapshot.yml", "move"): {"contents", "pull-requests", "actions"},
     ("promote.yml", "branch"): {"contents", "actions"},
     ("promote.yml", "release"): {"contents", "pull-requests", "actions"},
+    ("theme-catalog-contract.yml", "contract"): {"issues"},
 }
 def scopes(p):
     if p is None:
