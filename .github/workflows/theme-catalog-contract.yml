@@ -33,4 +33,4 @@ jobs:
           persist-credentials: false
       - run: python3 tests/ci/theme-catalog-contract.py --issue
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}
