@@ -147,7 +147,8 @@ check "stall: a missing reading is -" test "$(stall_ms '' 7340123)" = -
 printf '1073741824\n' >"$D/memory.current"
 check "stall: a cgroup's memory in MB" test "$(cg_mb "$D")" = 1024
 check "stall: no cgroup's memory is -" test "$(cg_mb "$w/cg/none")" = -
-check "stall: the line carries the desktop's memory and who waited" bash -c 'grep -qF "idle_desk_mb=\$(cg_mb \"\$desk\")" "$1" && grep -qF "p_probe_stall_ms=\$(stall_ms \"\$probe0\" \"\$(stall_us \"\$probe\")\")" "$1" && grep -qF "p_desk_stall_ms=\$(stall_ms \"\$desk0\" \"\$(stall_us \"\$desk\")\")" "$1"' _ "$E/pressure.sh"
+check "stall: the line carries the desktop's memory and who waited" bash -c 'grep -qF "idle_desk_mb=\$(cg_mb \"\$desk\")" "$1" && grep -qF "p_probe_stall_ms=\$(stall_ms \"\$probe0\" \"\$probe1\")" "$1" && grep -qF "p_desk_stall_ms=\$(stall_ms \"\$desk0\" \"\$desk1\")" "$1"' _ "$E/pressure.sh"
+check "stall: the end read as the app's run ends, before the journal is read for its killer" bash -c 'awk "/probe1=\\\$\\(stall_us/{e=NR} /who=\\\$\\(killer/{k=NR} END{exit !(e && k && e < k)}" "$1"' _ "$E/pressure.sh"
 check "stall: the summary names them" bash -c 'for k in idle_desk_mb p_probe_stall_ms p_desk_stall_ms; do grep -qF "(\"$k\"," "$1" || exit 1; done' _ "$E/bench_stats.py"
 unset -f journalctl pct most killer rt_ms main rss_mb used_mb cg_of stall_us stall_ms cg_mb
 check "pressure: it never sleeps" bash -c '! grep -qE "^[^#]*\bsleep\b" "$1"' _ "$E/pressure.sh"

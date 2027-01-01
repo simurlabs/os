@@ -41,9 +41,10 @@
 #   p_*_stall_ms   who waited on memory while the app ran (ADR 0406): the
 #               growth of a cgroup's memory stall ("some" in its
 #               memory.pressure: time any of its tasks waited on memory)
-#               from the app's start to its end, for this script's own
-#               cgroup (probe: where each round trip starts, a system
-#               service) and the desktop's; - when not readable
+#               from the app's start to the end of its run (read before
+#               the app is stopped or its killer looked up), for this
+#               script's own cgroup (probe: where each round trip starts,
+#               a system service) and the desktop's; - when not readable
 #
 # The same script runs on any systemd machine with Hyprland: the app goes
 # into the person's app.slice the standard way (systemd-run --user
@@ -176,6 +177,12 @@ main() {
         ((p > peak)) && peak=$p
     done
     now=$(date +%s%N)
+    # The stalls' end, read as the app's run ends: what this script does
+    # next (stopping the app, reading the journal) waits in its own cgroup
+    # too and is not the app's pressure.
+    local probe1 desk1
+    probe1=$(stall_us "$probe")
+    desk1=$(stall_us "$desk")
     local kill_ms=$(((now - t0) / 1000000)) who
     if kill -0 "$app" 2>/dev/null; then
         who=none
@@ -187,8 +194,8 @@ main() {
     fi
 
     local stalls_mem
-    stalls_mem="p_probe_stall_ms=$(stall_ms "$probe0" "$(stall_us "$probe")")"
-    stalls_mem+=" p_desk_stall_ms=$(stall_ms "$desk0" "$(stall_us "$desk")")"
+    stalls_mem="p_probe_stall_ms=$(stall_ms "$probe0" "$probe1")"
+    stalls_mem+=" p_desk_stall_ms=$(stall_ms "$desk0" "$desk1")"
 
     local alive=alive
     [[ -n $hypr && $(pgrep -u "$uid" -x Hyprland | head -n 1) == "$hypr" ]] || alive=lost
