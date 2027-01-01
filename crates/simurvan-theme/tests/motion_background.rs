@@ -404,7 +404,11 @@ fn the_theme_film_plays_over_its_own_picture_alone() {
     assert_eq!(plan.picture.as_deref(), canal.to_str());
     assert_eq!(plan.films_for(canal.to_str()), Some(&plan.films));
     assert_eq!(plan.films_for(None), Some(&plan.films));
-    assert_eq!(plan.films_for(snow.to_str()), None, "a chosen picture is still");
+    assert_eq!(
+        plan.films_for(snow.to_str()),
+        None,
+        "a chosen picture is still"
+    );
     assert_eq!(plan.films_for(Some("/home/u/Pictures/sea.jpg")), None);
     assert_eq!(
         plan.films_for(lantern.to_str()),

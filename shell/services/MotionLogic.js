@@ -132,8 +132,18 @@ function stem(path) {
     return m ? m[2] : f;
 }
 
+// The picture shown is the theme's own (ADR 0414): the plan's `picture`
+// (the theme's, "" for its colour), or none named. Only over it does the
+// theme's own film or shader play; a picture chosen on the Appearance page
+// or tried in the wallpaper changer is shown still, never covered.
+function ownPicture(background, picture) {
+    const b = background || {};
+    return !picture || picture === (b.picture || "");
+}
+
 // The films for the picture shown: that picture's own, else the theme's
-// own; { intro, loop } with "" for none, or null when there is no film.
+// own over the theme's own picture alone (ADR 0414); { intro, loop } with
+// "" for none, or null when there is no film.
 function films(background, picture) {
     const b = background || {};
     if (b.kind !== "video")
@@ -143,7 +153,7 @@ function films(background, picture) {
     // Only the stem's own entry: a picture named constructor or __proto__
     // is no film of its own (as background::Plan::films_for chooses).
     const own = s !== "" && Object.prototype.hasOwnProperty.call(by, s) ? by[s] : null;
-    const pick = own || (b.films || {});
+    const pick = own || (ownPicture(b, picture) ? b.films || {} : {});
     const intro = pick.intro || "", loop = pick.loop || "";
     return intro === "" && loop === "" ? null : { intro: intro, loop: loop };
 }
@@ -164,7 +174,7 @@ function kind(background, picture) {
     const b = background || {};
     if (b.kind === "video")
         return films(b, picture) ? "video" : "still";
-    if (b.kind === "shader" && typeof b.shader === "string" && b.shader !== "")
+    if (b.kind === "shader" && typeof b.shader === "string" && b.shader !== "" && ownPicture(b, picture))
         return "shader";
     return "still";
 }
