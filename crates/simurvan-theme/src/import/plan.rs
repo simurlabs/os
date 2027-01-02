@@ -183,6 +183,17 @@ fn why_not(path: &str) -> &'static str {
     "not a kind of file the import takes"
 }
 
+/// Which of two films for one picture is kept: this order, `.m4v` last
+/// (it is written as `.mp4`, so a real `.mp4` goes first).
+const FILM_ORDER: [&str; 4] = ["mp4", "webm", "mkv", "m4v"];
+
+fn film_rank(e: &str) -> usize {
+    FILM_ORDER
+        .iter()
+        .position(|x| *x == e)
+        .unwrap_or(FILM_ORDER.len())
+}
+
 fn film_ending(e: &str) -> Option<&'static str> {
     if e == "m4v" {
         // The same container as .mp4 (ISO base media); written as .mp4.
@@ -212,10 +223,16 @@ pub fn plan(entries: &[Entry], modes: &[Variant]) -> Result<Plan, ImportError> {
         .find(|p| file(p).is_some_and(|e| e.size <= MAX_TEXT))
         .ok_or(ImportError::NoPalette)?;
     let light_marker = file(LIGHT_MARKER).is_some();
-    // One preview: the first by Simurvan's order (ADR 0404), PNG first.
+    // One preview: the first by Simurvan's order (ADR 0404), PNG first,
+    // of those within the cap (an oversized one never costs a smaller
+    // one its place).
     let preview = entries
         .iter()
-        .filter(|e| matches!(e.kind, Kind::File { .. }) && !e.path.contains('/'))
+        .filter(|e| {
+            matches!(e.kind, Kind::File { .. })
+                && !e.path.contains('/')
+                && e.size <= crate::install::MAX_PICTURE
+        })
         .filter_map(|e| Some((crate::preview_rank(&e.path)?, e.path.clone())))
         .min()
         .map(|(_, p)| p);
@@ -265,12 +282,12 @@ pub fn plan(entries: &[Entry], modes: &[Variant]) -> Result<Plan, ImportError> {
                 }
             }
             [f] if crate::preview_rank(f).is_some() => {
-                if preview.as_deref() != Some(*f) {
-                    left_out.push((p.to_owned(), "another preview; one is kept".to_owned()));
-                    continue;
-                }
                 if e.size > crate::install::MAX_PICTURE {
                     left_out.push((p.to_owned(), "over 16 MiB".to_owned()));
+                    continue;
+                }
+                if preview.as_deref() != Some(*f) {
+                    left_out.push((p.to_owned(), "another preview; one is kept".to_owned()));
                     continue;
                 }
                 for list in takes.values_mut() {
@@ -338,7 +355,29 @@ pub fn plan(entries: &[Entry], modes: &[Variant]) -> Result<Plan, ImportError> {
                     }
                     Some(_) => {
                         let k: &'static str = if *kind == "intros" { "intros" } else { "loops" };
-                        films.insert((stem_of(p).to_owned(), k), e);
+                        // One film per picture and kind: the first by
+                        // FILM_ORDER, whatever the list's order; the other
+                        // is said.
+                        let slot = films.entry((stem_of(p).to_owned(), k)).or_insert(e);
+                        if !std::ptr::eq(*slot, e) {
+                            let held = ending(&slot.path).unwrap_or_default();
+                            if film_rank(&e_end) < film_rank(&held) {
+                                let other = std::mem::replace(slot, e);
+                                left_out.push((
+                                    other.path.clone(),
+                                    format!("another film for the same picture; {p} is kept"),
+                                ));
+                            } else {
+                                left_out.push((
+                                    p.to_owned(),
+                                    format!(
+                                        "another film for the same picture; {} is kept",
+                                        slot.path
+                                    ),
+                                ));
+                                continue;
+                            }
+                        }
                         keep = true;
                     }
                     None => {
@@ -650,6 +689,72 @@ mod tests {
         ] {
             let file = format!("1-{}.jpg", picture_stem(s));
             assert!(crate::safe::picture_file(&file).is_some(), "{file}");
+        }
+    }
+
+    /// The preview kept is the best-ranked one within the cap, so an
+    /// oversized PNG does not cost a small JPEG its place (review on #516).
+    #[test]
+    fn the_preview_kept_is_the_best_one_within_the_cap() {
+        let big = crate::install::MAX_PICTURE + 1;
+        let p = plan(
+            &[
+                f("colors.toml", 10),
+                f("preview.png", big),
+                f("preview.jpg", 100),
+            ],
+            &[Variant::Dark],
+        )
+        .unwrap();
+        assert_eq!(dsts(&p, Variant::Dark), ["preview.jpg"]);
+        assert!(
+            p.left_out
+                .iter()
+                .any(|(s, w)| s == "preview.png" && w.contains("16 MiB")),
+            "{:?}",
+            p.left_out
+        );
+    }
+
+    /// Two films for one picture in two containers: one is kept by a
+    /// fixed order (.mp4, .webm, .mkv, then .m4v), whatever the list's
+    /// order, and the other is said (review on #516).
+    #[test]
+    fn of_two_films_for_one_picture_one_is_kept_and_the_other_said() {
+        for order in [
+            [
+                "backgrounds/loops/scene.webm",
+                "backgrounds/loops/scene.mp4",
+            ],
+            [
+                "backgrounds/loops/scene.mp4",
+                "backgrounds/loops/scene.webm",
+            ],
+        ] {
+            let p = plan(
+                &[
+                    f("colors.toml", 10),
+                    f("backgrounds/scene.jpg", 100),
+                    f(order[0], 100),
+                    f(order[1], 100),
+                ],
+                &[Variant::Dark],
+            )
+            .unwrap();
+            let takes = &p.takes[&Variant::Dark];
+            let films: Vec<&str> = takes
+                .iter()
+                .filter(|t| t.dst.starts_with("backgrounds/"))
+                .map(|t| t.src.as_str())
+                .collect();
+            assert_eq!(films, ["backgrounds/loops/scene.mp4"], "{order:?}");
+            assert!(
+                p.left_out
+                    .iter()
+                    .any(|(s, w)| s == "backgrounds/loops/scene.webm" && w.contains("another film")),
+                "{:?}",
+                p.left_out
+            );
         }
     }
 }

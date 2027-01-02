@@ -59,7 +59,9 @@ A new module of the theme crate, pure (no network, no writes):
   refused whole (`ImportError::UnknownVersion`), never half imported.
   Colours are read as `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()` or
   `0x`, alpha dropped; canonical names over the older short ones (`bg`,
-  `fg`, ...); a value naming another key is followed one step; a key that
+  `fg`, ...), for a value naming another key too (a canonical key's
+  reference wins over a short alias's colour); a value naming another
+  key is followed one step; a key that
   is no colour is listed in the report. A palette without `background`
   or `foreground` is refused (`MissingColour`).
 - `import::adapt` writes one plain schema 1 `theme.toml`
@@ -93,16 +95,20 @@ A new module of the theme crate, pure (no network, no writes):
   a selection the words vanish on, or a muted terminal colour), the
   adapter grows it instead, one step at a time (`adapt::Written`:
   selection, then the terminal's colours, then everything but the seeds),
-  so no imported theme is ever worn unreadable. Over the whole catalog of
-  2027-01-01 (docs/theme-import-contrast.md): 178 read as written, 1,013
-  are worn lifted, none is short.
+  so no imported theme is ever worn unreadable. One that still does not
+  read with only its seeds written is refused (`ImportError::Unreadable`),
+  never imported; the catalog's badge says it will not read. Over the
+  whole catalog of 2027-01-01 (docs/theme-import-contrast.md): 178 read
+  as written, 1,013 are worn lifted, none is short.
 - `import::plan` decides every path of the theme's repository from the
   file list alone, before a byte is downloaded: the palette file; one
-  preview (Simurvan's order, ADR 0404); `LICENSE`, `COPYING` and `README`,
+  preview (Simurvan's order, ADR 0404, of those within the picture cap); `LICENSE`, `COPYING` and `README`,
   which travel with the art; JPEG stills, numbered and named by Simurvan's
   rule (`wallpapers/<n>-<stem>.jpg`, ADR 0283; `.jpeg` only renamed); and
   the films of those stills (`backgrounds/intros|loops/<stem>.mp4|webm|mkv`,
-  `.m4v` written `.mp4`, ADR 0355). Everything else is left out and said:
+  `.m4v` written `.mp4`, ADR 0355; of two films for one still and kind,
+  the first of `.mp4`, `.webm`, `.mkv`, `.m4v` is kept and the other
+  said). Everything else is left out and said:
   code of any kind, shaders (Simurvan never takes GPU code from a theme),
   other apps' configs, icons, cursors, fonts, sounds, screensavers, PNG,
   WebP, GIF and SVG stills (never converted), a film tied to no still. A
@@ -117,7 +123,8 @@ A new module of the theme crate, pure (no network, no writes):
   slug of the registry's form, its commit 40 hex digits, its repository
   `https://github.com/<owner>/<repo>` with plain parts (nothing that reads
   as a git option or transport), its previews under the catalog's own
-  address; an entry that is not is left out whole. Search is every typed
+  address's `previews/` as plain parts only (no empty or dot part, no
+  query or escape), so a preview's cache path never leaves the cache; an entry that is not is left out whole. Search is every typed
   word in the title, slug, artist, hue (a colour is found by its hue) or
   tags; filter by mode; sort by stars, newest or name. How an entry will
   read (the readability badge) is known from its palette alone, by the

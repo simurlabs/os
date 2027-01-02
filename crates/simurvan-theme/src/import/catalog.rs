@@ -118,11 +118,20 @@ pub fn repo_ok(s: &str) -> bool {
         })
 }
 
-/// A preview address the catalog may give: https, under its own host.
+/// A preview address the catalog may give: https, under its own host's
+/// `previews/`, then only plain parts (letters, digits, `-`, `_`, `.`, none
+/// empty or led by a dot), so the path a preview is cached under can never
+/// start anywhere but the cache (review on #516).
 fn image_url(v: Option<&Value>, base: &str) -> Option<String> {
     let s = v?.as_str()?;
-    (s.starts_with(&format!("{base}/previews/")) && !s.contains("..") && s.is_ascii())
-        .then(|| s.to_owned())
+    let rest = s.strip_prefix(base)?.strip_prefix("/previews/")?;
+    let plain = |p: &str| {
+        !p.is_empty()
+            && !p.starts_with('.')
+            && p.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    rest.split('/').all(plain).then(|| s.to_owned())
 }
 
 fn text(v: Option<&Value>) -> Option<String> {
@@ -331,8 +340,12 @@ impl Entry {
             sections: BTreeMap::new(),
             unread: Vec::new(),
         };
-        let c = super::convert(&self.about(), &src, taken)?;
-        Ok(c.into_iter().next().map_or(Contrast::Reads, |c| c.contrast))
+        match super::convert(&self.about(), &src, taken) {
+            Ok(c) => Ok(c.into_iter().next().map_or(Contrast::Reads, |c| c.contrast)),
+            // The badge says it will not read; the install refuses it.
+            Err(ImportError::Unreadable { worst, .. }) => Ok(Contrast::Short { worst }),
+            Err(e) => Err(e),
+        }
     }
 
     /// Whether every word of `query` is in its name, slug, artist, hue or
@@ -479,7 +492,32 @@ mod tests {
         ] {
             assert!(!repo_ok(bad), "{bad}");
         }
-        assert!(repo_ok("https://github.com/dhh/some-theme"));
+        assert!(repo_ok("https://github.com/ana/some-theme"));
         assert!(repo_ok("https://github.com/a/b.git"));
+    }
+
+    /// A preview address is taken only as plain parts under the catalog's
+    /// own `previews/`: an empty part (a doubled slash), a dot part, a
+    /// backslash, a query or an escape would let the cache path it is
+    /// saved under start somewhere else (review on #516).
+    #[test]
+    fn a_preview_address_is_plain_parts_under_previews() {
+        let url = |s: &str| image_url(Some(&Value::String(s.to_owned())), BASE);
+        for bad in [
+            "https://example.org/v1/previews//home/alice/.config/autostart/x.desktop",
+            "https://example.org/v1/previews/",
+            "https://example.org/v1/previews/a//b.webp",
+            "https://example.org/v1/previews/./a.webp",
+            "https://example.org/v1/previews/a/./b.webp",
+            "https://example.org/v1/previews/a/",
+            "https://example.org/v1/previews/a\\b.webp",
+            "https://example.org/v1/previews/a.webp?x=/etc",
+            "https://example.org/v1/previews/a.webp#/etc",
+            "https://example.org/v1/previews/%2Fetc%2Fpasswd",
+            "https://example.org/v1/previews/.hidden/a.webp",
+        ] {
+            assert_eq!(url(bad), None, "{bad}");
+        }
+        assert!(url("https://example.org/v1/previews/harbor-night/0123/480.webp").is_some());
     }
 }

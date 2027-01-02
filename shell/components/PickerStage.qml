@@ -8,8 +8,10 @@ import "../services/CardsLogic.js" as Cards
 // puts back what was in use. There is no search field: letters typed
 // keep the cards whose names hold them, at once, and show centred above
 // the row only while something is typed; Backspace takes the last one
-// away, and Esc clears them before it closes anything. A click chooses a
-// card, a double click keeps it.
+// away, and Esc clears them before it closes anything. The pointer moved
+// over a card chooses it, as the keys do (ADR 0419). A click chooses a
+// card, a double click keeps it; where `keepOnClick` is set (the
+// wallpaper changer), a click keeps it.
 //
 // The room says what to do with a card (tried, kept, put back); the stage
 // only chooses. Items are the room's own; a card is known by its key
@@ -24,6 +26,7 @@ FocusScope {
     property alias pictureOf: row.pictureOf
     property alias paletteOf: row.paletteOf
     property alias nameOf: row.nameOf
+    property alias keepOnClick: row.keepOnClick
 
     // The letters typed, and the cards they keep.
     property string typed: ""
@@ -32,9 +35,11 @@ FocusScope {
     readonly property var chosen: row.chosen
     readonly property int chosenIndex: order[row.at] ?? -1
 
-    // A card moved to, by key, click or letters: the room tries it on.
+    // A card moved to, by key, pointer, click or letters: the room tries
+    // it on.
     signal tried(int index)
-    // Enter or a double click on a card: the room keeps it.
+    // Enter, or a double click on a card (a click with `keepOnClick`): the
+    // room keeps it.
     signal kept(int index)
     // Esc with nothing typed: the room puts back what was in use and closes.
     signal putBack

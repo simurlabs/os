@@ -113,6 +113,10 @@ pub enum ImportError {
     /// refused whole, never half imported.
     #[error("{what}: version {version} is not one this Simurvan reads")]
     UnknownVersion { what: String, version: String },
+    /// Its colours cannot be made to read, even lifted with only its seeds
+    /// written and every other colour grown: refused, never worn unreadable.
+    #[error("{name}: its colours cannot be made to read ({worst})")]
+    Unreadable { name: String, worst: String },
     /// Nothing of a Simurvan name is left of its catalog name.
     #[error("`{slug}` gives no theme name")]
     Name { slug: String },
@@ -188,8 +192,9 @@ pub struct About {
 /// `taken` says a name a shipped theme has.
 ///
 /// # Errors
-/// No name can be made ([`adapt::local_name`]), or an output does not read
-/// as a theme.
+/// No name can be made ([`adapt::local_name`]), an output does not read
+/// as a theme, or its colours cannot be made to read even with only its
+/// seeds written ([`ImportError::Unreadable`]).
 pub fn convert(
     about: &About,
     src: &palette::Source,
@@ -237,9 +242,17 @@ pub fn convert(
                 file: src.file.to_owned(),
                 why,
             })?;
-            match (&contrast, written.less()) {
+            match (contrast, written.less()) {
                 (Contrast::Short { .. }, Some(less)) => written = less,
-                _ => break (adapted, contrast),
+                // Even with only its seeds written it does not read:
+                // refused, never imported unreadable (review on #516).
+                (Contrast::Short { worst }, None) => {
+                    return Err(ImportError::Unreadable {
+                        name: name.clone(),
+                        worst,
+                    });
+                }
+                (contrast, _) => break (adapted, contrast),
             }
         };
         out.push(Converted { adapted, contrast });
@@ -369,5 +382,27 @@ mod tests {
         let r = report(c, &plan);
         assert!(r.contains("worn lifted"), "{r}");
         assert!(r.contains("colors.toml: its executable bit"), "{r}");
+    }
+
+    /// A palette whose colours cannot be made to read even with only its
+    /// seeds written is refused, never imported unreadable (review on #516).
+    #[test]
+    fn a_palette_that_cannot_read_even_grown_is_refused() {
+        let src = palette::read(
+            "colors.toml",
+            "background = \"#707070\"\nforeground = \"#ffffff\"\naccent = \"#808080\"\n",
+            false,
+        )
+        .unwrap();
+        let about = About {
+            slug: "mid-grey".into(),
+            origin: "test".into(),
+            ..About::default()
+        };
+        let got = convert(&about, &src, &|_| false);
+        assert!(
+            matches!(got, Err(ImportError::Unreadable { ref name, .. }) if name == "mid-grey"),
+            "{got:?}"
+        );
     }
 }
