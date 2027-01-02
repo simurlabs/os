@@ -1,0 +1,66 @@
+[theme]
+name = "Tape Deck"
+author = "fixture"
+description = "A synthetic supertheme"
+mode = "dark"
+
+[colors]
+accent = "#c73838"
+selection = "#6b3510"
+muted = "#8a8a8d"
+background = "#121212"
+dark_background = "#0d0d0d"
+darker_background = "#080808"
+lighter_background = "#333333"
+foreground = "#d4d4d4"
+dark_foreground = "#8a8a8d"
+light_foreground = "#bebebe"
+bright_foreground = "#eaeaea"
+red = "#b83232"
+green = "#277d46"
+yellow = "#a85511"
+blue = "#8b7f2e"
+magenta = "#b23a4a"
+cyan = "#2f8383"
+orange = "#e07924"
+brown = "#a85511"
+bright_red = "#c73838"
+bright_green = "#5bb775"
+bright_yellow = "#e07924"
+bright_blue = "#c6b441"
+bright_magenta = "#d65a6a"
+bright_cyan = "#46bebe"
+
+[hyprland]
+gaps_in = 3
+border_size = 1
+rounding = 0
+active_border = "red orange bright_blue cyan 45deg"
+
+[terminal]
+opacity = 0.94
+blur = true
+
+[browser]
+color = "green"
+
+[icons]
+name = "Cutout"
+
+[cursors]
+name = "Arcade"
+
+[bar]
+widgets = [{ id = "clock", format = "ddd HH:mm" }]
+
+[shell.menu]
+selected_background = "#a85511"
+
+[windows.titlebar]
+height = 28
+
+[desktop]
+side = "left"
+
+[lock]
+layout = "clock"

@@ -1,0 +1,13 @@
+f 1071 LICENSE
+f 6100000 backgrounds/BG1.jpg
+f 6100000 backgrounds/BG2.jpg
+f 6100000 backgrounds/BG3.jpg
+f 6100000 backgrounds/BG4.jpg
+f 6100000 backgrounds/BG5.jpg
+f 6100000 backgrounds/BG6.jpg
+f 48000000 backgrounds/blackturq-motion-loop.mp4
+f 5200000 backgrounds/mark-wp.png
+f 1302 colors.toml
+f 300000 docs/blackturq-motion-preview.jpg
+f 2400000 preview.png
+f 2100 shell.toml

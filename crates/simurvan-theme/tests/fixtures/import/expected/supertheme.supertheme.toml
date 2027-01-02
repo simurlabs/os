@@ -1,0 +1,32 @@
+# Imported: supertheme (test fixture)
+# Made by the import (docs/THEMES.md); `simurvan theme update` leaves it be once changed.
+
+schema = 1
+name = "supertheme"
+display_name = "Tape Deck"
+description = "A synthetic supertheme"
+author = "fixture"
+variant = "dark"
+
+[seed]
+base   = "#121212"
+text   = "#D4D4D4"
+accent = "#C73838"
+second = "#2F8383"
+danger = "#B83232"
+
+[colors]
+base        = "#121212"
+text        = "#D4D4D4"
+accent      = "#C73838"
+accent_soft = "#6B3510"
+turquoise   = "#2F8383"
+success     = "#277D46"
+warning     = "#A85511"
+danger      = "#B83232"
+
+[terminal]
+ansi = [
+    "#121212", "#B83232", "#277D46", "#A85511", "#8B7F2E", "#B23A4A", "#2F8383", "#D4D4D4",
+    "#8A8A8D", "#C73838", "#5BB775", "#E07924", "#C6B441", "#D65A6A", "#46BEBE", "#EAEAEA",
+]

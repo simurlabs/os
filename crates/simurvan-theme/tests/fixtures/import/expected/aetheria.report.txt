@@ -1,0 +1,17 @@
+aetheria (dark)
+
+Kept:
+  background: base #0E091D
+  foreground: text #14B9B5
+  accent: accent #BE3F50
+  (no selection): accent_soft grown from the seeds
+  color6: turquoise #FF7F41
+  color2: success #E20342
+  color3: warning #7CD699
+  color1: danger #C8E967
+  background, foreground and accent: surface, raised, border, subtext, muted grown from them in OKLCH
+  the terminal's 16 colours: [terminal] ansi, as written
+
+Readability:
+  worn lifted in lightness so every pair reads; before, Aetheria: ansi 13 on raised is 1.4:1 in the terminal, needs 4.5:1
+

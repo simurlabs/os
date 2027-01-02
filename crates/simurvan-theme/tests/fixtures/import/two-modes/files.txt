@@ -1,0 +1,8 @@
+f 4200 theme.toml
+f 1500000 preview.png
+f 3100000 backgrounds/shared-hills.jpg
+f 2900000 backgrounds/light/morning.jpg
+f 3300000 backgrounds/dark/night.jpg
+f 9000000 backgrounds/intros/night.mp4
+f 14000000 backgrounds/loops/night.mp4
+f 1071 LICENSE

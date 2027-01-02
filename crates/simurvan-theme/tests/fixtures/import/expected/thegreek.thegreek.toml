@@ -1,0 +1,29 @@
+# Imported: thegreek (test fixture)
+# Made by the import (docs/THEMES.md); `simurvan theme update` leaves it be once changed.
+
+schema = 1
+name = "thegreek"
+variant = "light"
+
+[seed]
+base   = "#D0D0C8"
+text   = "#242424"
+accent = "#DE6A41"
+second = "#6B1F2F"
+danger = "#DB0030"
+
+[colors]
+base        = "#D0D0C8"
+text        = "#242424"
+accent      = "#DE6A41"
+accent_soft = "#DFDDEB"
+turquoise   = "#6B1F2F"
+success     = "#2E3125"
+warning     = "#51573B"
+danger      = "#DB0030"
+
+[terminal]
+ansi = [
+    "#D0D0C8", "#DB0030", "#2E3125", "#51573B", "#DE6A41", "#43432B", "#6B1F2F", "#242424",
+    "#59574D", "#DB0030", "#2E3125", "#51573B", "#DE6A41", "#43432B", "#6B1F2F", "#242424",
+]

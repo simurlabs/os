@@ -275,6 +275,38 @@ A theme you like can become one everyone gets, through a pull request:
 Title it `feat(theme): <Name>` and attach a screenshot of the Themes room
 with it tried on.
 
+## Community themes (ADR 0420)
+
+Simurvan can wear the themes of the public theme registry of another
+desktop's community, whose theme authors make each theme in their own
+repository. They are credited, never copied: each is fetched from its
+author's repository to your machine only, at the commit the registry
+checked, and its author, repository and licence stay with it ("No
+licence stated" when the repository states none).
+
+An imported theme brings its **colours, pictures and films**, and nothing
+else: your bar, windows, lock screen, menu, fonts, icons, corners and
+motion stay Simurvan's own, recoloured. Its palette becomes a plain
+`theme.toml` in one's own themes, read, checked and worn like any other:
+
+| Simurvan | From the theme's palette |
+|---|---|
+| seeds base, text, accent | `background`, `foreground`, `accent` (else `blue`, `color4`) |
+| seeds second, danger | `cyan`, `red` |
+| `accent_soft` | `selection` |
+| `turquoise`, `success`, `warning`, `danger` | `cyan`, `green`, `yellow`, `red` |
+| surface, raised, border, subtext, muted | grown from the seeds |
+| the terminal's 16 colours | as the theme's own terminal draws them, when it gives all 16 |
+
+Every one is readable: a colour that does not read is worn lifted in
+lightness, and one that cannot be lifted is grown instead
+([theme-import-contrast.md](theme-import-contrast.md)). Its JPEG stills
+and their films are kept byte for byte; PNG, WebP, GIF and SVG stills,
+code, shaders, other apps' files, icons, cursors, fonts and sounds are
+left out, each said in the theme's report (`.import/report.txt` in its
+folder). Installing them (`simurvan theme install <name>`) and the
+"More themes" catalog in the menu come with the next changes.
+
 ## theme.json (ADR 0354)
 
 A theme folder may hold `theme.json` beside, or instead of, `colors.toml`

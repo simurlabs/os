@@ -1,0 +1,29 @@
+# Imported: ayaka (test fixture)
+# Made by the import (docs/THEMES.md); `simurvan theme update` leaves it be once changed.
+
+schema = 1
+name = "ayaka"
+variant = "dark"
+
+[seed]
+base   = "#000000"
+text   = "#E6E6E6"
+accent = "#6699FF"
+second = "#66CCCC"
+danger = "#E65C5C"
+
+[colors]
+base        = "#000000"
+text        = "#E6E6E6"
+accent      = "#6699FF"
+accent_soft = "#2A2A2A"
+turquoise   = "#66CCCC"
+success     = "#66CC66"
+warning     = "#FFCC66"
+danger      = "#E65C5C"
+
+[terminal]
+ansi = [
+    "#000000", "#E65C5C", "#66CC66", "#FFCC66", "#6699FF", "#CC66CC", "#66CCCC", "#E6E6E6",
+    "#404040", "#FF6666", "#80E680", "#FFDD80", "#80B3FF", "#E680E6", "#80E6E6", "#FFFFFF",
+]
