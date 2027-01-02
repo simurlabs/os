@@ -47,6 +47,7 @@ pub const CATALOG_SCHEMA: u64 = 1;
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)]
     use super::*;
 
     /// The catalog's address is built from the hex name (the name is
@@ -58,5 +59,42 @@ mod tests {
         assert_eq!(name.len(), NAME_HEX.len() / 2);
         assert!(name.bytes().all(|b| b.is_ascii_lowercase()), "{name}");
         assert_eq!(catalog_base(), format!("https://cdn.themes.{name}.org/v1"));
+    }
+
+    /// This module is the one place the name is kept (ADR 0420): no other
+    /// Rust file of the workspace holds it as hex or as a byte list.
+    #[test]
+    fn no_other_rust_file_keeps_the_name() {
+        let bytes: Vec<String> = registry_name()
+            .bytes()
+            .map(|b| format!("0x{b:02x}"))
+            .collect();
+        let forms = [
+            NAME_HEX.to_owned(),
+            bytes[..3].join("_u8, "),
+            bytes[1..4].join(", "),
+        ];
+        let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut dirs = vec![crates];
+        let mut found = Vec::new();
+        while let Some(d) = dirs.pop() {
+            for e in std::fs::read_dir(&d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    dirs.push(p);
+                } else if p.extension().is_some_and(|x| x == "rs")
+                    && !p.ends_with("import/source.rs")
+                {
+                    let text = std::fs::read_to_string(&p).unwrap_or_default();
+                    if forms.iter().any(|f| text.contains(f.as_str())) {
+                        found.push(p.display().to_string());
+                    }
+                }
+            }
+        }
+        assert!(
+            found.is_empty(),
+            "the name kept outside import::source: {found:?}"
+        );
     }
 }

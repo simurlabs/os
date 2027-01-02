@@ -14,6 +14,9 @@ versioning: [SemVer](https://semver.org).
 ### Fixed (a theme update swaps the theme in one step; ADR 0423)
 - Updating a community theme no longer makes it vanish from the Themes room for a moment: the new copy takes the old one's place in one step, a change you save during the update is kept, and two installs never write at the same time.
 
+### Changed (community themes leave out brand wallpapers; ADR 0420)
+- A community theme no longer brings wallpapers that show another desktop's name or logo: those pictures are simply left out, untouched, and the theme's import report lists each one as "brand wallpaper". A theme left with no pictures shows its own background colour instead. The theme's preview is left out the same way when it is such a picture, or when one of the theme's pictures was left out as a brand wallpaper (the preview would show it); the Themes room then shows the theme's own picture, as it does for Simurvan's themes. This holds for both the dark and light version of a theme, whichever of them the picture came with.
+
 ### Added (PNG and WebP pictures in themes; ADR 0421)
 - A theme's pictures can now be PNG or WebP as well as JPEG: they show on the desktop, under the lock screen and in the wallpaper changer, and community themes made with PNG or WebP art now bring their pictures instead of only their colours. An animated picture or one far larger than any screen is not used, and `simurvan theme check` says why; JPEG pictures work exactly as before. A moving or oversized PNG or WebP named as a theme's background is left unused too, and no longer stops the theme from installing; a wide picture (up to 16384 pixels a side) shows under the lock screen as it does on the desktop.
 

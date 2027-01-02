@@ -659,6 +659,231 @@ fn a_png_the_theme_could_not_read_is_left_out_at_install() {
     assert!(report.contains("backgrounds/06-notes.png"), "{report}");
 }
 
+/// A picture made from a shipped wordmark's hash alone (ADR 0420): grey
+/// blocks stepping lighter or darker where the hash says, nothing of the
+/// picture it came from. Its band hash is that mark's, so the install
+/// must take it for the brand, as it would the real picture.
+fn picture_of(mark: &brand::Hash) -> Vec<u8> {
+    let (w, h) = (400u32, 200u32);
+    let bit = |words: &[u64; 3], i: usize| words[i / 64] >> (63 - i % 64) & 1 == 1;
+    let mut img = image::RgbImage::from_pixel(w, h, image::Rgb([128, 128, 128]));
+    let (x0, x1, y0, y1) = (100u32, 300u32, 76u32, 124u32);
+    for r in 0..8u32 {
+        let mut v: i32 = 128;
+        for c in 0..25u32 {
+            if c > 0 {
+                let i = usize::try_from(r * 24 + c - 1).unwrap();
+                if bit(&mark.up, i) {
+                    v += 5;
+                } else if bit(&mark.down, i) {
+                    v -= 5;
+                }
+            }
+            let g = u8::try_from(v).unwrap();
+            for y in y0 + (y1 - y0) * r / 8..y0 + (y1 - y0) * (r + 1) / 8 {
+                for x in x0 + (x1 - x0) * c / 25..x0 + (x1 - x0) * (c + 1) / 25 {
+                    img.put_pixel(x, y, image::Rgb([g, g, g]));
+                }
+            }
+        }
+    }
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+/// ADR 0420: a picture named for another desktop's brand, and one that is
+/// its wordmark under another name, are left out whole and said as brand
+/// wallpapers (with the film of the second); a theme left with no picture
+/// installs all the same and wears its palette's background.
+#[test]
+fn brand_wallpapers_are_left_out_and_the_theme_keeps_its_colours() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("repo");
+    let n = source::registry_name();
+    let mark = brand::Marks::known().hashes[0];
+    let quiet = picture_of(&mark);
+    let img = image::load_from_memory(&quiet).unwrap().to_rgb8();
+    let h = brand::Hash::of_rgb(400, 200, img.as_raw()).unwrap();
+    assert!(
+        h.distance(&mark) <= brand::MAX_DISTANCE,
+        "{}",
+        h.distance(&mark)
+    );
+    std::fs::create_dir_all(dir.join("backgrounds/intros")).unwrap();
+    std::fs::write(dir.join("colors.toml"), PALETTE).unwrap();
+    std::fs::write(dir.join(format!("backgrounds/1-{n}.png")), png_still()).unwrap();
+    std::fs::write(dir.join("backgrounds/2-quiet.png"), &quiet).unwrap();
+    std::fs::write(
+        dir.join("backgrounds/intros/2-quiet.mp4"),
+        b"\0\0\0\x18ftypmp42film",
+    )
+    .unwrap();
+    sh(&dir, &["init", "-q"]);
+    sh(&dir, &["add", "-A"]);
+    sh(&dir, &["commit", "-q", "-m", "theme"]);
+    let commit = sh(&dir, &["rev-parse", "HEAD"]);
+    let own = tmp.path().join("themes");
+    let roots = Roots {
+        own: Some(own.clone()),
+        share: tmp.path().join("share"),
+    };
+    let said = install_into(
+        &entry(&dir, &commit),
+        &roots,
+        &own,
+        &tmp.path().join("cache"),
+        false,
+        false,
+    )
+    .unwrap();
+    assert!(said.contains("installed harbor-dusk"), "{said}");
+    let t = own.join("harbor-dusk");
+    assert!(!t.join("wallpapers").exists());
+    assert!(!t.join("backgrounds").exists());
+    let theme = simurvan_theme::Theme::from_folder(&t).unwrap();
+    assert_eq!(theme.display_name, "Harbor Dusk");
+    let report = std::fs::read_to_string(t.join(".import/report.txt")).unwrap();
+    for left in [
+        format!("backgrounds/1-{n}.png: brand wallpaper"),
+        "backgrounds/2-quiet.png: brand wallpaper".to_owned(),
+        "backgrounds/intros/2-quiet.mp4: the film of a picture left out".to_owned(),
+    ] {
+        assert!(report.contains(&left), "{left} not said:\n{report}");
+    }
+}
+
+/// Installs the theme committed in `dir` into a fresh `own` folder of
+/// `tmp`; the installed folder and its report.
+fn install_repo(tmp: &Path, dir: &Path) -> (std::path::PathBuf, String) {
+    sh(dir, &["init", "-q"]);
+    sh(dir, &["add", "-A"]);
+    sh(dir, &["commit", "-q", "-m", "theme"]);
+    let commit = sh(dir, &["rev-parse", "HEAD"]);
+    let own = tmp.join("themes");
+    let roots = Roots {
+        own: Some(own.clone()),
+        share: tmp.join("share"),
+    };
+    let said = install_into(
+        &entry(dir, &commit),
+        &roots,
+        &own,
+        &tmp.join("cache"),
+        false,
+        false,
+    )
+    .unwrap();
+    assert!(said.contains("installed harbor-dusk"), "{said}");
+    let t = own.join("harbor-dusk");
+    let report = std::fs::read_to_string(t.join(".import/report.txt")).unwrap();
+    (t, report)
+}
+
+/// ADR 0420: a preview that is a brand wordmark (its band hash near a
+/// known mark's) is left out as a brand wallpaper, as a wallpaper would
+/// be; the theme keeps its own picture, which the switcher shows instead
+/// (ADR 0404), as for a theme of Simurvan's, which ships no preview.
+#[test]
+fn a_brand_preview_is_left_out_and_the_card_shows_the_theme_picture() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("repo");
+    std::fs::create_dir_all(dir.join("backgrounds")).unwrap();
+    std::fs::write(dir.join("colors.toml"), PALETTE).unwrap();
+    std::fs::write(dir.join("backgrounds/1-quiet.png"), png_still()).unwrap();
+    let mark = brand::Marks::known().hashes[0];
+    std::fs::write(dir.join("preview.png"), picture_of(&mark)).unwrap();
+    let (t, report) = install_repo(tmp.path(), &dir);
+    assert!(!t.join("preview.png").exists(), "the brand preview is kept");
+    assert!(t.join("wallpapers/1-quiet.png").is_file());
+    assert!(
+        report.contains("preview.png: brand wallpaper"),
+        "not said:\n{report}"
+    );
+    assert_eq!(simurvan_theme::preview_in(&t), None);
+}
+
+/// ADR 0420: a theme one of whose pictures is left out as a brand
+/// wallpaper (here by its name, never fetched) loses its preview too,
+/// however ordinary the preview's own pixels: a preview is a picture of
+/// the desktop and would show that wallpaper. Its other picture stays.
+#[test]
+fn a_preview_of_a_theme_with_a_brand_wallpaper_is_left_out() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("repo");
+    let n = source::registry_name();
+    std::fs::create_dir_all(dir.join("backgrounds")).unwrap();
+    std::fs::write(dir.join("colors.toml"), PALETTE).unwrap();
+    std::fs::write(dir.join(format!("backgrounds/1-{n}.png")), png_still()).unwrap();
+    std::fs::write(dir.join("backgrounds/2-quiet.jpg"), b"\xff\xd8\xff\xe0jpeg").unwrap();
+    std::fs::write(dir.join("preview.png"), png_still()).unwrap();
+    let (t, report) = install_repo(tmp.path(), &dir);
+    assert!(!t.join("preview.png").exists(), "the preview is kept");
+    let kept: Vec<_> = std::fs::read_dir(t.join("wallpapers"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert!(kept[0].ends_with("-quiet.jpg"), "{kept:?}");
+    for left in [
+        format!("backgrounds/1-{n}.png: brand wallpaper"),
+        format!("preview.png: {}", brand::PREVIEW_WHY),
+    ] {
+        assert!(report.contains(&left), "{left} not said:\n{report}");
+    }
+}
+
+/// Greptile on #519: both modes share one preview, so a brand wallpaper
+/// found by its pixels under one mode's folder only leaves the preview
+/// out of every mode, never only that mode's.
+#[test]
+fn a_brand_wallpaper_of_one_mode_leaves_the_preview_out_of_both() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("repo");
+    std::fs::create_dir_all(dir.join("backgrounds/dark")).unwrap();
+    std::fs::create_dir_all(dir.join("backgrounds/light")).unwrap();
+    std::fs::write(
+        dir.join("theme.toml"),
+        "[theme]\nname = \"Harbor Dusk\"\nmode = \"dark\"\n[dark.colors]\nbackground = \"#1a1b26\"\nforeground = \"#c0caf5\"\naccent = \"#7aa2f7\"\n[light.colors]\nbackground = \"#e1e2e7\"\nforeground = \"#3760bf\"\naccent = \"#2e7de9\"\n",
+    )
+    .unwrap();
+    let mark = brand::Marks::known().hashes[0];
+    std::fs::write(dir.join("backgrounds/dark/1-quiet.png"), picture_of(&mark)).unwrap();
+    std::fs::write(dir.join("backgrounds/light/1-day.png"), png_still()).unwrap();
+    std::fs::write(dir.join("preview.png"), png_still()).unwrap();
+    let (t, _) = install_repo(tmp.path(), &dir);
+    let own = t.parent().unwrap();
+    let names: Vec<String> = std::fs::read_dir(own)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    for n in &names {
+        assert!(
+            !own.join(n).join("preview.png").exists(),
+            "{n} keeps the preview"
+        );
+    }
+}
+
+/// Greptile on #519: a JPEG wider than a still may be (ADR 0421) is never
+/// decoded for its band hash; one within the caps is.
+#[test]
+fn a_jpeg_over_the_still_caps_is_not_decoded_for_its_band_hash() {
+    let jpeg = |w: u32, h: u32| {
+        let img = image::RgbImage::from_fn(w, h, |x, _| {
+            image::Rgb([u8::try_from(x % 251).unwrap(), 90, 160])
+        });
+        let mut out = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut out, image::ImageFormat::Jpeg).unwrap();
+        out.into_inner()
+    };
+    assert!(band_hash(&jpeg(400, 200)).is_some());
+    let wide = jpeg(simurvan_theme::still::MAX_SIDE + 1, 64);
+    assert!(band_hash(&wide).is_none());
+}
+
 /// Where the file system has no one-step exchange, the swap still ends
 /// with each copy in the other's place and nothing left beside them
 /// (ADR 0423's fallback).

@@ -23,7 +23,7 @@ use sha2::{Digest, Sha256};
 use simurvan_theme::import::catalog::{self, Catalog, Entry, Sort};
 use simurvan_theme::import::plan::{self, Kind};
 use simurvan_theme::import::{
-    self, Contrast, ORIGIN_DIR, ORIGIN_FILE, Origin, REPORT_FILE, palette, source,
+    self, Contrast, ORIGIN_DIR, ORIGIN_FILE, Origin, REPORT_FILE, brand, palette, source,
 };
 use simurvan_theme::{Roots, Variant};
 use std::collections::BTreeMap;
@@ -845,6 +845,72 @@ fn still_head(bytes: &[u8]) -> &[u8] {
     bytes.get(..head).unwrap_or(bytes)
 }
 
+/// The bytes of take `t`, fetched once and kept in `cache`; `fetched` is
+/// told the size of one fetched now.
+fn take_bytes(
+    work: &Path,
+    blobs: &[Blob],
+    cache: &mut BTreeMap<String, Vec<u8>>,
+    t: &plan::Take,
+    fetched: &mut dyn FnMut(u64),
+) -> Result<Vec<u8>, String> {
+    if let Some(b) = cache.get(&t.src) {
+        return Ok(b.clone());
+    }
+    let b = blobs
+        .iter()
+        .find(|b| b.entry.path == t.src)
+        .ok_or_else(|| format!("{}: not in the tree", t.src))?;
+    let bytes = blob(work, b)?;
+    fetched(t.size);
+    cache.insert(t.src.clone(), bytes.clone());
+    Ok(bytes)
+}
+
+/// Every take of every mode, the previews aside, that is a brand
+/// wallpaper (its source and where it would go), read through `bytes`; a
+/// picture that is no still is left out for that already, so not judged.
+fn brands_of(
+    p: &Prepared,
+    bytes: &mut dyn FnMut(&plan::Take) -> Result<Vec<u8>, String>,
+) -> Result<Vec<(String, String)>, String> {
+    let mut brands = Vec::new();
+    for t in p
+        .plan
+        .takes
+        .values()
+        .flatten()
+        .filter(|t| !is_preview(&t.dst))
+    {
+        let b = bytes(t)?;
+        let not_still = t.dst.strip_prefix("wallpapers/").is_some_and(|file| {
+            simurvan_theme::still::split(file).is_some_and(|(_, ending)| {
+                simurvan_theme::still::check(ending, still_head(&b)).is_err()
+            })
+        });
+        if !not_still && is_brand(&t.dst, &b, &sha256(&b)) {
+            brands.push((t.src.clone(), t.dst.clone()));
+        }
+    }
+    Ok(brands)
+}
+
+/// Why take `t`, fetched as `bytes` (their `sum`), is left out, if it is:
+/// a picture that is no still within its caps (ADR 0421), one of the
+/// `brands` found over every mode, or a preview that is itself a brand
+/// wallpaper (ADR 0420).
+fn refusal(t: &plan::Take, bytes: &[u8], sum: &str, brands: &[(String, String)]) -> Option<String> {
+    if let Some(file) = t.dst.strip_prefix("wallpapers/")
+        && let Some((_, ending)) = simurvan_theme::still::split(file)
+        && let Err(why) = simurvan_theme::still::check(ending, still_head(bytes))
+    {
+        return Some(why.to_string());
+    }
+    (brands.iter().any(|(s, d)| *s == t.src && *d == t.dst)
+        || (is_preview(&t.dst) && is_brand(&t.dst, bytes, sum)))
+    .then(|| brand::WHY.to_owned())
+}
+
 /// Stages every mode's theme of `e` in `stage` (one folder per name) and
 /// returns the names.
 fn stage_all(
@@ -865,6 +931,18 @@ fn stage_all(
     };
     let mut cache: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut names = Vec::new();
+    // Every mode's pictures and films judged for a brand before any
+    // preview: both modes share the one preview, so a brand wallpaper
+    // found under one mode's folder only leaves it out of every mode
+    // (Greptile on #519).
+    let brands = brands_of(p, &mut |t| {
+        take_bytes(work, blobs, &mut cache, t, &mut |size| {
+            done += size;
+            written(done);
+        })
+    })?;
+    let brand_found =
+        !brands.is_empty() || p.plan.left_out.iter().any(|(_, why)| why == brand::WHY);
     for c in &p.converted {
         let a = &c.adapted;
         let folder = stage.join(&a.name);
@@ -879,7 +957,16 @@ fn stage_all(
         // films, and said in the report as the plan's other refusals are.
         let mut plan = p.plan.clone();
         let mut refused_stems: Vec<String> = Vec::new();
-        for t in p.plan.takes.get(&a.mode).into_iter().flatten() {
+        // The preview last: it is judged by what the pictures turned out
+        // to be. A preview of a theme one of whose pictures or films is a
+        // brand wallpaper would show it, so it is left out too (ADR 0420).
+        let mut takes: Vec<&plan::Take> = p.plan.takes.get(&a.mode).into_iter().flatten().collect();
+        takes.sort_by_key(|t| is_preview(&t.dst));
+        for t in takes {
+            if is_preview(&t.dst) && brand_found {
+                drop_take(&mut plan, a.mode, t, brand::PREVIEW_WHY.to_owned());
+                continue;
+            }
             if film_stem(&t.dst).is_some_and(|stem| refused_stems.iter().any(|s| s == stem)) {
                 drop_take(
                     &mut plan,
@@ -889,31 +976,22 @@ fn stage_all(
                 );
                 continue;
             }
-            let bytes = if let Some(b) = cache.get(&t.src) {
-                b.clone()
-            } else {
-                let b = blobs
-                    .iter()
-                    .find(|b| b.entry.path == t.src)
-                    .ok_or_else(|| format!("{}: not in the tree", t.src))?;
-                let bytes = blob(work, b)?;
-                done += t.size;
+            let bytes = take_bytes(work, blobs, &mut cache, t, &mut |size| {
+                done += size;
                 written(done);
-                cache.insert(t.src.clone(), bytes.clone());
-                bytes
-            };
-            if let Some(file) = t.dst.strip_prefix("wallpapers/")
-                && let Some((_, ending)) = simurvan_theme::still::split(file)
-                && let Err(why) = simurvan_theme::still::check(ending, still_head(&bytes))
-            {
-                if let Some((_, stem)) = simurvan_theme::safe::picture_file(file) {
+            })?;
+            let sum = sha256(&bytes);
+            if let Some(why) = refusal(t, &bytes, &sum, &brands) {
+                if let Some(file) = t.dst.strip_prefix("wallpapers/")
+                    && let Some((_, stem)) = simurvan_theme::safe::picture_file(file)
+                {
                     refused_stems.push(stem.to_owned());
                 }
-                drop_take(&mut plan, a.mode, t, why.to_string());
+                drop_take(&mut plan, a.mode, t, why);
                 continue;
             }
             put(&folder, &t.dst, &bytes)?;
-            files.insert(t.dst.clone(), sha256(&bytes));
+            files.insert(t.dst.clone(), sum);
         }
         let origin = Origin {
             slug: e.slug.clone(),
@@ -950,6 +1028,47 @@ fn stage_all(
         names.push(a.name.clone());
     }
     Ok(names)
+}
+
+/// Whether a fetched picture, film or preview is another desktop's brand
+/// under another name (ADR 0420): a byte copy of a known brand file, or a
+/// still (a wallpaper or the preview) whose band hash is near a known wordmark's. Nothing is read from the
+/// network; a still that does not decode is judged by its sum alone.
+fn is_brand(dst: &str, bytes: &[u8], sum: &str) -> bool {
+    let hash = if dst.starts_with("wallpapers/") || is_preview(dst) {
+        band_hash(bytes)
+    } else {
+        None
+    };
+    brand::Marks::known().matches(sum, hash.as_ref())
+}
+
+/// Whether `dst` is the theme's preview (`preview.<ending>`, ADR 0404).
+fn is_preview(dst: &str) -> bool {
+    !dst.contains('/') && simurvan_theme::preview_rank(dst).is_some()
+}
+
+/// The band hash of a still's pixels ([`brand::Hash`]); `None` for one
+/// that does not decode or is larger than a still may be (ADR 0421: at
+/// most `MAX_SIDE` a side, `MAX_PIXELS` in all), so a JPEG, whose size
+/// the still check does not read, is never decoded past those caps.
+fn band_hash(bytes: &[u8]) -> Option<brand::Hash> {
+    use simurvan_theme::still::{MAX_PIXELS, MAX_SIDE};
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .ok()?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    // Four bytes a pixel: the largest a decoder's picture may be.
+    limits.max_alloc = Some(MAX_PIXELS * 4);
+    reader.limits(limits);
+    let img = reader.decode().ok()?.to_rgb8();
+    let (w, h) = (
+        usize::try_from(img.width()).ok()?,
+        usize::try_from(img.height()).ok()?,
+    );
+    brand::Hash::of_rgb(w, h, img.as_raw())
 }
 
 /// The picture stem of `backgrounds/<intros|loops>/<stem>.<ending>`, a

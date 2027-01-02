@@ -140,6 +140,74 @@ A new module of the theme crate, pure (no network, no writes):
   repository and licence ("No licence stated" when none is). Nothing
   claims affiliation or endorsement.
 
+### 1a. Brand pictures left out (amended 2027-01-02, Saman)
+
+Many community themes carry a wallpaper that is the other desktop's
+name or wordmark. Simurvan never wears one: each such picture is left
+out of the imported theme's pictures whole, never edited (a theme's art
+is never changed), and the report says `<path>: brand wallpaper`. A film
+whose picture is left out goes with it. A theme left with no picture
+installs all the same and wears its palette's background, as any theme
+without pictures does.
+
+The survey, of the catalog of 2027-01-02 (1,211 themes; each theme's
+file list read from its repository at the catalog's commit, the
+pictures fetched and looked at): 8,986 files under `backgrounds/` in
+1,207 themes; 207 of them, in 111 themes, carry the name in their file
+name (66 PNG, 66 WebP, 33 JPEG, 42 MP4). Most are one design: the
+wordmark, centred, on a flat colour, drawn again in each theme's own
+colours, so no two are the same bytes (206 distinct files; one is
+shared by two themes); the rest set the wordmark or its mark in a scene,
+or are a cheat sheet or a poster naming it. No brand file was found
+byte for byte under another name. Of a random 1,046 of the 6,711
+distinct stills not so named, one more is the centred wordmark. Leaving
+the named files out leaves 5 themes with no picture.
+
+`import::brand` decides, with nothing from the network and no reading
+of text in pictures:
+
+- by name, in `import::plan`, before a byte is fetched: a file under
+  `backgrounds/` whose file name holds the name, in any case (the name is
+  kept as hex in `import::source` only, with the catalog's address, so
+  it is written nowhere in the tree);
+- by sum, once fetched: the SHA-256 of each of the 206 named files
+  (pictures and films), `brand-marks.txt`;
+- by likeness, once fetched, for a still under another name: a band
+  hash of its middle (x 25 to 75 %, y 38 to 62 %, a grid of 25 by 8
+  cells' mean lightness) that records where the next cell is lighter
+  and where darker, 384 bits. A copy resized, recompressed or in other
+  colours keeps the bits, and one inverted (light on dark, dark on
+  light) swaps the two halves, which the distance allows for. It is
+  held against the hashes of the 10 distinct centred-wordmark pictures
+  (`brand-marks.txt`, hashes only, never the pictures): within 44 bits
+  is the brand. Over the survey, the 66 centred wordmarks came within
+  17, and every other picture, named or not, stayed beyond 95; a
+  picture of flat colour is as far as a mark has bits, and every mark
+  has more than 120. A picture that does not decode, or is larger
+  than a still may be (ADR 0421's caps, held by the decoder for a JPEG
+  too), is judged by name and sum alone.
+
+The theme's preview is judged the same way, and last, after its
+pictures: a preview that is a brand file by sum or likeness is left out
+as `brand wallpaper`; and a preview of a theme one of whose pictures or
+films was left out as a brand wallpaper is left out too, as
+`a preview of a brand wallpaper left out`, whatever its own pixels,
+since a preview is a picture of the desktop and would show it. No
+preview is drawn in its place: the switcher's card then shows the
+theme's own first picture, or its palette strip when it has none (ADR
+0404), exactly as for Simurvan's own themes, which ship no preview.
+
+The tests hold this on pictures made in the test, never the real ones:
+a wordmark-like pattern hashes as the survey's prototype hashed it, a
+copy of it larger, in other colours or inverted is caught, a flat
+picture and a gradient are not; and a picture drawn from a shipped
+hash alone is left out by the install, with its film, leaving a theme
+that reads with its colours; the same picture as the preview is left
+out, and so is an ordinary preview beside a brand-named picture. Both
+modes share the one preview, so every mode's pictures and films are
+judged before any preview is: a brand wallpaper found only under one
+mode's folder leaves the preview out of both (review on #519).
+
 ### 2. Install and update (`simurvan theme install <slug>`, `theme update`)
 
 Plugs into the install that exists (`crates/simurvan-cli/src/theme_manifest.rs`):
@@ -273,6 +341,10 @@ address (a mirror, tests).
   natively (the still, the lock screen's still and the wallpaper layer)
   is the open question for a later ADR. ADR 0421 answers it: PNG and
   WebP stills are taken as they are, so these themes bring their art.
+- No imported theme wears the other desktop's name or wordmark (1a):
+  207 files in 111 themes are left out by name, copies under other
+  names by sum or likeness; 5 themes then arrive with their colours
+  only.
 - The registry's own picker ranks by installs it counts; Simurvan does
   not report installs, so its sorts are stars, newest and name.
 - Series: this ADR lands with the reader and adapter (1); install and
