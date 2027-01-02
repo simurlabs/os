@@ -260,6 +260,66 @@ fn an_import_never_takes_a_shipped_name_nor_replaces_ones_own() {
     );
 }
 
+/// A theme of one's own kept as a single `<name>.toml` is never hidden by
+/// an import of that name: the folder would be read first (review on
+/// #517).
+#[test]
+fn a_single_file_theme_of_ones_own_is_never_hidden_by_an_import() {
+    let h = here();
+    std::fs::create_dir_all(&h.own).unwrap();
+    std::fs::write(h.own.join("harbor-dusk.toml"), "mine").unwrap();
+    let e = install(&h, false).unwrap_err();
+    assert!(e.contains("never replaced"), "{e}");
+    assert!(!h.own.join("harbor-dusk").exists());
+    assert_eq!(
+        std::fs::read_to_string(h.own.join("harbor-dusk.toml")).unwrap(),
+        "mine"
+    );
+}
+
+/// `--progress` tells the menu the whole install: it starts at nothing
+/// before anything is fetched, never goes back, and ends whole, the
+/// palette counted (review on #517).
+#[test]
+fn progress_starts_before_the_download_and_ends_whole() {
+    let h = here();
+    let mut steps: Vec<(u64, u64)> = Vec::new();
+    install_with(
+        &entry(&h.repo, &h.commit),
+        &roots(&h),
+        &h.own,
+        &h.cache,
+        false,
+        &mut |done, total| steps.push((done, total)),
+    )
+    .unwrap();
+    let (first, last) = (steps.first().copied(), steps.last().copied());
+    assert_eq!(first.map(|s| s.0), Some(0), "{steps:?}");
+    assert!(last.is_some_and(|(d, t)| d == t && t > 0), "{steps:?}");
+    assert!(
+        steps
+            .windows(2)
+            .all(|w| w[0].0 <= w[1].0 && w[0].1 == w[1].1),
+        "{steps:?}"
+    );
+}
+
+/// A line of `git fetch --progress` read as its share received.
+#[test]
+fn a_fetch_progress_line_is_read_as_its_share() {
+    assert_eq!(
+        fetch_share("Receiving objects:  45% (9/20), 1.20 MiB | 3.00 MiB/s"),
+        Some(45)
+    );
+    assert_eq!(
+        fetch_share("Receiving objects: 100% (20/20), done."),
+        Some(100)
+    );
+    assert_eq!(fetch_share("remote: Counting objects:  50% (1/2)"), None);
+    assert_eq!(fetch_share("Resolving deltas: 100% (3/3), done."), None);
+    assert_eq!(fetch_share("Receiving objects: 450% (1/2)"), None);
+}
+
 #[test]
 fn an_imported_theme_changed_by_its_person_is_never_replaced() {
     let h = here();
@@ -306,7 +366,7 @@ fn a_file_larger_than_its_tree_says_is_refused() {
     let git_dir = h.cache.join("g");
     let mut blobs = tree(&git_dir, &format!("file://{}", h.repo.display()), &h.commit).unwrap();
     let e = entry(&h.repo, &h.commit);
-    prepare(&git_dir, &e, &mut blobs, &roots(&h)).unwrap();
+    prepare(&git_dir, &e, &mut blobs, &roots(&h), &mut |_| {}).unwrap();
     let b = blobs
         .iter_mut()
         .find(|b| b.entry.path == "colors.toml")
@@ -377,7 +437,7 @@ fn files_left_out_are_never_downloaded() {
     let png = id(&blobs, "backgrounds/02-poster.png");
     assert!(!present(&git_dir, &lua), "listing fetched a left-out file");
     let e = entry(&h.repo, &h.commit);
-    let p = prepare(&git_dir, &e, &mut blobs, &roots(&h)).unwrap();
+    let p = prepare(&git_dir, &e, &mut blobs, &roots(&h), &mut |_| {}).unwrap();
     assert!(!present(&git_dir, &lua), "deciding fetched a left-out file");
     assert!(!present(&git_dir, &png), "deciding fetched a left-out file");
     assert!(present(&git_dir, &id(&blobs, "colors.toml")));
@@ -515,4 +575,53 @@ fn an_update_keeps_a_renamed_theme_and_installs_no_second() {
         import::origin_of(&h.own.join("my-harbor")).unwrap().commit,
         h.commit
     );
+}
+
+/// Where the file system has no one-step exchange, the swap still ends
+/// with each copy in the other's place and nothing left beside them
+/// (ADR 0423's fallback).
+#[test]
+fn without_the_exchange_flag_the_swap_still_swaps() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (a, b) = (tmp.path().join("new"), tmp.path().join("theme"));
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    std::fs::write(a.join("theme.toml"), "new").unwrap();
+    std::fs::write(b.join("theme.toml"), "old").unwrap();
+    swap_by(&a, &b, &|_, _| Err(rustix::io::Errno::INVAL)).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(b.join("theme.toml")).unwrap(),
+        "new"
+    );
+    assert_eq!(
+        std::fs::read_to_string(a.join("theme.toml")).unwrap(),
+        "old"
+    );
+    assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 2);
+    // Any other refusal is said, and nothing moves.
+    assert!(swap_by(&a, &b, &|_, _| Err(rustix::io::Errno::ACCESS)).is_err());
+    assert_eq!(
+        std::fs::read_to_string(b.join("theme.toml")).unwrap(),
+        "new"
+    );
+}
+
+/// Where the file system has no no-replace rename, a folder made under
+/// the name meanwhile is still never replaced (ADR 0423's fallback).
+#[test]
+fn without_the_no_replace_flag_a_folder_there_is_kept() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (a, b) = (tmp.path().join("new"), tmp.path().join("theme"));
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    std::fs::write(b.join("theme.toml"), "mine").unwrap();
+    let e = place_by(&a, &b, &|_, _| Err(rustix::io::Errno::NOSYS)).unwrap_err();
+    assert!(e.contains("left as it is"), "{e}");
+    assert_eq!(
+        std::fs::read_to_string(b.join("theme.toml")).unwrap(),
+        "mine"
+    );
+    std::fs::remove_dir_all(&b).unwrap();
+    place_by(&a, &b, &|_, _| Err(rustix::io::Errno::NOSYS)).unwrap();
+    assert!(b.is_dir() && !a.exists());
 }

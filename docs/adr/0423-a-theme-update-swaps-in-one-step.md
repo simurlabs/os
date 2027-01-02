@@ -50,5 +50,7 @@ between went with it (review on #517).
 - A change saved during an update is never lost.
 - Tested in `theme_import_tests.rs`: `an_update_swaps_the_theme_in_one_step`
   (the theme exists after every step of the swap; failed with the two
-  renames) and `a_change_made_during_the_swap_is_kept`. The fallback path
-  is not exercised by a test (no test file system lacks the flags).
+  renames) and `a_change_made_during_the_swap_is_kept`. The fallback
+  paths are exercised with the one-step rename given as refused
+  (`swap_by`, `place_by`): `without_the_exchange_flag_the_swap_still_swaps`
+  and `without_the_no_replace_flag_a_folder_there_is_kept`.
