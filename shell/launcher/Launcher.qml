@@ -237,8 +237,8 @@ PanelWindow {
     // On a page (inside the card, or More themes in its own card):
     // Ctrl+1 to Ctrl+4 and Ctrl+Tab still move between the tabs (ADR
     // 0255, 0342; Greptile on #520).
+    // Its caller calls Ui.key(event) first, as every key handler does.
     function pageTabKey(event) {
-        Ui.key(event);
         if (Ui.menuPage === "")
             return;
         const ctrl = event.modifiers & Qt.ControlModifier;
@@ -604,7 +604,10 @@ PanelWindow {
         MouseArea {
             anchors.fill: parent
         }
-        Keys.onPressed: event => win.pageTabKey(event)
+        Keys.onPressed: event => {
+            Ui.key(event);
+            win.pageTabKey(event);
+        }
         Loader {
             id: catalogView
             anchors.fill: parent
@@ -708,7 +711,10 @@ PanelWindow {
             clip: true
             // On a page inside the card: Ctrl+Tab and Ctrl+Shift+Tab still
             // move between the tabs (ADR 0255).
-            Keys.onPressed: event => win.pageTabKey(event)
+            Keys.onPressed: event => {
+                Ui.key(event);
+                win.pageTabKey(event);
+            }
 
             // Appearance, Keyboard, Default apps and Install, inside the
             // card (ADR 0195, 0227, 0259, 0234). Each built only while it is open.

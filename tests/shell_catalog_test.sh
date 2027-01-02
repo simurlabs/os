@@ -128,7 +128,7 @@ ctrl_guard = "if ((event.modifiers & Qt.ControlModifier) && (k === Qt.Key_Tab ||
 ok("Ctrl+Tab and Ctrl+1 to Ctrl+4 reach the menu's tabs from More themes",
    ctrl_guard in view and view.index(ctrl_guard) < view.index("else if (k === Qt.Key_Tab || k === Qt.Key_Backtab) {")
    and la.count("win.pageTabKey(event)") == 2 and "function pageTabKey(event) {" in la
-   and re.search(r"id: catalogCard.*?Keys\.onPressed: event => win\.pageTabKey\(event\)", la, re.S) is not None)
+   and re.search(r"id: catalogCard.*?Keys\.onPressed: event => \{\s*Ui\.key\(event\);\s*win\.pageTabKey\(event\);", la, re.S) is not None)
 ok("the large preview gives way to the details on a short screen",
    "side.height - details.height - details.anchors.topMargin" in view and "id: details" in view)
 
