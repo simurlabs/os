@@ -5,6 +5,12 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (a theme's pictures made and checked sharp; ADR 0422)
+- `tools/pictures.py make` turns your artwork into a wallpaper with no soft edges, blocks or bands: a small source is enlarged only through Real-ESRGAN, never stretched, the picture is scaled in linear light, a fine grain keeps dark skies smooth, and it is saved at quality 94 with full-resolution colour. `tools/pictures.py check` says whether a picture is at the bar, and `tools/pictures.py shot` takes a screenshot at the screen's own pixels, refusing a fractional scale. A picture sent in for a built-in theme is now held to that bar (up to 4 MiB, was 1 MiB).
+
+### Changed (the rooms follow the mouse; ADR 0419)
+- In the Themes room and the wallpaper changer, moving the mouse over a card chooses it, as the arrow keys do (the Themes room shows that theme); a card never changes by itself under a mouse that is not moving, a slow mouse still counts, and moving the mouse while cards slide chooses the card that lands under it. In the wallpaper changer, one click on a picture sets it.
+
 ### Added (community themes, as Simurvan themes; ADR 0420)
 - Simurvan can now read themes from the public theme registry of another desktop's community: each theme's colours become a Simurvan theme, grown and checked like Simurvan's own, so every one is readable; its pictures and films come as they are, and its author, licence and repository stay with it. Your bar, windows, lock screen and the rest of the desktop keep their own look, only recoloured. Installing them and the "More themes" catalog in the menu follow in the next changes.
 
