@@ -23,5 +23,17 @@ try:
 except SystemExit:
     ok3 = True
 print(("ok   " if ok3 else "FAIL ") + "an address written out is not taken")
-sys.exit(0 if ok and ok2 and ok3 else 1)
+# A catalog whose root is not an object is drift to report, never a crash
+# before the issue is kept (review on #517).
+ok4 = True
+for root in ([], None, "text", 3):
+    m.get = lambda url, token=None, raw=False, root=root: root
+    try:
+        problems, _ = m.check(None)
+        ok4 = ok4 and any("not an object" in p for p in problems)
+    except Exception as err:
+        print(f"      {root!r}: {err!r}")
+        ok4 = False
+print(("ok   " if ok4 else "FAIL ") + "a catalog that is not an object is reported, not a crash")
+sys.exit(0 if ok and ok2 and ok3 and ok4 else 1)
 PY
