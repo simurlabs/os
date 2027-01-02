@@ -551,7 +551,12 @@ fn sizes_kept(work: &Path, ids: &[&str]) -> Result<BTreeMap<String, u64>, String
 /// Fetches the blobs of `paths` not fetched yet (and no other) from the
 /// author's repository, in one pack held to [`plan::MAX_TOTAL`] bytes on
 /// disk, and gives each its real size.
-fn fetch(work: &Path, blobs: &mut [Blob], paths: &[String]) -> Result<(), String> {
+fn fetch(
+    work: &Path,
+    blobs: &mut [Blob],
+    paths: &[String],
+    share: &mut dyn FnMut(u64),
+) -> Result<(), String> {
     let wanted: Vec<&str> = blobs
         .iter()
         .filter(|b| !b.sized && paths.contains(&b.entry.path))
@@ -584,7 +589,7 @@ fn fetch(work: &Path, blobs: &mut [Blob], paths: &[String]) -> Result<(), String
             "-c",
             "fetch.unpackLimit=1",
             "fetch",
-            "-q",
+            "--progress",
             "--no-tags",
             "--no-write-fetch-head",
             "--filter=blob:none",
@@ -594,7 +599,7 @@ fn fetch(work: &Path, blobs: &mut [Blob], paths: &[String]) -> Result<(), String
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ASKPASS", "true")
         .stdin(Stdio::null());
-        run(c, "could not fetch the theme's files")?;
+        run_fetch(c, "could not fetch the theme's files", share)?;
     }
     let sizes = sizes_kept(work, &wanted)?;
     for b in blobs
@@ -657,11 +662,90 @@ fn put(folder: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Progress, one line each on stderr, for the menu: `progress <done> <total>`
-/// in bytes.
+/// How many steps a whole install is told in: the download the first
+/// [`FETCHED`], writing the files the rest.
+const WHOLE: u64 = 1000;
+const FETCHED: u64 = 900;
+
+/// Progress, one line each on stderr, for the menu: `progress <done> <total>`,
+/// `done` steps of the whole install out of [`WHOLE`].
 fn progress(on: bool, done: u64, total: u64) {
     if on {
         eprintln!("progress {done} {total}");
+    }
+}
+
+/// The share received (0 to 100) a line of `git fetch --progress` says,
+/// when it is the "Receiving objects" line.
+fn fetch_share(line: &str) -> Option<u64> {
+    let rest = line.trim().strip_prefix("Receiving objects:")?.trim_start();
+    let pct: u64 = rest.split_once('%')?.0.trim().parse().ok()?;
+    (pct <= 100).then_some(pct)
+}
+
+/// The install's progress as the menu is told it: steps of [`WHOLE`],
+/// from nothing before anything is fetched to whole once published, never
+/// going back.
+struct Steps<'a> {
+    say: &'a mut dyn FnMut(u64, u64),
+    last: Option<u64>,
+}
+
+impl Steps<'_> {
+    fn to(&mut self, at: u64) {
+        let at = at.min(WHOLE);
+        if self.last.is_none_or(|l| at > l) {
+            self.last = Some(at);
+            (self.say)(at, WHOLE);
+        }
+    }
+}
+
+/// [`run`] for a `git fetch --progress`: each share it says received is
+/// given to `share` as it comes; its other words make the error.
+fn run_fetch(mut c: Command, what: &str, share: &mut dyn FnMut(u64)) -> Result<(), String> {
+    use std::io::Read as _;
+    let mut child = c
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("git: {e}"))?;
+    let mut said = String::new();
+    if let Some(mut err) = child.stderr.take() {
+        let mut buf = [0u8; 4096];
+        let mut line: Vec<u8> = Vec::new();
+        let mut take = |line: &[u8], said: &mut String| {
+            let l = String::from_utf8_lossy(line);
+            if let Some(p) = fetch_share(&l) {
+                share(p);
+            } else if !l.trim().is_empty() && !l.contains("objects:") && said.len() < 4096 {
+                said.push_str(l.trim());
+                said.push('\n');
+            }
+        };
+        loop {
+            let n = match err.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            };
+            for &b in buf.get(..n).unwrap_or_default() {
+                if b == b'\r' || b == b'\n' {
+                    take(&line, &mut said);
+                    line.clear();
+                } else {
+                    line.push(b);
+                }
+            }
+        }
+        take(&line, &mut said);
+    }
+    let status = child.wait().map_err(|e| format!("git: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{what}: {}", said.trim()))
     }
 }
 
@@ -680,7 +764,14 @@ struct Prepared {
     palette_text: String,
 }
 
-fn prepare(work: &Path, e: &Entry, blobs: &mut [Blob], roots: &Roots) -> Result<Prepared, String> {
+/// `share` is told each share of the download received (0 to 100).
+fn prepare(
+    work: &Path,
+    e: &Entry,
+    blobs: &mut [Blob],
+    roots: &Roots,
+    share: &mut dyn FnMut(u64),
+) -> Result<Prepared, String> {
     let listed =
         |blobs: &[Blob]| -> Vec<plan::Entry> { blobs.iter().map(|b| b.entry.clone()).collect() };
     // By path alone, every file a plan may take for either mode, every
@@ -703,7 +794,7 @@ fn prepare(work: &Path, e: &Entry, blobs: &mut [Blob], roots: &Roots) -> Result<
             })
             .map(|b| b.entry.path.clone()),
     );
-    fetch(work, blobs, &wanted)?;
+    fetch(work, blobs, &wanted, share)?;
     let entries = listed(blobs);
     // The palette first, to know the modes; the plan for them then.
     let first = plan::plan(&entries, &[Variant::Dark]).map_err(|e| e.to_string())?;
@@ -727,7 +818,7 @@ fn prepare(work: &Path, e: &Entry, blobs: &mut [Blob], roots: &Roots) -> Result<
         .filter(|s| blobs.iter().any(|b| b.entry.path == *s && !b.sized))
         .collect();
     if !more.is_empty() {
-        fetch(work, blobs, &more)?;
+        fetch(work, blobs, &more, share)?;
         plan = plan::plan(&listed(blobs), &modes).map_err(|e| e.to_string())?;
         if let Some(t) = plan
             .takes
@@ -762,10 +853,16 @@ fn stage_all(
     e: &Entry,
     blobs: &[Blob],
     p: &Prepared,
-    say_progress: bool,
+    say: &mut dyn FnMut(u64),
 ) -> Result<Vec<String>, String> {
-    let total: u64 = p.plan.download;
+    // Every byte written from the fetch, the palette too, so it ends whole
+    // (review on #517).
+    let palette = p.palette_text.len() as u64;
+    let total: u64 = p.plan.download + palette;
     let mut done = 0u64;
+    let mut written = |done: u64| {
+        say(FETCHED + (WHOLE - FETCHED) * done / total.max(1));
+    };
     let mut cache: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut names = Vec::new();
     for c in &p.converted {
@@ -811,7 +908,7 @@ fn stage_all(
                     .ok_or_else(|| format!("{}: not in the tree", t.src))?;
                 let bytes = blob(work, b)?;
                 done += t.size;
-                progress(say_progress, done, total);
+                written(done);
                 cache.insert(t.src.clone(), bytes.clone());
                 bytes
             };
@@ -860,6 +957,10 @@ fn stage_all(
             &format!("{ORIGIN_DIR}/{}", p.plan.palette),
             p.palette_text.as_bytes(),
         )?;
+        if names.is_empty() {
+            done += palette;
+            written(done);
+        }
         put(
             &folder,
             &format!("{ORIGIN_DIR}/{REPORT_FILE}"),
@@ -986,6 +1087,16 @@ fn publish_with(
     let lock = std::fs::File::open(own).map_err(|e| format!("{}: {e}", own.display()))?;
     lock.lock().map_err(|e| format!("{}: {e}", own.display()))?;
     for n in names {
+        // A theme of one's own kept as one file, `<name>.toml`, would be
+        // hidden by a folder of that name (the folder is read first):
+        // refused like a folder of one's own (review on #517).
+        let single = own.join(format!("{n}.toml"));
+        if std::fs::symlink_metadata(&single).is_ok() {
+            return Err(format!(
+                "{} is a theme of your own; it is never replaced (remove it first, or rename it)",
+                single.display()
+            ));
+        }
         let target = own.join(n);
         if std::fs::symlink_metadata(&target).is_ok() {
             match import::origin_of(&target) {
@@ -1042,7 +1153,19 @@ fn no_flag(e: rustix::io::Errno) -> bool {
 /// file system has no exchange, by three renames through a hidden name.
 fn swap(a: &Path, b: &Path) -> Result<(), String> {
     use rustix::fs::{CWD, RenameFlags, renameat_with};
-    match renameat_with(CWD, a, CWD, b, RenameFlags::EXCHANGE) {
+    swap_by(a, b, &|a, b| {
+        renameat_with(CWD, a, CWD, b, RenameFlags::EXCHANGE)
+    })
+}
+
+/// [`swap`] with the one-step exchange given (tests: a file system
+/// without the flag).
+fn swap_by(
+    a: &Path,
+    b: &Path,
+    exchange: &dyn Fn(&Path, &Path) -> rustix::io::Result<()>,
+) -> Result<(), String> {
+    match exchange(a, b) {
         Ok(()) => Ok(()),
         Err(e) if no_flag(e) => {
             let by = |p: &Path| format!("{}: {e}", p.display());
@@ -1067,7 +1190,19 @@ fn swap(a: &Path, b: &Path) -> Result<(), String> {
 /// so one made meanwhile is never replaced).
 fn place(a: &Path, b: &Path) -> Result<(), String> {
     use rustix::fs::{CWD, RenameFlags, renameat_with};
-    match renameat_with(CWD, a, CWD, b, RenameFlags::NOREPLACE) {
+    place_by(a, b, &|a, b| {
+        renameat_with(CWD, a, CWD, b, RenameFlags::NOREPLACE)
+    })
+}
+
+/// [`place`] with the no-replace rename given (tests: a file system
+/// without the flag).
+fn place_by(
+    a: &Path,
+    b: &Path,
+    rename: &dyn Fn(&Path, &Path) -> rustix::io::Result<()>,
+) -> Result<(), String> {
+    match rename(a, b) {
         Ok(()) => Ok(()),
         Err(e) if no_flag(e) => {
             if std::fs::symlink_metadata(b).is_ok() {
@@ -1103,11 +1238,30 @@ fn install_into(
     dry_run: bool,
     say_progress: bool,
 ) -> Result<String, String> {
+    install_with(e, roots, own, work_root, dry_run, &mut |done, total| {
+        progress(say_progress, done, total);
+    })
+}
+
+/// [`install_into`], each progress step given to `say` (tests: the steps
+/// the menu is told).
+fn install_with(
+    e: &Entry,
+    roots: &Roots,
+    own: &Path,
+    work_root: &Path,
+    dry_run: bool,
+    say: &mut dyn FnMut(u64, u64),
+) -> Result<String, String> {
     let work = Work(work_root.join(format!("work-{}-{}", std::process::id(), e.slug)));
     let _ = std::fs::remove_dir_all(&work.0);
     let git_dir = work.0.join("git");
+    let mut steps = Steps { say, last: None };
+    steps.to(0);
     let mut blobs = tree(&git_dir, &e.repo, &e.commit)?;
-    let p = prepare(&git_dir, e, &mut blobs, roots)?;
+    let p = prepare(&git_dir, e, &mut blobs, roots, &mut |pct| {
+        steps.to(FETCHED * pct / 100);
+    })?;
     if dry_run {
         let mut s = format!(
             "would install {} from {} at {} ({} MB to fetch)\n",
@@ -1127,8 +1281,9 @@ fn install_into(
     std::fs::create_dir_all(own).map_err(|e| format!("{}: {e}", own.display()))?;
     let stage = Work(own.join(format!(".import-{}-{}", std::process::id(), e.slug)));
     let _ = std::fs::remove_dir_all(&stage.0);
-    let names = stage_all(&git_dir, &stage.0, e, &blobs, &p, say_progress)?;
+    let names = stage_all(&git_dir, &stage.0, e, &blobs, &p, &mut |at| steps.to(at))?;
     publish(own, &stage.0, &names, &e.slug)?;
+    steps.to(WHOLE);
     let mut s = String::new();
     for c in &p.converted {
         let how = match &c.contrast {

@@ -247,8 +247,15 @@ section.
   (every file new, 0644, never through a link) and published by one
   rename; an unchanged imported theme is exchanged with the new in one
   step (ADR 0423). `--dry-run` with a folder or git address is refused
-  (nothing is done), never a real install. `--progress` says `progress <done> <total>` in
-  bytes on stderr, for the menu.
+  (nothing is done), never a real install. `--progress` says `progress <done> <total>` on
+  stderr, for the menu: steps of the whole install out of 1000, the
+  download (read from `git fetch --progress`) the first 900 and writing
+  the files, the palette counted, the rest; it starts at 0 before anything
+  is fetched, never goes back and ends at 1000 once published (review on
+  #517).
+- A theme of one's own kept as a single `<name>.toml` is never hidden by
+  an import of that name (a folder would be read first): the install is
+  refused, as for a folder of one's own (review on #517).
 
 ### 3. The catalog in the menu ("More themes")
 
