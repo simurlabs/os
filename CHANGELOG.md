@@ -5,6 +5,9 @@ versioning: [SemVer](https://semver.org).
 
 ## [Unreleased]
 
+### Added (More themes in the menu; ADR 0420)
+- The menu has "More themes" under Style: a large window of community themes to search by name, artist, colour or tag, filter by dark or light and sort by stars, newest or name. Choosing a theme shows its big preview, whether it reads as written or was adjusted to read, its size, licence and author's repository; Enter installs it and puts it on at once, with its progress shown. It works offline from what was seen before, and installed themes appear in the Themes room after Simurvan's own, marked "Community themes". Searching while a page loads never shows the earlier search's themes, reopening the window reads the catalog again, every theme's big preview shows whatever its name, Ctrl+Tab and Ctrl+1 to Ctrl+4 still switch the menu's tabs from it, after pressing "Wear it" typing searches again at once, and scrolling to the end while pictures load still brings the next themes.
+
 ### Added (a theme's pictures made and checked sharp; ADR 0422)
 - `tools/pictures.py make` turns your artwork into a wallpaper with no soft edges, blocks or bands: a small source is enlarged only through Real-ESRGAN, never stretched, the picture is scaled in linear light, a fine grain keeps dark skies smooth, and it is saved at quality 94 with full-resolution colour. `tools/pictures.py check` says whether a picture is at the bar, and `tools/pictures.py shot` takes a screenshot at the screen's own pixels, refusing a fractional scale. A picture sent in for a built-in theme is now held to that bar (up to 4 MiB, was 1 MiB).
 

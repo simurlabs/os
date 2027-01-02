@@ -708,6 +708,14 @@
    "keys": "system"
   },
   {
+   "id": "menu:catalog",
+   "title": "More themes",
+   "words": "more themes community catalog registry gallery browse download install new theme colours palette",
+   "icon": "layout-grid",
+   "group": "style",
+   "do": "shell:menu catalog"
+  },
+  {
    "id": "shell:wallpapers",
    "title": "Wallpapers",
    "words": "wallpapers wallpaper background picture pictures photo desktop change switch try",

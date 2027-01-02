@@ -278,6 +278,34 @@ all, dark and light; a key cycles the sort. The data comes from one
 backend, `simurvan theme catalog --json` (filters, sort, the badge, each
 entry's preview paths), so any shell can use it.
 
+As built (2027-01-02): `menu:catalog` follows Themes in the Style
+group; the page is `shell/launcher/catalog/CatalogView.qml`, its data
+`services/Catalog.qml` with its sums and words in
+`services/CatalogLogic.js` (tests/shell_catalog_test.sh runs them under
+node). Its card is `catalogCard` in Launcher.qml: three quarters of the
+screen it opens on, never smaller than the menu's card (980 by 600) nor
+larger than 1760 by 1100; the menu's own card keeps its one size and
+hides while it shows. Each page of 60 is read first from the disk
+(`--offline`), at once, then from the network with its previews
+(`--previews`), so the page opens fast and works offline; the next page
+is read when the choice nears the end. Words from the catalog are drawn
+as plain text. Keys: typing searches, arrows choose, Enter installs and
+wears (`theme install <name> --progress`, then `theme set <name>`;
+a theme installed already is worn as it is, never fetched again), Tab
+and Shift+Tab go through All, Dark and Light, Ctrl+S changes the sort,
+Esc clears the words then closes, Backspace with no words goes back;
+Ctrl+Tab and Ctrl+1 to Ctrl+4 still move between the menu's tabs (the
+card shares the pages' `pageTabKey`, and the page leaves those keys to
+it before Tab's filter); a click on the wear button gives the search
+field its keys back, so typing still searches. The next page asked
+while a page is read is asked once that one is done. A page asked while another is read waits for
+it (never overwriting the ask being read, so no answer shows under new
+words); each opening shows the saved cards at once and reads them
+again; the large previews are kept by a theme's own name only
+(`previewOf`, `withPreview`, no prototype), so a theme named
+`constructor` or `__proto__` has its preview too. The
+Themes room adds " · Community themes" under such a theme's name.
+
 ### 4. The switcher
 
 An imported theme is a theme of one's own; `theme list --json` says so

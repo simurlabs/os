@@ -108,7 +108,9 @@ Item {
         items: Themes.list
         keyOf: t => t.name
         words: t => [t.display_name, t.name]
-        nameOf: t => t.display_name || t.name
+        // A community theme says so under its name (ADR 0420); they come
+        // last, after Simurvan's own (`theme list --json`).
+        nameOf: t => (t.display_name || t.name) + (t.community ? " \u00b7 " + t.community.section : "")
         // Its preview, else its wallpaper (ADR 0404).
         pictureOf: t => t.preview || t.wallpaper || ""
         paletteOf: t => {

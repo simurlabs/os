@@ -1,0 +1,7 @@
+{
+  "name": "catalog",
+  "version": 1,
+  "owner": "Simurvan",
+  "entry": "CatalogView.qml",
+  "description": "Menu page More themes: the community themes' catalog, a grid to search, preview, install and wear"
+}

@@ -8,6 +8,7 @@ import qs.services
 import qs.components
 import qs.launcher.appearance
 import qs.launcher.bar
+import qs.launcher.catalog
 import qs.launcher.channel
 import qs.launcher.clipboard
 import qs.launcher.defaults
@@ -233,6 +234,31 @@ PanelWindow {
         if (win.open && !Ui.menuAlone && Ui.menuPage === "" && field.text === "" && win.tab === "settings")
             Ui.menuPage = "settings";
     }
+    // On a page (inside the card, or More themes in its own card):
+    // Ctrl+1 to Ctrl+4 and Ctrl+Tab still move between the tabs (ADR
+    // 0255, 0342; Greptile on #520).
+    // Its caller calls Ui.key(event) first, as every key handler does.
+    function pageTabKey(event) {
+        if (Ui.menuPage === "")
+            return;
+        const ctrl = event.modifiers & Qt.ControlModifier;
+        const tab = event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab;
+        const back = event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier);
+        // A picker takes Tab through PickerKeys (ADR 0342).
+        if (Ui.menuAlone)
+            return;
+        if (ctrl && win.digitTab(event.key)) {
+            win.goZone("search");
+            event.accepted = true;
+            return;
+        }
+        if (!ctrl || !tab)
+            return;
+        Ui.menuPage = "";
+        win.stepTab(back ? -1 : 1);
+        win.goZone("search");
+        event.accepted = true;
+    }
     function stepTab(step) {
         const n = Menu.tabs.length;
         const at = Menu.tabs.findIndex(t => t.id === win.tab);
@@ -278,7 +304,7 @@ PanelWindow {
     }
     // The page open inside the card, if any.
     function pageItem() {
-        return Ui.menuPage === "clipboard" ? clipboardView.item : Ui.menuPage === "emoji" ? emojiView.item : Ui.menuPage === "symbols" ? symbolsView.item : Ui.menuPage === "settings" ? systemView.item : Ui.menuPage === "bar" ? barView.item : Ui.menuPage === "fonts" ? fontsView.item : Ui.menuPage.startsWith("syslist:") ? sysListView.item : Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "pointer" ? pointerView.item : Ui.menuPage === "channel" ? channelView.item : Ui.menuPage === "layouts" ? layoutsView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
+        return Ui.menuPage === "catalog" ? catalogView.item : Ui.menuPage === "clipboard" ? clipboardView.item : Ui.menuPage === "emoji" ? emojiView.item : Ui.menuPage === "symbols" ? symbolsView.item : Ui.menuPage === "settings" ? systemView.item : Ui.menuPage === "bar" ? barView.item : Ui.menuPage === "fonts" ? fontsView.item : Ui.menuPage.startsWith("syslist:") ? sysListView.item : Ui.menuPage === "appearance" ? appearance.item : Ui.menuPage === "keyboard" ? keyboardView.item : Ui.menuPage === "pointer" ? pointerView.item : Ui.menuPage === "channel" ? channelView.item : Ui.menuPage === "layouts" ? layoutsView.item : Ui.menuPage === "defaults" ? defaultsView.item : Ui.menuPage.startsWith("install") ? installView.item : null;
     }
     // The keys go to a place of the menu (ADR 0255).
     function goZone(z) {
@@ -563,9 +589,43 @@ PanelWindow {
         }
     }
 
+    // More themes (ADR 0420): a card of its own, about three quarters of
+    // the screen it opens on, never smaller than the menu nor larger than
+    // a wide screen needs; the menu's own card keeps its size.
+    Surface {
+        id: catalogCard
+        visible: win.open && Ui.menuPage === "catalog"
+        PointerWatch {}
+        width: Math.max(Math.min(980, win.width - 64), Math.min(Math.round(win.width * 0.75), 1760))
+        height: Math.max(Math.min(600, win.height - 96), Math.min(Math.round(win.height * 0.75), 1100))
+        anchors.centerIn: parent
+        LayoutMirroring.enabled: Ui.rightToLeft
+        LayoutMirroring.childrenInherit: true
+        MouseArea {
+            anchors.fill: parent
+        }
+        Keys.onPressed: event => {
+            Ui.key(event);
+            win.pageTabKey(event);
+        }
+        Loader {
+            id: catalogView
+            anchors.fill: parent
+            anchors.margins: 28
+            active: Ui.menuPage === "catalog" && win.onThisScreen
+            visible: active
+            sourceComponent: CatalogView {
+                focus: true
+                avail: catalogView.height
+                onBack: win.closePage()
+                Component.onCompleted: focusField()
+            }
+        }
+    }
+
     Surface {
         id: card
-        visible: win.open
+        visible: win.open && Ui.menuPage !== "catalog"
         // ADR 0346: a real pointer move hands the light back.
         PointerWatch {}
         // Alone (SUPER+V, SUPER+.), the page without the strip of tabs.
@@ -653,27 +713,7 @@ PanelWindow {
             // move between the tabs (ADR 0255).
             Keys.onPressed: event => {
                 Ui.key(event);
-                if (Ui.menuPage === "")
-                    return;
-                const ctrl = event.modifiers & Qt.ControlModifier;
-                const tab = event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab;
-                const back = event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier);
-                // A picker takes Tab through PickerKeys (ADR 0342).
-                if (Ui.menuAlone)
-                    return;
-                // A page inside the card: Ctrl+1 to Ctrl+4 and Ctrl+Tab
-                // still move between the tabs (ADR 0255, 0342).
-                if (ctrl && win.digitTab(event.key)) {
-                    win.goZone("search");
-                    event.accepted = true;
-                    return;
-                }
-                if (!ctrl || !tab)
-                    return;
-                Ui.menuPage = "";
-                win.stepTab(back ? -1 : 1);
-                win.goZone("search");
-                event.accepted = true;
+                win.pageTabKey(event);
             }
 
             // Appearance, Keyboard, Default apps and Install, inside the
