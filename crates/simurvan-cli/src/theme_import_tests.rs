@@ -457,8 +457,14 @@ fn a_preview_is_kept_only_under_the_cache() {
 fn files_left_out_are_never_downloaded() {
     let h = here();
     filtering(&h);
+    // A picture of a kind no theme takes (PNG and WebP are stills now,
+    // ADR 0421): left out by its path, so never fetched.
+    std::fs::write(h.repo.join("backgrounds/07-anim.gif"), b"GIF89a-frames").unwrap();
+    sh(&h.repo, &["add", "-A"]);
+    sh(&h.repo, &["commit", "-q", "-m", "gif"]);
+    let commit = sh(&h.repo, &["rev-parse", "HEAD"]);
     let git_dir = h.cache.join("g");
-    let mut blobs = tree(&git_dir, &format!("file://{}", h.repo.display()), &h.commit).unwrap();
+    let mut blobs = tree(&git_dir, &format!("file://{}", h.repo.display()), &commit).unwrap();
     let id = |blobs: &[Blob], p: &str| {
         blobs
             .iter()
@@ -467,12 +473,12 @@ fn files_left_out_are_never_downloaded() {
             .unwrap()
     };
     let lua = id(&blobs, "neovim.lua");
-    let png = id(&blobs, "backgrounds/02-poster.png");
+    let gif = id(&blobs, "backgrounds/07-anim.gif");
     assert!(!present(&git_dir, &lua), "listing fetched a left-out file");
-    let e = entry(&h.repo, &h.commit);
+    let e = entry(&h.repo, &commit);
     let p = prepare(&git_dir, &e, &mut blobs, &roots(&h), &mut |_| {}).unwrap();
     assert!(!present(&git_dir, &lua), "deciding fetched a left-out file");
-    assert!(!present(&git_dir, &png), "deciding fetched a left-out file");
+    assert!(!present(&git_dir, &gif), "deciding fetched a left-out file");
     assert!(present(&git_dir, &id(&blobs, "colors.toml")));
     // The plan knows every taken file's real size.
     let takes = &p.plan.takes[&Variant::Dark];
