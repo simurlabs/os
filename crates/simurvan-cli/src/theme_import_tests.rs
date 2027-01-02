@@ -293,6 +293,66 @@ fn an_import_never_takes_a_shipped_name_nor_replaces_ones_own() {
     );
 }
 
+/// A theme of one's own kept as a single `<name>.toml` is never hidden by
+/// an import of that name: the folder would be read first (review on
+/// #517).
+#[test]
+fn a_single_file_theme_of_ones_own_is_never_hidden_by_an_import() {
+    let h = here();
+    std::fs::create_dir_all(&h.own).unwrap();
+    std::fs::write(h.own.join("harbor-dusk.toml"), "mine").unwrap();
+    let e = install(&h, false).unwrap_err();
+    assert!(e.contains("never replaced"), "{e}");
+    assert!(!h.own.join("harbor-dusk").exists());
+    assert_eq!(
+        std::fs::read_to_string(h.own.join("harbor-dusk.toml")).unwrap(),
+        "mine"
+    );
+}
+
+/// `--progress` tells the menu the whole install: it starts at nothing
+/// before anything is fetched, never goes back, and ends whole, the
+/// palette counted (review on #517).
+#[test]
+fn progress_starts_before_the_download_and_ends_whole() {
+    let h = here();
+    let mut steps: Vec<(u64, u64)> = Vec::new();
+    install_with(
+        &entry(&h.repo, &h.commit),
+        &roots(&h),
+        &h.own,
+        &h.cache,
+        false,
+        &mut |done, total| steps.push((done, total)),
+    )
+    .unwrap();
+    let (first, last) = (steps.first().copied(), steps.last().copied());
+    assert_eq!(first.map(|s| s.0), Some(0), "{steps:?}");
+    assert!(last.is_some_and(|(d, t)| d == t && t > 0), "{steps:?}");
+    assert!(
+        steps
+            .windows(2)
+            .all(|w| w[0].0 <= w[1].0 && w[0].1 == w[1].1),
+        "{steps:?}"
+    );
+}
+
+/// A line of `git fetch --progress` read as its share received.
+#[test]
+fn a_fetch_progress_line_is_read_as_its_share() {
+    assert_eq!(
+        fetch_share("Receiving objects:  45% (9/20), 1.20 MiB | 3.00 MiB/s"),
+        Some(45)
+    );
+    assert_eq!(
+        fetch_share("Receiving objects: 100% (20/20), done."),
+        Some(100)
+    );
+    assert_eq!(fetch_share("remote: Counting objects:  50% (1/2)"), None);
+    assert_eq!(fetch_share("Resolving deltas: 100% (3/3), done."), None);
+    assert_eq!(fetch_share("Receiving objects: 450% (1/2)"), None);
+}
+
 #[test]
 fn an_imported_theme_changed_by_its_person_is_never_replaced() {
     let h = here();
@@ -338,12 +398,265 @@ fn a_file_larger_than_its_tree_says_is_refused() {
     let h = here();
     let git_dir = h.cache.join("g");
     let mut blobs = tree(&git_dir, &format!("file://{}", h.repo.display()), &h.commit).unwrap();
+    let e = entry(&h.repo, &h.commit);
+    prepare(&git_dir, &e, &mut blobs, &roots(&h), &mut |_| {}).unwrap();
     let b = blobs
         .iter_mut()
         .find(|b| b.entry.path == "colors.toml")
         .unwrap();
     b.entry.size -= 1;
     assert!(blob(&git_dir, b).unwrap_err().contains("not the size"));
+}
+
+/// Whether object `id` is in the fetched repository `work`, asking the
+/// server for nothing.
+fn present(work: &Path, id: &str) -> bool {
+    Command::new("git")
+        .arg("-C")
+        .arg(work)
+        .args(["cat-file", "-e", id])
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .stderr(Stdio::null())
+        .status()
+        .unwrap()
+        .success()
+}
+
+/// A theme repository that serves single objects and filters, as the
+/// registry's host does.
+fn filtering(h: &Here) {
+    sh(&h.repo, &["config", "uploadpack.allowFilter", "true"]);
+    sh(
+        &h.repo,
+        &["config", "uploadpack.allowAnySHA1InWant", "true"],
+    );
+}
+
+/// A preview is kept only under the cache: a doubled slash or any part
+/// that is not plain never makes a path elsewhere (review on #517).
+#[test]
+fn a_preview_is_kept_only_under_the_cache() {
+    let cache = Path::new("/c");
+    for bad in [
+        "https://x.org/v1/previews//home/alice/.config/autostart/t.desktop",
+        "https://x.org/v1/previews/a/../../b.webp",
+        "https://x.org/v1/previews/",
+        "https://x.org/v1/previews/./a.webp",
+    ] {
+        assert_eq!(preview_path_in(cache, bad), None, "{bad}");
+    }
+    assert_eq!(
+        preview_path_in(cache, "https://x.org/v1/previews/harbor/0123/480.webp"),
+        Some(PathBuf::from("/c/previews/harbor/0123/480.webp"))
+    );
+}
+
+/// Only the files the plan takes are downloaded: listing the tree and
+/// deciding fetch no other blob (review on #517).
+#[test]
+fn files_left_out_are_never_downloaded() {
+    let h = here();
+    filtering(&h);
+    // A picture of a kind no theme takes (PNG and WebP are stills now,
+    // ADR 0421): left out by its path, so never fetched.
+    std::fs::write(h.repo.join("backgrounds/07-anim.gif"), b"GIF89a-frames").unwrap();
+    sh(&h.repo, &["add", "-A"]);
+    sh(&h.repo, &["commit", "-q", "-m", "gif"]);
+    let commit = sh(&h.repo, &["rev-parse", "HEAD"]);
+    let git_dir = h.cache.join("g");
+    let mut blobs = tree(&git_dir, &format!("file://{}", h.repo.display()), &commit).unwrap();
+    let id = |blobs: &[Blob], p: &str| {
+        blobs
+            .iter()
+            .find(|b| b.entry.path == p)
+            .map(|b| b.id.clone())
+            .unwrap()
+    };
+    let lua = id(&blobs, "neovim.lua");
+    let gif = id(&blobs, "backgrounds/07-anim.gif");
+    assert!(!present(&git_dir, &lua), "listing fetched a left-out file");
+    let e = entry(&h.repo, &commit);
+    let p = prepare(&git_dir, &e, &mut blobs, &roots(&h), &mut |_| {}).unwrap();
+    assert!(!present(&git_dir, &lua), "deciding fetched a left-out file");
+    assert!(!present(&git_dir, &gif), "deciding fetched a left-out file");
+    assert!(present(&git_dir, &id(&blobs, "colors.toml")));
+    // The plan knows every taken file's real size.
+    let takes = &p.plan.takes[&Variant::Dark];
+    let jpg = takes
+        .iter()
+        .find(|t| t.src == "backgrounds/01-Harbor_Dusk.jpg")
+        .unwrap();
+    assert_eq!(jpg.size, 14);
+}
+
+/// A reply that is not a readable catalog never replaces the copy kept,
+/// and is asked again next time (review on #517).
+#[test]
+fn a_bad_catalog_never_replaces_the_copy_kept() {
+    let tmp = tempfile::tempdir().unwrap();
+    let kept = tmp.path().join("cache");
+    let server = tmp.path().join("server");
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::create_dir_all(&server).unwrap();
+    let good = "{\"schema_version\":1,\"themes\":[]}";
+    std::fs::write(kept.join("catalog.json"), good).unwrap();
+    let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+    std::fs::File::options()
+        .append(true)
+        .open(kept.join("catalog.json"))
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    let base = format!("file://{}", server.display());
+    for bad in ["not json", "{\"schema_version\":9,\"themes\":[]}", "[]"] {
+        std::fs::write(server.join("catalog.json"), bad).unwrap();
+        let (c, stale) = load_in(&kept, &base, true).unwrap_or_else(|e| panic!("{bad}: {e}"));
+        assert!(stale, "{bad}");
+        assert_eq!(c.entries.len(), 0, "{bad}");
+        assert_eq!(
+            std::fs::read_to_string(kept.join("catalog.json")).unwrap(),
+            good,
+            "{bad}"
+        );
+        assert_eq!(
+            std::fs::metadata(kept.join("catalog.json"))
+                .unwrap()
+                .modified()
+                .unwrap(),
+            old,
+            "{bad}: the hour started again"
+        );
+    }
+}
+
+/// A copy of the installed `harbor-dusk`, staged as a new install would.
+fn staged_again(h: &Here) -> PathBuf {
+    let stage = h.own.join(".import-test");
+    let from = h.own.join("harbor-dusk");
+    for f in walk(&from) {
+        let to = stage
+            .join("harbor-dusk")
+            .join(f.strip_prefix(&from).unwrap());
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(&f, &to).unwrap();
+    }
+    stage
+}
+
+/// Updating a theme swaps it in one step: at no moment is it missing from
+/// one's themes, so the watcher never lists it gone (ADR 0423).
+#[test]
+fn an_update_swaps_the_theme_in_one_step() {
+    let h = here();
+    install(&h, false).unwrap();
+    let stage = staged_again(&h);
+    std::fs::write(stage.join("harbor-dusk/.import/marker"), b"new").unwrap();
+    let mut steps = 0;
+    publish_with(
+        &h.own,
+        &stage,
+        &["harbor-dusk".to_owned()],
+        "harbor-dusk",
+        &mut |t| {
+            steps += 1;
+            assert!(t.join("theme.toml").is_file(), "missing at step {steps}");
+        },
+    )
+    .unwrap();
+    assert!(steps > 0);
+    assert!(h.own.join("harbor-dusk/.import/marker").is_file());
+}
+
+/// A change made to the old theme while the new one is put in place is
+/// kept, never deleted with the old copy (review on #517).
+#[test]
+fn a_change_made_during_the_swap_is_kept() {
+    let h = here();
+    install(&h, false).unwrap();
+    let stage = staged_again(&h);
+    let mine = h.own.join("harbor-dusk/wallpapers/9-mine.jpg");
+    let mut first = true;
+    let got = publish_with(
+        &h.own,
+        &stage,
+        &["harbor-dusk".to_owned()],
+        "harbor-dusk",
+        &mut |_| {
+            if std::mem::take(&mut first) {
+                std::fs::write(&mine, b"mine").unwrap();
+            }
+        },
+    );
+    assert!(got.is_err_and(|e| e.contains("changed")));
+    assert_eq!(std::fs::read(&mine).unwrap(), b"mine");
+}
+
+/// A theme renamed by its person is kept as it is by `theme update`, never
+/// installed again beside it under its old name (review on #517).
+#[test]
+fn an_update_keeps_a_renamed_theme_and_installs_no_second() {
+    let h = here();
+    install(&h, false).unwrap();
+    std::fs::rename(h.own.join("harbor-dusk"), h.own.join("my-harbor")).unwrap();
+    std::fs::write(h.repo.join("README.md"), "newer\n").unwrap();
+    sh(&h.repo, &["add", "-A"]);
+    sh(&h.repo, &["commit", "-q", "-m", "newer"]);
+    let newer = sh(&h.repo, &["rev-parse", "HEAD"]);
+    let c = Catalog {
+        entries: vec![entry(&h.repo, &newer)],
+        left_out: 0,
+    };
+    let (said, failed) = update_in(&roots(&h), &h.own, &c, &h.cache, false);
+    assert!(!failed, "{said}");
+    assert!(said.contains("my-harbor: renamed"), "{said}");
+    assert!(!h.own.join("harbor-dusk").exists(), "{said}");
+    assert_eq!(
+        import::origin_of(&h.own.join("my-harbor")).unwrap().commit,
+        h.commit
+    );
+}
+
+/// A PNG is checked at install as the installed theme reads it, within
+/// `still::HEAD`: one whose picture data starts beyond it is left out and
+/// said, never written to vanish from the theme's pictures (review on #518).
+#[test]
+fn a_png_the_theme_could_not_read_is_left_out_at_install() {
+    let h = here();
+    let chunk = |kind: &[u8], data: &[u8]| {
+        let mut c = u32::try_from(data.len()).unwrap().to_be_bytes().to_vec();
+        c.extend_from_slice(kind);
+        c.extend_from_slice(data);
+        c.extend_from_slice(&[0; 4]);
+        c
+    };
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend(chunk(b"IHDR", &[0, 0, 0, 64, 0, 0, 0, 36, 8, 6, 0, 0, 0]));
+    let notes = vec![b'n'; usize::try_from(simurvan_theme::still::HEAD).unwrap() + 1];
+    png.extend(chunk(b"tEXt", &notes));
+    png.extend(chunk(b"IDAT", &[0; 4]));
+    png.extend(chunk(b"IEND", &[]));
+    std::fs::write(h.repo.join("backgrounds/06-notes.png"), png).unwrap();
+    sh(&h.repo, &["add", "-A"]);
+    sh(&h.repo, &["commit", "-q", "-m", "notes"]);
+    let commit = sh(&h.repo, &["rev-parse", "HEAD"]);
+    install_into(
+        &entry(&h.repo, &commit),
+        &roots(&h),
+        &h.own,
+        &h.cache,
+        false,
+        false,
+    )
+    .unwrap();
+    let t = h.own.join("harbor-dusk");
+    let kept: Vec<String> = std::fs::read_dir(t.join("wallpapers"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(!kept.iter().any(|f| f.contains("notes")), "{kept:?}");
+    let report = std::fs::read_to_string(t.join(".import/report.txt")).unwrap();
+    assert!(report.contains("backgrounds/06-notes.png"), "{report}");
 }
 
 /// A picture made from a shipped wordmark's hash alone (ADR 0420): grey
@@ -520,6 +833,40 @@ fn a_preview_of_a_theme_with_a_brand_wallpaper_is_left_out() {
     }
 }
 
+/// Greptile on #519: both modes share one preview, so a brand wallpaper
+/// found by its pixels under one mode's folder only leaves the preview
+/// out of every mode, never only that mode's.
+#[test]
+fn a_brand_wallpaper_of_one_mode_leaves_the_preview_out_of_both() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("repo");
+    std::fs::create_dir_all(dir.join("backgrounds/dark")).unwrap();
+    std::fs::create_dir_all(dir.join("backgrounds/light")).unwrap();
+    std::fs::write(
+        dir.join("theme.toml"),
+        "[theme]\nname = \"Harbor Dusk\"\nmode = \"dark\"\n[dark.colors]\nbackground = \"#1a1b26\"\nforeground = \"#c0caf5\"\naccent = \"#7aa2f7\"\n[light.colors]\nbackground = \"#e1e2e7\"\nforeground = \"#3760bf\"\naccent = \"#2e7de9\"\n",
+    )
+    .unwrap();
+    let mark = brand::Marks::known().hashes[0];
+    std::fs::write(dir.join("backgrounds/dark/1-quiet.png"), picture_of(&mark)).unwrap();
+    std::fs::write(dir.join("backgrounds/light/1-day.png"), png_still()).unwrap();
+    std::fs::write(dir.join("preview.png"), png_still()).unwrap();
+    let (t, _) = install_repo(tmp.path(), &dir);
+    let own = t.parent().unwrap();
+    let names: Vec<String> = std::fs::read_dir(own)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    for n in &names {
+        assert!(
+            !own.join(n).join("preview.png").exists(),
+            "{n} keeps the preview"
+        );
+    }
+}
+
 /// Greptile on #519: a JPEG wider than a still may be (ADR 0421) is never
 /// decoded for its band hash; one within the caps is.
 #[test]
@@ -535,4 +882,53 @@ fn a_jpeg_over_the_still_caps_is_not_decoded_for_its_band_hash() {
     assert!(band_hash(&jpeg(400, 200)).is_some());
     let wide = jpeg(simurvan_theme::still::MAX_SIDE + 1, 64);
     assert!(band_hash(&wide).is_none());
+}
+
+/// Where the file system has no one-step exchange, the swap still ends
+/// with each copy in the other's place and nothing left beside them
+/// (ADR 0423's fallback).
+#[test]
+fn without_the_exchange_flag_the_swap_still_swaps() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (a, b) = (tmp.path().join("new"), tmp.path().join("theme"));
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    std::fs::write(a.join("theme.toml"), "new").unwrap();
+    std::fs::write(b.join("theme.toml"), "old").unwrap();
+    swap_by(&a, &b, &|_, _| Err(rustix::io::Errno::INVAL)).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(b.join("theme.toml")).unwrap(),
+        "new"
+    );
+    assert_eq!(
+        std::fs::read_to_string(a.join("theme.toml")).unwrap(),
+        "old"
+    );
+    assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 2);
+    // Any other refusal is said, and nothing moves.
+    assert!(swap_by(&a, &b, &|_, _| Err(rustix::io::Errno::ACCESS)).is_err());
+    assert_eq!(
+        std::fs::read_to_string(b.join("theme.toml")).unwrap(),
+        "new"
+    );
+}
+
+/// Where the file system has no no-replace rename, a folder made under
+/// the name meanwhile is still never replaced (ADR 0423's fallback).
+#[test]
+fn without_the_no_replace_flag_a_folder_there_is_kept() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (a, b) = (tmp.path().join("new"), tmp.path().join("theme"));
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    std::fs::write(b.join("theme.toml"), "mine").unwrap();
+    let e = place_by(&a, &b, &|_, _| Err(rustix::io::Errno::NOSYS)).unwrap_err();
+    assert!(e.contains("left as it is"), "{e}");
+    assert_eq!(
+        std::fs::read_to_string(b.join("theme.toml")).unwrap(),
+        "mine"
+    );
+    std::fs::remove_dir_all(&b).unwrap();
+    place_by(&a, &b, &|_, _| Err(rustix::io::Errno::NOSYS)).unwrap();
+    assert!(b.is_dir() && !a.exists());
 }

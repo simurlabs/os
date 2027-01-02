@@ -7,10 +7,10 @@ import "../../services/WallpaperCards.js" as Cards
 // Wallpapers. The Themes room's row of cards (ADR 0404) for pictures, the
 // same look and the same keys: the chosen card about half the screen, its
 // name under it, the others smaller and dimmer round it; letters typed
-// find a picture, with no box; moving along the row only chooses a card
-// (its picture in the big card), the desktop is left as it is; Enter (or
-// a double click) sets the chosen picture, Esc closes with nothing
-// changed (ADR 0416).
+// find a picture, with no box; moving along the row, by the keys or the
+// pointer, only chooses a card (its picture in the big card), the desktop
+// is left as it is; Enter or a click sets the chosen picture, Esc closes
+// with nothing changed (ADR 0416, 0419).
 //
 // Two groups that never mix: the theme in use's own pictures first, then
 // one's own (~/Pictures/Wallpapers, then ~/Pictures), each card named
@@ -124,6 +124,7 @@ Item {
         nameOf: c => Cards.title(c)
         pictureOf: c => c.path
         paletteOf: c => []
+        keepOnClick: true
         onKept: i => room.keep(i)
         onPutBack: room.leave()
     }

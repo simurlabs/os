@@ -31,7 +31,8 @@ const STAMP: &str = "still.json";
 const LOCK: &str = "still.lock";
 /// The side of the base colour's PNG, in pixels.
 const COLOUR_SIDE: u32 = 16;
-/// The largest still read, in pixels on a side (8K).
+/// The largest cached frame of the shader read, in pixels on a side (8K);
+/// a theme's picture is held to a still's caps instead (ADR 0421).
 const MAX_SIDE: u32 = 8192;
 
 /// Where the still comes from.
@@ -216,7 +217,15 @@ fn picture_ok(p: &Path, bytes: &[u8]) -> bool {
         .with_guessed_format()
         .ok()
         .and_then(|r| r.into_dimensions().ok())
-        .is_some_and(|(w, h)| w > 0 && h > 0 && w <= MAX_SIDE && h <= MAX_SIDE)
+        .is_some_and(|(w, h)| {
+            // A theme's picture is held to a still's caps (ADR 0421), the
+            // ones the desktop takes it by, not the cached frames' 8K.
+            w > 0
+                && h > 0
+                && w <= simurvan_theme::still::MAX_SIDE
+                && h <= simurvan_theme::still::MAX_SIDE
+                && u64::from(w) * u64::from(h) <= simurvan_theme::still::MAX_PIXELS
+        })
 }
 
 /// A file time in nanoseconds since the epoch (0 when unknown).
@@ -903,6 +912,44 @@ mod tests {
         let state = tempfile::tempdir().unwrap();
         let made = refresh(&t, None, state.path(), &atomic).unwrap();
         assert!(matches!(made.source, Source::Colour(_)), "{made:?}");
+    }
+
+    /// A still wider than 8K but within a still's caps (ADR 0421, 16384 a
+    /// side) is the lock screen's picture as it is the desktop's, never
+    /// the base colour for its width (review on #518). Only its header is
+    /// read here, so a real picture's header is given that size.
+    #[test]
+    fn a_wide_still_within_its_caps_is_the_lock_screen_picture() {
+        fn crc(bytes: &[u8]) -> u32 {
+            let mut c = 0xFFFF_FFFF_u32;
+            for b in bytes {
+                c ^= u32::from(*b);
+                for _ in 0..8 {
+                    c = if c & 1 == 1 {
+                        (c >> 1) ^ 0xEDB8_8320
+                    } else {
+                        c >> 1
+                    };
+                }
+            }
+            !c
+        }
+        let sized = |w: u32, h: u32| {
+            let mut png = Vec::new();
+            image::RgbImage::from_pixel(1, 1, image::Rgb([9, 9, 9]))
+                .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+                .unwrap();
+            png[16..20].copy_from_slice(&w.to_be_bytes());
+            png[20..24].copy_from_slice(&h.to_be_bytes());
+            let sum = crc(&png[12..29]).to_be_bytes();
+            png[29..33].copy_from_slice(&sum);
+            png
+        };
+        let p = Path::new("/x/wallpapers/1-wide.png");
+        assert!(picture_ok(p, &sized(10_000, 2_000)));
+        assert!(picture_ok(p, &sized(16_384, 1_000)));
+        assert!(!picture_ok(p, &sized(16_385, 1_000)));
+        assert!(!picture_ok(p, &sized(16_384, 16_384)));
     }
 
     /// ADR 0398, fast paths: only a picture not yet made into the still is decoding

@@ -6,8 +6,9 @@ import qs.components
 // its theme tile. The desktop stays in view, veiled in the theme's base,
 // with every theme as a card in one endless row across it: the chosen one
 // about half the screen, its name under it, the others smaller and dimmer
-// round it. Moving along the row tries the theme on the whole shell at
-// once: the bar, the room, the wallpaper. Enter keeps it, Esc puts the one
+// round it. Moving along the row, by the keys or the pointer (ADR 0419),
+// tries the theme on the whole shell at once: the bar, the room, the
+// wallpaper. Enter keeps it, Esc puts the one
 // in use back; letters typed find a theme by its name. Nothing else is on
 // screen: the accent and By hour are on the Appearance page.
 //

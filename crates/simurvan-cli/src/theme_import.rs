@@ -73,10 +73,18 @@ fn user_agent() -> String {
 
 /// Downloads `url` to `dest` (through a temporary file, renamed), asking
 /// with the `ETag` kept beside it; `Ok(false)` when the server says the
-/// copy on disk is current.
-fn download(url: &str, dest: &Path, max_bytes: u64) -> Result<bool, String> {
+/// copy on disk is current. What came is put in place, and its `ETag`
+/// kept, only when `accept` takes it; else the copy on disk and its `ETag`
+/// stay as they were.
+fn download(
+    url: &str,
+    dest: &Path,
+    max_bytes: u64,
+    accept: &dyn Fn(&Path) -> bool,
+) -> Result<bool, String> {
     let tmp = dest.with_extension(format!("part-{}", std::process::id()));
     let etag = dest.with_extension("etag");
+    let etag_new = dest.with_extension(format!("etag-part-{}", std::process::id()));
     let mut cmd = Command::new("curl");
     cmd.args([
         "-fsSL",
@@ -92,21 +100,32 @@ fn download(url: &str, dest: &Path, max_bytes: u64) -> Result<bool, String> {
     if dest.is_file() && etag.is_file() {
         cmd.arg("--etag-compare").arg(&etag);
     }
-    cmd.arg("--etag-save").arg(&etag).arg("--").arg(url);
+    cmd.arg("--etag-save").arg(&etag_new).arg("--").arg(url);
     let out = cmd
         .stdin(Stdio::null())
         .output()
         .map_err(|e| format!("curl: {e}"))?;
     let code = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-    if !out.status.success() {
+    let drop_parts = || {
         let _ = std::fs::remove_file(&tmp);
+        let _ = std::fs::remove_file(&etag_new);
+    };
+    if !out.status.success() {
+        drop_parts();
         return Err(format!("could not reach {url} ({code})"));
     }
     if code == "304" {
-        let _ = std::fs::remove_file(&tmp);
+        drop_parts();
         return Ok(false);
     }
+    if !accept(&tmp) {
+        drop_parts();
+        return Err(format!("{url} did not answer with what it should"));
+    }
     std::fs::rename(&tmp, dest).map_err(|e| format!("{}: {e}", dest.display()))?;
+    if etag_new.is_file() {
+        let _ = std::fs::rename(&etag_new, &etag);
+    }
     Ok(true)
 }
 
@@ -120,11 +139,25 @@ fn age_secs(p: &Path) -> Option<u64> {
 /// the catalog could not be reached.
 fn load(online: bool) -> Result<(Catalog, bool), String> {
     let dir = cache_dir().ok_or("no HOME or XDG_CACHE_HOME to keep the catalog in")?;
+    load_in(&dir, &base(), online)
+}
+
+/// [`load`] kept in `dir`, from the catalog at `base` (tests).
+fn load_in(dir: &Path, base: &str, online: bool) -> Result<(Catalog, bool), String> {
+    let dir = dir.to_path_buf();
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let file = dir.join("catalog.json");
     let mut unreachable = false;
     if online && age_secs(&file).is_none_or(|a| a > FRESH_SECS) {
-        match download(&format!("{}/catalog.json", base()), &file, 64 * 1024 * 1024) {
+        // Only a catalog that reads replaces the copy kept (review on #517).
+        let reads =
+            |p: &Path| std::fs::read_to_string(p).is_ok_and(|t| catalog::parse(&t, base).is_ok());
+        match download(
+            &format!("{base}/catalog.json"),
+            &file,
+            64 * 1024 * 1024,
+            &reads,
+        ) {
             Ok(_) => {
                 // Touched, so the hour starts again after a 304 too.
                 let _ = std::fs::File::options()
@@ -140,7 +173,7 @@ fn load(online: bool) -> Result<(Catalog, bool), String> {
     }
     let text = std::fs::read_to_string(&file)
         .map_err(|_| "the catalog cannot be reached and no copy is kept yet".to_owned())?;
-    let c = catalog::parse(&text, &base()).map_err(|e| e.to_string())?;
+    let c = catalog::parse(&text, base).map_err(|e| e.to_string())?;
     // The slugs listed now, one per line, for the switcher's "no longer
     // listed" (read on every list, so small).
     let slugs = c.entries.iter().fold(String::new(), |mut s, e| {
@@ -173,11 +206,23 @@ fn badge(c: &Contrast) -> &'static str {
 /// The preview `url` in the cache, when kept (its address holds the commit,
 /// so a kept one is never asked again).
 fn preview_path(url: &str) -> Option<PathBuf> {
-    let rest = url.split("/previews/").nth(1)?;
-    if rest.contains("..") {
-        return None;
-    }
-    Some(cache_dir()?.join("previews").join(rest))
+    preview_path_in(&cache_dir()?, url)
+}
+
+/// [`preview_path`] under the cache `cache` (tests).
+fn preview_path_in(cache: &Path, url: &str) -> Option<PathBuf> {
+    let rest = url.split_once("/previews/")?.1;
+    // Only plain parts: an empty one (a doubled slash would make the rest
+    // absolute and `join` drop the cache), `.` or `..` are refused, so the
+    // path is always inside the cache (review on #517).
+    let rel = Path::new(rest);
+    let plain = rest
+        .split('/')
+        .all(|p| !p.is_empty() && p != "." && p != "..")
+        && rel
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)));
+    plain.then(|| cache.join("previews").join(rel))
 }
 
 /// Downloads the previews not kept yet, at most [`AT_ONCE`] at a time.
@@ -194,7 +239,7 @@ fn fetch_previews(urls: &[String]) {
                     if let Some(d) = path.parent() {
                         let _ = std::fs::create_dir_all(d);
                     }
-                    if let Err(e) = download(url, path, 8 * 1024 * 1024) {
+                    if let Err(e) = download(url, path, 8 * 1024 * 1024, &|_| true) {
                         eprintln!("note: {e}");
                     }
                 });
@@ -342,22 +387,23 @@ fn installed_by_slug(roots: &Roots) -> BTreeMap<String, Vec<String>> {
 
 /// A git in `dir`, asking nothing and following nothing but https (and
 /// `file://` for tests).
+/// What every git run here is told.
+const GIT_CONFIG: [&str; 8] = [
+    "-c",
+    "protocol.allow=never",
+    "-c",
+    "protocol.https.allow=always",
+    "-c",
+    "protocol.file.allow=always",
+    "-c",
+    "core.hooksPath=/dev/null",
+];
+
 fn git(dir: &Path) -> Command {
     let mut c = Command::new("git");
     c.arg("-C")
         .arg(dir)
-        .args([
-            "-c",
-            "protocol.allow=never",
-            "-c",
-            "protocol.https.allow=always",
-        ])
-        .args([
-            "-c",
-            "protocol.file.allow=always",
-            "-c",
-            "core.hooksPath=/dev/null",
-        ])
+        .args(GIT_CONFIG)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ASKPASS", "true")
         .stdin(Stdio::null());
@@ -376,14 +422,18 @@ fn run(mut c: Command, what: &str) -> Result<Vec<u8>, String> {
     }
 }
 
-/// One file of the tree: its entry and blob id.
+/// One file of the tree: its entry and blob id; `sized` once its blob is
+/// fetched and `entry.size` is its real size (0 until then).
 struct Blob {
     entry: plan::Entry,
     id: String,
+    sized: bool,
 }
 
 /// The repository at `commit`, fetched with no blobs into `work`: its
-/// tree, every path with its kind, size and blob id.
+/// tree, every path with its kind and blob id. Its sizes are not asked:
+/// git would fetch every blob to give them (review on #517); [`fetch`]
+/// fetches only the files the plan may take.
 fn tree(work: &Path, repo: &str, commit: &str) -> Result<Vec<Blob>, String> {
     std::fs::create_dir_all(work).map_err(|e| e.to_string())?;
     run(
@@ -422,7 +472,8 @@ fn tree(work: &Path, repo: &str, commit: &str) -> Result<Vec<Blob>, String> {
     let out = run(
         {
             let mut c = git(work);
-            c.args(["ls-tree", "-r", "-l", "-z", commit]);
+            c.args(["ls-tree", "-r", "-z", commit])
+                .env("GIT_NO_LAZY_FETCH", "1");
             c
         },
         "git ls-tree",
@@ -432,8 +483,7 @@ fn tree(work: &Path, repo: &str, commit: &str) -> Result<Vec<Blob>, String> {
         let rec = String::from_utf8_lossy(rec);
         let (meta, path) = rec.split_once('\t').ok_or("git ls-tree: an odd line")?;
         let mut it = meta.split_whitespace();
-        let (mode, _ty, id, size) = (
-            it.next().unwrap_or_default(),
+        let (mode, _ty, id) = (
             it.next().unwrap_or_default(),
             it.next().unwrap_or_default(),
             it.next().unwrap_or_default(),
@@ -447,22 +497,132 @@ fn tree(work: &Path, repo: &str, commit: &str) -> Result<Vec<Blob>, String> {
         blobs.push(Blob {
             entry: plan::Entry {
                 path: path.to_owned(),
-                size: size.parse().unwrap_or(0),
+                size: 0,
                 kind,
             },
             id: id.to_owned(),
+            sized: false,
         });
     }
     Ok(blobs)
 }
 
-/// A blob's bytes (fetched now from the author's repository), held to the
-/// size the tree gave.
+/// The blobs of `ids` in `work` with their sizes, asking the server for
+/// nothing; one not fetched is left out.
+fn sizes_kept(work: &Path, ids: &[&str]) -> Result<BTreeMap<String, u64>, String> {
+    let mut c = git(work);
+    c.args([
+        "cat-file",
+        "--batch-check=%(objectname) %(objecttype) %(objectsize)",
+    ])
+    .env("GIT_NO_LAZY_FETCH", "1")
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
+    let mut child = c.spawn().map_err(|e| format!("git: {e}"))?;
+    let input = ids.iter().fold(String::new(), |mut s, id| {
+        let _ = writeln!(s, "{id}");
+        s
+    });
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin
+            .write_all(input.as_bytes())
+            .map_err(|e| format!("git cat-file: {e}"))?;
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("git cat-file: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "git cat-file: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| {
+            let mut it = l.split_whitespace();
+            let (id, ty, size) = (it.next()?, it.next()?, it.next()?);
+            (ty == "blob").then(|| Some((id.to_owned(), size.parse().ok()?)))?
+        })
+        .collect())
+}
+
+/// Fetches the blobs of `paths` not fetched yet (and no other) from the
+/// author's repository, in one pack held to [`plan::MAX_TOTAL`] bytes on
+/// disk, and gives each its real size.
+fn fetch(
+    work: &Path,
+    blobs: &mut [Blob],
+    paths: &[String],
+    share: &mut dyn FnMut(u64),
+) -> Result<(), String> {
+    let wanted: Vec<&str> = blobs
+        .iter()
+        .filter(|b| !b.sized && paths.contains(&b.entry.path))
+        .map(|b| b.id.as_str())
+        .collect();
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    // A server that ignored the filter sent every blob already.
+    let kept = sizes_kept(work, &wanted)?;
+    let missing: Vec<&str> = wanted
+        .iter()
+        .copied()
+        .filter(|id| !kept.contains_key(*id))
+        .collect();
+    if !missing.is_empty() {
+        // The pack is one file, so a file size limit bounds every byte
+        // fetched; git is stopped by the system beyond it.
+        let kib = (plan::MAX_TOTAL + 8 * 1024 * 1024) / 1024;
+        let mut c = Command::new("bash");
+        c.args([
+            "-c",
+            "ulimit -f \"$0\" && exec git \"$@\"",
+            &kib.to_string(),
+        ])
+        .arg("-C")
+        .arg(work)
+        .args(GIT_CONFIG)
+        .args([
+            "-c",
+            "fetch.unpackLimit=1",
+            "fetch",
+            "--progress",
+            "--no-tags",
+            "--no-write-fetch-head",
+            "--filter=blob:none",
+            "origin",
+        ])
+        .args(&missing)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_ASKPASS", "true")
+        .stdin(Stdio::null());
+        run_fetch(c, "could not fetch the theme's files", share)?;
+    }
+    let sizes = sizes_kept(work, &wanted)?;
+    for b in blobs
+        .iter_mut()
+        .filter(|b| !b.sized && paths.contains(&b.entry.path))
+    {
+        let size = sizes
+            .get(&b.id)
+            .ok_or_else(|| format!("could not fetch {}", b.entry.path))?;
+        b.entry.size = *size;
+        b.sized = true;
+    }
+    Ok(())
+}
+
+/// A blob's bytes (fetched already by [`fetch`]; nothing is asked of the
+/// server here), held to the size it had.
 fn blob(work: &Path, b: &Blob) -> Result<Vec<u8>, String> {
     let bytes = run(
         {
             let mut c = git(work);
-            c.args(["cat-file", "blob", &b.id]);
+            c.args(["cat-file", "blob", &b.id])
+                .env("GIT_NO_LAZY_FETCH", "1");
             c
         },
         &format!("could not fetch {}", b.entry.path),
@@ -502,11 +662,90 @@ fn put(folder: &Path, rel: &str, bytes: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// Progress, one line each on stderr, for the menu: `progress <done> <total>`
-/// in bytes.
+/// How many steps a whole install is told in: the download the first
+/// [`FETCHED`], writing the files the rest.
+const WHOLE: u64 = 1000;
+const FETCHED: u64 = 900;
+
+/// Progress, one line each on stderr, for the menu: `progress <done> <total>`,
+/// `done` steps of the whole install out of [`WHOLE`].
 fn progress(on: bool, done: u64, total: u64) {
     if on {
         eprintln!("progress {done} {total}");
+    }
+}
+
+/// The share received (0 to 100) a line of `git fetch --progress` says,
+/// when it is the "Receiving objects" line.
+fn fetch_share(line: &str) -> Option<u64> {
+    let rest = line.trim().strip_prefix("Receiving objects:")?.trim_start();
+    let pct: u64 = rest.split_once('%')?.0.trim().parse().ok()?;
+    (pct <= 100).then_some(pct)
+}
+
+/// The install's progress as the menu is told it: steps of [`WHOLE`],
+/// from nothing before anything is fetched to whole once published, never
+/// going back.
+struct Steps<'a> {
+    say: &'a mut dyn FnMut(u64, u64),
+    last: Option<u64>,
+}
+
+impl Steps<'_> {
+    fn to(&mut self, at: u64) {
+        let at = at.min(WHOLE);
+        if self.last.is_none_or(|l| at > l) {
+            self.last = Some(at);
+            (self.say)(at, WHOLE);
+        }
+    }
+}
+
+/// [`run`] for a `git fetch --progress`: each share it says received is
+/// given to `share` as it comes; its other words make the error.
+fn run_fetch(mut c: Command, what: &str, share: &mut dyn FnMut(u64)) -> Result<(), String> {
+    use std::io::Read as _;
+    let mut child = c
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("git: {e}"))?;
+    let mut said = String::new();
+    if let Some(mut err) = child.stderr.take() {
+        let mut buf = [0u8; 4096];
+        let mut line: Vec<u8> = Vec::new();
+        let mut take = |line: &[u8], said: &mut String| {
+            let l = String::from_utf8_lossy(line);
+            if let Some(p) = fetch_share(&l) {
+                share(p);
+            } else if !l.trim().is_empty() && !l.contains("objects:") && said.len() < 4096 {
+                said.push_str(l.trim());
+                said.push('\n');
+            }
+        };
+        loop {
+            let n = match err.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => n,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            };
+            for &b in buf.get(..n).unwrap_or_default() {
+                if b == b'\r' || b == b'\n' {
+                    take(&line, &mut said);
+                    line.clear();
+                } else {
+                    line.push(b);
+                }
+            }
+        }
+        take(&line, &mut said);
+    }
+    let status = child.wait().map_err(|e| format!("git: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{what}: {}", said.trim()))
     }
 }
 
@@ -525,8 +764,38 @@ struct Prepared {
     palette_text: String,
 }
 
-fn prepare(work: &Path, e: &Entry, blobs: &[Blob], roots: &Roots) -> Result<Prepared, String> {
-    let entries: Vec<plan::Entry> = blobs.iter().map(|b| b.entry.clone()).collect();
+/// `share` is told each share of the download received (0 to 100).
+fn prepare(
+    work: &Path,
+    e: &Entry,
+    blobs: &mut [Blob],
+    roots: &Roots,
+    share: &mut dyn FnMut(u64),
+) -> Result<Prepared, String> {
+    let listed =
+        |blobs: &[Blob]| -> Vec<plan::Entry> { blobs.iter().map(|b| b.entry.clone()).collect() };
+    // By path alone, every file a plan may take for either mode, every
+    // palette file and every preview: fetched (and no other), so the plan
+    // is then made with real sizes (review on #517).
+    let by_path =
+        plan::plan(&listed(blobs), &[Variant::Dark, Variant::Light]).map_err(|e| e.to_string())?;
+    let mut wanted: Vec<String> = by_path
+        .takes
+        .values()
+        .flatten()
+        .map(|t| t.src.clone())
+        .collect();
+    wanted.extend(
+        blobs
+            .iter()
+            .filter(|b| {
+                let p = b.entry.path.as_str();
+                palette::PALETTE_FILES.contains(&p) || simurvan_theme::preview_rank(p).is_some()
+            })
+            .map(|b| b.entry.path.clone()),
+    );
+    fetch(work, blobs, &wanted, share)?;
+    let entries = listed(blobs);
     // The palette first, to know the modes; the plan for them then.
     let first = plan::plan(&entries, &[Variant::Dark]).map_err(|e| e.to_string())?;
     let pal = blobs
@@ -538,13 +807,108 @@ fn prepare(work: &Path, e: &Entry, blobs: &[Blob], roots: &Roots) -> Result<Prep
     let src = palette::read(&first.palette, &palette_text, first.light_marker)
         .map_err(|e| e.to_string())?;
     let modes: Vec<Variant> = src.palettes.iter().map(|p| p.mode).collect();
-    let plan = plan::plan(&entries, &modes).map_err(|e| e.to_string())?;
+    let mut plan = plan::plan(&entries, &modes).map_err(|e| e.to_string())?;
+    // A picture the real sizes let in (one before it over its cap): fetched
+    // too, once.
+    let more: Vec<String> = plan
+        .takes
+        .values()
+        .flatten()
+        .map(|t| t.src.clone())
+        .filter(|s| blobs.iter().any(|b| b.entry.path == *s && !b.sized))
+        .collect();
+    if !more.is_empty() {
+        fetch(work, blobs, &more, share)?;
+        plan = plan::plan(&listed(blobs), &modes).map_err(|e| e.to_string())?;
+        if let Some(t) = plan
+            .takes
+            .values()
+            .flatten()
+            .find(|t| blobs.iter().any(|b| b.entry.path == t.src && !b.sized))
+        {
+            return Err(format!("{}: its size could not be known", t.src));
+        }
+    }
     let converted = import::convert(&e.about(), &src, &taken(roots)).map_err(|e| e.to_string())?;
     Ok(Prepared {
         plan,
         converted,
         palette_text,
     })
+}
+
+/// The first bytes of a picture as the installed theme's reader checks
+/// them (`still::check_file` reads `still::HEAD`), so a picture kept here
+/// is one the theme then lists (review on #518).
+fn still_head(bytes: &[u8]) -> &[u8] {
+    let head = usize::try_from(simurvan_theme::still::HEAD).unwrap_or(usize::MAX);
+    bytes.get(..head).unwrap_or(bytes)
+}
+
+/// The bytes of take `t`, fetched once and kept in `cache`; `fetched` is
+/// told the size of one fetched now.
+fn take_bytes(
+    work: &Path,
+    blobs: &[Blob],
+    cache: &mut BTreeMap<String, Vec<u8>>,
+    t: &plan::Take,
+    fetched: &mut dyn FnMut(u64),
+) -> Result<Vec<u8>, String> {
+    if let Some(b) = cache.get(&t.src) {
+        return Ok(b.clone());
+    }
+    let b = blobs
+        .iter()
+        .find(|b| b.entry.path == t.src)
+        .ok_or_else(|| format!("{}: not in the tree", t.src))?;
+    let bytes = blob(work, b)?;
+    fetched(t.size);
+    cache.insert(t.src.clone(), bytes.clone());
+    Ok(bytes)
+}
+
+/// Every take of every mode, the previews aside, that is a brand
+/// wallpaper (its source and where it would go), read through `bytes`; a
+/// picture that is no still is left out for that already, so not judged.
+fn brands_of(
+    p: &Prepared,
+    bytes: &mut dyn FnMut(&plan::Take) -> Result<Vec<u8>, String>,
+) -> Result<Vec<(String, String)>, String> {
+    let mut brands = Vec::new();
+    for t in p
+        .plan
+        .takes
+        .values()
+        .flatten()
+        .filter(|t| !is_preview(&t.dst))
+    {
+        let b = bytes(t)?;
+        let not_still = t.dst.strip_prefix("wallpapers/").is_some_and(|file| {
+            simurvan_theme::still::split(file).is_some_and(|(_, ending)| {
+                simurvan_theme::still::check(ending, still_head(&b)).is_err()
+            })
+        });
+        if !not_still && is_brand(&t.dst, &b, &sha256(&b)) {
+            brands.push((t.src.clone(), t.dst.clone()));
+        }
+    }
+    Ok(brands)
+}
+
+/// Why take `t`, fetched as `bytes` (their `sum`), is left out, if it is:
+/// a picture that is no still within its caps (ADR 0421), one of the
+/// `brands` found over every mode, or a preview that is itself a brand
+/// wallpaper (ADR 0420).
+fn refusal(t: &plan::Take, bytes: &[u8], sum: &str, brands: &[(String, String)]) -> Option<String> {
+    if let Some(file) = t.dst.strip_prefix("wallpapers/")
+        && let Some((_, ending)) = simurvan_theme::still::split(file)
+        && let Err(why) = simurvan_theme::still::check(ending, still_head(bytes))
+    {
+        return Some(why.to_string());
+    }
+    (brands.iter().any(|(s, d)| *s == t.src && *d == t.dst)
+        || (is_preview(&t.dst) && is_brand(&t.dst, bytes, sum)))
+    .then(|| brand::WHY.to_owned())
 }
 
 /// Stages every mode's theme of `e` in `stage` (one folder per name) and
@@ -555,12 +919,30 @@ fn stage_all(
     e: &Entry,
     blobs: &[Blob],
     p: &Prepared,
-    say_progress: bool,
+    say: &mut dyn FnMut(u64),
 ) -> Result<Vec<String>, String> {
-    let total: u64 = p.plan.download;
+    // Every byte written from the fetch, the palette too, so it ends whole
+    // (review on #517).
+    let palette = p.palette_text.len() as u64;
+    let total: u64 = p.plan.download + palette;
     let mut done = 0u64;
+    let mut written = |done: u64| {
+        say(FETCHED + (WHOLE - FETCHED) * done / total.max(1));
+    };
     let mut cache: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut names = Vec::new();
+    // Every mode's pictures and films judged for a brand before any
+    // preview: both modes share the one preview, so a brand wallpaper
+    // found under one mode's folder only leaves it out of every mode
+    // (Greptile on #519).
+    let brands = brands_of(p, &mut |t| {
+        take_bytes(work, blobs, &mut cache, t, &mut |size| {
+            done += size;
+            written(done);
+        })
+    })?;
+    let brand_found =
+        !brands.is_empty() || p.plan.left_out.iter().any(|(_, why)| why == brand::WHY);
     for c in &p.converted {
         let a = &c.adapted;
         let folder = stage.join(&a.name);
@@ -580,9 +962,8 @@ fn stage_all(
         // brand wallpaper would show it, so it is left out too (ADR 0420).
         let mut takes: Vec<&plan::Take> = p.plan.takes.get(&a.mode).into_iter().flatten().collect();
         takes.sort_by_key(|t| is_preview(&t.dst));
-        let mut brand_left = p.plan.left_out.iter().any(|(_, why)| why == brand::WHY);
         for t in takes {
-            if is_preview(&t.dst) && brand_left {
+            if is_preview(&t.dst) && brand_found {
                 drop_take(&mut plan, a.mode, t, brand::PREVIEW_WHY.to_owned());
                 continue;
             }
@@ -595,32 +976,12 @@ fn stage_all(
                 );
                 continue;
             }
-            let bytes = if let Some(b) = cache.get(&t.src) {
-                b.clone()
-            } else {
-                let b = blobs
-                    .iter()
-                    .find(|b| b.entry.path == t.src)
-                    .ok_or_else(|| format!("{}: not in the tree", t.src))?;
-                let bytes = blob(work, b)?;
-                done += t.size;
-                progress(say_progress, done, total);
-                cache.insert(t.src.clone(), bytes.clone());
-                bytes
-            };
+            let bytes = take_bytes(work, blobs, &mut cache, t, &mut |size| {
+                done += size;
+                written(done);
+            })?;
             let sum = sha256(&bytes);
-            let refused = if let Some(file) = t.dst.strip_prefix("wallpapers/")
-                && let Some((_, ending)) = simurvan_theme::still::split(file)
-                && let Err(why) = simurvan_theme::still::check(ending, &bytes)
-            {
-                Some(why.to_string())
-            } else if is_brand(&t.dst, &bytes, &sum) {
-                brand_left = true;
-                Some(brand::WHY.to_owned())
-            } else {
-                None
-            };
-            if let Some(why) = refused {
+            if let Some(why) = refusal(t, &bytes, &sum, &brands) {
                 if let Some(file) = t.dst.strip_prefix("wallpapers/")
                     && let Some((_, stem)) = simurvan_theme::safe::picture_file(file)
                 {
@@ -653,6 +1014,10 @@ fn stage_all(
             &format!("{ORIGIN_DIR}/{}", p.plan.palette),
             p.palette_text.as_bytes(),
         )?;
+        if names.is_empty() {
+            done += palette;
+            written(done);
+        }
         put(
             &folder,
             &format!("{ORIGIN_DIR}/{REPORT_FILE}"),
@@ -753,10 +1118,42 @@ fn count_files(folder: &Path) -> usize {
 }
 
 /// Publishes each staged theme: a new name by one rename; an imported one
-/// of the same slug, unchanged, swapped for the new (the old kept aside
-/// until the new is in place). A folder of one's own is never replaced.
+/// of the same slug, unchanged, exchanged with the new in one step, so it
+/// is never missing from one's themes (ADR 0423). A folder of one's own is
+/// never replaced.
 fn publish(own: &Path, stage: &Path, names: &[String], slug: &str) -> Result<(), String> {
+    publish_with(own, stage, names, slug, &mut |_| {})
+}
+
+/// The imported theme at `folder` of `slug`, as the import wrote it.
+fn as_imported(folder: &Path, slug: &str) -> bool {
+    import::origin_of(folder).is_some_and(|o| o.slug == slug && unchanged(folder, &o))
+}
+
+/// [`publish`], `step` called with the target after the checks and after
+/// each step of a swap (tests: what the watcher sees meanwhile).
+fn publish_with(
+    own: &Path,
+    stage: &Path,
+    names: &[String],
+    slug: &str,
+    step: &mut dyn FnMut(&Path),
+) -> Result<(), String> {
+    // One install publishes at a time (review on #517): a lock on the
+    // themes folder, let go when this returns.
+    let lock = std::fs::File::open(own).map_err(|e| format!("{}: {e}", own.display()))?;
+    lock.lock().map_err(|e| format!("{}: {e}", own.display()))?;
     for n in names {
+        // A theme of one's own kept as one file, `<name>.toml`, would be
+        // hidden by a folder of that name (the folder is read first):
+        // refused like a folder of one's own (review on #517).
+        let single = own.join(format!("{n}.toml"));
+        if std::fs::symlink_metadata(&single).is_ok() {
+            return Err(format!(
+                "{} is a theme of your own; it is never replaced (remove it first, or rename it)",
+                single.display()
+            ));
+        }
         let target = own.join(n);
         if std::fs::symlink_metadata(&target).is_ok() {
             match import::origin_of(&target) {
@@ -776,23 +1173,105 @@ fn publish(own: &Path, stage: &Path, names: &[String], slug: &str) -> Result<(),
         }
     }
     for n in names {
+        step(&own.join(n));
+    }
+    for n in names {
         let target = own.join(n);
-        let aside = own.join(format!(".replaced-{}-{n}", std::process::id()));
-        let had = std::fs::symlink_metadata(&target).is_ok();
-        if had {
-            std::fs::rename(&target, &aside).map_err(|e| format!("{}: {e}", target.display()))?;
-        }
-        if let Err(e) = std::fs::rename(stage.join(n), &target) {
-            if had {
-                let _ = std::fs::rename(&aside, &target);
+        let new = stage.join(n);
+        if std::fs::symlink_metadata(&target).is_ok() {
+            swap(&new, &target)?;
+            step(&target);
+            // The old copy, now at `new`, checked again: a change made to
+            // it since the check is put back in place, never deleted
+            // (review on #517).
+            if !as_imported(&new, slug) {
+                swap(&new, &target)?;
+                step(&target);
+                return Err(format!(
+                    "{n} was changed while the new one was put in place; it is left as it is"
+                ));
             }
-            return Err(format!("{}: {e}", target.display()));
-        }
-        if had {
-            let _ = std::fs::remove_dir_all(&aside);
+            let _ = std::fs::remove_dir_all(&new);
+        } else {
+            place(&new, &target)?;
+            step(&target);
         }
     }
     Ok(())
+}
+
+/// Whether renaming with a flag failed because the file system or kernel
+/// does not have that flag.
+fn no_flag(e: rustix::io::Errno) -> bool {
+    e == rustix::io::Errno::INVAL || e == rustix::io::Errno::NOSYS || e == rustix::io::Errno::NOTSUP
+}
+
+/// Exchanges folders `a` and `b` in one step (`RENAME_EXCHANGE`); where the
+/// file system has no exchange, by three renames through a hidden name.
+fn swap(a: &Path, b: &Path) -> Result<(), String> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    swap_by(a, b, &|a, b| {
+        renameat_with(CWD, a, CWD, b, RenameFlags::EXCHANGE)
+    })
+}
+
+/// [`swap`] with the one-step exchange given (tests: a file system
+/// without the flag).
+fn swap_by(
+    a: &Path,
+    b: &Path,
+    exchange: &dyn Fn(&Path, &Path) -> rustix::io::Result<()>,
+) -> Result<(), String> {
+    match exchange(a, b) {
+        Ok(()) => Ok(()),
+        Err(e) if no_flag(e) => {
+            let by = |p: &Path| format!("{}: {e}", p.display());
+            let via = b.with_file_name(format!(
+                ".swap-{}-{}",
+                std::process::id(),
+                b.file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+            ));
+            std::fs::rename(b, &via).map_err(|e| format!("{}: {e}", b.display()))?;
+            if let Err(e) = std::fs::rename(a, b) {
+                let _ = std::fs::rename(&via, b);
+                return Err(format!("{}: {e}", b.display()));
+            }
+            std::fs::rename(&via, a).map_err(|_| by(a))
+        }
+        Err(e) => Err(format!("{}: {e}", b.display())),
+    }
+}
+
+/// Moves folder `a` to `b`, which must not be there (`RENAME_NOREPLACE`,
+/// so one made meanwhile is never replaced).
+fn place(a: &Path, b: &Path) -> Result<(), String> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    place_by(a, b, &|a, b| {
+        renameat_with(CWD, a, CWD, b, RenameFlags::NOREPLACE)
+    })
+}
+
+/// [`place`] with the no-replace rename given (tests: a file system
+/// without the flag).
+fn place_by(
+    a: &Path,
+    b: &Path,
+    rename: &dyn Fn(&Path, &Path) -> rustix::io::Result<()>,
+) -> Result<(), String> {
+    match rename(a, b) {
+        Ok(()) => Ok(()),
+        Err(e) if no_flag(e) => {
+            if std::fs::symlink_metadata(b).is_ok() {
+                return Err(format!("{}: made meanwhile; left as it is", b.display()));
+            }
+            std::fs::rename(a, b).map_err(|e| format!("{}: {e}", b.display()))
+        }
+        Err(e) if e == rustix::io::Errno::EXIST => {
+            Err(format!("{}: made meanwhile; left as it is", b.display()))
+        }
+        Err(e) => Err(format!("{}: {e}", b.display())),
+    }
 }
 
 /// Installs catalog entry `e` (also what `update` runs for one theme):
@@ -816,11 +1295,30 @@ fn install_into(
     dry_run: bool,
     say_progress: bool,
 ) -> Result<String, String> {
+    install_with(e, roots, own, work_root, dry_run, &mut |done, total| {
+        progress(say_progress, done, total);
+    })
+}
+
+/// [`install_into`], each progress step given to `say` (tests: the steps
+/// the menu is told).
+fn install_with(
+    e: &Entry,
+    roots: &Roots,
+    own: &Path,
+    work_root: &Path,
+    dry_run: bool,
+    say: &mut dyn FnMut(u64, u64),
+) -> Result<String, String> {
     let work = Work(work_root.join(format!("work-{}-{}", std::process::id(), e.slug)));
     let _ = std::fs::remove_dir_all(&work.0);
     let git_dir = work.0.join("git");
-    let blobs = tree(&git_dir, &e.repo, &e.commit)?;
-    let p = prepare(&git_dir, e, &blobs, roots)?;
+    let mut steps = Steps { say, last: None };
+    steps.to(0);
+    let mut blobs = tree(&git_dir, &e.repo, &e.commit)?;
+    let p = prepare(&git_dir, e, &mut blobs, roots, &mut |pct| {
+        steps.to(FETCHED * pct / 100);
+    })?;
     if dry_run {
         let mut s = format!(
             "would install {} from {} at {} ({} MB to fetch)\n",
@@ -840,8 +1338,9 @@ fn install_into(
     std::fs::create_dir_all(own).map_err(|e| format!("{}: {e}", own.display()))?;
     let stage = Work(own.join(format!(".import-{}-{}", std::process::id(), e.slug)));
     let _ = std::fs::remove_dir_all(&stage.0);
-    let names = stage_all(&git_dir, &stage.0, e, &blobs, &p, say_progress)?;
+    let names = stage_all(&git_dir, &stage.0, e, &blobs, &p, &mut |at| steps.to(at))?;
     publish(own, &stage.0, &names, &e.slug)?;
+    steps.to(WHOLE);
     let mut s = String::new();
     for c in &p.converted {
         let how = match &c.contrast {
@@ -918,6 +1417,31 @@ pub(crate) fn update(dry_run: bool) -> ExitCode {
     let Some(own) = roots.own.clone() else {
         return fail(EXIT_FAILED, "no HOME or XDG_CONFIG_HOME");
     };
+    let Some(work_root) = cache_dir() else {
+        return fail(EXIT_FAILED, "no HOME or XDG_CACHE_HOME");
+    };
+    let (out, failed) = update_in(&roots, &own, &c, &work_root, dry_run);
+    if emit(&out).is_err() {
+        return ExitCode::from(EXIT_IO);
+    }
+    if failed {
+        ExitCode::from(EXIT_FAILED)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// [`update`] with its places and catalog given: what it says, and
+/// whether an install failed.
+fn update_in(
+    roots: &Roots,
+    own: &Path,
+    c: &Catalog,
+    work_root: &Path,
+    dry_run: bool,
+) -> (String, bool) {
+    let by_slug = installed_by_slug(roots);
+    let taken = taken(roots);
     let mut failed = false;
     let mut out = String::new();
     for (slug, names) in &by_slug {
@@ -933,6 +1457,19 @@ pub(crate) fn update(dry_run: bool) -> ExitCode {
             let _ = writeln!(out, "{}: up to date", names.join(", "));
             continue;
         }
+        // A folder its person renamed is theirs now: kept, and no second
+        // installed beside it under the name it had (review on #517).
+        let first = import::adapt::local_name(slug, None, &taken).ok();
+        let given = |n: &str| taken(n) || first.as_deref() == Some(n);
+        let second = |m| import::adapt::local_name(slug, Some(m), &given).ok();
+        let names_made = [first.clone(), second(Variant::Light), second(Variant::Dark)];
+        if let Some(n) = names
+            .iter()
+            .find(|n| !names_made.iter().flatten().any(|m| m == *n))
+        {
+            let _ = writeln!(out, "{n}: renamed since it was imported; kept as it is");
+            continue;
+        }
         if let Some(n) = names
             .iter()
             .find(|n| import::origin_of(&own.join(n)).is_some_and(|o| !unchanged(&own.join(n), &o)))
@@ -940,7 +1477,7 @@ pub(crate) fn update(dry_run: bool) -> ExitCode {
             let _ = writeln!(out, "{n}: changed since it was imported; kept as it is");
             continue;
         }
-        match install_entry(e, dry_run, false) {
+        match install_into(e, roots, own, work_root, dry_run, false) {
             Ok(s) => out.push_str(&s),
             Err(why) => {
                 failed = true;
@@ -948,14 +1485,7 @@ pub(crate) fn update(dry_run: bool) -> ExitCode {
             }
         }
     }
-    if emit(&out).is_err() {
-        return ExitCode::from(EXIT_IO);
-    }
-    if failed {
-        ExitCode::from(EXIT_FAILED)
-    } else {
-        ExitCode::SUCCESS
-    }
+    (out, failed)
 }
 
 #[cfg(test)]
