@@ -121,3 +121,11 @@ function cardSize(sw, sh) {
     const w = Math.round(Math.min(sw * 880 / 1920, sh * 550 / 1080 * 1.6));
     return { w: w, h: Math.round(w / 1.6) };
 }
+
+// Whether the pointer really moved, from `was` (where it was last seen,
+// or null since the row came on the screen) to `now`, by a pixel or more
+// (ADR 0419). A card sliding under a still pointer, or the room opening
+// under it, is no move: the pointer is where it was, only the cards moved.
+function moved(was, now) {
+    return was !== null && (Math.abs(now.x - was.x) >= 1 || Math.abs(now.y - was.y) >= 1);
+}

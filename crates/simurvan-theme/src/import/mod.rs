@@ -113,6 +113,10 @@ pub enum ImportError {
     /// refused whole, never half imported.
     #[error("{what}: version {version} is not one this Simurvan reads")]
     UnknownVersion { what: String, version: String },
+    /// Its colours cannot be made to read, even lifted with only its seeds
+    /// written and every other colour grown: refused, never worn unreadable.
+    #[error("{name}: its colours cannot be made to read ({worst})")]
+    Unreadable { name: String, worst: String },
     /// Nothing of a Simurvan name is left of its catalog name.
     #[error("`{slug}` gives no theme name")]
     Name { slug: String },
@@ -188,16 +192,20 @@ pub struct About {
 /// `taken` says a name a shipped theme has.
 ///
 /// # Errors
-/// No name can be made ([`adapt::local_name`]), or an output does not read
-/// as a theme.
+/// No name can be made ([`adapt::local_name`]), an output does not read
+/// as a theme, or its colours cannot be made to read even with only its
+/// seeds written ([`ImportError::Unreadable`]).
 pub fn convert(
     about: &About,
     src: &palette::Source,
     taken: &dyn Fn(&str) -> bool,
 ) -> Result<Vec<Converted>, ImportError> {
-    let mut out = Vec::new();
+    let mut out: Vec<Converted> = Vec::new();
     for (i, p) in src.palettes.iter().enumerate() {
-        let name = adapt::local_name(&about.slug, (i > 0).then_some(p.mode), taken)?;
+        // A name this conversion gave already is taken too, so two modes
+        // never share a folder (review on #516).
+        let given = |n: &str| taken(n) || out.iter().any(|c| c.adapted.name == n);
+        let name = adapt::local_name(&about.slug, (i > 0).then_some(p.mode), &given)?;
         // The theme's own title; without one, Simurvan's default (the
         // name's words with capitals, docs/THEME-SPEC.md).
         let title = about.title.clone().or_else(|| src.meta.name.clone());
@@ -237,9 +245,17 @@ pub fn convert(
                 file: src.file.to_owned(),
                 why,
             })?;
-            match (&contrast, written.less()) {
+            match (contrast, written.less()) {
                 (Contrast::Short { .. }, Some(less)) => written = less,
-                _ => break (adapted, contrast),
+                // Even with only its seeds written it does not read:
+                // refused, never imported unreadable (review on #516).
+                (Contrast::Short { worst }, None) => {
+                    return Err(ImportError::Unreadable {
+                        name: name.clone(),
+                        worst,
+                    });
+                }
+                (contrast, _) => break (adapted, contrast),
             }
         };
         out.push(Converted { adapted, contrast });
@@ -369,5 +385,48 @@ mod tests {
         let r = report(c, &plan);
         assert!(r.contains("worn lifted"), "{r}");
         assert!(r.contains("colors.toml: its executable bit"), "{r}");
+    }
+
+    /// A palette whose colours cannot be made to read even with only its
+    /// seeds written is refused, never imported unreadable (review on #516).
+    #[test]
+    fn a_palette_that_cannot_read_even_grown_is_refused() {
+        let src = palette::read(
+            "colors.toml",
+            "background = \"#707070\"\nforeground = \"#ffffff\"\naccent = \"#808080\"\n",
+            false,
+        )
+        .unwrap();
+        let about = About {
+            slug: "mid-grey".into(),
+            origin: "test".into(),
+            ..About::default()
+        };
+        let got = convert(&about, &src, &|_| false);
+        assert!(
+            matches!(got, Err(ImportError::Unreadable { ref name, .. }) if name == "mid-grey"),
+            "{got:?}"
+        );
+    }
+
+    /// A slug whose first mode's name already ends as the second mode's
+    /// would gives two names, never one folder for both (review on #516).
+    #[test]
+    fn two_modes_never_share_a_name() {
+        let src = palette::read(
+            "theme.toml",
+            "[theme]\nmode = \"dark\"\n[dark.colors]\nbackground = \"#1a1b26\"\nforeground = \"#c0caf5\"\naccent = \"#7aa2f7\"\n[light.colors]\nbackground = \"#e1e2e7\"\nforeground = \"#3760bf\"\naccent = \"#2e7de9\"\n",
+            false,
+        )
+        .unwrap();
+        let about = About {
+            slug: format!("{}-light", "a".repeat(26)),
+            origin: "test".into(),
+            ..About::default()
+        };
+        let out = convert(&about, &src, &|_| false).unwrap();
+        let names: Vec<&str> = out.iter().map(|c| c.adapted.name.as_str()).collect();
+        assert_eq!(names.len(), 2);
+        assert_ne!(names[0], names[1], "{names:?}");
     }
 }

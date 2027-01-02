@@ -1201,6 +1201,10 @@ enum ThemeCmd {
         /// Instead: fetch and keep one theme's 1200 px preview; print its path.
         #[arg(long, value_name = "NAME")]
         preview: Option<String>,
+        /// The page as JSON: what it always prints; taken so a caller can
+        /// say so (the menu does).
+        #[arg(long)]
+        json: bool,
     },
     /// Make the lock screen's still (ADR 0357): the worn theme's frame
     /// (a shader's frame the shell drew, else its picture, else its
@@ -1355,15 +1359,13 @@ fn theme(t: ThemeCmd) -> ExitCode {
             source,
             dry_run,
             progress,
-        } => {
-            // Every folder or git address has a slash or a colon; anything
-            // else is a community theme's name (ADR 0420).
-            if source.contains(['/', ':']) || source.starts_with('.') {
-                theme_manifest::install(&source)
-            } else {
-                theme_import::install(&source, dry_run, progress)
-            }
-        }
+        } => install_cmd(
+            &source,
+            dry_run,
+            progress,
+            theme_manifest::install,
+            theme_import::install,
+        ),
         ThemeCmd::Update { dry_run } => theme_import::update(dry_run),
         ThemeCmd::Catalog {
             query,
@@ -1374,6 +1376,7 @@ fn theme(t: ThemeCmd) -> ExitCode {
             offline,
             previews,
             preview,
+            json: _,
         } => {
             if let Some(slug) = preview {
                 return theme_import::preview_cmd(&slug, offline);
@@ -4750,6 +4753,31 @@ mod project_add_tests {
     }
 }
 
+/// `simurvan theme install <source>`: every folder or git address has a
+/// slash or a colon and is copied by `local`; anything else is a community
+/// theme's name (ADR 0420), installed by `community`.
+fn install_cmd(
+    source: &str,
+    dry_run: bool,
+    progress: bool,
+    local: impl FnOnce(&str) -> ExitCode,
+    community: impl FnOnce(&str, bool, bool) -> ExitCode,
+) -> ExitCode {
+    if source.contains(['/', ':']) || source.starts_with('.') {
+        if dry_run {
+            // A folder or git address is copied as it is; a dry run is for
+            // a community theme (review on #517).
+            eprintln!(
+                "error: --dry-run is for a community theme's name; {source} would be installed, so nothing was done"
+            );
+            return ExitCode::from(EXIT_USAGE);
+        }
+        local(source)
+    } else {
+        community(source, dry_run, progress)
+    }
+}
+
 #[cfg(test)]
 mod update_run_tests {
     #![allow(
@@ -4848,5 +4876,61 @@ mod copy_own_files_tests {
         ];
         let why = copy_own_files(&base, into.path()).unwrap_err();
         assert!(why.contains("1-gone.jpg"), "{why}");
+    }
+}
+
+#[cfg(test)]
+mod theme_install_args_tests {
+    #![allow(
+        clippy::panic,
+        reason = "a test fails loudly on a parse it did not expect"
+    )]
+    use super::{Cli, Command, EXIT_USAGE, ExitCode, ThemeCmd, install_cmd};
+    use clap::Parser;
+
+    /// The menu asks `theme catalog --json` (ADR 0420, review on #517):
+    /// the flag is taken, the page is JSON either way.
+    #[test]
+    fn the_catalog_takes_json() {
+        let args = ["simurvan", "theme", "catalog", "--json", "--offline"];
+        let cli = Cli::try_parse_from(args).unwrap_or_else(|e| panic!("{args:?}: {e}"));
+        assert!(matches!(
+            cli.command,
+            Command::Theme(ThemeCmd::Catalog { offline: true, .. })
+        ));
+    }
+
+    /// `--dry-run` is for a community theme: with a folder or a git
+    /// address it is refused, never a real install (review on #517).
+    #[test]
+    fn a_dry_run_of_a_folder_or_address_is_refused() {
+        for source in ["./forest", "/tmp/forest", "https://github.com/a/b"] {
+            let mut copied = false;
+            let code = install_cmd(
+                source,
+                true,
+                false,
+                |_| {
+                    copied = true;
+                    ExitCode::SUCCESS
+                },
+                |_, _, _| ExitCode::SUCCESS,
+            );
+            assert!(!copied, "{source}: installed for real");
+            assert_eq!(code, ExitCode::from(EXIT_USAGE), "{source}");
+        }
+        let mut copied = false;
+        let code = install_cmd(
+            "./forest",
+            false,
+            false,
+            |_| {
+                copied = true;
+                ExitCode::SUCCESS
+            },
+            |_, _, _| ExitCode::FAILURE,
+        );
+        assert!(copied);
+        assert_eq!(code, ExitCode::SUCCESS);
     }
 }
