@@ -200,9 +200,12 @@ pub fn convert(
     src: &palette::Source,
     taken: &dyn Fn(&str) -> bool,
 ) -> Result<Vec<Converted>, ImportError> {
-    let mut out = Vec::new();
+    let mut out: Vec<Converted> = Vec::new();
     for (i, p) in src.palettes.iter().enumerate() {
-        let name = adapt::local_name(&about.slug, (i > 0).then_some(p.mode), taken)?;
+        // A name this conversion gave already is taken too, so two modes
+        // never share a folder (review on #516).
+        let given = |n: &str| taken(n) || out.iter().any(|c| c.adapted.name == n);
+        let name = adapt::local_name(&about.slug, (i > 0).then_some(p.mode), &given)?;
         // The theme's own title; without one, Simurvan's default (the
         // name's words with capitals, docs/THEME-SPEC.md).
         let title = about.title.clone().or_else(|| src.meta.name.clone());
@@ -404,5 +407,26 @@ mod tests {
             matches!(got, Err(ImportError::Unreadable { ref name, .. }) if name == "mid-grey"),
             "{got:?}"
         );
+    }
+
+    /// A slug whose first mode's name already ends as the second mode's
+    /// would gives two names, never one folder for both (review on #516).
+    #[test]
+    fn two_modes_never_share_a_name() {
+        let src = palette::read(
+            "theme.toml",
+            "[theme]\nmode = \"dark\"\n[dark.colors]\nbackground = \"#1a1b26\"\nforeground = \"#c0caf5\"\naccent = \"#7aa2f7\"\n[light.colors]\nbackground = \"#e1e2e7\"\nforeground = \"#3760bf\"\naccent = \"#2e7de9\"\n",
+            false,
+        )
+        .unwrap();
+        let about = About {
+            slug: format!("{}-light", "a".repeat(26)),
+            origin: "test".into(),
+            ..About::default()
+        };
+        let out = convert(&about, &src, &|_| false).unwrap();
+        let names: Vec<&str> = out.iter().map(|c| c.adapted.name.as_str()).collect();
+        assert_eq!(names.len(), 2);
+        assert_ne!(names[0], names[1], "{names:?}");
     }
 }

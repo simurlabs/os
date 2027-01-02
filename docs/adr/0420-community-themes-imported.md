@@ -166,7 +166,9 @@ section.
   left, and said), moves it to the commit the catalog lists now, and
   leaves a theme no longer listed as it is, said "no longer listed".
 - An imported theme never takes a shipped theme's name (`-imported` is
-  added: `sunset-imported`), so it never wears over one of Simurvan's.
+  added: `sunset-imported`), so it never wears over one of Simurvan's;
+  nor a name its other mode was just given, so two modes never share a
+  folder.
 - `--dry-run` for both prints what would be fetched, written and left out,
   and writes nothing in one's themes. Each theme is staged beside them
   (every file new, 0644, never through a link) and published by one
