@@ -746,6 +746,14 @@ fn prepare(work: &Path, e: &Entry, blobs: &mut [Blob], roots: &Roots) -> Result<
     })
 }
 
+/// The first bytes of a picture as the installed theme's reader checks
+/// them (`still::check_file` reads `still::HEAD`), so a picture kept here
+/// is one the theme then lists (review on #518).
+fn still_head(bytes: &[u8]) -> &[u8] {
+    let head = usize::try_from(simurvan_theme::still::HEAD).unwrap_or(usize::MAX);
+    bytes.get(..head).unwrap_or(bytes)
+}
+
 /// Stages every mode's theme of `e` in `stage` (one folder per name) and
 /// returns the names.
 fn stage_all(
@@ -799,7 +807,7 @@ fn stage_all(
             };
             if let Some(file) = t.dst.strip_prefix("wallpapers/")
                 && let Some((_, ending)) = simurvan_theme::still::split(file)
-                && let Err(why) = simurvan_theme::still::check(ending, &bytes)
+                && let Err(why) = simurvan_theme::still::check(ending, still_head(&bytes))
             {
                 if let Some((_, stem)) = simurvan_theme::safe::picture_file(file) {
                     refused_stems.push(stem.to_owned());

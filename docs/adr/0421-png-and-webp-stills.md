@@ -34,7 +34,10 @@ the shell, the still and the wallpaper changer would decode.
   out of the theme's pictures (`read_pictures`), said by `theme check`
   (`passed_over`), left out by `theme install` and checked again through
   the bytes copied; a `wallpaper` named beside the file that fails is no
-  picture (the base colour).
+  picture (the base colour), and a `background.path` the theme's file names
+  that fails is left unused, never put back first. The community import
+  checks a picture within the same first 1 MiB the installed theme's reader
+  reads, so a picture it keeps is one the theme lists.
 - The lock screen's still takes a PNG or WebP picture like a JPEG, after the
   same check; the `image` crate gains its `webp` feature (`image-webp`, pure
   Rust, the crate's own). The wallpaper layer and the changer draw WebP

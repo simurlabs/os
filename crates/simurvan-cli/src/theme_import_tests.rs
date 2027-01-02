@@ -549,3 +549,46 @@ fn an_update_keeps_a_renamed_theme_and_installs_no_second() {
         h.commit
     );
 }
+
+/// A PNG is checked at install as the installed theme reads it, within
+/// `still::HEAD`: one whose picture data starts beyond it is left out and
+/// said, never written to vanish from the theme's pictures (review on #518).
+#[test]
+fn a_png_the_theme_could_not_read_is_left_out_at_install() {
+    let h = here();
+    let chunk = |kind: &[u8], data: &[u8]| {
+        let mut c = u32::try_from(data.len()).unwrap().to_be_bytes().to_vec();
+        c.extend_from_slice(kind);
+        c.extend_from_slice(data);
+        c.extend_from_slice(&[0; 4]);
+        c
+    };
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend(chunk(b"IHDR", &[0, 0, 0, 64, 0, 0, 0, 36, 8, 6, 0, 0, 0]));
+    let notes = vec![b'n'; usize::try_from(simurvan_theme::still::HEAD).unwrap() + 1];
+    png.extend(chunk(b"tEXt", &notes));
+    png.extend(chunk(b"IDAT", &[0; 4]));
+    png.extend(chunk(b"IEND", &[]));
+    std::fs::write(h.repo.join("backgrounds/06-notes.png"), png).unwrap();
+    sh(&h.repo, &["add", "-A"]);
+    sh(&h.repo, &["commit", "-q", "-m", "notes"]);
+    let commit = sh(&h.repo, &["rev-parse", "HEAD"]);
+    install_into(
+        &entry(&h.repo, &commit),
+        &roots(&h),
+        &h.own,
+        &h.cache,
+        false,
+        false,
+    )
+    .unwrap();
+    let t = h.own.join("harbor-dusk");
+    let kept: Vec<String> = std::fs::read_dir(t.join("wallpapers"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(!kept.iter().any(|f| f.contains("notes")), "{kept:?}");
+    let report = std::fs::read_to_string(t.join(".import/report.txt")).unwrap();
+    assert!(report.contains("backgrounds/06-notes.png"), "{report}");
+}
