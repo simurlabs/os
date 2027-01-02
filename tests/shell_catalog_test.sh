@@ -137,6 +137,9 @@ ok("the Themes room says Community themes under a community theme's name",
    'nameOf: t => (t.display_name || t.name) + (t.community ? " \\u00b7 " + t.community.section : "")' in room)
 ok("the ADR records the page", "shell/launcher/catalog/" in adr and "services/Catalog.qml" in adr)
 
+# Greptile on #520, third review.
+ok("the wear button gives the search field its keys back, so typing still searches",
+   re.search(r"onClicked: \{\s*root\.wear\(\);\s*root\.focusField\(\);\s*\}", view) is not None)
 print("%d passed, %d failed" % (passed, failed))
 sys.exit(1 if failed else 0)
 PY

@@ -427,7 +427,12 @@ FocusScope {
                 text: root.cur && root.cur.installed ? "Wear it" : "Install and wear"
                 primary: true
                 enabled: !root.busy
-                onClicked: root.wear()
+                // The click takes the keys; the search field gets them
+                // back, so typing still searches (Greptile on #520).
+                onClicked: {
+                    root.wear();
+                    root.focusField();
+                }
             }
             // Its progress while it installs.
             Rectangle {

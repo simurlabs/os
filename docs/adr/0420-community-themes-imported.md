@@ -296,7 +296,8 @@ and Shift+Tab go through All, Dark and Light, Ctrl+S changes the sort,
 Esc clears the words then closes, Backspace with no words goes back;
 Ctrl+Tab and Ctrl+1 to Ctrl+4 still move between the menu's tabs (the
 card shares the pages' `pageTabKey`, and the page leaves those keys to
-it before Tab's filter). A page asked while another is read waits for
+it before Tab's filter); a click on the wear button gives the search
+field its keys back, so typing still searches. A page asked while another is read waits for
 it (never overwriting the ask being read, so no answer shows under new
 words); each opening shows the saved cards at once and reads them
 again; the large previews are kept by a theme's own name only
