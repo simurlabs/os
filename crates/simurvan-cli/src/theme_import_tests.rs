@@ -413,7 +413,7 @@ fn a_bad_catalog_never_replaces_the_copy_kept() {
         std::fs::write(server.join("catalog.json"), bad).unwrap();
         let (c, stale) = load_in(&kept, &base, true).unwrap_or_else(|e| panic!("{bad}: {e}"));
         assert!(stale, "{bad}");
-        assert!(c.entries.is_empty());
+        assert_eq!(c.entries.len(), 0, "{bad}");
         assert_eq!(
             std::fs::read_to_string(kept.join("catalog.json")).unwrap(),
             good,
