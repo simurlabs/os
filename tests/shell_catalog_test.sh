@@ -117,7 +117,7 @@ ok("only a fetched preview is kept, so a failed one is asked again",
 # Greptile on #520, second review.
 fetch_fn = re.search(r"function fetch\(offset\) \{(.*?)\n    \}", svc, re.S)
 ok("a search while a page is read waits for it, never overwrites the page being read",
-   fetch_fn is not None and re.match(r"\s*if \(lister\.running\) \{\s*root\.queued = offset;\s*return;\s*\}", fetch_fn.group(1)) is not None
+   fetch_fn is not None and re.match(r"\s*(//[^\n]*\s*if \(offset === 0\)\s*root\.wantMore = false;\s*)?if \(lister\.running\) \{\s*root\.queued = offset;\s*return;\s*\}", fetch_fn.group(1)) is not None
    and re.search(r"if \(root\.queued >= 0\) \{\s*const next = root\.queued;\s*root\.queued = -1;\s*root\.fetch\(next\);", svc) is not None)
 ok("a theme's preview is read by its own name only (constructor, __proto__)",
    "Logic.previewOf(Catalog.previews, root.cur.slug)" in view and "Catalog.previews[" not in view
@@ -140,6 +140,11 @@ ok("the ADR records the page", "shell/launcher/catalog/" in adr and "services/Ca
 # Greptile on #520, third review.
 ok("the wear button gives the search field its keys back, so typing still searches",
    re.search(r"onClicked: \{\s*root\.wear\(\);\s*root\.focusField\(\);\s*\}", view) is not None)
+more_fn = re.search(r"function more\(\) \{(.*?)\n    \}", svc, re.S)
+ok("the next page asked while a page is read is asked once that one is done",
+   more_fn is not None and re.search(r"if \(lister\.running\) \{\s*root\.wantMore = true;\s*return;\s*\}", more_fn.group(1)) is not None
+   and re.search(r"root\.loading = false;.*?if \(root\.wantMore\) \{\s*root\.wantMore = false;\s*root\.more\(\);\s*\}", svc, re.S) is not None
+   and "if (offset === 0)\n            root.wantMore = false;" in svc)
 print("%d passed, %d failed" % (passed, failed))
 sys.exit(1 if failed else 0)
 PY

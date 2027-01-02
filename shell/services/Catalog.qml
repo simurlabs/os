@@ -42,6 +42,10 @@ Singleton {
     // done, so the ask being read is never overwritten and its answer is
     // never shown under new words (Greptile on #520); -1 when none.
     property int queued: -1
+    // The next page, asked while a page is being read: asked once that
+    // one is done, so browsing never stops at the last card (Greptile on
+    // #520).
+    property bool wantMore: false
 
     // One install at a time: its name, its job (installing, wearing,
     // done, failed), its share of the download, the theme's name once
@@ -69,6 +73,9 @@ Singleton {
             root.fetch(0);
     }
     function fetch(offset) {
+        // A new first page: a next page asked for the old one is not.
+        if (offset === 0)
+            root.wantMore = false;
         if (lister.running) {
             root.queued = offset;
             return;
@@ -82,8 +89,13 @@ Singleton {
     }
     // Two rows from the end: the next page.
     function more() {
-        if (!lister.running && root.entries.length < root.total)
-            root.fetch(root.entries.length);
+        if (root.entries.length >= root.total)
+            return;
+        if (lister.running) {
+            root.wantMore = true;
+            return;
+        }
+        root.fetch(root.entries.length);
     }
 
     function preview(slug) {
@@ -168,6 +180,10 @@ Singleton {
             root.loading = false;
             if (code !== 0 && root.entries.length === 0)
                 root.unreachable = true;
+            if (root.wantMore) {
+                root.wantMore = false;
+                root.more();
+            }
         }
     }
 
