@@ -68,6 +68,29 @@ function merged(have, pg, offset) {
     return base;
 }
 
+// The large preview kept for a theme, read by its own name only: "" when
+// there is none, so a name such as "constructor" or "__proto__" never
+// reads an object's prototype (Greptile on #520).
+function previewOf(map, slug) {
+    if (!map || typeof slug !== "string" || !Object.prototype.hasOwnProperty.call(map, slug))
+        return "";
+    const p = map[slug];
+    return typeof p === "string" ? p : "";
+}
+
+// The previews with one more: a new map with no prototype, the old one
+// untouched; only a fetched path (one that starts with "/") is kept, so a
+// failed one is asked again.
+function withPreview(map, slug, path) {
+    const m = Object.create(null);
+    if (map)
+        for (const k of Object.keys(map))
+            m[k] = map[k];
+    if (typeof slug === "string" && typeof path === "string" && path.startsWith("/"))
+        m[slug] = path;
+    return m;
+}
+
 // What Enter runs for a card: a theme installed already is worn as it
 // is (`theme set <name>`), never fetched again, so it wears offline and
 // after one's own edits; any other is installed first, with its progress

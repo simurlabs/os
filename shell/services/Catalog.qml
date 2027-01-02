@@ -32,10 +32,16 @@ Singleton {
 
     // The chosen card's large preview (1200 px), by its name: only what
     // was fetched, so one that failed is asked again when chosen again.
-    property var previews: ({})
+    // Read and written through Logic.previewOf and Logic.withPreview, by
+    // a theme's own name only (Greptile on #520).
+    property var previews: Logic.withPreview(null, "", "")
     // The card whose preview was asked last: fetched once the one being
     // fetched is done, so moving on mid-download never loses it.
     property string wantPreview: ""
+    // A page asked while another is being read: asked once that one is
+    // done, so the ask being read is never overwritten and its answer is
+    // never shown under new words (Greptile on #520); -1 when none.
+    property int queued: -1
 
     // One install at a time: its name, its job (installing, wearing,
     // done, failed), its share of the download, the theme's name once
@@ -55,11 +61,18 @@ Singleton {
         root.sort = s;
         settle.restart();
     }
+    // Each time the page opens: the saved cards show at once and are read
+    // again, so a catalog reached since, or a theme installed elsewhere,
+    // shows (Greptile on #520).
     function open() {
-        if (!root.loaded && !lister.running && !settle.running)
+        if (!settle.running)
             root.fetch(0);
     }
     function fetch(offset) {
+        if (lister.running) {
+            root.queued = offset;
+            return;
+        }
         lister.offset = offset;
         lister.phase = "offline";
         lister.want = [root.query, root.mode, root.sort].join("\u0001");
@@ -75,7 +88,7 @@ Singleton {
 
     function preview(slug) {
         root.wantPreview = slug || "";
-        if (!slug || root.previews[slug] !== undefined || previewer.running)
+        if (!slug || Logic.previewOf(root.previews, slug) !== "" || previewer.running)
             return;
         previewer.slug = slug;
         previewer.command = ["simurvan", "theme", "catalog", "--preview", slug];
@@ -133,15 +146,23 @@ Singleton {
             }
         }
         onExited: (code, status) => {
-            if (lister.want !== [root.query, root.mode, root.sort].join("\u0001")) {
-                root.fetch(0);
-                return;
-            }
-            if (lister.phase === "offline") {
+            const current = lister.want === [root.query, root.mode, root.sort].join("\u0001");
+            if (current && lister.phase === "offline") {
                 // Then the network, for this page and its previews.
                 lister.phase = "online";
                 lister.command = Logic.args(root.query, root.mode, root.sort, lister.offset, false);
                 lister.running = true;
+                return;
+            }
+            // The page asked meanwhile, now.
+            if (root.queued >= 0) {
+                const next = root.queued;
+                root.queued = -1;
+                root.fetch(next);
+                return;
+            }
+            if (!current) {
+                root.fetch(0);
                 return;
             }
             root.loading = false;
@@ -155,12 +176,7 @@ Singleton {
         property string slug: ""
         stdout: StdioCollector {
             onStreamFinished: {
-                const p = text.trim();
-                if (p.startsWith("/")) {
-                    const m = Object.assign({}, root.previews);
-                    m[previewer.slug] = p;
-                    root.previews = m;
-                }
+                root.previews = Logic.withPreview(root.previews, previewer.slug, text.trim());
             }
         }
         // The card chosen meanwhile, now.

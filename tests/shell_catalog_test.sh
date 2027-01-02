@@ -95,7 +95,7 @@ ok("no numeric radius (ADR 0185)", not re.search(r"radius:\s*[0-9]", view))
 ok("the service reads the backend, offline first then online with previews",
    'Logic.args(root.query, root.mode, root.sort, offset, true)' in svc
    and 'Logic.args(root.query, root.mode, root.sort, lister.offset, false)' in svc)
-ok("a stale answer (the ask changed meanwhile) is dropped", svc.count('lister.want !== [root.query, root.mode, root.sort].join("\\u0001")') == 2)
+ok("a stale answer (the ask changed meanwhile) is dropped", 'lister.want !== [root.query, root.mode, root.sort].join("\\u0001")' in svc)
 ok("install with --progress, then wear with theme set",
    '["simurvan", "theme", "install", slug, "--progress"]' in logic and '["simurvan", "theme", "set", name]' in svc
    and "Logic.wearCommand(slug, installed)" in svc
@@ -113,7 +113,22 @@ ok("a preview asked mid-download is fetched after it",
    and "Qt.callLater(() => root.preview(root.wantPreview))" in svc)
 ok("only a fetched preview is kept, so a failed one is asked again",
    'm[previewer.slug] = p.startsWith("/") ? p : ""' not in svc
-   and re.search(r'if \(p\.startsWith\("/"\)\) \{\s*const m = Object\.assign\(\{\}, root\.previews\);\s*m\[previewer\.slug\] = p;', svc) is not None)
+   and "root.previews = Logic.withPreview(root.previews, previewer.slug, text.trim());" in svc)
+# Greptile on #520, second review.
+fetch_fn = re.search(r"function fetch\(offset\) \{(.*?)\n    \}", svc, re.S)
+ok("a search while a page is read waits for it, never overwrites the page being read",
+   fetch_fn is not None and re.match(r"\s*if \(lister\.running\) \{\s*root\.queued = offset;\s*return;\s*\}", fetch_fn.group(1)) is not None
+   and re.search(r"if \(root\.queued >= 0\) \{\s*const next = root\.queued;\s*root\.queued = -1;\s*root\.fetch\(next\);", svc) is not None)
+ok("a theme's preview is read by its own name only (constructor, __proto__)",
+   "Logic.previewOf(Catalog.previews, root.cur.slug)" in view and "Catalog.previews[" not in view
+   and 'Logic.previewOf(root.previews, slug) !== ""' in svc and "root.previews[" not in svc)
+ok("opening the page again shows the saved cards and reads them again",
+   re.search(r"function open\(\) \{\s*if \(!settle\.running\)\s*root\.fetch\(0\);\s*\}", svc) is not None)
+ctrl_guard = "if ((event.modifiers & Qt.ControlModifier) && (k === Qt.Key_Tab || k === Qt.Key_Backtab || (k >= Qt.Key_1 && k <= Qt.Key_9)))"
+ok("Ctrl+Tab and Ctrl+1 to Ctrl+4 reach the menu's tabs from More themes",
+   ctrl_guard in view and view.index(ctrl_guard) < view.index("else if (k === Qt.Key_Tab || k === Qt.Key_Backtab) {")
+   and la.count("win.pageTabKey(event)") == 2 and "function pageTabKey(event) {" in la
+   and re.search(r"id: catalogCard.*?Keys\.onPressed: event => win\.pageTabKey\(event\)", la, re.S) is not None)
 ok("the large preview gives way to the details on a short screen",
    "side.height - details.height - details.anchors.topMargin" in view and "id: details" in view)
 
@@ -136,7 +151,7 @@ let src = "";
 try { src = fs.readFileSync(process.argv[2], "utf8"); } catch (e) { ok("CatalogLogic.js is there", false); }
 const ctx = {};
 vm.createContext(ctx);
-try { vm.runInContext(src.replace(/^\.pragma library\s*$/m, "") + "\nthis.L = { PAGE, modes, sorts, nextMode, nextSort, labelOf, args, page, merged, wearCommand, progressOf, installedName, sizeText, badgeText, strip, columns, move, wantsMore, stateText };", ctx); }
+try { vm.runInContext(src.replace(/^\.pragma library\s*$/m, "") + "\nthis.L = { PAGE, modes, sorts, nextMode, nextSort, labelOf, args, page, merged, wearCommand, progressOf, installedName, sizeText, badgeText, strip, columns, move, wantsMore, stateText, previewOf, withPreview };", ctx); }
 catch (e) { ok("CatalogLogic.js loads: " + e, false); }
 const L = ctx.L;
 if (L) {
@@ -167,6 +182,14 @@ if (L) {
     ok("the grid moves in two directions and stays in it", L.move(5, 10, 4, "up") === 1 && L.move(1, 10, 4, "up") === 1 && L.move(7, 10, 4, "down") === 9 && L.move(0, 10, 4, "left") === 0 && L.move(9, 10, 4, "right") === 9 && L.move(0, 0, 4, "down") === 0);
     ok("page keys move three rows", L.move(0, 40, 4, "pagedown") === 12 && L.move(13, 40, 4, "pageup") === 1);
     ok("the next page is asked within two rows of the end", L.wantsMore(52, 60, 200, 4) && !L.wantsMore(10, 60, 200, 4) && !L.wantsMore(59, 60, 60, 4));
+    const none = {};
+    const m1 = L.withPreview(none, "constructor", "/c.png");
+    const m2 = L.withPreview(m1, "__proto__", "/p.png");
+    ok("a preview is read by the theme's own name only (Greptile on #520)",
+       L.previewOf({}, "constructor") === "" && L.previewOf({}, "__proto__") === "" && L.previewOf({}, "toString") === ""
+       && L.previewOf(m2, "constructor") === "/c.png" && L.previewOf(m2, "__proto__") === "/p.png"
+       && L.previewOf(m2, "toString") === "" && Object.keys(none).length === 0 && L.previewOf(null, "a") === "");
+    ok("only a fetched path is kept as a preview", L.previewOf(L.withPreview({}, "a", "error: no"), "a") === "" && L.previewOf(L.withPreview({}, "a", ""), "a") === "");
     ok("the foot says the install", L.stateText("installing", 0.5, "") === "Installing 50%" && L.stateText("installing", -1, "") === "Installing" && L.stateText("done", 1, "nord") === "Worn: nord, in Themes under Community themes" && L.stateText("", 0, "") === "");
 }
 console.log(passed + " passed, " + fails + " failed");

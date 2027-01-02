@@ -234,6 +234,31 @@ PanelWindow {
         if (win.open && !Ui.menuAlone && Ui.menuPage === "" && field.text === "" && win.tab === "settings")
             Ui.menuPage = "settings";
     }
+    // On a page (inside the card, or More themes in its own card):
+    // Ctrl+1 to Ctrl+4 and Ctrl+Tab still move between the tabs (ADR
+    // 0255, 0342; Greptile on #520).
+    function pageTabKey(event) {
+        Ui.key(event);
+        if (Ui.menuPage === "")
+            return;
+        const ctrl = event.modifiers & Qt.ControlModifier;
+        const tab = event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab;
+        const back = event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier);
+        // A picker takes Tab through PickerKeys (ADR 0342).
+        if (Ui.menuAlone)
+            return;
+        if (ctrl && win.digitTab(event.key)) {
+            win.goZone("search");
+            event.accepted = true;
+            return;
+        }
+        if (!ctrl || !tab)
+            return;
+        Ui.menuPage = "";
+        win.stepTab(back ? -1 : 1);
+        win.goZone("search");
+        event.accepted = true;
+    }
     function stepTab(step) {
         const n = Menu.tabs.length;
         const at = Menu.tabs.findIndex(t => t.id === win.tab);
@@ -579,6 +604,7 @@ PanelWindow {
         MouseArea {
             anchors.fill: parent
         }
+        Keys.onPressed: event => win.pageTabKey(event)
         Loader {
             id: catalogView
             anchors.fill: parent
@@ -682,30 +708,7 @@ PanelWindow {
             clip: true
             // On a page inside the card: Ctrl+Tab and Ctrl+Shift+Tab still
             // move between the tabs (ADR 0255).
-            Keys.onPressed: event => {
-                Ui.key(event);
-                if (Ui.menuPage === "")
-                    return;
-                const ctrl = event.modifiers & Qt.ControlModifier;
-                const tab = event.key === Qt.Key_Tab || event.key === Qt.Key_Backtab;
-                const back = event.key === Qt.Key_Backtab || (event.modifiers & Qt.ShiftModifier);
-                // A picker takes Tab through PickerKeys (ADR 0342).
-                if (Ui.menuAlone)
-                    return;
-                // A page inside the card: Ctrl+1 to Ctrl+4 and Ctrl+Tab
-                // still move between the tabs (ADR 0255, 0342).
-                if (ctrl && win.digitTab(event.key)) {
-                    win.goZone("search");
-                    event.accepted = true;
-                    return;
-                }
-                if (!ctrl || !tab)
-                    return;
-                Ui.menuPage = "";
-                win.stepTab(back ? -1 : 1);
-                win.goZone("search");
-                event.accepted = true;
-            }
+            Keys.onPressed: event => win.pageTabKey(event)
 
             // Appearance, Keyboard, Default apps and Install, inside the
             // card (ADR 0195, 0227, 0259, 0234). Each built only while it is open.

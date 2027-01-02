@@ -64,8 +64,13 @@ FocusScope {
         Catalog.preview(root.cur.slug)
 
     Keys.onPressed: event => {
-        Ui.key(event);
         const k = event.key;
+        // Ctrl+Tab and Ctrl+1 to Ctrl+4 are the menu's tabs: left to the
+        // card (Launcher.qml pageTabKey), before Tab's filter (Greptile
+        // on #520).
+        if ((event.modifiers & Qt.ControlModifier) && (k === Qt.Key_Tab || k === Qt.Key_Backtab || (k >= Qt.Key_1 && k <= Qt.Key_9)))
+            return;
+        Ui.key(event);
         const n = Catalog.entries.length;
         const fwd = (k === Qt.Key_Right) !== Ui.rightToLeft;
         let to = -1;
@@ -328,7 +333,7 @@ FocusScope {
             clip: true
             Image {
                 anchors.fill: parent
-                readonly property string large: root.cur ? (Catalog.previews[root.cur.slug] || "") : ""
+                readonly property string large: root.cur ? Logic.previewOf(Catalog.previews, root.cur.slug) : ""
                 source: large !== "" ? "file://" + large : (root.cur && root.cur.thumb ? "file://" + root.cur.thumb : "")
                 sourceSize.width: 1200
                 fillMode: Image.PreserveAspectCrop
