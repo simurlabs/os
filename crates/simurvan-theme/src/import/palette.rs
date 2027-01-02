@@ -140,7 +140,10 @@ fn colours_into(
     at: &str,
 ) {
     let mut short: BTreeMap<String, Rgb> = BTreeMap::new();
+    // References by the key's own form: a canonical key's before a short
+    // alias's, so canonical over short holds for references too.
     let mut refs: Vec<(String, String)> = Vec::new();
+    let mut short_refs: Vec<(String, String)> = Vec::new();
     for (k, v) in table {
         let Some(name) = canonical(k) else {
             continue;
@@ -156,22 +159,38 @@ fn colours_into(
             Some(c) => {
                 short.insert(name, c);
             }
-            None if canonical(text.trim()).is_some() => refs.push((name, text.trim().to_owned())),
+            None if canonical(text.trim()).is_some() => {
+                let r = (name.clone(), text.trim().to_owned());
+                if name == *k {
+                    refs.push(r);
+                } else {
+                    short_refs.push(r);
+                }
+            }
             None => unread.push(format!("{at}{k}: `{text}` is not a colour")),
         }
     }
-    for (name, c) in short {
-        keys.entry(name).or_insert(c);
-    }
-    for (name, target) in refs {
-        let target = canonical(&target).unwrap_or(target);
-        match keys.get(&target).copied() {
-            Some(c) => {
-                keys.entry(name).or_insert(c);
+    // Canonical colours, then canonical references (read against the
+    // canonical colours, else the short ones), then short colours, then
+    // short references.
+    let mut resolve = |refs: Vec<(String, String)>,
+                       keys: &mut BTreeMap<String, Rgb>,
+                       short: &BTreeMap<String, Rgb>| {
+        for (name, target) in refs {
+            let target = canonical(&target).unwrap_or(target);
+            match keys.get(&target).or_else(|| short.get(&target)).copied() {
+                Some(c) => {
+                    keys.entry(name).or_insert(c);
+                }
+                None => unread.push(format!("{at}{name}: names `{target}`, which has no colour")),
             }
-            None => unread.push(format!("{at}{name}: names `{target}`, which has no colour")),
         }
+    };
+    resolve(refs, keys, &short);
+    for (name, c) in &short {
+        keys.entry(name.clone()).or_insert(*c);
     }
+    resolve(short_refs, keys, &short);
 }
 
 /// The mode a palette is in when nothing says: light when its background
@@ -581,5 +600,23 @@ mod tests {
         assert_eq!(p.get("color8"), Some(rgb("#543A6E")));
         assert!(s.sections.is_empty());
         assert!(!p.keys.contains_key("program"));
+    }
+
+    /// A canonical key naming another colour still wins over its short
+    /// alias (review on #516).
+    #[test]
+    fn a_canonical_reference_wins_over_a_short_colour() {
+        let s = read(
+            "colors.toml",
+            "bg = \"#000000\"\nbackground = \"red\"\nred = \"#112233\"\nforeground = \"#eeeeee\"\nfg = \"#111111\"\n",
+            false,
+        );
+        let Ok(s) = s else {
+            panic!("{s:?}");
+        };
+        let p = &s.palettes[0];
+        assert_eq!(p.get("background"), Some(rgb("#112233")));
+        assert_eq!(p.get("foreground"), Some(rgb("#EEEEEE")));
+        assert!(s.unread.is_empty(), "{:?}", s.unread);
     }
 }
