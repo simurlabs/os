@@ -18,7 +18,9 @@ pub mod plan;
 pub mod source;
 
 use crate::{Theme, Variant};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::path::Path;
 
 /// The folder inside an imported theme that says it was imported: its
 /// origin (the catalog entry and the commit), the original palette file and
@@ -28,6 +30,66 @@ pub const ORIGIN_DIR: &str = ".import";
 pub const ORIGIN_FILE: &str = "origin.toml";
 /// The report in [`ORIGIN_DIR`].
 pub const REPORT_FILE: &str = "report.txt";
+
+/// Where an imported theme came from: `.import/origin.toml` in its folder.
+/// It is what makes a theme of one's own an imported one (listed in its
+/// own section, updated by `theme update`), and what proves it unchanged:
+/// the SHA-256 of every file the import wrote.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Origin {
+    /// Its name in the catalog.
+    pub slug: String,
+    /// `https://github.com/<owner>/<repo>`.
+    pub repo: String,
+    /// The commit it was installed from.
+    pub commit: String,
+    pub title: Option<String>,
+    pub author: Option<String>,
+    pub author_url: Option<String>,
+    /// As the repository states it; `None` when it states none.
+    pub license: Option<String>,
+    /// The palette file it was read from.
+    pub palette: String,
+    /// Each file the import wrote, relative, with its SHA-256.
+    pub files: BTreeMap<String, String>,
+}
+
+impl Origin {
+    /// The origin file's text.
+    ///
+    /// # Errors
+    /// It cannot be written as TOML (never, for what the import holds).
+    pub fn to_toml(&self) -> Result<String, String> {
+        toml::to_string(self).map_err(|e| e.to_string())
+    }
+
+    /// An origin file's text, read.
+    ///
+    /// # Errors
+    /// It is not an origin file.
+    pub fn from_toml(text: &str) -> Result<Self, String> {
+        let o: Self = toml::from_str(text).map_err(|e| e.message().to_owned())?;
+        // The repository is kept for credit only; `theme update` fetches
+        // from the catalog's entry, never from this file.
+        if !catalog::commit_ok(&o.commit) || !catalog::slug_ok(&o.slug) {
+            return Err("not a commit and name the import writes".into());
+        }
+        Ok(o)
+    }
+}
+
+/// The origin of the theme in `folder`, when it was imported: its
+/// `.import/origin.toml`, a regular file that reads. A folder without one
+/// is a theme of one's own, never replaced by `theme update`.
+pub fn origin_of(folder: &Path) -> Option<Origin> {
+    let file = folder.join(ORIGIN_DIR).join(ORIGIN_FILE);
+    let meta = std::fs::symlink_metadata(&file).ok()?;
+    if !meta.is_file() || meta.len() > 256 * 1024 {
+        return None;
+    }
+    Origin::from_toml(&std::fs::read_to_string(&file).ok()?).ok()
+}
 
 /// Why a theme cannot be imported.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

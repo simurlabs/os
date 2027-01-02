@@ -1148,18 +1148,29 @@ impl Roots {
     /// Every theme's name, each once, in the room's order: the built-in
     /// themes ([`ROOM_ORDER`]), then the installed ones, then one's own
     /// (one's own of a shipped theme's name is worn in that theme's place,
-    /// ADR 0354).
+    /// ADR 0354), then the imported ones, last, in their own section
+    /// (ADR 0420): Simurvan's own themes always come first.
     pub fn names(&self) -> Vec<String> {
         let mut names: Vec<String> = ROOM_ORDER.iter().map(|n| (*n).to_owned()).collect();
         names.extend(self.installed());
         if let Some(own) = &self.own {
-            for n in own_names_in(own) {
+            let (imported, mine): (Vec<String>, Vec<String>) = own_names_in(own)
+                .into_iter()
+                .partition(|n| import::origin_of(&own.join(n)).is_some());
+            for n in mine.into_iter().chain(imported) {
                 if !names.contains(&n) {
                     names.push(n);
                 }
             }
         }
         names
+    }
+
+    /// Whether `name` is an imported theme ([`import::origin_of`]).
+    pub fn is_imported(&self, name: &str) -> bool {
+        self.own
+            .as_ref()
+            .is_some_and(|d| own_name_ok(name) && import::origin_of(&d.join(name)).is_some())
     }
 
     /// Whether `name` is a theme the system ships: built in, or installed.

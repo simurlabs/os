@@ -1,0 +1,36 @@
+name: Theme catalog contract
+
+# The community theme catalog (ADR 0420) belongs to others and can change.
+# Weekly, never on a pull request and never blocking one: holds the live
+# catalog and a few sample themes to the shape Simurvan's import reads and
+# keeps one issue, "Theme catalog contract drifted", open while it does not.
+# Installed themes never depend on the catalog; this only warns that new
+# installs may refuse.
+on:
+  schedule:
+    - cron: "41 5 * * 2"
+  workflow_dispatch:
+
+concurrency:
+  group: theme-catalog-contract
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+# Every checkout leaves no token in .git/config (persist-credentials:
+# false): no job here pushes with git (audit SH-7).
+
+jobs:
+  contract:
+    name: The catalog has the shape the import reads
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 tests/ci/theme-catalog-contract.py --issue
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

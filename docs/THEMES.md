@@ -304,8 +304,21 @@ lightness, and one that cannot be lifted is grown instead
 and their films are kept byte for byte; PNG, WebP, GIF and SVG stills,
 code, shaders, other apps' files, icons, cursors, fonts and sounds are
 left out, each said in the theme's report (`.import/report.txt` in its
-folder). Installing them (`simurvan theme install <name>`) and the
-"More themes" catalog in the menu come with the next changes.
+folder).
+
+- `simurvan theme catalog --query forest --mode dark` lists them (JSON:
+  each with its author, licence, repository, readability badge and
+  download size); the catalog is fetched only when you ask, at most once
+  an hour, and kept for when you are offline.
+- `simurvan theme install <name>` (`--dry-run` to see first) installs one
+  into your own themes, converted; it is in the Themes room at once, last,
+  under "Community themes". A folder of your own of that name is never
+  replaced; a shipped theme's name gets `-imported` after it.
+- `simurvan theme update` moves each to the commit the catalog lists now;
+  one you changed, or one no longer listed, is kept as it is. Once
+  installed, a theme needs nothing from the catalog again.
+
+The "More themes" catalog in the menu comes with the next change.
 
 ## theme.json (ADR 0354)
 

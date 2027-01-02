@@ -141,13 +141,17 @@ A new module of the theme crate, pure (no network, no writes):
 ### 2. Install and update (`simurvan theme install <slug>`, `theme update`)
 
 Plugs into the install that exists (`crates/simurvan-cli/src/theme_manifest.rs`):
-a bare word (no `/`, no `:`) is a catalog slug; a folder or git URL
+a bare word (no `/`, no `:`, not starting with `.`) is a catalog slug; a folder or git URL
 installs as before. The theme is fetched from the author's own
 repository, never from the registry, at the commit the registry checked:
 `git fetch --depth 1 --filter=blob:none <repo> <commit>` (git verifies
 every object against its id, so the commit is the pinned one or nothing),
-the tree is read with `git ls-tree -r -l` and given to `import::plan`,
-then each taken blob is read with `git cat-file` under its size cap. No
+the tree is read with `git ls-tree -r` (no sizes: git would fetch every
+blob to give them), the files a plan may take by their paths alone are
+fetched and no other, in one pack held to 512 MiB on disk (a file size
+limit stops git beyond it), and `import::plan` then decides with their
+real sizes; each taken blob is read with `git cat-file` under its size
+cap, nothing fetched by it. No
 checkout: no link or hook is ever made on disk. The converted theme is
 written by `theme_manifest::place` (staging folder, one rename): a normal
 folder of one's own, `~/.config/simurvan/themes/<name>/`, with its
@@ -164,13 +168,27 @@ section.
   is refused; `theme update` replaces only an imported theme whose every
   file still has the sum it was written with (one the person changed is
   left, and said), moves it to the commit the catalog lists now, and
-  leaves a theme no longer listed as it is, said "no longer listed".
+  leaves a theme no longer listed as it is, said "no longer listed". One
+  the person renamed is theirs: kept as it is and said, and no second is
+  installed beside it under its old name.
 - An imported theme never takes a shipped theme's name (`-imported` is
   added: `sunset-imported`), so it never wears over one of Simurvan's;
   nor a name its other mode was just given, so two modes never share a
   folder.
 - `--dry-run` for both prints what would be fetched, written and left out,
-  and writes nothing. Each file is written atomically (`write_atomic`).
+  and writes nothing in one's themes. Each theme is staged beside them
+  (every file new, 0644, never through a link) and published by one
+  rename; an unchanged imported theme is exchanged with the new in one
+  step (ADR 0423). `--dry-run` with a folder or git address is refused
+  (nothing is done), never a real install. `--progress` says `progress <done> <total>` on
+  stderr, for the menu: steps of the whole install out of 1000, the
+  download (read from `git fetch --progress`) the first 900 and writing
+  the files, the palette counted, the rest; it starts at 0 before anything
+  is fetched, never goes back and ends at 1000 once published (review on
+  #517).
+- A theme of one's own kept as a single `<name>.toml` is never hidden by
+  an import of that name (a folder would be read first): the install is
+  refused, as for a folder of one's own (review on #517).
 
 ### 3. The catalog in the menu ("More themes")
 
@@ -204,8 +222,11 @@ changes.
 Only on a person's action: opening "More themes", `theme install`,
 `theme update`. Nothing in the background. `catalog.json` and the
 previews are kept in `~/.cache/simurvan/theme-catalog/`, asked again with
-`If-None-Match`/`If-Modified-Since` at most once an hour; previews once
-ever (their address holds the commit). At most four downloads at a time,
+its `ETag` (`If-None-Match`) at most once an hour; previews once
+ever (their address holds the commit, and only its plain parts make
+its path, always inside the cache). A reply that is not a readable
+catalog never replaces the copy kept, nor its `ETag`, and is asked again
+next time. At most four downloads at a time,
 with a User-Agent naming Simurvan, its version and its project address.
 On any failure the copy on disk is used; with none, the menu says it
 cannot reach the catalog. `SIMURVAN_THEME_CATALOG_URL` stands in for the
