@@ -41,7 +41,7 @@ pub const BASE_KERNEL: [&str; 5] = [
 
 /// The rest of what is installed besides `installer/packages/base.txt`,
 /// after [`BASE_KERNEL`] and the CPU's microcode ([`base_packages`]).
-pub const BASE_TOOLS: [&str; 30] = [
+pub const BASE_TOOLS: [&str; 31] = [
     "btrfs-progs",
     "dosfstools",
     "cryptsetup",
@@ -82,6 +82,11 @@ pub const BASE_TOOLS: [&str; 30] = [
     // without them the wallpaper shows the theme's still.
     "qt6-multimedia",
     "qt6-multimedia-ffmpeg",
+    // A theme's WebP pictures in the wallpaper and the wallpaper changer
+    // (ADR 0421): Qt reads PNG and JPEG itself, WebP through this plugin.
+    // Here, not in base.txt, until the aarch64 lock carries it; without it
+    // a WebP picture is not drawn (the lock screen still has it).
+    "qt6-imageformats",
     // The terminal (ADR 0220): Tab completion for commands' options, and
     // which package has a program not installed (pkgfile; its list is
     // refreshed daily by pkgfile-update.timer). Here, not in base.txt,

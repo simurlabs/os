@@ -14,6 +14,9 @@ versioning: [SemVer](https://semver.org).
 ### Fixed (a theme update swaps the theme in one step; ADR 0423)
 - Updating a community theme no longer makes it vanish from the Themes room for a moment: the new copy takes the old one's place in one step, a change you save during the update is kept, and two installs never write at the same time.
 
+### Added (PNG and WebP pictures in themes; ADR 0421)
+- A theme's pictures can now be PNG or WebP as well as JPEG: they show on the desktop, under the lock screen and in the wallpaper changer, and community themes made with PNG or WebP art now bring their pictures instead of only their colours. An animated picture or one far larger than any screen is not used, and `simurvan theme check` says why; JPEG pictures work exactly as before. A moving or oversized PNG or WebP named as a theme's background is left unused too, and no longer stops the theme from installing; a wide picture (up to 16384 pixels a side) shows under the lock screen as it does on the desktop.
+
 ### Added (install community themes; ADR 0420)
 - `simurvan theme install <name>` installs a theme from the public theme registry: it is fetched from its author's own repository at the version the registry checked, only its colours, JPEG pictures, films, preview and licence are kept, and it becomes a normal theme of your own, listed last in the Themes room under "Community themes" with its author and licence. `simurvan theme update` keeps them current without ever replacing one you changed; `simurvan theme catalog` lists the registry for the menu. Only the files a theme keeps are downloaded, a bad reply from the catalog never replaces the copy kept, a theme you renamed is left as it is by an update, and `--dry-run` with a folder is refused instead of installing. A theme of your own kept as one `.toml` file is never hidden by a community theme of the same name, and the menu's progress follows the download from the start and reaches the end.
 

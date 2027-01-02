@@ -283,7 +283,7 @@ fn entry_json(e: &Entry, installed: Option<&String>, c: Option<&Contrast>) -> Va
         "stars": e.stars,
         "added": e.added,
         "pictures": e.pictures,
-        "jpeg_pictures": e.jpeg_pictures,
+        "still_pictures": e.still_pictures,
         "has_film": e.has_film,
         "megabytes": (e.bytes.div_ceil(1024 * 1024)),
         "thumb_url": e.thumb,
@@ -837,6 +837,14 @@ fn prepare(
     })
 }
 
+/// The first bytes of a picture as the installed theme's reader checks
+/// them (`still::check_file` reads `still::HEAD`), so a picture kept here
+/// is one the theme then lists (review on #518).
+fn still_head(bytes: &[u8]) -> &[u8] {
+    let head = usize::try_from(simurvan_theme::still::HEAD).unwrap_or(usize::MAX);
+    bytes.get(..head).unwrap_or(bytes)
+}
+
 /// Stages every mode's theme of `e` in `stage` (one folder per name) and
 /// returns the names.
 fn stage_all(
@@ -866,7 +874,21 @@ fn stage_all(
             simurvan_theme::THEME_FILE.to_owned(),
             sha256(a.theme_toml.as_bytes()),
         );
+        // What is found, once fetched, to be no still within its caps (a
+        // moving or oversized PNG or WebP, ADR 0421) is left out with its
+        // films, and said in the report as the plan's other refusals are.
+        let mut plan = p.plan.clone();
+        let mut refused_stems: Vec<String> = Vec::new();
         for t in p.plan.takes.get(&a.mode).into_iter().flatten() {
+            if film_stem(&t.dst).is_some_and(|stem| refused_stems.iter().any(|s| s == stem)) {
+                drop_take(
+                    &mut plan,
+                    a.mode,
+                    t,
+                    "the film of a picture left out".to_owned(),
+                );
+                continue;
+            }
             let bytes = if let Some(b) = cache.get(&t.src) {
                 b.clone()
             } else {
@@ -880,6 +902,16 @@ fn stage_all(
                 cache.insert(t.src.clone(), bytes.clone());
                 bytes
             };
+            if let Some(file) = t.dst.strip_prefix("wallpapers/")
+                && let Some((_, ending)) = simurvan_theme::still::split(file)
+                && let Err(why) = simurvan_theme::still::check(ending, still_head(&bytes))
+            {
+                if let Some((_, stem)) = simurvan_theme::safe::picture_file(file) {
+                    refused_stems.push(stem.to_owned());
+                }
+                drop_take(&mut plan, a.mode, t, why.to_string());
+                continue;
+            }
             put(&folder, &t.dst, &bytes)?;
             files.insert(t.dst.clone(), sha256(&bytes));
         }
@@ -911,13 +943,30 @@ fn stage_all(
         put(
             &folder,
             &format!("{ORIGIN_DIR}/{REPORT_FILE}"),
-            import::report(c, &p.plan).as_bytes(),
+            import::report(c, &plan).as_bytes(),
         )?;
         // Read as the theme it now is, before anything is published.
         simurvan_theme::Theme::from_folder(&folder).map_err(|e| e.to_string())?;
         names.push(a.name.clone());
     }
     Ok(names)
+}
+
+/// The picture stem of `backgrounds/<intros|loops>/<stem>.<ending>`, a
+/// picture's film.
+fn film_stem(dst: &str) -> Option<&str> {
+    let rest = dst.strip_prefix("backgrounds/")?;
+    let (kind, file) = rest.split_once('/')?;
+    let (stem, _) = file.rsplit_once('.')?;
+    matches!(kind, "intros" | "loops").then_some(stem)
+}
+
+/// Takes `t` out of `plan`'s `mode` and says it left out, with `why`.
+fn drop_take(plan: &mut plan::Plan, mode: Variant, t: &plan::Take, why: String) {
+    if let Some(list) = plan.takes.get_mut(&mode) {
+        list.retain(|x| x.dst != t.dst);
+    }
+    plan.left_out.push((t.src.clone(), why));
 }
 
 /// Whether the imported theme in `folder` is as the import wrote it: every

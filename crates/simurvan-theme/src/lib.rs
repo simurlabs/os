@@ -28,6 +28,7 @@ pub mod render;
 pub mod safe;
 pub mod seed;
 pub mod spec;
+pub mod still;
 
 use render::Target;
 
@@ -300,8 +301,8 @@ pub struct Theme {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     /// A picture named in the theme's file (ADR 0231, 0252): a plain
-    /// `.jpg` name beside the file, else among the pictures Simurvan
-    /// installs. Used when the theme's folder has no `wallpapers/`.
+    /// `.jpg`, `.png` or `.webp` name (ADR 0421) beside the file, else
+    /// among the pictures Simurvan installs. Used when the theme's folder has no `wallpapers/`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wallpaper: Option<String>,
     pub colors: Colors,
@@ -389,7 +390,7 @@ impl TryFrom<RawTheme> for Theme {
             && !safe::wallpaper_key_ok(w)
         {
             return Err(format!(
-                "wallpaper `{}` must be a plain .jpg file name, beside the theme's file or a built-in theme's picture (such as valley.jpg)",
+                "wallpaper `{}` must be a plain .jpg, .png or .webp file name, beside the theme's file or a built-in theme's picture (such as valley.jpg)",
                 w.escape_debug()
             ));
         }
@@ -1334,7 +1335,9 @@ pub fn read_overrides(folder: &Path) -> Result<Vec<(Target, String)>, ThemeError
 }
 
 /// The pictures of a theme folder's `wallpapers/` as full paths, in their
-/// order (ADR 0283): `<n>-<stem>.jpg`, regular files.
+/// order (ADR 0283): `<n>-<stem>.jpg`, `.png` or `.webp` (ADR 0421),
+/// regular files; a PNG or WebP only when it is a still within its caps
+/// ([`still::check_file`]).
 ///
 /// # Errors
 /// A file there that is not one.
@@ -1351,7 +1354,9 @@ pub fn read_pictures(folder: &Path) -> Result<Vec<String>, ThemeError> {
         let p = e.path();
         let file = e.file_name().to_string_lossy().into_owned();
         let regular = std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file());
-        if let Some((n, _)) = safe::picture_file(&file).filter(|_| regular) {
+        if let Some((n, _)) =
+            safe::picture_file(&file).filter(|_| regular && still::check_file(&p).is_ok())
+        {
             found.push((n, file, p.display().to_string()));
         }
     }
@@ -1361,7 +1366,8 @@ pub fn read_pictures(folder: &Path) -> Result<Vec<String>, ThemeError> {
 
 /// What a theme folder holds that the theme does not use (ADR 0398), each
 /// with how to make it count: a picture in `wallpapers/` named otherwise
-/// than `<n>-<name>.jpg`, or a link. Said by `theme check`, never a
+/// than `<n>-<name>.jpg` (`.png`, `.webp`), a link, or a PNG or WebP that
+/// is no still within its caps (ADR 0421). Said by `theme check`, never a
 /// reason to leave the theme out.
 pub fn passed_over(folder: &Path) -> Vec<String> {
     let Ok(rd) = std::fs::read_dir(folder.join("wallpapers")) else {
@@ -1373,13 +1379,15 @@ pub fn passed_over(folder: &Path) -> Vec<String> {
             let file = e.file_name().to_string_lossy().into_owned();
             let regular = std::fs::symlink_metadata(e.path()).is_ok_and(|m| m.is_file());
             match (safe::picture_file(&file), regular) {
-                (Some(_), true) => None,
+                (Some(_), true) => still::check_file(&e.path())
+                    .err()
+                    .map(|why| format!("wallpapers/{file}: not used, {why}")),
                 (Some(_), false) => Some(format!(
                     "wallpapers/{file}: not used, a picture is a file of its own, not a link"
                 )),
                 (None, _) if file.starts_with('.') => None,
                 (None, _) => Some(format!(
-                    "wallpapers/{file}: not used; a picture is named <n>-<name>.jpg, such as 1-forest.jpg (lowercase letters, digits and dashes)"
+                    "wallpapers/{file}: not used; a picture is named <n>-<name>.jpg (or .png, .webp), such as 1-forest.jpg (lowercase letters, digits and dashes)"
                 )),
             }
         })
@@ -1498,8 +1506,13 @@ impl Theme {
                     errors: format!("background.path: {p} is not in the theme's folder"),
                 });
             }
-            t.pictures.retain(|x| *x != first);
-            t.pictures.insert(0, first);
+            // Held to the same still check as `wallpapers/`: one that is
+            // no still is left unused, never put back first (review on
+            // #518).
+            if still::check_file(Path::new(&first)).is_ok() {
+                t.pictures.retain(|x| *x != first);
+                t.pictures.insert(0, first);
+            }
         }
 
         t.preview = preview_in(folder).map(|p| p.display().to_string());
@@ -1700,7 +1713,11 @@ impl Theme {
         if let Some(dir) = &self.dir {
             let beside = dir.join(w);
             if beside.is_file() {
-                return Some(beside.display().to_string());
+                // A PNG or WebP beside the file that is no still is none
+                // (ADR 0421): the theme's colour, never a bomb to decode.
+                return still::check_file(&beside)
+                    .is_ok()
+                    .then(|| beside.display().to_string());
             }
         }
         Some(builtin_picture(w).unwrap_or_else(|| format!("{WALLPAPER_DIR}/{w}")))
@@ -2023,7 +2040,8 @@ mod tests {
             "forest.jpg",
             "1-Forest.jpg",
             "1-a b.jpg",
-            "1-x.png",
+            "1-x.gif",
+            "1-x.jpeg",
             "x-1.jpg",
         ] {
             let dir = own_dir_with(&[
@@ -2041,6 +2059,93 @@ mod tests {
             );
             std::fs::remove_dir_all(&dir).unwrap();
         }
+    }
+
+    /// A background the theme's file names is held to the same still check
+    /// as `wallpapers/`: one that moves or is too large is left unused,
+    /// never put back first (review on #518).
+    #[test]
+    fn a_named_background_that_is_no_still_is_left_unused() {
+        use crate::still::tests::png_of;
+        let toml = "schema = 1\nname = \"forest\"\nvariant = \"dark\"\n\n[seed]\nbase = \"#1a1b26\"\ntext = \"#c0caf5\"\naccent = \"#7aa2f7\"\n\n[background]\nkind = \"still\"\npath = \"wallpapers/2-moving.png\"\n";
+        let dir = own_dir_with(&[("forest/theme.toml", toml)]);
+        let w = dir.join("forest/wallpapers");
+        std::fs::create_dir_all(&w).unwrap();
+        std::fs::write(w.join("1-forest.jpg"), b"jpeg").unwrap();
+        std::fs::write(
+            w.join("2-moving.png"),
+            png_of(64, 64, &[(b"acTL", &[0; 8])]),
+        )
+        .unwrap();
+        let t = own_in(&dir, "forest").unwrap().unwrap();
+        let names: Vec<&str> = t
+            .pictures
+            .iter()
+            .map(|p| p.rsplit('/').next().unwrap())
+            .collect();
+        assert_eq!(names, ["1-forest.jpg"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// ADR 0421: a PNG or WebP still in `wallpapers/` is a picture like a
+    /// JPEG, in its place; one that moves, is too large or is not the kind
+    /// its ending says is passed over and said, never the theme refused.
+    #[test]
+    fn a_png_or_webp_still_is_a_picture_and_a_bad_one_is_passed_over() {
+        use crate::still::tests::{png_of, webp_extended, webp_lossy};
+        let src = BUILTIN.iter().find(|(n, _)| *n == "night").unwrap().1;
+        let dir = own_dir_with(&[("forest/colors.toml", &renamed(src, "forest"))]);
+        let w = dir.join("forest/wallpapers");
+        std::fs::create_dir_all(&w).unwrap();
+        std::fs::write(w.join("1-forest.jpg"), b"jpeg").unwrap();
+        std::fs::write(w.join("2-sea.png"), png_of(3840, 2160, &[])).unwrap();
+        std::fs::write(w.join("3-dune.webp"), webp_lossy(1920, 1080)).unwrap();
+        std::fs::write(
+            w.join("4-moving.png"),
+            png_of(64, 64, &[(b"acTL", &[0; 8])]),
+        )
+        .unwrap();
+        std::fs::write(w.join("5-moving.webp"), webp_extended(64, 64, true)).unwrap();
+        std::fs::write(w.join("6-huge.png"), png_of(40_000, 40_000, &[])).unwrap();
+        std::fs::write(w.join("7-fake.webp"), b"a JPEG really, never a WebP").unwrap();
+        let t = own_in(&dir, "forest").unwrap().unwrap();
+        let names: Vec<&str> = t
+            .pictures
+            .iter()
+            .map(|p| p.rsplit('/').next().unwrap())
+            .collect();
+        assert_eq!(names, ["1-forest.jpg", "2-sea.png", "3-dune.webp"]);
+        let said = passed_over(&dir.join("forest"));
+        assert_eq!(said.len(), 4, "{said:?}");
+        for (file, why) in [
+            ("4-moving.png", "moving PNG"),
+            ("5-moving.webp", "moving WebP"),
+            ("6-huge.png", "40000x40000"),
+            ("7-fake.webp", "not a WebP"),
+        ] {
+            assert!(
+                said.iter().any(|l| l.contains(file) && l.contains(why)),
+                "{file}: {said:?}"
+            );
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+        // Named by the theme's file beside it: a still is its picture; one
+        // that moves is none (the colour), not a path to decode.
+        let mine = renamed(src, "mine").replace(
+            "variant = \"dark\"",
+            "variant = \"dark\"\nwallpaper = \"mine.png\"",
+        );
+        let dir = own_dir_with(&[("mine.toml", &mine)]);
+        std::fs::write(dir.join("mine.png"), png_of(800, 600, &[])).unwrap();
+        let t = own_in(&dir, "mine").unwrap().unwrap();
+        assert_eq!(
+            t.picture_path(),
+            Some(dir.join("mine.png").display().to_string())
+        );
+        std::fs::write(dir.join("mine.png"), png_of(8, 8, &[(b"acTL", &[0; 8])])).unwrap();
+        let t = own_in(&dir, "mine").unwrap().unwrap();
+        assert_eq!(t.picture_path(), None);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     // ADR 0283: override/ gives whole files for data-only apps; anything

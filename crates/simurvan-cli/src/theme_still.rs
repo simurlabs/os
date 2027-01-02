@@ -31,7 +31,8 @@ const STAMP: &str = "still.json";
 const LOCK: &str = "still.lock";
 /// The side of the base colour's PNG, in pixels.
 const COLOUR_SIDE: u32 = 16;
-/// The largest still read, in pixels on a side (8K).
+/// The largest cached frame of the shader read, in pixels on a side (8K);
+/// a theme's picture is held to a still's caps instead (ADR 0421).
 const MAX_SIDE: u32 = 8192;
 
 /// Where the still comes from.
@@ -192,20 +193,39 @@ fn choose_as(t: &Theme, cache: Option<&Path>, whole: bool) -> (Source, Option<Ch
             if std::fs::metadata(&p).is_ok_and(|m| m.is_file()) {
                 return (Source::Picture(p), None);
             }
-        } else if let Some(bytes) = read_once(&p).filter(|(b, _)| picture_ok(b)) {
+        } else if let Some(bytes) = read_once(&p).filter(|(b, _)| picture_ok(&p, b)) {
             return (Source::Picture(p), Some(bytes));
         }
     }
     (Source::Colour(t.colors.base), None)
 }
 
-/// The bytes are a picture of a sane size (its header read).
-fn picture_ok(bytes: &[u8]) -> bool {
+/// The bytes are a picture of a sane size (its header read); a PNG or
+/// WebP also one still within its caps, as a theme folder holds it
+/// (ADR 0421), so a moving one is never the lock screen's still.
+fn picture_ok(p: &Path, bytes: &[u8]) -> bool {
+    let ending = p
+        .file_name()
+        .and_then(|f| f.to_str())
+        .and_then(|f| f.rsplit_once('.'))
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    if simurvan_theme::still::check(&ending, bytes).is_err() {
+        return false;
+    }
     image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
         .ok()
         .and_then(|r| r.into_dimensions().ok())
-        .is_some_and(|(w, h)| w > 0 && h > 0 && w <= MAX_SIDE && h <= MAX_SIDE)
+        .is_some_and(|(w, h)| {
+            // A theme's picture is held to a still's caps (ADR 0421), the
+            // ones the desktop takes it by, not the cached frames' 8K.
+            w > 0
+                && h > 0
+                && w <= simurvan_theme::still::MAX_SIDE
+                && h <= simurvan_theme::still::MAX_SIDE
+                && u64::from(w) * u64::from(h) <= simurvan_theme::still::MAX_PIXELS
+        })
 }
 
 /// A file time in nanoseconds since the epoch (0 when unknown).
@@ -839,6 +859,97 @@ mod tests {
         assert!(matches!(made.source, Source::Picture(_)), "{made:?}");
         let img = whole_png(&made.path, None).unwrap();
         assert_eq!((img.width(), img.height()), (40, 20));
+    }
+
+    /// ADR 0421: a theme whose picture is a PNG or WebP still has it as the
+    /// lock screen's still; a moving PNG in its place is never decoded and
+    /// the still is the theme's colour.
+    #[test]
+    fn a_png_or_webp_picture_is_the_still_and_a_moving_one_is_the_colour() {
+        let night = simurvan_theme::BUILTIN
+            .iter()
+            .find(|(n, _)| *n == "night")
+            .unwrap()
+            .1
+            .replace("name = \"night\"", "name = \"calm\"");
+        for (file, format) in [
+            ("1-calm.webp", image::ImageFormat::WebP),
+            ("1-calm.png", image::ImageFormat::Png),
+        ] {
+            let own = tempfile::tempdir().unwrap();
+            let src = own.path().join("calm");
+            std::fs::create_dir_all(src.join("wallpapers")).unwrap();
+            std::fs::write(src.join("colors.toml"), &night).unwrap();
+            image::RgbImage::from_pixel(40, 20, image::Rgb([200, 10, 10]))
+                .save_with_format(src.join("wallpapers").join(file), format)
+                .unwrap();
+            let t = Theme::from_folder(&src).unwrap();
+            let state = tempfile::tempdir().unwrap();
+            let made = refresh(&t, None, state.path(), &atomic).unwrap();
+            assert!(
+                matches!(made.source, Source::Picture(_)),
+                "{file}: {made:?}"
+            );
+            let img = whole_png(&made.path, None).unwrap();
+            assert_eq!((img.width(), img.height()), (40, 20), "{file}");
+        }
+        // A moving PNG (an acTL chunk before its data): not the theme's
+        // picture at all, so the still is its colour.
+        let own = tempfile::tempdir().unwrap();
+        let src = own.path().join("calm");
+        std::fs::create_dir_all(src.join("wallpapers")).unwrap();
+        std::fs::write(src.join("colors.toml"), &night).unwrap();
+        let mut png = Vec::new();
+        image::RgbImage::from_pixel(40, 20, image::Rgb([200, 10, 10]))
+            .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let actl = [
+            0, 0, 0, 8, b'a', b'c', b'T', b'L', 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        png.splice(33..33, actl);
+        std::fs::write(src.join("wallpapers/1-calm.png"), &png).unwrap();
+        let t = Theme::from_folder(&src).unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let made = refresh(&t, None, state.path(), &atomic).unwrap();
+        assert!(matches!(made.source, Source::Colour(_)), "{made:?}");
+    }
+
+    /// A still wider than 8K but within a still's caps (ADR 0421, 16384 a
+    /// side) is the lock screen's picture as it is the desktop's, never
+    /// the base colour for its width (review on #518). Only its header is
+    /// read here, so a real picture's header is given that size.
+    #[test]
+    fn a_wide_still_within_its_caps_is_the_lock_screen_picture() {
+        fn crc(bytes: &[u8]) -> u32 {
+            let mut c = 0xFFFF_FFFF_u32;
+            for b in bytes {
+                c ^= u32::from(*b);
+                for _ in 0..8 {
+                    c = if c & 1 == 1 {
+                        (c >> 1) ^ 0xEDB8_8320
+                    } else {
+                        c >> 1
+                    };
+                }
+            }
+            !c
+        }
+        let sized = |w: u32, h: u32| {
+            let mut png = Vec::new();
+            image::RgbImage::from_pixel(1, 1, image::Rgb([9, 9, 9]))
+                .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+                .unwrap();
+            png[16..20].copy_from_slice(&w.to_be_bytes());
+            png[20..24].copy_from_slice(&h.to_be_bytes());
+            let sum = crc(&png[12..29]).to_be_bytes();
+            png[29..33].copy_from_slice(&sum);
+            png
+        };
+        let p = Path::new("/x/wallpapers/1-wide.png");
+        assert!(picture_ok(p, &sized(10_000, 2_000)));
+        assert!(picture_ok(p, &sized(16_384, 1_000)));
+        assert!(!picture_ok(p, &sized(16_385, 1_000)));
+        assert!(!picture_ok(p, &sized(16_384, 16_384)));
     }
 
     /// ADR 0398, fast paths: only a picture not yet made into the still is decoding

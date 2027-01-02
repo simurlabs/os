@@ -102,9 +102,11 @@ A new module of the theme crate, pure (no network, no writes):
   as written, 1,013 are worn lifted, none is short.
 - `import::plan` decides every path of the theme's repository from the
   file list alone, before a byte is downloaded: the palette file; one
-  preview (Simurvan's order, ADR 0404, of those within the picture cap); `LICENSE`, `COPYING` and `README`,
-  which travel with the art; JPEG stills, numbered and named by Simurvan's
-  rule (`wallpapers/<n>-<stem>.jpg`, ADR 0283; `.jpeg` only renamed); and
+  preview (Simurvan's order, ADR 0404, of those within the picture cap);
+  `LICENSE`, `COPYING` and `README`, which travel with the art; JPEG, PNG
+  and WebP stills (PNG and WebP since ADR 0421), numbered and named by
+  Simurvan's rule (`wallpapers/<n>-<stem>.jpg|png|webp`, ADR 0283; `.jpeg`
+  only renamed); and
   the films of those stills (`backgrounds/intros|loops/<stem>.mp4|webm|mkv`,
   `.m4v` written `.mp4`, ADR 0355; of two films for one still and kind,
   the first of `.mp4`, `.webm`, `.mkv`, `.m4v` is kept and the other
@@ -269,7 +271,8 @@ address (a mirror, tests).
   preview only, worn on their base colour: Simurvan's pictures are JPEG
   and a theme's art is never converted. Taking PNG and WebP stills
   natively (the still, the lock screen's still and the wallpaper layer)
-  is the open question for a later ADR.
+  is the open question for a later ADR. ADR 0421 answers it: PNG and
+  WebP stills are taken as they are, so these themes bring their art.
 - The registry's own picker ranks by installs it counts; Simurvan does
   not report installs, so its sorts are stars, newest and name.
 - Series: this ADR lands with the reader and adapter (1); install and

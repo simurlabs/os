@@ -89,16 +89,16 @@ fn found_film(rel: &Path) -> bool {
     }
 }
 
-/// The films the theme's file in `src` names, as it names them: its
-/// `theme.toml`'s `[background]` (ADR 0381), else its manifest's; none
-/// when it has neither, names none, or does not read (the whole theme is
-/// checked later, and a file that does not read fails there).
-fn named_films(src: &Path) -> Vec<PathBuf> {
+/// The background the theme's file in `src` names: its `theme.toml`'s
+/// `[background]` (ADR 0381), else its manifest's; none when it has
+/// neither or does not read (the whole theme is checked later, and a file
+/// that does not read fails there).
+fn named_background(src: &Path) -> Option<Background> {
     let small =
         |f: &Path| std::fs::symlink_metadata(f).is_ok_and(|m| m.is_file() && m.len() <= MAX_FILE);
     let spec_file = src.join(THEME_FILE);
     let file = src.join(MANIFEST_FILE);
-    let background = if small(&spec_file) {
+    if small(&spec_file) {
         std::fs::read_to_string(&spec_file)
             .ok()
             .and_then(|text| crate::spec::background_of(&text))
@@ -109,8 +109,13 @@ fn named_films(src: &Path) -> Vec<PathBuf> {
             .map(|m| m.background)
     } else {
         None
-    };
-    match background {
+    }
+}
+
+/// The films the theme's file in `src` names, as it names them
+/// ([`named_background`]); none when it names none.
+fn named_films(src: &Path) -> Vec<PathBuf> {
+    match named_background(src) {
         Some(Background::Video { intro, looped, .. }) => intro
             .into_iter()
             .chain(looped)
@@ -119,6 +124,26 @@ fn named_films(src: &Path) -> Vec<PathBuf> {
             .collect(),
         _ => Vec::new(),
     }
+}
+
+/// The still picture the theme's file in `src` names as its background
+/// (`background.path`), as it names it; none when it names none.
+fn named_still(src: &Path) -> Option<PathBuf> {
+    match named_background(src)? {
+        Background::Still { path: Some(p) } | Background::Video { path: Some(p), .. } => {
+            Some(PathBuf::from(p))
+        }
+        _ => None,
+    }
+}
+
+/// Whether the PNG or WebP at `rel` is held to the still check when it is
+/// copied: every picture in `wallpapers/` but the one the theme's file
+/// names as its background. That one is copied within its size even when
+/// it is no still, so the installed theme still reads, and the theme's
+/// reader leaves it unused there (review on #518, ADR 0421).
+fn checked_as_still(rel: &Path, still: Option<&Path>) -> bool {
+    is_picture(rel) && still != Some(rel)
 }
 
 fn is_film(rel: &Path, named: &[PathBuf]) -> bool {
@@ -187,7 +212,8 @@ pub const MAX_SAID: usize = 64;
 pub fn look(src: &Path) -> Result<Look, String> {
     let mut out = Look::default();
     let named = named_films(src);
-    walk(src, src, &named, &mut out)?;
+    let still = named_still(src);
+    walk(src, src, &named, still.as_deref(), &mut out)?;
     out.files.sort();
     if !out.files.iter().any(|p| {
         p == Path::new(THEME_FILE) || p == Path::new(MANIFEST_FILE) || p == Path::new(COLORS_FILE)
@@ -219,7 +245,13 @@ pub fn check_tree(src: &Path) -> Result<Vec<PathBuf>, String> {
     }
 }
 
-fn walk(root: &Path, dir: &Path, named: &[PathBuf], out: &mut Look) -> Result<(), String> {
+fn walk(
+    root: &Path,
+    dir: &Path,
+    named: &[PathBuf],
+    still: Option<&Path>,
+    out: &mut Look,
+) -> Result<(), String> {
     let rd = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut leave = |shown: &str, why: String| {
         if out.left_out.len() < MAX_SAID {
@@ -272,7 +304,7 @@ fn walk(root: &Path, dir: &Path, named: &[PathBuf], out: &mut Look) -> Result<()
             leave(
                 &shown,
                 format!(
-                    "not a file a theme is made of ({THEME_FILE}, {MANIFEST_FILE}, {COLORS_FILE}, preview.png|jpg|jpeg|webp, README.md, LICENSE, wallpapers/<n>-<name>.jpg, override/<app file>, intro and loop films (.mp4, .webm, .mkv), backgrounds/intros|loops/<stem> films, a film the manifest names)"
+                    "not a file a theme is made of ({THEME_FILE}, {MANIFEST_FILE}, {COLORS_FILE}, preview.png|jpg|jpeg|webp, README.md, LICENSE, wallpapers/<n>-<name>.jpg|png|webp, override/<app file>, intro and loop films (.mp4, .webm, .mkv), backgrounds/intros|loops/<stem> films, a film the manifest names)"
                 ),
             );
             continue;
@@ -292,6 +324,15 @@ fn walk(root: &Path, dir: &Path, named: &[PathBuf], out: &mut Look) -> Result<()
             leave(&shown, why);
             continue;
         }
+        // A PNG or WebP picture is a still within its caps (ADR 0421); a
+        // JPEG is taken by its name, as before. The background the theme's
+        // file names is copied all the same ([`checked_as_still`]).
+        if checked_as_still(&rel, still)
+            && let Err(why) = crate::still::check_file(&p)
+        {
+            leave(&shown, why.to_string());
+            continue;
+        }
         keep.push(rel);
         // Counted as each is found (Greptile on #484): a folder of a
         // thousand pictures is refused at the 65th, never read to its end
@@ -302,7 +343,7 @@ fn walk(root: &Path, dir: &Path, named: &[PathBuf], out: &mut Look) -> Result<()
     }
     out.files.extend(keep);
     for d in dirs {
-        walk(root, &d, named, out)?;
+        walk(root, &d, named, still, out)?;
     }
     Ok(())
 }
@@ -356,7 +397,7 @@ fn cap_for(rel: &Path, named: &[PathBuf]) -> u64 {
     let preview = rel
         .to_str()
         .is_some_and(|f| crate::preview_rank(f).is_some());
-    if ext == "jpg" || ext == "png" || preview {
+    if matches!(ext.as_str(), "jpg" | "png" | "webp") || preview {
         MAX_PICTURE
     } else {
         MAX_FILE
@@ -378,8 +419,10 @@ fn cap_for(rel: &Path, named: &[PathBuf]) -> u64 {
 pub fn import(src: &Path, dest: &Path) -> Result<Look, String> {
     let l = look(src)?;
     let named = named_films(src);
+    let still = named_still(src);
     for rel in &l.files {
-        copy_checked(&src.join(rel), &dest.join(rel), rel, cap_for(rel, &named))?;
+        let cap = cap_for(rel, &named);
+        copy_checked(&src.join(rel), &dest.join(rel), rel, cap, still.as_deref())?;
     }
     let kept = check_tree(dest)?;
     if kept != l.files {
@@ -478,7 +521,7 @@ pub fn film_files(src: &Path) -> Result<Vec<PathBuf>, String> {
 /// # Errors
 /// Why it was not copied.
 pub fn copy_file(src: &Path, dest: &Path, rel: &Path) -> Result<(), String> {
-    copy_checked(&src.join(rel), &dest.join(rel), rel, MAX_FILM)
+    copy_checked(&src.join(rel), &dest.join(rel), rel, MAX_FILM, None)
 }
 
 /// The container a film's first bytes say it is is the one its ending
@@ -501,7 +544,37 @@ fn film_body_ok(rel: &Path, head: &[u8]) -> Result<(), String> {
     }
 }
 
-fn copy_checked(from: &Path, to: &Path, rel: &Path, cap: u64) -> Result<(), String> {
+/// Whether `rel` is a picture in `wallpapers/` ([`crate::safe::picture_file`]).
+fn is_picture(rel: &Path) -> bool {
+    let mut parts = rel.iter().map(|p| p.to_str());
+    matches!(
+        (parts.next(), parts.next(), parts.next()),
+        (Some(Some("wallpapers")), Some(Some(f)), None) if safe::picture_file(f).is_some()
+    )
+}
+
+/// A PNG or WebP picture's bytes, as copied, are still a still within its
+/// caps (ADR 0421): what [`look`] read may have been changed under it.
+fn picture_body_ok(rel: &Path, body: &[u8]) -> Result<(), String> {
+    let Some((_, ending)) = rel
+        .file_name()
+        .and_then(|f| f.to_str())
+        .and_then(crate::still::split)
+    else {
+        return Ok(());
+    };
+    crate::still::check(ending, body)
+        .map(|_| ())
+        .map_err(|why| format!("{}: refused: {why}", rel.display()))
+}
+
+fn copy_checked(
+    from: &Path,
+    to: &Path,
+    rel: &Path,
+    cap: u64,
+    still: Option<&Path>,
+) -> Result<(), String> {
     use std::io::{Read as _, Write as _};
     use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
     let shown = rel.display();
@@ -534,6 +607,8 @@ fn copy_checked(from: &Path, to: &Path, rel: &Path, cap: u64) -> Result<(), Stri
     let mut input = f.take(cap + 1);
     let mut buf = vec![0_u8; 64 * 1024];
     let mut total: u64 = 0;
+    // A picture's first bytes, up to its header's reach, checked once read.
+    let mut head: Option<Vec<u8>> = checked_as_still(rel, still).then(Vec::new);
     loop {
         let n = input.read(&mut buf).map_err(|e| format!("{shown}: {e}"))?;
         if n == 0 {
@@ -546,8 +621,17 @@ fn copy_checked(from: &Path, to: &Path, rel: &Path, cap: u64) -> Result<(), Stri
         if total > cap {
             return Err(too_big(&shown.to_string(), total, cap));
         }
+        if let Some(h) = head.as_mut()
+            && (h.len() as u64) < crate::still::HEAD
+        {
+            let room = usize::try_from(crate::still::HEAD).unwrap_or(usize::MAX) - h.len();
+            h.extend_from_slice(&buf[..n.min(room)]);
+        }
         out.write_all(&buf[..n])
             .map_err(|e| format!("{shown}: {e}"))?;
+    }
+    if let Some(h) = &head {
+        picture_body_ok(rel, h)?;
     }
     if total == 0 {
         film_body_ok(rel, &[])?;
@@ -585,7 +669,7 @@ mod tests {
             std::fs::write(w.join(format!("more/{i}-fern.jpg")), b"jpeg").unwrap();
         }
         let mut out = Look::default();
-        let got = walk(src.path(), src.path(), &[], &mut out);
+        let got = walk(src.path(), src.path(), &[], None, &mut out);
         assert_eq!(got, Err(too_many()));
         assert!(
             out.files.len() <= MAX_FILES,
@@ -633,6 +717,140 @@ mod tests {
         for f in ["Preview.JPG", "preview.webp", "preview.jpeg", "PREVIEW.PNG"] {
             assert_eq!(cap_for(Path::new(f), &[]), MAX_PICTURE, "{f}");
         }
+    }
+
+    /// ADR 0421: a PNG or WebP still in `wallpapers/` is installed byte for
+    /// byte like a JPEG; one that moves, is over its caps or is not its
+    /// kind is left out and said; a JPEG is taken by its name as before.
+    #[test]
+    fn png_and_webp_stills_are_installed_as_they_are_and_bad_ones_left_out() {
+        use crate::still::tests::{png_of, webp_extended, webp_lossy};
+        let src = tempfile::tempdir().unwrap();
+        std::fs::write(
+            src.path().join(THEME_FILE),
+            "name = \"moss\"\n[seed]\nbase = \"#141A17\"\ntext = \"#E6EEE8\"\naccent = \"#7FD1A0\"\n",
+        )
+        .unwrap();
+        let w = src.path().join("wallpapers");
+        std::fs::create_dir_all(&w).unwrap();
+        let sea = png_of(3840, 2160, &[(b"iCCP", &[7; 100])]);
+        let dune = webp_lossy(1920, 1080);
+        std::fs::write(w.join("1-moss.jpg"), b"any jpeg bytes").unwrap();
+        std::fs::write(w.join("2-sea.png"), &sea).unwrap();
+        std::fs::write(w.join("3-dune.webp"), &dune).unwrap();
+        std::fs::write(w.join("4-spin.png"), png_of(9, 9, &[(b"acTL", &[0; 8])])).unwrap();
+        std::fs::write(w.join("5-spin.webp"), webp_extended(9, 9, true)).unwrap();
+        std::fs::write(w.join("6-wide.webp"), webp_extended(20_000, 10, false)).unwrap();
+        std::fs::write(w.join("7-fake.png"), b"GIF89a, not a PNG at all").unwrap();
+        let dest = tempfile::tempdir().unwrap();
+        let out = dest.path().join("moss");
+        std::fs::create_dir(&out).unwrap();
+        let l = import(src.path(), &out).unwrap();
+        assert_eq!(
+            l.files,
+            [
+                PathBuf::from(THEME_FILE),
+                PathBuf::from("wallpapers/1-moss.jpg"),
+                PathBuf::from("wallpapers/2-sea.png"),
+                PathBuf::from("wallpapers/3-dune.webp"),
+            ]
+        );
+        assert_eq!(
+            std::fs::read(out.join("wallpapers/2-sea.png")).unwrap(),
+            sea
+        );
+        assert_eq!(
+            std::fs::read(out.join("wallpapers/3-dune.webp")).unwrap(),
+            dune
+        );
+        for (f, why) in [
+            ("4-spin.png", "moving PNG"),
+            ("5-spin.webp", "moving WebP"),
+            ("6-wide.webp", "20000x10"),
+            ("7-fake.png", "not a PNG"),
+        ] {
+            assert!(
+                l.left_out
+                    .iter()
+                    .any(|x| x.starts_with(&format!("wallpapers/{f}:")) && x.contains(why)),
+                "{f}: {:?}",
+                l.left_out
+            );
+            assert!(!out.join("wallpapers").join(f).exists(), "{f}");
+        }
+        assert_eq!(
+            cap_for(Path::new("wallpapers/3-dune.webp"), &[]),
+            MAX_PICTURE
+        );
+    }
+
+    /// A background the theme's file names that is no still is copied
+    /// (within its size) so the installed theme still reads, and left
+    /// unused there; never the install refused for it (review on #518).
+    #[test]
+    fn a_named_background_that_is_no_still_still_installs_and_is_left_unused() {
+        use crate::still::tests::png_of;
+        let src = tempfile::tempdir().unwrap();
+        std::fs::write(
+            src.path().join(THEME_FILE),
+            "schema = 1\nname = \"forest\"\nvariant = \"dark\"\n\n[seed]\nbase = \"#1a1b26\"\ntext = \"#c0caf5\"\naccent = \"#7aa2f7\"\n\n[background]\nkind = \"still\"\npath = \"wallpapers/2-moving.png\"\n",
+        )
+        .unwrap();
+        let w = src.path().join("wallpapers");
+        std::fs::create_dir_all(&w).unwrap();
+        std::fs::write(w.join("1-forest.jpg"), b"jpeg").unwrap();
+        std::fs::write(
+            w.join("2-moving.png"),
+            png_of(64, 64, &[(b"acTL", &[0; 8])]),
+        )
+        .unwrap();
+        // One no theme file names is still left out, as before.
+        std::fs::write(w.join("3-spin.png"), png_of(9, 9, &[(b"acTL", &[0; 8])])).unwrap();
+        let dest = tempfile::tempdir().unwrap();
+        let out = dest.path().join("forest");
+        std::fs::create_dir(&out).unwrap();
+        let l = import(src.path(), &out).unwrap();
+        assert!(out.join("wallpapers/2-moving.png").is_file());
+        assert!(!out.join("wallpapers/3-spin.png").exists());
+        let t = crate::Theme::from_folder(&out).unwrap();
+        let names: Vec<&str> = t
+            .pictures
+            .iter()
+            .map(|p| p.rsplit('/').next().unwrap())
+            .collect();
+        assert_eq!(names, ["1-forest.jpg"]);
+        assert!(
+            l.left_out
+                .iter()
+                .any(|x| x.starts_with("wallpapers/3-spin.png:"))
+        );
+    }
+
+    /// A picture changed between the look and the copy is checked again
+    /// through the copy's own bytes (ADR 0421).
+    #[test]
+    fn a_picture_body_is_checked_as_copied() {
+        use crate::still::tests::png_of;
+        let rel = Path::new("wallpapers/2-sea.png");
+        assert!(picture_body_ok(rel, &png_of(10, 10, &[])).is_ok());
+        let moving = png_of(10, 10, &[(b"acTL", &[0; 8])]);
+        let why = picture_body_ok(rel, &moving).unwrap_err();
+        assert!(
+            why.contains("refused") && why.contains("moving PNG"),
+            "{why}"
+        );
+        assert!(picture_body_ok(Path::new("wallpapers/1-x.jpg"), b"x").is_ok());
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("in.png"), &moving).unwrap();
+        let err = copy_checked(
+            &d.path().join("in.png"),
+            &d.path().join("out.png"),
+            rel,
+            MAX_PICTURE,
+            None,
+        )
+        .unwrap_err();
+        assert!(err.contains("moving PNG"), "{err}");
     }
 
     /// Greptile on #484: a folder with a theme and thousands of other

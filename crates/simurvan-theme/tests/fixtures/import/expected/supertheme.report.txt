@@ -26,8 +26,8 @@ Left out:
   [shell]: the shell is drawn from the 13 roles
   [terminal]: the terminal's glass, blur and font are set on the Appearance page
   [windows]: windows keep Simurvan's own frames
-  backgrounds/1-tape.png: a PNG, WebP, GIF or SVG picture; Simurvan's pictures are JPEG and a theme's art is never converted
-  backgrounds/2-tape.png: a PNG, WebP, GIF or SVG picture; Simurvan's pictures are JPEG and a theme's art is never converted
+  backgrounds/1-tape.png: a picture over 16 MiB
+  backgrounds/2-tape.png: a picture over 16 MiB
   backgrounds/4-elsewhere.jpg: a link; never followed
   colors.toml: theme.toml is the palette read
   cursors/left_ptr.png: icon and cursor sets are chosen on the Appearance page

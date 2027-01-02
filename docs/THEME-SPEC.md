@@ -37,7 +37,7 @@ unless it says otherwise, and each adds to what is there.
 | `author` | plain words, at most 48 | none |
 | `version` | `MAJOR.MINOR.PATCH`, such as `1.0.0` | none |
 | `variant` | `"dark"` (light words on a dark base) or `"light"` | light when `base` is lighter than `text`, else dark |
-| `wallpaper` | a `.jpg` name: beside the file, else one Simurvan installs | the folder's first picture, else the base colour |
+| `wallpaper` | a `.jpg`, `.png` or `.webp` name (ADR 0421): beside the file, else one Simurvan installs | the folder's first picture, else the base colour |
 | `[seed]` | `base`, `text`, `accent`, all three; `second` and `danger` if you want them | no seeds: then `[colors]` names all 13 roles |
 | `[colors]` | any of the 13 roles, `"#RRGGBB"` | grown from the seeds |
 | `[terminal]` | `ansi`, all 16 colours | grown from the roles |
@@ -123,7 +123,8 @@ and 8 to 14 are read as words and are held to the readability rule;
 
 What is behind the windows. `kind` is one of:
 
-- `still`: a picture, `path = "wallpapers/<n>-<name>.jpg"` in the
+- `still`: a picture, `path = "wallpapers/<n>-<name>.jpg"` (or `.png`,
+  `.webp`, one still picture within its size; ADR 0421) in the
   folder; without `path`, the base colour.
 - `shader`: one of Simurvan's own moving backgrounds, coloured by the
   theme: `shader = "lajvard-night"` (params `speed` 0.25–2, `density`

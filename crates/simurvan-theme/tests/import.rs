@@ -155,7 +155,7 @@ fn a_supertheme_brings_colours_pictures_and_films_only() {
         ("icons/apps/terminal.svg", "Appearance page"),
         ("fonts/Tape.ttf", "fonts"),
         ("startup.ogg", "sounds"),
-        ("backgrounds/1-tape.png", "never converted"),
+        ("backgrounds/1-tape.png", "over 16 MiB"),
         ("colors.toml", "theme.toml is the palette read"),
     ] {
         let got = left

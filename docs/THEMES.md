@@ -149,8 +149,12 @@ forest/
   sources of your pictures) is simply not used. A picture in
   `wallpapers/` named otherwise than below is not used either, and
   `simurvan theme check` says how to name it.
-- **Pictures** are `.jpg` files named `<number>-<name>.jpg` (lowercase
-  letters, digits and dashes after the number). The lowest number is the
+- **Pictures** are `.jpg`, `.png` or `.webp` files named
+  `<number>-<name>.jpg` (or `.png`, `.webp`; lowercase letters, digits and
+  dashes after the number). A PNG or WebP must be one still picture (not
+  an animated PNG or WebP; a moving background is a film) of at most
+  16384 pixels a side and 64 megapixels in all; one that is not is passed
+  over, and `simurvan theme check` says why (ADR 0421). The lowest number is the
   theme's own picture, on the desktop and under the lock screen when you
   chose none on the Appearance page. With no `wallpapers/`, the desktop is
   the base colour; `wallpaper = "valley.jpg"` in your theme's file wears
@@ -300,8 +304,9 @@ motion stay Simurvan's own, recoloured. Its palette becomes a plain
 
 Every one is readable: a colour that does not read is worn lifted in
 lightness, and one that cannot be lifted is grown instead
-([theme-import-contrast.md](theme-import-contrast.md)). Its JPEG stills
-and their films are kept byte for byte; PNG, WebP, GIF and SVG stills,
+([theme-import-contrast.md](theme-import-contrast.md)). Its JPEG, PNG
+and WebP stills and their films are kept byte for byte (ADR 0421); GIF
+and SVG stills, moving PNG and WebP pictures,
 code, shaders, other apps' files, icons, cursors, fonts and sounds are
 left out, each said in the theme's report (`.import/report.txt` in its
 folder).
@@ -347,7 +352,8 @@ A theme folder may hold `theme.json` beside, or instead of, `colors.toml`
   toward 7:1; every word must read at 4.5:1, as in every theme, and text
   at 7:1 earns the high-readability badge (ADR 0381).
 - `background.kind` is `still` (an optional `path`,
-  `wallpapers/<n>-<name>.jpg` in the folder; without it, the base colour)
+  `wallpapers/<n>-<name>.jpg`, `.png` or `.webp` in the folder; without
+  it, the base colour)
   or `shader`: one of Simurvan's own, `lajvard-night` (params `speed`
   0.25–2, `density` 0.5–2, `nebula` 0–1), `chini-tiles` (`speed`,
   `sheen` 0–1, `breathe` 0–1) or `abrisham-silk` (`speed`, `ribbons`
@@ -463,7 +469,8 @@ checks yours as it is.
   https://example.org/you/forest.git` is a plain copy into that folder,
   for a theme you fetch: it copies the files a theme is made of
   (`theme.toml`, `theme.json`, `colors.toml`, its preview, `README.md`,
-  `LICENSE`, `wallpapers/<n>-<name>.jpg`, `override/` data files and its
+  `LICENSE`, `wallpapers/<n>-<name>.jpg|png|webp` (a PNG or WebP only
+  when it is a still within its size), `override/` data files and its
   films: `intro.*`, `loop.*`, `backgrounds/intros|loops/<stem>.*`, any the
   manifest names, `.mp4`, `.webm` or `.mkv`, really that kind of file, at
   most 128 MiB each) and leaves out everything else, saying what: a

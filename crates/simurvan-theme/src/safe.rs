@@ -57,10 +57,11 @@ pub fn words_ok(s: &str, max: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// A picture named by `wallpaper` in a theme's file: a plain `.jpg` name
-/// (letters, digits, `-`, `_`, `.`), never a path.
+/// A picture named by `wallpaper` in a theme's file: a plain `.jpg`,
+/// `.png` or `.webp` name (letters, digits, `-`, `_`, `.`; ADR 0421), never
+/// a path.
 pub fn wallpaper_key_ok(w: &str) -> bool {
-    let Some(stem) = w.strip_suffix(".jpg") else {
+    let Some((stem, _)) = crate::still::split(w) else {
         return false;
     };
     !stem.is_empty()
@@ -75,11 +76,11 @@ pub fn wallpaper_key_ok(w: &str) -> bool {
         && !stem.contains("..")
 }
 
-/// A picture in a theme folder's `wallpapers/`: `<n>-<stem>.jpg`, `n` its
-/// place (1 is the theme's own), `stem` lowercase letters, digits and
-/// dashes. Gives the place and the stem.
+/// A picture in a theme folder's `wallpapers/`: `<n>-<stem>.jpg` (or
+/// `.png`, `.webp`; ADR 0421), `n` its place (1 is the theme's own), `stem`
+/// lowercase letters, digits and dashes. Gives the place and the stem.
 pub fn picture_file(f: &str) -> Option<(u32, &str)> {
-    let rest = f.strip_suffix(".jpg")?;
+    let (rest, _) = crate::still::split(f)?;
     let (n, stem) = rest.split_once('-')?;
     if n.is_empty() || n.len() > 3 || !n.chars().all(|c| c.is_ascii_digit()) {
         return None;
@@ -182,7 +183,10 @@ mod tests {
         for bad in [
             "../etc/passwd.jpg",
             "/usr/share/x.jpg",
-            "soar.png",
+            "soar.gif",
+            "soar.jpeg",
+            "soar.PNG",
+            "../x.png",
             "",
             ".jpg",
             "a b.jpg",
@@ -195,13 +199,18 @@ mod tests {
         }
         assert!(wallpaper_key_ok("valley.jpg"));
         assert!(wallpaper_key_ok("Forest_2.night.jpg"));
+        // PNG and WebP beside JPEG (ADR 0421).
+        assert!(wallpaper_key_ok("soar.png"));
+        assert!(wallpaper_key_ok("soar.webp"));
         for bad in [
             "soar.jpg",
             "1-.jpg",
             "-soar.jpg",
             "1-Soar.jpg",
             "1-so ar.jpg",
-            "1-soar.png",
+            "1-soar.gif",
+            "1-soar.PNG",
+            "1-soar.jpeg",
             "1234-soar.jpg",
             "a-soar.jpg",
             "1-../x.jpg",
@@ -211,6 +220,8 @@ mod tests {
         }
         assert_eq!(picture_file("1-soar.jpg"), Some((1, "soar")));
         assert_eq!(picture_file("12-soar-wide.jpg"), Some((12, "soar-wide")));
+        assert_eq!(picture_file("2-soar.png"), Some((2, "soar")));
+        assert_eq!(picture_file("3-soar.webp"), Some((3, "soar")));
     }
 
     #[test]

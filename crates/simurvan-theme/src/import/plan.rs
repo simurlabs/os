@@ -82,13 +82,22 @@ pub struct Plan {
     pub exec_dropped: Vec<String>,
 }
 
-/// The pictures a theme's still may be: JPEG, as every Simurvan picture
-/// is (ADR 0283), kept byte for byte (`.jpeg` is only renamed). A theme's
-/// art is never changed, so a PNG or WebP picture is left out and said,
-/// not made a JPEG.
-const PICTURE_ENDINGS: [&str; 2] = ["jpg", "jpeg"];
+/// The pictures a theme's still may be: JPEG, PNG or WebP (ADR 0283,
+/// 0421), kept byte for byte (`.jpeg` is only renamed `.jpg`). A theme's
+/// art is never changed; a PNG or WebP that moves or is too large is left
+/// out when it is installed ([`crate::still`]), never converted.
+const PICTURE_ENDINGS: [&str; 4] = ["jpg", "jpeg", "png", "webp"];
 /// Pictures the import sees but does not take, for the report.
-const OTHER_PICTURES: [&str; 4] = ["png", "webp", "gif", "svg"];
+const OTHER_PICTURES: [&str; 2] = ["gif", "svg"];
+
+/// The ending a kept picture is written with: `.jpeg` is `.jpg`.
+fn kept_ending(src: &str) -> &'static str {
+    match ending(src).as_deref() {
+        Some("png") => "png",
+        Some("webp") => "webp",
+        _ => "jpg",
+    }
+}
 
 fn ending(path: &str) -> Option<String> {
     let file = path.rsplit('/').next()?;
@@ -389,7 +398,7 @@ pub fn plan(entries: &[Entry], modes: &[Variant]) -> Result<Plan, ImportError> {
             ["backgrounds", .., _] if OTHER_PICTURES.contains(&e_end.as_str()) => {
                 left_out.push((
                     p.to_owned(),
-                    "a PNG, WebP, GIF or SVG picture; Simurvan's pictures are JPEG and a theme's art is never converted".to_owned(),
+                    "a GIF or SVG picture; Simurvan's pictures are JPEG, PNG or WebP and a theme's art is never converted".to_owned(),
                 ));
                 continue;
             }
@@ -453,7 +462,7 @@ pub fn plan(entries: &[Entry], modes: &[Variant]) -> Result<Plan, ImportError> {
             stems.push(stem.clone());
             out.push(Take {
                 src: e.path.clone(),
-                dst: format!("wallpapers/{n}-{stem}.jpg"),
+                dst: format!("wallpapers/{n}-{stem}.{}", kept_ending(&e.path)),
                 how: How::Copy,
                 size: e.size,
             });
@@ -541,22 +550,26 @@ mod tests {
                 "backgrounds/intros/winding-road.mp4",
                 "backgrounds/loops/winding-road.mp4",
                 "wallpapers/2-dawn.jpg",
+                // A WebP still kept as it is (ADR 0421).
+                "wallpapers/3-poster.webp",
             ]
         );
-        // Every picture is copied byte for byte; a WebP one is left out.
+        // Every picture is copied byte for byte, a WebP one too.
         assert!(p.takes[&Variant::Dark].iter().all(|t| t.how == How::Copy));
         let left: Vec<&str> = p.left_out.iter().map(|(p, _)| p.as_str()).collect();
         assert_eq!(
             left,
             [
-                "backgrounds/03-poster.webp",
                 "backgrounds/loops/orphan.mp4",
                 "neovim.lua",
                 "screensaver/screensaver.frag",
                 "shell.toml"
             ]
         );
-        assert_eq!(p.download, 900 + 1000 + 100 + 2000 + 3000 + 5000 + 6000);
+        assert_eq!(
+            p.download,
+            900 + 1000 + 100 + 2000 + 2500 + 3000 + 5000 + 6000
+        );
     }
 
     #[test]
