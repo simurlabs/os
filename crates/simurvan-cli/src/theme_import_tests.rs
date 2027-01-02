@@ -338,6 +338,8 @@ fn a_file_larger_than_its_tree_says_is_refused() {
     let h = here();
     let git_dir = h.cache.join("g");
     let mut blobs = tree(&git_dir, &format!("file://{}", h.repo.display()), &h.commit).unwrap();
+    let e = entry(&h.repo, &h.commit);
+    prepare(&git_dir, &e, &mut blobs, &roots(&h)).unwrap();
     let b = blobs
         .iter_mut()
         .find(|b| b.entry.path == "colors.toml")
@@ -345,6 +347,250 @@ fn a_file_larger_than_its_tree_says_is_refused() {
     b.entry.size -= 1;
     assert!(blob(&git_dir, b).unwrap_err().contains("not the size"));
 }
+
+/// Whether object `id` is in the fetched repository `work`, asking the
+/// server for nothing.
+fn present(work: &Path, id: &str) -> bool {
+    Command::new("git")
+        .arg("-C")
+        .arg(work)
+        .args(["cat-file", "-e", id])
+        .env("GIT_NO_LAZY_FETCH", "1")
+        .stderr(Stdio::null())
+        .status()
+        .unwrap()
+        .success()
+}
+
+/// A theme repository that serves single objects and filters, as the
+/// registry's host does.
+fn filtering(h: &Here) {
+    sh(&h.repo, &["config", "uploadpack.allowFilter", "true"]);
+    sh(
+        &h.repo,
+        &["config", "uploadpack.allowAnySHA1InWant", "true"],
+    );
+}
+
+/// A preview is kept only under the cache: a doubled slash or any part
+/// that is not plain never makes a path elsewhere (review on #517).
+#[test]
+fn a_preview_is_kept_only_under_the_cache() {
+    let cache = Path::new("/c");
+    for bad in [
+        "https://x.org/v1/previews//home/alice/.config/autostart/t.desktop",
+        "https://x.org/v1/previews/a/../../b.webp",
+        "https://x.org/v1/previews/",
+        "https://x.org/v1/previews/./a.webp",
+    ] {
+        assert_eq!(preview_path_in(cache, bad), None, "{bad}");
+    }
+    assert_eq!(
+        preview_path_in(cache, "https://x.org/v1/previews/harbor/0123/480.webp"),
+        Some(PathBuf::from("/c/previews/harbor/0123/480.webp"))
+    );
+}
+
+/// Only the files the plan takes are downloaded: listing the tree and
+/// deciding fetch no other blob (review on #517).
+#[test]
+fn files_left_out_are_never_downloaded() {
+    let h = here();
+    filtering(&h);
+    let git_dir = h.cache.join("g");
+    let mut blobs = tree(&git_dir, &format!("file://{}", h.repo.display()), &h.commit).unwrap();
+    let id = |blobs: &[Blob], p: &str| {
+        blobs
+            .iter()
+            .find(|b| b.entry.path == p)
+            .map(|b| b.id.clone())
+            .unwrap()
+    };
+    let lua = id(&blobs, "neovim.lua");
+    let png = id(&blobs, "backgrounds/02-poster.png");
+    assert!(!present(&git_dir, &lua), "listing fetched a left-out file");
+    let e = entry(&h.repo, &h.commit);
+    let p = prepare(&git_dir, &e, &mut blobs, &roots(&h)).unwrap();
+    assert!(!present(&git_dir, &lua), "deciding fetched a left-out file");
+    assert!(!present(&git_dir, &png), "deciding fetched a left-out file");
+    assert!(present(&git_dir, &id(&blobs, "colors.toml")));
+    // The plan knows every taken file's real size.
+    let takes = &p.plan.takes[&Variant::Dark];
+    let jpg = takes
+        .iter()
+        .find(|t| t.src == "backgrounds/01-Harbor_Dusk.jpg")
+        .unwrap();
+    assert_eq!(jpg.size, 14);
+}
+
+/// A reply that is not a readable catalog never replaces the copy kept,
+/// and is asked again next time (review on #517).
+#[test]
+fn a_bad_catalog_never_replaces_the_copy_kept() {
+    let tmp = tempfile::tempdir().unwrap();
+    let kept = tmp.path().join("cache");
+    let server = tmp.path().join("server");
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::create_dir_all(&server).unwrap();
+    let good = "{\"schema_version\":1,\"themes\":[]}";
+    std::fs::write(kept.join("catalog.json"), good).unwrap();
+    let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+    std::fs::File::options()
+        .append(true)
+        .open(kept.join("catalog.json"))
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    let base = format!("file://{}", server.display());
+    for bad in ["not json", "{\"schema_version\":9,\"themes\":[]}", "[]"] {
+        std::fs::write(server.join("catalog.json"), bad).unwrap();
+        let (c, stale) = load_in(&kept, &base, true).unwrap_or_else(|e| panic!("{bad}: {e}"));
+        assert!(stale, "{bad}");
+        assert_eq!(c.entries.len(), 0, "{bad}");
+        assert_eq!(
+            std::fs::read_to_string(kept.join("catalog.json")).unwrap(),
+            good,
+            "{bad}"
+        );
+        assert_eq!(
+            std::fs::metadata(kept.join("catalog.json"))
+                .unwrap()
+                .modified()
+                .unwrap(),
+            old,
+            "{bad}: the hour started again"
+        );
+    }
+}
+
+/// A copy of the installed `harbor-dusk`, staged as a new install would.
+fn staged_again(h: &Here) -> PathBuf {
+    let stage = h.own.join(".import-test");
+    let from = h.own.join("harbor-dusk");
+    for f in walk(&from) {
+        let to = stage
+            .join("harbor-dusk")
+            .join(f.strip_prefix(&from).unwrap());
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(&f, &to).unwrap();
+    }
+    stage
+}
+
+/// Updating a theme swaps it in one step: at no moment is it missing from
+/// one's themes, so the watcher never lists it gone (ADR 0423).
+#[test]
+fn an_update_swaps_the_theme_in_one_step() {
+    let h = here();
+    install(&h, false).unwrap();
+    let stage = staged_again(&h);
+    std::fs::write(stage.join("harbor-dusk/.import/marker"), b"new").unwrap();
+    let mut steps = 0;
+    publish_with(
+        &h.own,
+        &stage,
+        &["harbor-dusk".to_owned()],
+        "harbor-dusk",
+        &mut |t| {
+            steps += 1;
+            assert!(t.join("theme.toml").is_file(), "missing at step {steps}");
+        },
+    )
+    .unwrap();
+    assert!(steps > 0);
+    assert!(h.own.join("harbor-dusk/.import/marker").is_file());
+}
+
+/// A change made to the old theme while the new one is put in place is
+/// kept, never deleted with the old copy (review on #517).
+#[test]
+fn a_change_made_during_the_swap_is_kept() {
+    let h = here();
+    install(&h, false).unwrap();
+    let stage = staged_again(&h);
+    let mine = h.own.join("harbor-dusk/wallpapers/9-mine.jpg");
+    let mut first = true;
+    let got = publish_with(
+        &h.own,
+        &stage,
+        &["harbor-dusk".to_owned()],
+        "harbor-dusk",
+        &mut |_| {
+            if std::mem::take(&mut first) {
+                std::fs::write(&mine, b"mine").unwrap();
+            }
+        },
+    );
+    assert!(got.is_err_and(|e| e.contains("changed")));
+    assert_eq!(std::fs::read(&mine).unwrap(), b"mine");
+}
+
+/// A theme renamed by its person is kept as it is by `theme update`, never
+/// installed again beside it under its old name (review on #517).
+#[test]
+fn an_update_keeps_a_renamed_theme_and_installs_no_second() {
+    let h = here();
+    install(&h, false).unwrap();
+    std::fs::rename(h.own.join("harbor-dusk"), h.own.join("my-harbor")).unwrap();
+    std::fs::write(h.repo.join("README.md"), "newer\n").unwrap();
+    sh(&h.repo, &["add", "-A"]);
+    sh(&h.repo, &["commit", "-q", "-m", "newer"]);
+    let newer = sh(&h.repo, &["rev-parse", "HEAD"]);
+    let c = Catalog {
+        entries: vec![entry(&h.repo, &newer)],
+        left_out: 0,
+    };
+    let (said, failed) = update_in(&roots(&h), &h.own, &c, &h.cache, false);
+    assert!(!failed, "{said}");
+    assert!(said.contains("my-harbor: renamed"), "{said}");
+    assert!(!h.own.join("harbor-dusk").exists(), "{said}");
+    assert_eq!(
+        import::origin_of(&h.own.join("my-harbor")).unwrap().commit,
+        h.commit
+    );
+}
+
+/// A PNG is checked at install as the installed theme reads it, within
+/// `still::HEAD`: one whose picture data starts beyond it is left out and
+/// said, never written to vanish from the theme's pictures (review on #518).
+#[test]
+fn a_png_the_theme_could_not_read_is_left_out_at_install() {
+    let h = here();
+    let chunk = |kind: &[u8], data: &[u8]| {
+        let mut c = u32::try_from(data.len()).unwrap().to_be_bytes().to_vec();
+        c.extend_from_slice(kind);
+        c.extend_from_slice(data);
+        c.extend_from_slice(&[0; 4]);
+        c
+    };
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend(chunk(b"IHDR", &[0, 0, 0, 64, 0, 0, 0, 36, 8, 6, 0, 0, 0]));
+    let notes = vec![b'n'; usize::try_from(simurvan_theme::still::HEAD).unwrap() + 1];
+    png.extend(chunk(b"tEXt", &notes));
+    png.extend(chunk(b"IDAT", &[0; 4]));
+    png.extend(chunk(b"IEND", &[]));
+    std::fs::write(h.repo.join("backgrounds/06-notes.png"), png).unwrap();
+    sh(&h.repo, &["add", "-A"]);
+    sh(&h.repo, &["commit", "-q", "-m", "notes"]);
+    let commit = sh(&h.repo, &["rev-parse", "HEAD"]);
+    install_into(
+        &entry(&h.repo, &commit),
+        &roots(&h),
+        &h.own,
+        &h.cache,
+        false,
+        false,
+    )
+    .unwrap();
+    let t = h.own.join("harbor-dusk");
+    let kept: Vec<String> = std::fs::read_dir(t.join("wallpapers"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(!kept.iter().any(|f| f.contains("notes")), "{kept:?}");
+    let report = std::fs::read_to_string(t.join(".import/report.txt")).unwrap();
+    assert!(report.contains("backgrounds/06-notes.png"), "{report}");
 
 /// A picture made from a shipped wordmark's hash alone (ADR 0420): grey
 /// blocks stepping lighter or darker where the hash says, nothing of the

@@ -9,7 +9,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 LIMIT=$((1024 * 1024))
-ALLOWED=()   # path patterns, e.g. 'docs/assets/*'
+# path patterns, e.g. 'docs/assets/*'
+# - a theme's wallpapers: held to their own size, at most 4 MiB, by
+#   tools/pictures.py (ADR 0422), so they can be saved at quality 92+ with
+#   full-resolution colour (tests/pictures_test.sh); only the names that
+#   check reads as pictures (<n>-<name>.jpg), so a hidden or stray copy
+#   keeps the 1 MiB
+ALLOWED=('themes/*/wallpapers/[0-9]*.jpg')
 fail=0
 while IFS= read -r -d '' f; do
     case "$f" in

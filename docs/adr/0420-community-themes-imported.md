@@ -59,7 +59,9 @@ A new module of the theme crate, pure (no network, no writes):
   refused whole (`ImportError::UnknownVersion`), never half imported.
   Colours are read as `#rgb`, `#rrggbb`, `#rrggbbaa`, `rgb()`, `rgba()` or
   `0x`, alpha dropped; canonical names over the older short ones (`bg`,
-  `fg`, ...); a value naming another key is followed one step; a key that
+  `fg`, ...), for a value naming another key too (a canonical key's
+  reference wins over a short alias's colour); a value naming another
+  key is followed one step; a key that
   is no colour is listed in the report. A palette without `background`
   or `foreground` is refused (`MissingColour`).
 - `import::adapt` writes one plain schema 1 `theme.toml`
@@ -93,17 +95,22 @@ A new module of the theme crate, pure (no network, no writes):
   a selection the words vanish on, or a muted terminal colour), the
   adapter grows it instead, one step at a time (`adapt::Written`:
   selection, then the terminal's colours, then everything but the seeds),
-  so no imported theme is ever worn unreadable. Over the whole catalog of
-  2027-01-01 (docs/theme-import-contrast.md): 178 read as written, 1,013
-  are worn lifted, none is short.
+  so no imported theme is ever worn unreadable. One that still does not
+  read with only its seeds written is refused (`ImportError::Unreadable`),
+  never imported; the catalog's badge says it will not read. Over the
+  whole catalog of 2027-01-01 (docs/theme-import-contrast.md): 178 read
+  as written, 1,013 are worn lifted, none is short.
 - `import::plan` decides every path of the theme's repository from the
   file list alone, before a byte is downloaded: the palette file; one
-  preview (Simurvan's order, ADR 0404); `LICENSE`, `COPYING` and `README`,
-  which travel with the art; JPEG, PNG and WebP stills (PNG and WebP
-  since ADR 0421), numbered and named by Simurvan's rule
-  (`wallpapers/<n>-<stem>.jpg|png|webp`, ADR 0283; `.jpeg` only renamed); and
+  preview (Simurvan's order, ADR 0404, of those within the picture cap);
+  `LICENSE`, `COPYING` and `README`, which travel with the art; JPEG, PNG
+  and WebP stills (PNG and WebP since ADR 0421), numbered and named by
+  Simurvan's rule (`wallpapers/<n>-<stem>.jpg|png|webp`, ADR 0283; `.jpeg`
+  only renamed); and
   the films of those stills (`backgrounds/intros|loops/<stem>.mp4|webm|mkv`,
-  `.m4v` written `.mp4`, ADR 0355). Everything else is left out and said:
+  `.m4v` written `.mp4`, ADR 0355; of two films for one still and kind,
+  the first of `.mp4`, `.webm`, `.mkv`, `.m4v` is kept and the other
+  said). Everything else is left out and said:
   code of any kind, shaders (Simurvan never takes GPU code from a theme),
   other apps' configs, icons, cursors, fonts, sounds, screensavers, PNG,
   WebP, GIF and SVG stills (never converted), a film tied to no still. A
@@ -118,7 +125,8 @@ A new module of the theme crate, pure (no network, no writes):
   slug of the registry's form, its commit 40 hex digits, its repository
   `https://github.com/<owner>/<repo>` with plain parts (nothing that reads
   as a git option or transport), its previews under the catalog's own
-  address; an entry that is not is left out whole. Search is every typed
+  address's `previews/` as plain parts only (no empty or dot part, no
+  query or escape), so a preview's cache path never leaves the cache; an entry that is not is left out whole. Search is every typed
   word in the title, slug, artist, hue (a colour is found by its hue) or
   tags; filter by mode; sort by stars, newest or name. How an entry will
   read (the readability badge) is known from its palette alone, by the
@@ -205,8 +213,12 @@ installs as before. The theme is fetched from the author's own
 repository, never from the registry, at the commit the registry checked:
 `git fetch --depth 1 --filter=blob:none <repo> <commit>` (git verifies
 every object against its id, so the commit is the pinned one or nothing),
-the tree is read with `git ls-tree -r -l` and given to `import::plan`,
-then each taken blob is read with `git cat-file` under its size cap. No
+the tree is read with `git ls-tree -r` (no sizes: git would fetch every
+blob to give them), the files a plan may take by their paths alone are
+fetched and no other, in one pack held to 512 MiB on disk (a file size
+limit stops git beyond it), and `import::plan` then decides with their
+real sizes; each taken blob is read with `git cat-file` under its size
+cap, nothing fetched by it. No
 checkout: no link or hook is ever made on disk. The converted theme is
 written by `theme_manifest::place` (staging folder, one rename): a normal
 folder of one's own, `~/.config/simurvan/themes/<name>/`, with its
@@ -223,14 +235,19 @@ section.
   is refused; `theme update` replaces only an imported theme whose every
   file still has the sum it was written with (one the person changed is
   left, and said), moves it to the commit the catalog lists now, and
-  leaves a theme no longer listed as it is, said "no longer listed".
+  leaves a theme no longer listed as it is, said "no longer listed". One
+  the person renamed is theirs: kept as it is and said, and no second is
+  installed beside it under its old name.
 - An imported theme never takes a shipped theme's name (`-imported` is
-  added: `sunset-imported`), so it never wears over one of Simurvan's.
+  added: `sunset-imported`), so it never wears over one of Simurvan's;
+  nor a name its other mode was just given, so two modes never share a
+  folder.
 - `--dry-run` for both prints what would be fetched, written and left out,
   and writes nothing in one's themes. Each theme is staged beside them
   (every file new, 0644, never through a link) and published by one
-  rename; an unchanged imported theme is swapped, the old kept aside until
-  the new is in place. `--progress` says `progress <done> <total>` in
+  rename; an unchanged imported theme is exchanged with the new in one
+  step (ADR 0423). `--dry-run` with a folder or git address is refused
+  (nothing is done), never a real install. `--progress` says `progress <done> <total>` in
   bytes on stderr, for the menu.
 
 ### 3. The catalog in the menu ("More themes")
@@ -266,7 +283,10 @@ Only on a person's action: opening "More themes", `theme install`,
 `theme update`. Nothing in the background. `catalog.json` and the
 previews are kept in `~/.cache/simurvan/theme-catalog/`, asked again with
 its `ETag` (`If-None-Match`) at most once an hour; previews once
-ever (their address holds the commit). At most four downloads at a time,
+ever (their address holds the commit, and only its plain parts make
+its path, always inside the cache). A reply that is not a readable
+catalog never replaces the copy kept, nor its `ETag`, and is asked again
+next time. At most four downloads at a time,
 with a User-Agent naming Simurvan, its version and its project address.
 On any failure the copy on disk is used; with none, the menu says it
 cannot reach the catalog. `SIMURVAN_THEME_CATALOG_URL` stands in for the

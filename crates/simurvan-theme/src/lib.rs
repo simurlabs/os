@@ -1506,8 +1506,13 @@ impl Theme {
                     errors: format!("background.path: {p} is not in the theme's folder"),
                 });
             }
-            t.pictures.retain(|x| *x != first);
-            t.pictures.insert(0, first);
+            // Held to the same still check as `wallpapers/`: one that is
+            // no still is left unused, never put back first (review on
+            // #518).
+            if still::check_file(Path::new(&first)).is_ok() {
+                t.pictures.retain(|x| *x != first);
+                t.pictures.insert(0, first);
+            }
         }
 
         t.preview = preview_in(folder).map(|p| p.display().to_string());
@@ -2054,6 +2059,32 @@ mod tests {
             );
             std::fs::remove_dir_all(&dir).unwrap();
         }
+    }
+
+    /// A background the theme's file names is held to the same still check
+    /// as `wallpapers/`: one that moves or is too large is left unused,
+    /// never put back first (review on #518).
+    #[test]
+    fn a_named_background_that_is_no_still_is_left_unused() {
+        use crate::still::tests::png_of;
+        let toml = "schema = 1\nname = \"forest\"\nvariant = \"dark\"\n\n[seed]\nbase = \"#1a1b26\"\ntext = \"#c0caf5\"\naccent = \"#7aa2f7\"\n\n[background]\nkind = \"still\"\npath = \"wallpapers/2-moving.png\"\n";
+        let dir = own_dir_with(&[("forest/theme.toml", toml)]);
+        let w = dir.join("forest/wallpapers");
+        std::fs::create_dir_all(&w).unwrap();
+        std::fs::write(w.join("1-forest.jpg"), b"jpeg").unwrap();
+        std::fs::write(
+            w.join("2-moving.png"),
+            png_of(64, 64, &[(b"acTL", &[0; 8])]),
+        )
+        .unwrap();
+        let t = own_in(&dir, "forest").unwrap().unwrap();
+        let names: Vec<&str> = t
+            .pictures
+            .iter()
+            .map(|p| p.rsplit('/').next().unwrap())
+            .collect();
+        assert_eq!(names, ["1-forest.jpg"]);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// ADR 0421: a PNG or WebP still in `wallpapers/` is a picture like a

@@ -113,6 +113,8 @@ def check(token):
         cat = get(f"{url}/catalog.json")
     except Exception as err:
         return [f"catalog.json could not be fetched: {err}"], {}
+    if not isinstance(cat, dict):
+        return [f"catalog.json is not an object ({type(cat).__name__})"], {}
     if cat.get("schema_version") != schema:
         problems.append(f"schema_version is {cat.get('schema_version')!r}, the import reads {schema}")
     themes = cat.get("themes")
