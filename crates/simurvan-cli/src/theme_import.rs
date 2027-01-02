@@ -845,6 +845,72 @@ fn still_head(bytes: &[u8]) -> &[u8] {
     bytes.get(..head).unwrap_or(bytes)
 }
 
+/// The bytes of take `t`, fetched once and kept in `cache`; `fetched` is
+/// told the size of one fetched now.
+fn take_bytes(
+    work: &Path,
+    blobs: &[Blob],
+    cache: &mut BTreeMap<String, Vec<u8>>,
+    t: &plan::Take,
+    fetched: &mut dyn FnMut(u64),
+) -> Result<Vec<u8>, String> {
+    if let Some(b) = cache.get(&t.src) {
+        return Ok(b.clone());
+    }
+    let b = blobs
+        .iter()
+        .find(|b| b.entry.path == t.src)
+        .ok_or_else(|| format!("{}: not in the tree", t.src))?;
+    let bytes = blob(work, b)?;
+    fetched(t.size);
+    cache.insert(t.src.clone(), bytes.clone());
+    Ok(bytes)
+}
+
+/// Every take of every mode, the previews aside, that is a brand
+/// wallpaper (its source and where it would go), read through `bytes`; a
+/// picture that is no still is left out for that already, so not judged.
+fn brands_of(
+    p: &Prepared,
+    bytes: &mut dyn FnMut(&plan::Take) -> Result<Vec<u8>, String>,
+) -> Result<Vec<(String, String)>, String> {
+    let mut brands = Vec::new();
+    for t in p
+        .plan
+        .takes
+        .values()
+        .flatten()
+        .filter(|t| !is_preview(&t.dst))
+    {
+        let b = bytes(t)?;
+        let not_still = t.dst.strip_prefix("wallpapers/").is_some_and(|file| {
+            simurvan_theme::still::split(file).is_some_and(|(_, ending)| {
+                simurvan_theme::still::check(ending, still_head(&b)).is_err()
+            })
+        });
+        if !not_still && is_brand(&t.dst, &b, &sha256(&b)) {
+            brands.push((t.src.clone(), t.dst.clone()));
+        }
+    }
+    Ok(brands)
+}
+
+/// Why take `t`, fetched as `bytes` (their `sum`), is left out, if it is:
+/// a picture that is no still within its caps (ADR 0421), one of the
+/// `brands` found over every mode, or a preview that is itself a brand
+/// wallpaper (ADR 0420).
+fn refusal(t: &plan::Take, bytes: &[u8], sum: &str, brands: &[(String, String)]) -> Option<String> {
+    if let Some(file) = t.dst.strip_prefix("wallpapers/")
+        && let Some((_, ending)) = simurvan_theme::still::split(file)
+        && let Err(why) = simurvan_theme::still::check(ending, still_head(bytes))
+    {
+        return Some(why.to_string());
+    }
+    (brands.iter().any(|(s, d)| *s == t.src && *d == t.dst)
+        || (is_preview(&t.dst) && is_brand(&t.dst, bytes, sum)))
+    .then(|| brand::WHY.to_owned())
+}
+
 /// Stages every mode's theme of `e` in `stage` (one folder per name) and
 /// returns the names.
 fn stage_all(
@@ -865,6 +931,18 @@ fn stage_all(
     };
     let mut cache: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     let mut names = Vec::new();
+    // Every mode's pictures and films judged for a brand before any
+    // preview: both modes share the one preview, so a brand wallpaper
+    // found under one mode's folder only leaves it out of every mode
+    // (Greptile on #519).
+    let brands = brands_of(p, &mut |t| {
+        take_bytes(work, blobs, &mut cache, t, &mut |size| {
+            done += size;
+            written(done);
+        })
+    })?;
+    let brand_found =
+        !brands.is_empty() || p.plan.left_out.iter().any(|(_, why)| why == brand::WHY);
     for c in &p.converted {
         let a = &c.adapted;
         let folder = stage.join(&a.name);
@@ -884,9 +962,8 @@ fn stage_all(
         // brand wallpaper would show it, so it is left out too (ADR 0420).
         let mut takes: Vec<&plan::Take> = p.plan.takes.get(&a.mode).into_iter().flatten().collect();
         takes.sort_by_key(|t| is_preview(&t.dst));
-        let mut brand_left = p.plan.left_out.iter().any(|(_, why)| why == brand::WHY);
         for t in takes {
-            if is_preview(&t.dst) && brand_left {
+            if is_preview(&t.dst) && brand_found {
                 drop_take(&mut plan, a.mode, t, brand::PREVIEW_WHY.to_owned());
                 continue;
             }
@@ -899,32 +976,12 @@ fn stage_all(
                 );
                 continue;
             }
-            let bytes = if let Some(b) = cache.get(&t.src) {
-                b.clone()
-            } else {
-                let b = blobs
-                    .iter()
-                    .find(|b| b.entry.path == t.src)
-                    .ok_or_else(|| format!("{}: not in the tree", t.src))?;
-                let bytes = blob(work, b)?;
-                done += t.size;
+            let bytes = take_bytes(work, blobs, &mut cache, t, &mut |size| {
+                done += size;
                 written(done);
-                cache.insert(t.src.clone(), bytes.clone());
-                bytes
-            };
+            })?;
             let sum = sha256(&bytes);
-            let refused = if let Some(file) = t.dst.strip_prefix("wallpapers/")
-                && let Some((_, ending)) = simurvan_theme::still::split(file)
-                && let Err(why) = simurvan_theme::still::check(ending, still_head(&bytes))
-            {
-                Some(why.to_string())
-            } else if is_brand(&t.dst, &bytes, &sum) {
-                brand_left = true;
-                Some(brand::WHY.to_owned())
-            } else {
-                None
-            };
-            if let Some(why) = refused {
+            if let Some(why) = refusal(t, &bytes, &sum, &brands) {
                 if let Some(file) = t.dst.strip_prefix("wallpapers/")
                     && let Some((_, stem)) = simurvan_theme::safe::picture_file(file)
                 {

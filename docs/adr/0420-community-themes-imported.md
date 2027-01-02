@@ -203,7 +203,10 @@ copy of it larger, in other colours or inverted is caught, a flat
 picture and a gradient are not; and a picture drawn from a shipped
 hash alone is left out by the install, with its film, leaving a theme
 that reads with its colours; the same picture as the preview is left
-out, and so is an ordinary preview beside a brand-named picture.
+out, and so is an ordinary preview beside a brand-named picture. Both
+modes share the one preview, so every mode's pictures and films are
+judged before any preview is: a brand wallpaper found only under one
+mode's folder leaves the preview out of both (review on #519).
 
 ### 2. Install and update (`simurvan theme install <slug>`, `theme update`)
 

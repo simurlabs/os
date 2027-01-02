@@ -657,6 +657,7 @@ fn a_png_the_theme_could_not_read_is_left_out_at_install() {
     assert!(!kept.iter().any(|f| f.contains("notes")), "{kept:?}");
     let report = std::fs::read_to_string(t.join(".import/report.txt")).unwrap();
     assert!(report.contains("backgrounds/06-notes.png"), "{report}");
+}
 
 /// A picture made from a shipped wordmark's hash alone (ADR 0420): grey
 /// blocks stepping lighter or darker where the hash says, nothing of the
@@ -829,6 +830,40 @@ fn a_preview_of_a_theme_with_a_brand_wallpaper_is_left_out() {
         format!("preview.png: {}", brand::PREVIEW_WHY),
     ] {
         assert!(report.contains(&left), "{left} not said:\n{report}");
+    }
+}
+
+/// Greptile on #519: both modes share one preview, so a brand wallpaper
+/// found by its pixels under one mode's folder only leaves the preview
+/// out of every mode, never only that mode's.
+#[test]
+fn a_brand_wallpaper_of_one_mode_leaves_the_preview_out_of_both() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("repo");
+    std::fs::create_dir_all(dir.join("backgrounds/dark")).unwrap();
+    std::fs::create_dir_all(dir.join("backgrounds/light")).unwrap();
+    std::fs::write(
+        dir.join("theme.toml"),
+        "[theme]\nname = \"Harbor Dusk\"\nmode = \"dark\"\n[dark.colors]\nbackground = \"#1a1b26\"\nforeground = \"#c0caf5\"\naccent = \"#7aa2f7\"\n[light.colors]\nbackground = \"#e1e2e7\"\nforeground = \"#3760bf\"\naccent = \"#2e7de9\"\n",
+    )
+    .unwrap();
+    let mark = brand::Marks::known().hashes[0];
+    std::fs::write(dir.join("backgrounds/dark/1-quiet.png"), picture_of(&mark)).unwrap();
+    std::fs::write(dir.join("backgrounds/light/1-day.png"), png_still()).unwrap();
+    std::fs::write(dir.join("preview.png"), png_still()).unwrap();
+    let (t, _) = install_repo(tmp.path(), &dir);
+    let own = t.parent().unwrap();
+    let names: Vec<String> = std::fs::read_dir(own)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    for n in &names {
+        assert!(
+            !own.join(n).join("preview.png").exists(),
+            "{n} keeps the preview"
+        );
     }
 }
 
